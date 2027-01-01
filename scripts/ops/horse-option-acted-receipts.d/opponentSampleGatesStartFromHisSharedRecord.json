@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of opponentSampleGatesStartFromHisSharedRecord (do not edit by hand)",
+  "option": "opponentSampleGatesStartFromHisSharedRecord",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["opponent_sample_gate_shared_record_seen"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

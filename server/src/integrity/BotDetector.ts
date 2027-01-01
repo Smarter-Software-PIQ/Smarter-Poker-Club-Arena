@@ -263,6 +263,55 @@ export function scoreBotAccum(accum: BotAccum, opts: BotDetectorOptions = {}): I
   return flags.sort((a, b) => b.score - a.score);
 }
 
+/**
+ * Chunked async variant of `scoreBotAccum` that yields to the event loop
+ * between batches so 5,000-hand periodic scans never stall table timers on the
+ * main realtime thread. Produces identical flags to `scoreBotAccum`.
+ */
+export async function scoreBotAccumAsync(
+  accum: BotAccum,
+  opts: BotDetectorOptions = {},
+  yieldOpts: { chunkSize?: number; yieldFn?: () => Promise<void>; isDisposed?: () => boolean } = {}
+): Promise<IntegrityFlag[]> {
+  const o = { ...DEFAULTS, ...opts };
+  const chunkSize = Math.max(1, Math.floor(yieldOpts.chunkSize ?? 150));
+  const yieldFn = yieldOpts.yieldFn ?? (() => new Promise<void>((r) => setImmediate(r)));
+  const isDisposed = yieldOpts.isDisposed ?? (() => false);
+  const flags: IntegrityFlag[] = [];
+  let processed = 0;
+  for (const [userId, latencies] of accum.latenciesByUser) {
+    if (isDisposed()) return [];
+    if (latencies.length >= o.minSamples) {
+      const stats = computeTimingStats(userId, latencies, o);
+      const scored = scoreFromStats(stats);
+      if (scored.score >= o.flagThreshold) {
+        const reasons = (scored as unknown as IntegrityFlag['reasons']).filter((r) => r.weight > 0);
+        flags.push({
+          type: 'bot',
+          userIds: [userId],
+          score: scored.score,
+          severity: severityFromScore(scored.score),
+          reasons,
+          handsAnalyzed: accum.handsPerUser.get(userId)?.size ?? 0,
+          evidence: {
+            sampleSize: stats.sampleSize,
+            meanMs: Math.round(stats.meanMs),
+            stdDevMs: Math.round(stats.stdDevMs),
+            cv: Number(stats.cv.toFixed(3)),
+            normalizedEntropy: Number(stats.normalizedEntropy.toFixed(3)),
+            modalCadenceFraction: Number(stats.modalCadenceFraction.toFixed(3)),
+          },
+        });
+      }
+    }
+    processed += 1;
+    if (processed % chunkSize === 0) {
+      await yieldFn();
+    }
+  }
+  return flags.sort((a, b) => b.score - a.score);
+}
+
 /** Main entry: score every user in the batch and emit flags above threshold. */
 export function detectBots(
   hands: NormalizedHand[],

@@ -16,12 +16,17 @@ import { join, resolve } from 'node:path';
 import {
   CORRELATED_HOT_SUBQUERY_CHECKED_FROM,
   COST_CHECKED_FROM,
+  HOT_QUERY_TABLES,
+  PER_ROW_CALL_TABLES,
   STATEMENT_TIMEOUT_CHECKED_FROM,
+  THIRTY_MILLION_CARDINALITY_CHECKED_FROM,
+  THIRTY_MILLION_ROW_TABLES,
   clockLimitedInstallLoops,
   isCostChecked,
   migrationCostRisks,
   perRowInstallCalls,
   unboundedInstallTimeFunctionCalls,
+  unboundedThirtyMillionTableQueries,
 } from '../../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../../scripts/ci/migration-function-probes.mjs';
 import { isVerifiedRecording, migrationFiles, migrationNames } from '../helpers/migrationCorpus';
@@ -840,5 +845,78 @@ COMMIT;`,
     const block = applier.slice(costAt, applier.indexOf('}', costAt));
     expect(block).toContain('if (risks.length) refuseText(');
     expect(costAt).toBeLessThan(applier.indexOf('client.connect('));
+  });
+
+  it('includes all five 30M+ tables in HOT_QUERY_TABLES and PER_ROW_CALL_TABLES and enforces unboundedThirtyMillionTableQueries from 20261230000000', () => {
+    expect(THIRTY_MILLION_ROW_TABLES).toEqual([
+      'hand_history',
+      'chip_ledger',
+      'cash_hand_provenance_receipts',
+      'hand_seat_presence',
+      'chip_transactions',
+    ]);
+    expect(THIRTY_MILLION_CARDINALITY_CHECKED_FROM).toBe('20261230000000');
+    for (const tbl of THIRTY_MILLION_ROW_TABLES) {
+      expect(HOT_QUERY_TABLES).toContain(tbl);
+      expect(PER_ROW_CALL_TABLES).toContain(tbl);
+    }
+
+    const futureFile = '20261230000000_thirty_million_guard.sql';
+    const preCutoffFile = '20261229235959_before_cutoff.sql';
+
+    // 1. Non-lateral CROSS JOIN and JOIN ... ON true / ON 1=1 are refused on all 5 tables
+    const badCartesian = [
+      'BEGIN; SELECT 1 FROM public.clubs c CROSS JOIN public.hand_history h WHERE c.id = h.club_id; COMMIT;',
+      'BEGIN; SELECT 1 FROM public.chip_ledger l JOIN public.clubs c ON true WHERE c.id = gen_random_uuid(); COMMIT;',
+      'BEGIN; SELECT 1 FROM public.clubs c LEFT JOIN public.cash_hand_provenance_receipts r ON 1=1; COMMIT;',
+      'BEGIN; CREATE OR REPLACE FUNCTION public.fn_bad_cj() RETURNS bigint LANGUAGE sql AS $f$ SELECT count(*) FROM public.clubs c CROSS JOIN public.hand_seat_presence p; $f$; COMMIT;',
+    ];
+    for (const sql of badCartesian) {
+      expect(unboundedThirtyMillionTableQueries(futureFile, sql).length, sql).toBeGreaterThan(0);
+      expect(migrationCostRisks(futureFile, sql).length, sql).toBeGreaterThan(0);
+      expect(unboundedThirtyMillionTableQueries(preCutoffFile, sql), sql).toEqual([]);
+    }
+
+    // 2. Unfiltered SELECT / UPDATE / DELETE without WHERE, equi-JOIN, or LIMIT are refused
+    const badUnfiltered = [
+      'BEGIN; SELECT count(*) FROM public.hand_history; COMMIT;',
+      "BEGIN; UPDATE public.chip_transactions SET status = 'completed'; COMMIT;",
+      'BEGIN; DELETE FROM public.hand_seat_presence; COMMIT;',
+      'BEGIN; WITH all_rows AS (SELECT id FROM public.cash_hand_provenance_receipts) SELECT count(*) FROM all_rows LIMIT 1; COMMIT;',
+      '-- @live-proof: (SELECT count(*) FROM public.chip_ledger) >= 0\nBEGIN; SELECT 1; COMMIT;',
+    ];
+    for (const sql of badUnfiltered) {
+      expect(unboundedThirtyMillionTableQueries(futureFile, sql).length, sql).toBeGreaterThan(0);
+      expect(migrationCostRisks(futureFile, sql).length, sql).toBeGreaterThan(0);
+    }
+
+    // 3. Leading-wildcard LIKE/ILIKE '%...' or regex ~ / ~* without indexed key equality in same WHERE scope are refused
+    const badPatterns = [
+      "BEGIN; SELECT id FROM public.chip_ledger WHERE description ILIKE '%bonus%' LIMIT 5; COMMIT;",
+      "BEGIN; SELECT id FROM public.hand_history WHERE hand_data::text ~ 'royal_flush'; COMMIT;",
+      "BEGIN; SELECT id FROM public.chip_transactions WHERE op_id ~* '^tx_[0-9]+'; COMMIT;",
+      // Top-level OR defeats indexed key equality in the other branch
+      "BEGIN; SELECT id FROM public.hand_seat_presence WHERE hand_id = gen_random_uuid() OR role_note LIKE '%vip%'; COMMIT;",
+    ];
+    for (const sql of badPatterns) {
+      expect(unboundedThirtyMillionTableQueries(futureFile, sql).length, sql).toBeGreaterThan(0);
+      expect(migrationCostRisks(futureFile, sql).length, sql).toBeGreaterThan(0);
+    }
+
+    // Positive cases: EXISTS (SELECT 1 ...), DDL, LIMIT, equi-JOIN, LATERAL, and indexed key equality + LIKE/regex pass cleanly
+    const allowedCases = [
+      'BEGIN; DO $p$ BEGIN IF EXISTS (SELECT 1 FROM public.chip_ledger) THEN PERFORM 1; END IF; END $p$; COMMIT;',
+      'BEGIN; ALTER TABLE public.cash_hand_provenance_receipts ADD COLUMN IF NOT EXISTS note text; ANALYZE public.cash_hand_provenance_receipts; GRANT SELECT ON public.cash_hand_provenance_receipts TO service_role; COMMIT;',
+      'BEGIN; SELECT id FROM public.hand_history LIMIT 10; COMMIT;',
+      'BEGIN; SELECT r.id FROM public.cash_hand_provenance_receipts r JOIN public.tables t ON t.id = r.table_id WHERE t.id = gen_random_uuid(); COMMIT;',
+      'BEGIN; SELECT h.id, x.v FROM public.hand_history h CROSS JOIN LATERAL (SELECT 1 AS v) x WHERE h.hand_id = gen_random_uuid(); COMMIT;',
+      "BEGIN; SELECT id FROM public.chip_ledger WHERE club_id = gen_random_uuid() AND description ILIKE '%bonus%'; COMMIT;",
+      "BEGIN; SELECT id FROM public.hand_history WHERE table_id = gen_random_uuid() AND hand_data::text ~* 'flush'; COMMIT;",
+      "BEGIN; SELECT id FROM public.chip_transactions WHERE user_id IN (gen_random_uuid()) AND memo LIKE '%refund%'; COMMIT;",
+    ];
+    for (const sql of allowedCases) {
+      expect(unboundedThirtyMillionTableQueries(futureFile, sql), sql).toEqual([]);
+      expect(migrationCostRisks(futureFile, sql), sql).toEqual([]);
+    }
   });
 });

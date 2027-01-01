@@ -33,12 +33,15 @@ import {
   askAgainWhenTheReplyIsLate,
   askAgainAtMs,
   isATablesOwnLoop,
+  isRetryableSocketResetError,
+  isSafeForSocketResetRetry,
   mayAskAgain,
   savedAnswer,
 } from './lateReplyAskAgain.js';
 import { askTheMoneyLane, moneyLaneTakes } from './moneyLane.js';
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
+  DB_POOL_SIZE,
   classifyEventDbConcurrencyLane,
   eventDbAdmissionPriority,
   classifyEventDbFailure,
@@ -48,6 +51,7 @@ import {
   type EventDbOutcome,
   type EventDbPermit,
 } from './eventDatabaseBulkhead.js';
+import { eventLoopStallClock } from './eventLoopStall.js';
 import {
   backgroundDatabaseBulkhead,
   classifyServiceDbSource,
@@ -149,8 +153,8 @@ const SEEDING_DB_TIMEOUT_MS = Number(process.env.SEEDING_SUPABASE_TIMEOUT_MS ?? 
  * across up to 128 connections eliminates TLS churn without adding any external
  * dependency.
  */
-export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000;
-export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000;
+export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 45_000;
+export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 55_000;
 export const SUPABASE_MAX_CONNECTIONS = 128;
 
 type UndiciDispatcherCtor = new (opts: {
@@ -515,7 +519,8 @@ function preserveResponseMetadata(buffered: Response, original: Response): Respo
 async function eventOutcomeOf(
   answered: Response,
   elapsedMs: number,
-  lane?: EventDbPermit['lane']
+  lane?: EventDbPermit['lane'],
+  loopStalledMs?: number
 ): Promise<EventDbOutcome> {
   let code: unknown;
   let message: unknown;
@@ -535,7 +540,33 @@ async function eventOutcomeOf(
   return classifyEventDbOutcome(answered.status, code, elapsedMs, {
     errorMessage: message,
     lane,
+    loopStalledMs,
   });
+}
+
+/**
+ * How long the database (the gateway or the money lane) held an attempt that
+ * ended by throwing, or null when the attempt never left this process: it
+ * ended while waiting for the tournament lane or for a bulkhead slot. Time in
+ * the engine's own queues is never the database's.
+ */
+export function databaseHeldMsOfFailedAttempt(
+  now: number,
+  attempt: {
+    gatewayDispatched: boolean;
+    /** When the request left for the gateway (valid only once dispatched). */
+    sentAt: number;
+    /** When the money lane was handed the request; 0 when it never was. */
+    moneyLaneAskedAt: number;
+    /** When the money lane gave the request back; 0 while it still holds it. */
+    moneyLaneReturnedAt: number;
+  }
+): number | null {
+  if (attempt.gatewayDispatched) return Math.max(0, now - attempt.sentAt);
+  // Still with the money lane when it ended: that time is the database's.
+  if (attempt.moneyLaneAskedAt > 0 && attempt.moneyLaneReturnedAt === 0)
+    return Math.max(0, now - attempt.moneyLaneAskedAt);
+  return null;
 }
 
 function createBoundedServiceClient(
@@ -622,50 +653,98 @@ function createBoundedServiceClient(
           // an attempt measures the round trip for the background/service bulkheads.
           let backgroundAnswered = false;
           let sentAt = 0;
+          // The event loop's stall reading when the request left (eventLoopStall.ts).
+          let loopStallAtSend = 0;
+          let gatewayDispatched = false;
+          let gatewayPermitAcquired = false;
+          let gatewayPermitPromise: Promise<void> | null = null;
+          // The money lane was handed this request, and when it gave it back.
+          let moneyLaneAskedAt = 0;
+          let moneyLaneReturnedAt = 0;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
-            if (eventKey !== null) {
-              const isTmActor = currentTournamentDataAuthority() !== null;
-              const lanePriority = tournamentLaneCoordinator.classifyTransportRpc(
+            const eventLanePriority =
+              eventKey !== null
+                ? tournamentLaneCoordinator.classifyTransportRpc(
+                    eventKey,
+                    attemptInput,
+                    currentTournamentDataAuthority() !== null
+                  )
+                : null;
+            if (eventKey !== null && eventLanePriority !== null) {
+              const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
                 eventKey,
-                attemptInput,
-                isTmActor
+                eventLanePriority,
+                ctl.signal
               );
-              if (lanePriority !== null) {
-                const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
-                  eventKey,
-                  lanePriority,
-                  ctl.signal
-                );
-                laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
-              }
-              const admitted = eventDatabaseBulkhead.acquire(
-                eventKey,
-                ctl.signal,
-                lanePriority === 0
-                  ? 'high'
-                  : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
-                classifyEventDbConcurrencyLane(attemptInput)
-              );
-              // Under the bound the permit is returned synchronously: no await.
-              permit = admitted instanceof Promise ? await admitted : admitted;
-            } else if (backgroundSource !== null) {
-              const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
-              backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
-            } else if (bounded) {
-              if (!isCashCriticalDbScope()) {
-                const admitted = serviceReadBulkhead.acquire(
-                  classifyServiceDbSource(attemptInput),
-                  ctl.signal
-                );
-                servicePermit = admitted instanceof Promise ? await admitted : admitted;
-              }
-              cashServiceAttempt = cashAndServiceDbMetrics.onStart();
+              laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
             }
+            const acquireGatewayPermit = (): Promise<void> | void => {
+              if (gatewayPermitAcquired) return;
+              if (gatewayPermitPromise !== null) return gatewayPermitPromise;
+              if (eventKey !== null) {
+                const admitted = eventDatabaseBulkhead.acquire(
+                  eventKey,
+                  ctl.signal,
+                  eventLanePriority === 0
+                    ? 'high'
+                    : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
+                  classifyEventDbConcurrencyLane(attemptInput)
+                );
+                if (admitted instanceof Promise) {
+                  gatewayPermitPromise = admitted.then((p) => {
+                    permit = p;
+                    gatewayPermitAcquired = true;
+                  });
+                  return gatewayPermitPromise;
+                }
+                permit = admitted;
+                gatewayPermitAcquired = true;
+                return;
+              }
+              if (backgroundSource !== null) {
+                const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
+                if (admitted instanceof Promise) {
+                  gatewayPermitPromise = admitted.then((p) => {
+                    backgroundPermit = p;
+                    gatewayPermitAcquired = true;
+                  });
+                  return gatewayPermitPromise;
+                }
+                backgroundPermit = admitted;
+                gatewayPermitAcquired = true;
+                return;
+              }
+              if (bounded) {
+                if (!isCashCriticalDbScope()) {
+                  const admitted = serviceReadBulkhead.acquire(
+                    classifyServiceDbSource(attemptInput),
+                    ctl.signal
+                  );
+                  if (admitted instanceof Promise) {
+                    gatewayPermitPromise = admitted.then((p) => {
+                      servicePermit = p;
+                      cashServiceAttempt = cashAndServiceDbMetrics.onStart();
+                      gatewayPermitAcquired = true;
+                    });
+                    return gatewayPermitPromise;
+                  }
+                  servicePermit = admitted;
+                }
+                cashServiceAttempt = cashAndServiceDbMetrics.onStart();
+                gatewayPermitAcquired = true;
+              }
+            };
             sentAt = performance.now();
-            const sendThroughTheGateway = (signal: AbortSignal) =>
-              measureLightningFoldFetch(async (timing) => {
+            loopStallAtSend = eventLoopStallClock.stalledMs();
+            const dispatchThroughTheGateway = (signal: AbortSignal) => {
+              if (!gatewayDispatched) {
+                gatewayDispatched = true;
+                sentAt = performance.now();
+                loopStallAtSend = eventLoopStallClock.stalledMs();
+              }
+              return measureLightningFoldFetch(async (timing) => {
                 const requestHeaders =
                   typeof Request !== 'undefined' && attemptInput instanceof Request
                     ? attemptInput.headers
@@ -813,25 +892,62 @@ function createBoundedServiceClient(
                   response
                 );
               });
+            };
+            const sendThroughTheGateway = (
+              signal: AbortSignal,
+              onDispatched?: () => void
+            ): Promise<Response> => {
+              const pendingPermit = acquireGatewayPermit();
+              if (pendingPermit) {
+                return pendingPermit.then(() => {
+                  signal.throwIfAborted();
+                  onDispatched?.();
+                  return dispatchThroughTheGateway(signal);
+                });
+              }
+              signal.throwIfAborted();
+              onDispatched?.();
+              return dispatchThroughTheGateway(signal);
+            };
+            const isGatewayPoolCongestedForEarlyCopy = (copyIndex: number): boolean => {
+              if (gatewayPermitPromise !== null && !gatewayDispatched) return true;
+              if (copyIndex > 0 || !gatewayDispatched) return false;
+              const ev = eventDatabaseBulkhead.snapshot();
+              const bg = backgroundDatabaseBulkhead.snapshot();
+              const svc = serviceReadBulkhead.snapshot();
+              const cashSvc = cashAndServiceDbMetrics.snapshot();
+              const evGeneralParked =
+                ev.parkedByPriority.high + ev.parkedByPriority.midhand + ev.parkedByPriority.normal;
+              if (evGeneralParked > 0 || bg.parked > 0 || svc.parked > 0) return true;
+              const totalGatewayInFlight = ev.totalInFlight + bg.inFlight + cashSvc.inFlight;
+              return totalGatewayInFlight >= DB_POOL_SIZE;
+            };
             /* MONEY HAS ITS OWN WAY IN (2026-12-26, moneyLane.ts). A hand save or
                a purchase that names its receipt goes first over the engine's
                own warm connections. The gateway is asked when the lane sent
                nothing or cannot say what happened, and for every later copy. */
             const saved = bounded ? savedAnswer(attemptInput, init.body) : undefined;
             let laneAsked = saved === undefined;
-            const send = (signal: AbortSignal): Promise<Response> => {
-              if (laneAsked || !moneyLaneTakes(attemptInput)) return sendThroughTheGateway(signal);
+            const send = (signal: AbortSignal, onDispatched?: () => void): Promise<Response> => {
+              if (laneAsked || !moneyLaneTakes(attemptInput))
+                return sendThroughTheGateway(signal, onDispatched);
               laneAsked = true;
+              moneyLaneAskedAt = performance.now();
               return askTheMoneyLane(attemptInput, init.body).then((answered) => {
+                moneyLaneReturnedAt = performance.now();
                 signal.throwIfAborted();
-                return answered ?? sendThroughTheGateway(signal);
+                return answered ?? sendThroughTheGateway(signal, onDispatched);
               });
             };
             /* A LATE REPLY IS ASKED FOR AGAIN (2026-12-25, lateReplyAskAgain.ts).
                One reply the gateway lost used to hold a table for this whole
                deadline. The copy runs inside this attempt: same deadline, same
                abort, same permit. */
-            const operation: Promise<{ response: Response; elapsedMs?: number }> =
+            const operation: Promise<{
+              response: Response;
+              elapsedMs?: number;
+              loopStalledMs?: number;
+            }> =
               bounded &&
               mayAskAgain(
                 attemptInput,
@@ -845,28 +961,61 @@ function createBoundedServiceClient(
                     send,
                     ctl.signal,
                     saved,
-                    askAgainAtMs(attemptInput, init.body)
+                    askAgainAtMs(attemptInput, init.body),
+                    isGatewayPoolCongestedForEarlyCopy
                   )
                 : send(ctl.signal).then((response) => ({ response }));
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.
             try {
-              const { response: answered, elapsedMs } = await Promise.race([operation, boundary]);
+              const {
+                response: answered,
+                elapsedMs,
+                loopStalledMs,
+              } = await Promise.race([operation, boundary]);
               // The bulkheads learn how long the database took, not how long a
               // lost reply was waited for.
               const attemptDurationMs = elapsedMs ?? performance.now() - sentAt;
               recordDbRpcAttempt(attemptInput, attemptDurationMs);
-              if (permit)
-                eventOutcome = await eventOutcomeOf(answered, attemptDurationMs, permit.lane);
+              const activeEventPermit = permit as EventDbPermit | null;
+              if (activeEventPermit)
+                // A reply the stalled event loop could not read is not a slow
+                // database (eventLoopStall.ts).
+                eventOutcome = await eventOutcomeOf(
+                  answered,
+                  attemptDurationMs,
+                  activeEventPermit.lane,
+                  loopStalledMs ?? eventLoopStallClock.stalledSince(loopStallAtSend)
+                );
               backgroundAnswered = answered.status < 500;
               return answered;
             } catch (error) {
-              const attemptDurationMs = performance.now() - sentAt;
-              recordDbRpcAttempt(attemptInput, attemptDurationMs);
-              // A reply that never arrived is counted for DatabaseRepliesLost
-              // (dbReplyMetrics.ts) and rethrown unchanged.
-              recordDbAttemptFailure(error);
-              if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
+              /* A REQUEST THAT NEVER LEFT HAS NO DATABASE TIME (2026-12-30,
+                 Nightly 35K). An attempt that ended while it waited for a
+                 bulkhead slot was never sent: the database lost no reply and
+                 took no time. Until now it was counted as a lost reply
+                 (DatabaseRepliesLost), its queue time was observed into
+                 poker_db_rpc_duration_ms as a database call, and, when it
+                 ended between getting its slot and being sent, that queue
+                 time was reported to the bulkhead as congestion. */
+              const databaseHeldMs = databaseHeldMsOfFailedAttempt(performance.now(), {
+                gatewayDispatched,
+                sentAt,
+                moneyLaneAskedAt,
+                moneyLaneReturnedAt,
+              });
+              if (databaseHeldMs !== null) {
+                recordDbRpcAttempt(attemptInput, databaseHeldMs);
+                // A reply that never arrived is counted for DatabaseRepliesLost
+                // (dbReplyMetrics.ts) and rethrown unchanged.
+                recordDbAttemptFailure(error);
+                if (permit)
+                  eventOutcome = classifyEventDbFailure(
+                    error,
+                    databaseHeldMs,
+                    eventLoopStallClock.stalledSince(loopStallAtSend)
+                  );
+              }
               cashServiceFailed = true;
               throw error;
             }
@@ -914,8 +1063,22 @@ function createBoundedServiceClient(
           });
         };
         let attempt = 0;
+        let socketResetRetried = false;
         for (;;) {
-          const resp = await attemptOnce();
+          let resp: Response;
+          try {
+            resp = await attemptOnce();
+          } catch (err) {
+            if (
+              !socketResetRetried &&
+              isRetryableSocketResetError(err, retryCallerSignal) &&
+              isSafeForSocketResetRetry(input, init.method, init.body)
+            ) {
+              socketResetRetried = true;
+              continue;
+            }
+            throw err;
+          }
           // A fenced manager generation stands down at the boundary that saw
           // the fence (tournamentManagerFence.ts). The response itself is
           // still returned so the caller's own error handling runs once.
@@ -1070,8 +1233,19 @@ async function executePrivateRecordTopicAllowed(token: string, topic: string): P
     }
   };
 
+  let socketResetRetried = false;
   for (let attempt = 0; ; attempt++) {
-    const resp = await attemptOnce();
+    let resp: Response;
+    try {
+      resp = await attemptOnce();
+    } catch (err) {
+      if (!socketResetRetried && isRetryableSocketResetError(err)) {
+        socketResetRetried = true;
+        attempt--;
+        continue;
+      }
+      throw err;
+    }
     recordDbResponseStatus(resp.status);
     let parsed: unknown = null;
     let parsedOk = false;

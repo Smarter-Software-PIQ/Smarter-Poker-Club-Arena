@@ -90,6 +90,28 @@ function profileKey(p: DurableOpponentProfile): string {
     (p.public_memory_domain ? '|' + publicMemoryDomainKey(p.public_memory_domain) : '')
   );
 }
+
+/** Fast pure-JS structural copy of a validated DurableOpponentProfile (avoids V8 structuredClone serialization). */
+function cloneDurableOpponentProfile(p: DurableOpponentProfile): DurableOpponentProfile {
+  return {
+    ...(p.public_memory_domain ? { public_memory_domain: { ...p.public_memory_domain } } : {}),
+    ...(p.last_accepted_hand_id ? { last_accepted_hand_id: p.last_accepted_hand_id } : {}),
+    user_id: p.user_id,
+    variant: p.variant,
+    mode: p.mode,
+    size: p.size,
+    observed_hands: p.observed_hands,
+    initialized: p.initialized,
+    counters: { ...p.counters },
+    ...copyLongCounters(p),
+    ...copyShownRiver(p),
+    ...copyStreetCounters(p),
+    ...copyReraiseResponseRecord(p),
+    ...copyFlopShownRecord(p),
+    ...copyStreetPriceRecord(p),
+    ...copyOpenerResponseRecord(p),
+  };
+}
 export class PooledPublicProfiles {
   private readonly rows = new Map<
     string,
@@ -129,33 +151,7 @@ export class PooledPublicProfiles {
       const key = profileKey(p);
       if (staged.has(key)) return false;
       staged.set(key, {
-        profile: {
-          ...(p.public_memory_domain
-            ? { public_memory_domain: { ...p.public_memory_domain } }
-            : {}),
-          ...(p.last_accepted_hand_id ? { last_accepted_hand_id: p.last_accepted_hand_id } : {}),
-          user_id: p.user_id,
-          variant: p.variant,
-          mode: p.mode,
-          size: p.size,
-          observed_hands: p.observed_hands,
-          initialized: p.initialized,
-          counters: { ...p.counters },
-          // The long participation window travels with its row (absent stays absent).
-          ...copyLongCounters(p),
-          // So does its durable shown river record (2026-11-15; a malformed one is dropped).
-          ...copyShownRiver(p),
-          // And its postflop read by street and flop texture (2026-11-17; a malformed one is dropped).
-          ...copyStreetCounters(p),
-          // And how he answers a raise of his own re-raise (2026-11-18; a malformed one is dropped).
-          ...copyReraiseResponseRecord(p),
-          // And what his flop bets showed and what calling them returned (2026-11-19; a malformed one is dropped).
-          ...copyFlopShownRecord(p),
-          // And the price behind his fold-to-raise cells (2026-11-19; a malformed one is dropped).
-          ...copyStreetPriceRecord(p),
-          // And how he answers a 3-bet of his own open (2026-11-24; a malformed one is dropped).
-          ...copyOpenerResponseRecord(p),
-        },
+        profile: cloneDurableOpponentProfile(p),
         at: snapshot.availableAtMs,
         // Saved notes are fresh at boot; staleness counts the hands the
         // player plays after it without this row being refreshed.
@@ -268,30 +264,7 @@ export class PooledPublicProfiles {
       }
       this.rows.delete(k);
       this.rows.set(k, {
-        profile: {
-          ...(p.public_memory_domain
-            ? { public_memory_domain: { ...p.public_memory_domain } }
-            : {}),
-          ...(p.last_accepted_hand_id ? { last_accepted_hand_id: p.last_accepted_hand_id } : {}),
-          user_id: p.user_id,
-          variant: p.variant,
-          mode: p.mode,
-          size: p.size,
-          observed_hands: p.observed_hands,
-          initialized: p.initialized,
-          counters: { ...p.counters },
-          ...copyLongCounters(p),
-          ...copyShownRiver(p),
-          ...copyStreetCounters(p),
-          // And how he answers a raise of his own re-raise (2026-11-18; a malformed one is dropped).
-          ...copyReraiseResponseRecord(p),
-          // And what his flop bets showed and what calling them returned (2026-11-19; a malformed one is dropped).
-          ...copyFlopShownRecord(p),
-          // And the price behind his fold-to-raise cells (2026-11-19; a malformed one is dropped).
-          ...copyStreetPriceRecord(p),
-          // And how he answers a 3-bet of his own open (2026-11-24; a malformed one is dropped).
-          ...copyOpenerResponseRecord(p),
-        },
+        profile: cloneDurableOpponentProfile(p),
         at,
         clock: this.clocks.get(p.user_id)?.count ?? 0,
       });
@@ -362,7 +335,7 @@ export class PooledPublicProfiles {
         availableAtMs = Math.max(availableAtMs, savedAt);
         selectedSaved.add(candidate);
       } else if (eligible) {
-        rows.push(structuredClone(eligible.profile));
+        rows.push(cloneDurableOpponentProfile(eligible.profile));
         noted.add(player.user_id);
         availableAtMs = Math.max(availableAtMs, eligible.at);
       }
@@ -374,7 +347,7 @@ export class PooledPublicProfiles {
         const clock = this.clockAt(player.user_id, request.decisionTimeMs, donor.clock);
         if (clock === null) continue;
         donors.push({
-          profile: structuredClone(donor.profile),
+          profile: cloneDurableOpponentProfile(donor.profile),
           staleness: computeDonorHandClockStaleness(donor.clock, clock),
         });
         noted.add(player.user_id);

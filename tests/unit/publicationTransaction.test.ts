@@ -97,13 +97,41 @@ describe('one publication transaction follows parallel preparation', () => {
     expect(caller.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(caller.jobs.production.uses).toBe(
       './.github/workflows/publish-club-arena-transaction.yml'
     );
     expect(Object.keys(transaction.jobs).sort()).toEqual(moved.sort());
-    for (const job of Object.values(transaction.jobs) as any[])
-      expect(job.concurrency).toBeUndefined();
+    const verification = parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8'));
+    for (const name of ['hero-celebration-proof', 'desktop-table-layout-proof']) {
+      const job = verification.jobs[name];
+      expect(job.needs).toBe('certification-cleanup-safety');
+      expect(job.if).toContain("needs.certification-cleanup-safety.result == 'success'");
+      expect(job.if).toContain(
+        `github.event_name == 'repository_dispatch' && github.event.action == 'run-${name}'`
+      );
+      expect(verification.jobs['publication-gate'].if).toContain(
+        `github.event.action != 'run-${name}'`
+      );
+      expect(job.concurrency).toEqual({ group: `${name}-production`, 'cancel-in-progress': false });
+    }
+    expect(verification.concurrency).toEqual({
+      group: expect.stringContaining("|| 'club-arena-browser-checks' }}"),
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
+    for (const [key, job] of Object.entries(transaction.jobs) as [string, any][]) {
+      if (key === 'publish-to-origin')
+        expect(job.concurrency).toEqual({
+          ...verification.concurrency,
+          group: 'club-arena-origin-writer',
+        });
+      else expect(job.concurrency).toBeUndefined();
+    }
+    for (const job of Object.values(verification.jobs) as any[]) {
+      expect(job.concurrency?.group).not.toBe(verification.concurrency.group);
+    }
   });
   it('keeps qualification outside the lock and binds all exact preparation results', () => {
     expect(client.jobs.production.needs).toEqual([
@@ -145,6 +173,22 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // Pin the extra proof output to the positive branch and keep the original
+      // transaction fingerprint for every other byte, including the tree comparison.
+      if (key === 'publish-needed') {
+        const { proven_head, ...outputs } = body.outputs;
+        expect(proven_head).toBe('${{ steps.proven.outputs.proven_head }}');
+        body.outputs = outputs;
+        const proof = body.steps.find((step: any) => step.id === 'proven');
+        const line = '  echo "proven_head=$HEAD" >> "$GITHUB_OUTPUT"\n';
+        expect(proof.run).toContain('  echo "tests_proven=true" >> "$GITHUB_OUTPUT"\n' + line);
+        body.steps = body.steps.map((step: any) =>
+          step === proof ? { ...step, run: step.run.replace(line, '') } : step
+        );
+      }
+      // The exact cross-workflow lock is asserted above. Keep the reviewed
+      // fingerprint for every existing field and step of the origin job.
+      if (key === 'publish-to-origin') delete body.concurrency;
       // 2026-12-25: every checkout has a limit of its own, and the ones on the way to players get
       // one fresh try. Exercised by tests/a-hung-checkout-never-holds-publishing.law.test.ts;
       // taken out here so every other byte still answers to its reviewed fingerprint.
@@ -163,6 +207,22 @@ describe('one publication transaction follows parallel preparation', () => {
           expect([id, forgiven]).toEqual(['source', true]);
           return first;
         });
+      // 2026-12-30: the undo checks out the four things it reads. Every other byte is as reviewed.
+      if (key === 'undo-client') {
+        const {
+          'sparse-checkout': only,
+          'sparse-checkout-cone-mode': cone,
+          ...inputs
+        } = body.steps[0].with;
+        expect(cone).toBe(false);
+        expect(only.trim().split('\n')).toEqual([
+          '/.github/scripts/client-undo-origin.sh',
+          '/scripts/ci/',
+          '/server/package.json',
+          '/server/package-lock.json',
+        ]);
+        body.steps[0] = { ...body.steps[0], with: inputs };
+      }
       if (key === 'client-tests' || key === 'build-and-store') {
         const prior = key === 'client-tests' ? 20 : 30;
         expect(body['timeout-minutes']).toBe(prior * 2);
@@ -330,9 +390,20 @@ describe('one publication transaction follows parallel preparation', () => {
           'OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \\\n' +
           '       --jq \'[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
         expect(proven[0].run).toContain(exactPaginatedLookup);
+        // 2026-12-28: a green verdict can be a narrowed run, so a full run's eighth shard is asked for too
+        // (tests/a-change-runs-the-tests-it-can-break.law.test.ts).
+        const everyClientTest = /\n# Green can also mean[^]*?\n\) \|\| EVERY=0/;
+        expect(proven[0].run).toMatch(everyClientTest);
         body.steps = body.steps.map((step: any) =>
           step === proven[0]
-            ? { ...step, run: step.run.replace(exactPaginatedLookup, baselineLookup) }
+            ? {
+                ...step,
+                run: step.run
+                  .replace(exactPaginatedLookup, baselineLookup)
+                  .replace(everyClientTest, '')
+                  .replace(' && [ "${EVERY:-0}" -ge 1 ]', '')
+                  .replace('no green run of every client test', 'no green Client Unit Tests'),
+              }
             : step
         );
       }
@@ -389,6 +460,10 @@ describe('one publication transaction follows parallel preparation', () => {
           'Restore the packs an earlier publication kept',
           'Start the checkout from them',
         ]);
+        // The retry-only integrity step runs before any consumer. Its command is
+        // exercised on a damaged checkout by the kept-packs law.
+        expect(body.steps[at + 3].name).toBe('Verify the complete tree after a checkout retry');
+        body.steps.splice(at + 3, 1);
         body.steps.splice(at, 2);
       }
 

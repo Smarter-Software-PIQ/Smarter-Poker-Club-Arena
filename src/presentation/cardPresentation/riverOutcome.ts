@@ -13,6 +13,7 @@ export interface RiverField {
   turn: Card[];
   /** Viewer first. Only fully tabled holdings belong here. */
   hands: Card[][];
+  claimantMasks?: number[];
 }
 
 const widths: Record<string, number> = {
@@ -38,7 +39,7 @@ const widths: Record<string, number> = {
  * This is intentionally conservative when a particular side pot is unknown.
  * Up to 8 opponents, at most 255 masks. Runs only in a dedicated worker.
  */
-export function riverOutcomeFixed({ variant, turn, hands }: RiverField): boolean {
+export function riverOutcomeFixed({ variant, turn, hands, claimantMasks }: RiverField): boolean {
   const width = widths[variant.toLowerCase()];
   if (
     !width ||
@@ -58,6 +59,12 @@ export function riverOutcomeFixed({ variant, turn, hands }: RiverField): boolean
   const split = isEightOrBetterVariant(variant);
   const subsets = 1 << (hands.length - 1);
   const baseline = new Uint16Array(subsets);
+  // A complete public field narrows the proof to actual contestable pots.
+  // Missing metadata retains the conservative all-subsets behavior.
+  const actual =
+    claimantMasks?.length && claimantMasks.every((m) => Number.isInteger(m) && m > 0 && m < subsets)
+      ? new Set(claimantMasks)
+      : null;
   for (const river of rivers) {
     const board = [...turn, river];
     const strengths = hands.map((h) => ({
@@ -88,6 +95,7 @@ export function riverOutcomeFixed({ variant, turn, hands }: RiverField): boolean
       }
     }
     for (let mask = 1; mask < subsets; mask++) {
+      if (actual && !actual.has(mask)) continue;
       // Compare exact fractions. 2520 is divisible by each possible
       // winner count 1..9, including odd-way splits in each half.
       const half = hero.low || mask & qualifying ? 2520 : 5040;

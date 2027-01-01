@@ -1,0 +1,113 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaWideThreeBettorPriceHonorsContinuationAndOopCall",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-29 PLO lead-29 worker 4 (HORSE-FIX-LIST rows 96 and 97). Default off (read === true). PLO4/PLO5/PLO6 high preflop (cash and tournament, single board, non-bomb-pot, non-AoF) facing an observed (never presumed) wide 3-bettor or re-raiser: (1) on V38 maniacPrice38's non-all-in refusal path only (keeping V53 4-bet pressure, isolation jams, and existing p.price_call decisions intact), replaces the double-counted unscaled dominationMargin38 + v53Realization penalty (+16 to +19 pts over pot odds) with a single SPR-, position-, and width-scaled realization and domination price (HorseOmahaWideThreeBettorPrice.ts, anchored to people-measured SPR half-depths 2 IP / 5 OOP) and calls iff eq38 clears that price AND the unfloored unknown-opponent preflop baseline continues (restoring monotonicity so observing a wider 3-bettor never folds a playable continuation hand that continues against an unknown 3-bettor); (2) in omahaOopReraisedPotStrongRange, honors a positive V38 maniac_price call against an observed wide re-raiser in PLO4 and PLO5 just as PLO6 already does, instead of overturning a priced call (or EP-downgraded V53 pressure 4-bet) into a fold. Zero random draws, zero unshown opponent cards, zero identity branches. Pre-registered BARS.md hashed before code.",
+    "since": "2026-12-29",
+    "receipts": [
+      {
+        "key": "omaha_wide_three_bettor_price_continuation_seen",
+        "consumer": "HorseLogic.decidePreflopV7Glue (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "note": "default-off occurrence counter: V38 maniacPrice38 converted a non-all-in stacked-margin refusal to a continuation call on the SPR/position/width-scaled price where the unknown-opponent baseline also continues (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "since": "2026-12-29"
+      },
+      {
+        "key": "omaha_wide_three_bettor_price_continuation_called",
+        "consumer": "HorseLogic.decidePreflopV7Glue (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "note": "per-hand rule receipt: V38 maniacPrice38 changed a preflop fold to a call against an observed wide 3-bettor/re-raiser on the scaled realization price and unknown-opponent continuation floor (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "since": "2026-12-29"
+      },
+      {
+        "key": "omaha_wide_three_bettor_oop_call_honored_seen",
+        "consumer": "HorseLogic OOP reraised-pot range guard (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "note": "default-off occurrence counter: omahaOopReraisedPotStrongRange stood aside for a V38 maniac_price call against an observed wide re-raiser in PLO4/PLO5 where its OOP depth cell would have folded (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "since": "2026-12-29"
+      },
+      {
+        "key": "omaha_wide_three_bettor_oop_call_honored",
+        "consumer": "HorseLogic OOP reraised-pot range guard (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "note": "per-hand rule receipt: omahaOopReraisedPotStrongRange honored a V38 maniac_price call (instead of folding) against an observed wide re-raiser in PLO4/PLO5 (omahaWideThreeBettorPriceHonorsContinuationAndOopCall)",
+        "since": "2026-12-29"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "omaha_wide_three_bettor_price_continuation_called",
+      "omaha_wide_three_bettor_oop_call_honored"
+    ]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "the observed (never presumed) re-raiser's public action-history percentile band from HorseMind.bandsForOpponents, shrunk from the people-anchored table-size exploit envelope prior toward his own observed raising width without reading any identity or unshown card",
+    "equity": "V38's Monte Carlo preflop equity eq38 of the deciding Horse's exact hole cards against every opponent committed to the current preflop price (simulateEquity over bands38 with dead cards)",
+    "realization": "a single non-double-counted multi-street domination plus positional realization margin scaled by post-call effective SPR / (SPR + halfDepth) using the people-measured half-depths (2 IP, 5 OOP) and tapered by the observed re-raiser's sampled width",
+    "price": "call when eq38 clears rake-, survival-risk-, and uncapped-behind-adjusted break-even plus the SPR/position/width-scaled margin AND the unfloored unknown-opponent baseline continues, and preserve V38 maniac_price calls through omahaOopReraisedPotStrongRange"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_wide_three_bettor_price_continuation_seen": {
+      "kind": "priced",
+      "range": "the observed (never presumed) re-raiser's public action-history percentile band from HorseMind.bandsForOpponents, shrunk from the people-anchored table-size exploit envelope prior toward his own observed raising width without reading any identity or unshown card",
+      "equity": "V38's Monte Carlo preflop equity eq38 of the deciding Horse's exact hole cards against every opponent committed to the current preflop price (simulateEquity over bands38 with dead cards)",
+      "realization": "a single non-double-counted multi-street domination plus positional realization margin scaled by post-call effective SPR / (SPR + halfDepth) using the people-measured half-depths (2 IP, 5 OOP) and tapered by the observed re-raiser's sampled width",
+      "price": "call when eq38 clears rake-, survival-risk-, and uncapped-behind-adjusted break-even plus the SPR/position/width-scaled margin AND the unfloored unknown-opponent baseline continues, and preserve V38 maniac_price calls through omahaOopReraisedPotStrongRange"
+    },
+    "omaha_wide_three_bettor_price_continuation_called": {
+      "kind": "priced",
+      "range": "the observed (never presumed) re-raiser's public action-history percentile band from HorseMind.bandsForOpponents, shrunk from the people-anchored table-size exploit envelope prior toward his own observed raising width without reading any identity or unshown card",
+      "equity": "V38's Monte Carlo preflop equity eq38 of the deciding Horse's exact hole cards against every opponent committed to the current preflop price (simulateEquity over bands38 with dead cards)",
+      "realization": "a single non-double-counted multi-street domination plus positional realization margin scaled by post-call effective SPR / (SPR + halfDepth) using the people-measured half-depths (2 IP, 5 OOP) and tapered by the observed re-raiser's sampled width",
+      "price": "call when eq38 clears rake-, survival-risk-, and uncapped-behind-adjusted break-even plus the SPR/position/width-scaled margin AND the unfloored unknown-opponent baseline continues, and preserve V38 maniac_price calls through omahaOopReraisedPotStrongRange"
+    },
+    "omaha_wide_three_bettor_oop_call_honored_seen": {
+      "kind": "priced",
+      "range": "the observed (never presumed) re-raiser's public action-history percentile band from HorseMind.bandsForOpponents, shrunk from the people-anchored table-size exploit envelope prior toward his own observed raising width without reading any identity or unshown card",
+      "equity": "V38's Monte Carlo preflop equity eq38 of the deciding Horse's exact hole cards against every opponent committed to the current preflop price (simulateEquity over bands38 with dead cards)",
+      "realization": "a single non-double-counted multi-street domination plus positional realization margin scaled by post-call effective SPR / (SPR + halfDepth) using the people-measured half-depths (2 IP, 5 OOP) and tapered by the observed re-raiser's sampled width",
+      "price": "call when eq38 clears rake-, survival-risk-, and uncapped-behind-adjusted break-even plus the SPR/position/width-scaled margin AND the unfloored unknown-opponent baseline continues, and preserve V38 maniac_price calls through omahaOopReraisedPotStrongRange"
+    },
+    "omaha_wide_three_bettor_oop_call_honored": {
+      "kind": "priced",
+      "range": "the observed (never presumed) re-raiser's public action-history percentile band from HorseMind.bandsForOpponents, shrunk from the people-anchored table-size exploit envelope prior toward his own observed raising width without reading any identity or unshown card",
+      "equity": "V38's Monte Carlo preflop equity eq38 of the deciding Horse's exact hole cards against every opponent committed to the current preflop price (simulateEquity over bands38 with dead cards)",
+      "realization": "a single non-double-counted multi-street domination plus positional realization margin scaled by post-call effective SPR / (SPR + halfDepth) using the people-measured half-depths (2 IP, 5 OOP) and tapered by the observed re-raiser's sampled width",
+      "price": "call when eq38 clears rake-, survival-risk-, and uncapped-behind-adjusted break-even plus the SPR/position/width-scaled margin AND the unfloored unknown-opponent baseline continues, and preserve V38 maniac_price calls through omahaOopReraisedPotStrongRange"
+    }
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "preflop V38 maniacPrice38 SPR/position/width-scaled continuation call price and omahaOopReraisedPotStrongRange V38 maniac_price call exemption against observed wide re-raisers (default OFF)"
+  },
+  "costLaw": "engine/omahaWideThreeBettorPriceHonorsContinuationAndOopCallIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["preflop"],
+    "companions": ["omahaOopReraisedPotStrongRange"]
+  },
+  "actedReceipts": {
+    "prefixes": [
+      "omaha_wide_three_bettor_price_continuation_",
+      "omaha_wide_three_bettor_oop_call_honored"
+    ]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_wide_three_bettor_price_honors_continuation_and_oop_call",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaOopReraisedPotStrongRange": true,
+        "omahaWideThreeBettorPriceHonorsContinuationAndOopCall": true
+      },
+      "b": {
+        "omahaOopReraisedPotStrongRange": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaWideThreeBettorPrice.ts": "the default-off SPR-, position-, and width-scaled call price and Omaha high spot guard for V38 maniacPrice38 continuation and OOP V38 maniac_price preservation (lead-29 worker 4, 2026-12-29, omahaWideThreeBettorPriceHonorsContinuationAndOopCall)"
+  }
+}

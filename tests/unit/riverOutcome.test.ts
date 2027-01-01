@@ -25,6 +25,7 @@ import {
   visibleStrengthBoard,
 } from '../../src/presentation/cardPresentation/squeezeEligibility';
 import {
+  publicClaimants,
   riverFieldKey,
   useRiverOutcomeFixed,
 } from '../../src/presentation/cardPresentation/useRiverOutcome';
@@ -49,6 +50,31 @@ describe('only a mathematical lock skips the peel', () => {
       })
     ).toBe(false);
   });
+  it('does not invent a side pot or exclude a real one', () => {
+    const ids = ['hero', 'short', 'deep'];
+    const deal = {
+      turn: cards('Ah Kh Qh 2s'),
+      hands: ['Qs Qd', 'Jh Th', 'As Ac'].map(cards),
+      variant: 'nlh',
+    };
+    expect(riverOutcomeFixed({ ...deal, claimantMasks: publicClaimants(ids, [ids]) })).toBe(true);
+    expect(
+      riverOutcomeFixed({ ...deal, claimantMasks: publicClaimants(ids, [ids, ['hero', 'deep']]) })
+    ).toBe(false);
+    expect(
+      riverOutcomeFixed({ ...deal, claimantMasks: publicClaimants(ids, [ids, ['short', 'deep']]) })
+    ).toBe(true);
+    for (const malformed of [
+      null,
+      [],
+      [ids, ['hero', 'hero']],
+      [['hero', 'short']],
+      [ids, ['hero', 'unknown']],
+    ]) {
+      expect(publicClaimants(ids, malformed)).toBeUndefined();
+    }
+  });
+
   it('protects a one-out side pot even when the short stack owns the main pot', () => {
     expect(fixed('Ah Kh Qh 2s', ['Qs Qd', 'Jh Th', 'As Ac'])).toBe(false);
     expect(fixed('Ah Kh Qh 2s', ['Jh Th', 'Qs Qd', 'As Ac'])).toBe(true);
@@ -73,7 +99,7 @@ describe('only a mathematical lock skips the peel', () => {
 
 // Independent oracle. Rank every candidate with the actual settlement
 // evaluator and compare every subset directly, without the client's bitsets.
-function oracle({ turn, hands, variant }: RiverField) {
+function oracle({ turn, hands, variant, claimantMasks }: RiverField) {
   const engine = (cs: Card[]) =>
     cs.map(
       ({ rank, suit }) =>
@@ -86,14 +112,15 @@ function oracle({ turn, hands, variant }: RiverField) {
   for (const river of remainingDeck(turn.concat(...hands), variant)) {
     const board = engine([...turn, river]);
     const high = hands.map((h) =>
-      variant.startsWith('plo')
+      variant.startsWith('plo') || variant === 'flo8'
         ? evaluateOmahaHand(engine(h), board)
-        : evaluateHand(engine(h), board, variant === 'short_deck')
+        : evaluateHand(engine(h), board, variant === 'short_deck' || variant === 'shortdeck')
     );
     const low = hands.map((h) =>
-      variant === 'plo8' ? evaluateOmahaLowHand(engine(h), board) : null
+      variant === 'plo8' || variant === 'flo8' ? evaluateOmahaLowHand(engine(h), board) : null
     );
     for (let mask = 3; mask < 1 << hands.length; mask += 2) {
+      if (claimantMasks && !claimantMasks.includes(mask >> 1)) continue;
       const active = hands.map((_, i) => i).filter((i) => mask & (1 << i));
       const winners = active.filter((i) =>
         active.every((j) => compareHands(high[i], high[j]) >= 0)
@@ -114,10 +141,47 @@ function oracle({ turn, hands, variant }: RiverField) {
   return true;
 }
 
+it('compares 2048 deterministic three-way pot layouts against actual Holdem settlement', () => {
+  let seed = 63742880;
+  for (let sample = 0; sample < 512; sample++) {
+    const deck = remainingDeck([], 'nlh');
+    for (let i = deck.length - 1; i > 0; i--) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const j = Math.floor(((i + 1) * seed) / 2 ** 32);
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    const turn = deck.splice(0, 4);
+    const hands = [deck.splice(0, 2), deck.splice(0, 2), deck.splice(0, 2)];
+    for (const claimantMasks of [[3], [3, 1], [3, 2], [3, 1, 2]]) {
+      const deal = { turn, hands, variant: 'nlh', claimantMasks };
+      const actual = riverOutcomeFixed(deal);
+      if (actual !== oracle(deal)) throw Error(JSON.stringify(deal));
+    }
+  }
+}, 60000);
+
 it('agrees with engine settlement across seeded two through nine seat fields', () => {
   let seed = 63643498;
-  for (const variant of ['nlh', 'short_deck', 'plo4', 'plo5', 'plo6', 'plo8']) {
-    const width = variant === 'plo8' ? 4 : variant.startsWith('plo') ? Number(variant.at(-1)) : 2;
+  for (const variant of [
+    'nlh',
+    'holdem',
+    'flh',
+    'pineapple',
+    'crazy_pineapple',
+    'short_deck',
+    'shortdeck',
+    'plo',
+    'plo4',
+    'plo5',
+    'plo6',
+    'plo8',
+    'flo8',
+  ]) {
+    const width = ['plo', 'plo8', 'flo8'].includes(variant)
+      ? 4
+      : variant.startsWith('plo')
+        ? Number(variant.at(-1))
+        : 2;
     for (let n = 2; n <= 9; n++) {
       const deck = remainingDeck([], variant);
       if (n * width + 5 > deck.length) continue;

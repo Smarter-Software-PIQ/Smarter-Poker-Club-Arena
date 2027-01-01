@@ -592,6 +592,8 @@
       "releaseDefault": "on",
       "source": "ledger",
       "keys": [
+        "holdem_cold_covering_shove_folds",
+        "holdem_covering_shove_stands_as_all_in",
         "holdem_premium_postflop_bet_priced_check",
         "holdem_premium_postflop_bet_priced_kept_seen",
         "holdem_premium_postflop_bet_unpriced_check",
@@ -601,7 +603,8 @@
       "prefixes": [],
       "unlessOn": [
         "holdemPremiumPostflopBetIsPriced",
-        "holdemPricedAllInAnswerStandsOverUnpricedRules"
+        "holdemPricedAllInAnswerStandsOverUnpricedRules",
+        "holdemTournamentCoveringShoveIsAnAllIn"
       ]
     },
     "holdemDominatedFold": {
@@ -795,7 +798,11 @@
     "tokenCallPrice": {
       "releaseDefault": "on",
       "source": "ledger",
-      "keys": ["token_call_price_river_covered", "token_call_price_scaled"],
+      "keys": [
+        "holdem_cash_sliver_call",
+        "token_call_price_river_covered",
+        "token_call_price_scaled"
+      ],
       "prefixes": [],
       "unlessOn": []
     },
@@ -3524,6 +3531,13 @@
       "releaseDefault": "off",
       "source": "ledger",
       "keys": ["holdem_tourney_icm_cache_table_shared_seen"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "nashPushFoldIcm": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["pay_jump_push_fold_changed"],
       "prefixes": [],
       "unlessOn": []
     },

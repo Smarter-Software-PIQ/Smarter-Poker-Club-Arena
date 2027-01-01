@@ -1,15 +1,20 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const io = vi.hoisted(() => ({ rpc: vi.fn(), balance: () => undefined as void }));
+const io = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  notice: (_event: unknown) => undefined as void,
+  balance: () => undefined as void,
+}));
 vi.mock('../src/lib/supabase', () => ({
   supabase: { rpc: (...args: unknown[]) => io.rpc(...args) },
 }));
 vi.mock('../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../src/core/MasterBus', () => ({
   masterBus: {
-    subscribe: (_event: string, heard: () => void) => {
-      io.balance = heard;
+    subscribe: (event: string, heard: () => void) => {
+      if (event === 'BALANCE_UPDATED') io.balance = heard;
+      if (event === 'NOTIFICATION_RECEIVED') io.notice = heard;
       return () => undefined;
     },
   },
@@ -51,6 +56,40 @@ beforeEach(() => io.rpc.mockReset());
 afterEach(cleanup);
 
 describe('the invite dialog never passes a total off as verified friends', () => {
+  it('lights one chip per verified friend and refreshes only for the active club', async () => {
+    const notice = (club_id: string, grant = false) =>
+      io.notice({
+        payload: {
+          notification: grant
+            ? { type: 'promo_play_through', data: { club_id, milestone: 'received' } }
+            : { type: 'bonus', data: { source: 'midway_referral', club_id } },
+        },
+      });
+    for (let verified = 0; verified <= 5; verified++) {
+      summaryIs({
+        ...answer,
+        data: {
+          ...answer.data,
+          total_referrals: verified + 3,
+          verified_referrals: verified,
+          agent_goal_progress: verified,
+        },
+      });
+      if (!verified) await open();
+      else {
+        const calls = io.rpc.mock.calls.length;
+        await act(async () => notice('club-2'));
+        expect(io.rpc).toHaveBeenCalledTimes(calls);
+        await act(async () => notice('club-1', verified === 2));
+      }
+      const bar = screen.getByRole('progressbar');
+      expect(bar).toHaveAttribute('aria-valuenow', String(Math.min(4, verified)));
+      expect(bar.querySelectorAll('[data-verified]')).toHaveLength(4);
+      expect(bar.querySelectorAll('[data-verified="true"]')).toHaveLength(Math.min(4, verified));
+      expect(Boolean(screen.queryByText('Request Agent (40%)'))).toBe(verified >= 4);
+    }
+  });
+
   it('shows no goal figure and offers a retry when the summary could not be read', async () => {
     summaryIs(refused);
     await open();

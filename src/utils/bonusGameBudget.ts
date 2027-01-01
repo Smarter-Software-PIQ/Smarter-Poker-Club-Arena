@@ -77,6 +77,7 @@ export function validBonusBudget(budget: BonusBudget): boolean {
     (award
       ? /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(award.id) &&
         validSpinAmount(award.entryDiamonds) &&
+        // server-limit-ok: the two wheel awards there are, a game and a Super game (CHECK 1 or 2).
         [1, 2].includes(award.boostMultiplier) &&
         budget.base === award.entryDiamonds * award.boostMultiplier
       : validSpinAmount(budget.base) &&

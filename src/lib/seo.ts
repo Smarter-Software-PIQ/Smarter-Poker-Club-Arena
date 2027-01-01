@@ -28,11 +28,13 @@ import { FAQ_ITEMS } from '../pages/helpContent';
 
 export const SITE_NAME = 'Smarter.Poker';
 /**
- * Poker Arena's own 1200x630 share card (discoverability phase 6, 2026-09-17),
- * served by the World Hub from public/images/og-poker-arena.jpg. Before this
- * every arena link previewed as the generic Smarter.Poker poster.
+ * The 1200x630 share card, drawn by the World Hub (/api/og/club-game) in the
+ * same forged-chrome chassis as a shared table or tournament (2026-12-31).
+ * Until then every arena page shared one static September picture. The words
+ * are the World Hub's, chosen by `page`; an unknown page draws the home card.
  */
-export const DEFAULT_OG_IMAGE = `${WEB_ORIGIN}/images/og-poker-arena.jpg`;
+export const SHARE_CARD_URL = `${WEB_ORIGIN}/api/og/club-game`;
+export const DEFAULT_OG_IMAGE = `${SHARE_CARD_URL}?page=home`;
 export const ROBOTS_INDEX =
   'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 export const ROBOTS_NOINDEX = 'noindex, nofollow';
@@ -148,6 +150,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'Answers To The Most Common Poker Arena Questions: Accounts, Joining And Running Clubs, Cash Games And Tournaments, Rewards, Fair Gaming And Player Safety.',
     canonicalPath: '/help',
+    image: `${SHARE_CARD_URL}?page=help`,
     jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }]), helpFaqPage()],
   },
   '/legal': {
@@ -155,6 +158,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'The Poker Arena Legal Center: Terms Of Service, Privacy Policy, Fair Gaming Standards And Club Promotion Rules For Smarter.Poker Private Poker Clubs.',
     canonicalPath: '/legal',
+    image: `${SHARE_CARD_URL}?page=legal`,
     jsonLd: breadcrumbs([ARENA_CRUMB, { name: 'Legal Center', path: '/legal' }]),
   },
   '/legal/tos': {
@@ -162,6 +166,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'The Terms Of Service For Playing In And Operating Private Poker Clubs On Poker Arena At Smarter.Poker.',
     canonicalPath: '/legal/tos',
+    image: `${SHARE_CARD_URL}?page=tos`,
     jsonLd: breadcrumbs([
       ARENA_CRUMB,
       { name: 'Legal Center', path: '/legal' },
@@ -173,6 +178,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'How Poker Arena Collects, Uses And Protects Player Information Across Smarter.Poker Private Poker Clubs.',
     canonicalPath: '/legal/privacy',
+    image: `${SHARE_CARD_URL}?page=privacy`,
     jsonLd: breadcrumbs([
       ARENA_CRUMB,
       { name: 'Legal Center', path: '/legal' },
@@ -184,6 +190,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'The Fair Gaming Standards Behind Every Poker Arena Table: Server Side Shuffling, Collusion Detection, Anti Cheat Monitoring And Dispute Resolution.',
     canonicalPath: '/legal/fair-gaming',
+    image: `${SHARE_CARD_URL}?page=fair-gaming`,
     jsonLd: breadcrumbs([
       ARENA_CRUMB,
       { name: 'Legal Center', path: '/legal' },
@@ -195,6 +202,8 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'See How Promo Chips Work In Poker Arena: Play Right Away, Then Pay Fees To Cash Out Your Winnings And Your Free Chips.',
     canonicalPath: '/legal/promo-chips',
+    // The two fee multiples on the card. The indexable law test holds them to the published rules.
+    image: `${SHARE_CARD_URL}?page=promo-chips&fees=4&wins=2`,
     jsonLd: breadcrumbs([
       ARENA_CRUMB,
       { name: 'Legal Center', path: '/legal' },
@@ -207,6 +216,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'The Rules That Govern Club Promotions, Bonuses And Jackpots Inside Poker Arena Private Poker Clubs On Smarter.Poker.',
     canonicalPath: '/legal/promotions',
+    image: `${SHARE_CARD_URL}?page=promotions`,
     jsonLd: breadcrumbs([
       ARENA_CRUMB,
       { name: 'Legal Center', path: '/legal' },
@@ -392,7 +402,7 @@ export function applySeo(entry: SeoEntry): void {
   for (const [key, value] of Object.entries({
     width: entry.brandedShare ? '1254' : '1200',
     height: entry.brandedShare ? '1254' : '630',
-    type: entry.brandedShare ? 'image/png' : 'image/jpeg',
+    type: 'image/png',
     alt: entry.brandedShare ? 'KINGS CLUB Logo' : 'Poker Arena On Smarter.Poker',
   })) {
     upsertMeta(`meta[property="og:image:${key}"]`, { property: `og:image:${key}` }, value);

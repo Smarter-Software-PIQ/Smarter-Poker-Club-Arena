@@ -133,7 +133,9 @@ describe('Item 1 - a running tournament can be watched', () => {
       expect(playersQuery).toMatch(/\btable_id\b/);
       const reader = code(read('src/services/readTournamentStandings.ts'));
       expect(reader).toContain(".from('tournament_players_public')");
-      expect(reader).toContain('.select(projection)');
+      expect(reader).toContain(
+        '.select(namedField ? `${projection}, listed:ca_listed_profiles!user_id(id)` : projection)'
+      );
       expect(src).toMatch(/table_id: \(e\.table_id as string \| null\) \|\| null/);
     }
 
@@ -205,7 +207,9 @@ describe('Item 1 - a running tournament can be watched', () => {
       'TablesTab',
       'RewardsTab',
     ]) {
-      expect(src).toMatch(new RegExp(`<${tab} \\{\\.\\.\\.tabProps\\} />`));
+      // Overview and rewards calculate real field totals, including unnamed entrants.
+      const field = tab === 'DetailOverviewTab' || tab === 'RewardsTab' ? ' entries={entries}' : '';
+      expect(src).toContain(`<${tab} {...tabProps}${field} />`);
     }
   });
 });
@@ -228,13 +232,17 @@ describe('Items 2 and 3 - exactly one, styled, buy-in confirmation', () => {
 
   it('the shared dialog is mounted once at the app root', () => {
     const src = code(read(APP));
-    expect(src).toMatch(/import \{ SignUpHost \} from '\.\/components\/tournament\/signUpDialog'/);
+    expect(src).toMatch(
+      /const SignUpHost = lazyWithRetry\(\(\) =>\s*import\('\.\/components\/tournament\/signUpDialog'\)/
+    );
     expect((src.match(/<SignUpHost \/>/g) || []).length).toBe(1);
   });
 
+  // Run for real in tests/a-question-waits-for-its-window.law.test.tsx.
   it('a dialog that cannot mount resolves false rather than registering unasked', () => {
     const src = code(read(SIGNUP_TSX));
-    expect(src).toMatch(/if \(!enqueue\)[\s\S]{0,200}resolve\(false\)/);
+    expect(src).toMatch(/if \(enqueue\) enqueue\(req\);\s*else waitForHost\(req\);/);
+    expect(src).toMatch(/SignUpHost not mounted - resolving false'\);\s*req\.resolve\(false\);/);
   });
 
   it('the modal is actually styled, centered, and has depth', () => {
@@ -408,7 +416,9 @@ describe('Item 7 - amounts default to actual totals, never BB', () => {
   it('the BB sub-label is gated on the user setting', () => {
     const src = code(read(ACTION_TSX));
     expect(src).toMatch(/const asBB = \(n: number\): string \| null =>\s*showStackInBB \?/);
-    expect(src).toMatch(/!amountTyping && asBB\(raiseAmount\)/);
+    expect(src).toMatch(
+      /const sizingBB =\s*showStackInBB &&[\s\S]{0,80}: 0;[\s\S]*!amountTyping && sizingBB > 0 &&/
+    );
   });
 
   it('the slider cap prints chips unless BB is switched on', () => {

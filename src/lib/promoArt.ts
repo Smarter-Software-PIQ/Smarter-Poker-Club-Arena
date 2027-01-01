@@ -57,7 +57,8 @@ export const promoBannerUrl = (key: PromoBanner | PromoDoorBanner) =>
   file(key === 'header' ? 'promo-header-hero' : `promo-banner-${key}`);
 /** The Promotions page's own mast: the header painting recut as a wide strip. */
 export const promoMastUrl = () => file('promo-mast');
-export const promoIconUrl = (key: PromoIcon) => file(`promo-icon-${key}`);
+export const promoIconUrl = (key: PromoIcon) =>
+  key === 'refer-a-friend' ? mediaUrl('images/welcome-friend.webp') : file(`promo-icon-${key}`);
 export const promoEmblemUrl = (key: PromoEmblem) => file(`promo-emblem-${key}`);
 
 /** A picture that will not load shows the club's own art, never a broken image. */

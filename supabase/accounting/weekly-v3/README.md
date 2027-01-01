@@ -13,3 +13,6 @@ The ordered forward components live outside `supabase/migrations` to prevent an 
 Before activation, the protected plan must qualify exact live preimages and schema dependencies, compatible receipt readers and daemon rollout order, all required checks on final source, commercial allocation terms, historical exception disposition, complete P&L evidence, migration rollback boundaries, and the publication/observation path. Missing terms or incomplete evidence must remain visible blocked work. It must never become an invented balance, guessed rate or silent successful close.
 
 After any successful financial run, reverse migration is not a financial rollback. Preserve immutable sources, period claims, paid receipts, invoices and notifications. A corrective change requires reconciled forward action with explicit authority; it must not delete evidence or repeat already posted transfers.
+
+Since 2026-12-31 `fn_cashout_approve_v2` and `fn_cashout_release_v2` are defined by migration 20261231195223: the same
+wrappers, plus a refusal of a release-test account in a real club. The money function they call is unchanged.

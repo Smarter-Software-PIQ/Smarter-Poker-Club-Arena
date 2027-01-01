@@ -6,6 +6,8 @@
 
 Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-engine-launch) for candidate selection, certification, activation and verification, and [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md) for the step-by-step procedure an agent follows unprompted. Hourly tournament breaks remain independent.
 
+**What waits for an engine cutover, and what never does (owner, December 22, 27 and 28, 2026).** Dan, December 28: "NO, THIS DOESN'T TOUCH THE POKER ENGINE! SO YOU ARE NOT REQUIRED TO WAIT". Push, merge and publish as soon as the checks pass: client, World Hub, docs, tests, signup, promotions, rewards, VIP, referrals, messages, reports, and every database change that does not alter the poker engine. Only two things wait: the engine program itself, and a database file whose own "Migration merge window" check says "Engine DB change (name)". That one file waits; nothing else in your task does. Put it in a pull request of its own, publish the rest now, and never tell the owner that a non-engine change is waiting for a cutover. If the check holds a file that does not touch the engine, the check is wrong: fix `scripts/ci/non-engine-migration.mjs` with a case in its law test, do not wait.
+
 **Non-engine delivery: push, publish, verify and finish immediately; never wait for an engine window.** Apply the maintenance cutover only to an actual engine replacement or a specifically identified dependency on new engine behavior. A Club Arena client using existing engine APIs, an unrelated pending engine release, and a generic engine-health check do not create that dependency. Required checks and normal client publication/live proof still apply.
 
 > **Current owner instruction (September 17):** Use [PUBLISHING.md](PUBLISHING.md) for the active push, protected merge, publication and live-verification procedure. Each authorized agent owns its delivery independently and may work and publish in parallel. There is no restoration-owner approval or numbered release queue. This later owner instruction supersedes conflicting historical release directions below. Retired local/custom publishers, autopilot, watchdog/repair release paths and external error telemetry remain inactive. Preserve required technical checks, production safeguards and other agents’ work. The human-only approval restriction is revoked; Silent Revert Guard reports findings for review and is not a merge gate.
@@ -473,6 +475,13 @@ lives on work nobody has merged yet, which no clock can see.
 It writes the file from the correct skeleton too, including the single-
 transaction requirement from the production DDL policy in section 2.
 
+### Ask every rule before you push (2027-01-01)
+
+`node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/<file>.sql`
+takes seconds and prints every reason at once: a missing function probe, an undeclared post-image, grants, cron
+and index rules. CI runs the same command in its first check, drafts included. In one day 21 branches paid for a
+full test batch to learn one of these.
+
 ---
 
 ## 5. CODE SAFETY RULES
@@ -683,6 +692,22 @@ features, same functionality, same pauses, same timers, same rules.
 Anything where horses would be reported as opt-in (a `p_include_horses`
 parameter) MUST default to **true**.
 
+### The one prize exception (owner decision, December 30, 2026)
+
+A UNION leaderboard's prizes go to real players. Dan was shown a written list
+whose first item was "Prizes go to real players only; Horses stay ranked", with
+the line "That also approves the two changes that are your call: Horses can't
+win prizes, and the 500 chips pay 10 places instead of 3". He answered at 21:47
+Chicago: "FULLY BUILD, FIX AND ENHANCE ALL OF THESE". The week before, the best
+Horse had dealt 8,810 hands and the best real player 901.
+
+It is this and nothing more: weekly and monthly prizes of a union's own board,
+rounds from January 3, 2027. A Horse keeps its rank, its history, and every
+other prize, refund, bounty, jackpot and rakeback. A club's own board is not
+covered. The rule lives in one function,
+`smarter_private.leaderboard_pays_real_players`; `false` turns it off. Do not
+read it as permission to leave Horses out of anything else.
+
 ### Why this rule exists
 
 On 2026-08-27 I wrote `AND NOT COALESCE(p.is_horse, false)` into
@@ -743,13 +768,6 @@ member. `grant_lifetime_vip_monthly_diamonds` reads `is_horse` for that one
 purpose. Nothing already granted is taken back, a horse keeps its lifetime VIP
 and every other benefit, and the combined activity cap of the same day applies
 to horses and people identically. This exception is not a precedent.
-
-**4. Heads-up matches: 25 CHIPS IS A HORSE'S MAXIMUM, UNTIL FURTHER NOTICE
-(owner orders December 27, 2026: "THATS THE MAX A HORSE CAN PLAY", "OFF THE 50
-AND 100").** No horse is seated in a two-seat game priced over 25, fee included.
-`fn_seat_horse_in_seat_first_game` refuses it (`horse_heads_up_limit`). Only the
-owner lifts it. Not a precedent.
-`docs/changelog/2026-12-27-horses-sit-out-heads-up-over-twenty-five.md`.
 
 ### Previously open, now closed
 
@@ -1061,6 +1079,29 @@ result has no reader.
 **If you add a workflow, either put it in the ruleset or accept that only this
 detector will ever tell you it broke.**
 
+**ADDED 2026-12-30, the same rule inside the engine.** The Nightly 35K froze for
+40 minutes and the owner heard it from a player
+(`docs/changelog/2026-12-30-nightly-35k-restart-loop.md`). Four facts that
+record cost, each with the file that proves it:
+
+- `reportError(error, 'Some.key')` is `console.error` and nothing else
+  (`server/src/services/errorReporter.ts`). It pages nobody. A new key is a log
+  line, not an alert.
+- The owner's Messenger and bell page is gated by
+  `public.fn_ca_owner_page_kind` (newest definition:
+  `supabase/migrations/20261226034839_a_money_freeze_reaches_the_owner_and_a_clear_starts_the_coun.sql`;
+  law `tests/a-real-alert-reaches-the-owner.law.test.ts`). A new alert name
+  reaches him only when that function maps it to a kind; until then it sits in
+  `operational_alert_events`.
+- A tournament's database-lane state (its bound, its queue, its parked calls)
+  lives in the engine process (`server/src/services/supabase/eventDatabaseBulkhead.ts`).
+  No database query shows it; read `eventDbBulkhead` on `/health`. An engine
+  restart empties it, which is why the restart cleared that jam.
+- Time a call spent in that queue is never database time. A controller that
+  reads it as a slow database lowers the bound and feeds its own queue. Laws:
+  `server/src/services/supabase/queueWaitIsNotDatabaseSlowness.law.test.ts` and
+  `server/src/services/supabase/aRequestThatNeverLeftHasNoDatabaseTime.law.test.ts`.
+
 ---
 
 ## 10.86 A SIGNAL THAT ANSWERS WHEN IT DOES NOT KNOW (2026-09-06, BINDING)
@@ -1245,6 +1286,31 @@ disappear. It is not a ban on Dan's own tooling.
 Before the first push of any pull request that adds or changes a Horse option, run
 `scripts/ops/horse-option-preflight.sh <option> --base origin/main` and fix every FAIL it names (read
 `docs/ops/horse-option-preflight.md`); it reads and runs tests only.
+
+---
+
+## 10.91 A CHIP MOVE IS ONE TAP, AND IT FOLLOWS THE CHIPS (Dan, 2026-12-31, BINDING)
+
+**Dan, verbatim: "TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY
+NEED TO AUTO SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT".**
+
+On 2026-12-31 he sent 2,500 into a super agent's Agent Wallet by mistake. Claim Back opened on the empty Player
+Wallet (it always did, without reading balances), queued the claim there, refused his next try as "already open",
+and needed a release and a third try. Rules for every form that sends, claims or pulls chips:
+
+1. **Never choose a wallet without reading the balances.** The opening wallet comes from `preferredClaimSource`
+   and the claim from `planInstantClaim` (`src/services/ownerWalletClaim.ts`); each opening reads fresh.
+2. **No second confirmation and no "release it first".** One tap submits. The viewer's own earlier waiting claim
+   on the wallet is replaced by the new one (`fn_cancel_owner_wallet_claim`, then one resend), never a refusal.
+3. **A claim never leaves a future auto-collect behind unless the owner ticked it by name.** An unasked remainder
+   is released in the same tap. This keeps what the December 12 confirmation protected (the 140.69 stacked on one
+   player on 2026-12-11) without the step.
+4. **The duplicate-send failsafe stays** (owner order 2026-12-29, `cashierDuplicateSendGuard.ts`), and so do the
+   confirmations on moves that cannot be undone (diamond gifts, a bankroll surrender).
+
+Pinned by `tests/claim-back-follows-the-chips.law.test.ts` and
+`tests/owner-wallet-claim-single-open-per-wallet.law.test.ts`;
+`docs/changelog/2026-12-31-a-chip-move-is-one-tap.md`.
 
 ---
 
@@ -1592,10 +1658,21 @@ it kept drifting for another 135 commits.
    and HEAD last, and a `reference-transaction` refusal of the HEAD update
    (measured on Apple git 2.50.1) leaves the tree and index on the target
    branch with HEAD still on `main` - the half-switched "everything staged"
-   state of rule 1, which is worse than the checkout. So no such guard is
-   built. Claim a worktree with `scripts/agent-workspace.sh` and switch
-   branches only there; `guard-shared-clone.sh` still refuses any commit or
-   push from the shared clone, and the freshness check names its branch.
+   state of rule 1, which is worse than the checkout. Since 2026-12-30 Claude
+   Code's Bash tool refuses the command before git runs
+   (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the Mac's
+   `host_terminal` starts in the home folder. Since 2026-12-31 git itself
+   refuses `switch`, `checkout <branch>`, `reset --hard` and every `stash`
+   that touches files there, whatever typed them: `core.fsmonitor`, set only
+   in that clone's own `config.worktree`, names
+   `operations/ops-mac/ca-shared-clone-guard`, which git starts before it
+   rewrites anything (law: `tests/git-itself-keeps-the-shared-clone-on-main`).
+   `git merge --ff-only origin/main`, `git switch main` and file checkouts
+   pass. A repair under rule 2, inventoried first, names itself with
+   `git -c core.fsmonitor=false reset --hard ...`. Claim a worktree with
+   `scripts/agent-workspace.sh` and switch branches only there;
+   `guard-shared-clone.sh` still refuses any commit or push from the shared
+   clone, and the freshness check names its branch.
 
 ---
 
@@ -1653,6 +1730,11 @@ which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
 Mac: six at once took the load average to 41 and left half-made trees behind.
 A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
+Since 2026-12-30 a new worktree leaves out `docs/evidence` and
+`server/release-evidence` (45% of all files). They are not deleted: a commit
+carries them unchanged. `git sparse-checkout add <folder>` brings back one
+folder, `git sparse-checkout disable` all of it; a new evidence file is staged
+with `git add --sparse <file>`.
 
 ---
 

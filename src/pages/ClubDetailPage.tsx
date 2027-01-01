@@ -1,5 +1,6 @@
 import { SHARK_CLUB_ID } from '../lib/constants';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
@@ -41,6 +42,7 @@ import { withClubContext } from '../utils/clubScopedPath';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import { retryFetch } from '../utils/retryFetch';
 import { sanitizeInput } from '../utils/sanitizeInput';
+import { clubNameProblem } from '../utils/clubName';
 import { reportError } from '../utils/errorReporter';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { fetchAllRows } from '../utils/fetchAllRows';
@@ -175,7 +177,7 @@ const Icons = {
         y="15"
         fontSize="14"
         fontWeight="700"
-        fill="#fbbf24"
+        fill="#86daff"
         fontFamily="Rajdhani, monospace"
       >
         %
@@ -290,11 +292,11 @@ const RoleBadge = ({ role }: { role: string }) => (
 const StatusBadge = ({ status }: { status: string }) => {
   const colors: Record<string, string> = {
     active: '#10b981',
-    pending: '#f59e0b',
+    pending: '#0b6fd6',
     suspended: '#ef4444',
     running: '#10b981',
     waiting: '#6b7280',
-    paused: '#f59e0b',
+    paused: '#0b6fd6',
   };
   return (
     <span className={styles.statusBadge} style={{ backgroundColor: colors[status] || '#6b7280' }}>
@@ -474,7 +476,7 @@ export default function ClubDetailPage() {
           const age = parsed.cachedAt ? Date.now() - parsed.cachedAt : Infinity;
           if (parsed.club && age < SWR_TTL_MS) {
             setClub(parsed.club);
-            if (parsed.members) setMembers(parsed.members);
+            // Member eligibility must always be checked against the current directory.
             if (parsed.tables) setTables(parsed.tables);
             setLoading(false); // Show cached data instantly
             // Mark initial load done so loadClubData() won't re-show skeleton
@@ -566,7 +568,7 @@ export default function ClubDetailPage() {
           const pendingAvatarMap: Record<string, string | null> = {};
           if (pendingIds.length > 0) {
             const { data: pendingProfiles, error: pendingProfilesError } = await supabase
-              .from('profiles')
+              .from('ca_listed_profiles')
               .select('id, avatar_url:arena_avatar_url')
               .in('id', pendingIds);
             if (pendingProfilesError) {
@@ -579,15 +581,17 @@ export default function ClubDetailPage() {
           }
           if (!isMounted) return;
           setPendingMembers(
-            pendingRows.map((m: any) => ({
-              userId: m.user_id,
-              /* fn_list_pending_members resolves the arena name server-side
+            pendingRows
+              .filter((m: any) => Object.prototype.hasOwnProperty.call(pendingAvatarMap, m.user_id))
+              .map((m: any) => ({
+                userId: m.user_id,
+                /* fn_list_pending_members resolves the arena name server-side
                  now, so display_name here is already the alias. */
-              username: m.display_name || m.username || 'Unknown',
-              avatarUrl: pendingAvatarMap[m.user_id] ?? undefined,
-              role: m.role || 'member',
-              joinedAt: m.created_at,
-            }))
+                username: m.display_name || m.username || 'Unknown',
+                avatarUrl: pendingAvatarMap[m.user_id] ?? undefined,
+                role: m.role || 'member',
+                joinedAt: m.created_at,
+              }))
           );
         } catch (e) {
           reportError(e, 'ClubDetailPage.Failed_to_load_pending_members');
@@ -727,7 +731,6 @@ export default function ClubDetailPage() {
 
     try {
       // Hoisted for SWR cache write at the end
-      let mappedMembers: ClubMember[] = [];
       let mappedTables: ClubTable[] = [];
 
       // Load club from Supabase
@@ -812,27 +815,28 @@ export default function ClubDetailPage() {
       if (memberData) {
         const mUserIds = memberData.map((m: any) => m.user_id);
         const memberProfileMap: Record<string, any> = {};
-        if (mUserIds.length > 0) {
+        for (let start = 0; start < mUserIds.length; start += 100) {
           const { data: mProfiles, error: mProfilesError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
-            .in('id', mUserIds);
+            .in('id', mUserIds.slice(start, start + 100));
           if (mProfilesError) {
-            reportError(mProfilesError, 'ClubDetailPage.member_profiles_fetch');
+            throw mProfilesError;
           } else if (mProfiles) {
             for (const p of mProfiles) memberProfileMap[p.id] = p;
           }
         }
-        const mappedMembersResult: ClubMember[] = memberData.map((m: any) => ({
-          id: m.user_id,
-          username: playerDisplayName(memberProfileMap[m.user_id]),
-          avatarUrl: memberProfileMap[m.user_id]?.avatar_url ?? undefined,
-          role: m.role || 'member',
-          chipBalance: m.chip_balance || 0,
-          status: m.status || 'active',
-          joinedAt: m.created_at,
-        }));
-        mappedMembers = mappedMembersResult;
+        const mappedMembersResult: ClubMember[] = memberData
+          .filter((m: any) => memberProfileMap[m.user_id])
+          .map((m: any) => ({
+            id: m.user_id,
+            username: playerDisplayName(memberProfileMap[m.user_id]),
+            avatarUrl: memberProfileMap[m.user_id]?.avatar_url ?? undefined,
+            role: m.role || 'member',
+            chipBalance: m.chip_balance || 0,
+            status: m.status || 'active',
+            joinedAt: m.created_at,
+          }));
         if (getIsMounted && !getIsMounted()) return;
         setMembers(mappedMembersResult);
 
@@ -924,13 +928,11 @@ export default function ClubDetailPage() {
         setClub((prev) => (prev ? { ...prev, activeTableCount: activeCount } : null));
       }
       // SWR: cache the loaded data for instant display on revisit
-      // IMPORTANT: use local vars (mappedMembers, mappedTables), NOT React state
-      // (members, tables) which hold stale closure values from the previous render
+      // Persist table and club data only. Names can disappear between visits.
       if (clubId) {
         try {
           const cachePayload = {
             club: mappedClub,
-            members: mappedMembers.slice(0, 100),
             tables: mappedTables.map((t: ClubTable) => ({ ...t })),
             cachedAt: Date.now(),
           };
@@ -940,6 +942,7 @@ export default function ClubDetailPage() {
         }
       }
     } catch (error) {
+      if (!getIsMounted || getIsMounted()) setMembers([]);
       reportError(error, 'ClubDetailPage.Error_loading_data');
       // Clear stale session cache on error to prevent ghost data on next visit
       try {
@@ -979,6 +982,11 @@ export default function ClubDetailPage() {
         allow_run_it_twice: settingsForm.allowRunItTwice,
         allow_rabbit_hunt: settingsForm.allowRabbitHunt,
       };
+      const nameProblem = updates.name === club.name ? null : clubNameProblem(updates.name);
+      if (nameProblem) {
+        toast.error(nameProblem);
+        return;
+      }
       await ClubsService.updateClub(clubId, updates);
       toast.success('Settings saved successfully!');
       masterBus.emit('CLUB_UPDATED', { clubId });
@@ -1123,11 +1131,11 @@ export default function ClubDetailPage() {
         <div className={styles.heroGradient} />
         <div className={styles.heroContent}>
           <div className={styles.heroAvatar}>
-            {club.avatarUrl ? (
-              <img src={club.avatarUrl} alt={club.name} />
-            ) : (
-              <span>{club.name.charAt(0).toUpperCase()}</span>
-            )}
+            <ClubLogoImage
+              src={club.avatarUrl}
+              alt={club.name}
+              fallback={<span>{club.name.charAt(0).toUpperCase()}</span>}
+            />
           </div>
           <div className={styles.heroInfo}>
             <h1 className={styles.heroTitle}>{club.name}</h1>
@@ -1184,7 +1192,7 @@ export default function ClubDetailPage() {
             className={styles.heroActionBtn}
             onClick={() => navigate(`/clubs/${clubId}/announcements`)}
             title="Announcements"
-            style={{ color: '#fbbf24' }}
+            style={{ color: '#86daff' }}
           >
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
               <path
@@ -1226,7 +1234,7 @@ export default function ClubDetailPage() {
           value={`${club.settings.defaultRakePercent}%`}
           label="Rake"
           icon={Icons.rake}
-          accent="#fbbf24"
+          accent="#86daff"
         />
       </section>
 
@@ -1583,12 +1591,12 @@ export default function ClubDetailPage() {
                 style={{
                   marginBottom: 16,
                   padding: 12,
-                  border: '1px solid rgba(245,158,11,0.4)',
+                  border: '1px solid rgba(134,218,255,0.4)',
                   borderRadius: 10,
-                  background: 'rgba(245,158,11,0.06)',
+                  background: 'rgba(134,218,255,0.06)',
                 }}
               >
-                <h4 style={{ margin: '0 0 10px', color: '#f59e0b', fontSize: '0.9rem' }}>
+                <h4 style={{ margin: '0 0 10px', color: '#86daff', fontSize: '0.9rem' }}>
                   Pending Requests ({pendingMembers.length})
                 </h4>
                 {pendingMembers.map((pm) => (

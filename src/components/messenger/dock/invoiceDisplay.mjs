@@ -149,9 +149,30 @@ export function weeklyInvoiceCalculation(row) {
       line('Agent Top-Up At Issue', snapshot.issued_amount),
     ];
   } else if (row.kind === 'union' && collection?.version === 1) {
+    // Every stored number behind the amount, in the World Hub card's words. A
+    // figure an older invoice did not store is left out, never shown as zero.
+    const split = snapshot.weekly_player_results;
+    const rake = snapshot.weekly_rake;
+    const stored = (label, value) => (Number.isFinite(value) ? [line(label, value)] : []);
+    const result = (game, loss) =>
+      Number.isFinite(loss)
+        ? [line(`${game} Players ${loss < 0 ? 'Won' : 'Lost'}`, Math.abs(loss))]
+        : [];
+    const promo = (label, value) => (value > 0 ? [line(label, value)] : []);
     lines = [
+      ...result('Cash Game', split?.cash_net_loss),
+      ...result('Tournament', split?.tournament_net_loss),
       signed(collection.player_win_loss, 'Players Won', 'Players Lost', 'Player Result'),
+      ...stored('Rake Generated', rake?.rake_generated),
+      ...stored('Union Fee Kept', rake?.union_fee_kept),
       line('Club Rakeback Credit', collection.rakeback_credit),
+      ...promo('Promo Lost In Cash Games', collection.promo_cash),
+      ...promo('Promo Lost In Tournaments', collection.promo_event),
+      ...promo('Promo Used On Tournament Fees', collection.promo_fees),
+      ...promo('Union Promo Credit', collection.union_promo_credit),
+      ...(collection.promo_credit_carried > 0
+        ? [line('Prior Balance Carried', collection.promo_credit_carried)]
+        : []),
       signed(
         collection.net_before_advances,
         'Due To Union Before Advances',
@@ -185,12 +206,58 @@ export function weeklyInvoiceCalculation(row) {
         )
       );
     }
+    if (Number.isFinite(split?.eco_charge)) {
+      const games = {
+        cash: 'Cash Games',
+        tournament: 'Tournaments',
+        spin: 'Spins',
+        sng: 'Sit And Gos',
+        satellite: 'Satellites',
+      };
+      for (const part of Array.isArray(snapshot.eco_components) ? snapshot.eco_components : []) {
+        if (!Number.isFinite(part?.amount) || part.amount === 0) continue;
+        lines.push(line(`ECO On ${games[part.activity] || 'Other Games'}`, Math.abs(part.amount)));
+      }
+      const eco = split.eco_charge;
+      const label =
+        eco > 0 ? 'ECO Charge To Club' : eco < 0 ? 'ECO Credit To Club' : 'ECO Adjustment';
+      lines.push(line(`${label} (Excluded From Amount Due)`, Math.abs(eco)));
+    }
   } else return null;
   return lines;
 }
 
 export function remainingAmount(row) {
   return finite(row?.remaining);
+}
+
+/** Compact promo-credit and carryover offset figures for the invoice card face. */
+export function invoicePromoOffsetSummary(row) {
+  const collection = row?.calculation?.weekly_collection;
+  if (!collection || typeof collection !== 'object') {
+    return { promoCredit: 0, promoCarried: 0 };
+  }
+  const promoCredit = finite(collection.union_promo_credit) ?? 0;
+  const promoCarried = finite(collection.promo_credit_carried) ?? 0;
+  return {
+    promoCredit: promoCredit > 0 ? promoCredit : 0,
+    promoCarried: promoCarried > 0 ? promoCarried : 0,
+  };
+}
+
+/** Single-line copyable payment summary for off-app settlement instructions. */
+export function invoiceCopySummary(row) {
+  if (!row || typeof row !== 'object') return '';
+  const parts = [];
+  if (row.number) parts.push(row.number);
+  const title = headline(row);
+  if (title) parts.push(title);
+  const amountValue =
+    row.calculation && row.status !== 'paid' && row.remaining != null ? row.remaining : row.owed;
+  if (finite(amountValue) !== null) parts.push(formatChips(amountValue));
+  const week = formatWeek(row.period_start, row.period_end);
+  if (week) parts.push(`Week ${week}`);
+  return parts.join(' · ');
 }
 
 export function receiptActorName(receipt) {
@@ -214,13 +281,40 @@ export function remainingOf(row) {
   return finite(row?.remaining) ?? 0;
 }
 
-/** The payee (or anyone the server allows) can record the remaining balance as received. */
+/** Only the account that issued the invoice; the server decides and says so. */
 export function canMarkPaid(row) {
   return Boolean(row?.can_mark_paid) && !row?.nothing_owed && remainingOf(row) > 0;
 }
 
-/** The payer sees that the other side has to confirm. */
-export function awaitingPayee(row) {
+/**
+ * A union invoice is delivered to the club, so a chat reads it as the club. Mark
+ * As Paid and corrections live in the union's own Invoices folder, even for a
+ * person who also runs the union (owner, 2026-12-31). World Hub's clubSideRow.
+ */
+export function clubSideRow(row) {
+  if (row?.kind !== 'union') return row;
+  const receipts = Array.isArray(row.receipts)
+    ? row.receipts.map((receipt) =>
+        receipt?.can_correct ? { ...receipt, can_correct: false } : receipt
+      )
+    : row.receipts;
+  return {
+    ...row,
+    receipts,
+    can_mark_paid: false,
+    decide_in_issuer_folder: row.can_mark_paid === true,
+  };
+}
+
+/** What the billed side says it sent. It changes no balance. */
+export function paymentReportLine(report) {
+  if (!report || !Number.isFinite(Number(report.amount))) return null;
+  const when = formatChicago(report.reported_at);
+  return `${receiptActorName(report)} Reported ${formatChips(report.amount)} Sent${when ? ` · ${when}` : ''}`;
+}
+
+/** Anyone else who can read an open invoice waits for its issuer. */
+export function awaitingIssuer(row) {
   const status = String(row?.status || '').toLowerCase();
   return (
     !row?.can_mark_paid &&
@@ -228,6 +322,14 @@ export function awaitingPayee(row) {
     remainingOf(row) > 0 &&
     (status === 'unpaid' || status === 'partial' || status === 'overdue' || status === '')
   );
+}
+
+/** The issuer confirms what it paid when it is the side that owes, otherwise what it received. */
+export function confirmLabel(row) {
+  const amount = formatChips(remainingOf(row));
+  return row?.issuer_name && row.issuer_name === row.payer_name
+    ? `Confirm ${amount} Paid To ${row.payee_name || 'The Payee'}`
+    : `Confirm ${amount} Received`;
 }
 
 export function headline(row) {

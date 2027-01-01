@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '../..');
 const MIG_FILE = join(
@@ -34,16 +35,7 @@ const MIG_FILE = join(
   'supabase/migrations/20261203102431_roster_funding_lateral_selftest_timeout_and_horse_lightning_.sql'
 );
 
-const bin = [
-  process.env.PG_BIN,
-  process.env.PG17_BINDIR,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/opt/homebrew/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-  '/usr/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
+const bin = postgresBin();
 
 const scratchParent =
   process.env.PG_SCRATCH_PARENT ||

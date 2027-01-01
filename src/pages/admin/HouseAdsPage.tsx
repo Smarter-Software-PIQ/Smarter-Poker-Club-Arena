@@ -29,6 +29,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { publicOrigin } from '../../lib/appBase';
+import { AdCampaignService } from '../../services/AdCampaignService';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { callClubArenaApi } from '../../services/clubArenaApi';
 import { confirmDialog } from '../../components/common/confirmDialog';
@@ -39,6 +41,7 @@ import CampaignQueue from '../../components/ads/CampaignQueue';
 import PageBar from '../../components/help/PageBar';
 import '../AdminDashboardPage.css';
 import { isPlatformStaffRole } from '../../utils/platformRoles';
+import { cutFixed } from '../../utils/format';
 
 interface AdRow {
   id: string;
@@ -65,6 +68,8 @@ interface AdRow {
   ends_at: string | null;
   weight: number;
   created_at: string;
+  /* When staff approved it for the lobby. Changing its picture, words or link clears it. */
+  approved_at?: string | null;
 }
 
 interface PlacementRow {
@@ -179,12 +184,17 @@ const CATEGORIES = [
   'other',
 ] as const;
 
+/** The lobby's rotating ad. Its ads show only once approved. */
+const LOBBY_SLOT = 'lobby_feature';
+const LOBBY_SHAPE = { width: 1080, height: 135, label: 'Lobby Ad', maxBytes: 614400 };
+
 const SLOTS = [
   { id: 'lobby_strip', label: 'Lobby Strip' },
   { id: 'session_summary', label: 'Session Summary' },
   { id: 'empty_state', label: 'Empty States' },
   { id: 'hub_promotions', label: 'Hub Promotions' },
   { id: 'table_between_hands', label: 'Table, Between Hands' },
+  { id: LOBBY_SLOT, label: 'Game Lobby, Under Club Promotions' },
 ] as const;
 
 const AUDIENCES = [
@@ -407,7 +417,13 @@ export default function HouseAdsPage() {
         setActionError(created.warning || 'The Ad Was Saved But Is Not Running Anywhere Yet.');
         setNotice(null);
       } else {
-        setNotice(editingId ? 'Saved.' : 'Created. It Is Live In The Slot You Chose.');
+        setNotice(
+          editingId
+            ? 'Saved. A Game Lobby Ad Needs Approving Again After Its Picture, Words Or Link Change.'
+            : form.slot === LOBBY_SLOT
+              ? 'Created. Approve It Below And Players Will See It.'
+              : 'Created. It Is Live In The Slot You Chose.'
+        );
       }
       resetForm();
       await load();
@@ -601,6 +617,32 @@ export default function HouseAdsPage() {
     }
   };
 
+  const handleApprove = async (ad: AdRow) => {
+    setActionError(null);
+    try {
+      await callClubArenaApi('house-ads', { id: ad.id, approve: true }, { method: 'PATCH' });
+      if (isMounted.current) setNotice('Approved. Players See It From Their Next Visit.');
+      await load();
+    } catch (e) {
+      reportError(e, 'HouseAdsPage.approve');
+      if (isMounted.current) setActionError(safeErrorMessage(e, 'Could not approve that ad.'));
+    }
+  };
+
+  const handleUpload = async (file: File | undefined) => {
+    if (!file || saving) return;
+    setActionError(null);
+    setSaving(true);
+    try {
+      const path = await AdCampaignService.uploadTo('house', 'lobby', file, LOBBY_SHAPE);
+      if (isMounted.current) setForm((f) => ({ ...f, image_url: path }));
+    } catch (e) {
+      if (isMounted.current) setActionError(safeErrorMessage(e, 'That picture did not upload.'));
+    } finally {
+      if (isMounted.current) setSaving(false);
+    }
+  };
+
   const handleEdit = (ad: AdRow) => {
     /* image_url and experiment_key are catalog fields, so unlike slot/audience
        /cap they ARE editable - the form shows them in both modes. */
@@ -684,7 +726,7 @@ export default function HouseAdsPage() {
 
   const rate = (s: StatRow | undefined) => {
     if (!s || s.impressions === 0) return '-';
-    return `${((s.clicks / s.impressions) * 100).toFixed(1)}%`;
+    return `${cutFixed((s.clicks / s.impressions) * 100, 1)}%`;
   };
 
   return (
@@ -880,6 +922,27 @@ export default function HouseAdsPage() {
                   A Path On This Site Only. An Outside Address Sends Player Device Details To
                   Somebody Else.
                 </div>
+                <label className="admin-label" htmlFor="ad-upload" style={{ marginTop: 8 }}>
+                  Or Upload A Game Lobby Picture (1080 By 135)
+                </label>
+                <input
+                  id="ad-upload"
+                  className="admin-input"
+                  type="file"
+                  accept="image/webp,image/png,image/jpeg"
+                  disabled={saving}
+                  onChange={(e) => {
+                    void handleUpload(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                {form.image_url.startsWith('/ad-creatives/') && (
+                  <img
+                    src={publicOrigin() + form.image_url}
+                    alt="The Uploaded Picture"
+                    style={{ display: 'block', width: '100%', marginTop: 8 }}
+                  />
+                )}
               </div>
               <div>
                 <label className="admin-label" htmlFor="ad-poster">
@@ -1155,6 +1218,7 @@ export default function HouseAdsPage() {
                   {ads.map((ad) => {
                     const s = stats?.[ad.id];
                     const pls = placementsByAd.get(ad.id) || [];
+                    const unapproved = !ad.approved_at && pls.some((p) => p.slot === LOBBY_SLOT);
                     return (
                       <Fragment key={ad.id}>
                         <tr>
@@ -1285,9 +1349,23 @@ export default function HouseAdsPage() {
                             <span className={ad.is_active ? 'admin-badge-green' : 'admin-badge'}>
                               {ad.is_active ? 'Live' : 'Paused'}
                             </span>
+                            {unapproved && (
+                              <div className="admin-text-secondary" style={{ fontSize: 11 }}>
+                                Lobby: Waiting For Approval
+                              </div>
+                            )}
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: 6 }}>
+                              {unapproved && (
+                                <button
+                                  type="button"
+                                  className="admin-btn admin-btn-sm"
+                                  onClick={() => void handleApprove(ad)}
+                                >
+                                  Approve
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="admin-btn admin-btn-sm admin-btn-ghost"

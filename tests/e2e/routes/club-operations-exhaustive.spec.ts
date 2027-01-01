@@ -177,12 +177,18 @@ test.describe('Reserved Admin - conditional club hamburger doors', () => {
       const dialog = await openClubHamburger(page);
       const group = dialog.locator(`section[aria-label="${link.group}"]`);
       await expect(group).toBeVisible();
+      if (link.label === 'Table Management') {
+        const action = { name: /^Table Management(?:\s|$)/ };
+        await expect(group.getByRole('button', action)).toHaveCount(1);
+        await expect(
+          dialog.locator('[aria-label="Context Actions"]').getByRole('button', action)
+        ).toHaveCount(0);
+      }
       await clickAndProve(page, group, link.label, link.target);
     });
   }
 
   const contextActions = [
-    { label: 'Table Management', target: `/clubs/${CLUB_ID}/table-management` },
     { label: 'Invite Players', target: `/clubs/${CLUB_ID}/settings` },
     { label: 'Open Finance & Risk', target: `/clubs/${CLUB_ID}/finance` },
   ];

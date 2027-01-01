@@ -57,7 +57,7 @@ describe('refreshRakeConfig single-trip club embed', () => {
 
   it('pins the fk_tables_club_id embed in ServerTableEngineBase.ts', () => {
     expect(BASE_SRC).toContain(
-      'club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id)'
+      'club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id, bbj_rake_enabled)'
     );
   });
 
@@ -93,6 +93,7 @@ describe('refreshRakeConfig single-trip club embed', () => {
       rakePercent: 4.5,
       rakeCapBB: 2.5,
       unionId: '33333333-3333-4333-8333-333333333333',
+      bbjRakeEnabled: null,
     });
   });
 
@@ -127,6 +128,7 @@ describe('refreshRakeConfig single-trip club embed', () => {
       rakePercent: 3,
       rakeCapBB: 2,
       unionId: null,
+      bbjRakeEnabled: null,
     });
   });
 });

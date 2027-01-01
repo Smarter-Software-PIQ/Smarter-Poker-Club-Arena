@@ -12,6 +12,7 @@
  *   5. ThemeSettingsModal.tsx, useTableStudioCollections.ts, and MessengerChat.jsx
  *      Realtime channel isolation and duplicate listener stacking guards.
  */
+import { TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST } from '../../src/utils/tournamentEntryWindow';
 import React from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -285,6 +286,9 @@ describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, 
       'tournament_type',
       'guaranteed_prize',
       'clubs(name)',
+      // What decides whether late registration is open, so the list can keep
+      // such an event on top (owner 2027-01-01, tournamentStartOrder.ts).
+      ...TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST.filter((column) => column !== 'status'),
     ];
     const selectMatch = src.match(/const UNION_TOURNAMENTS_SELECT\s*=\s*'([^']+)'/);
     expect(selectMatch).not.toBeNull();
@@ -478,12 +482,15 @@ describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, 
 
       // Every live tournament survives (5 active) + bounded 50 closed = 55 total.
       expect(tournaments).toHaveLength(55);
-      // Active tournaments come first, ordered REGISTERING (soonest first, NULL last) -> ANNOUNCED -> RUNNING -> COMPLETED (dated first) -> CANCELLED.
+      // Active tournaments come first in the shared start order (owner 2027-01-01,
+      // tournamentStartOrder.ts): enterable events strictly by start time whatever
+      // their status, a row with no start after them, closed running below, then
+      // finished events newest first.
       expect(tournaments.slice(0, 6).map((t) => t.id)).toEqual([
         'mtt-reg-soon',
         'mtt-reg-late',
-        'sng-reg-null',
         'mtt-announced',
+        'sng-reg-null',
         'mtt-running',
         'mtt-closed-new',
       ]);

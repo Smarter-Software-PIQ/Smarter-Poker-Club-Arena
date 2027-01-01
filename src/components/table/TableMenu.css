@@ -459,7 +459,7 @@
 
 .table-menu__action {
   animation: tableMenuActionSlideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) backwards;
-  animation-delay: calc(var(--stagger-idx, 0) * 40ms);
+  animation-delay: min(150ms, calc(var(--stagger-idx, 0) * 20ms));
 }
 
 @keyframes tableMenuActionSlideIn {
@@ -488,8 +488,8 @@
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    #SMARTERDESIGN (Dan 2026-11-27): the table drawer in the arena workspace
-   language - an ink-navy panel inside one thin chrome case, live condensed
-   lettering, every action a chrome ledger row with an ice-blue icon, the X a
+   language - an ink-navy panel inside one thin chrome case, live
+   lettering, every action a raised navy key with an ice-blue icon, the X a
    44px chrome key. Geometry, scaling, stacking and the slide-in animations
    above are unchanged (animation law: they still play).
 
@@ -501,94 +501,159 @@
    .test.ts refuses the old ancestor.
    ═══════════════════════════════════════════════════════════════════════════════ */
 .table-menu__dropdown.table-menu__dropdown {
+  --table-key-shadow:
+    inset 0 1px 0 #c8e7ff4d, inset 0 -2px 3px #0007, 0 1px 0 #000, 0 4px 7px #0008;
+  --table-key-blue: linear-gradient(180deg, #15559f, #0a326d 32%, #051931);
   background:
-    radial-gradient(ellipse at 90% -20%, #1e3853, transparent 58%),
-    linear-gradient(160deg, #0b1a2b, #030b14 72%);
-  /* The chrome case is the drawer's own border, so it stays put while the
-     actions scroll; its 19px image paints over a 6px border into the padding. */
-  border: 6px solid transparent;
-  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-case.webp') 41 / 19px
-    stretch;
-  border-radius: 0;
-  box-shadow: 0 10px 40px rgb(0 0 0 / 70%);
+    repeating-linear-gradient(135deg, transparent 0 3px, #78b8e80d 3px 4px),
+    radial-gradient(ellipse at top left, #102641, transparent 50%), #020b15;
+  border: 1px solid #536f8a;
+  border-radius: 0 12px 12px 0;
+  box-shadow:
+    inset -1px 0 #99ccff24,
+    8px 4px 32px #0009;
+  font-family: Inter, system-ui, sans-serif;
+  scrollbar-width: thin;
+  scrollbar-color: #345372 #030a13;
 }
 .table-menu__dropdown .table-menu__utility {
-  padding: calc(14px * var(--menu-scale)) calc(16px * var(--menu-scale)) 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px * var(--menu-scale)) calc(15px * var(--menu-scale));
+  background: linear-gradient(#142d49, #051226);
+  color: #f3f8ff;
+  border-bottom: 1px solid #577795;
+  font-size: calc(18px * var(--menu-scale));
 }
 .table-menu__dropdown .table-menu__close {
-  /* The drawer scales with the table layer (--menu-scale), so the 44px floor
-     scales with it (tests/e2e/mobile-lobby-chrome.spec.ts). */
-  min-width: calc(44px * var(--menu-scale));
+  min-width: calc(64px * var(--menu-scale));
   min-height: calc(44px * var(--menu-scale));
-  border: 4px solid transparent;
-  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 5px
-    stretch;
-  border-radius: 0;
-  background: linear-gradient(180deg, #1d344b, #0a1726 60%, #10243a);
-  color: #e9f1fb;
-  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
-  font-weight: 700;
+  border: 1px solid #6e98c3;
+  border-radius: 9px;
+  background: var(--table-key-blue);
+  box-shadow: var(--table-key-shadow);
+  color: #fff;
+  font-size: calc(14px * var(--menu-scale));
 }
 .table-menu__dropdown .table-menu__header {
-  margin: 0 calc(14px * var(--menu-scale));
-  border-bottom: 1px solid rgb(134 218 255 / 18%);
+  padding: calc(10px * var(--menu-scale)) calc(17px * var(--menu-scale));
+  background: #041426d9;
+  border-bottom: 1px solid #35536a;
 }
 .table-menu__dropdown .table-menu__table-name {
-  color: var(--sd-white);
-  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  color: #f5f9ff;
+  font:
+    700 calc(17px * var(--menu-scale)) / 1.25 Inter,
+    system-ui,
+    sans-serif;
 }
 .table-menu__dropdown .table-menu__header-meta {
-  color: var(--sd-silver);
+  color: #bbdaf5;
   font-variant-numeric: tabular-nums;
+  font-size: calc(13px * var(--menu-scale));
 }
 .table-menu__dropdown .table-menu__body {
-  padding: calc(8px * var(--menu-scale)) calc(14px * var(--menu-scale))
+  padding: calc(4px * var(--menu-scale)) calc(12px * var(--menu-scale))
     calc(18px * var(--menu-scale));
 }
 .table-menu__dropdown .table-menu__section:not(:last-child) {
-  border-bottom: 0;
+  border-bottom: 1px solid #6287ac44;
 }
 .table-menu__dropdown .table-menu__section-title {
-  padding: calc(8px * var(--menu-scale)) 2px calc(6px * var(--menu-scale));
-  color: var(--sd-ice);
-  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
-  font-size: calc(0.86rem * var(--menu-scale));
-  letter-spacing: 0.04em;
+  padding: calc(8px * var(--menu-scale)) 3px;
+  color: #b5e5ff;
+  font:
+    700 calc(14px * var(--menu-scale)) / 1.25 Inter,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
   text-transform: none;
+}
+.table-menu__purchase-note {
+  margin: 0 3px 10px;
+  font-size: calc(13px * var(--menu-scale));
+  line-height: 1.4;
+  color: #cbe3fa;
 }
 .table-menu__dropdown .table-menu__action {
   box-sizing: border-box;
-  margin: 0 0 calc(5px * var(--menu-scale));
-  border: 4px solid transparent;
-  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-row.webp') 13 / 6px
-    stretch;
-  border-radius: 0;
-  background: linear-gradient(108deg, #13253a, #060e18 72%);
-  color: var(--sd-ink);
-  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
-  font-size: calc(1.02rem * var(--menu-scale));
-  font-weight: 700;
+  min-height: max(44px, calc(57px * var(--menu-scale)));
+  margin: 0 0 calc(9px * var(--menu-scale));
+  padding: calc(10px * var(--menu-scale)) calc(13px * var(--menu-scale));
+  border: 1px solid #557392;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0b203b, #06172e 44%, #041125);
+  box-shadow: var(--table-key-shadow);
+  color: #f4f8ff;
+  font:
+    700 calc(16px * var(--menu-scale)) / 1.25 Inter,
+    system-ui,
+    sans-serif;
+  text-shadow: 0 2px 3px #0009;
 }
-.table-menu__dropdown .table-menu__action:active {
-  filter: brightness(0.86);
+.table-menu__dropdown .table-menu__action-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.table-menu__dropdown .table-menu__action:not(:has(.table-menu__action-badge))::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-width: 2px 2px 0 0;
+  border-style: solid;
+  border-color: #9ee4ff;
+  transform: rotate(45deg);
+  flex: none;
+  margin-right: 4px;
+}
+.table-menu__dropdown .table-menu__action[aria-checked='true'],
+.table-menu__dropdown .table-menu__action[data-table-command='table-studio'],
+.table-menu__dropdown .table-menu__action[data-table-command='desktop-install-pwa'] {
+  background: var(--table-key-blue);
+  border-color: #75baff;
+  box-shadow:
+    var(--table-key-shadow),
+    inset 0 0 9px #1885ee55;
+}
+.table-menu__dropdown .table-menu__action:enabled:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 3px 6px #0009;
 }
 .table-menu__dropdown .table-menu__action-icon {
-  color: var(--sd-ice);
+  width: calc(30px * var(--menu-scale));
+  height: calc(30px * var(--menu-scale));
+  color: #80daff;
+  filter: drop-shadow(0 2px 2px #0009);
 }
-.table-menu__dropdown .table-menu__action--danger,
+.table-menu__dropdown .table-menu__action-icon svg {
+  width: 90% !important;
+  height: 90% !important;
+}
 .table-menu__dropdown .table-menu__action--danger .table-menu__action-icon {
-  color: #ff6b78;
+  color: #ff9696;
 }
 .table-menu__dropdown .table-menu__action-badge {
-  border: 3px solid transparent;
-  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 4px
-    stretch;
-  border-radius: 0;
-  background: #07111c;
-  color: var(--sd-ice);
-  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
+  max-width: 44%;
+  overflow-wrap: anywhere;
+  border: 1px solid #506f91;
+  border-radius: 8px;
+  padding: calc(5px * var(--menu-scale)) calc(9px * var(--menu-scale));
+  background: #020e1e;
+  box-shadow:
+    inset 0 2px 4px #000a,
+    0 1px 0 #ffffff26;
+  color: #abe4ff;
+  font:
+    700 calc(13px * var(--menu-scale)) / 1.25 Inter,
+    system-ui,
+    sans-serif;
+}
+@media (prefers-reduced-motion: reduce) {
+  .table-menu__dropdown.table-menu__dropdown,
+  .table-menu__dropdown .table-menu__action {
+    animation: none;
+    transition: none;
+  }
 }
 .table-menu__dropdown .table-menu__action:focus-visible,
 .table-menu__dropdown .table-menu__close:focus-visible {
@@ -617,7 +682,7 @@
    reconnecting state in silver (it was amber; yellow is not a schema colour,
    Dan 2026-10-17). */
 .table-menu__dropdown .table-menu__action[aria-checked='true'] .table-menu__action-badge {
-  border-image-source: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp');
+  border-color: #93d9ff;
   background: linear-gradient(
     var(--sd-cobalt-top),
     var(--sd-cobalt-mid) 55%,

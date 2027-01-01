@@ -36,6 +36,7 @@ import {
   type FrameSamplerStart,
 } from './frameSampler';
 import { FLOP_FAN_TOTAL_MS, MOUNT_WINDOW_MARGIN_MS } from './profiles';
+import { serverNow } from '../../utils/serverClock';
 import { reportRiverWindow, type RiverWindow } from './riverMonitoring';
 import { resolveCardAnimationProfile } from './resolveProfile';
 import type {
@@ -191,7 +192,7 @@ export class CardPresentationEngine {
   presentCard(
     event: CommunityCardDealPresentation,
     input: ResolveProfileInput,
-    options: { holdMs?: number } = {}
+    options: { holdMs?: number; deadlineMs?: number } = {}
   ): PresentResult {
     const key = buildAnimationKey(event);
     // A street may animate normally without acquiring a private hold.
@@ -205,9 +206,16 @@ export class CardPresentationEngine {
     );
     const ceiling = profile.prepareMs + profile.holdMs;
     const requested = options.holdMs ?? ceiling;
-    const budgetMs = Number.isFinite(requested)
+    const localBudget = Number.isFinite(requested)
       ? Math.max(0, Math.min(ceiling, requested))
       : ceiling;
+    const deadline = options.deadlineMs;
+    const budgetMs =
+      deadline === undefined || !profile.interactive
+        ? localBudget
+        : Number.isSafeInteger(deadline)
+          ? Math.max(0, Math.min(localBudget, deadline - serverNow()))
+          : 0;
     const expectedMs =
       event.street === 'flop'
         ? FLOP_FAN_TOTAL_MS

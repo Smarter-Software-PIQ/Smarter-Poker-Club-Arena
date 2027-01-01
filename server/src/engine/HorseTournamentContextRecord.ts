@@ -174,6 +174,9 @@ export const HORSE_TOURNAMENT_CONTEXT_OPTIONAL_FIELDS = Object.freeze({
   // the open rebuy offers the loader counted (sat29, 2026-12-26): on the projection only above 0, so a record written
   // before the key existed, or with no offer open, has no `pr` and rebuilds a projection without the field
   pendingRecoveryPlayers: ['pr', 'num'],
+  // whether the field held this table's own stacks, was corrected, or was left as read (TABLE_STACKS_IN_FIELD,
+  // 2026-12-28): on every decision of a complete snapshot since then, absent before
+  tableStacksInField: ['tf', 'num'],
 } as const satisfies Record<string, readonly [string, 'tri' | 'num']>);
 
 /** The block's list and structured fields, each with its own short key (see the builder). */

@@ -23,7 +23,7 @@ const UPGRADED_LAZY_FILES: Array<{ path: string; expectedCount: number }> = [
   { path: 'src/pages/stats/StatsHeadlineDeck.tsx', expectedCount: 1 },
   { path: 'src/pages/stats/PerformanceTab.tsx', expectedCount: 2 },
   { path: 'src/pages/stats/PositionsTab.tsx', expectedCount: 2 },
-  { path: 'src/pages/stats/RakeTab.tsx', expectedCount: 1 },
+  { path: 'src/pages/stats/RakeTab.tsx', expectedCount: 2 },
   { path: 'src/pages/stats/TrophiesTab.tsx', expectedCount: 1 },
 ];
 

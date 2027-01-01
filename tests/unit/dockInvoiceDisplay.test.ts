@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  awaitingPayee,
+  awaitingIssuer,
   canMarkPaid,
   fallbackFromMetadata,
   formatChicago,
@@ -76,8 +76,10 @@ describe('dock invoice display formatters', () => {
     expect(canMarkPaid({ can_mark_paid: true, remaining: 0 })).toBe(false);
     expect(canMarkPaid({ can_mark_paid: true, remaining: 10, nothing_owed: true })).toBe(false);
     expect(canMarkPaid({ can_mark_paid: false, remaining: 10 })).toBe(false);
-    expect(awaitingPayee({ can_mark_paid: false, remaining: 10, status: 'unpaid' })).toBe(true);
-    expect(awaitingPayee({ can_mark_paid: false, remaining: 10, status: 'cancelled' })).toBe(false);
+    expect(awaitingIssuer({ can_mark_paid: false, remaining: 10, status: 'unpaid' })).toBe(true);
+    expect(awaitingIssuer({ can_mark_paid: false, remaining: 10, status: 'cancelled' })).toBe(
+      false
+    );
   });
 
   it('passes the live remaining through untouched', () => {

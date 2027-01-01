@@ -41,6 +41,48 @@ function typescript() {
 export const GRADED_CODE_UNPINNED_FILE = 'docs/horse-option-graded-code-unpinned.json';
 const LINE =
   /^- Graded-Code: sha256 ([0-9a-f]{64}); files ([^;]+); graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b.*$/m;
+const PIN_ONLY_LINE =
+  /^- Graded-Code:\s+files\s+([^;]+?)(?:;\s*graded\s+(\d{4}-\d{2}-\d{2})\s+on\s+([0-9a-f]{7,40}))?\s*$/m;
+const ITEM_SPEC_RE = /^([^#@]+?)(?:#([^@]+))?(?:@([0-9a-f]+))?$/;
+
+/**
+ * Parse one Graded-Code item specification:
+ *   - `path/to/file.ts`
+ *   - `path/to/file.ts#regionOrSymbol`
+ *   - `path/to/file.ts@<sha256_prefix>`
+ *   - `path/to/file.ts#regionOrSymbol@<sha256_prefix>`
+ * Throws if empty, malformed, or `@prefix` is shorter than 7 lowercase hex chars (or > 64).
+ */
+export function parseGradedItemSpec(rawItem) {
+  const trimmed = String(rawItem ?? '').trim();
+  if (!trimmed) throw new Error('empty Graded-Code item');
+  if (trimmed.includes('@')) {
+    const atIdx = trimmed.lastIndexOf('@');
+    const prefix = trimmed.slice(atIdx + 1);
+    if (!/^[0-9a-f]{7,64}$/.test(prefix)) {
+      throw new Error(
+        `graded item "${trimmed}" has an invalid @sha256 prefix "${prefix}" (expected 7..64 lowercase hex characters)`
+      );
+    }
+  }
+  const m = ITEM_SPEC_RE.exec(trimmed);
+  if (!m) throw new Error(`malformed Graded-Code item "${trimmed}"`);
+  const path = m[1].trim();
+  const region = m[2] !== undefined ? m[2].trim() : undefined;
+  const sha256Prefix = m[3] !== undefined ? m[3] : null;
+  if (!path || (m[2] !== undefined && !region)) {
+    throw new Error(`malformed Graded-Code item "${trimmed}"`);
+  }
+  const baseItem = region !== undefined ? `${path}#${region}` : path;
+  return { raw: trimmed, baseItem, path, region, sha256Prefix };
+}
+
+/** Repository file path of a Graded-Code item (strips `#regionOrSymbol` and `@sha256Prefix`). */
+export function gradedItemPath(rawItem) {
+  const s = String(rawItem ?? '').trim();
+  const noAt = s.includes('@') ? s.slice(0, s.lastIndexOf('@')) : s;
+  return noAt.split('#')[0].trim();
+}
 
 /** How many lines of a doc start like a Graded-Code line (well formed or not). */
 export function gradedCodeLineCount(text) {
@@ -48,20 +90,49 @@ export function gradedCodeLineCount(text) {
 }
 
 /**
- * The Graded-Code line of a doc: { sha256, items, graded, commit }, or null when it has none, a malformed one, or
- * MORE THAN ONE. One doc states one grade: with two lines only the first was ever read, so a second line could say
- * anything (or the first could be a decoy over a few untouched files) and nothing compared it with the tree
- * (review31, 2026-12-26). A doc with two lines now has no readable line at all: a doc that says MET over it is stale.
+ * The Graded-Code line of a doc: { sha256, items, graded, commit, pinOnly? }, or null when it has none, a malformed
+ * one, or MORE THAN ONE. Supports both the canonical `sha256 <64hex>; files ...; graded YYYY-MM-DD on <commit>` form
+ * (where items may also carry `@<sha256_prefix>`) and the per-item `files <path[#symbol]@prefix>, ...` form where
+ * every item carries its own `@<sha256_prefix>`.
  */
 export function parseGradedCode(text) {
   if (gradedCodeLineCount(text) > 1) return null;
-  const m = LINE.exec(String(text ?? ''));
-  if (!m) return null;
-  const items = m[2]
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return { sha256: m[1], items, graded: m[3], commit: m[4] };
+  const str = String(text ?? '');
+  const m = LINE.exec(str);
+  if (m) {
+    const items = m[2]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      for (const item of items) parseGradedItemSpec(item);
+    } catch {
+      return null;
+    }
+    return { sha256: m[1], items, graded: m[3], commit: m[4] };
+  }
+  const pm = PIN_ONLY_LINE.exec(str);
+  if (pm) {
+    const items = pm[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (items.length === 0) return null;
+    try {
+      const specs = items.map(parseGradedItemSpec);
+      if (!specs.every((s) => s.sha256Prefix !== null)) return null;
+    } catch {
+      return null;
+    }
+    return {
+      sha256: null,
+      items,
+      graded: pm[2] ?? 'pinned',
+      commit: pm[3] ?? 'pinned',
+      pinOnly: true,
+    };
+  }
+  return null;
 }
 
 /** True when the doc carries a line that starts like a Graded-Code line (well formed or not). */
@@ -337,11 +408,11 @@ export function gradedSourceLines(text, path = 'source.ts') {
       !code && bi < blocks.length && blocks[bi][0] < first && first < blocks[bi][1];
     lines.push({ n, text: hashed, code, blockComment });
   });
+  const lineBounds = lineRanges(source);
   /** The tokens on the lines after `after` and before `before`. */
   const tokensBetween = (after, before) => {
-    const ranges = lineRanges(source);
-    const lo = after < 0 ? 0 : ranges[after][1];
-    const hi = before >= ranges.length ? source.length : ranges[before][0];
+    const lo = after < 0 ? 0 : lineBounds[after][1];
+    const hi = before >= lineBounds.length ? source.length : lineBounds[before][0];
     return tokenStream(
       source,
       tokens
@@ -349,7 +420,154 @@ export function gradedSourceLines(text, path = 'source.ts') {
         .map(([a, b, cls]) => ({ cls, text: source.slice(a, b), start: a, end: b }))
     );
   };
-  return { lines, tokensBetween };
+  /** The tokens whose character range lies inside `[startOffset, endOffset)`. */
+  const tokensInOffsetRange = (startOffset, endOffset) =>
+    tokenStream(
+      source,
+      tokens
+        .filter(([a, b]) => a >= startOffset && b <= endOffset)
+        .map(([a, b, cls]) => ({ cls, text: source.slice(a, b), start: a, end: b }))
+    );
+
+  /**
+   * Resolve a named AST symbol (`functionOrConstName` or `Container.memberName`) in `sf` to `[startOffset, endOffset)`.
+   * Adjacent overload declarations + implementation of the same function or class method are grouped into one span.
+   */
+  const findSymbolOffsetRange = (symbolName) => {
+    if (kind === ts.ScriptKind.JSON) return null;
+    const matches = [];
+    const propText = (nameNode) => {
+      if (!nameNode) return null;
+      if (
+        ts.isIdentifier(nameNode) ||
+        ts.isPrivateIdentifier(nameNode) ||
+        ts.isStringLiteral(nameNode) ||
+        ts.isNumericLiteral(nameNode)
+      ) {
+        return nameNode.text;
+      }
+      return null;
+    };
+    const recordGroup = (groupKey, qualifiedName, bareName, start, end) => {
+      const prev = matches.length > 0 ? matches[matches.length - 1] : null;
+      if (prev && prev.groupKey === groupKey) {
+        prev.end = Math.max(prev.end, end);
+      } else {
+        matches.push({ groupKey, qualifiedName, bareName, start, end });
+      }
+    };
+    const visitClassMembers = (clsName, members, scopePrefix) => {
+      for (const member of members) {
+        if (
+          ts.isMethodDeclaration(member) ||
+          ts.isPropertyDeclaration(member) ||
+          ts.isGetAccessorDeclaration(member) ||
+          ts.isSetAccessorDeclaration(member)
+        ) {
+          const mName = propText(member.name);
+          if (!mName) continue;
+          const qName = clsName ? `${clsName}.${mName}` : mName;
+          const kindTag =
+            ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)
+              ? 'accessor'
+              : 'member';
+          recordGroup(
+            `${scopePrefix}:${clsName ?? '<anon>'}:${kindTag}:${mName}`,
+            qName,
+            mName,
+            member.getStart(sf, false),
+            member.getEnd()
+          );
+        }
+      }
+    };
+    const walkStatements = (stmts, scopePrefix) => {
+      for (const stmt of stmts) {
+        if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+          const name = stmt.name.text;
+          recordGroup(
+            `${scopePrefix}:fn:${name}`,
+            name,
+            name,
+            stmt.getStart(sf, false),
+            stmt.getEnd()
+          );
+        } else if (
+          (ts.isClassDeclaration(stmt) ||
+            ts.isInterfaceDeclaration(stmt) ||
+            ts.isTypeAliasDeclaration(stmt) ||
+            ts.isEnumDeclaration(stmt)) &&
+          stmt.name
+        ) {
+          const name = stmt.name.text;
+          recordGroup(
+            `${scopePrefix}:type:${name}`,
+            name,
+            name,
+            stmt.getStart(sf, false),
+            stmt.getEnd()
+          );
+          if (ts.isClassDeclaration(stmt)) {
+            visitClassMembers(name, stmt.members, scopePrefix);
+          }
+        } else if (ts.isVariableStatement(stmt)) {
+          const decls = stmt.declarationList.declarations;
+          for (const decl of decls) {
+            if (ts.isIdentifier(decl.name)) {
+              const name = decl.name.text;
+              const spanNode = decls.length === 1 ? stmt : decl;
+              recordGroup(
+                `${scopePrefix}:var:${name}`,
+                name,
+                name,
+                spanNode.getStart(sf, false),
+                spanNode.getEnd()
+              );
+              if (decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
+                for (const prop of decl.initializer.properties) {
+                  if (
+                    ts.isMethodDeclaration(prop) ||
+                    ts.isPropertyAssignment(prop) ||
+                    ts.isGetAccessorDeclaration(prop) ||
+                    ts.isSetAccessorDeclaration(prop)
+                  ) {
+                    const pName = propText(prop.name);
+                    if (!pName) continue;
+                    recordGroup(
+                      `${scopePrefix}:obj:${name}.${pName}`,
+                      `${name}.${pName}`,
+                      pName,
+                      prop.getStart(sf, false),
+                      prop.getEnd()
+                    );
+                  }
+                }
+              }
+            }
+          }
+        } else if (ts.isModuleDeclaration(stmt) && stmt.body && ts.isModuleBlock(stmt.body)) {
+          const modName = propText(stmt.name) ?? 'module';
+          walkStatements(stmt.body.statements, `${scopePrefix}.${modName}`);
+        }
+      }
+    };
+    walkStatements(sf.statements, 'root');
+    const exactQualified = matches.filter((m) => m.qualifiedName === symbolName);
+    if (exactQualified.length === 1) return [exactQualified[0].start, exactQualified[0].end];
+    if (exactQualified.length > 1) {
+      throw new Error(`graded symbol "${symbolName}" is declared more than once in ${path}`);
+    }
+    const byBare = matches.filter((m) => m.bareName === symbolName);
+    if (byBare.length === 1) return [byBare[0].start, byBare[0].end];
+    if (byBare.length > 1) {
+      throw new Error(
+        `graded symbol "${symbolName}" is declared more than once in ${path} (${byBare.map((m) => m.qualifiedName).join(', ')}); qualify as Container.${symbolName}`
+      );
+    }
+    return null;
+  };
+
+  return { lines, lineBounds, tokensBetween, tokensInOffsetRange, findSymbolOffsetRange };
 }
 
 /** The hashed text of a whole source: its code lines, one per line. `path` says how to parse it (default: TypeScript). */
@@ -361,13 +579,15 @@ export function normaliseGradedSource(text, path = 'source.ts') {
 }
 
 /**
- * One item (`path` or `path#region`): { text, tokens }. `text` is its normalised text; `tokens` is null when that text
- * gives the item's tokens back (THE PROPERTY above), else the tokens. Throws when the file or the region is missing.
+ * One item (`path`, `path#region`, `path#symbolName`, or with `@<sha256_prefix>`): { text, tokens }.
+ * `text` is its normalised text; `tokens` is null when that text gives the item's tokens back (THE PROPERTY above),
+ * else the tokens. Throws when the file, region/symbol, or `@sha256_prefix` does not match.
  */
 export function gradedItem(item, read) {
-  const [path, region] = item.split('#');
+  const { baseItem, path, region, sha256Prefix } = parseGradedItemSpec(item);
   const source = read(path);
-  const { lines, tokensBetween } = gradedSourceLines(source, path);
+  const { lines, lineBounds, tokensBetween, tokensInOffsetRange, findSymbolOffsetRange } =
+    gradedSourceLines(source, path);
   if (path.endsWith('.json')) {
     const at = firstLineOutOfLayout(source);
     if (at !== null)
@@ -384,22 +604,84 @@ export function gradedItem(item, read) {
     const readBack = JSON.stringify(tokensOfHashedText(text)) === JSON.stringify(tokens);
     return { text, tokens: readBack ? null : tokens };
   };
-  if (region === undefined) return between(-1, lines.length);
-  const begin = `// graded-region:${region}:begin`;
-  const end = `// graded-region:${region}:end`;
-  // a marker is a line comment of its own: not text inside a string, and not a line of a block comment
-  const marked = (marker) =>
-    lines.filter((l) => !l.code && !l.blockComment && l.text === marker).map((l) => l.n);
-  const as = marked(begin);
-  const bs = marked(end);
-  if (as.length === 0 || bs.length === 0 || (as.length === 1 && bs.length === 1 && bs[0] <= as[0]))
-    throw new Error(
-      `graded region "${region}" not found (or empty) in ${path}: expected "${begin}" ... "${end}"`
-    );
-  if (as.length !== 1 || bs.length !== 1)
-    throw new Error(`graded region "${region}" is marked more than once in ${path}`);
-  const body = between(as[0], bs[0]);
-  if (body.text === '') throw new Error(`graded region "${region}" in ${path} holds no code`);
+  const betweenOffsets = (startOffset, endOffset) => {
+    const startLine = lineBounds.findIndex(([, le]) => le > startOffset);
+    let endLine = -1;
+    for (let i = lineBounds.length - 1; i >= 0; i--) {
+      if (lineBounds[i][0] < endOffset) {
+        endLine = i;
+        break;
+      }
+    }
+    if (startLine < 0 || endLine < startLine) {
+      return { text: '', tokens: null };
+    }
+    const tokens = tokensInOffsetRange(startOffset, endOffset);
+    // Fast path: when no token outside [startOffset, endOffset) shares startLine or endLine, reuse exact line text.
+    const fullLineTokens = tokensBetween(startLine - 1, endLine + 1);
+    if (JSON.stringify(fullLineTokens) === JSON.stringify(tokens)) {
+      return between(startLine - 1, endLine + 1);
+    }
+    const slicedLines = [];
+    for (let n = startLine; n <= endLine; n++) {
+      const [ls, le] = lineBounds[n];
+      const segStart = Math.max(ls, startOffset);
+      const segEnd = Math.min(le, endOffset);
+      if (segEnd <= segStart) continue;
+      const seg = source.slice(segStart, segEnd).trim();
+      if (seg) slicedLines.push(seg);
+    }
+    const text = slicedLines.join('\n');
+    const readBack = JSON.stringify(tokensOfHashedText(text)) === JSON.stringify(tokens);
+    return { text, tokens: readBack ? null : tokens };
+  };
+
+  let body;
+  if (region === undefined) {
+    body = between(-1, lines.length);
+  } else {
+    const begin = `// graded-region:${region}:begin`;
+    const end = `// graded-region:${region}:end`;
+    // a marker is a line comment of its own: not text inside a string, and not a line of a block comment
+    const marked = (marker) =>
+      lines.filter((l) => !l.code && !l.blockComment && l.text === marker).map((l) => l.n);
+    const as = marked(begin);
+    const bs = marked(end);
+    if (as.length > 0 || bs.length > 0) {
+      if (
+        as.length === 0 ||
+        bs.length === 0 ||
+        (as.length === 1 && bs.length === 1 && bs[0] <= as[0])
+      )
+        throw new Error(
+          `graded region "${region}" not found (or empty) in ${path}: expected "${begin}" ... "${end}"`
+        );
+      if (as.length !== 1 || bs.length !== 1)
+        throw new Error(`graded region "${region}" is marked more than once in ${path}`);
+      body = between(as[0], bs[0]);
+      if (body.text === '') throw new Error(`graded region "${region}" in ${path} holds no code`);
+    } else {
+      const symRange = findSymbolOffsetRange(region);
+      if (!symRange) {
+        throw new Error(
+          `graded region or symbol "${region}" not found (or empty) in ${path}: expected "${begin}" ... "${end}" or AST symbol "${region}"`
+        );
+      }
+      body = betweenOffsets(symRange[0], symRange[1]);
+      if (body.text === '' && (!body.tokens || body.tokens.length === 0)) {
+        throw new Error(`graded symbol "${region}" in ${path} holds no code`);
+      }
+    }
+  }
+
+  if (sha256Prefix !== null) {
+    const itemSha = hashLoadedParts([[baseItem, body]], [baseItem]);
+    if (!itemSha.startsWith(sha256Prefix)) {
+      throw new Error(
+        `graded item "${item}" changed: recorded @${sha256Prefix}, today @${itemSha.slice(0, sha256Prefix.length)} (${baseItem})`
+      );
+    }
+  }
   return body;
 }
 
@@ -414,11 +696,10 @@ export function gradedItemText(item, read) {
  * say where one item ends), the whole line is hashed as JSON of names, texts and tokens behind a NUL, a character no
  * item name starts with: neither form can be mistaken for the other.
  */
-export function gradedCodeHash(items, read) {
-  const parts = items.map((item) => [item, gradedItem(item, read)]);
+function hashLoadedParts(parts, itemNames) {
   const plain = parts.every(
     ([, { text, tokens }]) =>
-      tokens === null && !text.split('\n').some((line) => items.includes(line))
+      tokens === null && !text.split('\n').some((line) => itemNames.includes(line))
   );
   const h = createHash('sha256');
   if (plain) for (const [item, { text }] of parts) h.update(`${item}\n${text}\n`);
@@ -427,6 +708,27 @@ export function gradedCodeHash(items, read) {
       `\0graded-code-tokens\n${JSON.stringify(parts.map(([item, { text, tokens }]) => [item, text, tokens]))}`
     );
   return h.digest('hex');
+}
+
+/**
+ * Single-item sha256 of `path` or `path#regionOrSymbol` (ignoring any trailing `@prefix` on the input).
+ * Used for `@<sha256_prefix>` pins and `scripts/ops/horse-graded-code-hash.mjs`.
+ */
+export function gradedSingleItemHash(item, read) {
+  const { baseItem } = parseGradedItemSpec(item);
+  const body = gradedItem(baseItem, read);
+  return hashLoadedParts([[baseItem, body]], [baseItem]);
+}
+
+/**
+ * The hash of a line's items. The usual form is each item's canonical name (`path` or `path#regionOrSymbol`), a line
+ * feed, its text and a line feed. When an item also carries `@<sha256_prefix>`, `gradedItem` verifies that single-item
+ * prefix first, and hashes under `baseItem` so adding or checking `@prefix` is deterministic.
+ */
+export function gradedCodeHash(items, read) {
+  const normalizedNames = items.map((i) => parseGradedItemSpec(i).baseItem);
+  const parts = items.map((item, idx) => [normalizedNames[idx], gradedItem(item, read)]);
+  return hashLoadedParts(parts, normalizedNames);
 }
 
 export const repoReader = (root) => (path) => readFileSync(join(root, path), 'utf8');
@@ -455,7 +757,7 @@ export function gradedCodeStatus({ evidence, text, read }) {
   } catch (e) {
     return { status: 'stale', why: String(e?.message ?? e) };
   }
-  if (now !== line.sha256)
+  if (line.sha256 !== null && now !== line.sha256)
     return {
       status: 'stale',
       why: `graded source changed after the grade of ${line.graded} on ${line.commit}: recorded ${line.sha256.slice(0, 12)}, today ${now.slice(0, 12)} (${line.items.join(', ')})`,

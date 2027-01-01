@@ -5,6 +5,7 @@
  * reader should do about it. One plain sentence per statistic, for the chrome "?" in the sheet.
  * Popup text is Title Case and carries no em dash (CLAUDE.md section 5 rule 7).
  */
+import { cutFixed } from '../../utils/format';
 import type { PlayerHudGroup, PlayerHudStat, PlayerHudTone } from './playerHudTypes';
 import { HUD_STAT_EXPLANATIONS } from './hudStatExplanations';
 
@@ -157,9 +158,8 @@ export function hudGroupLabel(group: Pick<PlayerHudGroup, 'id' | 'label'>): stri
 
 /** "Typical 24.0%": the population middle a rate was judged against; nothing when the engine sent none. */
 export function hudTypicalLine(mid: number | null | undefined): string {
-  return typeof mid === 'number' && Number.isFinite(mid) ? `Typical ${mid.toFixed(1)}%` : '';
+  return typeof mid === 'number' && Number.isFinite(mid) ? `Typical ${cutFixed(mid, 1)}%` : '';
 }
-
 
 /** One plain sentence for a statistic; a statistic this file has not met gets the general sentence. */
 export function hudExplain(stat: Pick<PlayerHudStat, 'id' | 'label'>): string {

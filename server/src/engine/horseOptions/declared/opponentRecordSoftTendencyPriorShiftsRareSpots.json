@@ -1,0 +1,70 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "opponentRecordSoftTendencyPriorShiftsRareSpots",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2027-01-01 cross-stat Empirical Bayes soft tendency-cluster prior -> 100% individualized takeover (tendency29). Default off (read === true). Added to OPPONENT_RECORD_CONSUMERS so {opponentRecord} is attached from Hand #1 when active across NLH, PLO4, and PLO5 (and operates in PLO6 via {opponentRecord} when armed plus current-session ExploitCounters across all 4 families, cash and tournaments). Computes continuous softmax / Gaussian-logit responsibility weights across 5 human-fitted archetypes (tight_passive, tag, loose_passive_station, hyper_lag_maniac, aggro_jammer; fitted strictly on real human players is_horse IS NOT TRUE with wm_ms < 1798783200000) from fast public stats (vpip, pfr, rfi, betCheckedTo) ONLY to shift the starting prior on thin rare spots (threeBet, foldTo3Bet, foldToBet, riverCall), bounded <= 0.42, asymmetrically damped 0.5x on the exploitable over-folding/passive side of baseline, and washing out smoothly to 0% cluster weight / 100% individualized record as n_ind / (n_ind + K_stat) -> 1. Zero hard cliffs, zero unshown hole cards, zero player identity, zero random draws. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "opponent_soft_tendency_prior_rare_spot_seen",
+        "consumer": "HorseMind.bandFor / HorseMind.foldTo3BetOf / HorseMind.foldToBetCountersOf / HorseMind.postflopFoldShift / HorseMind.omahaEvFoldMulOf / HorseMind.readExploit (opponentRecordSoftTendencyPriorShiftsRareSpots)",
+        "note": "default-off: the option shifted a thin rare-spot prior (threeBet, foldTo3Bet, foldToBet, or riverCall) using the opponent's soft fast-stat tendency mixture before individualized takeover; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "costLaw": "engine/opponentRecordSoftTendencyPriorShiftsRareSpotsIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament", "nlh_cash"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "mtt6_opponent_record_soft_tendency_prior_shifts_rare_spots_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "opponentRecordSoftTendencyPriorShiftsRareSpots": true
+      },
+      "b": {}
+    }
+  ],
+  "handReceipts": {
+    "ruleReceipts": ["opponent_soft_tendency_prior_rare_spot_decided"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/opponentRecord/HorseOpponentSoftTendencyPrior.ts": "human-fitted Empirical Bayes soft tendency-cluster prior and smooth individualized takeover consumed by OpponentRecordDecision and HorseMind rare-spot readers under opponentRecordSoftTendencyPriorShiftsRareSpots"
+  }
+}

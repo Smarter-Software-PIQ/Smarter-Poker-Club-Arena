@@ -1,0 +1,96 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAllInCallNearTheMoneyWeighsThePrize",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lead-28 worker nashcalls28 (fix-list item 1; owner order of Dec 27 to get the tournament fixes reviewed and released). The Nov 15 payout-aware push/fold option (nashPushFoldIcm) was replayed on 13,674 real No Limit Hold'em tournament hands of Dec 4-21 on bars hashed before the data: its calls were right and broad (781 changed calls, folding better by 15.73 +/- 3.37 hundredths of a percent of the prize pool, real results 13.24 +/- 3.47), its first-in shoves before the money too tight (58% kept, bar 60%), so the whole option stays off. This is the call half alone. Default off (read === true). Where on, in a No Limit Hold'em scheduled tournament, the first-caller table's answer to a lone first-in all in (HorseLogic NASH CALL VS JAM) reads the Horse's own bubble factor (payJumpBubbleFactor, the bust valued at the place it pays, for the chips contested) where a pay jump is live: in the money, hand for hand, or players left at or under the larger of paid + 1 and 1.15 x paid. The share it reads is never above the chip share, so it only ever turns a call into a fold. Unchanged: every first-in shove and re-shove, satellites, All-In-Or-Fold, sit-and-gos and Spins, two or fewer left, progressive and mystery knockouts, an unreadable stage record, cash, Omaha; where nashPushFoldIcm, holdemTournamentAllInIsPricedOnOpponentPrizeEquity, holdemTournamentShortStackAndBountyIsPriced or horsePreflopIsPricedNeverRolled answers the call, that option owns it. No identity, no extra random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_all_in_call_near_the_money_priced_seen",
+        "consumer": "HorseLogic.allInCallNearTheMoneyFactor (holdemTournamentAllInCallNearTheMoneyWeighsThePrize)",
+        "note": "default-off holdemTournamentAllInCallNearTheMoneyWeighsThePrize: the first-caller table's answer to a lone first-in all in read the Horse's own bubble factor; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_near_the_money_fold",
+        "consumer": "HorseLogic.decide NASH CALL VS JAM (holdemTournamentAllInCallNearTheMoneyWeighsThePrize)",
+        "note": "the chip share was a pure call (or the deterministic answer called) and the prize-aware share folded, in the tested band or in the money: the call became the fold; every such changed decision carries it",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_near_the_money_mixed_fold_seen",
+        "consumer": "HorseLogic.decide NASH CALL VS JAM (holdemTournamentAllInCallNearTheMoneyWeighsThePrize)",
+        "note": "the table folded a hand the chip table itself mixes, at a prize-aware share below the chip share: the fold may be this option's (no second draw is made to tell); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_all_in_call_near_the_money_fold"]
+  },
+  "costLaw": "engine/aHoldemTournamentAllInCallNearTheMoneyWeighsThePrize.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_ft_all_in_call_near_the_money_weighs_the_prize_12bb",
+      "seats": 6,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 6,
+          "spotsPaid": 6,
+          "entrants": 300,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": true,
+          "payoutPct": [30, 20, 14, 10, 8, 6],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "stacks": [24, 24, 24, 24, 24, 24],
+          "stackByUser": {
+            "league-1": 24,
+            "league-2": 24,
+            "league-3": 24,
+            "league-4": 24,
+            "league-5": 24,
+            "league-6": 24
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallNearTheMoneyWeighsThePrize": true
+      },
+      "b": {}
+    }
+  ],
+  "secondLookIsNotLive": {
+    "calls": {
+      "allInCallNearTheMoneyOfLastDecision": [
+        1,
+        "a read-only getter of the note this decision's own price just wrote (which band made the pay jump live), read only to choose which fold receipt to write; the call or fold is already decided"
+      ]
+    }
+  }
+}

@@ -44,6 +44,8 @@ const summary = (): MyPlayersSummary => ({
     rank: null,
     position: 10 + i,
     chips: 0,
+    buyIns: 1,
+    addOn: false,
     tableId: null,
     tableName: null,
   })),

@@ -1,51 +1,8 @@
+import { TrophyRoom } from '../components/member-rewards/RewardCenter';
+import { useTrophyRarity } from '../components/member-rewards/wornRewardState';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { webAppUrl } from '../lib/appBase';
 import { hasShareSheet, shareLink } from '../lib/share';
-/**
- * ═══════════════════════════════════════════════════════════════════════════════
- *  ACHIEVEMENTS PAGE — Player Achievements & Badges with Real-Time Unlocks
- * ═══════════════════════════════════════════════════════════════════════════════
- * Display unlocked achievements, progress, and badges
- *
- * ── THE CONSOLE (#ClubArenaConsole) ──────────────────────────────────────────
- *
- * Everything between the Rewards Circuit header and the badge grid used to be
- * drawn inline: a rounded navy streak panel with a 16px radius and a cyan
- * hairline, THREE MILESTONE BOXES side by side, a bordered summary card
- * repeating a number the header already prints, rounded "next up" cards with
- * their own gradient and blur, a row of gradient pill chips and a rounded
- * select. Roughly two hundred lines of `style={{ borderRadius, background:
- * linear-gradient, boxShadow }}` making things look like controls.
- *
- * It is printed on the spade master now. Each section is one console: the head
- * carries the section name, the body prints on the black glass, and every list
- * is ROWS - label in the master's lit blue on the left, value in silver on the
- * right, an engraved rule cut between them.
- *
- * THE THREE MILESTONE BOXES ARE GONE (Dan 2026-09-09: "I DON'T LIKE THE 4
- * BOXES, AND THE WAY IT STICKS OUT ON THE SIDES"). Day 7, Day 30 and Day 100
- * are three rows, and a reward already earned prints in the console's green
- * rather than in a green-tinted tile.
- *
- * WHAT IS DELIBERATELY NOT ON THE CONSOLE. `RewardsSurfaceHeader` is this route
- * family's approved visual anchor and is pinned by
- * tests/unit/cinematicRouteFamilies.test.ts, so it stays exactly as it is. And
- * the badge grid renders BELOW the archive console, on the page's own black
- * ground, because `AchievementBadge` is a bordered, glowing card of its own -
- * putting that grid inside a console body would be a frame sitting on a frame,
- * which Dan's law forbids outright. The console holds the controls and the
- * states; the badges are the badge component's own surface.
- *
- * THE ONE THING STILL DRAWN is the progress meter, because the master paints no
- * meter and a "next up" list with no sense of how close you are is a worse
- * surface. It is cut as a groove in the glass - a black line with a light lip
- * and a solid lit-blue fill - not a rounded bar with a gradient.
- *
- * The approved art, five-second unlock display, local hand debounce, owner
- * cache, haptic and fanfare remain. Read delivery below is scoped to the
- * signed-in account and the published owner notification feed.
- */
-
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
@@ -54,40 +11,35 @@ import { useToast } from '../components/common/Toast';
 import AchievementBadge, { AchievementGrid } from '../components/achievements/AchievementBadge';
 import { AchievementShareCard } from '../components/achievements/AchievementShareCard';
 import BottomSheet from '../components/common/BottomSheet';
-import { StreakFire } from '../components/gamification/StreakFire';
 import ActivityHeatmap from '../components/common/ActivityHeatmap';
 import { ConfettiEffect } from '../components/gamification/ConfettiEffect';
 import { achievementService } from '../services/AchievementService';
 import { haptic } from '../services/HapticService';
 import { soundService } from '../services/SoundService';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { DailyRewardsNav } from '../components/daily-bonus/DailyRewardsNav';
+import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import allIn from '../components/lobby/console-art/allin.webp';
+import tournament from '../components/lobby/console-art/mtt.webp';
+import chips from '../components/lobby/console-art/chips.webp';
+import '../styles/vipRewards.css';
 import './AchievementsPage.css';
 import { useVisibleRead } from '../hooks/useVisibleRead';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
-import StandardContentLayout from '../components/layouts/StandardContentLayout';
-import { SpadeConsole, type ConsoleInk } from '../components/console/SpadeConsole';
 import { reportError } from '../utils/errorReporter';
 import { ErrorState } from '../components/common/EmptyState';
 import RewardsOverlayPortal from '../components/rewards/RewardsOverlayPortal';
-import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
 import { mediaUrl } from '../utils/mediaBase';
 
 /** The platform's diamond mark (the same art the wallet and menu use). */
 const DIAMOND_ICON = mediaUrl('images/diamond-icon.webp');
 
 type SortMode = 'default' | 'rarity' | 'progress' | 'recent';
-const RARITY_ORDER: Record<string, number> = { legendary: 0, epic: 1, rare: 2, common: 3 };
-
-/**
- * Rarity in the master's own inks (§3.4 of the standard) rather than the
- * orange and purple the page used to reach for - Dan: "ALWAYS USE
- * SMARTER.POKER COLOR SCHEMA COLORS, NO BROWNS OR PINKS". Four ranks, four
- * distinct inks, all of them already on the console.
- */
-const RARITY_INK: Record<string, ConsoleInk> = {
-  legendary: 'gold',
-  epic: 'white',
-  rare: 'blue',
-  common: 'muted',
+const RARITY_ORDER: Record<string, number> = {
+  legendary: 0,
+  epic: 1,
+  rare: 2,
+  common: 3,
 };
 
 /** Animated count-up hook */
@@ -148,6 +100,45 @@ const CATEGORY_LABEL: Record<AchievementCategory, string> = {
   financial: 'Financial',
   tournament: 'Tournament',
 };
+
+const categoryArt: Record<AchievementCategory, string> = {
+  all: mediaUrl('rewards/daily-v2/missionace.webp'),
+  poker: allIn,
+  social: mediaUrl('assets/promotions/promo-icon-refer-a-friend-v1.webp'),
+  financial: chips,
+  tournament,
+};
+
+const badgeArt: Record<string, string> = {
+  hands_100: 'midnightdeck',
+  hands_1000: 'cobaltdeck',
+  hands_10000: 'bluesteeldeck',
+  hands_100000: 'icedeck',
+  wins_10: 'positionpin',
+  wins_100: 'sapphirebutton',
+  wins_1000: 'royalbutton',
+  royal_flush: 'crownframe',
+  straight_flush: 'rivercrest',
+  quads: 'boardlayout',
+  friends_5: 'reaction',
+  friends_25: 'shelfgallery',
+  clubs_3: 'shelfgrid',
+  profit_1000: 'sessionnotes',
+  profit_10000: 'diamonds',
+  biggest_pot_500: 'potoddsnotes',
+  tourney_win_1: 'medal',
+  tourney_top3_10: 'analyst',
+  tourney_played_50: 'watch',
+  streak_7: 'profilepin',
+  streak_30: 'honor30',
+  streak_100: 'honor100',
+};
+
+function badgeImage({ id, category }: Achievement) {
+  return badgeArt[id]
+    ? mediaUrl(`rewards/daily-v2/${badgeArt[id]}.webp`)
+    : categoryArt[category] || categoryArt.all;
+}
 
 interface Achievement {
   id: string;
@@ -387,6 +378,7 @@ export default function AchievementsPage() {
     document.title = 'Achievements | Smarter Poker';
   }, []);
   const { user } = useAuthUser();
+  const trophyRarity = useTrophyRarity(Boolean(user?.id));
   const toast = useToast();
   const [category, setCategory] = usePlayerPreference<AchievementCategory>(
     'achievements:category',
@@ -399,6 +391,7 @@ export default function AchievementsPage() {
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const userId = user?.id || '';
   const scopeRef = useRef(userId);
+  const syncedOwner = useRef('');
   scopeRef.current = userId;
   const achievements = useMemo(
     () => (loadedScope === userId ? storedAchievements : []),
@@ -411,7 +404,7 @@ export default function AchievementsPage() {
 
   const [storedUnlock, setNewUnlock] = useState<Achievement | null>(null);
   const newUnlock = loadedScope === userId ? storedUnlock : null;
-  const [visibleBadges, setVisibleBadges] = useState(new Set<number>());
+
   const [storedSharing, setSharingAchievement] = useState<Achievement | null>(null);
   const sharingAchievement = loadedScope === userId ? storedSharing : null;
   const [storedSelection, setSelectedAchievement] = useState<Achievement | null>(null);
@@ -430,6 +423,11 @@ export default function AchievementsPage() {
     enabled: Boolean(userId),
     intervalMs: 60_000,
     read: async (signal) => {
+      // Once per visit. The minute-by-minute refresh only reads.
+      if (syncedOwner.current !== userId) {
+        syncedOwner.current = userId;
+        await achievementService.syncServerRecords().catch(() => undefined);
+      }
       const [userAchievements, streakResult] = await Promise.all([
         achievementService.getUserAchievements(userId, { signal }),
         supabase
@@ -497,7 +495,10 @@ export default function AchievementsPage() {
         pendingUnlocks.current.delete(id);
         if (celebratedUnlocks.current.has(id)) continue;
         celebratedUnlocks.current.add(id);
-        setNewUnlock({ ...achievement, diamondsAwarded: unlockDiamonds.current.get(id) ?? 0 });
+        setNewUnlock({
+          ...achievement,
+          diamondsAwarded: unlockDiamonds.current.get(id) ?? 0,
+        });
         if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
         unlockTimerRef.current = setTimeout(() => setNewUnlock(null), 5000);
       }
@@ -642,14 +643,15 @@ export default function AchievementsPage() {
       .slice(0, 3);
   }, [achievements]);
 
-  // Stagger badge cards
+  const detailRef = useFocusTrap(!!selectedAchievement, '.ach-close');
   useEffect(() => {
-    setVisibleBadges(new Set());
-    const timers = filteredAchievements.map((_, i) =>
-      setTimeout(() => setVisibleBadges((prev) => new Set([...prev, i])), i * 45)
-    );
-    return () => timers.forEach((t) => clearTimeout(t));
-  }, [filteredAchievements.length]);
+    if (!selectedAchievement) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedAchievement(null);
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [selectedAchievement]);
 
   const milestones = [
     { day: 7, unlocked: dailyStreak !== null && dailyStreak >= 7 },
@@ -660,36 +662,76 @@ export default function AchievementsPage() {
   const hasBadges = !loading && !loadError && filteredAchievements.length > 0;
 
   return (
-    <StandardContentLayout className="achievements-page">
+    <div className="achievements-page arena-workspace vip-rewards">
       <RewardsSurfaceHeader
+        arena
+        mast={{
+          area: 'stats',
+          emblem: <img src={mediaUrl('rewards/daily-v2/royalbutton.webp')} alt="" />,
+        }}
         title="Achievement Archive"
-        description="A Live Record Of Milestones Earned Across Play, Competition, Community, Loyalty, And Special Events, With Every Badge Still Driven By The Existing Achievement Services."
-        status="MILESTONE INDEX // LIVE"
-        metrics={[
-          { label: 'Unlocked', value: animatedUnlocked, tone: 'live' },
-          { label: 'Total', value: animatedTotal },
+        description="Track Your Login Streak, Check Your Progress And Share Unlocked Badges."
+        steps={[
+          {
+            title: 'Daily Activity',
+            body: 'See When You Earned Badges And Track Your Login Milestones.',
+            target: '.ach-heatmap',
+          },
+          {
+            title: 'Badge Collection',
+            body: 'Select A Category And Open Any Badge To See Its Requirements.',
+            target: '.ach-filter',
+          },
+          {
+            title: 'Find A Badge',
+            body: 'Sort Your Collection By Rarity, Progress Or Unlock Date.',
+            target: '.ach-sort',
+          },
         ]}
       />
-
-      {/* ── The streak: one console, three milestone ROWS, and the heatmap ── */}
-      <SpadeConsole
-        className="ach-console"
-        title="Daily Login Streak"
-        pill={dailyStreak === null ? 'Unavailable' : `${dailyStreak} Days`}
-        pillInk={dailyStreak !== null && dailyStreak > 0 ? 'gold' : 'muted'}
-        foot="foot"
-      >
-        <div className="ach-streak">
-          <StreakFire streakCount={dailyStreak ?? 0} size="lg" showLabel />
+      <DailyRewardsNav current="achievements" />
+      {userId && <TrophyRoom key={userId} member={userId} revision={unlockedCount} />}
+      <section className="vip-hero">
+        <img src={mediaUrl('assets/promotions/promo-banner-achievements-v1.webp')} alt="" />
+        <div>
+          <h2>Badges Unlocked</h2>
+          <strong>
+            <output aria-label="Unlocked">{animatedUnlocked}</output> / {animatedTotal}
+          </strong>
+          <div
+            className="ach-meter vip-progress"
+            role="progressbar"
+            aria-label="Badges Unlocked"
+            aria-valuenow={unlockedCount}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(1, achievements.length)}
+          >
+            <div
+              className="ach-meter__fill"
+              style={{
+                width: `${(unlockedCount / Math.max(1, achievements.length)) * 100}%`,
+              }}
+            />
+          </div>
         </div>
+      </section>
 
+      <section className="ach-console vip-panel">
+        <h2 className="arena-section-title">
+          Daily Login Streak
+          <small>{dailyStreak === null ? 'Unavailable' : `${dailyStreak} Days`}</small>
+        </h2>
         <div className="ach-rows">
           {milestones.map((m) => (
-            <div className="ach-row" key={m.day}>
-              <span className="ach-row__label sc-label sc-ink--blue">{m.day} Days</span>
-              <span
-                className={`ach-row__value ${m.unlocked ? 'sc-ink--green' : 'sc-ink--muted'}`.trim()}
-              >
+            <div className="ach-row vip-row" key={m.day}>
+              <img
+                alt=""
+                src={mediaUrl(
+                  `rewards/daily-v2/${m.day === 7 ? 'sapphirebutton' : 'honor' + m.day}.webp`
+                )}
+              />
+              <span className="ach-row__label">{m.day} Days</span>
+              <span className="ach-row__value" data-unlocked={m.unlocked}>
                 {dailyStreak === null ? 'Unavailable' : m.unlocked ? 'Reached' : 'In Progress'}
               </span>
             </div>
@@ -703,76 +745,72 @@ export default function AchievementsPage() {
             colorScheme="cyan"
             weeks={18}
           />
-          {heatmapData.length === 0 && (
-            <p className="sc-copy sc-copy--center">Start Playing To Light Up Your Activity Grid!</p>
-          )}
+          {heatmapData.length === 0 && <p>Start Playing To Light Up Your Activity Grid!</p>}
         </div>
-      </SpadeConsole>
+      </section>
 
       {/* ── Next up: the three closest, as rows with an engraved meter ── */}
       {nextUp.length > 0 && category === 'all' && (
-        <SpadeConsole
-          className="ach-console"
-          title="Next Up"
-          pill={`${unlockedCount}/${achievements.length}`}
-          foot="foot"
-        >
+        <section className="ach-console vip-panel">
+          <h2 className="arena-section-title">
+            Next Up
+            <small>
+              {unlockedCount}/{achievements.length}
+            </small>
+          </h2>
           {nextUp.map((achievement) => (
-            <div className="ach-next" key={achievement.id}>
+            <div className="ach-next vip-row" key={achievement.id}>
               <div className="ach-row ach-row--flush">
-                <span className="ach-row__label sc-label sc-ink--blue">{achievement.name}</span>
-                <span className="ach-row__value sc-ink--silver">{achievement.progress}%</span>
+                <span className="ach-row__label">{achievement.name}</span>
+                <span className="ach-row__value">{achievement.progress}%</span>
               </div>
-              {/* A groove in the glass, not a bar: the master paints no meter,
-                  and a "next up" list has to show how close you are. */}
+
               <div
-                className="ach-meter"
+                className="ach-meter vip-progress"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={achievement.progress}
                 aria-label={`${achievement.name} Progress`}
               >
-                <div
-                  className="ach-meter__fill"
-                  style={{ width: `${Math.max(5, achievement.progress)}%` }}
-                />
+                <div className="ach-meter__fill" style={{ width: `${achievement.progress}%` }} />
               </div>
-              <p className="ach-next__note sc-label sc-ink--muted">
+              <p className="ach-next__note">
                 {100 - achievement.progress}% Remaining For {achievement.name}
               </p>
             </div>
           ))}
-        </SpadeConsole>
+        </section>
       )}
 
       {/* ── The archive: filters, order, and whatever state the list is in ── */}
-      <SpadeConsole
-        className="ach-console"
-        title="Your Badges"
-        subtitle={CATEGORY_LABEL[category]}
-        pill={`${unlockedCount}/${achievements.length}`}
-        foot="foot"
-      >
-        {/* Five lit words on the glass. These were gradient pill chips with a
-            cyan glow; nothing here has a fill, a rim or a radius, and the
-            chosen one is simply lit. */}
-        <div className="ach-filter" role="group" aria-label="Achievement Category">
+      <section className="ach-console vip-panel">
+        <h2 className="arena-section-title">
+          Your Badges
+          <small>
+            {unlockedCount}/{achievements.length}
+          </small>
+        </h2>
+
+        <div className="ach-filter vip-tiles" role="group" aria-label="Achievement Category">
           {(Object.keys(CATEGORY_LABEL) as AchievementCategory[]).map((cat) => (
             <button
               key={cat}
               type="button"
-              className={category === cat ? 'ach-word sc-ink--blue' : 'ach-word sc-ink--muted'}
+              className="vip-tile"
               aria-pressed={category === cat}
               onClick={() => setCategory(cat)}
             >
-              {CATEGORY_LABEL[cat]} ({getCatCount(cat)})
+              <img src={categoryArt[cat]} alt="" />
+              <span>
+                {CATEGORY_LABEL[cat]} ({getCatCount(cat)})
+              </span>
             </button>
           ))}
         </div>
 
         <label className="ach-sort">
-          <span className="ach-sort__label sc-label sc-ink--blue">Order</span>
+          <span className="ach-sort__label">Order</span>
           <select value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)}>
             <option value="default">Default Order</option>
             <option value="rarity">Rarity</option>
@@ -791,26 +829,23 @@ export default function AchievementsPage() {
           <ErrorState message={loadError} onRetry={() => void loadAchievements()} />
         ) : filteredAchievements.length === 0 ? (
           <div className="ach-empty">
-            <span className="sc-label sc-ink--blue">
+            <span>
               {category === 'all'
                 ? 'No Achievements Yet'
                 : `No ${CATEGORY_LABEL[category]} Achievements`}
             </span>
-            <p className="sc-copy sc-copy--center">
+            <p>
               {category === 'all'
                 ? 'Start Playing To Unlock Your First Badge!'
                 : `Play More To Unlock ${CATEGORY_LABEL[category]} Achievements.`}
             </p>
           </div>
         ) : null}
-      </SpadeConsole>
+      </section>
 
-      {/* The badges are the badge component's own surface: each one is already
-          a bordered, glowing card, so they render on the page's black ground
-          rather than inside a console. A frame never sits on a frame. */}
       {hasBadges && (
         <AchievementGrid>
-          {filteredAchievements.map((achievement, index) => (
+          {filteredAchievements.map((achievement) => (
             /* A DEFECT FIXED ON THE WAY: this was a bare clickable <div>, so a
                keyboard could never open an achievement's detail sheet. It
                reports itself as a button and answers Enter and Space now. The
@@ -820,7 +855,7 @@ export default function AchievementsPage() {
               role="button"
               tabIndex={0}
               aria-label={`Open ${achievement.name}`}
-              className={`ach-card-wrap ${achievement.rarity ? `rarity-${achievement.rarity}` : ''}`}
+              className="ach-card-wrap vip-row"
               onClick={() => setSelectedAchievement(achievement)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -828,21 +863,15 @@ export default function AchievementsPage() {
                   setSelectedAchievement(achievement);
                 }
               }}
-              style={{
-                opacity: visibleBadges.has(index) ? 1 : 0,
-                transform: visibleBadges.has(index) ? 'scale(1)' : 'scale(0.85)',
-                transition: 'all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-                cursor: 'pointer',
-              }}
             >
               {/* NEW badge for recently unlocked (last 24h) */}
               {achievement.unlocked &&
                 achievement.unlockedAt &&
                 Date.now() - new Date(achievement.unlockedAt).getTime() < 86400000 && (
-                  <span className="ach-new-badge sc-ink--green">New</span>
+                  <span className="ach-new-badge">New</span>
                 )}
               <AchievementBadge
-                icon={achievement.icon}
+                icon={<img src={badgeImage(achievement)} alt="" loading="lazy" />}
                 name={achievement.name}
                 description={achievement.description}
                 progress={achievement.progress}
@@ -857,160 +886,173 @@ export default function AchievementsPage() {
       )}
 
       <RewardsOverlayPortal>
-        {/* Achievement Detail Bottom Sheet */}
-        <BottomSheet
-          isOpen={!!selectedAchievement}
-          onClose={() => setSelectedAchievement(null)}
-          detent="half"
-        >
-          {selectedAchievement && (
-            <div className="ach-detail">
-              <span
-                className={`ach-detail__icon sc-ink--${RARITY_INK[selectedAchievement.rarity]}`}
-              >
-                {selectedAchievement.icon}
-              </span>
-              <h2 className="ach-detail__name sc-ink--silver">{selectedAchievement.name}</h2>
-              <p className="sc-copy sc-copy--center">{selectedAchievement.description}</p>
-
+        <div className="vip-rewards ach-overlays">
+          {/* Achievement Detail Bottom Sheet */}
+          <BottomSheet
+            isOpen={!!selectedAchievement}
+            onClose={() => setSelectedAchievement(null)}
+            detent="full"
+          >
+            {selectedAchievement && (
               <div
-                className="ach-meter"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(selectedAchievement.progress)}
-                aria-label="Achievement Progress"
+                className="ach-detail vip-panel"
+                ref={detailRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="ach-name"
               >
-                <div
-                  className="ach-meter__fill"
-                  style={{ width: `${selectedAchievement.progress}%` }}
-                />
-              </div>
-
-              <div className="ach-row ach-row--flush">
-                <span className="ach-row__label sc-label sc-ink--blue">
-                  {Math.round(selectedAchievement.progress)}% Complete
-                </span>
-                <span
-                  className={`ach-row__value sc-ink--${RARITY_INK[selectedAchievement.rarity]}`}
+                <button
+                  type="button"
+                  className="ach-close vip-control"
+                  onClick={() => setSelectedAchievement(null)}
                 >
-                  {selectedAchievement.requirement}
+                  Close
+                </button>
+                <img className="ach-detail__icon" src={badgeImage(selectedAchievement)} alt="" />
+                <h2 id="ach-name" className="ach-detail__name">
+                  {selectedAchievement.name}
+                </h2>
+                <p>{selectedAchievement.description}</p>
+
+                <div
+                  className="ach-meter vip-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(selectedAchievement.progress)}
+                  aria-label="Achievement Progress"
+                >
+                  <div
+                    className="ach-meter__fill"
+                    style={{ width: `${selectedAchievement.progress}%` }}
+                  />
+                </div>
+
+                <div className="ach-row ach-row--flush">
+                  <span className="ach-row__label">
+                    {Math.round(selectedAchievement.progress)}% Complete
+                  </span>
+                  <span className="ach-row__value">{selectedAchievement.requirement}</span>
+                </div>
+
+                {trophyRarity?.[selectedAchievement.id] != null && (
+                  <div className="ach-row ach-row--flush">
+                    <span className="ach-row__label">Earned By</span>
+                    <span className="ach-row__value">
+                      {trophyRarity[selectedAchievement.id]}% Of Players
+                    </span>
+                  </div>
+                )}
+
+                {(selectedAchievement.diamondReward ?? 0) > 0 && (
+                  <div className="ach-row ach-row--flush">
+                    <span className="ach-row__label">Reward</span>
+                    <span className="ach-row__value ach-reward">
+                      <img
+                        className="ach-reward__icon"
+                        src={DIAMOND_ICON}
+                        alt=""
+                        aria-hidden="true"
+                      />
+                      {(selectedAchievement.diamondReward ?? 0).toLocaleString()} Diamonds
+                    </span>
+                  </div>
+                )}
+
+                {!selectedAchievement.unlocked && selectedAchievement.progress > 0 && (
+                  <p className="ach-detail__note">
+                    Almost There. {100 - Math.round(selectedAchievement.progress)}% Remaining!
+                  </p>
+                )}
+
+                {selectedAchievement.unlocked ? (
+                  <>
+                    <p className="ach-detail__note">
+                      {selectedAchievement.unlockedAt
+                        ? `Unlocked On ${new Date(selectedAchievement.unlockedAt).toLocaleDateString()}`
+                        : 'Unlocked'}
+                    </p>
+
+                    <button
+                      type="button"
+                      className="vip-control vip-active"
+                      onClick={async () => {
+                        const ach = selectedAchievement;
+                        const sharingScope = userId;
+                        const shareText = `I just unlocked "${ach.name}" on Club Arena! ${ach.description}`;
+                        const outcome = await shareLink({
+                          source: 'AchievementsPage.share',
+                          title: `Achievement: ${ach.name}`,
+                          text: shareText,
+                          url: webAppUrl('achievements'),
+                        });
+                        if (outcome === 'copied') toast?.success('Achievement Copied To Clipboard');
+                        if (outcome === 'failed') {
+                          if (scopeRef.current !== sharingScope) return;
+                          setSelectedAchievement(null);
+                          if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
+                          shareTimerRef.current = setTimeout(() => {
+                            if (scopeRef.current === sharingScope) setSharingAchievement(ach);
+                          }, 300);
+                        }
+                      }}
+                    >
+                      {hasShareSheet() ? 'Share Achievement' : 'Copy Achievement'}
+                    </button>
+                  </>
+                ) : (
+                  <p className="ach-detail__note">Keep Playing To Unlock This Badge!</p>
+                )}
+              </div>
+            )}
+          </BottomSheet>
+
+          {/* New Achievement Unlock Popup + Confetti */}
+          <ConfettiEffect active={!!newUnlock} />
+          {newUnlock && (
+            <div className="unlock-popup vip-panel" role="status" aria-live="polite">
+              <div className="unlock-content">
+                <img className="unlock-icon" src={badgeImage(newUnlock)} alt="" />
+                <span className="unlock-text">
+                  <span className="unlock-label">Achievement Unlocked!</span>
+                  <span className="unlock-name">{newUnlock.name}</span>
+                  {(newUnlock.diamondsAwarded ?? 0) > 0 && (
+                    <span className="unlock-reward">
+                      <img
+                        className="ach-reward__icon"
+                        src={DIAMOND_ICON}
+                        alt=""
+                        aria-hidden="true"
+                      />
+                      +{(newUnlock.diamondsAwarded ?? 0).toLocaleString()} Diamonds
+                    </span>
+                  )}
                 </span>
               </div>
-
-              {(selectedAchievement.diamondReward ?? 0) > 0 && (
-                <div className="ach-row ach-row--flush">
-                  <span className="ach-row__label sc-label sc-ink--blue">Reward</span>
-                  <span
-                    className={`ach-row__value ach-reward ${selectedAchievement.unlocked ? 'sc-ink--green' : 'sc-ink--silver'}`}
-                  >
-                    <img
-                      className="ach-reward__icon"
-                      src={DIAMOND_ICON}
-                      alt=""
-                      aria-hidden="true"
-                    />
-                    {(selectedAchievement.diamondReward ?? 0).toLocaleString()} Diamonds
-                  </span>
-                </div>
-              )}
-
-              {!selectedAchievement.unlocked && selectedAchievement.progress > 0 && (
-                <p className="ach-detail__note sc-label sc-ink--blue">
-                  Almost There. {100 - Math.round(selectedAchievement.progress)}% Remaining!
-                </p>
-              )}
-
-              {selectedAchievement.unlocked ? (
-                <>
-                  <p className="ach-detail__note sc-label sc-ink--green">
-                    Unlocked On{' '}
-                    {new Date(selectedAchievement.unlockedAt || Date.now()).toLocaleDateString()}
-                  </p>
-                  {/* One action, so it is a lit word on the glass: the console
-                      foot paints BOTH plates and a lone one reads broken. */}
-                  <button
-                    type="button"
-                    className="ach-word sc-ink--white"
-                    onClick={async () => {
-                      const ach = selectedAchievement;
-                      const sharingScope = userId;
-                      const shareText = `I just unlocked "${ach.name}" on Club Arena! ${ach.description}`;
-                      const outcome = await shareLink({
-                        source: 'AchievementsPage.share',
-                        title: `Achievement: ${ach.name}`,
-                        text: shareText,
-                        url: webAppUrl('achievements'),
-                      });
-                      if (outcome === 'copied') toast?.success('Achievement Copied To Clipboard');
-                      if (outcome === 'failed') {
-                        if (scopeRef.current !== sharingScope) return;
-                        setSelectedAchievement(null);
-                        if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
-                        shareTimerRef.current = setTimeout(() => {
-                          if (scopeRef.current === sharingScope) setSharingAchievement(ach);
-                        }, 300);
-                      }
-                    }}
-                  >
-                    {hasShareSheet() ? 'Share Achievement' : 'Copy Achievement'}
-                  </button>
-                </>
-              ) : (
-                <p className="ach-detail__note sc-label sc-ink--red">
-                  Keep Playing To Unlock This Badge!
-                </p>
-              )}
+              <button
+                type="button"
+                className="unlock-dismiss vip-control"
+                aria-label="Dismiss"
+                onClick={() => setNewUnlock(null)}
+              >
+                ✕
+              </button>
             </div>
           )}
-        </BottomSheet>
-
-        {/* New Achievement Unlock Popup + Confetti */}
-        <ConfettiEffect active={!!newUnlock} />
-        {newUnlock && (
-          <div className="unlock-popup" role="status" aria-live="polite">
-            <div className="unlock-content">
-              <span className={`unlock-icon sc-ink--${RARITY_INK[newUnlock.rarity]}`}>
-                {newUnlock.icon}
-              </span>
-              <span className="unlock-text">
-                <span className="unlock-label sc-label sc-ink--gold">Achievement Unlocked!</span>
-                <span className="unlock-name sc-ink--silver">{newUnlock.name}</span>
-                {(newUnlock.diamondsAwarded ?? 0) > 0 && (
-                  <span className="unlock-reward sc-label sc-ink--white">
-                    <img
-                      className="ach-reward__icon"
-                      src={DIAMOND_ICON}
-                      alt=""
-                      aria-hidden="true"
-                    />
-                    +{(newUnlock.diamondsAwarded ?? 0).toLocaleString()} Diamonds
-                  </span>
-                )}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="unlock-dismiss sc-ink--muted"
-              aria-label="Dismiss"
-              onClick={() => setNewUnlock(null)}
-            >
-              ✕
-            </button>
-          </div>
-        )}
-        {/* Achievement Share Card Modal */}
-        {sharingAchievement && (
-          <AchievementShareCard
-            icon={sharingAchievement.icon}
-            name={sharingAchievement.name}
-            description={sharingAchievement.description}
-            rarity={sharingAchievement.rarity}
-            unlockedAt={sharingAchievement.unlockedAt}
-            onClose={() => setSharingAchievement(null)}
-          />
-        )}
+          {/* Achievement Share Card Modal */}
+          {sharingAchievement && (
+            <AchievementShareCard
+              icon={sharingAchievement.icon}
+              iconArt={badgeImage(sharingAchievement)}
+              name={sharingAchievement.name}
+              description={sharingAchievement.description}
+              rarity={sharingAchievement.rarity}
+              unlockedAt={sharingAchievement.unlockedAt}
+              onClose={() => setSharingAchievement(null)}
+            />
+          )}
+        </div>
       </RewardsOverlayPortal>
-    </StandardContentLayout>
+    </div>
   );
 }

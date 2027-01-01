@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers a call with a raise or a jam",
+  "file": "HorseOmahaCurrentNuts.ts",
+  "fn": "omahaCurrentNutsRaise",
+  "quote": "if (decision.action !== 'call') return decision;"
+}

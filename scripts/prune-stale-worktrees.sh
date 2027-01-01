@@ -13,7 +13,13 @@
 #   1. `git status --porcelain` is empty (nothing uncommitted), and
 #   2. its HEAD is reachable from some remote ref (the branch was pushed —
 #      the commits live on origin whatever happens to this directory), and
-#   3. its last commit is older than IDLE_HOURS (default 72).
+#   3. its last commit, and the last move of its HEAD, are older than IDLE_HOURS
+#      (default 72).
+#
+# and nobody holds a `git worktree lock` on it. A lock is a person's "keep this";
+# it is never taken off here, only counted, by reason and age (2026-12-30). The one
+# exception is git's own: `git worktree add` locks a tree as "initializing" while it
+# is being made, and a killed one leaves that lock for good.
 #
 # Anything else is REPORTED, never touched, and `git worktree remove` without
 # --force is the final safety: it refuses a dirty tree even if the checks
@@ -75,7 +81,7 @@ trap 'unlink "$CANDIDATES" 2>/dev/null; unlink "$CANDIDATES.out" 2>/dev/null; tr
 
 NOW=$(date +%s)
 CUTOFF=$(( NOW - IDLE_HOURS * 3600 ))
-REMOVED=0; KEPT_ACTIVE=0; KEPT_UNPUSHED=0; KEPT_DIRTY=0
+REMOVED=0; KEPT_ACTIVE=0; KEPT_UNPUSHED=0; KEPT_DIRTY=0; KEPT_LOCKED=0
 
 git fetch -q origin || echo "warn: fetch failed; using last-known remote refs" >&2
 
@@ -91,18 +97,47 @@ fi
 # Every linked worktree (skips the main clone itself, which has no "worktree"
 # prefix ambiguity: the first block is the main clone).
 MAIN_WT="$(git rev-parse --path-format=absolute --git-common-dir | sed 's|/\.git$||')"
-while read -r WT; do
+COMMON="$(git rev-parse --path-format=absolute --git-common-dir)"
+
+# Trees whose `git worktree add` died more than IDLE_HOURS ago: still "initializing".
+STALE_INIT=""
+for LOCKED in "$COMMON"/worktrees/*/locked; do
+  [ -f "$LOCKED" ] && [ "$(cat "$LOCKED")" = initializing ] || continue
+  [ -n "$(find "$LOCKED" -mmin +$((IDLE_HOURS * 60)) 2>/dev/null)" ] || continue
+  WT=$(sed 's#/\.git$##' "${LOCKED%/locked}/gitdir" 2>/dev/null) || continue
+  STALE_INIT="$STALE_INIT|$WT|"
+  # No folder left: take git's lock off and let the safe pruner below judge it (it
+  # keeps a registration whose drive is not mounted).
+  [ -e "$WT" ] || [ "$DRY_RUN" = 1 ] || git worktree unlock "$WT" 2>/dev/null || true
+done
+
+# CHEAP QUESTIONS FIRST, THE DISK LAST (2026-12-30). `git status` reads every file of
+# a tree, minutes each on the external drives while agents work. It used to be asked
+# first, of every tree: that evening a pass spent over 14 minutes on ONE tree, and 423
+# of the 575 trees were locked, so git would have refused to remove them whatever the
+# answer was. Lock, age and "is it on origin" are read from the shared .git. Only a
+# tree that passes all three is worth a status, and a status that takes over ten
+# minutes keeps the tree.
+while IFS=$'\t' read -r WT LOCK; do
   [ "$WT" = "$MAIN_WT" ] && continue
   [ -d "$WT" ] || continue
 
-  # 1. Uncommitted work: keep, and say so.
-  if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null | head -1)" ]; then
-    echo "KEEP  (dirty)     $WT"
-    KEPT_DIRTY=$((KEPT_DIRTY+1)); continue
+  if [ "$LOCK" != "-" ]; then
+    case "$STALE_INIT" in
+      *"|$WT|"*) ;;
+      *) echo "KEEP  (locked)    $WT   <- $LOCK"
+         KEPT_LOCKED=$((KEPT_LOCKED+1)); continue ;;
+    esac
   fi
 
   # 3. Recent work: keep. (Checked before the remote test — cheap first.)
+  # A tree made today on an old commit is recent too: ask when its HEAD last moved.
   LAST=$(git -C "$WT" log -1 --format=%ct 2>/dev/null || echo 0)
+  MOVED="$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null)/logs/HEAD" || MOVED=""
+  # GNU first: GNU's `stat -f` prints other things and fails, BSD's `stat -c` prints nothing.
+  MOVED=$(stat -c %Y "$MOVED" 2>/dev/null || stat -f %m "$MOVED" 2>/dev/null || echo 0)
+  case "$MOVED" in '' | *[!0-9]*) MOVED=0 ;; esac
+  [ "$MOVED" -gt "$LAST" ] && LAST=$MOVED
   if [ "$LAST" -gt "$CUTOFF" ]; then
     echo "KEEP  (active)    $WT"
     KEPT_ACTIVE=$((KEPT_ACTIVE+1)); continue
@@ -137,7 +172,20 @@ while read -r WT; do
       echo "KEEP  (unpushed!) $WT   <- push this branch or it exists only here"
       KEPT_UNPUSHED=$((KEPT_UNPUSHED+1)); continue
     fi
-    CHERRY="$(git -C "$WT" cherry "$UPSTREAM_REF" HEAD 2>/dev/null || true)"
+    # ONE SQUASH OF MANY COMMITS (2026-12-30). A patch ID belongs to one commit. A
+    # branch of two or more lands as one commit whose patch is none of theirs, so
+    # cherry called every one of those branches unpushed: 108 of the 328 heads it was
+    # asked about on 2026-12-30. So the branch is also asked about as the ONE commit
+    # its squash would be (same tree, on the merge base; the object belongs to no ref).
+    # cherry that cannot answer prints nothing, which must not read as "no new commit".
+    CHERRY="$(git -C "$WT" cherry "$UPSTREAM_REF" HEAD 2>/dev/null || echo '+ unknown')"
+    if printf '%s' "$CHERRY" | grep -q '^+'; then
+      BASE_SHA="$(git -C "$WT" merge-base "$UPSTREAM_REF" HEAD 2>/dev/null || true)"
+      if [ -n "$BASE_SHA" ] && AS_ONE="$(git -C "$WT" -c user.name=prune -c user.email=prune@invalid \
+          commit-tree 'HEAD^{tree}' -p "$BASE_SHA" -m squash 2>/dev/null)"; then
+        case "$(git -C "$WT" cherry "$UPSTREAM_REF" "$AS_ONE" 2>/dev/null || true)" in "- "*) CHERRY="" ;; esac
+      fi
+    fi
     NEW_COMMITS="$(printf '%s' "$CHERRY" | grep -c '^+' || true)"
     NEW_COMMITS="${NEW_COMMITS:-0}"
     if ! [ "$NEW_COMMITS" -eq 0 ] 2>/dev/null; then
@@ -156,13 +204,27 @@ while read -r WT; do
     KEPT_ACTIVE=$((KEPT_ACTIVE+1)); continue
   fi
 
+  # 1. Uncommitted work: keep, and say so. Asked last (see above), and a status that
+  # fails or does not finish is not a clean one.
+  if ! DIRT="$(perl -e 'alarm 600; exec @ARGV' git -C "$WT" status --porcelain 2>/dev/null)"; then
+    echo "KEEP  (unread)    $WT   <- git status failed or took over 10 minutes"
+    KEPT_DIRTY=$((KEPT_DIRTY+1)); continue
+  fi
+  if [ -n "$DIRT" ]; then
+    echo "KEEP  (dirty)     $WT"
+    KEPT_DIRTY=$((KEPT_DIRTY+1)); continue
+  fi
+
   if [ "$DRY_RUN" = "1" ]; then
     echo "PRUNE (dry-run)   $WT"
     REMOVED=$((REMOVED+1))
   else
     printf '%s\n' "$WT" >> "$CANDIDATES"
   fi
-done < <(git worktree list --porcelain | awk '/^worktree /{print $2}')
+done < <(git worktree list --porcelain | awk '
+  /^worktree /{ if (p != "") print p "\t" l; p = substr($0, 10); l = "-" }
+  /^locked/{ l = substr($0, 8); if (l == "") l = "no reason given" }
+  END{ if (p != "") print p "\t" l }')
 
 if [ "$DRY_RUN" != "1" ] && [ -s "$CANDIDATES" ]; then
   if [ ! -f "$GUARDED_DELETE" ] || ! command -v python3 >/dev/null 2>&1; then
@@ -177,6 +239,7 @@ if [ "$DRY_RUN" != "1" ] && [ -s "$CANDIDATES" ]; then
         "CLEAR "*)
           WT=${LINE#CLEAR }
           WT=${WT%%: already absent}
+          case "$STALE_INIT" in *"|$WT|"*) git worktree unlock "$WT" 2>/dev/null || true ;; esac
           if git worktree remove "$WT" 2>/dev/null; then
             echo "PRUNED            $WT"
             REMOVED=$((REMOVED+1))
@@ -208,4 +271,9 @@ else
   node "$SAFE_PRUNE" --repo "$REPO_ROOT" || true
 fi
 echo "---"
-echo "idle>${IDLE_HOURS}h+pushed+clean: ${REMOVED} pruned$( [ "$DRY_RUN" = "1" ] && echo ' (dry run)') | kept: ${KEPT_ACTIVE} active, ${KEPT_DIRTY} dirty, ${KEPT_UNPUSHED} unpushed"
+echo "idle>${IDLE_HOURS}h+pushed+clean: ${REMOVED} pruned$( [ "$DRY_RUN" = "1" ] && echo ' (dry run)') | kept: ${KEPT_ACTIVE} active, ${KEPT_DIRTY} dirty, ${KEPT_UNPUSHED} unpushed, ${KEPT_LOCKED} locked"
+if [ "$KEPT_LOCKED" -gt 0 ]; then
+  # A lock never expires, so this is where finished trees pile up. A keep marker does:
+  # node scripts/ops/safe-worktree-prune.mjs --mark-keep <tree> --until <day> --reason <why>
+  echo "locked> 14 days ago or more: $(find "$COMMON"/worktrees/*/locked -mtime +13 2>/dev/null | wc -l | tr -d ' ') of ${KEPT_LOCKED}. Whoever wrote a lock takes it off: git worktree unlock <tree>"
+fi

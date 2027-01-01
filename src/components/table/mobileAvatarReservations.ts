@@ -48,6 +48,8 @@ export function hiddenFanReservations(input: {
   scale: number;
   side: 'left' | 'right';
   inward?: boolean;
+  frameInset?: number;
+  bountySpace?: number;
   count: number;
   discard?: boolean;
 }): ReservationBox[] {
@@ -60,10 +62,15 @@ export function hiddenFanReservations(input: {
   const cx = input.seatWidth / 2;
   const outerAngle = ((n - 1) * degrees * Math.PI) / 360;
   const cornerDrop = (w / 2) * Math.sin(outerAngle) + 0.2 * h * (1 - Math.cos(outerAngle));
-  const top = a - wrapOverlap - 1 - h - cornerDrop;
+  const top = a - wrapOverlap - 1 - h - cornerDrop - (input.bountySpace ?? 0);
   const opensRight = input.inward ? input.side === 'left' : input.side === 'right';
   const overlapW = villainFanOverlapFactor(n) * w;
-  const shoulder = input.inward ? a / 2 + 4 : a / 2 - overlapW;
+  const shoulder =
+    input.frameInset !== undefined
+      ? cx - input.frameInset - w * (1 + (n - 1) * step)
+      : input.inward
+        ? a / 2 + 4
+        : a / 2 - overlapW;
   return Array.from({ length: n }, (_, i) => {
     const left = opensRight ? cx + shoulder + i * step * w : cx - shoulder - w - i * step * w;
     const angle = ((i - (n - 1) / 2) * degrees * (opensRight ? 1 : -1) * Math.PI) / 180;

@@ -106,6 +106,10 @@
  * the row of this game and format (holdemThinViewBandReadsThePlatformRecord): without it such an option reads nothing.
  * Every arm reads the rows, as the live worker does. Limits: ReplayOpponentMemory.ts learnHistoryPlatformRows.
  *
+ * A run that is not a result leaves with exit 70 and no "done" line (2026-12-28, src/benchmark/ReplayStops.ts): an error on
+ * a node, a tournament decision without its pots, complete recorded contexts with not one answer of the prize step. A
+ * job with a recorded tournament context that is not whole is refused before anything runs.
+ *
  * Without --history and --betread it refuses unless --allow-memory-off is given; the first output line names the mode
  * ({"meta": {"memory": "on" | "off", "betRead": "production" | "none", ...}}). It imports the engine only from this
  * checkout (tests/repo-code-imports-only-inside-the-repository.law.test.ts).
@@ -130,12 +134,14 @@ import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { ReplayLineFile } from '../src/benchmark/ReplayLineFile.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
+import { REPLAY_STOP_EXIT, ReplayStops, jobContextFault } from '../src/benchmark/ReplayStops.js';
 import {
   AsOfBetRead,
   engineBootInstantsOf,
   replayJob,
   type PeopleExportDay,
   type ReplayJob,
+  type ReplayLine,
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
@@ -168,6 +174,11 @@ const need = (n: string): string => {
 
 // Every hand of the window: read member by member, never as one string (HorseReplayJsonOfAnySize).
 const job = readJsonOfAnySize(need('job')) as ReplayJob;
+const contextFault = jobContextFault(job);
+if (contextFault) {
+  console.error(`REFUSED: a recorded tournament context is not whole, ${contextFault}`);
+  process.exit(REPLAY_STOP_EXIT);
+}
 const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as SwitchRow[];
 const seeds = (opt('seeds') ?? '1,7,42').split(',').map(Number);
 const armSpecs = Object.fromEntries(
@@ -452,7 +463,8 @@ const trialHands = trialFile
   ? ReplayTrialHands.from(JSON.parse(readFileSync(trialFile, 'utf8')), trialMode)
   : null;
 // written as they are made: a control job's lines do not fit in memory (ReplayLineFile)
-const out = new ReplayLineFile(need('out'));
+const stops = new ReplayStops();
+const out = new ReplayLineFile(need('out'), (line) => stops.line(line as ReplayLine));
 const settingsFile = opt('runtime-settings');
 const { meta } = replayJob(job, rows, {
   runtimeSettings: settingsFile
@@ -477,8 +489,11 @@ const { meta } = replayJob(job, rows, {
   onLine: (line) => out.add(line),
 });
 void out.finish(meta).then(() => {
+  console.error(stops.statement());
+  const fault = stops.fault();
+  if (fault) process.exitCode = REPLAY_STOP_EXIT;
   console.error(
-    `done ${out.lines} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
+    `${fault ? `TOOL CRASH: ${fault}; the run ended after` : 'done'} ${out.lines} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
       (meta.trial
         ? `; trial hands ${meta.trial.mode}: ${meta.trial.listed} listed, ${meta.trial.handsSeen} in the job, nodes flipped ${meta.trial.nodesFlipped}, refused ${meta.trial.nodesRefused}`
         : '; trial hands: no list given (a window that overlaps an option trial needs --trial-hands)') +

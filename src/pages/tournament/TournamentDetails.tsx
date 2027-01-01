@@ -98,6 +98,8 @@ import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { preloadSignUpArtwork } from '@/components/tournament/signUpArtwork';
+import { registerIntentStep, searchWithoutRegisterIntent } from './registerIntent';
+import FavoriteReminderToday from './FavoriteReminderToday';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import {
   TournamentEntryButton,
@@ -317,6 +319,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   /** Fires the ?watch=1 / ?seat=1 intent at most once per tournament. */
   const watchIntentDoneRef = useRef(false);
   const seatIntentDoneRef = useRef(false);
+  const registerIntentDoneRef = useRef(false);
   /** Set once this page has seen the event BAGGED (multi-day, between days). */
   const [sawBagged, setSawBagged] = useState(false);
   const [tables, setTables] = useState<TournamentTable[]>([]);
@@ -490,6 +493,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     autoOpenedTableRef.current = false;
     watchIntentDoneRef.current = false;
     seatIntentDoneRef.current = false;
+    registerIntentDoneRef.current = false;
     setSawBagged(false);
     setTournament(null);
     setEntries([]);
@@ -1157,6 +1161,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                 return {
                   id: String(e.id),
                   user_id: String(e.user_id),
+                  unlisted: e.unlisted === true,
                   username: (e.username as string) || 'Player',
                   avatar_url: profile?.avatar_url || null,
                   player_code: profile?.player_number ? String(profile.player_number) : null,
@@ -1837,6 +1842,52 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      only the real route reads it (a lobby tab's query is the table's). */
   const handleRegisterRef = useRef(handleRegister);
   handleRegisterRef.current = handleRegister;
+
+  /**
+   * "?register=1" - the reminder for a starred tournament lands here three
+   * minutes before the start (owner, 2026-12-31). Open the SAME sign up card
+   * the Register button opens, once. It never registers by itself: the card
+   * asks and only the player's tap buys in. Already registered, a seat-first
+   * game or closed entries open nothing. The parameter is consumed with
+   * `replace` (real route only, as for `watch` and `seat` above) so a refresh
+   * or Back never reopens it. Decision: registerIntent.ts.
+   */
+  const registerIntentEntryUnavailable = tournament
+    ? isTournamentEntryUnavailable(tournament, tournament.current_players)
+    : true;
+  useEffect(() => {
+    const step = registerIntentStep({
+      search,
+      done: registerIntentDoneRef.current,
+      ready: snapshotReady && !!user && tournament?.id === tournamentId,
+      registered: isRegistered || (!!user && entries.some((e) => e.user_id === user.id)),
+      seatFirst: isSeatFirstTournament,
+      started: isWatchable,
+      lateRegOpen,
+      entryUnavailable: registerIntentEntryUnavailable,
+    });
+    if (step === 'ignore' || step === 'wait') return;
+    registerIntentDoneRef.current = true;
+    if (searchOverride === undefined) {
+      navigate({ search: searchWithoutRegisterIntent(search) }, { replace: true });
+    }
+    if (step === 'open') handleRegisterRef.current(false);
+    else if (step === 'open-late') handleRegisterRef.current(true);
+  }, [
+    search,
+    searchOverride,
+    navigate,
+    snapshotReady,
+    user,
+    tournament?.id,
+    tournamentId,
+    isRegistered,
+    entries,
+    isSeatFirstTournament,
+    isWatchable,
+    lateRegOpen,
+    registerIntentEntryUnavailable,
+  ]);
   const sitAndGoInviteToken = useMemo(
     () =>
       tournamentIdOverride ? null : parseTournamentInviteParams(tournamentId, search).inviteToken,
@@ -1969,7 +2020,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       tournament
         ? {
             tournament,
-            entries,
+            entries: entries.filter((entry) => !entry.unlisted),
             satelliteAwards,
             /* A FINISHED EVENT HAS NO FELT (2026-10-04). Tables are only ever
                READ while the event is dealing, and nothing cleared them when
@@ -2553,6 +2604,16 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           actions={tournamentAction('header')}
         />
 
+        {/* A starred scheduled tournament reminds the player before it starts;
+            this is their way to skip today's edition and keep the star. It
+            draws nothing unless the event is upcoming, starred, and the
+            database has the reminder functions (reminderTodayDecision.ts). */}
+        <FavoriteReminderToday
+          tournamentId={tournament.id}
+          userId={user?.id}
+          scheduledMtt={scheduledMtt}
+          started={isWatchable || !!closingStatus || isBaggedStatus(tournament.status)}
+        />
         {scheduledMtt &&
           tournament.is_private === true &&
           user?.id &&
@@ -2620,13 +2681,13 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           tabIndex={-1}
           ref={contentRef}
         >
-          {activeTab === 'detail' && <DetailOverviewTab {...tabProps} />}
+          {activeTab === 'detail' && <DetailOverviewTab {...tabProps} entries={entries} />}
           {activeTab === 'blinds' && <BlindsTab {...tabProps} />}
           {activeTab === 'ranking' && <RankingTab {...tabProps} />}
           {activeTab === 'entries' && <EntriesTab {...tabProps} />}
           {activeTab === 'unions' && <UnionsTab {...tabProps} />}
           {activeTab === 'tables' && <TablesTab {...tabProps} />}
-          {shownTab === 'rewards' && <RewardsTab {...tabProps} />}
+          {shownTab === 'rewards' && <RewardsTab {...tabProps} entries={entries} />}
           {/* BOUNTIES (Dan 2026-10-25): its own tab for every mystery bounty
               event, beside Rewards. A `?tab=bounties` link to any other event
               lands on Rewards rather than a blank page. */}
@@ -2653,7 +2714,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             <MttExport
               key={JSON.stringify([tournament.id, user?.id, tournament.status])}
               tournament={tournament}
-              entries={entries}
+              entries={tabProps.entries}
               viewer={user?.id}
             />
           )}

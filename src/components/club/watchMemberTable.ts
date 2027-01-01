@@ -1,4 +1,5 @@
 import type { NavigateFunction } from 'react-router-dom';
+import { rosterLookup } from './rosterLookup';
 import haptic from '../../services/HapticService';
 import { PlayerSearchService, type MemberLiveTable } from '../../services/PlayerSearchService';
 import { reportError } from '../../utils/errorReporter';
@@ -25,7 +26,9 @@ export async function watchMemberTable(
   isCurrent: () => boolean
 ): Promise<WatchOutcome> {
   try {
-    const access = await PlayerSearchService.getTableWatchAccess(table.table_id, member.userId);
+    const access = await rosterLookup(
+      PlayerSearchService.getTableWatchAccess(table.table_id, member.userId)
+    );
     if (!isCurrent()) return { status: 'cancelled' };
     if (access.can_watch) {
       haptic.success();
@@ -57,3 +60,5 @@ export async function watchMemberTable(
 
 export const WATCH_LEFT_MESSAGE = 'This Player Has Left The Table.';
 export const WATCH_ERROR_MESSAGE = 'Could Not Verify Table Access. Please Try Again.';
+/** A watched table (no seated member to follow) that is no longer there. */
+export const WATCH_CLOSED_MESSAGE = 'This Table Is No Longer Running.';

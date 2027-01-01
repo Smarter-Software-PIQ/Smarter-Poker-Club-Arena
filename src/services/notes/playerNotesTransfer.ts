@@ -82,7 +82,9 @@ export async function buildNotesExport(userId: string, now: Date = new Date()): 
   for (;;) {
     let query = supabase
       .from('player_notes')
-      .select('id, target_user_id, notes, tags, color_label, created_at, updated_at, last_seen_at')
+      .select(
+        'id, target_user_id, notes, tags, color_label, created_at, updated_at, last_seen_at, listed:ca_listed_profiles!target_user_id!inner()'
+      )
       .eq('user_id', userId)
       .not('target_user_id', 'is', null);
     if (after) query = query.gt('id', after);
@@ -292,7 +294,7 @@ export async function importNotes(
   const held = new Map<string, { text: string; tags: string[]; colorLabel: string }>();
   for (let start = 0; start < ids.length; start += LOOKUP_CHUNK) {
     const chunk = ids.slice(start, start + LOOKUP_CHUNK);
-    const profiles = await supabase.from('profiles').select('id').in('id', chunk);
+    const profiles = await supabase.from('ca_listed_profiles').select('id').in('id', chunk);
     if (profiles.error) throw profiles.error;
     for (const row of profiles.data ?? []) living.add(String(row.id).toLowerCase());
     const notes = await supabase

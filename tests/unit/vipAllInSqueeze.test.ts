@@ -133,8 +133,8 @@ describe('the run-out looks NORMAL to everyone who is not squeezing (R7)', () =>
 });
 
 describe('the ceiling is derived from the server pacing, and the pacing is pinned', () => {
-  it('leaves five seconds before the snap, even without an insurance showdown pause', () => {
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(5000);
+  it('leaves three seconds before the snap, even without an insurance showdown pause', () => {
+    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(3000);
     expect(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS).toBe(
       ALL_IN_SQUEEZE_CEILING_MS + HAND_COMPLETION.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
     );
@@ -145,6 +145,23 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
     const pre = Number(runout.match(/allInPreShowdownPauseMs\s*=\s*(\d+)/)![1]);
     expect(street).toBe(HAND_COMPLETION.ALL_IN_STREET_PAUSE_MS);
     expect(pre).toBe(HAND_COMPLETION.ALL_IN_PRE_SHOWDOWN_PAUSE_MS);
+  });
+  it('covers every live turn before equity and reuses the prior two-street budget', () => {
+    const h = HAND_COMPLETION;
+    for (const profile of [
+      P.mobile,
+      P.cashDesktop,
+      P.tournamentDesktop,
+      P.lightningDesktop,
+      P.spectatorDesktop,
+      P.background,
+      P.reduced,
+    ]) {
+      expect(profile.durationMs).toBeLessThan(h.ALL_IN_TURN_REVEAL_MS);
+    }
+    expect(h.ALL_IN_TURN_REVEAL_MS + h.ALL_IN_RIVER_REVEAL_MS).toBe(
+      2 * h.ALL_IN_STREET_REVEAL_MS + h.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
+    );
   });
   it('the snap reserve is exactly what the all-in profile needs after the hold', () => {
     const p = P.allIn;
@@ -267,7 +284,7 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     };
     advance(300);
     expect(views[0].engine.releaseHold(views[0].key)).toBe(true);
-    advance(4600);
+    advance(2600);
     expect(views[1].engine.releaseHold(views[1].key)).toBe(true);
     expect(views[2].engine.phaseAt(views[2].key)).toBe('hold');
     advance(100);
@@ -373,7 +390,9 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     // right (the bomb pot's boards 2 and 3 are handed nothing), and the page
     // refuses the whole hand when it is a bomb pot.
     expect(page.match(/squeezeEligible=\{heroSqueezeEligible\}/g), 'board 1 only').toHaveLength(1);
-    expect(page).toContain('bombPot: bombPotActive || tableState.communityCards2.length > 0,');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      'bombPot: bombPotActive || tableState.communityCards2.length > 0 || tableState.communityCards3.length > 0,'
+    );
     expect(page).not.toContain('onSqueezeHoldBoard');
     // AUDIT 2026-09-05: "all in" is run-out PARTICIPATION. The engine's
     // ALL_IN_RUNOUT carries getActivePlayers(), which includes the player who
@@ -384,7 +403,10 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     expect(page).toContain(
       'preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)'
     );
-    expect(page).toContain('heroAllIn: heroInRunout,');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      'heroAllIn: heroInRunout && !breakActive && riverControl?.enabled === true && !!riverFrame && (riverDeadline === undefined || riverDeadline > serverNow()),'
+    );
+    expect(page).toContain('riverDeadlineMs={riverDeadline}');
     // The two render sites of the per-seat equity read the held value...
     expect(page).toContain('displayedEquities.find((e) => e.userId === player.id)');
     // (the `seat-wrapper--equity` lift is gone with the in-wrapper badge:

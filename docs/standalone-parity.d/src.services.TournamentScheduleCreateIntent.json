@@ -1,0 +1,8 @@
+{
+  "path": "src/services/TournamentScheduleCreateIntent.ts",
+  "why": "Recovers an old union schedule request saved under a member club.",
+  "standaloneGets": "Its requests were always saved under the club.",
+  "asks": {
+    "scope.unionId": 1
+  }
+}

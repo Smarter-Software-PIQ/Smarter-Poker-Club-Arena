@@ -1,0 +1,123 @@
+/* Start Here (tournament lobby), 2027-01-01. Layout only: every rim, fill and
+   key face is the arena workspace's own (ArenaWorkspace.css, ArenaOps.css,
+   LobbyViews.css). This sheet seats one Register key at the right end of each
+   row and one close key in the header corner. No stacked button boxes. */
+
+/* The header: the section title with the close key in its corner. */
+.arena-workspace .tl-start-here__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -4px 7px 0;
+}
+.arena-workspace .tl-start-here__head > .arena-section-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.arena-workspace .arena-switch.tl-start-here__close {
+  flex: none;
+  margin: 0;
+}
+.arena-workspace .arena-switch.tl-start-here__close > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  cursor: pointer;
+}
+/* The X fills its key: two strokes across the face, corner to corner of a
+   20px square inside the 6px chrome rim. */
+.arena-workspace .tl-start-here__x {
+  position: relative;
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.arena-workspace .tl-start-here__x::before,
+.arena-workspace .tl-start-here__x::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 2px;
+  height: 26px;
+  margin-left: -1px;
+  background: #dce5ef;
+}
+.arena-workspace .tl-start-here__x::before {
+  transform: rotate(45deg);
+}
+.arena-workspace .tl-start-here__x::after {
+  transform: rotate(-45deg);
+}
+
+/* A row and its key share one cell: the row is the whole tap target for the
+   event page, the key sits over its right end as a sibling, never inside the
+   link. */
+.arena-workspace .arena-ops-rows > li.tl-start-here__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.arena-workspace .tl-start-here__row > * {
+  grid-area: 1 / 1;
+}
+.arena-workspace .arena-switch.tl-start-here__key {
+  z-index: 2;
+  align-self: center;
+  justify-self: end;
+  flex-wrap: nowrap;
+  margin: 0 8px 0 0;
+}
+.arena-workspace .arena-switch.tl-start-here__key > button {
+  flex: none;
+  width: 92px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+/* The row keeps its copy clear of the key, and the key stands in for the
+   chevron at the row's end. */
+.arena-workspace .tl-start-here__row--keyed .arena-ops-row {
+  padding-right: 108px;
+}
+.arena-workspace .tl-start-here__row--keyed .arena-ops-row__chevron {
+  display: none;
+}
+
+/* The lobby's card rows: a painted name strip over an info band. The key
+   sits in the info band. */
+.arena-workspace[data-lobby-view='cards'] .tl-start-here__row .arena-ops-row {
+  grid-template-rows: auto minmax(58px, auto);
+  padding-right: 0;
+}
+.arena-workspace[data-lobby-view='cards'] .arena-switch.tl-start-here__key {
+  align-self: end;
+  margin: 0 8px 7px 0;
+}
+.arena-workspace[data-lobby-view='cards']
+  .tl-start-here__row--keyed
+  .arena-ops-row
+  .arena-ops-row__copy
+  small {
+  margin-right: 104px;
+}
+
+/* Price and start time never break inside themselves; on a phone they stand
+   one over the other beside the key. */
+.arena-workspace .tl-start-here__part {
+  white-space: nowrap;
+}
+.arena-workspace .tl-start-here__dot {
+  white-space: pre;
+}
+@media (max-width: 520px) {
+  .arena-workspace .tl-start-here__part {
+    display: block;
+  }
+  .arena-workspace .tl-start-here__dot {
+    display: none;
+  }
+}

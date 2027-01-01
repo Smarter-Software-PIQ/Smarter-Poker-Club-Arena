@@ -131,9 +131,10 @@ describe('no entitlement is gated on profiles.tier', () => {
   });
 
   it('the VIP avatar collection is gated on the real membership', () => {
-    expect(COMPLETE_PROFILE).toContain(
-      "isVip={user.vip_status === 'vip' || user.vip_status === 'lifetime'}"
-    );
+    // The gallery asks the server itself (tests/unit/AvatarExamples.test.tsx).
+    expect(
+      readFileSync(resolve(ROOT, 'src/components/customization/AvatarGallery.tsx'), 'utf8')
+    ).toContain('const isVip = membership.isMember;');
     // The comparison that stood open for every account on the platform.
     expect(COMPLETE_PROFILE).not.toContain("vip_level !== 'bronze'");
   });

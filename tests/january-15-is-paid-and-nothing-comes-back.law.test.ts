@@ -64,7 +64,15 @@ const noticesAt = (at: string) => {
   const body = newestFunction('public.fn_ca_promo_send_rule_notices');
   const clock = 'v_now timestamptz := clock_timestamp();';
   expect(body.split(clock)).toHaveLength(2);
-  s.play(body.replace(clock, `v_now timestamptz := '${at}'::timestamptz;`));
+  // The weekly report otherwise defaults to the runner's clock. A real Monday
+  // then puts a weekly report in the owner's simulated Wednesday inbox.
+  const weekly = 'fn_ca_promo_send_weekly_reports(5)';
+  expect(body.split(weekly)).toHaveLength(2);
+  s.play(
+    body
+      .replace(clock, `v_now timestamptz := '${at}'::timestamptz;`)
+      .replace(weekly, 'fn_ca_promo_send_weekly_reports(5, v_now)')
+  );
   s.play('select fn_ca_promo_send_rule_notices(50); select fn_ca_promo_send_rule_notices(50);');
   s.play(body);
 };
@@ -106,6 +114,11 @@ describe('January 15, on the rules that replace them', () => {
   beforeAll(() => {
     s.play('delete from notifications;');
     s.migrate(RULE);
+    // Install the reader used by today's notices without changing this fixture's
+    // December 27 cashier, whose historical transitions are under test here.
+    s.play(newestFunction('public.fn_ca_promo_cashout_block'));
+    s.play(newestFunction('smarter_private.member_promo_status'));
+    s.migrate('_notify_members_once_per_promo_status_milestone_on_fee_snapsh.sql');
   });
 
   it('a request nobody approved is still there a month later, and its chips are still held', () => {
@@ -181,8 +194,15 @@ describe('January 15, on the rules that replace them', () => {
     expect(s.refusal(`select d_decide('boss','ann','approval');`)).toBeNull();
     expect(s.refusal(`select d_decide('boss','ann','approval');`)).not.toBeNull();
     s.play('delete from notifications;');
+    // January 18 is a Monday. Give the club a qualifying Sunday grant so
+    // only the real weekly report arrives, once, even after two job calls.
+    s.play(`update ca_promo_play_through_grants
+      set granted_at='2027-01-17 12:00 America/Chicago',
+          cycle_started_at='2027-01-17 12:00 America/Chicago'
+      where user_id=lu('locked') and club_id=cl();`);
     noticesAt('2027-01-18T15:30:00Z');
-    expect(titles('boss')).toEqual([]);
+    expect(titles('boss', 'promo_payout_due')).toEqual([]);
+    expect(titles('boss')).toEqual(['Your Weekly Promo Report']);
   });
 });
 

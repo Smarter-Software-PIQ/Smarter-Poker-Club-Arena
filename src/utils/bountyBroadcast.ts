@@ -104,7 +104,14 @@ export function admitSeatKnockout(
   if (!tableId || (b.tableId && b.tableId !== tableId)) return null;
   const victim = String(b.eliminatedUserId || '');
   if (!victim) return null;
-  const id = b.obligationId ? `ko:${String(b.obligationId)}` : victim;
+  // An immediate rebuy can settle without an elimination broadcast. The
+  // committed hand and both broadcasts share the hand and victim, even
+  // when only one source knows the eventual payment obligation.
+  const id = b.handId
+    ? `ko:hand:${String(b.handId)}:${victim}`
+    : b.obligationId
+      ? `ko:${String(b.obligationId)}`
+      : victim;
   if (seen.has(id)) return null;
   const historicSeat = Number(b.eliminatedSeat);
   let seatIndex = historicSeat - 1;
@@ -117,6 +124,8 @@ export function admitSeatKnockout(
   return { id, seatIndex };
 }
 
+export const KNOCKOUT_REPLAY_MS = 60_000;
+
 /** Keep completed generation IDs across a table remount for the hub replay window. */
 export function knockoutPlaybackReceipts(tableId: string, completedId?: string): Set<string> {
   const key = `ca-ko-played:${tableId}`;
@@ -125,7 +134,7 @@ export function knockoutPlaybackReceipts(tableId: string, completedId?: string):
     const stored: Record<string, number> = JSON.parse(sessionStorage.getItem(key) || '{}');
     const current = Object.entries(stored).filter(([, until]) => until > now);
     if (completedId) {
-      current.push([completedId, now + 60_000]);
+      current.push([completedId, now + KNOCKOUT_REPLAY_MS]);
       sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(current)));
     }
     return new Set(current.map(([id]) => id));
@@ -133,4 +142,46 @@ export function knockoutPlaybackReceipts(tableId: string, completedId?: string):
     // In private storage modes the mounted table still deduplicates both feeds.
     return new Set();
   }
+}
+
+export interface KnockoutHand {
+  id: string;
+  table_id: string;
+  tournament_id: string;
+  players: { userId: string; username?: string; stack: number; seat: number }[];
+  pots: { index: number; eligible: string[]; awards?: { userId: string; amount: number }[] }[];
+}
+
+/** Presentation only. The committed roster carries final stacks. A waiting
+ * seat with no chips never contested a pot. A live all-in is not a bust. */
+export function savedHandKnockouts(hand: KnockoutHand, tournamentId: string) {
+  if (
+    !tournamentId ||
+    hand.tournament_id !== tournamentId ||
+    !hand.id ||
+    !Array.isArray(hand.players) ||
+    !Array.isArray(hand.pots)
+  )
+    return [];
+  return hand.players.flatMap((player) => {
+    if (!player?.userId || player.stack !== 0) return [];
+    const lastPot = hand.pots
+      .filter((pot) => Array.isArray(pot?.eligible) && pot.eligible.includes(player.userId))
+      .sort((a, b) => b.index - a.index)[0];
+    if (!lastPot) return [];
+    const winners = Array.isArray(lastPot.awards)
+      ? lastPot.awards.filter((a) => a?.userId && a.amount > 0)
+      : [];
+    return [
+      {
+        tableId: hand.table_id,
+        handId: hand.id,
+        eliminatedUserId: player.userId,
+        eliminatedName: player.username,
+        eliminatedSeat: player.seat,
+        knockerUserId: winners[0]?.userId,
+        shares: winners.map(({ userId }) => ({ userId })),
+      },
+    ];
+  });
 }

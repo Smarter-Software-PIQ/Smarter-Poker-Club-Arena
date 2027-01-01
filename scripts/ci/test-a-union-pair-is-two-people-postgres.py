@@ -10,6 +10,7 @@ import json, os, pathlib, shutil, subprocess, tempfile
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
 CANDIDATE = ROOT / 'supabase/migrations/20261223021229_a_union_pair_is_two_people.sql'
+OWN_CLUBS = next((ROOT / 'supabase/migrations').glob('*_the_union_sweep_reads_its_own_clubs.sql'))
 LIVE = ROOT / 'scripts/ci/fixtures/union-pair/fn_union_integrity_sweep.live-20261223.sql'
 if os.environ.get('PG_BIN'):
     PG = P(os.environ['PG_BIN'])
@@ -112,6 +113,59 @@ try:
           SELECT resolved FROM financial_alerts WHERE message = 'x'; ROLLBACK;""").split('\n')[-1]
     check('an open warning naming a Horse closes', closes(ANN, HORSE), 't')
     check('an open warning naming two people stays open', closes(ANN, BOB), 'f')
+
+    # THE UNION SWEEP READS ITS OWN CLUBS (2026-12-30): the transfers are found through each club's
+    # own last day, never by walking the index of every club since launch.
+    CLUB, UNION_CLUB, ELSEWHERE = uid(20), UNION, uid(21)
+    run(f"""
+      INSERT INTO clubs VALUES ('{CLUB}', false), ('{UNION_CLUB}', true), ('{ELSEWHERE}', false);
+      INSERT INTO union_clubs VALUES ('{UNION}', '{CLUB}'), ('{OTHER}', '{ELSEWHERE}');
+      CREATE INDEX idx_chip_tx_club_created ON chip_transactions (club_id, created_at);
+      INSERT INTO chip_transactions SELECT md5('c' || n % 400)::uuid, '{ANN}', '{BOB}', 1, now() - n * interval '1 minute'
+        FROM generate_series(2000, 301999) n;
+      INSERT INTO chip_transactions VALUES
+        ('{CLUB}', '{ANN}', '{BOB}', 10.01, now() - interval '1 hour'),
+        ('{CLUB}', '{ANN}', '{BOB}', 5, now() - interval '23 hours'),
+        ('{UNION_CLUB}', '{CAL}', '{ANN}', 7, now() - interval '2 hours'),
+        ('{CLUB}', '{BOB}', '{CAL}', 99, now() - interval '25 hours'),
+        ('{ELSEWHERE}', '{BOB}', '{CAL}', 99, now() - interval '1 hour'),
+        (NULL, '{BOB}', '{CAL}', 99, now() - interval '1 hour');
+      VACUUM ANALYZE chip_transactions;""")
+
+    def transfers():
+        out = json.loads(run(f"BEGIN; SELECT fn_union_integrity_sweep('{UNION}', 24)->'direct_chip_transfer'; ROLLBACK;"))
+        return {(t['from_user'], t['to_user'], t['transfers'], t['total']) for t in out}
+
+    def index_pages():
+        """Index pages the transfer reads touch in one sweep, counted by the server itself."""
+        read = "SELECT idx_blks_hit + idx_blks_read FROM pg_statio_user_indexes WHERE indexrelname = 'idx_chip_tx_club_created'"
+        before = int(run('SELECT pg_stat_force_next_flush(); ' + read).split()[-1])
+        run(f"SET enable_seqscan = off; BEGIN; SELECT count(fn_union_integrity_sweep('{UNION}', 24)); ROLLBACK; SELECT pg_stat_force_next_flush();")
+        return int(run(read)) - before
+
+    def transfer_alert_closes(named_at):
+        """An open warning that names only transfers closes when its own window holds none."""
+        ctx = json.dumps({'union_id': UNION, 'window_hours': 1, 'co_seating': [], 'agent_roster_winning': [],
+                          'direct_chip_transfer': [{'from_user': ANN}]})
+        return run(f"""BEGIN; INSERT INTO financial_alerts (severity, source, message, context, created_at)
+          VALUES ('warning', 'fn_union_integrity_sweep', 'y', '{ctx}', now() - interval '{named_at}');
+          SELECT count(fn_union_integrity_sweep('{UNION}', 24)) - 1;
+          SELECT resolved FROM financial_alerts WHERE message = 'y'; ROLLBACK;""").split('\n')[-1]
+
+    found = {(ANN, BOB, 2, 15.01), (CAL, ANN, 1, 7)}
+    before = (transfers(), transfer_alert_closes('30 minutes'), transfer_alert_closes('5 hours'))
+    check('before: the transfers of the union and its club, and no one else', before[0], found)
+    check('before: a warning closes only when its own window holds no transfer', before[1:], ('f', 't'))
+    walked = index_pages()
+    r = psql('-f', str(OWN_CLUBS))
+    assert r.returncode == 0, r.stderr
+    after = (transfers(), transfer_alert_closes('30 minutes'), transfer_alert_closes('5 hours'))
+    check('the same transfers and the same closings', after, before)
+    entered = index_pages()
+    print(f'index pages: {walked} before, {entered} after')
+    assert walked > 500 and entered < 60, f'the sweep still walks every club: {walked} before, {entered} after'
+    passed += 1
+    assert psql('-f', str(OWN_CLUBS)).returncode != 0, 'a replay must fail closed'
     print(f'union pair: {passed} named checks passed')
 finally:
     subprocess.run([str(PG / 'pg_ctl'), '-D', str(w / 'd'), '-m', 'immediate', 'stop'], capture_output=True, env=env)

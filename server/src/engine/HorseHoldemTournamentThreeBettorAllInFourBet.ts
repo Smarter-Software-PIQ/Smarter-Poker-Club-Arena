@@ -26,6 +26,8 @@
  * What is NOT here, because it is not measured: a depth above 40 big blinds (people's shown range there is 6 hands, and
  * against Horse 4-bettors the fold is right), a 4-bet that is not all in (4 shown hands), every other hand class.
  *
+ * Near the money it stands aside (threeBettorStandsAsideNearTheMoney): its evidence is chips.
+ *
  * One rule for every 4-bettor: nothing here reads who he is. Pure: no clock, no random draw, no identity.
  */
 import table from './HorseHoldemTournamentAllInFourBetRange.json' with { type: 'json' };
@@ -137,6 +139,52 @@ export function allInFourBetOpenerRange(
 
 const STORED_RANGE: Float64Array | null = allInFourBetMeasuredRange();
 const STORED_OPENER_RANGE: Float64Array | null = allInFourBetOpenerRange();
+
+/** Players left at or under this many times the places paid: near the money. */
+export const THREE_BETTOR_NEAR_MONEY = 1.5;
+
+/** The public stage this option reads, as the trusted tournament context carries it. */
+export interface ThreeBettorPublicStage {
+  readonly playersLeft?: number | null;
+  readonly spotsPaid?: number | null;
+  readonly inMoney?: boolean;
+  readonly nearBubble?: boolean;
+  readonly handForHand?: boolean;
+  readonly handForHandExpected?: boolean;
+  readonly finalTable?: boolean;
+}
+
+/**
+ * NEAR THE MONEY THIS OPTION STANDS ASIDE (hh14407, 2026-12-27). The range and the evidence are chips: what a chip lost
+ * is worth beside a pay jump is another option's to price (one owner per decision), and the call this one adds risks
+ * the whole stack. True near or in the money and at a final table, and where the public stage cannot be read. An event
+ * that pays one place has no pay jump: false at any number of players.
+ */
+export function threeBettorStandsAsideNearTheMoney(
+  stage: ThreeBettorPublicStage | null | undefined
+): boolean {
+  const left = stage?.playersLeft;
+  const paid = stage?.spotsPaid;
+  if (
+    !stage ||
+    typeof left !== 'number' ||
+    typeof paid !== 'number' ||
+    !(left > 0) ||
+    !(paid > 0) ||
+    !Number.isFinite(left) ||
+    !Number.isFinite(paid)
+  )
+    return true;
+  if (paid === 1) return false;
+  return (
+    stage.inMoney === true ||
+    stage.nearBubble === true ||
+    stage.handForHand === true ||
+    stage.handForHandExpected === true ||
+    stage.finalTable === true ||
+    left <= Math.max(paid + 1, Math.ceil(paid * THREE_BETTOR_NEAR_MONEY))
+  );
+}
 
 export interface ThreeBettorAllInFourBetPrice {
   /** The equity the call is priced on: the lower of the two below. */

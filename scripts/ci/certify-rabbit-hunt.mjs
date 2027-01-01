@@ -31,11 +31,31 @@
  */
 import { randomUUID, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { clientRevision } from './check-terms-revision-publication.mjs';
+import { cashFixtureStop, assertFixtureHands } from './cash-fixture-stop.mjs';
 import { cleanupOnce, retireOnSignal } from './certification-run-cleanup.mjs';
+import {
+  STANDALONE_ROLES,
+  closeEvent,
+  endStandaloneTournament,
+  runStandaloneClubCase,
+  standaloneRefusal,
+} from './standalone-club-case.mjs';
+import { settleStandaloneCashOuts } from './standalone-club-owner-case.mjs';
+import { clearPrizes } from './standalone-club-prize-case.mjs';
+import { putRolesBack } from './standalone-club-roles-case.mjs';
+import { clientReads } from './standalone-club-isolation-case.mjs';
+import {
+  clubReading,
+  emptyStandingClub,
+  proveStandingClub,
+  standingAccount,
+  standingClub,
+} from './standing-certification-club.mjs';
 
 export const RABBIT_HUNT_REQUIRED_COMMITS = Object.freeze([
   { pr: 9233, sha: 'b6590efa8eae' },
@@ -94,6 +114,14 @@ export async function waitForRevealReceipt(
   return rows;
 }
 export const APP_ORIGIN = 'https://smarter.poker';
+
+/** How long the standalone certificate waits for the platform to come back from an engine update. */
+export const ENGINE_RETURN_WAIT_MS = 15 * 60_000;
+/** Whether a refusal to start ends by itself within minutes: a restart, a break or its freeze. */
+export const passesByItself = (reason) =>
+  /health check did not answer|reported no release identity|in maintenance|platform is frozen/.test(
+    String(reason)
+  );
 
 /** Does the serving engine carry every required commit, and is it idle? */
 export async function engineGate({ health, isAncestor }) {
@@ -166,16 +194,23 @@ export async function engineGate({ health, isAncestor }) {
  * 'Cert RH' club (ownerRetainedAsRecord below), exactly the disposition the
  * stale sweep records for the same identity.
  */
-export function verdict({ gate, steps, error, cleanup }) {
+export function verdict({ gate, steps, error, cleanup, threeWay, unknown }) {
   if (!gate.carries) return { conclusion: 'unknown', reason: gate.reason };
   const failed = steps.filter((s) => !s.ok).map((s) => s.name);
   const cleanupFailed = (cleanup || []).filter((c) => c.ok !== true).map((c) => c.step);
   if (error) failed.push(`error: ${error}`);
   if (cleanupFailed.length) failed.push(`cleanup: ${cleanupFailed.join(', ')}`);
   if (!steps.length && !error) failed.push('no case ran');
+  if (!failed.length && unknown)
+    return { conclusion: 'unknown', reason: `every part that ran passed; ${unknown}` };
+  if (!failed.length && threeWay === false)
+    return {
+      conclusion: 'unknown',
+      reason: 'Eligible views and cleanup passed. This shuffle did not permit three simultaneous peels.',
+    };
   return failed.length
     ? { conclusion: 'fail', reason: failed.join('; ') }
-    : { conclusion: 'pass', reason: `${steps.length} cases passed and every fixture was retired` };
+    : { conclusion: 'pass', reason: `${steps.length} cases passed and the cleanup finished` };
 }
 
 /**
@@ -290,8 +325,9 @@ export function clients({ SUPA, SR, ANON, fetchImpl = fetch, engineUrl = ENGINE_
     }
     return { status: r.status, body: b };
   };
-  const engine = async (token, path, body) => {
+  const engine = async (token, path, body, timeoutMs) => {
     const r = await fetchImpl(`${engineUrl}${path}`, {
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -331,6 +367,107 @@ export function clients({ SUPA, SR, ANON, fetchImpl = fetch, engineUrl = ENGINE_
 
 /** The name the run gives its one cash game; the stranded settlement closes only these. */
 export const RABBIT_HUNT_GAME_NAME = 'Cert RH';
+/** What the club owner's own browser sends besides RPCs: a row update and an image. */
+export function ownerApi({ SUPA, ANON, fetchImpl = fetch }) {
+  return (token) => {
+    const headers = { apikey: ANON, Authorization: `Bearer ${token}` };
+    const object = (bucket, path) => `${SUPA}/storage/v1/object/${bucket}/${path}`;
+    return {
+      patch: (path, row) =>
+        fetchImpl(`${SUPA}/rest/v1/${path}`, {
+          method: 'PATCH',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(row),
+        }),
+      upload: (bucket, path, bytes, type) =>
+        fetchImpl(object(bucket, path), {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': type },
+          body: bytes,
+        }),
+      remove: (bucket, path) => fetchImpl(object(bucket, path), { method: 'DELETE', headers }),
+      fetchBytes: async (url) => {
+        const response = await fetchImpl(url);
+        return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+      },
+    };
+  };
+}
+
+// Persisted fixture identities are an exact database contract, independent of UI titles.
+export const CASH_DESCRIPTIONS = Object.freeze({
+  river: 'River Peel certification club (reserved certification accounts only)',
+  rabbit: 'Rabbit hunt certification club (reserved certification accounts only)',
+  standalone: 'Standalone club certification (reserved certification accounts only)',
+});
+
+// Check before creating any identity, then again before funding. Concurrent
+// runs can both see an empty inventory, but each must subsequently see its
+// own club alone. Never attempt to retire another run's club.
+export async function requireMatchingRiverTerms(root, request = fetch, readPublished = (sha, file) =>
+  execFileSync('git', ['show', sha + ':' + file], { cwd: root, encoding: 'utf8' })) {
+  const info = await request(APP_ORIGIN + '/hub/club-arena/build-info.json', {
+    signal: AbortSignal.timeout(20000), cache: 'no-store',
+  });
+  const sha = info.ok && (await info.json()).ca_sha;
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Missing served river client revision');
+  const file = 'src/components/legal/legalDates.ts';
+  if (clientRevision(readFileSync(join(root, file), 'utf8')) !== clientRevision(readPublished(sha, file)))
+    throw Error('River certification requires the published Terms revision before creating accounts');
+}
+
+export async function requireExclusiveRiverFixture(svc, ownId) {
+  const active = await svc(
+    'clubs?name=like.Cert%20RH%20*&description=eq.' +
+      encodeURIComponent(CASH_DESCRIPTIONS.river) +
+      '&lifecycle_status=neq.retired&select=id&limit=2'
+  );
+  if (
+    !Array.isArray(active) ||
+    (ownId ? active.length !== 1 || active[0]?.id !== ownId : active.length)
+  )
+    throw Error(
+      'Cannot prove an exclusive river certification. Resolve outstanding fixtures before a new deal.'
+    );
+}
+
+export async function riverRetirementReceipt(svc, clubId, tableId) {
+  const [clubs, tables, seats, resets, hands] = await Promise.all([
+    svc('clubs?id=eq.' + clubId + '&select=lifecycle_status,chip_treasury,promo_balance'),
+    svc('tables?id=eq.' + tableId + '&club_id=eq.' + clubId + '&select=status'),
+    svc('table_seats?table_id=eq.' + tableId + '&left_at=is.null&select=seat_number&limit=1'),
+    svc('club_welcome_reset_receipts?club_id=eq.' + clubId + '&select=result'),
+    svc(
+      'hand_history?table_id=eq.' +
+        tableId +
+        '&select=hand_number,ended_at,bbj_amount&order=started_at.asc'
+    ),
+  ]);
+  const zero = (n) => n != null && /^0([.]0+)?$/.test(String(n));
+  if (
+    ![clubs, tables, seats, resets, hands].every(Array.isArray) ||
+    clubs.length !== 1 ||
+    clubs[0].lifecycle_status !== 'retired' ||
+    !zero(clubs[0].chip_treasury) ||
+    !zero(clubs[0].promo_balance) ||
+    tables.length !== 1 ||
+    tables[0].status !== 'closed' ||
+    seats.length ||
+    resets.length !== 1 ||
+    hands.length !== 2 ||
+    hands.some((h) => !h.ended_at)
+  )
+    throw Error('Incomplete final river fixture retirement');
+  const cents = (value) => {
+    if (!/^[0-9]+([.][0-9]{1,2})?$/.test(String(value))) throw Error('Invalid jackpot receipt');
+    return Math.round(Number(value) * 100);
+  };
+  const jackpot = hands.reduce((sum, h) => sum + cents(h.bbj_amount), 0);
+  if (jackpot !== cents(resets[0].result?.certification_cash_drop))
+    throw Error('Jackpot retirement receipt does not match hands');
+  return { clubId, tableId, hands: hands.map((h) => h.hand_number), jackpotCents: jackpot };
+}
+
 /** Every 'Cert RH ' club is this run's; production-e2e-account.mjs pins the same prefix. */
 export const RABBIT_HUNT_CLUB_NAME_PREFIX = 'Cert RH ';
 
@@ -397,6 +534,7 @@ export async function settleRabbitHuntClub({
   reason = 'Rabbit hunt certification club, cleanup',
   retireHeadsUpFixture = false,
 }) {
+  const fixtureDoor = retireHeadsUpFixture ? 'fn_ca_retire_heads_up_fixture' : null;
   const ids = [...new Set(memberIds)];
   const seated = ids.length
     ? await c.svc(`table_seats?left_at=is.null&user_id=in.(${ids.join(',')})&select=table_id`)
@@ -472,13 +610,14 @@ export async function settleRabbitHuntClub({
         p_expected_version: it.contract?.version ?? 1,
         p_payload: {},
       });
-      note('close the certification game', r.body?.ok === true, r.body?.reason);
+      const closed = r.body?.ok === true || r.body?.reason === 'already_closed';
+      note('close the certification game', closed, r.body?.reason);
       closedAny = true;
     }
     if (closedAny) await pause(4000);
   }
-  let retirement = retireHeadsUpFixture
-    ? await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason })
+  let retirement = fixtureDoor
+    ? await c.svcRpc(fixtureDoor, { p_club_id: clubId, p_reason: reason })
     : (
         await c.rpc(O.token, 'fn_retire_settled_club', {
           p_club_id: clubId,
@@ -488,20 +627,28 @@ export async function settleRabbitHuntClub({
       ).body;
   // Other live hands can share the barrier well past settlement (run
   // 52202865601 exhausted 10s). Back off outside the transaction for up
-  // to 130s total. Retry only the explicit refusal, never a chip return.
-  if (retireHeadsUpFixture) {
+  // to 130s total. The database also rolls back an explicit statement
+  // timeout (52531090059). Never repeat a chip return, unknown network
+  // outcome, operator cancellation or a business refusal.
+  if (fixtureDoor) {
     for (let attempt = 0; attempt < 15; attempt++) {
-      if (retirement?.success === true ||
-          (retirement?.error ?? retirement?.message) !== 'CANCELLATION_BARRIER_BUSY') break;
+      // Bulk closure takes the global lane first, then the hand barrier.
+      // Either failed try-lock aborts the transaction (52564018032).
+      const refusal = retirement?.error ?? retirement?.message;
+      const busy = refusal === 'CANCELLATION_BARRIER_BUSY' ||
+        refusal === 'CANCELLATION_GLOBAL_LANE_BUSY';
+      const timedOut = retirement?.code === '57014' &&
+        retirement?.message === 'canceling statement due to statement timeout';
+      if (retirement?.success === true || (!busy && !timedOut)) break;
       await pause([1000, 3000, 6000][attempt] ?? 10_000);
-      retirement = await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason });
+      retirement = await c.svcRpc(fixtureDoor, { p_club_id: clubId, p_reason: reason });
     }
   }
   // A played cash hand can have a receipted jackpot drop. Only the exact
   // economic refusal admits the service check. It independently proves the
   // accounts, closed table, receipts and every cent of the opening grant.
   const cashDrop =
-    !retireHeadsUpFixture &&
+    !fixtureDoor &&
     /^Cert RH [0-9]{8}$/.test(clubName) &&
     retirement?.success === false &&
     retirement?.welcome_unwind?.reason === 'WELCOME_PACKAGE_ECONOMICS_ARE_NOT_PRISTINE';
@@ -549,7 +696,7 @@ export async function settleStrandedRabbitHuntClub({
   const c = clients({ SUPA, SR, ANON, fetchImpl });
   const club = (
     await c.svc(
-      `clubs?id=eq.${encodeURIComponent(clubId)}&select=id,name,owner_id,lifecycle_status`
+      `clubs?id=eq.${encodeURIComponent(clubId)}&select=id,name,description,owner_id,lifecycle_status`
     )
   )?.[0];
   if (
@@ -557,7 +704,8 @@ export async function settleStrandedRabbitHuntClub({
     club.id !== clubId ||
     club.owner_id !== ownerId ||
     !String(club.name || '').startsWith(RABBIT_HUNT_CLUB_NAME_PREFIX) ||
-    club.lifecycle_status !== 'active'
+    club.lifecycle_status !== 'active' ||
+    club.description === CASH_DESCRIPTIONS.standalone // the standing club is kept, never retired
   ) {
     throw new Error(
       `Refusing to settle club ${clubId}: not an active rabbit-hunt certification club owned by ${ownerId}.`
@@ -623,6 +771,11 @@ const log = (...a) =>
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
+  const river = process.argv[2] === '--river-peel';
+  const standalone = process.argv[2] === '--standalone-club';
+  const roles = river ? ['A', 'B', 'C', 'D'] : standalone ? STANDALONE_ROLES : ['vip', 'plain'];
+  const title = river ? 'River Peel' : standalone ? 'Standalone Club' : 'Rabbit Hunt';
+  const label = `${title.toUpperCase().replace(' ', '_')}_CERTIFICATION`;
   const SUPA = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
   const SR = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const ANON = process.env.VITE_SUPABASE_ANON_KEY;
@@ -631,38 +784,67 @@ async function main() {
       'SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and VITE_SUPABASE_ANON_KEY are required.'
     );
   const repoRoot = process.cwd();
+  // The workflow tells a pass from a green run that certified nothing.
+  const conclude = (conclusion) => {
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `conclusion=${conclusion}\n`);
+  };
   const summary = (text) => {
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   };
 
   // An engine that does not answer (restarting, overloaded) is UNKNOWN, never a crash.
-  let health = null;
-  try {
-    const r = await fetch(`${ENGINE_URL}/health`, { signal: AbortSignal.timeout(20_000) });
-    health = await r.json();
-  } catch {
-    health = null;
+  const readGate = async () => {
+    let health = null;
+    try {
+      const r = await fetch(`${ENGINE_URL}/health`, { signal: AbortSignal.timeout(20_000) });
+      health = await r.json();
+    } catch {
+      health = null;
+    }
+    const answer = await engineGate({ health, isAncestor: gitIsAncestor(repoRoot) });
+    if (standalone && answer.carries) {
+      const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc);
+      if (refusal) Object.assign(answer, { carries: false, outcome: 'unknown', reason: refusal });
+    }
+    return answer;
+  };
+  let gate = await readGate();
+  // An engine update starts this certificate while the platform is still coming
+  // back from the update's own break. Wait for it once, up to a deadline; a
+  // closed hour or a missing door will not change, so those end at once.
+  const waitUntil = Date.now() + ENGINE_RETURN_WAIT_MS;
+  while (standalone && !gate.carries && passesByItself(gate.reason) && Date.now() < waitUntil) {
+    log('waiting for the platform', gate.reason);
+    await sleep(20_000);
+    gate = await readGate();
   }
-  const gate = await engineGate({ health, isAncestor: gitIsAncestor(repoRoot) });
   log('engine gate', gate);
   if (!gate.carries) {
     summary(
-      `### Rabbit Hunt Certification\n\n- result: **UNKNOWN** - ${gate.reason}\n- serving engine: \`${gate.releaseSha || 'unread'}\`\n- nothing was created`
+      `### ${title} Certification\n\n- result: **UNKNOWN** - ${gate.reason}\n- serving engine: \`${gate.releaseSha || 'unread'}\`\n- nothing was created`
     );
-    console.log(`RABBIT_HUNT_CERTIFICATION UNKNOWN: ${gate.reason}`);
+    console.log(`${label} UNKNOWN: ${gate.reason}`);
     // Not a pass: say so on the run itself, not only in the summary.
-    console.log(`::warning title=Rabbit hunt certification did not run::${gate.reason}`);
+    console.log(`::warning title=${title} certification did not run::${gate.reason}`);
+    conclude('unknown');
     return 0;
   }
 
-  const { createProductionE2EAccount, cleanupProductionE2EAccount } = await import(
+  const {
+    createProductionE2EAccount,
+    cleanupProductionE2EAccount,
+    deadlineFetch,
+  } = await import(
     pathToFileURL(join(repoRoot, 'scripts/ci/production-e2e-account.mjs')).href
   );
   const { awaitPlatformThaw, describeThaw, freezeBudgetMs } = await import(
     pathToFileURL(join(repoRoot, 'scripts/ci/platform-freeze-window.mjs')).href
   );
-  const { svc, svcRpc, rpc, engine, sessionFor } = clients({ SUPA, SR, ANON });
+  const { svc, svcRpc, rpc, engine, sessionFor } = clients({
+    SUPA, SR, ANON, fetchImpl: deadlineFetch(),
+  });
   const thaw = async () => {
     const rows = await svc(
       'engine_maintenance_break?select=phase,break_started_at,break_ends_at,enforce_freeze&limit=1'
@@ -685,6 +867,11 @@ async function main() {
     RUNNER_TEMP: scratch,
   });
   const S = { accounts: {} };
+  let stop, preparing, threeWay, unknown;
+  let retiring = false;
+  function assertRunning() {
+    if (retiring) throw Error('Certification interrupted during setup');
+  }
   const steps = [];
   const cleanup = [];
   let error = null;
@@ -701,7 +888,23 @@ async function main() {
       cleanup.push({ step: name, ok, detail });
       log(ok ? 'CLEANUP' : 'CLEANUP FAILED', name, detail ?? '');
     };
+    // Finish recording the current creation receipt before retiring its owner.
+    // The next setup operation is forbidden as soon as a signal arrives.
+    retiring = true;
+    await preparing?.catch(() => {}); // the run reports the original setup error
     try {
+      if (stop) {
+        try { await stop.drain(); }
+        catch (err) { note('drain certification seats', false, err.message); }
+      }
+      if (standalone) {
+        // The standing club is emptied and kept, with its accounts.
+        if (S.standing) {
+          await emptyStandingClub({ ...S.standing, note });
+          if (S.before) await proveStandingClub({ ...S.standing, before: S.before, note });
+        }
+        return;
+      }
       const outcome = S.clubId
         ? await settleRabbitHuntClub({
             c: { svc, svcRpc, rpc, sessionFor },
@@ -713,11 +916,11 @@ async function main() {
             note,
           })
         : { settled: true, seated: [] };
-      if (outcome.seated === null || outcome.seated.length) {
-        // Nothing else is touched while a seat is live: the stale sweep
-        // settles this club once everyone has left (settleStrandedRabbitHuntClub).
+      if (!outcome.settled || outcome.seated === null || outcome.seated.length) {
+        // Preserve all identities until the club is retired. The stale sweep
+        // re-enters the same guarded doors (settleStrandedRabbitHuntClub).
       } else {
-        for (const role of ['vip', 'plain', 'owner']) {
+        for (const role of [...roles, 'owner']) {
           if (!S.accounts[role]) continue;
           try {
             await cleanupProductionE2EAccount({
@@ -727,7 +930,7 @@ async function main() {
             note(`retire the ${role} account`, true);
           } catch (e) {
             let retainedOwner = false;
-            if (role === 'owner' && S.clubId && !outcome.retireOwner) {
+            if (!river && role === 'owner' && S.clubId && !outcome.retireOwner) {
               try {
                 const club = (
                   await svc(`clubs?id=eq.${S.clubId}&select=id,owner_id,lifecycle_status`)
@@ -754,27 +957,50 @@ async function main() {
           }
         }
       }
+      if (river && outcome.settled && S.tableId && threeWay !== undefined) {
+        const receipt = await riverRetirementReceipt(svc, S.clubId, S.tableId);
+        note('verify closed table and jackpot receipt', true, receipt);
+      }
     } catch (e) {
       note('cleanup', false, String(e?.message || e));
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
     }
-    rmSync(scratch, { recursive: true, force: true });
   });
   const releaseSignals = retireOnSignal(retireThisRunsFixtures);
 
-  try {
-    await thaw();
-    for (const role of ['owner', 'vip', 'plain']) {
+  async function prepareFixture() {
+    if (river) await requireMatchingRiverTerms(repoRoot);
+    if (river) await requireExclusiveRiverFixture(svc);
+    for (const role of ['owner', ...roles]) {
+      assertRunning();
       writeFileSync(join(scratch, `env-${role}`), '');
-      const a = await createProductionE2EAccount({ environment: envFor(role) });
+      const a = standalone
+        ? await standingAccount({
+            svc,
+            role: role === 'owner' ? 'Owner' : role,
+            create: (standing) =>
+              createProductionE2EAccount({ environment: envFor(role), standing }),
+          })
+        : await createProductionE2EAccount({ environment: envFor(role) });
       S.accounts[role] = { id: a.id, email: a.email };
     }
     const P = {};
-    for (const role of ['owner', 'vip', 'plain'])
+    for (const role of ['owner', ...roles]) {
+      assertRunning();
       P[role] = await sessionFor(S.accounts[role].email);
-    const club = await rpc(P.owner.token, 'fn_create_club_atomic', {
+    }
+    assertRunning();
+    const description = CASH_DESCRIPTIONS[river ? 'river' : standalone ? 'standalone' : 'rabbit'];
+    const kept = standalone
+      ? await standingClub({ svc, ownerId: P.owner.userId, description })
+      : null;
+    const club = kept
+      ? { status: 200, body: kept }
+      : await rpc(P.owner.token, 'fn_create_club_atomic', {
       p_request_id: randomUUID(),
       p_name: `Cert RH ${Date.now().toString().slice(-8)}`,
-      p_description: 'Rabbit hunt certification club (reserved certification accounts only)',
+      p_description: description,
       p_color_theme: 'blue',
       p_is_public: false,
       p_requires_approval: false,
@@ -783,6 +1009,8 @@ async function main() {
     S.clubId = club.body?.id;
     S.clubName = club.body?.name;
     if (!S.clubId) throw new Error(`the certification club was not created (${club.status})`);
+    if (river) await requireExclusiveRiverFixture(svc, S.clubId);
+    assertRunning();
     // HIT AND RUN is a club setting (20261107040516). A certification player
     // who wins is "in profit" and owes the club's hand count before leaving; at
     // a two-seat table whose other player has left, those hands never come and
@@ -798,9 +1026,57 @@ async function main() {
       throw new Error(
         `hit-and-run could not be switched off for the certification club (${JSON.stringify(hitRun.body)})`
       );
-    for (const role of ['vip', 'plain']) {
-      const j = await rpc(P[role].token, 'fn_join_club', { p_club_id: S.clubId });
+    const joined = standalone
+      ? await svc(`club_members?club_id=eq.${S.clubId}&select=user_id`)
+      : [];
+    if (!Array.isArray(joined)) throw new Error("could not read the certification club's members");
+    if (standalone) {
+      S.standing = {
+        svc, rpc, sleep, clubId: S.clubId, owner: P.owner, ownerToken: P.owner.token,
+        players: roles.map((role) => P[role]),
+        leave: (who, seat) =>
+          engine(who.token, '/leave-occupancy', {
+            tableId: seat.table_id, seatNumber: seat.seat_number, occupancyId: seat.occupancy_id,
+          }, 5000),
+        close: (kind, id) => closeEvent({ svc, rpc, ownerToken: P.owner.token, id, kind }),
+        endTournament: (tournamentId, note) =>
+          endStandaloneTournament({
+            svc, rpc, sleep, note, tournamentId, ownerToken: P.owner.token,
+            memberIds: roles.map((role) => P[role].userId),
+          }),
+        settleCashOuts: (note) =>
+          settleStandaloneCashOuts({
+            svc, rpc, note, clubId: S.clubId, ownerId: P.owner.userId,
+            ownerToken: P.owner.token, playerId: P[roles[0]].userId,
+          }),
+        clearPrizes: (note) =>
+          clearPrizes({ svc, rpc, note, clubId: S.clubId, players: roles.map((role) => P[role]) }),
+        putRolesBack: (note) =>
+          putRolesBack({
+            svc, rpc, note, clubId: S.clubId, owner: P.owner,
+            players: roles.map((role) => P[role]),
+          }),
+      };
+      // Whatever a run that died left behind is put away before this one starts.
+      const left = [];
+      const emptied = await emptyStandingClub({
+        ...S.standing,
+        note: (name, ok, detail) => {
+          log(ok ? 'BEFORE' : 'BEFORE FAILED', name, detail ?? '');
+          if (!ok) left.push(name);
+        },
+      });
+      if (!emptied) throw new Error(`the standing club could not be emptied first: ${left.join(', ')}`);
+      S.before = await clubReading(S.standing);
+      log('standing club', S.clubId, S.before);
+    }
+    for (const role of roles) {
+      assertRunning();
+      const j = joined.some((m) => m.user_id === P[role].userId)
+        ? { status: 200 }
+        : await rpc(P[role].token, 'fn_join_club', { p_club_id: S.clubId });
       if (j.status >= 300) throw new Error(`${role} could not join the certification club`);
+      assertRunning();
       const t = await rpc(P.owner.token, 'fn_cashier_batch_transfer', {
         p_club_id: S.clubId,
         p_kind: 'send',
@@ -818,15 +1094,18 @@ async function main() {
       });
       if (t.body?.success !== true) throw new Error(`${role} was not funded from the club bank`);
     }
-    S.vipOp = `rh-cert-vip-${S.accounts.vip.id}`;
-    const grant = await svcRpc('fn_ca_certification_vip_grant', {
-      p_user_id: S.accounts.vip.id,
-      p_minutes: 90,
-      p_operator: 'rabbit-hunt-certification workflow',
-      p_reason: 'Certify VIP-only previous-hand rabbit hunting on the live engine',
-      p_op_id: S.vipOp,
-    });
-    if (grant?.ok !== true) throw new Error(`certification VIP grant refused: ${grant?.reason}`);
+    for (const role of river ? [...roles, 'owner'] : standalone ? [] : ['vip']) {
+      assertRunning();
+      const grant = await svcRpc('fn_ca_certification_vip_grant', {
+        p_user_id: S.accounts[role].id,
+        p_minutes: 90,
+        p_operator: river ? 'Club Arena river certification' : 'rabbit-hunt-certification workflow',
+        p_reason: river ? 'Verify simultaneous river peels and final deal stop' : 'Certify VIP-only previous-hand rabbit hunting on the live engine',
+        p_op_id: `rh-cert-vip-${S.accounts[role].id}`,
+      });
+      if (grant?.ok !== true) throw new Error(`certification VIP grant refused: ${grant?.reason}`);
+    }
+    assertRunning();
     const game = await rpc(P.owner.token, 'fn_cash_game_create', {
       p_club_id: S.clubId,
       p_template: 'classic',
@@ -842,6 +1121,60 @@ async function main() {
     S.tableId = game.body?.table_id;
     if (!S.tableId) throw new Error('the certification cash game was not created');
     const T = S.tableId;
+    log('fixture', S.clubId, T);
+
+    stop = cashFixtureStop({
+      tableId: T, owner: P.owner, players: roles.map(role => P[role]),
+      engine, svc, timeoutMs: LEAVE_SETTLES_WITHIN_MS, sleep, step,
+    });
+    return P;
+  }
+
+  async function runFixture() {
+    await thaw();
+    assertRunning();
+    preparing = prepareFixture();
+    const P = await preparing;
+    assertRunning();
+    const T = S.tableId;
+    if (river) {
+      const { runRiverCase } = await import('./river-peel-case.mjs');
+      const result = await runRiverCase({
+        tableId: T, clubId: S.clubId, players: P, stop, svc, rpc, engine, sleep, step, scratch,
+        origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
+      });
+      threeWay = result.threeWay;
+      return;
+    }
+    if (standalone) {
+      ({ unknown } = await runStandaloneClubCase({
+        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop,
+        // The owner of the club each run opens and closes: kept, like the others.
+        closer: async () => {
+          writeFileSync(join(scratch, 'env-closer'), '');
+          const account = await standingAccount({
+            svc,
+            role: 'Closer',
+            create: (standing) =>
+              createProductionE2EAccount({ environment: envFor('closer'), standing }),
+          });
+          return sessionFor(account.email);
+        },
+        svc, svcRpc, rpc, engine,
+        sleep, step, origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
+        ownerApi: ownerApi({ SUPA, ANON, fetchImpl: deadlineFetch() }), publicBase: SUPA,
+        request: clientReads({ SUPA, ANON, fetchImpl: deadlineFetch() }),
+        removePictures: async (names) => {
+          const r = await deadlineFetch()(`${SUPA}/storage/v1/object/club-assets`, {
+            method: 'DELETE',
+            headers: { apikey: SR, Authorization: `Bearer ${SR}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prefixes: names }),
+          });
+          step('screens: the pictures of that club were removed from storage', r.ok, r.status);
+        },
+      }));
+      return;
+    }
 
     // ---- engine cases ----
     const { default: JP } = await import('fast-json-patch');
@@ -879,6 +1212,13 @@ async function main() {
     const hunt = (role, h) => engine(P[role].token, '/rabbit-hunt', { tableId: T, handNumber: h });
     const waiters = [];
     const sockets = [];
+    const hands = new Set();
+    const offers = new Set();
+    let failure;
+    const fail = (err) => {
+      failure = err;
+      waiters.splice(0).forEach(w => w.reject(err));
+    };
     for (const role of ['vip', 'plain']) {
       let state = null;
       let acted = null;
@@ -898,7 +1238,9 @@ async function main() {
         }
         if (role === 'vip' && m.type === 'EVENT' && m.payload?.type === 'rabbit_hunt_available') {
           const o = { hand: Number(m.payload.hand_number), at: Date.now() };
-          waiters.splice(0).forEach((w) => w(o));
+          if (offers.has(o.hand)) return;
+          offers.add(o.hand);
+          waiters.splice(0).forEach((w) => w.resolve(o));
         }
         if (
           state &&
@@ -906,14 +1248,24 @@ async function main() {
           state.action_context &&
           state.action_context !== acted
         ) {
+          if (stop.draining || failure) return;
           acted = state.action_context;
+          const hand = Number(state.hand_number);
+          if (!Number.isSafeInteger(hand) || hand <= 0) return fail(Error('Missing fixture hand'));
+          hands.add(hand);
+          if (hands.size > 5) return fail(Error('Extra certification deal'));
+          if (hands.size === 5) {
+            try { await stop.arm(); }
+            catch (err) { return fail(err); }
+            if (stop.draining || state.action_context !== acted) return;
+          }
           const r = await engine(who.token, '/action', {
             tableId: T,
             action: 'fold',
             actionContext: state.action_context,
             idempotencyKey: randomUUID(),
           });
-          if (!r.body?.success)
+          if (!r.body?.success && !stop.draining && state.action_context === acted)
             await engine(who.token, '/action', {
               tableId: T,
               action: 'check',
@@ -925,7 +1277,8 @@ async function main() {
     }
     const next = () =>
       new Promise((res, rej) => {
-        waiters.push(res);
+        if (failure) return rej(failure);
+        waiters.push({ resolve: res, reject: rej });
         setTimeout(() => rej(new Error('no rabbit hunt offer within 5 minutes')), 300_000);
       });
     S.seated = [];
@@ -935,7 +1288,7 @@ async function main() {
       const buyIn = certificationBuyIn({ minBuyIn: tableRow?.min_buy_in });
       const refused = {};
       for (const [i, role] of ['vip', 'plain'].entries()) {
-        const b = await rpc(P[role].token, 'atomic_table_buyin', {
+        const b = await stop.seat(() => rpc(P[role].token, 'atomic_table_buyin', {
           p_user_id: P[role].userId,
           p_table_id: T,
           p_seat_number: i + 1,
@@ -943,7 +1296,7 @@ async function main() {
           p_auto_rebuy: false,
           p_club_id: S.clubId,
           p_idempotency_key: randomUUID(),
-        });
+        }));
         if (b.status < 300) S.seated.push(role);
         else
           refused[role] = { status: b.status, message: b.body?.message ?? b.body?.error ?? null };
@@ -1055,47 +1408,17 @@ async function main() {
         { engine: o1.body, status: so1 }
       );
     } finally {
-      const leaves = {};
-      for (const role of S.seated) {
-        const seat = (
-          await svc(
-            `table_seats?table_id=eq.${T}&user_id=eq.${P[role].userId}&left_at=is.null&select=seat_number,occupancy_id`
-          )
-        )[0];
-        if (seat)
-          leaves[role] = await engine(P[role].token, '/leave-occupancy', {
-            tableId: T,
-            seatNumber: seat.seat_number,
-            occupancyId: seat.occupancy_id,
-          });
-      }
-      // A leave is finished when the seat row says so, not when the request
-      // was answered: a mid-hand leave settles at the hand end. Waiting here
-      // is what lets the cleanup below find nobody seated.
-      const until = Date.now() + LEAVE_SETTLES_WITHIN_MS;
-      let still = [];
-      do {
-        still = S.seated.length
-          ? await svc(
-              `table_seats?table_id=eq.${T}&left_at=is.null&user_id=in.(${S.seated
-                .map((role) => P[role].userId)
-                .join(',')})&select=user_id`
-            )
-          : [];
-        if (Array.isArray(still) && !still.length) break;
-        await sleep(2000);
-      } while (Date.now() < until);
-      step(
-        'both certification players left their seats',
-        Array.isArray(still) && still.length === 0,
-        { leaves: Object.fromEntries(Object.entries(leaves).map(([r, l]) => [r, l.body])), still }
-      );
+      await stop.drain();
+      step('both certification players left their seats', true);
       sockets.forEach((w) => {
         try {
           w.close();
         } catch {}
       });
     }
+
+    if (failure) throw failure;
+    await assertFixtureHands(svc, T, [...hands]);
 
     // ---- Hand History in a real browser (isolated context, #9303 device continuity) ----
     const { chromium } = await import('playwright');
@@ -1206,6 +1529,9 @@ async function main() {
     } finally {
       await browser.close();
     }
+  }
+  try {
+    await runFixture();
   } catch (e) {
     error = String(e?.message || e);
     log('ERROR', error);
@@ -1217,10 +1543,11 @@ async function main() {
     }
   }
 
-  const v = verdict({ gate, steps, error, cleanup });
+  const v = verdict({ gate, steps, error, cleanup, threeWay, unknown });
+  if (unknown) console.log(`::warning title=${title} certification is incomplete::${unknown}`);
   summary(
     [
-      `### Rabbit Hunt Certification`,
+      `### ${title} Certification`,
       '',
       `- result: **${v.conclusion.toUpperCase()}** - ${v.reason}`,
       `- serving engine: \`${gate.releaseSha}\``,
@@ -1231,7 +1558,8 @@ async function main() {
       ...cleanup.map((c) => `| cleanup: ${c.step} | ${c.ok ? 'done' : 'FAILED'} |`),
     ].join('\n')
   );
-  console.log(`RABBIT_HUNT_CERTIFICATION ${v.conclusion.toUpperCase()}: ${v.reason}`);
+  console.log(`${label} ${v.conclusion.toUpperCase()}: ${v.reason}`);
+  conclude(v.conclusion);
   return v.conclusion === 'fail' ? 1 : 0;
 }
 

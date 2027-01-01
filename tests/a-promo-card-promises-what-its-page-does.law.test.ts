@@ -12,7 +12,19 @@ const card = (key: string) => cards.match(new RegExp(`key="${key}".*?</(?:button
 
 it('sells the check-in members get', () => {
   expect(card('daily_bonus')).toContain('Daily Check-In');
-  expect(card('daily_bonus')).not.toMatch(/Chest|Spin|Claim/);
+  expect(card('daily_bonus')).not.toMatch(/Spin/);
+  // The manual 30-day calendar (2026-12-29) has a claim button and, since the
+  // Day 3 chest (2026-12-31), six chests. The card
+  // may name them only while the page members open still has them.
+  expect(card('daily_bonus')).toContain('Six Mystery Chests In A 30-Day Collection');
+  const calendar = readFileSync('src/components/member-rewards/RewardCalendar.tsx', 'utf8');
+  const chests = calendar.match(/const chests[^{]*\{([^}]*)\}/)?.[1] ?? '';
+  expect([...chests.matchAll(/^\s*(\d+):/gm)].map((m) => Number(m[1]))).toEqual([
+    3, 7, 14, 21, 28, 30,
+  ]);
+  expect(readFileSync('src/components/member-rewards/MemberRewardCard.tsx', 'utf8')).toContain(
+    'Claim Today’s Reward'
+  );
   // If the check-in stops being what /bonuses shows members, this card must change with it.
   expect(existsSync('src/pages/DailyBonusPage.tsx')).toBe(true);
 });

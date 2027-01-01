@@ -1,3 +1,4 @@
+import { keptImmutable } from '../../lib/keptImmutable.js';
 import type { HorseDecisionJobRequest } from './protocol.js';
 
 // Includes posted requests until their actual terminal response, not merely
@@ -31,7 +32,8 @@ export interface HorseRequestAllowanceMetrics {
  * per-property overhead are charged conservatively; no getter is executed.
  * Repeated references are charged on each path; depth/node bounds refuse cycles.
  * Parallel value/depth stacks avoid per-node wrapper object allocations on the
- * hot main-thread dispatch path (incident 1e532243). */
+ * hot main-thread dispatch path (incident 1e532243). A value kept immutable is
+ * walked once (measureKept) and charged the same bytes and nodes from then on. */
 export function horseRequestAllowanceMetrics(
   value: unknown,
   maximum = HORSE_REQUEST_MAX_BYTES
@@ -51,6 +53,18 @@ export function horseRequestAllowanceMetrics(
         throw new HorseRequestCapacityError();
       bytes += 16;
     } else {
+      const kept = keptImmutable(item);
+      if (kept !== undefined) {
+        if (kept.nodes < 0) {
+          const own = { bytes: 0, nodes: 0 };
+          measureKept(item, 0, own);
+          kept.bytes = own.bytes;
+          kept.nodes = own.nodes;
+        }
+        bytes += kept.bytes;
+        nodes += kept.nodes - 1;
+        continue;
+      }
       const prototype = Object.getPrototypeOf(item);
       if (!Array.isArray(item) && prototype !== Object.prototype && prototype !== null)
         throw new HorseRequestCapacityError();
@@ -69,8 +83,52 @@ export function horseRequestAllowanceMetrics(
       }
     }
   }
-  if (bytes > maximum) throw new HorseRequestCapacityError();
+  if (nodes > HORSE_REQUEST_MAX_NODES || bytes > maximum) throw new HorseRequestCapacityError();
   return { bytes, nodes };
+}
+
+/**
+ * The first and only walk of a kept value (2027-01-01). Keeping it refused
+ * getters and uneven lists and froze the rest (lib/keptImmutable.ts), so here
+ * its properties are read directly: the walk above asks for a property descriptor at every step,
+ * an object per value that the collector then has to find again. Nearly all a
+ * Horse request holds is in kept values, made anew for each hand a player
+ * plays. A kept value inside another adds what it would add alone. The same
+ * bytes, nodes and refusals.
+ */
+function measureKept(item: unknown, depth: number, total: { bytes: number; nodes: number }): void {
+  if (
+    ++total.nodes > HORSE_REQUEST_MAX_NODES ||
+    total.bytes > HORSE_REQUEST_MAX_BYTES ||
+    depth > 64
+  )
+    throw new HorseRequestCapacityError();
+  if (typeof item === 'string') {
+    total.bytes += 6 * item.length + 16;
+    return;
+  }
+  if (item === null || typeof item !== 'object') {
+    if (typeof item === 'function' || typeof item === 'symbol' || typeof item === 'bigint')
+      throw new HorseRequestCapacityError();
+    total.bytes += 16;
+    return;
+  }
+  total.bytes += 64;
+  if (Array.isArray(item)) {
+    for (let i = 0; i < item.length; i++) {
+      total.bytes += 6 * (i < 10 ? 1 : String(i).length) + 32;
+      measureKept(item[i], depth + 1, total);
+    }
+  } else {
+    const keys = Object.keys(item);
+    const entries: unknown[] = Object.values(item);
+    for (let i = 0; i < keys.length; i++) {
+      total.bytes += 6 * keys[i]!.length + 32;
+      measureKept(entries[i], depth + 1, total);
+    }
+  }
+  if (total.nodes > HORSE_REQUEST_MAX_NODES || total.bytes > HORSE_REQUEST_MAX_BYTES)
+    throw new HorseRequestCapacityError();
 }
 
 /**

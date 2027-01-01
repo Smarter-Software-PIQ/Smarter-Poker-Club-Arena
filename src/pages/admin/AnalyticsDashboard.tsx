@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useToast } from '../../components/common/Toast';
 import PageBar from '../../components/help/PageBar';
+import NewClubProgress from '../../components/ops/NewClubProgress';
 import './AnalyticsDashboard.css';
 
 import { useIsMounted } from '../../hooks/useIsMounted';
@@ -51,7 +52,7 @@ const POSITION_COLORS: Record<string, string> = {
   BTN: 'linear-gradient(90deg, #22c55e, #16a34a)',
   CO: 'linear-gradient(90deg, #3b82f6, #2563eb)',
   HJ: 'linear-gradient(90deg, #a855f7, #9333ea)',
-  MP: 'linear-gradient(90deg, #f59e0b, #d97706)',
+  MP: 'linear-gradient(90deg, #bdd0e2, #9fbacc)',
   UTG: 'linear-gradient(90deg, #ef4444, #dc2626)',
   SB: 'linear-gradient(90deg, #06b6d4, #0891b2)',
   BB: 'linear-gradient(90deg, #ec4899, #db2777)',
@@ -405,6 +406,8 @@ export default function AnalyticsDashboard() {
           </button>
         </div>
       </PageBar>
+
+      <NewClubProgress />
 
       {/* ── Summary Cards ───────────────────────────────────────────────── */}
       <div className="analytics-summary">

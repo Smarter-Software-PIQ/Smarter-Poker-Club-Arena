@@ -118,7 +118,7 @@ describe('Rewards: the Total Prize Pool is every buy-in, rebuy and add-on', () =
     expect(poolTile(container)).not.toBe('10,050');
   });
 
-  it('keeps a satellite pool exact when the next seat is only partly funded', () => {
+  it('shows a satellite pool in whole chips when the next seat is only partly funded', () => {
     const { container } = render(
       <RewardsTab
         {...props({
@@ -132,7 +132,7 @@ describe('Rewards: the Total Prize Pool is every buy-in, rebuy and add-on', () =
         })}
       />
     );
-    expect(poolTile(container)).toBe('435.50');
+    expect(poolTile(container)).toBe('435');
   });
 
   it('shows where it comes from, and the lines add up to the headline', async () => {

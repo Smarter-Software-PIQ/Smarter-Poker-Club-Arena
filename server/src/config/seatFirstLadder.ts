@@ -241,6 +241,10 @@ export function feederWaitMs(
  *     open as a joinable REGISTERING board; at most SNG_BOARD_OPEN_TARGET (2,
  *     "only a couple") carry a horse at 1/2, and the vast majority stay open
  *     at 0/2 for humans to sit down and play.
+ *
+ * Owner 2026-12-31: "every Spin option" is every option not retired. A house
+ * board whose live setting is published as 1 (services/spinBoardRetirement.ts,
+ * compiled 0) is not posted. Nothing in this file reads it.
  */
 /*
  * ── HORSE-SEEDED BOARDS FOLLOW HUMAN PLAY (Dan, 2026-12-03, binding) ───────

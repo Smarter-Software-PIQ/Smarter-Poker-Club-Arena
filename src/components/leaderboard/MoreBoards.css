@@ -1,0 +1,136 @@
+.ub-boards {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  margin-bottom: 11px;
+}
+.ub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ub-tabs > button {
+  flex: 1 1 96px;
+  min-width: 0;
+}
+.ub-tabs > button[aria-expanded='true'] {
+  border-color: #8fe9ff;
+}
+.ub-panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  color: #dce7f2;
+  font:
+    400 13px/1.45 Inter,
+    sans-serif;
+}
+.ub-panel :is(h2, p) {
+  margin: 0;
+}
+.ub-panel h2 {
+  color: #eef8ff;
+  font:
+    700 19px/1.2 'Roboto Condensed',
+    Inter,
+    sans-serif;
+}
+.ub-round {
+  min-height: 44px;
+  border: 1px solid rgba(164, 192, 222, 0.45);
+  border-radius: 8px;
+  background: transparent;
+  color: #dce7f2;
+  font:
+    600 13px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  cursor: pointer;
+}
+.ub-round[aria-pressed='true'] {
+  border-color: #8fe9ff;
+  color: #eef8ff;
+}
+.ub-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ub-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(164, 192, 222, 0.2);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ub-list > .is-me .ub-row {
+  background: rgba(0, 229, 255, 0.1);
+}
+.ub-rank {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.ub-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ub-player img {
+  flex: none;
+  border-radius: 50%;
+}
+.ub-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ub-note {
+  color: #a9b8c8;
+  font-size: 12px;
+}
+.ub-row strong {
+  color: #eef8ff;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.ub-scroll {
+  overflow-x: auto;
+}
+.ub-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.ub-scroll :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid rgba(164, 192, 222, 0.2);
+  text-align: left;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .ub-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+  .ub-note {
+    grid-column: 2;
+    grid-row: 2;
+    padding-left: 36px;
+  }
+  .ub-row strong {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}

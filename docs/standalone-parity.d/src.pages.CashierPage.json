@@ -1,0 +1,10 @@
+{
+  "path": "src/pages/CashierPage.tsx",
+  "why": "A club in a union cannot mint chips (owner, 2026-08-21).",
+  "standaloneGets": "More: it mints its own chips.",
+  "asks": {
+    "clubResult?.data?.union_id === null": 1,
+    "detectedUnionId": 1,
+    "standaloneMintClub": 2
+  }
+}

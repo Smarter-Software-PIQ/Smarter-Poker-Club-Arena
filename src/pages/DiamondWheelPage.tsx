@@ -68,6 +68,16 @@ import DiamondWheelService, {
   type WheelCardPick,
   type WheelPendingCard,
 } from '../services/DiamondWheelService';
+import {
+  computeDiamondSpinFundingPreview,
+  nextSpinPaysLabel,
+  paidSplitLabel,
+  payoutKindLabel,
+  spinPaysLabel,
+  restrictedChips,
+  splitChipsLabel,
+  type DiamondSpinFundingPreview,
+} from '../utils/diamondSpinFunding';
 import { WheelCardTable, type WheelCardSlot } from '../components/wheel/WheelCardTable';
 import {
   randomClientSeed,
@@ -76,7 +86,7 @@ import {
   type WheelCardVerdict,
   type WheelFairnessVerdict,
 } from '../utils/wheelFairness';
-import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
+import { compactChips, formatWalletChips, formatWalletDiamonds, cutFixed } from '../utils/format';
 import { tallyWheelRun, wheelRunSoFar, type WheelRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { preloadDiamondGame } from '../utils/diamondGamePreload';
@@ -122,7 +132,7 @@ function historyTime(iso: string): string {
 
 /** A prize's worth in chips: whole figures compact, a fraction exact (2.5 chips is 2.50 Chips, not 2). */
 function worth(valueChips: number): string {
-  return `${Number.isInteger(valueChips) ? compactChips(valueChips) : valueChips.toFixed(2)} Chips`;
+  return `${Number.isInteger(valueChips) ? compactChips(valueChips) : cutFixed(valueChips, 2)} Chips`;
 }
 
 const MAX_CLIENT_SEED = 64;
@@ -246,6 +256,7 @@ export default function DiamondWheelPage() {
   // prize claim, a refused close, a stopped receipt). The page reads again by
   // itself on the same schedule; nobody is told to reload for a balance.
   const [stateFailures, setStateFailures] = useState(0);
+  const [fundingPreview, setFundingPreview] = useState<DiamondSpinFundingPreview | null>(null);
   // Opening the next saved prize of a paid run failed before the server
   // answered. The page opens it again by itself.
   const [batchPlayFailures, setBatchPlayFailures] = useState(0);
@@ -1636,6 +1647,42 @@ export default function DiamondWheelPage() {
     [segments, welcomeSegments, live, toast]
   );
 
+  useEffect(() => {
+    if (!user?.id || freeMode || !price || price <= 0) {
+      setFundingPreview(null);
+      return;
+    }
+    let active = true;
+    try {
+      const reader = DiamondWheelService.readMyDiamondSpinFundingPreview;
+      if (typeof reader !== 'function') return;
+      void reader(price)
+        .then((res) => {
+          if (active) setFundingPreview(res);
+        })
+        .catch(() => {
+          if (active) setFundingPreview(null);
+        });
+    } catch {
+      // Safe fallback in mocked unit test environments
+    }
+    return () => {
+      active = false;
+    };
+  }, [user?.id, freeMode, price, player?.diamonds, player?.purchased_available]);
+
+  const effectiveFunding = useMemo(() => {
+    if (!freeMode && fundingPreview && fundingPreview.entryDiamonds === price) {
+      return fundingPreview;
+    }
+    return computeDiamondSpinFundingPreview(
+      player?.purchased_available ?? 0,
+      player?.diamonds ?? 0,
+      price,
+      freeMode
+    );
+  }, [freeMode, fundingPreview, price, player?.purchased_available, player?.diamonds]);
+
   if (loading) return <PageSkeleton />;
   if (loadError || !state) {
     return (
@@ -1709,16 +1756,40 @@ export default function DiamondWheelPage() {
               : ''
       : '';
   const finalOutcome = lastResult?.secondary?.outcome ?? lastResult?.outcome;
+  // The same entry paid back once over: the plainest example of what the split means.
+  const evenPrize = price / (state.config?.diamonds_per_chip || 100);
+  const evenPromo = restrictedChips(
+    evenPrize,
+    effectiveFunding.purchasedWillUse,
+    effectiveFunding.freeWillUse
+  );
+  const splitsByShare = fundingPreview?.splitsByShare ?? null;
+  const nextSpinPays =
+    effectiveFunding.entryDiamonds > 0 ? nextSpinPaysLabel(effectiveFunding) : null;
+  // The server's own split when the receipt has one, and its one word when it does not.
+  const { purchased_diamonds_used: bought = 0, free_diamonds_used: reward = 0 } = lastResult ?? {};
+  const allRegular = lastResult?.payout_unrestricted;
+  const paidAs =
+    allRegular === undefined
+      ? null
+      : allRegular
+        ? 'Regular Chips'
+        : payoutKindLabel(bought, reward, splitsByShare);
+  const splitPaid = paidSplitLabel(lastResult?.prize_split);
   const readoutSubCopy = !lastResult
     ? ''
     : finalOutcome?.kind === 'nothing'
       ? 'This Previous Spin Had No Prize'
       : lastResult.bonus
-        ? 'Your Awarded Game Is Ready'
+        ? paidAs
+          ? `Your Awarded Game Pays ${paidAs}`
+          : 'Your Awarded Game Is Ready'
         : finalOutcome?.kind === 'chips'
           ? lastResult.chip_prize_reserved
-            ? 'Chip Prize Reserved At Spin Time'
-            : 'Paid Into Your Club Chips'
+            ? splitPaid
+              ? `Reserved For You: ${splitPaid}`
+              : 'Chip Prize Reserved At Spin Time'
+            : (splitPaid ?? (paidAs ? `Paid Into ${paidAs}` : 'Paid Into Your Club Chips'))
           : finalOutcome?.kind === 'diamonds'
             ? 'Paid Into Your Diamonds'
             : 'Added To Your Account';
@@ -1758,10 +1829,20 @@ export default function DiamondWheelPage() {
           ) : recovering ? (
             <p role="status">Recovering Your Previous Spin.</p>
           ) : lastResult && !spinning ? (
-            <p role="status">{outcomeHeadline(lastResult)}</p>
-          ) : state.headline_cents && !spinning ? (
-            // Printed only while the server would seal every game at it right now.
-            <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
+            <>
+              <p role="status">{outcomeHeadline(lastResult)}</p>
+              {finalOutcome?.kind === 'chips' && splitPaid && (
+                <p data-prize-split="">{splitPaid}</p>
+              )}
+            </>
+          ) : !spinning ? (
+            <>
+              {state.headline_cents ? (
+                // Printed only while the server would seal every game at it right now.
+                <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
+              ) : null}
+              {nextSpinPays && <p data-spin-pays="">{nextSpinPays}</p>}
+            </>
           ) : null
         }
         setup={
@@ -2036,6 +2117,40 @@ export default function DiamondWheelPage() {
           <WheelPrizeGallery segments={table} />
         </div>
 
+        <div
+          className={`${styles.rows} ${styles.rowsCompact}`}
+          data-testid="diamond-spin-payout-funding"
+        >
+          <div className={styles.row}>
+            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Pays</span>
+            <span className={`${styles.rowValue} sc-ink--white`}>
+              {spinPaysLabel(effectiveFunding) ?? 'Checking'}
+            </span>
+          </div>
+          <div className={styles.row}>
+            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Uses</span>
+            <span className={`${styles.rowValue} sc-ink--silver`}>
+              {dailyBonusMode
+                ? 'Daily Bonus Ticket (Free)'
+                : welcomeMode
+                  ? 'Welcome Spin (Free)'
+                  : `${effectiveFunding.purchasedWillUse.toLocaleString()} Purchased, ${effectiveFunding.freeWillUse.toLocaleString()} Reward`}
+            </span>
+          </div>
+          <p className="sc-copy sc-copy--center sc-ink--muted" data-testid="diamond-spin-split">
+            {!(effectiveFunding.purchasedWillUse > 0 && effectiveFunding.freeWillUse > 0)
+              ? 'Purchased Diamonds Win Regular Chips. Reward Diamonds Win Promo Chips With A 4x Play-Through.'
+              : effectiveFunding.splitsByShare
+                ? `A ${evenPrize.toLocaleString()} Chip Prize On This Spin Pays ${splitChipsLabel(
+                    Math.round((evenPrize - evenPromo) * 100) / 100,
+                    evenPromo
+                  )}.`
+                : spinPaysLabel(effectiveFunding)
+                  ? `This Spin Pays ${spinPaysLabel(effectiveFunding)}.`
+                  : 'Checking What This Spin Pays.'}
+          </p>
+        </div>
+
         <SpadeConsole
           eyebrow="Provably Fair"
           title="Check Any Spin"
@@ -2159,6 +2274,15 @@ export default function DiamondWheelPage() {
                         : h.welcome
                           ? `Welcome Spin, ${historyTime(h.created_at)}`
                           : historyTime(h.created_at)}
+                      {h.payout_unrestricted === undefined
+                        ? ''
+                        : h.payout_unrestricted
+                          ? ', Regular Chips'
+                          : (h.purchased_diamonds_used ?? 0) <= 0 || splitsByShare === false
+                            ? ', Promo Chips'
+                            : splitsByShare
+                              ? ', Regular And Promo Chips'
+                              : ''}
                     </span>
                   </span>
                   <span

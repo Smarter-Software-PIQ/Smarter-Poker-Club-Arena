@@ -49,7 +49,10 @@ import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { omahaMadeClass, scoreOmahaHiPartial } from './HorseEval.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
-import { omahaCashOnlyExcludes, omahaTournamentIcmPremium } from './HorseOmahaTournamentScope.js';
+import {
+  omahaPostflopPricingCashOnlyExcludes,
+  omahaTournamentIcmPremium,
+} from './HorseOmahaTournamentScope.js';
 import { omahaStrategyGameInScope, omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 import { plo6MediumBetPriced, plo6PricingExcludes } from './HorsePlo6PricingPort.js';
 
@@ -194,8 +197,9 @@ export function omahaRiverMediumBetSpot(
     const variant = String(gs.gameVariant ?? '').toLowerCase();
     if (!omahaStrategyGameInScope(OMAHA_RIVER_MEDIUM_BET_VARIANTS, gs)) return null;
     // Cash only, read as HorseLogic.isTournamentMode reads it;
-    // omahaStrategyInTournaments (HorseOmahaTournamentScope) opens its public tournament scope.
-    if (omahaCashOnlyExcludes(player, gs)) return null;
+    // omahaStrategyInTournaments (HorseOmahaTournamentScope) opens its public tournament scope,
+    // including postflop rivers where mid-hand chips left are <= 14 bb.
+    if (omahaPostflopPricingCashOnlyExcludes(player, gs)) return null;
     if (
       gs.stage !== 'river' ||
       gs.variantRules?.splitLow8OrBetter ||

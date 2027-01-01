@@ -8,22 +8,19 @@ page prints the same lists from `src/config/bankrollChallengeRules.ts`.
 
 ## Hard Law: Signup Bonus
 
-Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish. Verifying the phone earns the chips; the email is not a condition (Dan, 2026-12-08).
+Two offers, each 25 chips from the Midway Union promo wallet, each once per player. A player may have both. These replace the 30-day law of 2026-12-02 and the KingFish law that was to follow it.
 
-Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the $1 first month of VIP, for new players once per account, and the page and `src/config/bankrollChallengeRules.ts` say so. The door described below still reads the phone until its migration follows.
-
-Dan, 2026-12-02 23:30 America/Chicago: "for the next 30 days, EVERY SINGLE
-PERSON who signs up for the club arena, gets the 25 promo chip bonus, no mater
-what agent the sign up under, make sure its funded from the union promo wallet
-and given to all players who verify there phone number." The KingFish law (Dan,
-18:55 and 18:56) stands outside that window.
-
-1. **New Players, Through January 1, 2027.** Eligible new accounts created from 23:30 Chicago on
-   December 2, 2026 until 23:30 Chicago on January 1, 2027 qualify under any
-   agent, or none, once the phone number is verified and club membership is active.
-2. **After That, KingFish Signups.** Eligible new accounts created under KingFish since 18:55
-   Chicago on December 2, 2026 qualify once the phone number is verified and club
-   membership is active. The email is not a condition (Dan, 2026-12-08).
+1. **Free 25 Chips, Through January 31, 2027.** Every new player whose account is
+   created from December 23, 2026 through January 31, 2027 (Chicago time) receives
+   25 free chips automatically, under any agent or without an agent, once their
+   phone is verified and their Midway Union club membership is complete. The email
+   is not a condition (Dan, 2026-12-08), except that a Facebook signup without a
+   confirmed email verifies both (Dan, 2026-12-31). Dan, 2026-12-26: "EXTEND IT UNTIL FEBURARY
+   1ST". The window is read from `smarter_private.free_signup_chips_from()` and
+   `smarter_private.free_signup_chips_until()` and nowhere else.
+2. **25 More With The \$1 First Month Of VIP.** The \$1 first month of VIP adds 25
+   chips of its own. It has no end date, and every player can take it once (Dan,
+   2026-12-26: "THE \$1 OFFER NEVER ENDS, EVERY PLAYER GETS IT ONE TIME").
 3. **Paid From The Union.** Exactly 25 chips from the Midway Union promo wallet,
    into the Midway Union club the player belongs to (the club of the invite they
    joined, else their latest active union club). A player with an invite still
@@ -38,8 +35,9 @@ and given to all players who verify there phone number." The KingFish law (Dan,
    THEM, ONLY NEW PLAYERS"). An account created before the law it claims under
    never qualifies, and its age is read from the sign-in record as well as the
    profile, so a profile cannot date itself into the window. A new account on a
-   verified phone number or device shared with an older account is held for
-   owner review (`existing_player`). The promotional signup
+   verified phone number shared with an older account, or seen only on a device
+   shared with one, is held for owner review (`existing_player`). A player with
+   their own phone and number is never held (Dan, 2027-01-01). The promotional signup
    door of 2026-11-23 (`fn_sp_grant_promo_signup_chips`) refuses the same
    players and any account older than that promotion. Migration
    `20261203201340_signup_bonus_is_for_new_players_only.sql`.
@@ -51,15 +49,15 @@ for a player in the window. Nothing scheduled pays it.
 
 ## Hard Law: 25 To 1K Bankroll Challenge
 
-1. **Sign Up And Join VIP.** Eligible new players start with the 25 chips that come with the $1 first month of VIP, once per account. Complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish.
-2. **Starts From Your 25 Alone.** Your challenge starts from your 25 signup chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
+1. **Sign Up And Get 25 Chips.** Start with the free 25 chips for new players who sign up through January 31, 2027, or with the 25 chips that come with the \$1 first month of VIP, once per account. Complete your Midway Union club membership.
+2. **First-Time Entry.** If you have never entered, start with your existing 0.01 to 24.99 chips. At zero, deposit exactly 25 in one transaction and activate before playing. A confirmed surrender sends your full balance permanently to the Midway Union promo wallet and requires a new 25-chip deposit.
 3. **25 Chips, Added Automatically.** Your 25 chips are added to your club wallet the moment you qualify, and your challenge starts there.
 4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet within 45 days to receive a 2,500 chip bonus, paid once.
 5. **Cashing Out What You Win.** The bonus is ordinary chips with no fees to pay. Cashouts follow the promo chip rules: until a player has deposited 100 chips, they can total 100 times the free chips he was given. Deposit after finishing, because a deposit during the challenge ends it.
-6. **45-Day Time Limit.** The challenge is capped at 45 days from when your 25 signup chips are paid. If you do not reach 1,000 chips within 45 days, your challenge ends (`expired`) and you are not eligible for the 2,500 chip bonus.
+6. **45-Day Time Limit.** The challenge is capped at 45 days from activation. If you do not reach 1,000 chips within 45 days, your challenge ends (`expired`) and you are not eligible for the 2,500 chip bonus.
 7. **No Chip Dumping.** Chip dumping is strictly prohibited. If a player is caught dumping chips or receiving dumped chips, their challenge ends immediately (`chip_dumping`), they will not receive the 2,500 chip bonus, and they are not eligible for the promotion.
 8. **Only Earned Chips Count.** Chips you win at the tables, tournament prizes, Diamond game prizes, weekly rakeback earned from your own play and chips from diamonds you earned count. Weekly rakeback earned from your own play counts and does not end your challenge.
-9. **No Transfers Or Deposits.** Any chip transfer from an agent, club, union or player, any deposit and any promo chips end your challenge, except the one-time 25 chips from accepting the \$1 first month of VIP.
+9. **No Transfers Or Deposits.** After activation, any chip transfer from an agent, club, union or player, any deposit and any promo chips end your challenge, except the one-time 25 chips from accepting the \$1 first month of VIP.
 10. **No Diamond Purchases Or Gifts.** Buying diamonds, or receiving diamonds or chips from anyone, ends your challenge. Accepting the \$1 first month of VIP promo is the only exception and raises your target to 1,500 chips.
 11. **VIP Signup Promo Raises Target To 1,500.** If you are already active in the 25 to 1,000 Bankroll Challenge and accept the \$1 first month of VIP promo (500 Diamonds and 25 more chips), your challenge stays active and your payout target increases from 1,000 to 1,500 chips within your 45-day time limit (Dan, 2026-12-21).
 12. **When They Are Gone, They Are Gone.** If your chips run out, with nothing in your wallet, on a table or in a tournament, your challenge is over.
@@ -72,8 +70,7 @@ promo play-through grant skips both payment ids.
 ## How It Is Tracked
 
 One row per player in `public.ca_bankroll_challenge_entries`, judged only at
-wallet and diamond events, never hand by hand. The entry records the club the
-25 chips landed in, and that club's wallet is the one that counts.
+wallet and diamond events, never hand by hand. The entry records the club where the challenge started, and that club's wallet is the one that counts.
 
 | Event                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Result                                                                                                            |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |

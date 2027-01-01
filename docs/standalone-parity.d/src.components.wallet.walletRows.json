@@ -1,0 +1,8 @@
+{
+  "path": "src/components/wallet/walletRows.ts",
+  "why": "A club in a union cannot mint, and its union holds the treasuries (owner, 2026-08-21).",
+  "standaloneGets": "More: rake treasury, backup jackpot, Spins treasury and minting.",
+  "asks": {
+    "opts.standalone": 3
+  }
+}

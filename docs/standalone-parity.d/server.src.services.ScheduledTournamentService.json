@@ -1,0 +1,14 @@
+{
+  "path": "server/src/services/ScheduledTournamentService.ts",
+  "why": "Reads the bank, board and names of a schedule from the union that owns it, and repairs Midway Free Buys.",
+  "standaloneGets": "Its schedules are read, funded and spawned from its own club by the same code.",
+  "asks": {
+    "cfg.midwayFreeBuyFormat": 1,
+    "club.union_id": 1,
+    "isRetiredMidwayBoardEvent(schedule.club_id, name)": 1,
+    "isRetiredMidwayBoardEvent(schedule.union_id, name)": 1,
+    "schedule.union_id": 6,
+    "scheduleStub.union_id": 1,
+    "shouldRebuildMidwayOccurrence(cfg, row, nowMs)": 1
+  }
+}

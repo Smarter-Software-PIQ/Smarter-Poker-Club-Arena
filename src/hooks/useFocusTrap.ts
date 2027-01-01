@@ -33,14 +33,18 @@ const FOCUSABLE_SELECTORS =
 
 export function useFocusTrap<T extends HTMLElement = HTMLDivElement>(
   isActive: boolean,
-  initialFocusSelector?: string
+  initialFocusSelector?: string,
+  /** Tab may leave while this is true; focus is neither moved nor restored. */
+  paused = false
 ) {
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const containerRef = useRef<T>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const trapIdRef = useRef<object>({});
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (e.key !== 'Tab' || !containerRef.current) return;
+    if (e.key !== 'Tab' || !containerRef.current || pausedRef.current) return;
     if (activeTraps[activeTraps.length - 1] !== trapIdRef.current) return;
 
     const focusableElements =

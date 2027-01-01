@@ -514,3 +514,48 @@
   border: 1px solid rgba(255, 255, 255, 0.95) !important;
   box-shadow: none !important;
 }
+
+/* Phones lay out at 600 CSS px before the browser scales the whole table down.
+   Grow the wager and pot together. Keep the dealer button at its original size.
+   The placement pass measures the painted boxes, including the pot padding. */
+@media (max-width: 768px) and (pointer: coarse) {
+  .table-page:not(.table-page--desktop-stage):not(.table-page--desktop-ui):not(
+      .shared-table-stage
+    ) {
+    .table-scaler {
+      --cp-chip-size: clamp(15px, calc(var(--table-w) * 0.054), 39px);
+      --dealer-btn-size: clamp(20px, calc(var(--table-w) * 0.072), 52px);
+    }
+
+    & .cp-amount,
+    & .pot-display__main,
+    & .pot-display__side-pot,
+    & .pot-display__total {
+      zoom: 1.5;
+    }
+
+    /* The heads-up board sits higher. Reserve the extra half-chip and
+       pill height above the board without moving the table anchor. */
+    &[data-seats='2'] .pot-display {
+      margin-top: -1rem;
+    }
+
+    /* Keep the existing per-stack fit for long balances and BB readouts. */
+    & .seat__stack-text:not(.seat__stack-allin) {
+      font-size: calc(1.5em * var(--fit, 1));
+    }
+  }
+}
+
+/* The larger mobile balance needs space for name descenders. Share the
+   plate's existing vertical padding between the outer edges and the two
+   rows so the plate, cards and wager anchors keep their dimensions. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .table-page--tournament:not(.table-page--desktop-stage):not(.table-page--desktop-ui):not(
+      .shared-table-stage
+    )
+    .seat__info {
+    row-gap: 4px;
+    padding-block: calc(clamp(3px, calc(var(--table-w, 360px) * 0.012), 7px) - 2px);
+  }
+}

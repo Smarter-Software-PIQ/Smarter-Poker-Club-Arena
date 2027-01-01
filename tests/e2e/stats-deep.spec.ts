@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Request } from '@playwright/test';
-import { FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS } from './helpers/financial-readonly-guard';
+import {
+  FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
+  FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS,
+} from './helpers/financial-readonly-guard';
 import { mountStatsPaneBeforeDebounce } from './support/statsClock';
 import { recordNonVerdict } from './support/nonVerdict';
 import { expectStatsPanelLayout, expectStatsTabLabelsFit } from './support/statsPanelLayout';
@@ -126,6 +129,7 @@ test.describe('Player Stats production experience', () => {
     const warmupReads: Array<{ limit: number; search: string | null }> = [];
     const blockedWrites: string[] = [];
     const shellReads = new Set<string>(FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS);
+    const shellWrites = new Set<string>(FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS);
     const pendingRest = new Set<Request>();
     const started = (request: Request) => {
       if (new URL(request.url()).pathname.includes('/rest/v1/')) pendingRest.add(request);
@@ -219,6 +223,19 @@ test.describe('Player Stats production experience', () => {
             top_earner: null,
           },
         });
+      } else if (rpc === 'ca_my_fee_receipts') {
+        // The fee receipts panel reads this on the same page (STABLE, SELECT-only,
+        // pg_proc 2026-12-30). This fixture has none; unanswered, it was counted
+        // as an escaped write (run 52889164144).
+        await route.fulfill({ json: { receipts: [], more: false } });
+      } else if (
+        armed &&
+        request.method() === 'POST' &&
+        shellWrites.has(new URL(request.url()).pathname)
+      ) {
+        // The app shell's own background writes (presence, telemetry) are not
+        // this page's. They are stopped, not counted against it.
+        await route.abort('blockedbyclient');
       } else if (
         armed &&
         !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) &&

@@ -1,14 +1,19 @@
 import InvoiceReceiptDetails from './InvoiceReceiptDetails';
+import PaymentReport from './PaymentReport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RECEIVABLES_PATH,
-  awaitingPayee,
+  awaitingIssuer,
+  confirmLabel,
   canMarkPaid,
+  clubSideRow,
   fallbackFromMetadata,
   formatChicago,
   formatChips,
   formatWeek,
   headline,
+  invoiceCopySummary,
+  invoicePromoOffsetSummary,
   invoiceStatus,
   markPaidItem,
   viewerHeadline,
@@ -62,6 +67,7 @@ export default function DockInvoiceCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [copied, setCopied] = useState(false);
   const mounted = useRef(true);
   // One operation per confirmation. A network failure retries with the SAME
   // id so the server records the payment once, whatever reached it.
@@ -101,12 +107,16 @@ export default function DockInvoiceCard({
     try {
       const { ok, data } = await post({ action: 'status', invoiceId });
       if (!mounted.current) return null;
+      if (ok && data?.superseded) {
+        setPhase('superseded');
+        return null;
+      }
       const invoice = data?.invoice;
       if (!ok || data?.success !== true || !invoice || typeof invoice !== 'object') {
         setPhase('failed');
         return null;
       }
-      setRow(invoice);
+      setRow(clubSideRow(invoice));
       setPhase('ready');
       return invoice;
     } catch {
@@ -199,6 +209,18 @@ export default function DockInvoiceCard({
     </button>
   );
 
+  if (phase === 'superseded')
+    return (
+      <div className="dock-invoice-note">
+        Replaced By A Corrected Weekly Invoice. Nothing Due On This Copy.
+      </div>
+    );
+  if (row?.carried > 0)
+    return (
+      <div className="dock-invoice-note">
+        {formatChips(row.carried)} Carried To The Next Settlement. Nothing Due Here.
+      </div>
+    );
   if (phase !== 'ready' || !row) {
     const fallback = fallbackFromMetadata(meta);
     return (
@@ -237,8 +259,10 @@ export default function DockInvoiceCard({
   const askHref = askInvoiceLink(row.id, conversationId);
   const details =
     weeklyInvoiceCalculation(row) ?? (Array.isArray(row.details) ? row.details.slice(0, 6) : []);
+  const promoOffsets = invoicePromoOffsetSummary(row);
+  const copyText = invoiceCopySummary(row);
   const showMarkPaid = canMarkPaid(row);
-  const showAwaiting = awaitingPayee(row);
+  const showAwaiting = awaitingIssuer(row);
 
   return (
     <div className="dock-invoice" data-invoice-state="ready">
@@ -260,6 +284,16 @@ export default function DockInvoiceCard({
               : row.owed
           )}
       </div>
+      {(promoOffsets.promoCredit > 0 || promoOffsets.promoCarried > 0) && (
+        <div className="dock-invoice-meta" data-invoice-promo-offsets="true">
+          {promoOffsets.promoCredit > 0 && (
+            <span>Promo Credit: {formatChips(promoOffsets.promoCredit)}</span>
+          )}
+          {promoOffsets.promoCarried > 0 && (
+            <span>Carried Over: {formatChips(promoOffsets.promoCarried)}</span>
+          )}
+        </div>
+      )}
       {partial && !personalBalance && (
         <div className="dock-invoice-meta">
           <span>Remaining</span>
@@ -288,6 +322,12 @@ export default function DockInvoiceCard({
           ))}
         </div>
       )}
+      <PaymentReport
+        key={`report-${row.id}`}
+        row={row}
+        request={post}
+        onChanged={busy ? null : loadStatus}
+      />
       <InvoiceReceiptDetails
         key={row.id}
         row={row}
@@ -297,8 +337,46 @@ export default function DockInvoiceCard({
       {notice && <div className="dock-invoice-note">{notice}</div>}
       {showAwaiting && (
         <div className="dock-invoice-note">
-          Awaiting {row.payee_name || 'The Payee'} To Confirm Payment
+          {row.decide_in_issuer_folder
+            ? `Mark This Paid In The ${row.issuer_name || 'Union'} Invoices Folder`
+            : `Awaiting ${row.issuer_name || row.payee_name || 'The Issuer'} To Mark This Paid`}
         </div>
+      )}
+      {/* Carrying a small balance is the club's own choice, not a payment. It
+          follows can_carry alone: the club no longer holds Mark As Paid. */}
+      {!confirming && row.can_carry === true && row.remaining > 0 && row.remaining <= 100 && (
+        <details>
+          <summary>Carry Over Balance</summary>
+          <p>
+            Apply {formatChips(row.remaining)} to the next weekly settlement. No chips move. This
+            choice is final.
+          </p>
+          <button
+            type="button"
+            className="dock-invoice-action"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const result = await post({
+                  action: 'carry_balance',
+                  invoiceId,
+                  expectedRemaining: row.remaining,
+                });
+                if (!result.ok || !result.data?.success) throw new Error('Carry failed');
+              } catch {
+                setError('Could Not Confirm Carry Over. Check The Refreshed Balance.');
+              } finally {
+                if (mounted.current) {
+                  setBusy(false);
+                  await loadStatus();
+                }
+              }
+            }}
+          >
+            Confirm Carry Over
+          </button>
+        </details>
       )}
       {showMarkPaid && !confirming && (
         <button
@@ -318,7 +396,7 @@ export default function DockInvoiceCard({
             disabled={busy}
             onClick={() => void confirmPaid()}
           >
-            {busy ? 'Saving' : `Confirm ${formatChips(remainingOf(row))} Received`}
+            {busy ? 'Saving' : confirmLabel(row)}
           </button>
           <button
             type="button"
@@ -336,6 +414,28 @@ export default function DockInvoiceCard({
         </div>
       )}
       <div className="dock-invoice-footer">
+        {copyText && typeof navigator !== 'undefined' && navigator.clipboard?.writeText && (
+          <button
+            type="button"
+            className="dock-invoice-link"
+            data-invoice-action="copy-summary"
+            onClick={() => {
+              void navigator.clipboard.writeText(copyText).then(
+                () => {
+                  if (mounted.current) {
+                    setCopied(true);
+                    setTimeout(() => {
+                      if (mounted.current) setCopied(false);
+                    }, 1800);
+                  }
+                },
+                () => {}
+              );
+            }}
+          >
+            {copied ? 'Copied' : 'Copy Summary'}
+          </button>
+        )}
         {askHref && (
           <a
             className="dock-invoice-link"

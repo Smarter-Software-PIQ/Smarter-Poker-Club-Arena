@@ -320,6 +320,10 @@ describe('B: the live projection and the replayed state of the same moment', () 
       ante: 2,
       bigBlindAnte: false,
     }).tournament as Record<string, unknown>;
+    // the live builder states schema 1 and a status whatever the feed said: a live decision never reads a bare stage
+    expect(live.schemaVersion).toBe(1);
+    expect(['complete', 'incomplete', 'warming', 'stale']).toContain(live.contextStatus);
+    expect(live).not.toHaveProperty('status');
     // what the dealing layer stores for this moment
     const stage = captureHorsePublicTournamentStage(
       {

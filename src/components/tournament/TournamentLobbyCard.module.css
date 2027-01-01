@@ -25,23 +25,16 @@
 /* ── The feature tags: lit words on the glass, never pills ───────────────── */
 
 .tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(1.4 * var(--tournament-unit, 1cqw)) calc(4 * var(--tournament-unit, 1cqw));
+  --label-max: 12;
   margin: 0;
   padding: calc(1 * var(--tournament-unit, 1cqw)) calc(0.5 * var(--tournament-unit, 1cqw)) 0;
-}
-
-.tag {
-  font-size: calc(2.5 * var(--tournament-unit, 1cqw));
-  white-space: nowrap;
 }
 
 /* ── Compact depth, BBA, flight and live late-reg badges ─────────────────── */
 
 .badges {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: calc(1.4 * var(--tournament-unit, 1cqw)) calc(2 * var(--tournament-unit, 1cqw));
   margin: 0;
@@ -80,9 +73,9 @@
 }
 
 .badgeFlight {
-  border-color: rgb(245 197 66 / 42%);
-  background: rgb(245 197 66 / 14%);
-  color: #fde68a;
+  border-color: rgb(244 248 255 / 42%);
+  background: rgb(244 248 255 / 14%);
+  color: #f4f8ff;
 }
 
 .badgeLateReg {

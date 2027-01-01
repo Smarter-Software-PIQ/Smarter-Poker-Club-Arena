@@ -196,6 +196,7 @@ for (const view of ['top-up', 'vault'] as const) {
   test(`eight different package portraits fit the phone in ${view}`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 852 });
     await openPackCards(page, view, 'VIP');
+    await expect(page.locator('[data-tier]')).toHaveCount(8);
     const portraits = await page.locator('[data-tier]').evaluateAll((nodes) =>
       nodes.map((node) => {
         const style = getComputedStyle(node);

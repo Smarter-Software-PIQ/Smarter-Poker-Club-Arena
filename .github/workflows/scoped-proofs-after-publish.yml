@@ -15,6 +15,10 @@ run-name: Scoped Proofs After Publish ${{ github.event.workflow_run.head_sha }}
 # in post-deploy-e2e.yml) joined them, so desktop gets the same after-publish
 # live layout check phones already had.
 #
+# 2026-12-30: the live loss card and Play Again certificate
+# (heads-up-rematch-certification.yml) joined them. It decides for itself
+# whether this release touched that path and stands down in seconds if not.
+#
 # This listener sends each scoped proof ONE dispatch per completed client
 # publish, for the exact SHA production serves at both public endpoints:
 #   - only after the publisher's one publish-to-origin job ran and succeeded;
@@ -59,6 +63,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/scoped-proofs-after-publish.mjs
+            /scripts/ci/publisher-job-identity.mjs
+            /scripts/ci/production-e2e-provenance.mjs
+            /scripts/ci/read-publisher-jobs.mjs
+            /scripts/ci/publisher-verdict-receipt.mjs
+            /scripts/ci/repository-identity.mjs
+            /scripts/ci/selected-revision-is-on-main.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -84,6 +97,12 @@ jobs:
             "https://smarter.poker/hub/club-arena/build-info.json?cb=$RANDOM" > "$RUNNER_TEMP/public.json"
           VERDICT="$(node scripts/ci/scoped-proofs-after-publish.mjs \
             "$RUNNER_TEMP/jobs.json" "$HEAD_SHA" "$RUNNER_TEMP/static.json" "$RUNNER_TEMP/public.json")"
+          target="$(jq -er .sha <<<"$VERDICT")"
+          if [[ "$(jq -r .dispatch <<<"$VERDICT")" == true && "$target" != "$HEAD_SHA" ]]; then
+            bash scripts/ci/selected-revision-is-on-main.sh "$target"
+            gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$target?per_page=1" |
+              jq -e --arg base "$HEAD_SHA" '.status == "ahead" and .merge_base_commit.sha == $base' >/dev/null
+          fi
           echo "dispatch=$(jq -r .dispatch <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
           echo "sha=$(jq -r .sha <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
           {
@@ -105,6 +124,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/scoped-proofs-after-publish.mjs
+            /scripts/ci/publisher-job-identity.mjs
+            /scripts/ci/production-e2e-provenance.mjs
       - name: Mint the estate App token for these dispatches
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -114,7 +138,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: Smarter-Poker-Club-Arena
           permission-contents: write
-      - name: Send the hero celebration, desktop table layout and cashier proofs once each
+      - name: Send the hero celebration, desktop table layout, cashier and loss card proofs once each
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PUBLISHED_SHA: ${{ needs.decide.outputs.sha }}

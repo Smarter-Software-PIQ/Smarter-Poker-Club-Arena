@@ -200,8 +200,10 @@
   background: none;
   padding: 0;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   min-width: 44px;
+  text-align: center;
 }
 .members-live-now[data-expanded] .members-live-now__avatar {
   border: 1px solid #9fbacc;
@@ -232,6 +234,7 @@
 .members-live-now[data-expanded='true'] .members-live-now__text {
   width: 100%;
   gap: 2px;
+  text-align: center;
 }
 .members-live-now[data-expanded='true'] .members-live-now__name {
   font:

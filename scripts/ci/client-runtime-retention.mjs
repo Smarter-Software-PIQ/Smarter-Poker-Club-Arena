@@ -366,6 +366,36 @@ async function requireCurrentOrSuperseded(receipt) {
   }
 }
 
+/* A SAVED RELEASE IS PROVED BY ITS SAVED BYTES (2026-12-30).
+   A full browser run keeps the release it started on (pinned-client-release.mjs),
+   but this proof still asked the public address. Shard 3 of run 52905285445 got
+   its machine after the next publish, held the right release, and was refused.
+   The receipt names the exact build-info bytes, so the saved copy proves itself;
+   production only has to have moved forward on main, both origins together. A
+   rollback, an unrelated revision or another copy is still refused. */
+export function savedReleaseProves(error, receipt, stamp, isMainDescendant) {
+  if (!(error instanceof RetainedOriginMovedError)) return null;
+  if (typeof stamp !== 'string' || hash(stamp) !== receipt.buildInfoSHA256) return null;
+  const shas = (error.observed ?? []).map((entry) => entry?.caSha);
+  const [now] = shas;
+  if (shas.length !== 2 || shas[1] !== now || !SHA.test(now ?? '')) return null;
+  return now !== receipt.runtimeSha && isMainDescendant(receipt.runtimeSha, now) ? now : null;
+}
+
+async function requireCurrentOrSaved(receipt, saved) {
+  try {
+    await settleRetainedOrigins(receipt, {
+      check: requireCurrentReceipt,
+      log: (line) => console.log(line),
+    });
+  } catch (error) {
+    const stamp = readFileSync(resolve(saved, 'build-info.json'), 'utf8');
+    const now = savedReleaseProves(error, receipt, stamp, gitIsMainDescendant);
+    if (!now) throw error;
+    console.log(`Production moved forward to ${now}; this run stays on its saved ${receipt.runtimeSha}.`);
+  }
+}
+
 /* A MOVED ORIGIN IS RE-ADMITTED, NOT REFUSED (2026-11-24).
    Admission reads the origin BEFORE this run takes the production lock;
    finalize reads it again INSIDE the lock. Any publish that commits in
@@ -415,39 +445,28 @@ export async function finalizeRetention(
   }
 }
 
-async function admit(target) {
-  if (process.env.GITHUB_EVENT_NAME === 'repository_dispatch')
-    throw new Error('Exact-SHA repair/configuration events require normal publication.');
-  if (!SHA.test(target) || git('rev-parse', 'HEAD').toString().trim() !== target)
-    throw new Error('Admission checkout differs from current protected target.');
-  git('merge-base', '--is-ancestor', target, 'origin/main');
-  const info = await readOrigin('build-info.json');
-  if (!info[0].equals(info[1])) throw new Error('The two actual origins disagree.');
-  const baseline = json(info[0]);
-  if (
-    !SHA.test(baseline.ca_sha) ||
-    !ID.test(String(baseline.run_id)) ||
-    baseline.built_by !== 'publish-club-arena.yml'
-  )
-    throw new Error('No exact original publisher provenance.');
-  const comparison = compareClientBacklog(baseline.ca_sha, target);
-  if (
-    comparison.paths.some((path) => conservativeClientInput(path) || !separateComponentPath(path))
-  )
-    throw new Error(
-      'The complete backlog contains a conservative runtime/build input or unknown component.'
-    );
-  const repo = process.env.GITHUB_REPOSITORY;
-  const originalRunId = String(baseline.run_id);
-  const originalRun = json(gh('api', `repos/${repo}/actions/runs/${originalRunId}`));
+// The live bundle must be attributable to the same protected workflow,
+// selected artifact and successful origin verification in both decisions.
+class PublisherFinishing extends Error {}
+
+export function requireCompletedPublisher(originalRun, repositoryId) {
   if (
     originalRun.path !== '.github/workflows/publish-club-arena.yml' ||
     originalRun.head_branch !== 'main' ||
     !['push', 'repository_dispatch'].includes(originalRun.event) ||
-    originalRun.status !== 'completed' ||
-    String(originalRun.repository?.id) !== process.env.GITHUB_REPOSITORY_ID
+    String(originalRun.repository?.id) !== repositoryId
   )
     throw new Error('The original build is not a protected publisher run.');
+  if (originalRun.status === 'in_progress')
+    throw new PublisherFinishing('The protected publisher is still running.');
+  if (originalRun.status !== 'completed') throw new Error('The publisher has no final status.');
+}
+
+function provePublisher(baseline) {
+  const repo = process.env.GITHUB_REPOSITORY;
+  const originalRunId = String(baseline.run_id);
+  const originalRun = json(gh('api', `repos/${repo}/actions/runs/${originalRunId}`));
+  requireCompletedPublisher(originalRun, process.env.GITHUB_REPOSITORY_ID);
   const metadata = gh('api', `repos/${repo}/actions/runs/${originalRunId}/artifacts?per_page=100`);
   if (
     readPublisherArtifactSha(
@@ -479,6 +498,81 @@ async function admit(target) {
     ).length !== 1
   )
     throw new Error('Original publisher did not prove the origin.');
+  return { repo, originalRunId, artifact };
+}
+
+// A browser run may wait behind a newer upload. Never certify that upload
+// against the old target. Only its own post-deploy run can verify it.
+export async function replacedPublication(
+  selected,
+  sourceRun,
+  {
+    read = readOrigin,
+    descendant = gitIsMainDescendant,
+    prove = provePublisher,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {}
+) {
+  try {
+    if (!SHA.test(selected) || !ID.test(sourceRun)) return null;
+    const info = await read('build-info.json');
+    if (info.length !== 2 || !info[0].equals(info[1])) return null;
+    const live = json(info[0]);
+    if (
+      typeof live.ca_sha !== 'string' ||
+      !SHA.test(live.ca_sha) ||
+      live.ca_sha === selected ||
+      live.built_by !== 'publish-club-arena.yml' ||
+      !ID.test(String(live.run_id)) ||
+      String(live.run_id) === sourceRun ||
+      !descendant(selected, live.ca_sha)
+    ) return null;
+    try {
+      await prove(live);
+    } catch (error) {
+      if (!(error instanceof PublisherFinishing)) throw error;
+      // 52722259382 sampled both origins one second before 52732417677
+      // completed. Read once more without dispatching or modifying either run.
+      console.log('The replacement publisher is running. Confirming its evidence once in 30s.');
+      await sleep(30_000);
+      await prove(live);
+      const confirmed = await read('build-info.json');
+      if (
+        confirmed.length !== 2 ||
+        !confirmed.every((bytes) => bytes.equals(info[0])) ||
+        !descendant(selected, live.ca_sha)
+      ) return null;
+    }
+    return live.ca_sha;
+  } catch {
+    console.log('Replacement unproved. Keeping the full production checks.');
+    return null;
+  }
+}
+
+async function admit(target) {
+  if (process.env.GITHUB_EVENT_NAME === 'repository_dispatch')
+    throw new Error('Exact-SHA repair/configuration events require normal publication.');
+  if (!SHA.test(target) || git('rev-parse', 'HEAD').toString().trim() !== target)
+    throw new Error('Admission checkout differs from current protected target.');
+  git('merge-base', '--is-ancestor', target, 'origin/main');
+  const info = await readOrigin('build-info.json');
+  if (!info[0].equals(info[1])) throw new Error('The two actual origins disagree.');
+  const baseline = json(info[0]);
+  if (
+    !SHA.test(baseline.ca_sha) ||
+    !ID.test(String(baseline.run_id)) ||
+    baseline.built_by !== 'publish-club-arena.yml'
+  )
+    throw new Error('No exact original publisher provenance.');
+  const comparison = compareClientBacklog(baseline.ca_sha, target);
+  if (
+    comparison.paths.some((path) => conservativeClientInput(path) || !separateComponentPath(path))
+  )
+    throw new Error(
+      'The complete backlog contains a conservative runtime/build input or unknown component.'
+    );
+  const { repo, originalRunId, artifact } = provePublisher(baseline);
   const dir = mkdtempSync(
     resolve(process.env.RUNNER_TEMP || process.env.TMPDIR || '.', 'client-runtime-')
   );
@@ -613,7 +707,15 @@ async function focusedHarness(live, target) {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'admit') {
+  if (command === 'replaced') {
+    const by = await replacedPublication(args[0], args[1]);
+    if (by) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `superseded=true\nsuperseded_by=${by}\n`);
+      const line = `NON-VERDICT: both endpoints replaced ${args[0]} with verified main descendant ${by}. Its own browser checks remain required.`;
+      console.log(line);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
+    }
+  } else if (command === 'admit') {
     const decision = await publicationDecision(() => admit(args[0]));
     if (!decision.publish) {
       const receipt = decision.receipt;
@@ -667,7 +769,9 @@ async function main() {
     const receipt = readRetentionReceipt(readFileSync(args[2], 'utf8'), args[3], args[4], args[5]);
     if (receipt.runtimeSha !== args[0] || receipt.verificationSha !== args[1])
       throw new Error('Retained runtime harness does not match its receipt.');
-    await requireCurrentOrSuperseded(receipt);
+    const saved = process.env.CA_PINNED_CLIENT_RELEASE;
+    if (saved) await requireCurrentOrSaved(receipt, saved);
+    else await requireCurrentOrSuperseded(receipt);
   } else throw new Error('Unsupported runtime retention command.');
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

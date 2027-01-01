@@ -1593,23 +1593,19 @@ body:has(.club-members-page[data-players-mode='simple']) {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  gap: 7px;
-  color: #74dfff;
-  border-radius: 0;
-}
-.arena-workspace.club-members-page[data-players-mode='simple'] .members-search svg {
-  flex: none;
+  padding: 0;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-search input {
+  padding-right: 6px;
   font:
-    400 16px/1.2 'Roboto Condensed',
+    650 16px/1.2 'Roboto Condensed',
     sans-serif;
   min-width: 0;
   height: 44px;
   width: 100%;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-search input::placeholder {
-  color: #9fbacc;
+  font-size: clamp(12px, 3.25vw, 16px);
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-history-action {
   width: 46px;
@@ -2009,4 +2005,302 @@ body:has(.club-members-page[data-players-mode='simple']) {
   .arena-workspace.club-members-page[data-players-mode='simple'] .member-seated--table svg {
     display: none;
   }
+}
+
+/* Player Cards A. Keep the record hit target behind the separate table button. */
+.arena-workspace.club-members-page[data-players-mode='simple'][data-player-cards] {
+  & .arena-workspace-mast h1,
+  & .members-console__heading h2,
+  & .ca-page-bar__metric dd,
+  & .members-live-now__toggle {
+    font-family: var(--player-display);
+    font-weight: 800;
+    font-style: normal;
+  }
+  & .arena-workspace-mast h1 {
+    font-size: clamp(18px, 5.3cqi, 34px);
+  }
+  & .ca-page-bar__metric,
+  & .members-simple-tabs > :is(a, button),
+  & .members-display-controls > :is(button, label),
+  & .members-history-action {
+    background: var(--player-glass);
+    box-shadow: inset 0 2px 5px #549cff44;
+  }
+  & .members-simple-tabs > [aria-pressed='true'],
+  & .members-display-controls > [aria-pressed='true'] {
+    background: var(--player-key);
+    border-image-source: var(--arena-active);
+  }
+
+  & .member-row[data-player-card] {
+    border: 3px solid transparent;
+    border-radius: var(--player-card-radius);
+    background:
+      var(--player-glass) padding-box,
+      var(--player-steel) border-box;
+    outline: none;
+    margin-bottom: 10px;
+  }
+  & .member-row__open {
+    grid-template-columns: var(--portrait-size) minmax(0, 1fr) 12px;
+    grid-template-rows: auto auto auto;
+    gap: 0 clamp(8px, 3vw, 18px);
+    padding: 6px 7px 2px;
+  }
+  /* Reserve the second button only when both actions are available. */
+  & .member-row__open:has(.player-message):has(.player-watch) {
+    grid-template-rows: minmax(98px, auto) auto auto;
+    & button.player-message {
+      top: 6px;
+    }
+    & button.member-seated.member-seated--table > .player-watch {
+      top: 56px;
+    }
+  }
+  & .member-avatar {
+    box-shadow: var(--player-ring);
+    margin-left: 4px;
+  }
+  & .member-identity {
+    gap: 0;
+    margin: 2px var(--watch-space, 0px) 2px 4px;
+  }
+  & .member-alias {
+    font: var(--player-name);
+    letter-spacing: -0.025em;
+    color: white;
+  }
+  & .member-role.player-card-role {
+    font: 800 clamp(14px, 3.7vw, 17px)/1.1 var(--player-display);
+    color: #94e4ff;
+    grid-row: 2;
+  }
+  & .member-number,
+  & .member-upline {
+    color: #dcecff;
+    font-size: clamp(12px, 3.2vw, 14px);
+  }
+  & .member-chevron {
+    grid-area: 1/3;
+    color: #dcecff;
+  }
+  & .member-subline {
+    grid-area: 2/1/3/-1;
+    margin: 5px 0 3px;
+    overflow: visible;
+    border: 0;
+    padding: 0;
+    min-height: 0;
+  }
+  & .member-simple-balance {
+    grid-area: 3/1/4/-1;
+    margin: 0;
+    background: var(--arena-panel);
+    padding: 3px 0;
+    gap: 3px 0;
+  }
+  & .member-simple-balance > :is(span, strong) {
+    font-size: clamp(15px, 4vw, 19px);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  &
+    .member-simple-balance
+    > :is(
+      .member-period-fee,
+      .member-simple-balance__wallet,
+      .member-simple-balance__secondary,
+      .member-simple-balance__winloss
+    ) {
+    display: grid;
+    grid-row: 1 / span 2;
+    grid-template-rows: subgrid;
+    row-gap: 1px;
+    align-items: center;
+  }
+  & .member-simple-balance > span > span,
+  & .member-simple-balance__winloss::before {
+    align-self: end;
+    color: #e4efff;
+    font-size: clamp(12px, 3.3vw, 14px);
+    font-weight: 600;
+  }
+  & .member-simple-balance > :is(.member-extra, .member-simple-balance__downline) {
+    font-size: clamp(12px, 3.4vw, 15px);
+    color: #daeaff;
+    padding-top: 3px;
+    border-top: 1px solid #38516d;
+  }
+  &
+    .member-simple-balance:has(
+      > :nth-child(2 of .member-extra, .member-simple-balance__downline)
+    ):not(:has(> :nth-child(3 of .member-extra, .member-simple-balance__downline)))
+    > :is(.member-extra, .member-simple-balance__downline) {
+    grid-column: span 6;
+  }
+  &
+    .member-simple-balance:not(
+      :has(> :nth-child(2 of .member-extra, .member-simple-balance__downline))
+    )
+    > :is(.member-extra, .member-simple-balance__downline) {
+    grid-column: 1/-1;
+  }
+}
+.arena-workspace.club-members-page[data-players-mode='simple'][data-player-cards] {
+  & .ca-page-bar__metric,
+  & .members-simple-tabs > :is(button, a),
+  & .members-display-controls > :is(button, label, details),
+  & .members-history-action {
+    box-shadow: var(--player-bevel);
+    --sd-body-outline: 1px solid #7792af;
+    --sd-body-offset: -1px;
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+  }
+  & .member-row:has(.member-row__record:focus-visible) {
+    outline: 2px solid #86daff;
+    outline-offset: -2px;
+  }
+  & .member-row[data-player-card]::after {
+    top: 0;
+  }
+  & .member-alias[data-long-name='true'] {
+    font-size: clamp(16px, 4.25vw, 23px);
+  }
+}
+@media (max-width: 380px) {
+  .arena-workspace.club-members-page[data-players-mode='simple'][data-player-cards]
+    .member-row__open:has(.player-watch, .player-message) {
+    column-gap: 5px;
+    grid-template-columns: 54px minmax(0, 1fr) 10px;
+    & .member-identity {
+      margin-right: calc(var(--watch-space) - 12px);
+    }
+    & .member-alias {
+      font-size: 16px;
+    }
+    & .member-role.player-card-role {
+      font-size: 13px;
+    }
+  }
+}
+
+/* Dan, 2026-12-31: on a phone the name was squeezed between the portrait and
+   the action buttons and broke mid-word ("Christoph / er0175"). The name now
+   has the card's top line to itself, from the left rim to the buttons, and the
+   portrait sits beneath it beside the upline and Player ID. Desktop keeps the
+   portrait beside the name. The identity wrapper dissolves so its lines join
+   the card grid; the two flexible rows share whatever the portrait or the two
+   buttons need beyond the text lines, so the lines stay together, centred
+   beside the portrait. */
+@media (max-width: 720px) {
+  .arena-workspace.club-members-page[data-players-mode='simple'][data-player-cards] {
+    & .member-row__open,
+    & .member-row__open:has(.player-message):has(.player-watch) {
+      grid-template-rows: auto minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr) auto auto;
+    }
+    & .member-identity {
+      display: contents;
+    }
+    & .player-name-line {
+      grid-area: 1 / 1 / 2 / 3;
+      margin: 2px var(--watch-space, 0px) 5px 4px;
+    }
+    /* One line, always (Dan, 2026-12-31). PlayerNameLine shrinks the type to
+       the room; the ellipsis is only for a name too long for the smallest
+       size it will use. */
+    & .player-name-line {
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    & .player-name-line > .member-alias {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      overflow-wrap: normal;
+      text-overflow: ellipsis;
+    }
+    & .player-name-line > .player-card-online {
+      flex: none;
+    }
+    & .member-avatar {
+      grid-area: 2 / 1 / 8 / 2;
+      align-self: start;
+      margin-bottom: 4px;
+    }
+    & .member-identity > :not(.player-name-line) {
+      grid-column: 2;
+      margin: 0 var(--watch-space, 0px) 0 4px;
+    }
+    & .member-role.player-card-role {
+      grid-row: 3;
+    }
+    & .member-upline {
+      grid-row: 4;
+    }
+    & .member-number {
+      grid-row: 5;
+    }
+    & .member-identity .member-seen,
+    & .member-identity > .member-seen-row {
+      grid-row: 6;
+    }
+    & .member-chevron {
+      grid-area: 1 / 3 / 8 / 4;
+    }
+    /* Message and Watch Table are stacked over the top right corner; hold
+       the area above the table strip open for both of them. */
+    & .member-row__open:has(.player-message):has(.player-watch)::after {
+      content: '';
+      grid-area: 1 / 3 / 8 / 4;
+      min-height: 98px;
+      pointer-events: none;
+    }
+    & .member-subline {
+      grid-area: 8 / 1 / 9 / -1;
+    }
+    & .member-simple-balance {
+      grid-area: 9 / 1 / 10 / -1;
+    }
+  }
+}
+
+.arena-workspace.club-members-page[data-player-cards] {
+  /* Overlay scrollbars ignore scrollbar-gutter and cover the right-hand rim. */
+  & .members-viewport {
+    box-sizing: border-box;
+    padding-inline-end: 14px;
+    scrollbar-gutter: auto;
+    scrollbar-width: thin;
+  }
+  & .player-name-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  & .member-identity .member-seen {
+    white-space: normal;
+    color: #b6c8d6;
+    font: 600 13px/1.15 var(--player-body);
+  }
+  & .member-row:not(.member-row--seated, .member-row--located) .member-subline {
+    display: none;
+  }
+}
+
+.club-members-page .member-avatar .member-promo-label {
+  position: absolute;
+  inset: auto 0 12%;
+  text-align: center;
+  background: #062038;
+  color: #9ad9ff;
+  font:
+    700 10px/1.4 system-ui,
+    sans-serif;
+  pointer-events: none;
 }

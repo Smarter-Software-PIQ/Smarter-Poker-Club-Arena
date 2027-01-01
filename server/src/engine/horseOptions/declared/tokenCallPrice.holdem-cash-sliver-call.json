@@ -1,0 +1,18 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "tokenCallPrice",
+  "ledger": {
+    "receipts": [
+      {
+        "key": "holdem_cash_sliver_call",
+        "consumer": "HorseLogic wager_rules (HorseHoldemCashSliverCall, tokenCallPrice)",
+        "note": "a No-Limit Hold'em cash fold after the flop against one opponent, where the call closes the betting at a true price of 0.02 or less, was made a call (owner's order and capped arithmetic, not a measured gain; the fold stands where no opposing hand loses or ties)",
+        "since": "V89"
+      }
+    ]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemCashSliverCall.ts": "No-Limit Hold'em cash closing call at a sliver price (<= 0.02 of final pot, heads-up postflop, tokenCallPrice, 2026-12-28)"
+  }
+}

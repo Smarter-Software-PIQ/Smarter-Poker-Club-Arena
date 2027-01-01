@@ -1,0 +1,8 @@
+{
+  "path": "server/src/domain/DiamondCashBoundary.ts",
+  "why": "A Diamond table belongs to the platform arena and never to a union.",
+  "standaloneGets": "Nothing changes: no chip club hosts Diamond cash tables.",
+  "asks": {
+    "table.union_id != null": 1
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of opponentRecordSoftTendencyPriorShiftsRareSpots (do not edit by hand)",
+  "option": "opponentRecordSoftTendencyPriorShiftsRareSpots",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["opponent_soft_tendency_prior_rare_spot_seen"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

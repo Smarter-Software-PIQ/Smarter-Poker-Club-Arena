@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaSharedPolarRead.ts": "shared-memory polar aggressor read for PLO4/PLO5 cash postflop call-down and committed set defence through decisionOpponentKnowledge (2026-12-30)"
+  }
+}

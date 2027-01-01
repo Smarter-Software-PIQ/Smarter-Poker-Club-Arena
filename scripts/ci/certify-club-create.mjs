@@ -9,6 +9,7 @@ import {
 import { retryTransient } from './transient-retry.mjs';
 import { cleanupOnce, retireOnSignal } from './certification-run-cleanup.mjs';
 import { awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
+import { createPasswordGrantFetchMjs } from './password-grant-retry.mjs';
 
 const url = process.env.SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -766,7 +767,10 @@ try {
   );
   if (profileError) throw new Error(`Profile Fixture Failed: ${profileError.message}`);
 
-  const player = createClient(url, publishableKey, { auth: { persistSession: false } });
+  const player = createClient(url, publishableKey, {
+    auth: { persistSession: false },
+    global: { fetch: createPasswordGrantFetchMjs() },
+  });
   const { data: signedIn, error: signInError } = await player.auth.signInWithPassword({
     email,
     password,

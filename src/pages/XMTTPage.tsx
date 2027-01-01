@@ -41,7 +41,7 @@ import styles from './XMTTPage.module.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { compactChips, fmtChips } from '../utils/format';
-import { displayTotalPool } from '../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../utils/tournamentPrizeFunding';
 // Whole-number tournament money (Dan 2026-08-20).
 import { formatBuyIn, money, totalBuyIn } from '../utils/buyIn';
 import { reportError } from '../utils/errorReporter';
@@ -180,7 +180,7 @@ export default function XMTTPage() {
           ),
           supabase
             .from('tournament_players')
-            .select(`*, profiles(${PLAYER_NAME_COLUMNS})`)
+            .select(`*, profiles:ca_listed_profiles!user_id!inner(${PLAYER_NAME_COLUMNS})`)
             .eq('tournament_id', tournamentId),
         ]);
         if (tournamentRead.error) throw tournamentRead.error;
@@ -724,12 +724,14 @@ export default function XMTTPage() {
                   <span className={styles.label}>Prize Pool</span>
                   <span className={`${styles.value} ${styles.valueGold}`}>
                     {compactChips(
-                      displayTotalPool(
-                        detail.tournament?.prize_pool,
-                        detail.tournament?.guaranteed_prize,
-                        detail.tournament?.bounty_pool,
-                        detail.tournament?.total_rake,
-                        detail.tournament?.prize_pool_finalized === true
+                      wholePrizePool(
+                        displayTotalPool(
+                          detail.tournament?.prize_pool,
+                          detail.tournament?.guaranteed_prize,
+                          detail.tournament?.bounty_pool,
+                          detail.tournament?.total_rake,
+                          detail.tournament?.prize_pool_finalized === true
+                        )
                       )
                     )}
                   </span>

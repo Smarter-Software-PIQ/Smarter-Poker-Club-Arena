@@ -76,6 +76,9 @@ export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED
 export function recheckEnv(env, live) {
   const out = { ...env };
   for (const name of CLIENT_RELEASE_ENV) if (out[name]) out[name] = live;
+  // The question here is the release production serves NOW, so the browsers
+  // must follow the public address, not the release the first run was kept on.
+  delete out.CA_PINNED_CLIENT_RELEASE;
   return out;
 }
 
@@ -248,7 +251,10 @@ function startSuite(report, expected, cls, flags, buildInfo, successor = false) 
     if (routes && !successor) flags = [...flags, '--max-failures=3'];
     const run = spawnSync('npx', ['playwright', 'test', ...flags], {
       stdio: 'inherit',
-      env: { ...recheckEnv(process.env, runtime), PLAYWRIGHT_JSON_OUTPUT_NAME: report },
+      env: {
+        ...(advanced ? recheckEnv(process.env, runtime) : process.env),
+        PLAYWRIGHT_JSON_OUTPUT_NAME: report,
+      },
     });
     status = run.status ?? 1;
   } finally {

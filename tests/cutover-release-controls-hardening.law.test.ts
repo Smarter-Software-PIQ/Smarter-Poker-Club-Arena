@@ -2558,3 +2558,96 @@ describe('Wave H release-control hygiene & spectator hardening', () => {
     }
   });
 });
+
+describe('the seal observes gameplay before the browser queue can delay it', () => {
+  it('collects on the sealed engine run and reads from the same attempt behind the client lock', () => {
+    const engine = parse(DEPLOY_WF);
+    const browser = parse(read('.github/workflows/post-deploy-e2e.yml'));
+    const capture = engine.jobs['capture-sealed-gameplay'];
+    expect(capture.needs).toEqual(['preflight', 'deploy']);
+    expect(capture.if).toContain("needs.deploy.outputs.release_result == 'sealed'");
+    expect(capture.if).toContain("needs.deploy.outputs.verified == 'true'");
+    expect(capture.permissions).toEqual({ contents: 'read' });
+    expect(capture.concurrency).toBeUndefined();
+    expect(engine.concurrency.group).not.toContain('club-arena-browser-checks');
+    expect(JSON.stringify(capture.steps)).toContain('observe-release-gameplay.sh');
+    expect(JSON.stringify(capture.steps)).toContain('needs.deploy.outputs.gameplay_receipt');
+    expect(DEPLOY_WF).toContain('gameplayCapture:"receiver-v1"');
+    expect(browser.concurrency.group).toContain("|| 'club-arena-browser-checks' }}");
+    const steps = browser.jobs['release-gameplay-readback'].steps;
+    const reader = steps.find((s: { run?: string }) => s.run?.includes('read-sealed-gameplay.sh'));
+    expect(reader.if).toContain("gameplayCapture == 'receiver-v1'");
+    expect(reader.env.INTENT_KEY).toContain('intent_run_attempt');
+    expect(reader.env.INTENT_KEY).toContain('intent_run_id');
+  });
+
+  it('accepts only timely, complete evidence for this seal and attempt', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sealed-gameplay-'));
+    try {
+      const gh = join(dir, 'gh');
+      writeFileSync(
+        gh,
+        [
+          '#!/bin/sh',
+          'set -eu',
+          '[ "$*" = "run download 42 -R org/repo -n post-thaw-gameplay-42-1 -D $9" ] || exit 2',
+          'printf "%s\\n" "$SAMPLE" > "$9/gameplay.json"',
+        ].join('\n'),
+        { mode: 0o755 }
+      );
+      writeFileSync(join(dir, 'sleep'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const instanceId = '1-fake',
+        targetSha = 'a'.repeat(40),
+        runId = '42-1';
+      const proof = {
+        runId,
+        targetSha,
+        instanceId,
+        secondsSinceThaw: 120,
+        censusInObservationWindow: true,
+        tables: [{ evidence: 'advanced' }],
+        lightning: [{ settled_at: '2026-12-28T22:06:00Z' }],
+      };
+      const output = join(dir, 'out.json');
+      const run = (change: Record<string, unknown>, intent = runId) =>
+        spawnSync('bash', [join(ROOT, 'scripts/operations/read-sealed-gameplay.sh'), output], {
+          env: {
+            PATH: dir + ':' + process.env.PATH,
+            RUNNER_TEMP: dir,
+            GITHUB_REPOSITORY: 'org/repo',
+            INTENT_KEY: intent,
+            RUN_KEY: runId,
+            TARGET_SHA: targetSha,
+            SAMPLE: JSON.stringify({ ...proof, ...change }),
+            SEALED_RECEIPT: JSON.stringify({
+              runId,
+              sha: targetSha,
+              instanceId,
+              completionRuntime: { instanceId },
+              result: 'sealed',
+              gameplayCapture: 'receiver-v1',
+            }),
+          },
+          timeout: 3000,
+        });
+      expect(run({}).status).toBe(0);
+      expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual(proof);
+      expect(run({ lightning: null, secondsSinceThaw: 600 }).status).toBe(0);
+      expect(run({}, '42-2').status).toBe(1);
+      for (const bad of [
+        { runId: '42-2' },
+        { instanceId: 'wrong' },
+        { targetSha: 'b'.repeat(40) },
+        { secondsSinceThaw: 119 },
+        { secondsSinceThaw: 601 },
+        { censusInObservationWindow: false },
+        { tables: [] },
+        { tables: [...proof.tables, { evidence: 'awaiting post-thaw hand' }] },
+        { lightning: [{ settled_at: null }] },
+      ])
+        expect(run(bad).status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

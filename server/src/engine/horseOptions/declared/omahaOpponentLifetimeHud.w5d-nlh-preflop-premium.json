@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemPreflopCashDiscipline.ts": "NLH cash preflop trash-iso ban and 4x+1x/limper top-value iso sizing, shared-HUD light-3-bet and OOP-squeeze veto, outsized 4.5x-12x open and <12% PFR nit dominated-offsuit cold-call guard, 2-handed IP 3-bet over-fold relief, and EP/MP worst-trash VPIP-floor cushion (2026-12-30)"
+  }
+}

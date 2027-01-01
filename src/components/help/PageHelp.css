@@ -126,7 +126,7 @@
 }
 
 .ca-page-bar__status[data-tone='attention'] {
-  color: #d6ad52;
+  color: #86daff;
 }
 
 .ca-page-bar__status[data-tone='attention'] > span {
@@ -179,7 +179,7 @@
 
 /* Brass, not gold: "YELLOW IS NOT A APPROVED COLOR" (Dan, 2026-10-17). */
 .ca-page-bar__metric[data-tone='attention'] dd {
-  color: #d6ad52;
+  color: #86daff;
 }
 
 /* ── The painted "?" ─────────────────────────────────────────────────── */

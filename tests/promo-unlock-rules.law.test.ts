@@ -187,6 +187,13 @@ describe('the whole 4x, in one piece', () => {
   });
 
   it('the daily report still counts the steps that were freed before the change', () => {
+    // The report refuses a day more than a year old, and a part-unlock cannot be dated after
+    // December 26, 2026. So the report is asked as it was on December 28, 2026.
+    s.play(`do $$ declare body text := pg_get_functiondef('public.fn_ca_promo_daily_digest(date)'::regprocedure);
+      begin
+        if position('clock_timestamp()' in body) = 0 then raise exception 'the report no longer reads this clock'; end if;
+        execute replace(body, 'clock_timestamp()', '(timestamptz ''2026-12-28 12:00:00-06'')');
+      end $$;`);
     const unlocked = (day: string) =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
@@ -456,21 +463,39 @@ describe('every unlock is counted again from the raw fees', () => {
     // anything let an alert ship that production refused.
     s.play(`create table lab_incidents(source text,dedupe_key text,short numeric,member uuid,
         layer text check (layer in ('ledger','projection','cache','reporting','settlement','unknown')),
-        severity text check (severity in ('critical','warning','info')), refuse boolean check (refuse is not true));
+        severity text check (severity in ('critical','warning','info')), refuse boolean check (refuse is not true),
+        classification text, metadata jsonb);
       create table lab_store(refuses boolean); insert into lab_store values(false);
       create or replace function fn_ca_raise_drift_incident(p_source text,p_classification text,p_severity text,p_dedupe_key text,
         p_discrepancy numeric default null,p_expected numeric default null,p_actual numeric default null,p_layer text default null,
         p_entity_type text default null,p_entity_id uuid default null,p_club_id uuid default null,p_suspected_cause text default null,
         p_metadata jsonb default null) returns uuid language plpgsql as $$begin
-          insert into lab_incidents select p_source,p_dedupe_key,p_discrepancy,p_entity_id,p_layer,p_severity,refuses from lab_store;
+          insert into lab_incidents select p_source,p_dedupe_key,p_discrepancy,p_entity_id,p_layer,p_severity,refuses,p_classification,p_metadata from lab_store;
           return gen_random_uuid(); exception when others then return null; end$$;
       truncate rake_attributions;`);
     s.migrate('_every_promo_unlock_is_counted_again_from_the_raw_fees.sql');
     s.migrate('_a_promo_recount_alert_reaches_the_store_and_never_on_a_false.sql');
+    s.play(`alter table tournaments add column if not exists variant text;
+      create table ca_drift_incidents(id uuid default gen_random_uuid(),entity_id uuid,metadata jsonb,source text,classification text,status text,occurrences int,
+      expected_amount numeric,actual_amount numeric,discrepancy_amount numeric,resolved_at timestamptz,closure_basis text,auto_repair_status text,root_cause text,correction_ref text,resolution text);`);
+    s.migrate('_promo_unlock_recount_includes_embedded_tournament_rake.sql');
+    s.play(
+      `create function fn_ca_declare_guard_redefinition(text,text) returns text language sql as 'select $1';`
+    );
+    s.migrate('_a_promo_recount_rule_gap_is_not_a_money_loss.sql');
+    s.migrate('_the_promo_recount_reads_the_last_cent_050858.sql');
     s.play(`create or replace function l_paid(l text,a numeric,seen numeric default null) returns void language sql as $$
       select l_fee(l,a);
       insert into rake_attributions(player_id,club_id,rake_amount,created_at)
         values(lu(l),cl(),coalesce(seen,a),clock_timestamp()); $$;`);
+  });
+
+  it('refuses both browser roles before the recount can write', () => {
+    for (const role of ['anon', 'authenticated']) {
+      expect(s.refusal(`set role ${role}; select fn_ca_promo_recount_unlocks(1);`)).toMatch(
+        /permission denied/
+      );
+    }
   });
 
   it('agrees with honest unlocks: whole promos, winnings and a started event', () => {
@@ -495,6 +520,45 @@ describe('every unlock is counted again from the raw fees', () => {
     expect(recount()).toEqual({ checked: 0, short: 0 });
   });
 
+  it('counts embedded rake once alongside a positive receipt and ignores unstarted events', () => {
+    s.play(`select l_new('spin'); select l_promo('spin',100);
+      select l_enter('spin','embedded',20,0); select l_start('embedded');
+      select l_enter('spin','explicit',20,5); select l_start('explicit');
+      select l_enter('spin','pending',20,0);
+      insert into accounting_tournament_fee_sources(player_id,club_id,tournament_id,charged_at,source_charge_ledger_id,rake_credit)
+      select user_id,cl(),tournament_id,clock_timestamp(),source_ledger_id,
+        case when tournament_id=lt('embedded') then 7.44 else 5 end
+      from tournament_refund_entitlements where user_id=lu('spin');
+      select l_paid('spin',395,387.56); select l_settle('spin');`);
+    expect(recount()).toEqual({ checked: 1, short: 0 });
+    expect(
+      s.play(
+        `select distinct recounted_fees=400 from ca_promo_unlock_receipts u join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('spin');`
+      )
+    ).toBe('t');
+  });
+
+  it('closes only a fully evidenced historical difference and leaves repeats and unexplained cents open', () => {
+    const sql = migration('_promo_unlock_recount_includes_embedded_tournament_rake.sql');
+    s.play(`select l_new('prior'); select l_promo('prior',10);
+      select l_enter('prior','prior-spin',5,0); select l_start('prior-spin');
+      update tournaments set variant='spin' where id=lt('prior-spin');
+      select l_paid('prior',50,42.56); select l_settle('prior');
+      select fn_ca_promo_recount_unlocks(1);
+      insert into accounting_tournament_fee_sources(player_id,club_id,tournament_id,charged_at,source_charge_ledger_id,source_entitlement_id,rake_credit)
+      select user_id,cl(),tournament_id,created_at,source_ledger_id,id,7.44 from tournament_refund_entitlements where user_id=lu('prior');
+      insert into ca_drift_incidents(entity_id,metadata,source,classification,status,occurrences,expected_amount,actual_amount,discrepancy_amount)
+      select g.user_id,jsonb_build_object('player_club',g.club_id,'last_unlock',u.unlocked_at,'pool_from',u.pool_from,'fees_spent',u.fees_spent),
+        'promo_job:unlock_recount','ledger_imbalance','open',n,u.recounted_fees,u.pool_fees,delta
+      from ca_promo_unlock_receipts u join ca_promo_play_through_grants g on g.id=u.grant_id
+      cross join (values(1,7.44),(2,7.44),(1,7.45)) x(n,delta)
+      where g.user_id=lu('prior') and u.step='final';`);
+    s.play(sql.slice(sql.indexOf('WITH measured AS'), sql.indexOf('-- @probe-for:')));
+    expect(
+      s.play('select status from ca_drift_incidents order by occurrences,discrepancy_amount;')
+    ).toBe('resolved\nopen\nopen');
+  });
+
   it('catches the unlock code counting a fee twice, once per account', () => {
     s.play(
       `select l_new('rc4'); select l_promo('rc4',100); select l_paid('rc4',400,300); select l_settle('rc4');`
@@ -504,6 +568,18 @@ describe('every unlock is counted again from the raw fees', () => {
     expect(
       s.play(`select source||' '||round(short,2) from lab_incidents where member=lu('rc4');`)
     ).toBe('promo_job:unlock_recount 100.00');
+  });
+
+  it('catches a shortage of exactly one cent', () => {
+    s.play(
+      `select l_new('cent'); select l_promo('cent',100); select l_paid('cent',400,399.99); select l_settle('cent');`
+    );
+    expect(recount()).toEqual({ checked: 1, short: 1 });
+    expect(
+      s.play(
+        `select source||' '||severity||' '||round(short,2) from lab_incidents where member=lu('cent');`
+      )
+    ).toBe('promo_job:unlock_recount critical 0.01');
   });
 
   it('one unlock run that closes an old and a new promo is one period, not a shortfall', () => {
@@ -536,6 +612,137 @@ describe('every unlock is counted again from the raw fees', () => {
         join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('rc5');`)
     ).toBe('truetrue');
     expect(recount()).toEqual({ checked: 1, short: 1 });
+  });
+
+  describe('a rule that is behind is told apart from chips nobody paid for', () => {
+    const OLD_RULE = [
+      ['source_charge_ledger_id AND c.gross_fee > 0', 'source_charge_ledger_id'],
+      ['NOT COALESCE(c.gross_fee > 0, false)', 'c.charge_ledger_id IS NULL'],
+    ];
+    // The audit as it was at 12:35 AM on December 30: one change behind the unlock code.
+    const swapRule = (back = false) =>
+      s.play(`do $s$ declare d text := pg_get_functiondef('fn_ca_promo_recount_unlocks(integer)'::regprocedure); o text := d;
+        begin ${OLD_RULE.map(([now, was]) => {
+          const [a, b] = back ? [was, now] : [now, was];
+          return `d := replace(d, $q$${a}$q$, $q$${b}$q$);`;
+        }).join(' ')} if d = o then raise exception 'rule not found'; end if; execute d; end $s$;`);
+    let original = '';
+    // Each fee lands in the unlock code's reading and on its raw record at one moment.
+    const story = (who: string, cash: number, more = '') =>
+      s.play(`select l_new('${who}'); select l_promo('${who}',10);
+        do $s$ declare t timestamptz := clock_timestamp(); begin
+          insert into lab_fees values(cl(),lu('${who}'),t,${cash});
+          insert into rake_attributions(player_id,club_id,rake_amount,created_at) values(lu('${who}'),cl(),${cash},t);
+        end $s$; ${more} select l_settle('${who}');`);
+    const spin = (
+      who: string,
+      event: string,
+      credit: number,
+      on: number,
+      receipt = 0,
+      start = true
+    ) =>
+      `select l_enter('${who}','${event}',5,${receipt}); ${start ? `select l_start('${event}');` : ''}
+       do $s$ declare t timestamptz := clock_timestamp(); begin
+         insert into lab_fees values(cl(),lu('${who}'),t,${credit});
+         insert into accounting_tournament_fee_sources(player_id,club_id,tournament_id,charged_at,source_charge_ledger_id,rake_credit)
+           select user_id,cl(),tournament_id,t,source_ledger_id,${on} from tournament_refund_entitlements
+            where user_id=lu('${who}') and tournament_id=lt('${event}');
+       end $s$;`;
+    const filed = (who: string) =>
+      s.play(`select source||' '||classification||' '||severity||' '||round(short,2)
+        from lab_incidents where member=lu('${who}');`);
+
+    beforeAll(() => {
+      recount();
+      original = s.play(
+        `select md5(pg_get_functiondef('fn_ca_promo_recount_unlocks(integer)'::regprocedure));`
+      );
+      swapRule();
+    });
+    afterAll(() => {
+      s.migrate('_a_promo_recount_rule_gap_is_not_a_money_loss.sql');
+      s.migrate('_the_promo_recount_reads_the_last_cent_050858.sql');
+      expect(
+        s.play(
+          `select md5(pg_get_functiondef('fn_ca_promo_recount_unlocks(integer)'::regprocedure));`
+        )
+      ).toBe(original);
+    });
+
+    it('files the December 30 case as a warning that names the exact charge', () => {
+      story('gap', 32.56, spin('gap', 'gap-spin', 7.44, 7.44));
+      expect(s.wallet('gap').promo).toBe(0);
+      expect(recount()).toEqual({ checked: 1, short: 0, rule_disagreements: 1 });
+      expect(filed('gap')).toBe('promo_job:unlock_recount_rule reporting_mismatch warning 7.44');
+      const charge = s.play(
+        `select source_ledger_id from tournament_refund_entitlements where user_id=lu('gap');`
+      );
+      const meta = JSON.parse(s.play(`select metadata from lab_incidents where member=lu('gap');`));
+      expect(meta).toMatchObject({
+        fees_claimed: 40,
+        unlock_reading: 40,
+        fees_without_a_record: 0,
+      });
+      expect(meta.charges_counted_differently).toHaveLength(1);
+      expect(meta.charges_counted_differently[0]).toMatchObject({
+        unlock_credited: 7.44,
+        audit_counted: 0,
+        charges: [{ kind: 'tournament_charge', id: charge, fee: 7.44 }],
+      });
+    });
+
+    it.each([
+      [
+        'a fee with no record, even beside a rule gap',
+        'none',
+        32.56,
+        `insert into lab_fees values(cl(),lu('none'),clock_timestamp(),5);` +
+          spin('none', 'none-spin', 2.44, 2.44),
+        '7.44',
+      ],
+      [
+        'more credited than the record holds',
+        'more',
+        32.56,
+        spin('more', 'more-spin', 7.44, 5),
+        '7.44',
+      ],
+      [
+        'one charge credited from both of its records',
+        'twice',
+        30,
+        spin('twice', 'twice-spin', 5, 5, 5),
+        '5.00',
+      ],
+      [
+        'a fee of an event that never started',
+        'early',
+        32.56,
+        spin('early', 'early-spin', 7.44, 7.44, 0, false),
+        '7.44',
+      ],
+    ])('keeps %s a critical shortage', (_what, who, cash, more, short) => {
+      story(who, cash, more);
+      expect(s.wallet(who).promo).toBe(0);
+      expect(recount()).toEqual({ checked: 1, short: 1 });
+      expect(filed(who)).toBe(`promo_job:unlock_recount ledger_imbalance critical ${short}`);
+    });
+
+    it('files the critical when the comparison itself cannot be made', () => {
+      story('blind', 32.56, spin('blind', 'blind-spin', 7.44, 7.44));
+      s.play(
+        `alter function fn_ca_promo_fee_events(uuid,uuid,timestamptz,timestamptz) rename to l_payer_away;`
+      );
+      expect(recount()).toEqual({ checked: 1, short: 1 });
+      s.play(
+        `alter function l_payer_away(uuid,uuid,timestamptz,timestamptz) rename to fn_ca_promo_fee_events;`
+      );
+      expect(filed('blind')).toBe('promo_job:unlock_recount ledger_imbalance critical 7.44');
+      expect(
+        s.play(`select metadata->>'comparison_error' from lab_incidents where member=lu('blind');`)
+      ).toContain('fn_ca_promo_fee_events');
+    });
   });
 
   it('runs in the hourly promo audit', () => {

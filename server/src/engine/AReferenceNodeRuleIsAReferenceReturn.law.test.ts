@@ -108,7 +108,55 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       "omahaLimpReraiseVsIsoRaiser (default OFF): the Horse's own limp facing one raise heads-up; a fold or call becomes the pot re-raise; same route rule as lrLimp",
   },
+  {
+    owner: 'omahaHuCashAndCommitDefense',
+    kind: 'post_route',
+    proof:
+      'preflop high Omaha PLO4/PLO5/PLO6 only: turns a fold into a priced call or 4-bet in 2-handed cash (never chart_open_jam or chart_bb_defend; resets variant_price in cash to active preflop reference owner), or into a priced call/commit-raise in non-satellite tournament >=28% effective-stack commit zone (on variant_price returns call/all_in admitted by referenceReturnShape without altering tournament lookup)',
+  },
+  {
+    owner: 'holdemPreflopCashDiscipline',
+    kind: 'post_route',
+    proof:
+      'preflop 2-card NLH cash only (!isTournament, isW4cOptionActive): bans trash offsuit iso-raises over limpers and sizes top-value iso-raises to 4x+1x/limper, vetoes multiway/OOP-gapper/nit/station light 3-bets and squeezes, folds dominated offsuit cold-calls vs >=4.5x OOP / >=6x IP / <12% PFR nit opens (preserving potOdds <= 0.15 token calls), and rescues 2-handed IP 3-bet over-folds; resets any chart_open_jam, chart_bb_defend, or variant_price route in cash to the active preflop reference owner (aHoldemPreflopCashAndPremiumAggressionDiscipline.law.test.ts)',
+  },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
+  {
+    owner: 'applyBombPotPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (gs.bombPot === true): prices single- and multi-board Bomb Pot continuation against 100%-width split-pot equity and checks unsupported multiway air stabs; no preflop receipt exists postflop (aHoldemSharedStyleBombPotAndVpipCushion.law.test.ts)',
+  },
+  {
+    owner: 'applyMultiwayOopFlopCbetDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (flop, toCall === 0, 3+ active players with 2+ uncapped opponents behind): checks thin single-pair / non-nut OOP c-bets; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyTurnGeometricNutValueSizing',
+    kind: 'postflop',
+    proof:
+      'postflop only (turn, toCall === 0): geometrically resizes nut-value bets that would leave an awkward 0.12-0.35 river stub; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applySmallProbeValueRaise',
+    kind: 'postflop',
+    proof:
+      'postflop only (turn and river, facing <= 0.33 pot probe lead): upgrades qualifying NLH and PLO4/PLO5 flat-calls to a priced 65%-80% pot value raise; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyHiLoCounterfeitQuarterGuard',
+    kind: 'postflop',
+    proof:
+      'postflop only (isHiLo === true, facing potOdds > 0.25): prevents calling or raising big bets with counterfeit-vulnerable bare nut-low-only hands; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyTournamentPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (single-board high-only NLH and Omaha tournaments, isTournamentContinuityActive): applies nonlinear postflop ICM required-equity and bubble/pay-ladder offensive commitment ceilings, folds bare cat===1 high-card calls at potOdds >= 0.18, caps >=30bb 1-pair raise-wars and weak-kicker river trips jam calls, suppresses unpriced pure-air multi-street barrels/bluff-raises, and extracts river Two-Pair+/Full House+ value; no preflop receipt exists postflop (aNlhTournamentPostflopUtilitySpinsHuAndPkoDiscipline.law.test.ts)',
+  },
   {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
@@ -134,6 +182,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'holdemMultiwayOpeningBluffIsPriced / holdemMultiwayOpeningValueBetIsPriced (default OFF): turn and river only, NLH cash against two or more opponents, nobody has bet the street; returns the decision it was given unless an option is on and a bet prices above the check (HorseHoldemMultiwayOpeningIsPriced.law.test.ts)',
   },
   {
+    owner: 'applyHoldemPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, single-board high-only, pre-people-prior pass): stops bare 1-pair raise-wars and deep raise-shove call-offs, folds bare Ace-high/air and double-paired board-chop non-Ace calls, relieves single-bet Top-Pair+/8-out over-folds, and extracts Two-Pair+ turn/river value; no preflop receipt exists postflop (aHoldemPostflopRaiseWarAceHighAndValueDiscipline.law.test.ts)',
+  },
+  {
     owner: 'holdemTurnRiverPlanOnPeople',
     kind: 'postflop',
     proof:
@@ -150,6 +204,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       "holdemRiverFacingBetPriorIsPeopleMeasured (default OFF): river only, heads-up NLH cash, facing the river's first bet; returns the decision it was given unless the option is on, the decision is a fold and the call clears its error (aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts)",
+  },
+  {
+    owner: 'applyHoldemPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, single-board high-only, post-people-prior river pass): enforces >=1.15x pot 4-card board-beat river overbet/jam folds and verified low-bigBetShare value-heavy river folds after holdem_river_facing_bet_on_people, and rescues heads-up delayed river probe bluff-catchers; no preflop receipt exists postflop (aNlhCashPostWave6PrecisionDiscipline.law.test.ts)',
   },
   {
     owner: 'holdemFacingBetTwoSided',
@@ -198,6 +258,18 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       'holdemTournamentPostflopParityIsPriced (default OFF): postflop only, heads-up single-board NLH tournaments (no preflop receipt exists postflop); two-sided turn/river facing-bet & raise EV, Wave-2 small-bet range protection, and elasticity/OOP first-bet parity (aHoldemTournamentParityIsPriced.law.test.ts)',
+  },
+  {
+    owner: 'holdemSmallBetBluffRaise',
+    kind: 'postflop',
+    proof:
+      "holdemTournamentSmallBetBluffRaiseIsPriced / holdemCashSmallBetBluffRaiseIsPriced (default OFF): the flop and turn only, heads-up no-limit hold'em, facing the street's first bet of .10 to .35 of the pot; returns the decision it was given unless its option is on and a raise prices above the fold and the call (aSmallBetBluffRaiseIsPriced.law.test.ts)",
+  },
+  {
+    owner: 'holdemSmallBetAndStationDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, isW4cOptionActive): protects <=0.38 pot small bets against shared-memory small-bet raisers and OOP check-raisers (checking vulnerable medium/air probes, upsizing strong value and >=9-out combo draws to 0.60-0.72 pot) and suppresses negative-EV pure-air stabs and low-equity bluff-raises against verified sticky calling stations or paired turn/river boards; never folds a standing call; no preflop receipt exists postflop (aHoldemSmallBetProtectionAndStationRestraint.law.test.ts)',
   },
   { owner: 'maniacCallDown', kind: 'post_route', proof: 'maniacCallDown' },
   { owner: 'maniacShortStackJam', kind: 'post_route', proof: 'acts on a raise only' },

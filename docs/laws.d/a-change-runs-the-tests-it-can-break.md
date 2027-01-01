@@ -1,0 +1,3 @@
+# tests/a-change-runs-the-tests-it-can-break.law.test.ts
+
+A pull request runs the client and engine tests that can notice its files; money, sign-in, the database, shared setup and any file nobody can place run every test, and main always runs them all before the site or an engine ships. A test that lists every tracked file without naming a folder is chosen by every change (alert 467097, 2027-01-01). A test that lists folders is chosen by a change in them however it names them (its own folder, a parent, a folder that also has an index.ts, a git pattern), and by every change when nobody can say which folder it lists (#15706, 2027-01-01).

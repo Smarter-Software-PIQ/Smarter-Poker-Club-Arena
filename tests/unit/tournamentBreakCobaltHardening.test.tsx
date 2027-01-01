@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<{
     id: string;
     user_id: string;
+    listed: { id: string };
     username: string;
     chips: number;
     status: string;
@@ -86,6 +87,7 @@ beforeEach(() => {
     {
       id: '0001',
       user_id: 'hero-1',
+      listed: { id: 'hero-1' },
       username: 'HeroPlayer',
       chips: 18500,
       status: 'playing',
@@ -94,6 +96,7 @@ beforeEach(() => {
     {
       id: '0002',
       user_id: 'u-2',
+      listed: { id: 'u-2' },
       username: 'LeaderOne',
       chips: 42000,
       status: 'playing',

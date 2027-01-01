@@ -209,3 +209,15 @@ describe('source guards: no one-tap shove can come back', () => {
     expect(multi).toMatch(/onClick=\{\(\) => openTileAt\(tileAllIn\)\}/);
   });
 });
+
+it('All In does not select the other boxes capped at the same short stack', () => {
+  const onAction = vi.fn();
+  const { container } = render(
+    <ActionPanel {...baseProps} canRaise maxRaise={25} allInTo={25} onAction={onAction} />
+  );
+  fireEvent.click(screen.getByLabelText('Open Raise Panel'));
+  fireEvent.click(screen.getByLabelText(/^Bet All In/));
+  expect(container.querySelectorAll('.raise-preset--on')).toHaveLength(0);
+  expect(screen.getByLabelText(/^All In For/)).toBeInTheDocument();
+  expect(onAction).not.toHaveBeenCalled();
+});

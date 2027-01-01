@@ -21,38 +21,14 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
+import { classifyMigration, loadManifest } from '../scripts/ci/recording-only.mjs';
+import { undeclaredNotNullPredicates } from './helpers/partialIndexPredicates';
 
 const MIGRATIONS = join(__dirname, '..', 'supabase', 'migrations');
 export const ENFORCE_AFTER = '20261217184639';
 const FILES = readdirSync(MIGRATIONS)
   .filter((f) => f.endsWith('.sql') && f.slice(0, 14) > ENFORCE_AFTER)
   .sort();
-
-const stripComments = (sql: string): string =>
-  sql
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .split('\n')
-    .map((l) => l.replace(/--.*$/, ''))
-    .join('\n');
-
-export function undeclaredNotNullPredicates(sql: string): string[] {
-  const declared = new Set(
-    [...sql.matchAll(/^\s*--\s*@nullable:\s*([a-z_][a-z0-9_.]*)\s*$/gim)].map((m) =>
-      m[1].toLowerCase()
-    )
-  );
-  const out: string[] = [];
-  const re =
-    /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?(?:(?:public|smarter_private)\.)?([a-z_][a-z0-9_]*)[^;]*?\bWHERE\b([^;]*);/gi;
-  for (const m of stripComments(sql).matchAll(re)) {
-    const [, idx, table, pred] = m;
-    for (const c of pred.matchAll(/\b([a-z_][a-z0-9_]*)\s+IS\s+NOT\s+NULL\b/gi)) {
-      const col = c[1].toLowerCase();
-      if (!declared.has(`${table.toLowerCase()}.${col}`)) out.push(`${idx}: ${table}.${col}`);
-    }
-  }
-  return out;
-}
 
 describe('a partial index never names a NOT NULL column in its predicate', () => {
   it('detects an undeclared IS NOT NULL and accepts a declared one', () => {
@@ -70,8 +46,21 @@ describe('a partial index never names a NOT NULL column in its predicate', () =>
   });
 
   it('every later migration declares each IS NOT NULL column its partial indexes name', () => {
+    const manifest = loadManifest();
+    expect(manifest.error).toBeNull();
     for (const f of FILES) {
-      expect(undeclaredNotNullPredicates(readFileSync(join(MIGRATIONS, f), 'utf8')), f).toEqual([]);
+      const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
+      const declarations = manifest.rows.get(f.slice(0, 14))?.nullableColumns ?? [];
+      // An installed file cannot gain a comment. Bind its review to the same
+      // filename and digest that the hosted check compares with production.
+      if (declarations.length) {
+        expect(classifyMigration('supabase/migrations/' + f, { manifest }).manifestMatched, f).toBe(
+          true
+        );
+        for (const col of declarations) expect(col).toMatch(/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/);
+      }
+      const notes = declarations.map((col: string) => '-- @nullable: ' + col).join('\n');
+      expect(undeclaredNotNullPredicates(notes + '\n' + sql), f).toEqual([]);
     }
   });
 });

@@ -30,7 +30,6 @@ export interface TableScene {
   tournamentFormat?: 'spin' | 'sng' | 'mtt' | null;
   tournamentBuyInTotal?: number;
   tournamentEventName?: string;
-  tournamentTypeLine?: string | null;
 }
 
 const MAX_SCENES = 16;

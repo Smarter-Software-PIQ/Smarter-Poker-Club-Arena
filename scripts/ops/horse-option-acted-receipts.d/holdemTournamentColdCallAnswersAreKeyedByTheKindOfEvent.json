@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent (do not edit by hand)",
+  "option": "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_cold_call_keyed_fold",
+      "holdem_tournament_cold_call_keyed_head_call_fold",
+      "holdem_tournament_cold_call_keyed_priced_seen",
+      "holdem_tournament_cold_call_keyed_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

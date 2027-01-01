@@ -1,0 +1,7 @@
+{
+  "class": "prices-the-call",
+  "why": "folds only when the call is worth nothing or less over all its boards",
+  "file": "HorseMultiBoardNonFreerollPriced.ts",
+  "fn": "priceMultiBoardNonFreerollFacingBet",
+  "quote": "if (evCall > EPS) { return { action: 'call',"
+}

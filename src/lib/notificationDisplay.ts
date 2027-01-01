@@ -66,6 +66,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'bonuses',
   'cashier',
   'challenges',
+  'chip-review',
   'clubs',
   'clubs-list',
   'commerce-desk',
@@ -122,6 +123,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'stats',
   'table',
   'tournament',
+  'tournament-health',
   'tournament-lobby',
   'tournament-results',
   'tournaments',
@@ -145,6 +147,26 @@ export function isInAppClubArenaRoute(rawPath: string): boolean {
   if (!path.startsWith('/') || path.startsWith('//')) return false;
   const firstSegment = path.slice(1).split(/[/?#]/, 1)[0] ?? '';
   return firstSegment.length > 0 && IN_APP_CLUB_ARENA_TOP_ROUTES.has(firstSegment);
+}
+
+/**
+ * Where a tapped notification goes inside this app, or null when World Hub serves it.
+ *
+ * A club has one address here, `/clubs/<id>`. The weekly rakeback notice and the promo heater alert were
+ * written with `/club/<id>`. Under this app that is no page, and without the app's prefix it is World Hub's
+ * page for a card room, which answers a club's id with "Venue Not Found". The notice names its club in
+ * `data.club_id`, so the two are told apart by that.
+ */
+export function notificationArenaRoute(
+  rawPath: string,
+  data?: Record<string, unknown> | null
+): string | null {
+  const stripped = stripClubArenaBasePrefix(rawPath);
+  const path = stripped ?? rawPath.trim();
+  const club = /^\/club\/([^/?#]+)/.exec(path);
+  if (club && (stripped !== null || club[1] === (data?.club_id ?? data?.clubId)))
+    return path.replace('/club/', '/clubs/');
+  return stripped !== null || isInAppClubArenaRoute(path) ? path : null;
 }
 
 /**
@@ -286,6 +308,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'personal_assistant_review_due':
     case 'personal_assistant_weekly_digest':
     case 'academy_reminder':
+    case 'home_game_review':
       return { glyph: 'star', bg: VIOLET, dropdownIcon: '★' };
     case 'new_message':
     case 'incoming_call':
@@ -306,6 +329,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'home_game_new':
     case 'home_game_reminder':
     case 'home_game_cancelled':
+    case 'home_host_tips':
     case 'venue_alert':
     case 'venue_claim':
     case 'video_library_upload':
@@ -404,6 +428,7 @@ export function categoriseNotification(
     t.startsWith('agent_upgrade') ||
     t.startsWith('friend') ||
     t === 'member_joined' ||
+    t === 'member_attention' ||
     t === 'new_follow' ||
     t === 'follow' ||
     t === 'follow_request' ||

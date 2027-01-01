@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { confirmDialog } from '../../components/common/confirmDialog';
 import { useToast } from '../../components/common/Toast';
 import { formatDate } from '../../utils/format';
 import { formatPopupText } from '../../utils/popupStyle';
@@ -336,6 +337,25 @@ export default function MembershipTab({
           expectedUserId: userId,
           offerConfirmation,
           signal: controller.signal,
+          onIntroOfferChanged: () => {
+            void refreshIntroEligibility();
+          },
+          confirmChangeCard: (serverMessage) =>
+            confirmDialog({
+              title: 'Choose A Different Card',
+              message:
+                formatPopupText(serverMessage) ||
+                `A Saved Card Already Received The ${vipUsd(1)} Offer. Continue To Checkout And Choose A Different Card?`,
+              confirmText: 'Choose Different Card',
+              cancelText: 'Cancel',
+            }),
+          confirmBankrollChallenge1500: () =>
+            confirmDialog({
+              title: 'Bankroll Challenge Target Increases To 1,500',
+              message: `You Have An Active 25 To 1,000 Bankroll Challenge. Accepting The ${vipUsd(1)} VIP Promo Keeps Your Challenge Active And Increases Your Payout Target From 1,000 To 1,500 Chips. Accept The 1,500 Target And Continue?`,
+              confirmText: 'Accept 1,500 Target',
+              cancelText: 'Keep 1,000 Target',
+            }),
         }
       );
     } catch (err: unknown) {
@@ -352,7 +372,9 @@ export default function MembershipTab({
           );
         }
       }
-      toast.error(err instanceof Error ? err.message : 'Could Not Start Checkout');
+      if (!(err as { userDeclinedConfirmation?: boolean })?.userDeclinedConfirmation) {
+        toast.error(err instanceof Error ? err.message : 'Could Not Start Checkout');
+      }
       // The server refuses a checkout whose amount due today differs from its
       // own decision. Read the decision again so the card shows what it charges.
       void refreshIntroEligibility();
@@ -440,7 +462,9 @@ export default function MembershipTab({
               {firstMonthOfferFor(plan) ? (
                 <div className={styles.planOffer}>
                   {`First Month With 500 Diamonds And 25 Chips, Then ${vipUsd(plan.priceUsd ?? 0)} Per Month.`}{' '}
-                  <span className={styles.planOfferTerms}>Cancel Anytime.</span>
+                  <span className={styles.planOfferTerms}>
+                    Cancel Anytime After The First 10 Days Of Activation.
+                  </span>
                 </div>
               ) : (
                 <div className={styles.planPeriod}>{formatPopupText(plan.period)}</div>
@@ -519,7 +543,8 @@ export default function MembershipTab({
         <div className={styles.infoNote}>
           {/* The sentences come first and the link closes the note, so no
               sentence ever starts on its own line with a stray full stop. */}
-          Card Subscriptions Renew Automatically And Can Be Canceled Anytime. Lifetime Never Renews.{' '}
+          Card Subscriptions Renew Automatically And Can Be Canceled Anytime After The First 10 Days
+          Of Activation. Lifetime Never Renews.{' '}
           <a className={styles.inlineLink} href="/hub/diamond-store?tab=vip">
             Manage Subscription
           </a>

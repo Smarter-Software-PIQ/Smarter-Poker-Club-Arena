@@ -1,0 +1,13 @@
+{
+  "class": "read-by-hand",
+  "folds": "no call",
+  "why": "a call may become a raise and a raise the call; none of its parts gives a fold",
+  "reads": [
+    "HorseLogic.ts#omahaDrawRules",
+    "HorseOmahaPricedWiring.ts#omahaPricedPressureRaiseSized",
+    "HorseLogic.ts#omahaNoDrawRaiseFinal",
+    "HorseOmahaPricedWiring.ts#omahaPricedDrawRaiseRule",
+    "HorseLogic.ts#omahaBigDrawAggression"
+  ],
+  "read": "45d079538d63"
+}

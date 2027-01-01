@@ -43,6 +43,7 @@ import {
   preloadWithSoloFiles,
   SHARD_VARIABLES,
   SOLO_TO_SHARED,
+  SKIPS_ITSELF,
   UNMEASURED_FILE_MS,
 } from '../server/src/testing/measuredShards';
 import {
@@ -80,6 +81,11 @@ const FAILED = [
 ];
 
 describe('the set of timing laws is derived from what each file does', () => {
+  it('runs the 52,000-hand CPU benchmark without competing shard workers', () => {
+    // This measures computeMs. It is no longer just a guard against hanging.
+    expect(TIMING_SET.has('src/engine/HorseHoldemEliteOverhaul.test.ts')).toBe(true);
+  });
+
   it('holds the laws that failed, and every file that calls a measuring helper', () => {
     expect(TIMING.length).toBeGreaterThanOrEqual(100);
     for (const path of FAILED) expect(TIMING_SET.has(path), path).toBe(true);
@@ -89,6 +95,20 @@ describe('the set of timing laws is derived from what each file does', () => {
       if (/\bmeasure(?:RelativeCost|TailCost|Once)\s*\(/.test(source))
         expect(TIMING_SET.has(path), path).toBe(true);
     }
+  });
+
+  // 2026-12-31: a cost law was split, the half with the helper call moved away, and the other half
+  // joined the parallel run. It turned main red and failed an engine release check the same day.
+  it('holds a law that keeps the fastest of its own readings and compares them in a list', () => {
+    expect(
+      timingMeasurement(`
+        const best3 = (f) => { let b = Infinity; for (let r = 0; r < 3; r++) {
+          const t = performance.now(); f(); b = Math.min(b, performance.now() - t); } return b; };
+        if (best3(on) > 3 * best3(off) + 5) worst.push('slow'); expect(worst).toEqual([]);`)
+    ).toMatch(/^own:/);
+    expect(
+      TIMING_SET.has('src/engine/aTurnCallAgainstAnAllInIsFinalHasNoSlowTail.law.test.ts')
+    ).toBe(true);
   });
 
   it('no server test that measures time is outside the set without a written reason', () => {
@@ -299,7 +319,8 @@ describe('the server Vitest configuration runs the timing laws alone and nowhere
       const durations = parseMeasuredDurations(text)!;
       const preload = preloadFor(text, { [variable]: '1' });
       const weight = (path: string) =>
-        (durations[path] ?? UNMEASURED_FILE_MS) + PER_FILE_OVERHEAD_MS;
+        ((SKIPS_ITSELF.includes(path) ? undefined : durations[path]) ?? UNMEASURED_FILE_MS) +
+        PER_FILE_OVERHEAD_MS;
       const sum = (paths: string[]) => paths.reduce((total, path) => total + weight(path), 0);
       const wall = soloShards.map(
         (solo, i) =>

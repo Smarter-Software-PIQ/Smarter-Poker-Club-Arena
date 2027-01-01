@@ -19,12 +19,15 @@ describe('session report primary action', () => {
       expect(offersResultReplay({ ...finish, entrants, formatKind: 'sng' })).toBe(true);
     }
   });
-  it('returns spins, MTTs, satellites including nonqualifiers, and legacy unknown formats to the lobby', () => {
+  it('offers replay for a Spin, however its row was read (Dan 2026-12-30)', () => {
+    expect(offersResultReplay({ ...finish, entrants: 3, formatKind: 'spin' })).toBe(true);
+    expect(offersResultReplay({ ...finish, formatKind: 'spin', isSpin: true })).toBe(true);
+    expect(offersResultReplay({ ...finish, formatKind: 'spin', isSatellite: true })).toBe(false);
+  });
+  it('returns MTTs, satellites including nonqualifiers, and legacy unknown formats to the lobby', () => {
     for (const result of [
       finish,
       { ...finish, formatKind: 'mtt' as const },
-      { ...finish, formatKind: 'spin' as const },
-      { ...finish, formatKind: 'sng' as const, isSpin: true },
       { ...finish, formatKind: 'sng' as const, isSatellite: true },
     ])
       expect(offersResultReplay(result)).toBe(false);

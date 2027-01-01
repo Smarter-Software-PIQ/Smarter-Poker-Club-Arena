@@ -82,6 +82,8 @@ import './PlayerStatsPage.css';
 import './stats/StatsWorkbench.css';
 import './stats/PlayerStatsLobby.css';
 import './stats/StatsSections.css';
+import '../styles/vipRewards.css';
+import './stats/StatsVip.css';
 import { playerDisplayName } from '../utils/playerDisplayName';
 import { reportError } from '../utils/errorReporter';
 import { AgentRakeService, type AgentRoleRow } from '../services/AgentRakeService';
@@ -133,6 +135,7 @@ import {
   type StatsClubOption,
 } from './stats/playerStatsPageModel';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { cutFixed } from '../utils/format';
 /** ?statsClub=all: the player chose All Clubs while ?club= names a club. */
 const ALL_CLUBS_PARAM = 'all';
 
@@ -1447,7 +1450,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       ratioOrUnmeasured(
         (overall.showdowns_won / overall.showdowns_total) * 100,
         overall.showdowns_total,
-        (v) => `${v.toFixed(1)}%`
+        (v) => `${cutFixed(v, 1)}%`
       ),
     [overall]
   );
@@ -1518,7 +1521,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   const mast = <StatsWorkspaceHeader context={clubLabel} {...{ rangeLabel, alias, section }} />;
   if (!isOwnProfile) {
     return (
-      <div className="stats-page arena-workspace">
+      <div className="stats-page arena-workspace vip-rewards">
         <Suspense
           fallback={
             <>
@@ -1545,7 +1548,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   }
   if (loading) {
     return (
-      <div className="stats-page arena-workspace stats-page-loading" aria-busy="true">
+      <div className="stats-page arena-workspace stats-page-loading vip-rewards" aria-busy="true">
         {mast}
         <p className="stats-state-line" role="status">
           Opening Your Performance Dossier...
@@ -1561,7 +1564,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   // that they had never played.
   if (loadError && !full) {
     return (
-      <div className="stats-page arena-workspace">
+      <div className="stats-page arena-workspace vip-rewards">
         {mast}
         <div className="stats-empty-state stats-workbench-surface">
           <span className="empty-status">Readout Unavailable</span>
@@ -1586,7 +1589,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   if (isOwnProfile && preferencesState !== 'ready') {
     const failed = preferencesState === 'error';
     return (
-      <div className="stats-page arena-workspace" aria-busy={failed ? undefined : true}>
+      <div className="stats-page arena-workspace vip-rewards" aria-busy={failed ? undefined : true}>
         {mast}
         <div
           className="stats-empty-state stats-workbench-surface"
@@ -1625,7 +1628,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   const dashboard = (
     <div
       data-stats-section={section}
-      className={`stats-page arena-workspace stats-lobby${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
+      className={`stats-page arena-workspace stats-lobby vip-rewards${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
     >
       <StatsLiveRecords
         userId={targetUserId}
@@ -1725,6 +1728,8 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                   <RakeTab
                     liveRevision={rakeRevision}
                     viewerId={user?.id}
+                    scope={statsScope}
+                    clubId={selectedClubId}
                     rakeLoading={rakeLoading}
                     rakeStats={rakeStats}
                     rakeError={rakeError}

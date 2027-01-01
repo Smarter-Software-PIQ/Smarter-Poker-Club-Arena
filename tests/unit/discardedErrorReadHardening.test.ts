@@ -77,6 +77,7 @@ function chainReturning(result: unknown) {
     'or',
     'order',
     'limit',
+    'range',
     'update',
   ]) {
     chain[method] = vi.fn(self);

@@ -67,12 +67,14 @@ export function MissionHero({
     <>
       <ArenaWorkspaceHeader
         area="challenges"
+        panoramaSrc={import.meta.env.BASE_URL + 'images/club-management/table-command-hero-v1.webp'}
         emblem={<CasinoControlIcon variant="ledger" state="active" size="lg" />}
         title={TIER_PRESENTATION[tier].title}
         id="missions-title"
         summary={TIER_PRESENTATION[tier].description}
         steps={MISSION_TOUR}
       />
+      <div className="vip-scene" data-scene="challenges" aria-hidden="true" />
       <DailyRewardsNav current="challenges" />
       <section className={styles.hero} aria-labelledby="missions-title" data-mission-console="">
         <span className={styles.bevelFrame} aria-hidden="true" />

@@ -31,6 +31,9 @@
  */
 import { existsSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -182,17 +185,87 @@ describe('the inventory is per active workflow, not one noisy global window', ()
     expect(calls.some((path) => path.includes('/actions/runs?'))).toBe(false);
   });
 
-  it('refuses an all-green answer when any active workflow has no readable verdict', async () => {
-    const api = async (path: string) => {
-      if (path.includes('/actions/workflows?')) {
-        return { total_count: 1, workflows: [{ id: 9, name: 'Unreadable', state: 'active' }] };
-      }
-      return { workflow_runs: [run('skipped', 1)] };
+  /* Alert 467002, 2027-01-01. The collector threw on the first workflow with no verdict, so one merge
+     queue listener that had only skipped hid every other workflow from the hourly audit. */
+  const estate = (histories: Record<string, unknown[]>) => {
+    const names = Object.keys(histories);
+    return async (path: string) => {
+      if (path.includes('/issues?')) return [];
+      if (/\/actions\/runs\/[^/]+\/jobs/.test(path)) return { jobs: [] };
+      if (path.includes('/actions/workflows?'))
+        return { workflows: names.map((name, id) => ({ id, name, state: 'active' })) };
+      const id = Number(/workflows\/(\d+)\/runs/.exec(path)![1]);
+      return { workflow_runs: histories[names[id]] };
     };
+  };
 
-    await expect(
-      collectActiveWorkflowRuns(api, 'Smarter-Poker/Smarter-Poker-Club-Arena', 'main')
-    ).rejects.toThrow(/no completed verdict/i);
+  it('names a workflow with no verdict and still reads every other one', async () => {
+    const inventory = await collectActiveWorkflowRuns(
+      estate({
+        'Ended Early': [run('cancelled', 1), run('skipped', 2)],
+        'Only Skips': [run('skipped', 1), run('skipped', 2)],
+        'Red Main': [run('failure', 9)],
+      }),
+      'owner/repo',
+      'main'
+    );
+    expect(inventory.unanswered.map((workflow) => workflow.name)).toEqual([
+      'Ended Early',
+      'Only Skips',
+    ]);
+    expect(redWorkflows(inventory.runs, NOW).map((verdict) => verdict.name)).toEqual(['Red Main']);
+  });
+
+  describe('the audit itself, run against a local API', () => {
+    const at = (conclusion: string, hoursAgo: number, name: string) => ({
+      ...run(conclusion, hoursAgo, name),
+      created_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+    });
+    const audit = async (histories: Record<string, unknown[]>) => {
+      const api = estate(histories);
+      const server = createServer(async (request, response) => {
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify(await api(request.url!)));
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      const { port } = server.address() as AddressInfo;
+      // The checker names api.github.com itself, so its fetch is pointed here instead.
+      const redirect = `const real = fetch; globalThis.fetch = (url, init) => real(String(url).replace('https://api.github.com', 'http://127.0.0.1:${port}'), init);`;
+      try {
+        return await new Promise<{ code: number; text: string }>((done) =>
+          execFile(
+            process.execPath,
+            ['--import', `data:text/javascript,${encodeURIComponent(redirect)}`, CHECKER],
+            { env: { PATH: process.env.PATH, GITHUB_TOKEN: 'none', GITHUB_REPOSITORY: 'o/r' } },
+            (error, stdout, stderr) =>
+              done({ code: error ? Number(error.code) : 0, text: stdout + stderr })
+          )
+        );
+      } finally {
+        server.close();
+      }
+    };
+    const green = { 'Main Build': [at('success', 1, 'Main Build')] };
+    const skips = { 'Merge Queue Window': [at('skipped', 1, 'Merge Queue Window')] };
+    const early = { 'Ended Early': [at('cancelled', 1, 'Ended Early')] };
+    const red = { 'Red Main': [at('failure', 9, 'Red Main')] };
+
+    it.each([
+      ['Merge Queue Window', skips],
+      ['Ended Early', early],
+    ])('is never green while a workflow has no answer (%s)', async (name, silent) => {
+      const { code, text } = await audit({ ...green, ...silent });
+      expect(text).toContain(`COULD NOT TELL: no completed verdict on main for ${name}`);
+      expect(text).not.toContain("every workflow's latest VERDICT");
+      expect(code).toBe(3);
+    });
+
+    it('reports a red workflow whatever the others failed to answer', async () => {
+      const { code, text } = await audit({ ...green, ...skips, ...early, ...red });
+      expect(text).toContain('RED ON MAIN');
+      expect(text).toContain('Red Main');
+      expect(code).toBe(1);
+    });
   });
 
   it('treats a PR-only active workflow with zero main runs as not applicable', async () => {
@@ -317,7 +390,11 @@ describe('draft-branch migration rehearsals dispatched via main do not pollute m
   });
 
   it('a refused hand-made request is not a red main, and nothing else is let off', () => {
-    const paths = ['money-trigger-recovery.yml', 'horse-feature-ablation-preflight.yml'];
+    const paths = [
+      'money-trigger-recovery.yml',
+      'horse-feature-ablation-preflight.yml',
+      'horse-phase14-qualification.yml',
+    ];
     for (const file of paths) {
       const path = `.github/workflows/${file}`;
       expect(existsSync(resolve(REPO_ROOT, path)), path).toBe(true);
