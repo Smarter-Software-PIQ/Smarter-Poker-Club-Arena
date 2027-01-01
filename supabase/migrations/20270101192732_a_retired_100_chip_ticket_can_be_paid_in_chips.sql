@@ -40,7 +40,7 @@ AS $function$
       JOIN public.tournaments t ON t.id = tk.source_tournament_id
      WHERE tk.id = p_ticket_id
        AND tk.value = 100
-       AND t.union_id = 'fade0000-0000-0000-0000-000000000001'
+       AND t.club_id = t.union_id  -- run by the union itself, never one club's own event
        AND t.name LIKE '100 Chip Mystery Bounty%'
        AND round(COALESCE(t.buy_in_amount, 0) + COALESCE(t.buy_in_fee, 0), 2) = 100);
 $function$;
