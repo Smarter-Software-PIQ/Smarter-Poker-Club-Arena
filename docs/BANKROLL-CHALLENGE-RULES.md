@@ -8,22 +8,18 @@ page prints the same lists from `src/config/bankrollChallengeRules.ts`.
 
 ## Hard Law: Signup Bonus
 
-Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish. Verifying the phone earns the chips; the email is not a condition (Dan, 2026-12-08).
+Two offers, each 25 chips from the Midway Union promo wallet, each once per player. A player may have both. These replace the 30-day law of 2026-12-02 and the KingFish law that was to follow it.
 
-Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the $1 first month of VIP, for new players once per account, and the page and `src/config/bankrollChallengeRules.ts` say so. The door described below still reads the phone until its migration follows.
-
-Dan, 2026-12-02 23:30 America/Chicago: "for the next 30 days, EVERY SINGLE
-PERSON who signs up for the club arena, gets the 25 promo chip bonus, no mater
-what agent the sign up under, make sure its funded from the union promo wallet
-and given to all players who verify there phone number." The KingFish law (Dan,
-18:55 and 18:56) stands outside that window.
-
-1. **New Players, Through January 1, 2027.** Eligible new accounts created from 23:30 Chicago on
-   December 2, 2026 until 23:30 Chicago on January 1, 2027 qualify under any
-   agent, or none, once the phone number is verified and club membership is active.
-2. **After That, KingFish Signups.** Eligible new accounts created under KingFish since 18:55
-   Chicago on December 2, 2026 qualify once the phone number is verified and club
-   membership is active. The email is not a condition (Dan, 2026-12-08).
+1. **Free 25 Chips, Through January 31, 2027.** Every new player whose account is
+   created from December 23, 2026 through January 31, 2027 (Chicago time) receives
+   25 free chips automatically, under any agent or without an agent, once their
+   phone is verified and their Midway Union club membership is complete. The email
+   is not a condition (Dan, 2026-12-08). Dan, 2026-12-26: "EXTEND IT UNTIL FEBURARY
+   1ST". The window is read from `smarter_private.free_signup_chips_from()` and
+   `smarter_private.free_signup_chips_until()` and nowhere else.
+2. **25 More With The \$1 First Month Of VIP.** The \$1 first month of VIP adds 25
+   chips of its own. It has no end date, and every player can take it once (Dan,
+   2026-12-26: "THE \$1 OFFER NEVER ENDS, EVERY PLAYER GETS IT ONE TIME").
 3. **Paid From The Union.** Exactly 25 chips from the Midway Union promo wallet,
    into the Midway Union club the player belongs to (the club of the invite they
    joined, else their latest active union club). A player with an invite still
@@ -51,7 +47,7 @@ for a player in the window. Nothing scheduled pays it.
 
 ## Hard Law: 25 To 1K Bankroll Challenge
 
-1. **Sign Up And Join VIP.** Eligible new players start with the 25 chips that come with the $1 first month of VIP, once per account. Complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish.
+1. **Sign Up And Get 25 Chips.** Start with the free 25 chips for new players who sign up through January 31, 2027, or with the 25 chips that come with the \$1 first month of VIP, once per account. Complete your Midway Union club membership.
 2. **First-Time Entry.** If you have never entered, start with your existing 0.01 to 24.99 chips. At zero, deposit exactly 25 in one transaction and activate before playing. A confirmed surrender sends your full balance permanently to the Midway Union promo wallet and requires a new 25-chip deposit.
 3. **25 Chips, Added Automatically.** Your 25 chips are added to your club wallet the moment you qualify, and your challenge starts there.
 4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet within 45 days to receive a 2,500 chip bonus, paid once.
