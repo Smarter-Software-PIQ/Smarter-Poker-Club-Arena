@@ -44,6 +44,7 @@ export function unionEcoComponents(value: unknown, recorded = true): UnionEcoCom
   if (
     v.eco_version !== 2 ||
     !Array.isArray(v.eco_components) ||
+    // server-limit-ok: version 2 of this record is a cash part and a tournament part.
     v.eco_components.length !== 2 ||
     !money(v.eco_amount)
   )

@@ -12,6 +12,7 @@ import {
   accountingCanNotice,
   affectedTests,
   chosenTests,
+  plan,
   referenceGraph,
   whyEverything,
 } from '../scripts/ci/affected-tests.mjs';
@@ -86,6 +87,46 @@ describe('how a test is found', () => {
     ]);
   });
 
+  /* 2027-01-01, alert 467097: #15645 broke a law that lists every tracked file and names no folder. Its own
+     checks did not choose that law, and every client pull request after it was red. */
+  it('a test that lists the whole repository is chosen by any change a test can notice', () => {
+    const sweeping: Record<string, string> = {
+      ...tree,
+      'tests/all.law.test.ts': "execFileSync('git', ['ls-files', '-z'])",
+      'tests/endings.law.test.ts': "git(['ls-files', '-z', '--', '*.ts', '*.mjs'])",
+      'tests/shell.law.test.ts': "execSync('git ls-files')",
+      'tests/glob.law.test.ts': "git(['ls-files', '--', 'src/*.ts'])",
+      'tests/elsewhere.law.test.ts': "git(['ls-files', '--', 'server/src'])",
+      'tests/given.test.ts': "git(['ls-files', '--', ...paths])",
+    };
+    const all = referenceGraph('/', Object.keys(sweeping), (path: string) => sweeping[path] ?? '');
+    const found = affectedTests(all, 'client', ['src/deep.ts']).tests;
+    for (const name of ['all.law', 'endings.law', 'shell.law', 'glob.law'])
+      expect(found, name).toContain(`tests/${name}.test.ts`);
+    for (const name of ['elsewhere.law', 'given'])
+      expect(found, name).not.toContain(`tests/${name}.test.ts`);
+    // Seen by nothing else, a change still runs everything.
+    delete sweeping['tests/glob.law.test.ts'];
+    delete sweeping['tests/lists.test.ts'];
+    const few = referenceGraph('/', Object.keys(sweeping), (path: string) => sweeping[path] ?? '');
+    expect(chosenTests('/', 'client', changed('src/lonely.ts'), few).tests).toBeNull();
+  });
+
+  it('the laws that read every file are chosen for the change that broke one of them', () => {
+    const { tests } = chosenTests(
+      process.cwd(),
+      'client',
+      changed('tests/every-mac-alert-clears-on-its-own-condition.test.ts')
+    );
+    for (const law of [
+      'a-file-url-is-decoded-before-it-is-a-path',
+      'a-live-credential-never-lands-in-a-tracked-file',
+      'sentry-never-comes-back',
+      'no-lane-scratch-is-tracked',
+    ])
+      expect(tests, law).toContain(`tests/${law}.law.test.ts`);
+  });
+
   it('a file no test names runs every test, never none', () => {
     const { tests, why } = chosenTests('/', 'server', changed('src/lonely.ts'), graph);
     expect(tests).toBeNull();
@@ -102,6 +143,14 @@ it('the accounting proofs stand aside for ordinary engine code only', () => {
       'supabase/migrations/20261228000000_x.sql',
     ])
   ).toBe(true);
+});
+
+/* It runs every clock test at five hours. On the three machines its own few tests asked for, that
+   took over the 20 minutes the step has, twice, with nothing failing (2027-01-01). */
+it('a change to the clock check gets every client machine, and its tests are still chosen', () => {
+  const answer = plan(process.cwd(), changed('scripts/ci/clock-tests.mjs'));
+  expect(answer.unit_shards).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(answer.engine_shards.length).toBeLessThan(14);
 });
 
 describe('ci.yml', () => {

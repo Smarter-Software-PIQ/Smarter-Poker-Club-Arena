@@ -174,7 +174,7 @@ export function acceptServedBuild(expected, served, isForwardRelease) {
   return isForwardRelease(expected, served) ? served : null;
 }
 
-function gitForwardRelease(expected, served) {
+export function gitForwardRelease(expected, served) {
   const git = (...gitArgs) => {
     try {
       execFileSync('git', gitArgs, { stdio: 'ignore', timeout: 60_000 });
@@ -183,10 +183,12 @@ function gitForwardRelease(expected, served) {
       return false;
     }
   };
+  // In a complete clone the filter would make it partial, for every worktree that shares it.
+  const partial = git('config', '--get', 'remote.origin.promisor');
   git(
     'fetch',
     '--no-tags',
-    '--filter=blob:none',
+    ...(partial ? ['--filter=blob:none'] : []),
     'origin',
     '+refs/heads/main:refs/remotes/origin/main'
   );

@@ -151,8 +151,10 @@ import {
   SatelliteSettlementRefusedError,
 } from './satelliteSettlementRpc.js';
 import { horseRebuyAllowance } from '../services/FreeBuy.js';
+import { noteHorseOptionalBuys } from '../services/horsesPassOnceTheGuaranteeIsCovered.js';
 import {
   horseChoosesTournamentRebuy,
+  horseRebuyStanceFor,
   horseTournamentRebuyShareFor,
   rebuyFieldIsThin,
 } from './horseTournamentRebuyChoice.js';
@@ -3747,7 +3749,17 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         // deep one: the offer stays open and the field is read again.
         const bustKey = JSON.stringify([h.id, bustHandNumber]);
         const thinYes = (this.horseRebuyThinFieldYes ??= new Set());
-        if (!choice) {
+        // ONCE THE GUARANTEE IS COVERED A HORSE PASSES (2027-01-01,
+        // horsesPassOnceTheGuaranteeIsCovered.ts). Covered: the draw above
+        // already answered no and only a thin field buys back. At the event's
+        // published ceiling the thin field passes too. A yes already given
+        // for this bust stands. Not known is 'ordinary': nothing changes.
+        const stance = horseRebuyStanceFor({ ...t, id: this.tournamentId });
+        if (stance !== 'ordinary') {
+          choice = false;
+          choiceShare = 0;
+        }
+        if (!choice && (stance !== 'pass' || thinYes.has(bustKey))) {
           const thin = thinYes.has(bustKey) || (await fieldIsThin());
           if (!mayMutate()) return;
           if (thin === null) {
@@ -3760,6 +3772,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               const oldest = thinYes.values().next().value;
               if (oldest !== undefined) thinYes.delete(oldest);
             }
+            // Counted at once, so the Horses answering before the next
+            // reading do not all spend the same room under the ceiling.
+            if (!thinYes.has(bustKey) && stance !== 'ordinary')
+              noteHorseOptionalBuys(this.tournamentId, 1);
             thinYes.add(bustKey);
             choice = true;
             choiceShare = 1;

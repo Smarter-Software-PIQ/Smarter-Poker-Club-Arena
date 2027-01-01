@@ -48,7 +48,14 @@ import {
   standingClub,
   standingEmail,
 } from '../../scripts/ci/standing-certification-club.mjs';
-import { clearPrizes, spinBooks, spinPaid } from '../../scripts/ci/standalone-club-prize-case.mjs';
+import { closingBooks } from '../../scripts/ci/standalone-club-close-case.mjs';
+import {
+  bonusPaid,
+  clearPrizes,
+  spinBooks,
+  spinPaid,
+} from '../../scripts/ci/standalone-club-prize-case.mjs';
+import { CERTIFICATE_LIMIT_MIN } from '../../scripts/ci/club-certificate-due.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
@@ -61,18 +68,43 @@ beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-31T18:00:00Z'), toFak
 afterEach(() => vi.useRealTimers());
 
 describe('one standalone club is certified from start to finish', () => {
-  it('starts after every engine update and every daily run, with no timer of its own', () => {
+  it('starts once every cutover cycle and after every daily run, with no timer of its own', () => {
     const wf = parse(workflow);
     expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
     // Heard when it ends: a run's title is not settled when it is requested, and
     // the first engine update after this workflow shipped was skipped for it.
     expect(wf.on.workflow_run.types).toEqual(['completed']);
-    const condition = String(wf.jobs.certify.if);
+    const condition = String(wf.jobs.due.if);
     expect(condition).not.toContain('github.event.action');
     // The names it listens for are the ones really carried, and the title is
     // the one a sealed engine update really gives its Backup run.
     const backup = parse(readFileSync('.github/workflows/backup-engine.yml', 'utf8'));
-    expect(wf.on.workflow_run.workflows).toEqual([backup.name, 'Rabbit Hunt Certification']);
+    const stage = parse(readFileSync('.github/workflows/stage-engine-release.yml', 'utf8'));
+    expect(wf.on.workflow_run.workflows).toEqual([
+      backup.name,
+      stage.name,
+      'Rabbit Hunt Certification',
+    ]);
+    expect(condition).toContain("path == '.github/workflows/stage-engine-release.yml'");
+    // Only an owed cycle, the daily run or a person starts it.
+    expect(String(wf.jobs.certify.if)).toContain("needs.due.outputs.due == 'true'");
+    expect(String(wf.jobs.certify.if)).not.toContain('stage-engine-release');
+    // One question at a time, and the cycle is taken before the next is asked.
+    expect(wf.jobs.due.concurrency).toEqual({
+      group: 'standalone-club-certificate-due',
+      'cancel-in-progress': false,
+    });
+    expect(wf.jobs.due.steps.at(-1).with.name).toBe('${{ steps.ask.outputs.cycle }}');
+    expect(JSON.stringify(wf.jobs.due)).not.toContain('secrets.');
+    expect(wf.jobs.certify['timeout-minutes']).toBe(CERTIFICATE_LIMIT_MIN);
+    // What passed is kept only for a real pass, by the word the certificate itself says.
+    const word = verdict({ gate: { carries: true }, steps: [{ ok: true }] } as never).conclusion;
+    const kept = wf.jobs.certify.steps.filter((step: { if?: string }) =>
+      step.if?.includes('needs.due.outputs.passed')
+    );
+    expect(kept).toHaveLength(2);
+    for (const step of kept)
+      expect(step.if).toContain(`steps.club.outputs.conclusion == '${word}'`);
     expect(backup['run-name']).toContain("format('Backup after seal {0}'");
     expect(backup.on.repository_dispatch.types).toContain('run-post-deploy-e2e');
     expect(condition).toContain(
@@ -559,6 +591,7 @@ describe('every run plays in one club with the same accounts', () => {
       endTournament: async (id: string) => void done.push(`end ${id}`),
       settleCashOuts: async () => void done.push('cash outs'),
       clearPrizes: async () => void done.push('prizes'),
+      putRolesBack: async () => void done.push('roles'),
       note: (name: string, ok: boolean) => notes.push([name, ok]),
       sleep: async () => {},
     });
@@ -584,6 +617,7 @@ describe('every run plays in one club with the same accounts', () => {
       'leave a',
       'cash outs',
       'prizes',
+      'roles',
       'fn_club_wallet_claim_back',
       'close table x',
     ]);
@@ -591,7 +625,7 @@ describe('every run plays in one club with the same accounts', () => {
 
   it('changes nothing in an empty club', async () => {
     const { settled, done } = await empty({});
-    expect([settled, done]).toEqual([true, ['cash outs', 'prizes']]);
+    expect([settled, done]).toEqual([true, ['cash outs', 'prizes', 'roles']]);
   });
 
   it("never takes the chips of somebody who is not one of the run's players", async () => {
@@ -700,6 +734,12 @@ describe('Diamond Spins and a promo are counted back', () => {
     expect(
       spinPaid({ outcome: { kind: 'diamonds', amount: 2, cards: { award_id: 'c' } } })
     ).toEqual({ chips: 0, card: 'c', bonus: null });
+  });
+
+  it('reads what a bonus paid where each game says it, and never takes silence for nothing', () => {
+    expect(bonusPaid({ ok: true, outcome: { payout_chips: 0.03 } })).toBe(3);
+    expect(bonusPaid({ ok: true, outcome: null, payout_chips: 0 })).toBe(0);
+    expect(() => bonusPaid({ ok: true, outcome: null })).toThrow('did not say');
   });
 
   const spin = {
@@ -907,5 +947,66 @@ describe('the player who cashes out never plays on promo chips', () => {
     const prizes = readFileSync('scripts/ci/standalone-club-prize-case.mjs', 'utf8');
     expect(CASHES_OUT).toBe('C');
     expect(prizes).not.toMatch(/players\.C|'C'/);
+  });
+});
+
+describe('the certificate closes a club for good', () => {
+  const closed = {
+    closed: 99999.9,
+    club: { lifecycle_status: 'retired', chip_treasury: 0 },
+    retired: [{ amount: 0.1 }, { amount: '99999.90' }],
+    tables: [] as unknown[],
+    events: [] as unknown[],
+  };
+  it('passes only when the whole opening grant is out of circulation and nothing came back', () => {
+    expect(closingBooks(closed).ok).toBe(true);
+    for (const change of [
+      { retired: [{ amount: 99999.9 }] },
+      { retired: [...closed.retired, { amount: 0.01 }] },
+      { club: { lifecycle_status: 'active', chip_treasury: 0 } },
+      { club: { lifecycle_status: 'retired', chip_treasury: 5 } },
+      { tables: [{ id: 't' }] },
+      { events: [{ id: 'e' }] },
+      // No fee was taken: the game that makes it a played club was never played.
+      { closed: 100000, retired: [{ amount: 100000 }] },
+    ])
+      expect(closingBooks({ ...closed, ...change }).ok, JSON.stringify(change)).toBe(false);
+  });
+
+  it('closes through the door the owner has, and never through a service door', () => {
+    const source = readFileSync('scripts/ci/standalone-club-close-case.mjs', 'utf8');
+    expect(source).toContain("rpc(owner.token, 'fn_close_played_club'");
+    expect(source).not.toMatch(/svcRpc|fn_ca_retire/);
+    expect(readFileSync('src/services/ClubsService.ts', 'utf8')).toContain(
+      "rpc('fn_close_played_club'"
+    );
+  });
+});
+
+describe('every part of the certificate is run by it', () => {
+  // Written here and called from nowhere, a case proves nothing.
+  it.each([
+    ['runIsolationCase', './standalone-club-isolation-case.mjs'],
+    ['runStandaloneRoleCases', './standalone-club-roles-case.mjs'],
+    ['createClubThroughTheScreens', './standalone-club-create-case.mjs'],
+    ['createGamesThroughTheScreens', './standalone-club-create-case.mjs'],
+    ['runClosingCase', './standalone-club-close-case.mjs'],
+  ])('%s', (name, file) => {
+    expect(caseSource).toContain(`import('${file}')`);
+    expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
+  });
+
+  it('puts the roles back before the club is emptied, and keeps no picture', () => {
+    expect(runner).toContain('putRolesBack: (note) =>');
+    expect(runner).toContain('/storage/v1/object/club-assets');
+    expect(caseSource).toContain('await removePictures(pictures)');
+  });
+
+  it('a club the screen could not make is still made, played in and closed', () => {
+    const source = readFileSync('scripts/ci/standalone-club-close-case.mjs', 'utf8');
+    expect(source.indexOf('openClub({ owner, name')).toBeLessThan(
+      source.indexOf("rpc(owner.token, 'fn_create_club_atomic'")
+    );
+    expect(source).toContain('clubId: error.clubId');
   });
 });

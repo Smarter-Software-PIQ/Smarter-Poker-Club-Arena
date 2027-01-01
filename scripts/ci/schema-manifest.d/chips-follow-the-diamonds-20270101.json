@@ -1,0 +1,21 @@
+{
+  "_owner": "agent/chips-follow-the-diamonds",
+  "functions": [
+    "fn_ca_clip_purchase_lots",
+    "fn_ca_lot_came_home",
+    "fn_ca_prize_split_gap",
+    "fn_ca_promo_add_daily_prize_part",
+    "fn_ca_promo_grant_prize_leg",
+    "fn_ca_purchased_diamonds",
+    "fn_ca_record_lot_uses",
+    "fn_ca_refund_lot",
+    "fn_ca_refunded_entry",
+    "fn_ca_return_entry_lots",
+    "fn_ca_settle_lot_covers",
+    "fn_ca_take_purchase_lots",
+    "fn_diamond_award_split",
+    "fn_diamond_prize_entry",
+    "fn_diamond_restricted_chips",
+    "fn_diamond_split_prize"
+  ]
+}

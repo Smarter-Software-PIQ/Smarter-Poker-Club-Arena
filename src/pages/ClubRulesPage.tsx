@@ -10,6 +10,7 @@ import { writeClipboard } from '../lib/share';
 import { isClubStaff, normaliseRole, type ClubRole } from '../types/clubRoles';
 import { useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
@@ -52,6 +53,7 @@ export default function ClubRulesPage() {
   const [clubName, setClubName] = useState('');
   const [userRole, setUserRole] = useState<ClubRole>('player');
   const [loadError, setLoadError] = useState(false);
+  const [membersOnly, setMembersOnly] = useState(false);
   const loadingRef = useRef(false);
   const resolvedClubIdRef = useRef<string | null>(null);
   const scopeKey = `${clubId || ''}:${user?.id || ''}`;
@@ -178,17 +180,22 @@ export default function ClubRulesPage() {
       if (!isCurrent()) return;
       const { data: club, error: clubErr } = await supabase
         .from('clubs')
-        .select('name, settings, owner_id')
+        .select('id, name, owner_id')
         .eq(clubCol, clubVal)
         .maybeSingle();
 
       if (!isCurrent()) return;
       if (clubErr) throw clubErr;
+      // The rules are for the club's own people, so they come from its own door.
+      const details = club ? await readClubPrivateDetails(club.id) : null;
+      if (!isCurrent()) return;
+      const rulesText = (details?.settings as { rules_text?: string } | null)?.rules_text || '';
 
       let adminFromOwner = false;
       if (club) {
         setClubName(club.name);
-        setRules((club.settings as { rules_text?: string } | null)?.rules_text || '');
+        setRules(rulesText);
+        setMembersOnly(!details);
         adminFromOwner = club.owner_id === user?.id;
         if (adminFromOwner) {
           setIsAdmin(true);
@@ -200,7 +207,7 @@ export default function ClubRulesPage() {
             swrKey,
             JSON.stringify({
               name: club.name,
-              rules: (club.settings as { rules_text?: string } | null)?.rules_text || '',
+              rules: rulesText,
             })
           );
         } catch {
@@ -394,11 +401,13 @@ export default function ClubRulesPage() {
               <ArenaState
                 tone="empty"
                 className="empty-rules"
-                title="No Rules Set"
+                title={membersOnly ? 'Members Only' : 'No Rules Set'}
                 message={
-                  isAdmin
-                    ? 'Add Rules And Guidelines For Your Club Members.'
-                    : "The Club Owner Hasn't Set Any Rules Yet."
+                  membersOnly
+                    ? 'Join This Club To Read Its Rules.'
+                    : isAdmin
+                      ? 'Add Rules And Guidelines For Your Club Members.'
+                      : "The Club Owner Hasn't Set Any Rules Yet."
                 }
               />
             )}

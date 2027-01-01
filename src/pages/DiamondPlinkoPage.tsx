@@ -1113,6 +1113,7 @@ function DiamondPlinkoGame() {
           clubUuid={uuid}
           awardId={result.award_id ?? null}
           chips={result.payout_chips}
+          prizeSplit={result.prize_split}
           stakeChips={
             result.diamonds_per_chip > 0 ? result.bet_diamonds / result.diamonds_per_chip : null
           }

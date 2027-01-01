@@ -29,3 +29,7 @@ From 20:46 to 21:25 the Nightly 35K (83 tables, 669 players left) froze table by
 ## The Restart
 
 The restart cleared the jam; it did not remove the defect. Until a release carrying #15296 seals, the same burst can start the same loop.
+
+## When The Restart Budget Is Spent (December 31, 2026)
+
+Past three watchdog restarts in an hour an event with knockouts it cannot record no longer deals on. It takes one announced pause through its own break: every hand in the air is played out, the level clock stops, players see "Tournament Paused To Record Knockouts" with a three minute countdown, and the knockouts record while no table is writing. It resumes at the end of the countdown. If a knockout still cannot be recorded it stays paused with the clock stopped, a durable critical alert is raised once, the unrecorded-knockout alert keeps firing, and it resumes the moment one records, or seven and a half minutes after the announcement at the latest, so a knockout that can never record cannot hold the field. Code: `server/src/tournament/knockoutRecoveryPause.ts`. Law: `server/src/tournament/anEventOutOfRestartsTakesAnAnnouncedPause.law.test.ts`.
