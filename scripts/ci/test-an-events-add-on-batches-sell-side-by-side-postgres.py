@@ -4,13 +4,16 @@
 Runs the batch, its two helpers, the purchase line and the guard on wallet credit keys as the newest migration writes each
 (first 20261231203646) on a throwaway PostgreSQL with stub tables. The purchase stub takes the real line and writes a real guarded
 row, so it holds the event exactly as a purchase does. One Horse (h1) takes two seconds.
+
+2027-01-01 (alert 466877): each purchase also goes through the real Club Data writer, because the one shared row the batch did
+not collect, a club's total for the event, made two batches that met two clubs in opposite order deadlock all break long.
 """
 from pathlib import Path
 import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 R = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(R / 'scripts/ci'))
 from newest_function_text import newest_all
-REAL = newest_all(['fn_ca_addon_pass_is_open', 'fn_ca_addon_pass_collect', 'fn_ca_share_tournament_lane_for_rebuy', 'fn_terminal_credit_key_is_immutable', 'fn_process_tournament_horse_addons_batch'])
+REAL = newest_all(['fn_ca_addon_pass_is_open', 'fn_ca_addon_pass_collect', 'fn_ca_share_tournament_lane_for_rebuy', 'fn_terminal_credit_key_is_immutable', 'fn_process_tournament_horse_addons_batch', 'fn_ca_club_data_fact_put_pre_pacific'])
 SEED = r"""
 CREATE TABLE tournaments(id uuid PRIMARY KEY, club_id uuid, status text, prize_pool numeric, bounty_pool numeric, prize_pool_finalized boolean, writes integer DEFAULT 0);
 CREATE FUNCTION count_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.writes := OLD.writes + 1; RETURN NEW; END';
@@ -21,6 +24,13 @@ CREATE TABLE tables(id uuid, tournament_id uuid); CREATE TABLE table_seats(table
 CREATE TABLE wallet_credit_idempotency(key text PRIMARY KEY, who uuid);
 CREATE TABLE escrow(gross numeric, bounty numeric); INSERT INTO escrow VALUES (0, 0);
 CREATE TABLE ca_club_tournament_daily(club_id uuid, tournament_id uuid, stat_date date, winnings numeric, updated_at timestamptz, UNIQUE(club_id, tournament_id, stat_date));
+CREATE TABLE ca_club_data_fact(club_id uuid, stat_date date, kind text, game_id uuid, user_id uuid, fee numeric, buyins numeric, cashouts numeric, winnings numeric, last_at timestamptz, UNIQUE(club_id, stat_date, game_id, user_id));
+CREATE TABLE ca_club_data_fact_ct(club_id uuid, stat_date date, kind text, game_id uuid, user_id uuid, fee numeric, buyins numeric, cashouts numeric, winnings numeric, last_at timestamptz, src smallint NOT NULL DEFAULT 0, UNIQUE(club_id, stat_date, game_id, user_id, src));
+CREATE TABLE ca_club_data_game_ct(club_id uuid, stat_date date, kind text, game_id uuid, fee numeric, buyins numeric, cashouts numeric, winnings numeric, last_at timestamptz, src smallint NOT NULL DEFAULT 0, writes int NOT NULL DEFAULT 1, UNIQUE(club_id, stat_date, game_id, src));
+CREATE FUNCTION count_club_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.writes := OLD.writes + 1; RETURN NEW; END';
+CREATE TRIGGER t BEFORE UPDATE ON ca_club_data_game_ct FOR EACH ROW EXECUTE FUNCTION count_club_write();
+CREATE FUNCTION fn_ca_chicago_day(t timestamptz) RETURNS date LANGUAGE sql STABLE AS $$ SELECT (t AT TIME ZONE 'America/Chicago')::date $$;
+CREATE FUNCTION fn_ca_club_data_ct_live_from() RETURNS timestamptz LANGUAGE sql AS $$ SELECT '2026-10-22'::timestamptz $$;
 CREATE TABLE wakes(n int); INSERT INTO wakes VALUES (0);
 CREATE FUNCTION fn_caller_is_engine() RETURNS boolean LANGUAGE sql AS 'SELECT true';
 CREATE FUNCTION fn_seat_club_for_user(uuid,uuid,uuid) RETURNS uuid LANGUAGE sql AS 'SELECT $3';
@@ -32,7 +42,9 @@ CREATE FUNCTION process_tournament_rebuy(t uuid, h uuid, k text, a numeric, b nu
 BEGIN
   PERFORM fn_ca_share_tournament_lane_for_rebuy(t, h);
   INSERT INTO wallet_credit_idempotency VALUES (t || ':' || h, h);
+  PERFORM fn_ca_club_data_fact_put_pre_pacific((SELECT p.club_id FROM tournament_players p WHERE p.user_id = h), CURRENT_DATE, 'TOURNAMENT', t, h, 2, 35, 0, -35, now());
   IF h = md5('h1')::uuid THEN PERFORM pg_sleep(2); END IF;
+  IF h IN (SELECT md5('x'||g)::uuid FROM generate_series(1,4) g) THEN PERFORM pg_sleep(.4); END IF;
   IF h = md5('h3')::uuid THEN RAISE EXCEPTION 'Insufficient club chips'; END IF;
   IF fn_ca_addon_pass_collect(t, 'prize', 30) THEN
     PERFORM fn_ca_addon_pass_collect(t, 'bounty', 5), fn_ca_addon_pass_collect(t, 'escrow_gross', 35), fn_ca_addon_pass_collect(t, 'escrow_bounty', 5),
@@ -48,6 +60,11 @@ INSERT INTO profiles SELECT md5('h'||g)::uuid, true FROM generate_series(1,20) g
 INSERT INTO tables SELECT md5('tb'||g)::uuid, md5('t')::uuid FROM generate_series(0,4) g;
 INSERT INTO table_seats SELECT md5('tb'||(g-1)/4)::uuid, md5('c')::uuid, md5('h'||g)::uuid, NULL FROM generate_series(1,20) g;
 INSERT INTO tournament_players SELECT md5('t')::uuid, md5('h'||g)::uuid, md5('c')::uuid, 'playing', 100, false FROM generate_series(1,20) g;
+-- Two clubs, four tables: batch x1,x2 meets club 1 then club 2, batch x3,x4 meets club 2 then club 1.
+INSERT INTO profiles SELECT md5('x'||g)::uuid, true FROM generate_series(1,4) g;
+INSERT INTO tables SELECT ('00000000-0000-4000-8000-00000000000'||g)::uuid, md5('t')::uuid FROM generate_series(1,4) g;
+INSERT INTO table_seats SELECT ('00000000-0000-4000-8000-00000000000'||g)::uuid, md5('club'||c)::uuid, md5('x'||g)::uuid, NULL FROM (VALUES (1,1),(2,2),(3,2),(4,1)) v(g,c);
+INSERT INTO tournament_players SELECT md5('t')::uuid, md5('x'||g)::uuid, md5('club'||c)::uuid, 'playing', 100, false FROM (VALUES (1,1),(2,2),(3,2),(4,1)) v(g,c);
 """
 # The other guards an add-on's money rows run: each must hold the event lightly inside a batch, or two batches cannot both end.
 for guard in ('fn_terminal_tournament_evidence_is_immutable', 'fn_terminal_wallet_transaction_is_immutable', 'fn_satellite_transfer_ledger_is_immutable'):
@@ -62,8 +79,11 @@ o = p.parse_args(); d = tempfile.mkdtemp(prefix='addon-side-'); env = {**os.envi
 if o.mutate: a, b = o.mutate.split('=>'); assert a in REAL; REAL = REAL.replace(a, b)
 def pg(n, *x, **k): return subprocess.run([f'{o.pg_bin}/{n}', *x], env=env, text=True, capture_output=True, **k)
 def sql(s): r = pg('psql', '-XqAt', '-v', 'VERBOSITY=verbose', input="SET statement_timeout='8s';" + s); return r.stdout.strip(), r.stderr
-def batch(*hs): return sql(f"SELECT r->>'taken', jsonb_array_length(r->'results') FROM fn_process_tournament_horse_addons_batch(md5('t')::uuid, ARRAY[{','.join(f'''md5('h{h}')::uuid''' for h in hs)}], 1) r;")
+def named(h): return h if str(h)[0] == 'x' else f'h{h}'
+def batch(*hs): return sql(f"SELECT r->>'taken', jsonb_array_length(r->'results') FROM fn_process_tournament_horse_addons_batch(md5('t')::uuid, ARRAY[{','.join(f'''md5('{named(h)}')::uuid''' for h in hs)}], 1) r;")
 def one(h): return sql(f"SELECT process_tournament_rebuy(md5('t')::uuid, md5('h{h}')::uuid, 'addon', NULL, NULL, 1, NULL)->>'success';")
+CLUBS = """SELECT coalesce(string_agg(g.fee||'/'||g.buyins||'/'||g.winnings||'='||f.fee||'/'||f.buyins||'/'||f.winnings||' in '||g.writes, ' ' ORDER BY g.club_id), 'none')
+  FROM ca_club_data_game_ct g JOIN (SELECT club_id, sum(fee) fee, sum(buyins) buyins, sum(winnings) winnings FROM ca_club_data_fact_ct GROUP BY 1) f USING (club_id)"""
 def books(): return sql("SELECT prize_pool, bounty_pool, writes, (SELECT gross||'/'||bounty FROM escrow), (SELECT coalesce(sum(winnings),0) FROM ca_club_tournament_daily), (SELECT n FROM wakes), (SELECT count(*) FROM wallet_credit_idempotency) FROM tournaments;")[0]
 out = {}
 def go(name, f, *a):
@@ -86,6 +106,12 @@ try:
     need(out['mixed'][0] in ('1|1', '2|2'), 'a batch that shares a table with an open one did not answer for the rest')
     need(out['single'][0] == 'true' and out['single'][2] >= out['slow'][2] - .1, 'a single purchase did not wait for the open batch')
     n = 5 + int(out['mixed'][0][0]); need(books() == f'{1000+30*n}|{100+5*n}|4|{35*n}/{5*n}|{7*(n-1)}|3|{n}', f'{n} purchases, but the shared rows do not add up to them once each batch')
+    club = sql(CLUBS)[0]; need(club == f'{2*n}/{35*n}/{-35*n}={2*n}/{35*n}/{-35*n} in 4', f"the club's total is not its players' added up, written once a batch and once for the single purchase: {club}")
+    # Two batches meet the same two clubs in opposite order (alert 466877). Neither waits for the other and nobody is refused.
+    was = time.time(); x = go('there', batch, 'x1', 'x2'); y = go('back', batch, 'x3', 'x4'); x.join(); y.join(); took = time.time() - was
+    need(out['there'][0] == '2|2' and out['back'][0] == '2|2' and took < 1.6, f'two batches that cross two clubs got in each other\'s way ({took:.2f}s)')
+    dead = sql("SELECT pg_stat_clear_snapshot(); SELECT deadlocks FROM pg_stat_database WHERE datname = current_database();")[0].split()[-1]; need(dead == '0', f'{dead} deadlocks')
+    need(sql("SELECT count(*), sum(buyins), sum(writes) FROM ca_club_data_game_ct WHERE club_id IN (md5('club1')::uuid, md5('club2')::uuid);")[0] == '2|140|4', "the crossed clubs' totals are wrong")
     # The event finishes, or its pool closes, while a batch is open: all of the batch is undone.
     for how in ("status = 'COMPLETED'", 'prize_pool_finalized = true'):
         sql("ALTER TABLE wallet_credit_idempotency DISABLE TRIGGER g; DELETE FROM wallet_credit_idempotency WHERE who = md5('h1')::uuid; ALTER TABLE wallet_credit_idempotency ENABLE TRIGGER g;")
@@ -99,6 +125,6 @@ try:
     was = books(); t = time.time(); r = batch(18, 19); took = time.time() - t; h.communicate('ROLLBACK;')
     need('55P03' in r[1] and took < 1 and books() == was, f'the batch did not give way whole within a second ({took:.2f}s {r})')
     need(batch(18, 19)[0] == '2|2', 'the batch did not sell when asked again')
-    print('PASS  two batches sell side by side, each shared row is written once a batch, and a finished event takes nothing')
+    print('PASS  two batches sell side by side even across the same clubs in opposite order, each shared row is written once a batch, and a finished event takes nothing')
 finally:
     pg('pg_ctl', '-D', d + '/d', '-m', 'immediate', 'stop'); shutil.rmtree(d, ignore_errors=True)

@@ -84,6 +84,15 @@ from logs where source = 'postgres_logs' and event_message like '%deadlock detec
 group by fn order by count() desc;
 ```
 
+That query finds only a deadlock that reached the caller. A function that catches the error (an add-on batch catches each
+purchase) leaves no `deadlock detected` line, so an empty answer does not mean there was none. The lock log names those, with
+the whole call stack in `parsed.context` (2027-01-01, row 466877: 0 lines from the query above, 30 from this one):
+
+```sql
+select timestamp, log_attributes['parsed.context'] from logs
+where source = 'postgres_logs' and event_message like '%detected deadlock while waiting%' order by timestamp;
+```
+
 Every cycle is a lock-order difference on a shared row. On 2026-09-17 a change that made the finish take every player's `table_cap` key up front, and the hand obligations take the club wallet before deciding whether they owed anything, produced 1,393 deadlocks in fourteen minutes with the finish, the obligations and `fn_project_hand_side_effects` in every cycle. The fix is the order inside the functions that take the rows. It is never a wider lane and never a lock taken "just in case".
 
 ## Settlement lanes
