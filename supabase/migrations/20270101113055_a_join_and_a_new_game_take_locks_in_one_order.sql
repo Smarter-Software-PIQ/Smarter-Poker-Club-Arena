@@ -89,4 +89,16 @@ BEGIN
 END
 $after$;
 
+-- @probe-for: smarter_private.guard_member_club_standalone_game
+-- A membership for a club and a union that are not there: the guard takes its three locks on nothing,
+-- and the row is refused after it. Anything but a refusal of the row means the guard itself broke.
+DO $probe$
+BEGIN
+  INSERT INTO public.union_clubs (union_id, club_id) VALUES (gen_random_uuid(), gen_random_uuid());
+  RAISE EXCEPTION 'LOCK_ORDER_PROBE_WAS_ACCEPTED';
+EXCEPTION WHEN integrity_constraint_violation OR null_value_not_allowed THEN
+  NULL; -- No such club: the row is refused, by the check that the club is empty or by its own keys.
+END
+$probe$;
+
 COMMIT;
