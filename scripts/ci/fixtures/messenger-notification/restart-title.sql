@@ -1,5 +1,6 @@
--- The two functions 20270101213734 changes, as production held them on January 1, 2027
--- (md5 8dd9348482d9c059f3d9b7b3e83a27fb and 0d39501508fe6031984d9edf2dc5cb84). This chain does not install their migrations.
+-- The two functions 20270101213734 changes, as 20270101213000 leaves them (md5
+-- 186efc1b91136f8d0baafec1d3373459 and 0d39501508fe6031984d9edf2dc5cb84). This chain does not
+-- install their migrations.
 CREATE OR REPLACE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -89,6 +90,7 @@ BEGIN
                WHEN 'stage_held' THEN 'Tournament Day Is Held'
                WHEN 'tournament_frozen' THEN 'Tournament Is Frozen'
                WHEN 'settlement_blocked' THEN 'Tables Are Stuck After A Hand'
+               WHEN 'locked_out' THEN 'People May Not Be Able To Get In'
                ELSE 'Money Check Failed'
              END;
 
@@ -250,7 +252,7 @@ BEGIN
   -- limit of hand delay, and two slow cash tables were not sent). One slow game
   -- is sent once in three hours, whatever its hands are. A money problem keeps
   -- the three quiet hours and the twelve hour reminder, each problem its own.
-  IF v_kind IN ('hand_delay', 'money') THEN
+  IF v_kind IN ('hand_delay', 'money', 'locked_out') THEN
     IF v_kind = 'hand_delay' THEN
       BEGIN
         v_subject := smarter_private.ca_owner_alert_subject(NEW.alertname, v_table_id::uuid, v_tournament_id::uuid);
@@ -267,7 +269,7 @@ BEGIN
       SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
         FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now,
                CASE WHEN v_kind = 'hand_delay' THEN c_new_episode ELSE c_reminder END,
-               CASE WHEN v_kind = 'money' THEN c_new_episode END) m;
+               CASE WHEN v_kind <> 'hand_delay' THEN c_new_episode END) m;
       v_page := v_may_page;
       v_same_subject := v_told_before;
     EXCEPTION WHEN OTHERS THEN

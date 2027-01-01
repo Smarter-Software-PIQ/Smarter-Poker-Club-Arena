@@ -20,8 +20,8 @@
 --
 -- Messenger: this file sends nothing.
 --
--- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=8dd9348482d9c059f3d9b7b3e83a27fb
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '34edf18096c90557a93dded23a707822'
+-- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=186efc1b91136f8d0baafec1d3373459
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '471c878dc4c002debed02c657f21885f'
 -- @replaces-md5: public.fn_is_platform_operational_alert(text,text,jsonb)=0d39501508fe6031984d9edf2dc5cb84
 -- @live-proof: md5(pg_get_functiondef('public.fn_is_platform_operational_alert(text,text,jsonb)'::regprocedure)) = '683ff1986d5dc1c387524eee5e1ea971'
 
@@ -31,7 +31,7 @@ SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '8dd9348482d9c059f3d9b7b3e83a27fb'
+  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '186efc1b91136f8d0baafec1d3373459'
      OR md5(pg_get_functiondef('public.fn_is_platform_operational_alert(text,text,jsonb)'::regprocedure)) IS DISTINCT FROM '0d39501508fe6031984d9edf2dc5cb84' THEN
     RAISE EXCEPTION 'A_RESTART_IS_NAMED_FOR_WHAT_HAPPENED_20270101: pre-image drift';
   END IF;
@@ -101,7 +101,7 @@ END $probe$;
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '34edf18096c90557a93dded23a707822'
+  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '471c878dc4c002debed02c657f21885f'
      OR md5(pg_get_functiondef('public.fn_is_platform_operational_alert(text,text,jsonb)'::regprocedure)) IS DISTINCT FROM '683ff1986d5dc1c387524eee5e1ea971' THEN
     RAISE EXCEPTION 'A_RESTART_IS_NAMED_FOR_WHAT_HAPPENED_20270101: post-image drift';
   END IF;
