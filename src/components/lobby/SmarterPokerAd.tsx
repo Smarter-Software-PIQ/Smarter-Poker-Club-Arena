@@ -52,7 +52,7 @@ export default function SmarterPokerAd({ userId }: { userId: string | null }) {
         opened.current = besideTables;
       }}
     >
-      <img src={ad.image} alt="" width={1600} height={400} decoding="async" draggable={false} />
+      <img src={ad.image} alt="" width={1080} height={270} decoding="async" draggable={false} />
       {ad.id === 'daily-trivia' && <NextTriviaGame userId={userId} />}
     </a>
   );

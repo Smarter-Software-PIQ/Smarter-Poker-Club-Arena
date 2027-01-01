@@ -29,12 +29,12 @@
 .smarter-poker-ad__live {
   position: absolute;
   left: 21.5%;
-  top: 66%;
-  height: 22%;
+  top: 65%;
+  height: 24%;
   display: flex;
   align-items: center;
   gap: 0.35em;
-  color: #bfe6ff;
+  color: #fff;
   font:
     700 max(12px, 3cqw) / 1 'Roboto Condensed',
     sans-serif;
@@ -46,24 +46,4 @@
 .smarter-poker-ad__live b {
   color: #fff;
   font-variant-numeric: tabular-nums;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .smarter-poker-ad::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(115deg, transparent 42%, #e5faff40 50%, transparent 58%) 100% 0 /
-      300% 100% no-repeat;
-    animation: smarter-poker-ad-glint 7s ease-in-out 0.6s infinite;
-  }
-}
-@keyframes smarter-poker-ad-glint {
-  0% {
-    background-position: 100% 0;
-  }
-  18%,
-  100% {
-    background-position: 0 0;
-  }
 }

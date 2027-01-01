@@ -14,6 +14,7 @@ changing on every reload or return.
   same place. A registered player's open round still reaches them on every page through `TriviaSeatReminder`.
 - This is not the sold `lobby_strip` inventory removed on October 22, which stays retired: no resolver, no
   sponsor and no pop up.
-- The pictures are built from World Hub's own art by `art-source/smarter-poker-ads/build-ads.py`. The
-  magazine ad shows the December cover and opens that issue; rebuild its picture and change its entry in
-  `src/lib/smarterPokerAds.ts` when the next issue is published.
+- The pictures are Dan's own art (sent 2027-01-01 11:00 Chicago), replacing the first set he rejected. His
+  sheet is `art-source/smarter-poker-ads/owner-sheet-2027-01-01.jpg` and `cut-ads.py` beside it cuts the nine
+  ads. Nothing moves across them. The magazine ad shows the December cover and opens that issue; replace its
+  picture and its entry in `src/lib/smarterPokerAds.ts` when the next issue is published.
