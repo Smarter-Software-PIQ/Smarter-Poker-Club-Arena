@@ -13,20 +13,25 @@
  * This test keeps the index and the read in step: change the read's leg
  * shapes and this fails until the index (and its proof) are revisited.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const migration = readFileSync(
   'supabase/migrations/20261107203405_the_critical_pager_scan_reads_promo_runway_by_index.sql',
   'utf8'
 );
-// The runway read lives in the newest definition of the watch: 20261105233756
-// until 2026-12-08, 20261208134440 since (same three leg shapes, one more
-// classification over to_label, which the index already INCLUDEs).
-const watch = readFileSync(
-  'supabase/migrations/20261208134440_the_midway_free_buy_watch_expects_the_addon_rule_and_project.sql',
-  'utf8'
-);
+// The runway read lives in the newest definition of the watch, whichever file holds it.
+// A named file went stale here: 20261231092424 read two columns the index does not hold,
+// this test kept reading the definition before it, and the pager timed out again
+// (alert 467003, 2027-01-01).
+const DIR = 'supabase/migrations';
+const DEFINES = /CREATE OR REPLACE FUNCTION public\.fn_sp_midway_free_buy_watch\(/;
+const newest = readdirSync(DIR)
+  .filter((f) => f.endsWith('.sql') && f >= '20261208134440')
+  .sort()
+  .filter((f) => DEFINES.test(readFileSync(`${DIR}/${f}`, 'utf8')))
+  .at(-1)!;
+const watch = readFileSync(`${DIR}/${newest}`, 'utf8').replace(/--[^\n]*/g, ' ');
 const flat = (s: string) => s.replace(/\s+/g, ' ');
 
 const SHAPES = [
@@ -38,6 +43,30 @@ const SHAPES = [
 describe('the critical pager can finish its scan', () => {
   it('the runway read still uses exactly the three leg shapes the index covers', () => {
     for (const shape of SHAPES) expect(flat(watch)).toContain(shape);
+  });
+
+  it('the week is read with columns the index holds, and only returned credits are looked up', () => {
+    const body = flat(watch);
+    const legs =
+      /WITH legs AS MATERIALIZED \( SELECT (.*?) FROM public\.chip_ledger l WHERE (.*?) \), returned AS/.exec(
+        body
+      );
+    expect(legs, newest).not.toBeNull();
+    const index = flat(migration);
+    const held = new Set(
+      [/ON public\.chip_ledger \(([^)]*)\)/, /INCLUDE \(([^)]*)\)/].flatMap((re) =>
+        re
+          .exec(index)![1]
+          .split(',')
+          .map((c) => c.trim())
+      )
+    );
+    const used = [...`${legs![1]} ${legs![2]}`.matchAll(/\bl\.([a-z_]+)/g)].map((m) => m[1]);
+    expect(used.length).toBeGreaterThan(8);
+    for (const column of used) expect([...held], column).toContain(column);
+    // No other read takes the week from the ledger.
+    expect(body.match(/FROM public\.chip_ledger l\b/g)).toHaveLength(1);
+    expect(body).toContain('WHERE c.to_entity_id = s.to_entity_id AND c.created_at = s.created_at');
   });
 
   it('the index is partial on those three shapes, built concurrently, keyed by created_at', () => {
