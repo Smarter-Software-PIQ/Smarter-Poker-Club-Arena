@@ -448,8 +448,9 @@ export class EngineTelemetry {
       };
     }
 
-    processingTimes.sort((a, b) => a - b);
-    broadcastTimes.sort((a, b) => a - b);
+    // Native numeric order: /health and /metrics ask this of every table, and a comparator per pair was its cost.
+    const processingSorted = Float64Array.from(processingTimes).sort();
+    const broadcastSorted = Float64Array.from(broadcastTimes).sort();
 
     const p95Index = Math.floor(processingTimes.length * 0.95);
     const bP95Index = Math.floor(broadcastTimes.length * 0.95);
@@ -462,8 +463,8 @@ export class EngineTelemetry {
         broadcastTimes.length > 0
           ? Math.round(broadcastTimes.reduce((s, v) => s + v, 0) / broadcastTimes.length)
           : 0,
-      p95ProcessingMs: processingTimes[p95Index] ?? 0,
-      p95BroadcastMs: broadcastTimes[bP95Index] ?? 0,
+      p95ProcessingMs: processingSorted[p95Index] ?? 0,
+      p95BroadcastMs: broadcastSorted[bP95Index] ?? 0,
       actionCount: processingTimes.length,
       broadcastCount: broadcastTimes.length,
       totalActionsRecorded: this.actionsRecorded,

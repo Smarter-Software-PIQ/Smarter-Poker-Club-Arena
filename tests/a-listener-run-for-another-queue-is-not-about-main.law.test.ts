@@ -24,7 +24,7 @@
  *  3. A run that is set aside is returned, named and counted in the audit's
  *     output. Nothing is set aside in silence.
  *  4. Whatever cannot be tied to a queue is read as before: it counts when it
- *     holds a verdict, and a workflow left with no verdict still throws.
+ *     holds a verdict, and a workflow left with no verdict is still unanswered.
  *  5. The three listeners listen to the request workflow and nothing else, and
  *     no other workflow listens to it.
  */
@@ -121,6 +121,12 @@ function github({
   return { api, calls };
 }
 const read = (world = github()) => collectActiveWorkflowRuns(world.api, 'o/r', 'main');
+
+const MERGE_WINDOW_NAME = 'Migration merge window (merge group)';
+// Read as runs about main, two listeners have only skipped. The reader used to name the first alone.
+const BOTH_SILENT = [MERGE_WINDOW_NAME, 'Trusted Money Trigger Recovery'];
+/** The workflows the audit must answer "could not tell" for (exit 3: a-skipped-run-is-not-a-green-run). */
+const unansweredIn = (inventory: any) => inventory.unanswered.map((workflow: any) => workflow.name);
 
 describe('the nine runs the rehearsal left on main', () => {
   it('are what GitHub returned: listener runs on main, for a queue that was not main`s', () => {
@@ -233,24 +239,20 @@ describe('what cannot be tied to another queue is read as before', () => {
   const onlyMergeWindow = LISTENER_RUNS.filter((run) => run.path === MERGE_WINDOW);
   const onlyWindow = LISTENER_RUNS.filter((run) => run.path === WINDOW);
 
-  it('throws for the verdict-less workflow when the requests cannot be read', async () => {
-    await expect(read(github({ requests: 'unreadable' }))).rejects.toThrow(
-      'active workflow "Migration merge window (merge group)" has no completed verdict on main'
-    );
+  it('leaves unanswered the verdict-less workflow when the requests cannot be read', async () => {
+    expect(unansweredIn(await read(github({ requests: 'unreadable' })))).toEqual(BOTH_SILENT);
   });
 
-  it('throws when no request explains the runs', async () => {
-    await expect(read(github({ requests: [] }))).rejects.toThrow(/no completed verdict on main/);
+  it('leaves it unanswered when no request explains the runs', async () => {
+    expect(unansweredIn(await read(github({ requests: [] })))).toEqual(BOTH_SILENT);
   });
 
-  it('throws when a request in the list is not a readable merge-group run', async () => {
+  it('leaves it unanswered when a request in the list is not a readable merge-group run', async () => {
     const broken = [{ ...REQUEST_RUNS[0], head_sha: null }, ...REQUEST_RUNS.slice(1)];
-    await expect(read(github({ requests: broken }))).rejects.toThrow(
-      /no completed verdict on main/
-    );
+    expect(unansweredIn(await read(github({ requests: broken })))).toEqual(BOTH_SILENT);
   });
 
-  it('throws when a request for main`s own queue began in the same quarter hour', async () => {
+  it('leaves it unanswered when a request for main`s own queue began in the same quarter hour', async () => {
     const mains = {
       ...REQUEST_RUNS[0],
       id: 1,
@@ -259,9 +261,8 @@ describe('what cannot be tied to another queue is read as before', () => {
       created_at: '2027-01-01T05:12:00Z',
       run_started_at: '2027-01-01T05:12:00Z',
     };
-    await expect(
-      read(github({ listeners: onlyMergeWindow, requests: [...REQUEST_RUNS, mains] }))
-    ).rejects.toThrow(/no completed verdict on main/);
+    const world = github({ listeners: onlyMergeWindow, requests: [...REQUEST_RUNS, mains] });
+    expect(unansweredIn(await read(world))).toEqual([MERGE_WINDOW_NAME]);
   });
 
   it('counts a failed listener run whose request cannot be found as a red run about main', async () => {
@@ -300,14 +301,12 @@ describe('what cannot be tied to another queue is read as before', () => {
     ).toEqual(['Production Integrity Audit', 'Window Migrations Install Before Merge']);
   });
 
-  it('throws for a workflow whose only runs answered main`s own queue and were all skipped', async () => {
+  it('leaves unanswered a workflow whose only runs answered main`s own queue and were all skipped', async () => {
     const forMain = REQUEST_RUNS.map((request) => ({
       ...request,
       head_branch: request.head_branch.replace('/merge-queue-rehearsal/', '/main/'),
     }));
-    await expect(read(github({ requests: forMain }))).rejects.toThrow(
-      'active workflow "Migration merge window (merge group)" has no completed verdict on main'
-    );
+    expect(unansweredIn(await read(github({ requests: forMain })))).toEqual(BOTH_SILENT);
   });
 
   it('asks for the requests once, and not at all when main holds no listener run', async () => {

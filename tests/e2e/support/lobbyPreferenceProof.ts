@@ -1,6 +1,7 @@
 import { lobbyTabKeyOf, openLobbyGameSection } from './lobbyGameTabs';
 import { GAME_TYPE_TABS } from '../../../src/components/lobby/gameTypeTabs';
 import type { Page, Request, Response } from '@playwright/test';
+import { withCauses } from './temporaryCustomizationAccount';
 import { lobbySaveAccepted, preferenceCall, requestOwner } from './preferenceSaveProof';
 
 // Rendered label -> stored view.tab key, from the lobby's own tab list
@@ -389,6 +390,9 @@ export async function restoreLobbyPreference({
     }
   }
   if (failures.length > 1)
-    throw new AggregateError(failures, 'Lobby preference restoration and document cleanup failed');
+    throw new AggregateError(
+      failures,
+      withCauses('Lobby preference restoration and document cleanup failed:', failures)
+    );
   if (failures.length === 1) throw failures[0];
 }

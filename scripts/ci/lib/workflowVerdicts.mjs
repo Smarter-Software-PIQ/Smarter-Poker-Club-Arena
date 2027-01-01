@@ -584,10 +584,14 @@ export function redWorkflows(runs, now = Date.now()) {
  * false all-clear.
  *
  * An active workflow with zero completed main runs is not applicable (for
- * example, a pull-request-only workflow) and is reported separately. A
- * nonempty run history with no success/failure verdict is unknown, never green.
- * The caller maps that thrown outcome to its distinct UNKNOWN exit code so it
- * cannot close a durable alarm.
+ * example, a pull-request-only workflow) and is reported separately. Any other
+ * history with no success/failure verdict is unknown, never green, and is
+ * returned by name in `unanswered` so the caller cannot close a durable alarm.
+ *
+ * ONE WORKFLOW WITHOUT AN ANSWER NEVER HIDES THE OTHERS (alert 467002,
+ * 2027-01-01). This threw on the first such workflow, so for three skipped runs
+ * of one listener the audit said COULD NOT TELL about every workflow in the
+ * repository and could not name the ones that were red.
  *
  * A merge-group listener run that answered the queue of another branch is
  * returned in `setAside` and is in neither `runs` nor any count of verdicts;
@@ -630,6 +634,7 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
 
   const runs = [];
   const notApplicable = [];
+  const unanswered = [];
   const setAside = [];
   const unattributed = [];
   // Read once, and only when a listener run is met. Unreadable attributes nothing.
@@ -675,7 +680,8 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
       !workflowRuns.some(isVerdict) &&
       workflowRuns.filter((run) => run?.conclusion === 'cancelled').length < 3
     ) {
-      throw new Error(`active workflow "${workflow.name}" has no completed verdict on ${branch}`);
+      unanswered.push(workflow);
+      return;
     }
     runs.push(...workflowRuns);
   };
@@ -690,5 +696,5 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
   runs.sort(newestFirst);
   setAside.sort(newestFirst);
   unattributed.sort(newestFirst);
-  return { workflows, notApplicable, runs, setAside, unattributed };
+  return { workflows, notApplicable, unanswered, runs, setAside, unattributed };
 }

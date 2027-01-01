@@ -17,7 +17,8 @@
  * pane mounts (TransactionHistory, ChipStatement, the Diamond Arena statement
  * and the flow panel) are their own surfaces and stand in as named markers.
  * The snapshots were recorded against the old page on main a3873e77f and are
- * unchanged by the pass.
+ * unchanged by the pass. The Send pane's recipient became a search field on
+ * 2027-01-01 (Dan); only that control moved in them.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -577,7 +578,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|Choose A FriendPlayer =",
+            "input| =",
             "input| =",
             "button|Send Diamonds (disabled)",
             "button|Open Club Cashier",
@@ -607,6 +608,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "section|||||",
           "h3|||||",
@@ -616,7 +618,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "time|||||",
           "time|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Manage Club Chips Open Club Cashier Diamonds You Have Sent Gift Sent Sent To Player - 1,000 Nov 21 Gift Refund Sent To Player + 40 Nov 18",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Manage Club Chips Open Club Cashier Diamonds You Have Sent Gift Sent Sent To Player - 1,000 Nov 21 Gift Refund Sent To Player + 40 Nov 18",
       }
     `);
   });
@@ -653,7 +655,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|No Accepted Friends Yet = (disabled)",
+            "input| = (disabled)",
             "input| =",
             "button|Send Diamonds (disabled)",
             "button|Friends Page",
@@ -684,13 +686,14 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "section|||||",
           "h3|||||",
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient No Accepted Friends Yet Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Add Friends From The Friends Page To Send Them Diamonds. Manage Club Chips Open Club Cashier Diamonds You Have Sent You Have Not Sent Any Diamonds Yet. Pick A Friend Above.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Add Friends From The Friends Page To Send Them Diamonds. Manage Club Chips Open Club Cashier Diamonds You Have Sent You Have Not Sent Any Diamonds Yet. Pick A Friend Above.",
       }
     `);
   });
@@ -727,7 +730,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|Could Not Load Friends = (disabled)",
+            "input| = (disabled)",
             "input| =",
             "button|Send Diamonds (disabled)",
             "button|Retry",
@@ -759,6 +762,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "p|alert||||",
           "section|||||",
@@ -767,7 +771,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "h3|||||",
           "div|alert||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Could Not Load Friends Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Your Friend List Could Not Be Loaded. Retry Manage Club Chips Open Club Cashier Diamonds You Have Sent Could Not Load Your Sends. Retry",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Your Friend List Could Not Be Loaded. Retry Manage Club Chips Open Club Cashier Diamonds You Have Sent Could Not Load Your Sends. Retry",
       }
     `);
   });
@@ -777,7 +781,8 @@ describe('the Wallet prints the same figures, words and controls', () => {
     fx.confirm.mockResolvedValue(true);
     fx.transfer.mockImplementation(() => new Promise(() => {}));
     const { container } = await mount('Send');
-    fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: FRIEND } });
+    fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: 'pl' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Player' }));
     fireEvent.change(screen.getByLabelText('Amount (Diamonds)'), { target: { value: '5' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' })));
     await flush();
@@ -809,7 +814,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|Choose A FriendPlayer =33333333-3333-4333-8333-333333333333",
+            "input| =Player",
             "input| =5",
             "button|Sending... (disabled)",
             "button|Open Club Cashier",
@@ -839,13 +844,14 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "section|||||",
           "h3|||||",
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Sending... Manage Club Chips Open Club Cashier Diamonds You Have Sent Loading Your Sends...",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Sending... Manage Club Chips Open Club Cashier Diamonds You Have Sent Loading Your Sends...",
       }
     `);
   });

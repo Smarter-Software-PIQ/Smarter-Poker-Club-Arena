@@ -88,8 +88,9 @@ describe('a union member club card reports the union by default', () => {
 
   it('the home page makes the union floor the ACTIVE total unless the club chose club', () => {
     const src = read('src/pages/HomePage.tsx');
-    expect(src).toMatch(/'id, union_id, settings, member_count/);
-    expect(src).toMatch(/clubCardActiveSource\(row\) !== 'union'/);
+    expect(src).toMatch(/'id, union_id, member_count/);
+    expect(src).toMatch(/readClubsPrivateDetails\(clubIds\)/);
+    expect(src).toMatch(/clubCardActiveSource\(\{ \.\.\.row, settings \}\) !== 'union'/);
     expect(src).toMatch(/activePlayers: unionPlaying, activeSource: 'union'/);
   });
 

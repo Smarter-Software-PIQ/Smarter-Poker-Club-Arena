@@ -52,6 +52,25 @@ export async function visit({ open, pages = OWNER_PAGES, log = () => {} }) {
   return (await open(again)).filter((seen) => seen.problems.length);
 }
 
+/** The certificate's own limit: a chair kept for longer than this is not its game. */
+const LONGEST_GAME_MS = 95 * 60_000;
+
+/**
+ * Was this account at a table while its pages were opened? The certificate plays
+ * with the same accounts, and the app rightly opens a player's table wherever he
+ * is. On 2027-01-01 two pages "left the club" that way (run 53135410626).
+ *
+ * An answer that cannot be read is no excuse: the fault stands.
+ */
+export async function playedDuring({ svc, userId, since }) {
+  const chairs = await svc(
+    `table_seats?user_id=eq.${userId}` +
+      `&joined_at=gte.${new Date(since - LONGEST_GAME_MS).toISOString()}` +
+      `&or=(left_at.is.null,left_at.gte.${new Date(since).toISOString()})&select=table_id&limit=1`
+  ).catch(() => null);
+  return Array.isArray(chairs) && chairs.length > 0;
+}
+
 async function main() {
   const SUPA = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
   const c = clients({
@@ -85,8 +104,10 @@ async function main() {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch();
   const wrong = [];
+  const playing = [];
   try {
     for (const { who, size, viewport, judge } of VISITS) {
+      const since = Date.now();
       const found = await visit({
         log: (text) => console.log(`[${who}, ${size}]`, text),
         open: async (pages) => {
@@ -117,8 +138,11 @@ async function main() {
           }
         },
       });
+      const busy =
+        found.length > 0 &&
+        (await playedDuring({ svc: c.svc, userId: sessions[who].userId, since }));
       for (const { name, problems } of found)
-        wrong.push(
+        (busy ? playing : wrong).push(
           `${who === 'Owner' ? 'owner' : 'player'}, ${size}, ${name || '/'}: ${problems.join('; ')}`
         );
     }
@@ -134,6 +158,12 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  // Neither a pass nor a fault: the next publish opens these pages again.
+  if (playing.length)
+    return conclude(
+      'unknown',
+      `the certificate was playing with this account, so ${playing.length} pages could not be judged: ${playing.join(' | ').slice(0, 1500)}`
+    );
   conclude(
     'success',
     `all ${OWNER_PAGES.length} club pages opened for the owner and a player, phone and desktop`

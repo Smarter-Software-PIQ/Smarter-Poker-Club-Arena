@@ -1,5 +1,13 @@
-import { hourlyCashAdmissionRpcName, hourlyCashCloseRpcName } from '../CashHourlyPolicy.js';
-export { hourlyCashAdmissionRpcName, hourlyCashCloseRpcName } from '../CashHourlyPolicy.js';
+import {
+  hourlyCashAdmissionRpcName,
+  hourlyCashCloseRpcName,
+  hourlyCashWithdrawRpcName,
+} from '../CashHourlyPolicy.js';
+export {
+  hourlyCashAdmissionRpcName,
+  hourlyCashCloseRpcName,
+  hourlyCashWithdrawRpcName,
+} from '../CashHourlyPolicy.js';
 import { supabase } from './client.js';
 import { invalidatePloLightningPostHumanDemandCache } from '../ploLightningPostHumanDemandCache.js';
 import { confirmedCashout, type SeatCashoutReceipt } from './seats.js';
@@ -313,6 +321,43 @@ export async function closeHourlyCashTable(
     p_lease_generation: leaseGeneration,
   });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return readHourlyCashClose(data, tableId, operationId);
+}
+
+/**
+ * SETTLE A CLOSE WHOSE ANSWER WAS LOST (2026-12-31). fn_cash_hourly_table_withdraw
+ * waits for any earlier request with this id, then returns its receipt, or
+ * withdraws the id so that a request still on its way moves nobody. Either
+ * answer is final. It never pays, so it does not time out on a busy floor the
+ * way the close can.
+ *
+ * Null means this database does not have the function yet. The caller then asks
+ * the close again, as it did before.
+ */
+export async function withdrawHourlyCashClose(
+  tableId: string,
+  operationId: string
+): Promise<HourlyCashClose | null> {
+  const { data, error } = await supabase.rpc(hourlyCashWithdrawRpcName, {
+    p_table_id: tableId,
+    p_operation_id: operationId,
+  });
+  // PostgREST does not know it, or PostgreSQL cannot run it. Never a refusal of authority.
+  if (error && (error.code === 'PGRST202' || /^42(?!501)/.test(error.code ?? ''))) return null;
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  // A withdrawal is final only when it names this very request.
+  if (data?.closed === false && (data.operation_id !== operationId || data.table_id !== tableId))
+    throw new Error('cash_hourly_withdraw_receipt_invalid');
+  return readHourlyCashClose(data, tableId, operationId);
+}
+
+/** One reader for a receipt, whichever call returned it. */
+function readHourlyCashClose(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any,
+  tableId: string,
+  operationId: string
+): HourlyCashClose {
   noteFloorPolicyAnswer(data);
   if (data?.closed === false && typeof data.reason === 'string') {
     if (
