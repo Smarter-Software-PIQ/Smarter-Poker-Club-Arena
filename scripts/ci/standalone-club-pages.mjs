@@ -105,10 +105,11 @@ export function pageProblems({
   return [...new Set(problems)];
 }
 
-/** The line that says a page is still waiting, or null. "Opening Welcome Package" is a title. */
+/** The line that says a page is still waiting, or null. "Opening Welcome Package" is a title, "Checking" alone a label. */
 export const stillLoading = (text) =>
-  text.match(/^\s*(?:(?:Loading|Checking|Preparing)\b.*|Opening\b.*(?:\.{3}|…))$/im)?.[0].trim() ??
-  (text.trim().length < 40 ? 'a blank page' : null);
+  text
+    .match(/^\s*(?:Loading\b.*|(?:Checking|Preparing)[ \t]+\S.*|Opening\b.*(?:\.{3}|…))$/im)?.[0]
+    .trim() ?? (text.trim().length < 40 ? 'a blank page' : null);
 
 /** Open every page and return what each one showed. */
 export async function openOwnerPages({

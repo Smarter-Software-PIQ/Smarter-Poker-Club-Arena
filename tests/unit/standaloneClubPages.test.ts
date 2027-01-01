@@ -58,6 +58,7 @@ describe('the club certificate opens every page of a club', () => {
     expect(stillLoading('Opening Welcome Package\n' + 'x'.repeat(50))).toBe(null);
     expect(stillLoading('Opening The Table…\n' + 'x'.repeat(50))).toBe('Opening The Table…');
     expect(stillLoading('Members\nLoading Members\n' + 'x'.repeat(50))).toBe('Loading Members');
+    expect(stillLoading('CHECKING\n0\n' + 'x'.repeat(50))).toBe(null);
     expect(stillLoading('')).toBe('a blank page');
   });
 
@@ -88,5 +89,11 @@ describe('the club certificate opens every page of a club', () => {
   it("knows the club by its short name, and another club's page for what it is", async () => {
     expect(await visit(() => 'my-club-12345')).toEqual([]);
     expect(await visit((n) => (n ? 'other-club' : 'my-club-12345'))).toHaveLength(1);
+  });
+
+  it('fails the run for a page with a fault', () => {
+    const source = readFileSync('scripts/ci/standalone-club-case.mjs', 'utf8');
+    expect(source).toMatch(/opened without a fault`,\s*!wrong\.length,/);
+    expect(source).not.toContain('PAGES_ARE_JUDGED');
   });
 });

@@ -25,9 +25,11 @@ import {
   standaloneTournament,
 } from './standalone-club-case.mjs';
 
-/** What A cashes out and B asks for and is refused. Each player is funded 8. */
+/** What a player cashes out, then asks for and is refused. Each player is funded 8. */
 export const CASH_OUT = 2;
 export const DECLINED = 1;
+/** The one player who is never given a promo chip: see the cash out case. */
+export const CASHES_OUT = 'C';
 
 /** The stakes only a Midway host could open until #15464, and the two Lightning games. */
 export const OWNER_STAKES = Object.freeze([
@@ -145,19 +147,26 @@ export async function runStandaloneOwnerCases({
     step('cash out: the owner set the club minimum', floor.body?.ok === true, floor.body);
     if (floor.body?.ok !== true) return;
 
-    const before = await wallets(['A', 'B']);
-    const asked = await ask('A', CASH_OUT);
-    const held = await wallets(['A']);
+    // C never receives promo chips in any run, so the 14-day rule for an account
+    // that plays on promos is never C's. A and B both do, and after the first
+    // run the server refused their cash outs, as it should.
+    const before = await wallets([CASHES_OUT]);
+    const asked = await ask(CASHES_OUT, CASH_OUT);
+    const held = await wallets([CASHES_OUT]);
     step(
       'cash out: a player asked, and the chips left the wallet at once',
-      !!asked.id && cents(held.A) === cents(before.A) - cents(CASH_OUT),
-      { answer: asked.id ? undefined : asked.answer.body, before: before.A, held: held.A }
+      !!asked.id && cents(held[CASHES_OUT]) === cents(before[CASHES_OUT]) - cents(CASH_OUT),
+      {
+        answer: asked.id ? undefined : asked.answer.body,
+        before: before[CASHES_OUT],
+        held: held[CASHES_OUT],
+      }
     );
     if (asked.id) {
       const answer = await decide('fn_cashout_approve_v2', asked.id, CASH_OUT);
       const books = {
-        before: before.A,
-        after: (await wallets(['A'])).A,
+        before: before[CASHES_OUT],
+        after: (await wallets([CASHES_OUT]))[CASHES_OUT],
         amount: CASH_OUT,
         request: await requestOf(asked.id),
         escrow: await escrowOf(asked.id),
@@ -170,18 +179,19 @@ export async function runStandaloneOwnerCases({
       );
     }
 
-    const second = await ask('B', DECLINED);
+    const kept = await wallets([CASHES_OUT]);
+    const second = await ask(CASHES_OUT, DECLINED);
     if (second.id) await decide('fn_cashout_release_v2', second.id, DECLINED);
-    const back = await wallets(['B']);
+    const back = await wallets([CASHES_OUT]);
     const declined = second.id ? await requestOf(second.id) : null;
     step(
       'cash out: the owner declined another and its chips came back',
-      declined?.status === 'rejected' && cents(back.B) === cents(before.B),
+      declined?.status === 'rejected' && cents(back[CASHES_OUT]) === cents(kept[CASHES_OUT]),
       {
         answer: second.id ? undefined : second.answer.body,
         declined,
-        before: before.B,
-        back: back.B,
+        before: kept[CASHES_OUT],
+        back: back[CASHES_OUT],
       }
     );
   });
