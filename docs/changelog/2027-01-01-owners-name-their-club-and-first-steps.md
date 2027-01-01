@@ -26,9 +26,10 @@ still open, the others were closed.
   back. Clubs from before the opening marker (KINGS CLUB among them) are never asked about. A failed read
   shows nothing.
 - The name comes first: a club still waiting for its name shows that prompt and not the steps.
-- The strip sits under Edit Lobby Design and hides nothing. For about half an hour on January 1 it hid that
-  button on a phone to save a row; the owner of a new club lost it and the Create Club certificate failed
-  there. Measured at 393px, the strip for the steps is 84px tall and the one for the name 126px.
+- The strip sits under Edit Lobby Design and hides nothing. As first published (#15727) it hid that button
+  on a phone to save a row; the owner of a new club lost it, and the Create Club certificate failed there
+  (run 53196307022). #15794 removes the rule. Measured at 393px, the strip for the steps is 84px tall and
+  moves the game list down 90px; the one for the name is 126px tall.
 
 ## What stops it coming back
 
