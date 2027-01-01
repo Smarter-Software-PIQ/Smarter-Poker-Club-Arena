@@ -267,7 +267,10 @@
     "fn_tournament_live_seat_acquisition_requires_authority()": "5ac9efdbbb213608fa29d15f794f28f6",
     "fn_tournament_players_bagged_custody_fence()": "798462a5d97c3e7f575774570e72fa76",
     "fn_tournament_record_acceptance()": "299badee0e2b437aac913ab30ba5206a",
-    "fn_tournament_record_conclusion()": "2f4231e226b824ca4af8a29efc629f68",
+    "fn_tournament_record_conclusion()": [
+      "2f4231e226b824ca4af8a29efc629f68",
+      "e93d734ec5fba34cb4689a3d4d323d66"
+    ],
     "fn_tournaments_bagged_status_door()": "0945cf4350e97b5efbee9792f595924f",
     "fn_tournaments_creation_guard()": "b065186e36b12ec3f890ea3adc9e96fa",
     "fn_tournaments_refuse_unbuilt_multi_day()": "af398f78f228dbee62e8ffe9f771d35c",
