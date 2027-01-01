@@ -2,7 +2,7 @@
  * HORSES IN A CLUB OUTSIDE EVERY UNION (owner order, 2027-01-01).
  *
  * An owner may turn on Horses in Club Settings. The database owns all of it: who may, how many, the limit on the club's
- * own bank, the pace, the chair, and the way home (public.fn_club_horses_arrive, 20270101163949). It lends one Horse
+ * own bank, the pace, the chair, and the way home (public.fn_club_horses_arrive, 20270101202711). It lends one Horse
  * and seats it through the same buy-in door in one transaction, or does neither.
  *
  * This is the floor's part, once a cycle and after every other chair has been filled: it names the Horses that are on
