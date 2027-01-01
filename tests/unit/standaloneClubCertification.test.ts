@@ -9,6 +9,7 @@ import {
   seatGameRefusal,
   standaloneSeatGame,
   endStandaloneTournament,
+  play,
   standaloneRefusal,
   standaloneTournament,
   tournamentBooks,
@@ -1009,5 +1010,52 @@ describe('every part of the certificate is run by it', () => {
       source.indexOf("rpc(owner.token, 'fn_create_club_atomic'")
     );
     expect(source).toContain('clubId: error.clubId');
+  });
+});
+
+describe('the players of the certificate', () => {
+  // January 1, 2027: a player who closed one street and opened the next within a quarter
+  // second was told 429 and never asked again, so the clock played his hands.
+  it('asks again with the same key when the engine says too soon, and stops at any other answer', async () => {
+    class Socket {
+      static all: Socket[] = [];
+      onmessage?: (event: { data: string }) => Promise<void>;
+      constructor() {
+        Socket.all.push(this);
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    try {
+      const answers = [
+        { status: 429, body: { success: false } },
+        { status: 429, body: { success: false } },
+        { status: 400, body: { success: false } },
+        { status: 200, body: { success: true } },
+      ];
+      const asked: { action: string; idempotencyKey: string }[] = [];
+      const engine = vi.fn(async (_token, _path, body) => {
+        asked.push(body);
+        return answers[asked.length - 1];
+      });
+      const game = play({
+        tableId: 't',
+        players: [{ userId: 'A', token: 'x' }],
+        engine,
+        patch: { applyPatch: () => {} },
+        actions: ['check', 'call'],
+      });
+      const state = { current_player: 'A', action_context: 'c1', hand_number: 7 };
+      await Socket.all[0].onmessage!({ data: JSON.stringify({ type: 'SNAPSHOT', state }) });
+      game.stop();
+      expect(asked.map(({ action }) => action)).toEqual(['check', 'check', 'check', 'call']);
+      expect(new Set(asked.slice(0, 3).map((one) => one.idempotencyKey)).size).toBe(1);
+      expect(asked[3].idempotencyKey).not.toBe(asked[0].idempotencyKey);
+      expect(game.hands).toEqual([7]);
+      game.check();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -215,13 +215,22 @@ export function play({ tableId, players, engine, patch, actions, beforeAct = asy
         if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
         if (!(await beforeAct(hands))) return;
         for (const action of actions) {
-          if (stopped) return;
-          const answer = await engine(who.token, '/action', {
-            tableId,
-            action,
-            actionContext: context,
-            idempotencyKey: randomUUID(),
-          });
+          // The engine takes one action from a player each quarter second, and answers
+          // 429 for "not processed, ask again". The app does, with the same key. Until
+          // 2027-01-01 this player fell silent instead: whoever closed one street and
+          // opened the next lost a whole turn, and the 11:04 run of that day its game.
+          const idempotencyKey = randomUUID();
+          let answer;
+          do {
+            if (stopped || state.action_context !== context) return;
+            answer = await engine(who.token, '/action', {
+              tableId,
+              action,
+              actionContext: context,
+              idempotencyKey,
+            });
+            if (answer.status === 429) await new Promise((done) => setTimeout(done, 300));
+          } while (answer.status === 429);
           if (answer.body?.success) return;
         }
       } catch (error) {
