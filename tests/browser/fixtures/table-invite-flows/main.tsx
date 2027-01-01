@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import '../../../../src/styles/metallic-popups.css';
 import { ToastProvider } from '../../../../src/components/common/Toast';
 import { HeadsUpWaitingModal } from '../../../../src/components/table/HeadsUpWaitingModal';
 import { TableLoadFailureOverlay } from '../../../../src/components/table/TableLoadFailureOverlay';

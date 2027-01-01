@@ -10,6 +10,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { carryForward } from './helpers/carryForward';
 import { PromoStory } from './helpers/promoStory';
 
 const DIR = join(__dirname, '../supabase/migrations');
@@ -264,6 +265,7 @@ describe('a private match ends with its game', () => {
     }
     now = production();
     now.migrate(MIGRATION);
+    carryForward(now, MIGRATION);
   }, 240_000);
   afterAll(() => {
     old?.stop();

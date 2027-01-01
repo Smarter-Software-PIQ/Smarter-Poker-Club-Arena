@@ -1,0 +1,3 @@
+# tests/a-certificate-names-every-migration-its-copy-holds.law.test.ts
+
+The Backup certificate names its installed migration set with main as read after the soak, in both the primary and the fallback step of `backup-engine.yml`, so a migration merged after the target and already in the copy is part of the certified set; an unchanged production is then admitted at the cutover, and an engine migration installed after certification is still refused. The failure of 2027-01-01 10:00 Chicago: a certificate named with its own older target left out 20270101090559, which the copy held, and the cutover refused a database that had not moved for two and a half hours.

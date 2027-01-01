@@ -252,7 +252,7 @@
     700 calc(4.65cqw * var(--fit, 1))/1 Inter,
     sans-serif;
 }
-[data-membership] :is(.lobby-club-message, .lobby-club-promotions-pill, .club-membership-design) {
+[data-membership] :is(.lobby-club-message, .lobby-club-promotions-pill) {
   box-sizing: border-box;
   width: 100%;
   border: 3px solid transparent;
@@ -278,8 +278,7 @@
   width: 24px;
   height: 24px;
 }
-[data-membership]
-  :is(.lobby-club-message__label, .lobby-club-promotions-pill, .club-membership-design) {
+[data-membership] :is(.lobby-club-message__label, .lobby-club-promotions-pill) {
   font:
     700 19px/1.15 'Roboto Condensed',
     sans-serif;
@@ -320,18 +319,6 @@
     500 clamp(11px, 3.4vw, 14px)/1.25 Inter,
     sans-serif;
   letter-spacing: normal;
-}
-[data-membership] .club-membership-design {
-  font-size: 16px;
-  color: #b6eaff;
-}
-[data-membership] .club-membership-design {
-  min-height: 44px;
-  cursor: pointer;
-}
-[data-membership] .club-membership-design:focus-visible {
-  outline: 2px solid #8adcff;
-  outline-offset: 1px;
 }
 
 @media (max-width: 380px) {

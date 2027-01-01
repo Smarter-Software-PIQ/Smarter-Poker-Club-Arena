@@ -18,11 +18,20 @@ const migrations = () =>
     .sort()
     .map((file) => ({ file, sql: readFileSync(resolve(DIR, file), 'utf8') })));
 
-/** `text`, as the migrations after `version` leave it. `name` has no schema; a body ends with no semicolon. */
-export function carriedPast(version: string, name: string, text: string): string {
+/**
+ * `text`, as the migrations after `version` leave it. `name` has no schema; a body ends with no semicolon.
+ * `installed` names later files the proof has installed whole, by the end of their names: they are in `text`.
+ */
+export function carriedPast(
+  version: string,
+  name: string,
+  text: string,
+  installed: string[] = []
+): string {
   let now = text;
   for (const later of migrations()) {
     if (later.file.slice(0, 14) <= version || !later.sql.includes(name)) continue;
+    if (installed.some((file) => later.file.endsWith(file))) continue;
     const definition = definitionIn(later.sql, name);
     const rest = definition
       ? later.sql.slice(later.sql.lastIndexOf(definition) + definition.length)

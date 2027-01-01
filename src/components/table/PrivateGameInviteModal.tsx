@@ -9,9 +9,10 @@
  * plates as HeadsUpWaitingModal (no new painted art, no CSS control):
  *
  *   start    the inviter confirms: buy in now (or keep the seat already
- *            bought) and hold 1 seat, or 2 at a Spin;
+ *            bought) and hold 1 seat, or 2 at a Spin - or share the game as
+ *            it is, by link or Share With Player, buying nothing;
  *   held     "Seat Held For Your Friend", the time left, the link, Share,
- *            Cancel Hold, and the one-tap online friend invite;
+ *            Cancel Hold, and Share With Player (upline, downline, friends);
  *   invitee  the friend's landing: "Your Seat Is Held", Take Seat;
  *   expired  the inviter told in plain words that the hold ran out.
  *
@@ -54,13 +55,16 @@ export interface PrivateGameInviteModalProps {
   alreadySeated: boolean;
   hold: PrivateGameHold | null;
   inviteUrl: string;
+  /** Who Share With Player sends to: a held table, or the event itself. */
   friendInviteTarget?: {
-    tableId: string;
+    tableId?: string | null;
     tournamentId?: string | null;
     clubId?: string | null;
     inviteCode?: string | null;
     inviteToken?: string | null;
   } | null;
+  /** `start` only: the game's ordinary link, shared with no seat held and nothing bought. */
+  plainShareUrl?: string;
   busy?: boolean;
   errorMessage?: string | null;
   onStart: (seatsHeld: number) => void;
@@ -82,6 +86,7 @@ export function PrivateGameInviteModal({
   hold,
   inviteUrl,
   friendInviteTarget,
+  plainShareUrl = '',
   busy = false,
   errorMessage = null,
   onStart,
@@ -114,6 +119,7 @@ export function PrivateGameInviteModal({
   useEffect(() => {
     setCopied(false);
     setFallbackUrl('');
+    setShowFriendPicker(false);
   }, [inviteUrl, step]);
 
   // The countdown the player reads. Display only: the database owns the end.
@@ -186,13 +192,14 @@ export function PrivateGameInviteModal({
     };
   }, []);
 
+  const shareUrl = step === 'start' ? plainShareUrl : inviteUrl;
   const share = useCallback(async () => {
     setFallbackUrl('');
     const outcome = await shareLink({
       source: 'PrivateGameInviteModal.share',
       title: tableName || formatLabel,
       text: gameInviteText(tableName || formatLabel),
-      url: inviteUrl,
+      url: shareUrl,
     });
     if (outcome === 'copied') {
       setCopied(true);
@@ -200,9 +207,9 @@ export function PrivateGameInviteModal({
     } else if (outcome === 'shared') {
       onNotify?.('success', 'Game Invite Link Shared');
     } else if (outcome === 'failed') {
-      setFallbackUrl(inviteUrl);
+      setFallbackUrl(shareUrl);
     }
-  }, [formatLabel, inviteUrl, onNotify, tableName]);
+  }, [formatLabel, shareUrl, onNotify, tableName]);
 
   const copyOnly = useCallback(async () => {
     setFallbackUrl('');
@@ -218,6 +225,65 @@ export function PrivateGameInviteModal({
   const permanentPrivate = hold?.permanentPrivate === true;
   const seatsWord = (hold?.seatsHeld ?? 1) === 1 ? 'Seat' : 'Seats';
   const friendsWord = friends === 1 ? 'Seat' : 'Seats';
+
+  const linkFallback = fallbackUrl && (
+    <div className="hu-waiting-dialog__fallback">
+      <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />
+    </div>
+  );
+  const canSharePlayer = Boolean(friendInviteTarget?.tableId || friendInviteTarget?.tournamentId);
+  const playerToggle = canSharePlayer && (
+    <button
+      type="button"
+      className="hu-waiting-dialog__friends-toggle"
+      aria-expanded={showFriendPicker}
+      onClick={() => setShowFriendPicker((prev) => !prev)}
+    >
+      {showFriendPicker ? 'Hide Players' : 'Share With Player'}
+    </button>
+  );
+  /* SHARE WITH PLAYER (Dan 2027-01-01): an upline, a downline, a friend or a
+     clubmate, sent inside the app. */
+  const playerPicker = showFriendPicker && friendInviteTarget && canSharePlayer && (
+    <OnlineFriendInvitePicker
+      mode="inline"
+      kind="tournament"
+      tableId={friendInviteTarget.tableId}
+      tournamentId={friendInviteTarget.tournamentId}
+      clubId={friendInviteTarget.clubId}
+      tableName={tableName || formatLabel}
+      inviteCode={friendInviteTarget.inviteCode}
+      inviteToken={friendInviteTarget.inviteToken}
+      onInviteSent={(contact) => onNotify?.('success', `Invite Sent To ${contact.displayName}`)}
+    />
+  );
+  const playerShare = canSharePlayer && (
+    <div className="hu-waiting-dialog__friends-section">
+      {playerToggle}
+      {playerPicker}
+    </div>
+  );
+  /* Before a seat is held: the game can be shared as it is, buying nothing. */
+  const plainShare = plainShareUrl && (
+    <div className="hu-waiting-dialog__friends-section" data-testid="private-invite-plain-share">
+      <p className="hu-waiting-dialog__hint">
+        Or Share This Game As It Is. Nothing Is Bought And No Seat Is Held.
+      </p>
+      <div className="hu-waiting-dialog__share-row">
+        <button
+          type="button"
+          className="hu-waiting-dialog__friends-toggle"
+          disabled={busy}
+          onClick={() => void share()}
+        >
+          {copied ? 'Link Copied' : hasShareSheet() ? 'Share Link' : 'Copy Link'}
+        </button>
+        {playerToggle}
+      </div>
+      {linkFallback}
+      {playerPicker}
+    </div>
+  );
 
   let body = null;
   if (step === 'start' && sitAndGo) {
@@ -274,6 +340,7 @@ export function PrivateGameInviteModal({
           Game Starts When Every Seat Is Taken. If Your Friends Do Not Register In Time, The Held
           Seats Open And The Game Fills As Usual.
         </p>
+        {plainShare}
         {errorMessage && (
           <p className="hu-waiting-dialog__error" role="alert">
             {errorMessage}
@@ -314,6 +381,7 @@ export function PrivateGameInviteModal({
           Nobody Else Can Take A Held Seat For 10 Minutes. If Your Friend Does Not Sit Down In Time,
           The Seat Opens And The Game Fills As Usual.
         </p>
+        {plainShare}
         {errorMessage && (
           <p className="hu-waiting-dialog__error" role="alert">
             {errorMessage}
@@ -378,43 +446,13 @@ export function PrivateGameInviteModal({
             </button>
           )}
         </div>
-        {fallbackUrl && (
-          <div className="hu-waiting-dialog__fallback">
-            <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />
-          </div>
-        )}
+        {linkFallback}
         {errorMessage && (
           <p className="hu-waiting-dialog__error" role="alert">
             {errorMessage}
           </p>
         )}
-        {friendInviteTarget?.tableId && (
-          <div className="hu-waiting-dialog__friends-section">
-            <button
-              type="button"
-              className="hu-waiting-dialog__friends-toggle"
-              aria-expanded={showFriendPicker}
-              onClick={() => setShowFriendPicker((prev) => !prev)}
-            >
-              {showFriendPicker ? 'Hide Online Friends' : 'Invite Online Friend'}
-            </button>
-            {showFriendPicker && (
-              <OnlineFriendInvitePicker
-                mode="inline"
-                kind="tournament"
-                tableId={friendInviteTarget.tableId}
-                tournamentId={friendInviteTarget.tournamentId}
-                clubId={friendInviteTarget.clubId}
-                tableName={tableName || formatLabel}
-                inviteCode={friendInviteTarget.inviteCode}
-                inviteToken={friendInviteTarget.inviteToken}
-                onInviteSent={(contact) =>
-                  onNotify?.('success', `Invite Sent To ${contact.displayName}`)
-                }
-              />
-            )}
-          </div>
-        )}
+        {playerShare}
       </SpadeConsole>
     );
   } else if (step === 'invitee') {

@@ -1059,6 +1059,8 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
         buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
         buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
         started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+        clubId,
+        inviteCode,
       });
       if (taken) return;
     }
@@ -1077,7 +1079,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
     } else if (outcome === 'failed') {
       setInviteFallbackUrl(url);
     }
-  }, [entry, inviteCode, privateInvite]);
+  }, [clubId, entry, inviteCode, privateInvite]);
 
   const inviteButton = entry.status !== 'completed' && entry.status !== 'closed' && (
     <button
