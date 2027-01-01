@@ -131,18 +131,14 @@ SELECT t_tick();
 SELECT t_ok((SELECT count(*) FROM tournament_reminder_receipts WHERE scheduled_start_at < now() - interval '30 days') = 0
   AND (SELECT count(*) FROM tournament_reminder_receipts) > 0, 'and gone on the next, with the recent ones kept');
 
--- The readout and the type map.
--- It counts by the Chicago day an event starts. These events start within the hour, so in the last hour of a
--- Chicago day they fall on two; they are moved to one noon for this one question, each as far apart as it was.
-BEGIN;
-UPDATE tournament_favorite_reminder_receipts r
-   SET scheduled_start_at = (((now() AT TIME ZONE 'America/Chicago')::date + time '12:00') AT TIME ZONE 'America/Chicago')
-     + (r.scheduled_start_at - (SELECT min(scheduled_start_at) FROM tournament_favorite_reminder_receipts));
-SELECT t_ok((SELECT (d ->> 'pushes_queued')::int = 6 AND (d ->> 'pushes_sent')::int = 3 AND (d ->> 'bell_only')::int = 1
-    AND (d ->> 'skipped_by_player')::int = 1 AND (d ->> 'change_notices')::int = 4 AND (d ->> 'players')::int = 8
-  FROM jsonb_array_elements(public.fn_tournament_favorite_reminder_report(7) -> 'days') d LIMIT 1),
+-- The readout and the type map. Events here start up to twenty minutes from now, so
+-- the readout is two days near midnight, and somebody told on both counts on each.
+SELECT t_ok((SELECT sum((d ->> 'pushes_queued')::int) = 6 AND sum((d ->> 'pushes_sent')::int) = 3
+    AND sum((d ->> 'bell_only')::int) = 1 AND sum((d ->> 'skipped_by_player')::int) = 1
+    AND sum((d ->> 'change_notices')::int) = 4
+    AND sum((d ->> 'players')::int) - 8 BETWEEN 0 AND count(*) - 1
+  FROM jsonb_array_elements(public.fn_tournament_favorite_reminder_report(7) -> 'days') d),
   'the readout counts what happened: ' || (public.fn_tournament_favorite_reminder_report(7) -> 'days')::text);
-ROLLBACK;
 SELECT t_ok((public.fn_tournament_favorite_reminder_report(7) ->> 'players_with_stars')::int = 9
   AND (public.fn_tournament_favorite_reminder_report(7) ->> 'players_with_stars_and_a_device')::int = 8, 'and how many starred players have a device');
 SELECT t_ok(public.fn_notification_type_pref_key('tournament_favorite_3m') = 'tournament_favorite'

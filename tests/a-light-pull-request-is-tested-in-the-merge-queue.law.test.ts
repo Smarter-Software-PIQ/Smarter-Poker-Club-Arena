@@ -834,6 +834,7 @@ describe('a light green does not outlive the queue', () => {
   const check = (more: Record<string, unknown> = {}) => ({
     id: 11,
     name: DECIDING_CHECK,
+    status: 'completed',
     started_at: '2027-01-01T00:00:00Z',
     html_url: 'https://github.com/o/r/actions/runs/555/job/11',
     output: { annotations_count: 1 },
@@ -882,8 +883,22 @@ describe('a light green does not outlive the queue', () => {
       [{ check_runs: [check({ output: null })] }, light],
       [{ check_runs: [check()] }, null],
       [{ check_runs: [check()] }, { message: 'Not Found' }],
+      // A check that does not say whether it has finished is not known to be complete.
+      [{ check_runs: [check({ status: undefined })] }, light],
     ])
       expect(headState({ repository, sha }, github(checks, annotations)).state).toBe('unread');
+    // A check that is queued or still running has no notice yet, whatever it is about to decide: it is
+    // pending, never complete. Before this a run that had read `on` a second before the switch went `off`
+    // read as complete here and went green from a light run afterwards.
+    for (const status of ['queued', 'in_progress', 'waiting', 'requested', 'pending'])
+      for (const count of [0, 1])
+        expect(
+          headState(
+            { repository, sha },
+            github({ check_runs: [check({ status, output: { annotations_count: count } })] }, light)
+          ).state,
+          `${status} ${count}`
+        ).toBe('pending');
     // The newest run of the check is the one the ruleset reads.
     expect(
       decidingCheck([
@@ -912,7 +927,20 @@ describe('a light green does not outlive the queue', () => {
       [3, 'unread'],
     ]);
     expect(unread).toBe(true);
-    expect(lightHeads({ repository }, () => null)).toEqual({ heads: [], unread: true });
+    expect(lightHeads({ repository }, () => null)).toEqual({
+      heads: [],
+      unread: true,
+      listRead: false,
+    });
+    // A head that is still deciding is "could not tell" for the script too: it exits 3, not 0.
+    const deciding = lightHeads({ repository }, (path: string) =>
+      github({ check_runs: [check({ status: 'in_progress' })] }, [], [pulls[0]])(path)
+    );
+    expect(deciding.heads.map((head) => head.state)).toEqual(['pending']);
+    expect(deciding).toMatchObject({ unread: true, listRead: true });
+    expect(read('scripts/ci/light-pull-request-heads.mjs')).toContain(
+      'process.exit(unread ? 3 : light.length ? 1 : 0);'
+    );
     // It only reads: no write verb, no rerun of its own.
     const source = read('scripts/ci/light-pull-request-heads.mjs');
     expect(source).not.toMatch(/--method|-X |-f |--field|workflow run|['"]rerun['"]/);

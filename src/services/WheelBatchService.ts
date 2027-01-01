@@ -57,7 +57,7 @@ export function readWheelBatch(user: string, club: string): PendingWheelBatch | 
     p.userId !== user ||
     p.clubId !== club ||
     !/^[a-f0-9-]{36}$/i.test(p.requestId) ||
-    ![5, 10, 25].includes(p.spins) ||
+    !(Number.isSafeInteger(p.spins) && p.spins >= 1) ||
     !Number.isSafeInteger(p.entryDiamonds) ||
     p.entryDiamonds < 1 ||
     typeof p.seed !== 'string' ||
@@ -102,11 +102,12 @@ export function parsePaidWheelBatch(
     !uuid.test(batch.run_id) ||
     typeof batch.client_seed !== 'string' ||
     !batch.client_seed.length ||
+    // server-limit-ok: the length of the seed this app itself writes.
     batch.client_seed.length > 60
   )
     throw new Error('The Run Identity Could Not Be Verified');
   if (
-    ![5, 10, 25].includes(batch.spins) ||
+    !(Number.isSafeInteger(batch.spins) && batch.spins >= 1) ||
     !Number.isSafeInteger(batch.entry_diamonds) ||
     batch.entry_diamonds < 1 ||
     batch.total_cost_diamonds !== batch.spins * batch.entry_diamonds ||

@@ -346,14 +346,23 @@ export function horsesTakingAddOn(
   field: readonly string[],
   eventId: string,
   rate: number = HORSE_ADDON_PARTICIPATION_RATE,
-  alreadyTook: ReadonlySet<string> = new Set()
+  alreadyTook: ReadonlySet<string> = new Set(),
+  /** The most Horse add-ons this event takes in all, buyers included
+   * (horsesPassOnceTheGuaranteeIsCovered.ts). Null or absent is no limit: the
+   * rate alone decides. It only ever lowers the rate's own count, and the
+   * Horses it keeps are the first of the same random order. */
+  mostInAll: number | null = null
 ): string[] {
   const ranked = [...new Set(field)]
     .map((id) => ({ id, draw: shHash(id, eventId, 'addon-participation') }))
     .sort((a, b) => a.draw - b.draw || (a.id < b.id ? -1 : 1))
     .map((horse) => horse.id);
   // The epsilon keeps 0.8 x n whole where floating point lands just under it.
-  const quota = Math.floor(ranked.length * rate + 1e-9);
+  const byRate = Math.floor(ranked.length * rate + 1e-9);
+  const quota =
+    mostInAll !== null && Number.isSafeInteger(mostInAll) && mostInAll >= 0
+      ? Math.min(byRate, mostInAll)
+      : byRate;
   const left = Math.max(0, quota - ranked.filter((id) => alreadyTook.has(id)).length);
   return ranked
     .slice(0, quota)

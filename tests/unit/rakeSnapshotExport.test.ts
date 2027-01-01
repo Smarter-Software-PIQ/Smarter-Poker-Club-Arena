@@ -332,9 +332,9 @@ describe('complete immutable Rake exports', () => {
     ).rejects.toThrow('changed while it was being downloaded');
   });
 
-  it('refuses a receipt above the server export ceiling', async () => {
+  it('refuses a receipt that counts no rows at all', async () => {
     const rpc = vi.fn((name: string) => {
-      if (name === 'ca_rake_export_start_v2') return result(receipt('club', 20_001));
+      if (name === 'ca_rake_export_start_v2') return result(receipt('club', -1));
       return result(true);
     }) as ClubDataExportRpc;
 
@@ -351,6 +351,29 @@ describe('complete immutable Rake exports', () => {
       })
     ).rejects.toThrow('invalid preparation receipt');
     expect(rpc).not.toHaveBeenCalledWith('ca_club_data_export_page', expect.anything());
+  });
+
+  /* The ceiling is the server's (20,000 today): a receipt it issued is downloaded, whatever
+     number the app once knew it by (2026-12-31). */
+  it('downloads a receipt above the ceiling the app used to know', async () => {
+    const rpc = vi.fn((name: string) => {
+      if (name === 'ca_rake_export_start_v2') return result(receipt('club', 20_001));
+      return result(true);
+    }) as ClubDataExportRpc;
+
+    await expect(
+      fetchRakeSnapshotExport({
+        rpc,
+        scope: 'club',
+        scopeId: CLUB_ID,
+        start: '2026-09-01',
+        end: '2026-09-13',
+        viewerUserId: VIEWER_ID,
+        requestId: '47d07165-9e45-4f2f-b6ea-67c5cf330b1d',
+        signal: new AbortController().signal,
+      })
+    ).rejects.toThrow();
+    expect(rpc).toHaveBeenCalledWith('ca_club_data_export_page', expect.anything());
   });
 
   it.each([

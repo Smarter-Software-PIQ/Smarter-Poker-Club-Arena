@@ -314,7 +314,7 @@ describe('the wiring', () => {
   it('a required check refuses slower, and only warns when it could not be told', () => {
     expect(jobs.ordinary.needs).toContain('full-ledger');
     expect(jobs.ordinary.if).toBe(
-      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')"
+      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))"
     );
     expect(judge.if).toContain('always()');
     expect(judge.env.VERDICT).toBe('${{ needs.full-ledger.outputs.verdict }}');
