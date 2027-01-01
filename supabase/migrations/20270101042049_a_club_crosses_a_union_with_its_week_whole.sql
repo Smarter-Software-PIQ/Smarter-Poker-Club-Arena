@@ -266,6 +266,7 @@ BEGIN
   END IF;
 
   -- Match the mint's row lock before checking the balances the union receives.
+  -- @lifecycle-exclusive-lock: nothing may reach the club's balances between this check and the join.
   PERFORM 1 FROM public.clubs WHERE id = NEW.club_id FOR UPDATE;
 
   -- ONE WEEK, ONE BOOK. The rakeback book holds one row per player per week and
@@ -548,7 +549,7 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_union_join_removes_club_games()'::regprocedure)) <> 'd32e1e7207add8feae96cfc59810a04c' THEN
     RAISE EXCEPTION 'installed fn_ca_union_join_removes_club_games: %', md5(pg_get_functiondef('public.fn_ca_union_join_removes_club_games()'::regprocedure));
   END IF;
-  IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) <> '84afee9901f31197182a14f08007f7bc' THEN
+  IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) <> 'e9364155aefe5105d8e2ac9bcfecdd9b' THEN
     RAISE EXCEPTION 'installed fn_enforce_club_enters_union_empty: %', md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure));
   END IF;
   IF md5(pg_get_functiondef('public.fn_spin_pool_follows_union_membership()'::regprocedure)) <> 'd69cbd14c8bdfdd4275e7713ca35f977' THEN
