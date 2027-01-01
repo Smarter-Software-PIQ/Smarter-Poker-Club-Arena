@@ -123,6 +123,12 @@ Prometheus on engine-01 evaluates the rule, Alertmanager posts it to World
 Hub's `/api/internal/alertmanager-page` (receiver `codex-inbox`, the
 `component="tournament"` route), World Hub writes one row to
 `public.operational_alert_events`, and the trigger
-`zz_a_real_alert_reaches_the_owner` pages the owner's bell and Messenger when
-`public.fn_ca_owner_page_kind` maps the alert name to a kind. That mapping is a
+`zz_a_real_alert_reaches_the_owner` queues the page when
+`public.fn_ca_owner_page_kind` maps the alert name to a kind. The job
+`ca-bulk-read-gives-way-10s` sends it to the owner's bell and Messenger within about ten
+seconds (`docs/runbooks/alert-route-drill.md`). That mapping is a
 database migration (kind `tournament_frozen`), separate from this rule file.
+
+## An Event On A Knockout Recovery Pause
+
+`poker_tournament_knockout_recovery_pause_open{tournament_id, phase}` is 1 while an event is on the announced pause it takes once its restart budget is spent (`server/src/tournament/knockoutRecoveryPause.ts`). `announced` and `counting` need nothing: the field is parking or the three minute countdown is running. `held` means the countdown ended and a knockout still cannot be recorded: the event stays on its break with the level clock stopped and a durable critical alert `GameServer.knockout_recovery_pause_did_not_cure` is raised once (and written to the engine log). It resumes by itself the moment the bust stage records, and no later than seven and a half minutes after the pause was announced (`KNOCKOUT_RECOVERY_LIMIT_MS`): then it deals on with the knockout still unrecorded, `poker_tournament_knockout_recovery_ended_total{outcome="released_uncured"}` counts it, and it takes no second pause within the hour. The limit is below `GameServer.MAX_HEALTHY_PAUSE_MS`, past which the zombie sweep rebuilds a parked table. A pause still open past that limit means the break could not be released: read the engine log for `TournamentManagerBase.resumeFromBreak_persist`. Read `public.fn_ca_bust_backlog_stalled(4)` and the engine log for the tournament id to find what the bust stage is waiting on.
