@@ -6,7 +6,7 @@
 ## 1. "Not Today" on a starred tournament's page
 
 `src/pages/tournament/FavoriteReminderToday.tsx`, decision in
-`src/pages/tournament/favoriteReminderToday.ts`, mounted under the event header
+`src/pages/tournament/reminderTodayDecision.ts`, mounted under the event header
 in `TournamentDetails.tsx`.
 
 A starred scheduled tournament that has not started shows a chrome ledger row:

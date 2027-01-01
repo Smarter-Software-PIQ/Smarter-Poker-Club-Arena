@@ -1,6 +1,6 @@
 /**
  * The "Not Today" control on a starred tournament's page (owner, 2026-12-31).
- * The decision is favoriteReminderToday.ts; this file reads and draws.
+ * The decision is reminderTodayDecision.ts; this file reads and draws.
  *
  * The star comes from the lobby's own favorites door (lobbyFavorites.ts), the
  * same read and the same queued taps the lobby star uses, so the page and the
@@ -32,7 +32,7 @@ import {
   type ReminderOptionsRead,
   type ReminderTodayView,
   type RpcReply,
-} from './favoriteReminderToday';
+} from './reminderTodayDecision';
 import './FavoriteReminderToday.css';
 
 interface Props {

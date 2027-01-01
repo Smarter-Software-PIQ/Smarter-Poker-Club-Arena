@@ -174,7 +174,9 @@ async function readTurnedOff(): Promise<boolean | null> {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), PREFERENCES_READ_MS) : null;
   try {
-    const { data } = await supabase.auth.getSession();
+    const { data, error } = await supabase.auth.getSession();
+    // A session that could not be read is "could not tell", never "turned off".
+    if (error) return null;
     const token = data?.session?.access_token;
     if (!token) return null;
     const res = await fetch('/api/notifications/push-types', {

@@ -44,7 +44,7 @@ import {
   reminderTodayWords,
   skipOutcomeEffect,
   type ReminderOptionsRead,
-} from '../../src/pages/tournament/favoriteReminderToday';
+} from '../../src/pages/tournament/reminderTodayDecision';
 
 const ID = '7d000000-0000-4000-8000-000000000001';
 const ready = (skipped: string[] = []): ReminderOptionsRead => ({ status: 'ready', skipped });

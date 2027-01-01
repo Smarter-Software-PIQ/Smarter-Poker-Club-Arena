@@ -2607,7 +2607,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         {/* A starred scheduled tournament reminds the player before it starts;
             this is their way to skip today's edition and keep the star. It
             draws nothing unless the event is upcoming, starred, and the
-            database has the reminder functions (favoriteReminderToday.ts). */}
+            database has the reminder functions (reminderTodayDecision.ts). */}
         <FavoriteReminderToday
           tournamentId={tournament.id}
           userId={user?.id}
