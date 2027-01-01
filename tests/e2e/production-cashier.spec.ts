@@ -520,11 +520,17 @@ test.describe('Production Cashier Certification', () => {
     await expect(recipientWallet.getByRole('option', { selected: true })).toHaveText(
       /^Player Wallet: /
     );
-    await expect(
-      transferDialog.getByRole('region', { name: 'From Your Agent Wallet' })
-    ).toBeVisible();
-    // Exercise the actual control, without submitting a transfer.
+    /* SEND FROM FOLLOWS THE CHIPS (CLAUDE.md 10.91, #15552). The form opens on
+       a wallet that holds chips, so which wallet it opens on depends on what
+       this account holds today. This check used to demand the Agent Wallet
+       and held every client publish on 2027-01-01 (alert 466841) once the
+       form stopped opening there. It now requires what the ruling requires:
+       exactly one wallet is chosen and that wallet's balance row is printed.
+       A wallet is then picked by hand wherever a named wallet is needed. */
     const choices = transferDialog.getByRole('group', { name: 'Send From' });
+    await expect(choices.getByRole('button', { pressed: true })).toHaveCount(1);
+    await expect(choices.getByRole('region', { name: /^From Your .+ Wallet$/ })).toHaveCount(1);
+    // Exercise the actual control, without submitting a transfer.
     const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
     const agent = choices.getByRole('button', { name: /^From Your Agent Wallet/ });
     expect((await promo.boundingBox())?.height).toBeGreaterThanOrEqual(44);
@@ -569,6 +575,11 @@ test.describe('Production Cashier Certification', () => {
     await individualAmounts.nth(1).fill('0.20');
     await expect(transferDialog).toContainText('Total: 10.20');
     await expect(transferDialog).toContainText('2 Players ·');
+    // Picked by hand: this opening may have settled on another wallet.
+    await transferDialog
+      .getByRole('group', { name: 'Send From' })
+      .getByRole('button', { name: /^From Your Agent Wallet/ })
+      .click();
     await expectBatchVerdictFromFunding(
       transferDialog,
       'From Your Agent Wallet',
@@ -615,6 +626,10 @@ test.describe('Production Cashier Certification', () => {
     await ticketValue.selectOption('40');
     await expect(ticketValue).toHaveValue('40');
     await expect(ticketDialog).toContainText('Total: 80');
+    // Picked by hand: a ticket also opens on a wallet that holds chips.
+    await ticketDialog
+      .getByRole('combobox', { name: 'Send Ticket From', exact: true })
+      .selectOption('player_wallet');
     await expect(
       ticketDialog.getByRole('region', { name: 'From Your Player Wallet' })
     ).toBeVisible();
