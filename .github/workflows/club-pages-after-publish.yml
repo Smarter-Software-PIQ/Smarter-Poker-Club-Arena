@@ -5,12 +5,18 @@ name: Club Pages After Publish
 # in a real browser, as its owner at phone and desktop size and as a player at
 # phone size (scripts/ci/check-club-pages.mjs). It only looks.
 #
+# IN TWO BROWSERS AT ONCE (2027-01-01): Chromium, and WebKit as an iPhone, where
+# no page is drawn by Chromium. The job "pages" puts both together, and its result
+# is the run's. It also compares how long each page took with what it usually
+# takes (scripts/ci/club-page-times.mjs).
+#
 # One at a time. A publish that lands while a check runs replaces one still
 # waiting, because the newest client is the one worth opening; a check that is
 # running is never cancelled. No timer: nothing changes between publishes.
 #
 # A page with a fault is opened a second time in the same run before it counts,
-# and one red run stays a red check. The second in a row reaches a person.
+# and one red run stays a red check. The second in a row reaches a person. A page
+# that became slow was already slow in two runs, so it reaches one at once.
 
 on:
   workflow_run:
@@ -23,8 +29,8 @@ permissions:
   contents: read
 
 jobs:
-  pages:
-    name: Open every club page on the published app
+  look:
+    name: Open every club page (${{ matrix.browser }})
     if: >-
       ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -32,14 +38,16 @@ jobs:
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') &&
       github.event.workflow_run.head_repository.full_name == github.repository)) &&
       !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     concurrency:
-      group: club-pages-after-publish
+      group: club-pages-after-publish-${{ matrix.browser }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment: ci-main
     timeout-minutes: 45
-    outputs:
-      unknown: ${{ steps.pages.outputs.conclusion == 'unknown' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -49,18 +57,78 @@ jobs:
           node-version: '22'
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
-      - name: Install Chromium
+      - name: Install The Browser
         timeout-minutes: 10
         run: |
-          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
+          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps ${{ matrix.browser }}
       - name: Open Every Club Page
-        id: pages
         timeout-minutes: 35
         env:
+          BROWSER: ${{ matrix.browser }}
+          VISITS_DIR: visits
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
         run: node scripts/ci/check-club-pages.mjs
+      # What was found, how long each page took, and a picture of each fault.
+      - name: Keep What Was Found
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: club-page-visits-${{ matrix.browser }}-${{ github.run_attempt }}
+          path: visits
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # No display name: the streak below finds this job in earlier runs by it. Until
+  # 2027-01-01 it looked for "pages" among jobs called something else, found none,
+  # and so sent a person every first failure.
+  pages:
+    needs: [look]
+    if: ${{ always() && needs.look.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      unknown: ${{ steps.pages.outputs.conclusion == 'unknown' }}
+      slow: ${{ steps.pages.outputs.slow }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: scripts/ci/club-page-times.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Collect What Both Browsers Found
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: club-page-visits-*-${{ github.run_attempt }}
+          path: visits
+      - name: Judge The Pages And Their Times
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          LOOKS: ${{ needs.look.result }}
+          VISITS_DIR: visits
+        run: |
+          mkdir -p "$VISITS_DIR"
+          node scripts/ci/club-page-times.mjs
+      - name: Keep The Times For The Next Run
+        if: ${{ always() && steps.pages.outputs.keep == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: club-page-times
+          path: club-page-times.json
+          overwrite: true
+          retention-days: 30
+      # Green, but it could not tell: no verdict is sent, and the streak passes it over.
+      - name: The Certificate Could Not Run And Created Nothing
+        if: ${{ success() && steps.pages.outputs.conclusion == 'unknown' }}
+        run: echo 'UNKNOWN - this run could not judge every club page.' >> "$GITHUB_STEP_SUMMARY"
 
   certification-verdict:
     needs: [pages]
@@ -95,6 +163,7 @@ jobs:
           # The name GitHub lists the job under, not its key in this file.
           CERT_JOB: Open every club page on the published app
           CERT_RESULT: ${{ needs.pages.result }}
+          FIRST_FAILURE_ALERTS: ${{ needs.pages.outputs.slow == 'true' && 'yes' || 'no' }}
         run: node scripts/ci/certification-failure-streak.mjs
       - name: Install the pinned database client
         if: steps.streak.outputs.record == 'yes'
