@@ -640,39 +640,54 @@ export function registerCompactLobbyRowsCases() {
         await expect(footers).toHaveCount(4);
         for (const footer of await footers.all()) {
           await expect(footer.locator('[data-label="Buy-In"]')).toBeHidden();
-          const bounds = await footer.evaluate((row) => {
-            const scene = row
-              .previousElementSibling!.querySelector('.mtt-scene')!
-              .getBoundingClientRect();
-            const panel = row.previousElementSibling!.querySelector('.lt-mtt-panel')!;
-            const icon = panel.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
-            const star = row.querySelector('.lt-fav')!.getBoundingClientRect();
-            const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status'].map(
-              (selector) => row.querySelector(selector)!.getBoundingClientRect()
-            );
-            return {
-              clean: ['::before', '::after'].every(
-                (side) => getComputedStyle(row, side).display === 'none'
-              ),
-              inside: controls.every(
-                (box, i) =>
-                  box.width > 0 &&
-                  box.height > 0 &&
-                  box.top >= row.getBoundingClientRect().top &&
-                  box.bottom <= scene.bottom &&
-                  box.left >= (i ? controls[i - 1].right : icon.right) &&
-                  box.right <= scene.right
-              ),
-              star:
-                star.top >= panel.getBoundingClientRect().top - 1 &&
-                star.bottom <= row.getBoundingClientRect().top + 1 &&
-                star.left >=
-                  panel.querySelector('.mtt-scene-gtd')!.getBoundingClientRect().right - 1 &&
-                star.right <= scene.right + 1,
-              touch: [controls[0], star].every((box) => box.width >= 44 && box.height >= 44),
-            };
-          });
-          expect(bounds).toEqual({ clean: true, inside: true, star: true, touch: true });
+          // What the start time reads depends on the hour and the day, so its widest forms are
+          // measured on every run: a card that fits at noon can overflow for tomorrow's 12:30 AM.
+          for (const startLabel of [null, 'Starts Wed 12:30 PM', 'Starts Mar 30 12:30 AM']) {
+            const bounds = await footer.evaluate((row, text) => {
+              const label = row.querySelector('[data-start-label] .premium-lobby-clock__label');
+              const shown = label?.firstChild?.nodeValue ?? null;
+              if (text && label) label.firstChild!.nodeValue = text;
+              const scene = row
+                .previousElementSibling!.querySelector('.mtt-scene')!
+                .getBoundingClientRect();
+              const panel = row.previousElementSibling!.querySelector('.lt-mtt-panel')!;
+              const icon = panel.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+              const star = row.querySelector('.lt-fav')!.getBoundingClientRect();
+              const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status'].map(
+                (selector) => row.querySelector(selector)!.getBoundingClientRect()
+              );
+              const measured = {
+                clean: ['::before', '::after'].every(
+                  (side) => getComputedStyle(row, side).display === 'none'
+                ),
+                inside: controls.every(
+                  (box, i) =>
+                    box.width > 0 &&
+                    box.height > 0 &&
+                    box.top >= row.getBoundingClientRect().top &&
+                    box.bottom <= scene.bottom &&
+                    box.left >= (i ? controls[i - 1].right : icon.right) &&
+                    box.right <= scene.right
+                ),
+                star:
+                  star.top >= panel.getBoundingClientRect().top - 1 &&
+                  star.bottom <= row.getBoundingClientRect().top + 1 &&
+                  star.left >=
+                    panel.querySelector('.mtt-scene-gtd')!.getBoundingClientRect().right - 1 &&
+                  star.right <= scene.right + 1,
+                touch: [controls[0], star].every((box) => box.width >= 44 && box.height >= 44),
+              };
+              // Put back in the same breath, before the card's next tick.
+              if (text && label) label.firstChild!.nodeValue = shown;
+              return measured;
+            }, startLabel);
+            expect(bounds, `${width}px ${startLabel ?? 'as shown'}`).toEqual({
+              clean: true,
+              inside: true,
+              star: true,
+              touch: true,
+            });
+          }
         }
         const late = table.locator('tr[data-id="long-pko"] [data-clock-tone="late"]');
         await expect(late).toContainText('Late Reg Ends');

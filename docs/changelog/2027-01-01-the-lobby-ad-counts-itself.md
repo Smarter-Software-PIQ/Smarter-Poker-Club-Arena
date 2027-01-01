@@ -17,3 +17,5 @@ Dan, 2027-01-01: "FULLY BUILD, FIX AND ENHANCE ALL OF THESE... figure out why it
 No new Diamonds are paid. The training ad names the 15 that `first_training_session` already pays once, and only to a player who can still earn them.
 
 Law: `tests/the-lobby-ad-stays-as-dan-approved-it.law.test.tsx`. Migration: `20270101190234`.
+
+**An hour later.** Poker Near Me counted only the tournaments in the player's saved state, and 691 of 10,938 people have one saved. With fewer than two in the state it now counts every live tournament listed today. Migration `20270101211100`.
