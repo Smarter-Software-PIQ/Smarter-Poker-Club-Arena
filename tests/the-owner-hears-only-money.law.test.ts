@@ -132,8 +132,9 @@ describe('the owner hears only money', () => {
     expect(body, file).toContain("c_send_from CONSTANT time := time '08:00';");
     expect(body, file).toContain('ON CONFLICT (summary_date) DO NOTHING;');
     expect(body, file).toContain("md5('reliability-money-summary:' || v_day::text)::uuid");
-    expect(body, file).toContain("RETURN jsonb_build_object('sent', 0, 'reason', 'nothing new'");
-    expect(body, file).toContain('smarter_private.reliability_owner_hears(ni.incident_id)');
+    // A morning with nothing to tell is that day's too: the first issue after it waits.
+    expect(body, file).toContain("'Nothing was still wrong. No message was sent.'");
+    expect(body, file).toContain('smarter_private.reliability_owner_hears(i.id)');
     expect(body.match(/public\.fn_send_message_once\(/g), file).toHaveLength(1);
     expect(body.match(/INSERT INTO public\.push_outbox/g), file).toHaveLength(1);
     expect(body, file).not.toMatch(/notify_mode|max_dm_per_hour|LOOP/);
@@ -143,7 +144,10 @@ describe('the owner hears only money', () => {
   it('every line of the summary says what happened and where, and claims no work nobody is doing', () => {
     // Dan, 2026-12-25: "TELL ME WHAT THE ISSUE IS, WHAT TABLE OR TOURNAMENT IS EFFECTED".
     const { file, body } = latest('smarter_private.reliability_owner_money_summary');
-    expect(body, file).toContain('smarter_private.ca_owner_money_incident_line(k.id)');
+    expect(body, file).toContain('smarter_private.owner_issue_line(k.id, p_now)');
+    expect(latest('smarter_private.owner_issue_line').body).toContain(
+      'smarter_private.ca_owner_money_incident_line(p_incident_id)'
+    );
     expect(body, file).not.toMatch(/Agents hold every handoff|i\.alertname/);
     const line = latest('smarter_private.ca_owner_money_incident_line').body;
     expect(line).toContain('no agent has claimed it');

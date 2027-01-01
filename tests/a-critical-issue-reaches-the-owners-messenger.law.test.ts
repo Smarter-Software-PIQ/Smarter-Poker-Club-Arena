@@ -24,6 +24,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { engineObjectsChanged, isNonEngineMigration } from '../scripts/ci/non-engine-migration.mjs';
+import { newestPageKind } from './helpers/ownerAlertRoute';
 import { replacesMd5Pins } from '../scripts/ci/migration-stale-pins.mjs';
 
 const ROOT = join(__dirname, '..');
@@ -103,10 +104,68 @@ describe("a critical issue reaches the owner's Messenger", () => {
     expect(body, file).toContain("'CRITICAL ISSUES DAILY SUMMARY, '");
     expect(body, file).toContain("'Critical Issues Daily Summary',");
     expect(body, file).not.toMatch(/MONEY INTEGRITY DAILY SUMMARY|critical money-integrity/);
-    expect(body, file).toContain('smarter_private.reliability_owner_hears(ni.incident_id)');
+    expect(body, file).toContain('smarter_private.reliability_owner_hears(i.id)');
     expect(body, file).toContain("c_send_from CONSTANT time := time '08:00';");
     expect(body.match(/public\.fn_send_message_once\(/g), file).toHaveLength(1);
     expect(body.match(/INSERT INTO public\.push_outbox/g), file).toHaveLength(1);
+  });
+
+  const plain = () => latest('smarter_private.owner_plain_issue').body;
+  const summary = () => latest('smarter_private.reliability_owner_money_summary').body;
+
+  it('a daily check that failed once without finding anything stays with the agents until it fails again', () => {
+    expect(latest('smarter_private.reliability_owner_hears').body).toContain(
+      "AND coalesce((smarter_private.owner_plain_issue(i.id) ->> 'tell')::boolean, true)"
+    );
+    expect(plain()).toContain(
+      "WHEN w.once_a_day THEN v_found OR v_msg ~ ' ([2-9]|[0-9]{2,})x in a row' OR i.last_firing_at >= i.opened_at + interval '20 hours'"
+    );
+    // Nothing is silenced for good, and an alert this cannot read is told.
+    expect(plain()).toContain(
+      "WHEN NOT w.theirs THEN i.last_firing_at >= i.opened_at + interval '7 days'"
+    );
+    expect(plain()).toMatch(/EXCEPTION WHEN OTHERS THEN[\s\S]*RETURN NULL;/);
+    expect(summary()).toMatch(/i\.opened_at >= c_untold_from[\s\S]*m\.created_at >= i\.opened_at/);
+  });
+
+  it('one problem is one line, however many alerts it raised', () => {
+    expect(summary()).toContain('WHEN p.key IS NOT NULL THEN p.key');
+    expect(summary()).toContain('PARTITION BY x0.problem_key');
+    expect(plain()).toContain("v_key := 'facebook-sign-in'");
+    expect(plain()).toContain("v_key := 'monday-close:'");
+    // Only the alerts that say the close has not finished. Money missing from it is its own line.
+    expect(plain()).not.toMatch(/weekly-close:(payouts|square_ups)|MondayCloseCheckMismatch/);
+  });
+
+  it('a line says what stopped working, never a job address or the text of an error', () => {
+    expect(summary()).toContain('smarter_private.owner_issue_line(k.id, p_now)');
+    const words = [
+      ...plain().matchAll(
+        /^ {6}\('(\/api\/[^']+)', '((?:[^']|'')+)', (?:true|false), (?:true|false)\)/gm
+      ),
+    ];
+    expect(words.length).toBeGreaterThanOrEqual(30);
+    for (const [, path, what] of words)
+      expect(what, path).not.toMatch(
+        /\/|_|\b(job|cron|probe|canary|HTTP|API|runbook|Open ?Claw)\b/i
+      );
+  });
+
+  it('after 8 AM nothing but the kinds that go at once is sent the same day', () => {
+    expect(summary()).toMatch(
+      /IF v_incidents IS NULL THEN[\s\S]*INSERT INTO smarter_private\.reliability_owner_money_summaries[\s\S]*'nothing still critical'/
+    );
+    expect(summary()).not.toContain("'nothing new'");
+    // What goes at once is named in one place and includes money, stopped games and the engine.
+    const kinds = newestPageKind();
+    for (const kind of [
+      'money',
+      'dealing',
+      'engine_unreachable',
+      'tournament_frozen',
+      'settlement_blocked',
+    ])
+      expect(kinds).toContain(`'${kind}'`);
   });
 
   it('the native replay proves the policy on PostgreSQL', () => {
