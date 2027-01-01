@@ -355,16 +355,21 @@ export default function MicroTasksMenu({
         : [],
     [feed, because, lit, opening, searching, order]
   );
-  const surveyOffer = feed.offers.find((offer) => offer.featured) ?? null;
-  const daily = feed.featuredDaily ?? null;
+  // The day's offer, under the Player Survey, on the page as it opens. A pressed filter,
+  // a search, or a day with no such offer leaves the list exactly as it is.
+  const asOpened = opening || (lit === 'easy' && lit !== pressed);
+  const daily = asOpened && !searching ? (feed.featuredDaily ?? null) : null;
   const dailyStillListed =
     daily && feed.offers.some((offer) => offer.id === daily.offer.id) ? daily : null;
+  const surveyOffer = dailyStillListed
+    ? (feed.offers.find((offer) => offer.featured) ?? null)
+    : null;
   const featuredSlotIds = useMemo(() => {
     const ids = new Set<string>();
-    if (!searching && surveyOffer) ids.add(surveyOffer.id);
-    if (!searching && dailyStillListed) ids.add(dailyStillListed.offer.id);
+    if (surveyOffer) ids.add(surveyOffer.id);
+    if (dailyStillListed) ids.add(dailyStillListed.offer.id);
     return ids;
-  }, [searching, surveyOffer, dailyStillListed]);
+  }, [surveyOffer, dailyStillListed]);
   const shownOffers = useMemo(() => {
     const rest = listed.filter((offer) => !picks.includes(offer) && !featuredSlotIds.has(offer.id));
     const next = opening && !searching ? pinFeaturedSurvey(rest) : rest;
@@ -875,12 +880,12 @@ export default function MicroTasksMenu({
             </p>
           )}
 
-          {!searching && surveyOffer && (
+          {surveyOffer && (
             <section className="micro-featured-slot" aria-label="Smarter.Poker Player Survey">
               {card(surveyOffer)}
             </section>
           )}
-          {!searching && dailyStillListed && (
+          {dailyStillListed && (
             <section className="micro-featured-daily" aria-label="Featured Offer Of The Day">
               <h3 className="micro-subhead">Featured Offer Of The Day</h3>
               {card(dailyStillListed.offer)}

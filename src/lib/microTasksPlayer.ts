@@ -13,6 +13,7 @@
  * POST /api/offerwall/offer-problem { provider, offerId, clickTime, note }
  */
 
+import { isNeverSoldForDiamonds } from './neverSoldForDiamonds';
 import { supabase } from './supabase';
 import { reportError } from '../utils/errorReporter';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
@@ -259,7 +260,7 @@ export function spendKindOf(raw: Record<string, unknown>): SpendKind | null {
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
   const title = text(raw.title ?? raw.name).toLowerCase();
-  if (kind.includes('vip') || /\bvip\b/.test(title)) return null;
+  if (isNeverSoldForDiamonds(kind, title)) return null;
   return SPEND_KIND_ALIASES[kind] ?? null;
 }
 

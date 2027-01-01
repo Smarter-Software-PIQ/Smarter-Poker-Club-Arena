@@ -383,22 +383,19 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       )
     );
 
-    // Windowed at 48 cards initially. The Player Survey featured slot stays
-    // above the list while that survey is still open.
-    const listCards = document.querySelectorAll('.micro-tasks-list--cards .micro-task-card');
-    expect(listCards.length).toBe(MICRO_TASK_PAGE_SIZE);
-    expect(shownTitles()[0]).toBe('Smarter.Poker Player Survey');
-    expect(shownTitles().slice(1, 3)).toEqual(['Partner Task 120', 'Partner Task 119']);
+    // Windowed at 48 cards initially, with Featured Survey #1
+    // No effort from the server, so Highest Pay is lit and nothing is pinned above it.
+    const cardButtons = document.querySelectorAll('.micro-task-card');
+    expect(cardButtons.length).toBe(MICRO_TASK_PAGE_SIZE);
+    expect(shownTitles().slice(0, 2)).toEqual(['Partner Task 120', 'Partner Task 119']);
 
     // Responsive @600.webp srcSet rendered on banner
-    const firstBanner = listCards[0]?.querySelector('img.micro-task-card__banner');
+    const firstBanner = cardButtons[0]?.querySelector('img.micro-task-card__banner');
     expect(firstBanner?.getAttribute('srcset')).toContain('@600.webp 600w');
 
     // Show More extends window by another 48 cards
     fireEvent.click(screen.getByRole('button', { name: /Show More/ }));
-    expect(document.querySelectorAll('.micro-tasks-list--cards .micro-task-card').length).toBe(
-      MICRO_TASK_PAGE_SIZE * 2
-    );
+    expect(document.querySelectorAll('.micro-task-card').length).toBe(MICRO_TASK_PAGE_SIZE * 2);
 
     pressKey('Surveys');
     expect(shownTitles()).toContain('Smarter.Poker Player Survey');
