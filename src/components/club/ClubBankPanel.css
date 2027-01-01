@@ -109,3 +109,7 @@
 .club-bank__refused[role='status'] {
   color: #86daff;
 }
+/* The page's own danger ink, on the one key that cannot be undone. */
+.club-settings-page .club-bank .arena-switch > .club-bank__empty {
+  color: #ff5a6a;
+}

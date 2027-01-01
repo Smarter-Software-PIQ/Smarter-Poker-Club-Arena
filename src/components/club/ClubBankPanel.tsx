@@ -162,7 +162,7 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
                 >
                   Keep Them
                 </button>
-                <button type="submit" className="settings-key--danger" disabled={busy || !named}>
+                <button type="submit" className="club-bank__empty" disabled={busy || !named}>
                   {busy ? 'Emptying' : 'Empty It For Good'}
                 </button>
               </div>
