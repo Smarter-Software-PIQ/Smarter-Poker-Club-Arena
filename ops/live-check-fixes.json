@@ -8,6 +8,11 @@
       "lane": "cashier",
       "id": "cashier-check-follows-the-chips",
       "fixes": "The live cashier check demanded that Send Out open on the Agent Wallet; since #15552 the form opens on a wallet that holds chips, so the check failed on an account whose Agent Wallet is not the one holding chips. The check now requires one chosen wallet with its balance row printed, and picks a wallet by hand where it needs a named one. No product code changes."
+    },
+    {
+      "lane": "cashier",
+      "id": "cashier-check-names-every-send-source",
+      "fixes": "The corrected live cashier check still required the chosen Send From row to be a Your ... Wallet; an owner's form opens on The Main Bank or The Club Promo Wallet when those hold the chips, so the row was not found (Post-Deploy E2E on e17be8f5). The check now accepts any From ... source row. No product code changes."
     }
   ]
 }
