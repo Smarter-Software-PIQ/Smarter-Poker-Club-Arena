@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { postgresBin } from '../helpers/postgresBin';
 
@@ -18,6 +19,11 @@ const MIGRATIONS = [
   '20270101081600_own_phone_rule_reaches_the_free_drops.sql',
 ];
 const PG_BIN = postgresBin();
+/** A Unix socket path holds 104 bytes on macOS, so a long temp folder falls back to its root. */
+const socketHome = () => {
+  const own = process.env.PG_SCRATCH_PARENT || process.env.RUNNER_TEMP || tmpdir();
+  return own.length > 75 ? tmpdir() : own;
+};
 const maybeDescribe = PG_BIN ? describe : describe.skip;
 
 const id = (c: string) => `00000000-0000-0000-0000-00000000000${c}`;
@@ -137,7 +143,7 @@ maybeDescribe('own phone and own number is never flagged (PostgreSQL 17)', () =>
   };
 
   beforeAll(() => {
-    dir = mkdtempSync('/tmp/own-phone-');
+    dir = mkdtempSync(join(socketHome(), 'op-'));
     run('initdb', ['-D', join(dir, 'd'), '-U', 'postgres', '-A', 'trust', '--locale=C']);
     execFileSync(
       join(PG_BIN!, 'pg_ctl'),

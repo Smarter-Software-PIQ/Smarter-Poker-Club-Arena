@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 /**
  * THE PANEL ON A UNION, WITH NO CLUB UNDERNEATH IT.
@@ -265,6 +265,10 @@ describe('the rake snapshot on a union', () => {
   });
 
   it('follows carried Data dates and retains other financial pages separate ranges', async () => {
+    // Year is refused when it starts before the oldest report day. On January 1 it starts today and
+    // is rightly offered, so this reads a fixed day, not the real calendar (failed 2027-01-01).
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T18:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -295,6 +299,23 @@ describe('the rake snapshot on a union', () => {
       'true'
     );
     expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
+  });
+
+  it("offers Year on New Year's Day, when it reaches back one day", async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T18:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    rpcMock.mockImplementation(() => Promise.resolve({ data: null, error: null }));
+    render(
+      <RakeSnapshotPanel
+        clubId={null}
+        unionId={UNION_ID}
+        userId={USER_ID}
+        scopes={['union']}
+        reportBasis="pacific"
+        reportRange={{ start: '2026-12-25', end: '2026-12-31' }}
+      />
+    );
+    expect(await screen.findByRole('button', { name: 'Year', exact: true })).toBeEnabled();
   });
   it('names its headline as the caller says, "Rake / Fee" by default', async () => {
     const report = payload('club', [clubRow(CLUB_A, 'SHARK CLUB')]);
