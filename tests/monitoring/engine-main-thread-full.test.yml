@@ -1,0 +1,226 @@
+# EngineMainThreadFull and TournamentHorseTurnsWaitTooLong (2027-01-01).
+# The first two cases are production's own readings, one a minute from 7:45 PM
+# Chicago (minute 0), read from Prometheus on engine-01. December 31 is the
+# evening 95 cash hands started late. December 27 is the busiest evening of the
+# week with none.
+# The turn counters had no production history when this was written: their
+# cases use December 31's volume (30 tournament turns a second) and the waits
+# the real lane gives at that volume.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 1m
+tests:
+  - name: December 31 - the full main thread is heard at 8:42 PM and again at 9:13 PM
+    interval: 1m
+    input_series:
+      - series: 'poker_event_loop_delay_recent_p95_ms{job="engine_game_server",instance="engine"}'
+        values: '49 68 46 50 47 48 46 53 49 47 48 26 24 25 27 25 26 55 44 46 53 41 47 50 43 42 42 40 42 43 41 43 46 44 45 41 45 41 40 47 54 50 47 43 44 48 162 159 138 99 90 93 128 184 141 131 213 142 104 190 109 226 175 161 164 101 129 112 48 42 129 32 27 26 25 25 31 178 273 162 230 221 391 171 181 197 160 176 234 172 178 180 224 95 139 136 133 120 145 149 142 98 61 90 102 61 145 76 39 35 67 87 67 83 74 60 67 50 55 51 48 58 50 47 48 46 41 50 48 48 42 41 44 42 26 21 21 22 30 21 21 79 65 58 56 50 35 35 41 35 35'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - alertname: EngineMainThreadFull
+        eval_time: 40m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 56m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 57m
+        exp_alerts:
+          - exp_labels:
+              job: engine_game_server
+              instance: engine
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: "The engine's main thread is full: every table waits for it"
+              description: |
+                Every table on the engine shares one main thread. Its delay, 95th
+                percentile over the last minute and averaged over five, has been
+                above 80 ms for ten minutes outside a break. Cash hands then start
+                late even while the database answers at its usual speed. Agents:
+                find what fills the thread (CPU profile, garbage collection share,
+                Horse turns prepared per second) before looking at the database.
+              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+      - alertname: EngineMainThreadFull
+        eval_time: 70m
+        exp_alerts:
+          - exp_labels:
+              job: engine_game_server
+              instance: engine
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: "The engine's main thread is full: every table waits for it"
+              description: |
+                Every table on the engine shares one main thread. Its delay, 95th
+                percentile over the last minute and averaged over five, has been
+                above 80 ms for ten minutes outside a break. Cash hands then start
+                late even while the database answers at its usual speed. Agents:
+                find what fills the thread (CPU profile, garbage collection share,
+                Horse turns prepared per second) before looking at the database.
+              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+      - alertname: EngineMainThreadFull
+        eval_time: 78m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 87m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 88m
+        exp_alerts:
+          - exp_labels:
+              job: engine_game_server
+              instance: engine
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: "The engine's main thread is full: every table waits for it"
+              description: |
+                Every table on the engine shares one main thread. Its delay, 95th
+                percentile over the last minute and averaged over five, has been
+                above 80 ms for ten minutes outside a break. Cash hands then start
+                late even while the database answers at its usual speed. Agents:
+                find what fills the thread (CPU profile, garbage collection share,
+                Horse turns prepared per second) before looking at the database.
+              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+      - alertname: EngineMainThreadFull
+        eval_time: 105m
+        exp_alerts:
+          - exp_labels:
+              job: engine_game_server
+              instance: engine
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: "The engine's main thread is full: every table waits for it"
+              description: |
+                Every table on the engine shares one main thread. Its delay, 95th
+                percentile over the last minute and averaged over five, has been
+                above 80 ms for ten minutes outside a break. Cash hands then start
+                late even while the database answers at its usual speed. Agents:
+                find what fills the thread (CPU profile, garbage collection share,
+                Horse turns prepared per second) before looking at the database.
+              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+      - alertname: EngineMainThreadFull
+        eval_time: 120m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 150m
+        exp_alerts: []
+
+  - name: December 27 - the busiest evening without late cash hands stays quiet
+    interval: 1m
+    input_series:
+      - series: 'poker_event_loop_delay_recent_p95_ms{job="engine_game_server",instance="engine"}'
+        values: '34 49 41 40 37 35 38 37 36 37 36 26 22 22 22 22 22 26 38 36 37 33 37 38 35 36 40 46 39 39 40 40 35 39 40 36 36 35 35 36 37 39 44 35 36 43 63 104 80 72 90 69 62 69 65 66 64 62 58 61 64 83 74 77 75 80 64 61 31 28 46 26 25 24 22 23 26 114 111 102 74 77 96 73 88 78 59 72 75 64 55 66 56 56 54 64 53 58 50 57 42 51 48 42 50 39 43 58 37 30 46 38 38 34 33 36 34 32 33 33 30 32 32 29 33 32 29 29 33 31 29 27 27 27 21 21 21 21 28 21 21 39 38 32 29 26 27 25 27 27 25'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - alertname: EngineMainThreadFull
+        eval_time: 50m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 60m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 70m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 82m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 86m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 90m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 100m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 150m
+        exp_alerts: []
+
+  - name: a break is not a full thread
+    interval: 1m
+    input_series:
+      - series: 'poker_event_loop_delay_recent_p95_ms{job="engine_game_server",instance="engine"}'
+        values: '200x30'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
+        values: '1x30'
+    alert_rule_test:
+      - alertname: EngineMainThreadFull
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: EngineMainThreadFull
+        eval_time: 30m
+        exp_alerts: []
+
+  - name: turns that keep up, and December 31 volume behind by a second
+    interval: 1m
+    input_series:
+      - series: 'poker_tournament_horse_turns_waited_total{job="engine_game_server",instance="engine"}'
+        values: '0+1800x15 28800+1800x15'
+      - series: 'poker_tournament_horse_turn_wait_ms_total{job="engine_game_server",instance="engine"}'
+        values: '0+414000x15 6624000+1836000x15'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
+        values: '0x31'
+    alert_rule_test:
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 19m
+        exp_alerts: []
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 28m
+        exp_alerts:
+          - exp_labels:
+              job: engine_game_server
+              instance: engine
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: "Tournament Horse turns wait too long for the engine's main thread"
+              description: |
+                A tournament Horse turn that had to wait waited over half a second on
+                average, for five minutes outside a break. A Horse thinks for as
+                little as a third of a second, so the quickest turns are now late.
+                Agents: the thread is short of time for tournament turns. Read
+                EngineMainThreadFull and the runbook; never lengthen a Horse's clock.
+              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+
+  - name: a few slow turns are no load, and a break is not one
+    interval: 1m
+    input_series:
+      - series: 'poker_tournament_horse_turns_waited_total{job="engine_game_server",instance="engine"}'
+        values: '0+30x30'
+      - series: 'poker_tournament_horse_turn_wait_ms_total{job="engine_game_server",instance="engine"}'
+        values: '0+60000x30'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
+        values: '0x30'
+    alert_rule_test:
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 30m
+        exp_alerts: []
+
+  - name: turns that wait during a break are not reported
+    interval: 1m
+    input_series:
+      - series: 'poker_tournament_horse_turns_waited_total{job="engine_game_server",instance="engine"}'
+        values: '0+1800x30'
+      - series: 'poker_tournament_horse_turn_wait_ms_total{job="engine_game_server",instance="engine"}'
+        values: '0+1836000x30'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
+        values: '1x30'
+    alert_rule_test:
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: TournamentHorseTurnsWaitTooLong
+        eval_time: 30m
+        exp_alerts: []

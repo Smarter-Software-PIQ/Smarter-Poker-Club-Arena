@@ -1813,6 +1813,67 @@ groups:
             seat gets the same engine - but the room is playing worse than it
             was built to). Capacity, not a bug.
 
+  # The thread itself, and who waits for it. Limits from recorded evenings, not
+  # from the governor's table, so not in engine-core.
+  - name: engine-main-thread
+    interval: 15s
+    rules:
+      # THE THREAD WAS FULL AND NOTHING SAID SO (2026-12-31). From 8:30 to 9:40
+      # PM Chicago 95 cash hands started late because this thread was 98% busy.
+      # EngineCoreOutOfHeadroom went pending and never fired: it reads one-second
+      # samples, and one sample under 40 ms starts its ten minutes again.
+      # This rule averages the 60-second p95 instead. Limit from every minute of
+      # December 25 to January 1: above 80 ms for ten minutes happened in eight
+      # spells, all between 8:06 and 9:43 PM on December 28, 29, 30 and 31, the
+      # four evenings cash hands ran late, and at no other time.
+      # For the agents: warning, and never mapped in fn_ca_owner_page_kind.
+      - alert: EngineMainThreadFull
+        expr: |
+          avg_over_time(poker_event_loop_delay_recent_p95_ms[5m]) > 80
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The engine''s main thread is full: every table waits for it'
+          description: |
+            Every table on the engine shares one main thread. Its delay, 95th
+            percentile over the last minute and averaged over five, has been
+            above 80 ms for ten minutes outside a break. Cash hands then start
+            late even while the database answers at its usual speed. Agents:
+            find what fills the thread (CPU profile, garbage collection share,
+            Horse turns prepared per second) before looking at the database.
+          runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+
+      # A tournament Horse turn waits for its share of the main thread
+      # (tournamentHorseTurnLane.ts). While the lane keeps up the average wait is
+      # a few hundred ms at most; once it is behind, the average goes to about a
+      # second and can grow without end. Half a second is between the two:
+      # theLaneLimitSeparatesKeepingUpFromBehind.law.test.ts runs the real lane at
+      # December 31's 30 turns a second. Under one waiting turn a second is no load.
+      - alert: TournamentHorseTurnsWaitTooLong
+        expr: |
+          (
+            rate(poker_tournament_horse_turn_wait_ms_total[5m])
+              / (rate(poker_tournament_horse_turns_waited_total[5m]) > 1)
+            > 500
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Tournament Horse turns wait too long for the engine''s main thread'
+          description: |
+            A tournament Horse turn that had to wait waited over half a second on
+            average, for five minutes outside a break. A Horse thinks for as
+            little as a third of a second, so the quickest turns are now late.
+            Agents: the thread is short of time for tournament turns. Read
+            EngineMainThreadFull and the runbook; never lengthen a Horse's clock.
+          runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+
   # ── BOUNDED TOURNAMENT WORK LANES (2026-09-07) ────────────────────────
   # The old design opened one five-second elimination timer per tournament.
   # The replacement has four physical work slots and one process-wide queue.
