@@ -36,6 +36,9 @@ vi.mock('../../src/services/CashoutService', () => ({
 vi.mock('../../src/components/common/TransactionLedgerView', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/AgentScoreCard', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/AgentFollowUpCase', () => ({ AgentFollowUpCase: () => null }));
+vi.mock('../../src/components/agent/GameInviteResultsCase', () => ({
+  GameInviteResultsCase: () => null,
+}));
 vi.mock('../../src/components/agent/AgentBackOffice', () => ({ default: () => null }));
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: {
