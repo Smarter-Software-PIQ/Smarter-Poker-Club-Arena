@@ -140,7 +140,7 @@ BEGIN
               AND s.config->>'buyIn' ~ '^[1-9][0-9]*$'), 1))
       FROM (SELECT COALESCE((SELECT s.union_id FROM public.tournament_schedules s
              WHERE s.active AND s.union_id IS NOT NULL LIMIT 1), gen_random_uuid()) AS u) x;
-  UPDATE price_change_probe SET active = false;
+  UPDATE price_change_probe SET active = false WHERE true;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
