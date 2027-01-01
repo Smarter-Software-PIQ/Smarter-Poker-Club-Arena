@@ -6537,7 +6537,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             )}
             {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
-            <SmarterPokerAd userId={currentUserId} />
+            <SmarterPokerAd userId={currentUserId} clubId={resolvedClubId} />
             {isOwner && !isAutomaticArena && (
               <button
                 type="button"
