@@ -3855,29 +3855,29 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.preparedTimeBankExtras = null;
     this.preparedAutoTimeBankPreferences = null;
     if (clearPrewarmed) {
-      this.prewarmedTimeBankExtras.clear();
-      this.prewarmedAutoTimeBankPreferences.clear();
+      this.prewarmedTimeBankExtras?.clear();
+      this.prewarmedAutoTimeBankPreferences?.clear();
     }
   }
 
   protected override clearPrewarmedTimeBankForUser(userId: string): void {
-    this.prewarmedTimeBankExtras.delete(userId);
-    this.prewarmedAutoTimeBankPreferences.delete(userId);
+    this.prewarmedTimeBankExtras?.delete(userId);
+    this.prewarmedAutoTimeBankPreferences?.delete(userId);
   }
 
   private hasFreshPrewarmedTimeBankExtras(userId: string, now: number): boolean {
-    const entry = this.prewarmedTimeBankExtras.get(userId);
+    const entry = this.prewarmedTimeBankExtras?.get(userId);
     if (!entry) return false;
     if (now - entry.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS) return true;
-    this.prewarmedTimeBankExtras.delete(userId);
+    this.prewarmedTimeBankExtras?.delete(userId);
     return false;
   }
 
   private hasFreshPrewarmedAutoTimeBankPreference(userId: string, now: number): boolean {
-    const entry = this.prewarmedAutoTimeBankPreferences.get(userId);
+    const entry = this.prewarmedAutoTimeBankPreferences?.get(userId);
     if (!entry) return false;
     if (now - entry.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS) return true;
-    this.prewarmedAutoTimeBankPreferences.delete(userId);
+    this.prewarmedAutoTimeBankPreferences?.delete(userId);
     return false;
   }
 
@@ -3931,20 +3931,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             (map) => ({ ok: true as const, map }),
             () => ({ ok: false as const })
           );
+          const extrasMap = (this.prewarmedTimeBankExtras ??= new Map());
           for (const id of tbNewIds) {
             const entry = {
               at: now,
               result: settled.then((res) => {
                 if (!res.ok) {
-                  if (this.prewarmedTimeBankExtras.get(id) === entry) {
-                    this.prewarmedTimeBankExtras.delete(id);
+                  if (this.prewarmedTimeBankExtras?.get(id) === entry) {
+                    this.prewarmedTimeBankExtras?.delete(id);
                   }
                   return { ok: false as const };
                 }
                 return { ok: true as const, value: res.map.get(id) };
               }),
             };
-            this.prewarmedTimeBankExtras.set(id, entry);
+            extrasMap.set(id, entry);
           }
         }
       }
@@ -3954,20 +3955,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           (map) => ({ ok: true as const, map }),
           () => ({ ok: false as const })
         );
+        const prefsMap = (this.prewarmedAutoTimeBankPreferences ??= new Map());
         for (const id of prefIds) {
           const entry = {
             at: now,
             result: settled.then((res) => {
               if (!res.ok) {
-                if (this.prewarmedAutoTimeBankPreferences.get(id) === entry) {
-                  this.prewarmedAutoTimeBankPreferences.delete(id);
+                if (this.prewarmedAutoTimeBankPreferences?.get(id) === entry) {
+                  this.prewarmedAutoTimeBankPreferences?.delete(id);
                 }
                 return { ok: false as const };
               }
               return { ok: true as const, value: res.map.get(id) === true };
             }),
           };
-          this.prewarmedAutoTimeBankPreferences.set(id, entry);
+          prefsMap.set(id, entry);
         }
       }
     } catch {
@@ -4165,19 +4167,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         if (val !== undefined) combined.set(id, val);
         continue;
       }
-      const prewarmed = this.prewarmedTimeBankExtras.get(id);
+      const prewarmed = this.prewarmedTimeBankExtras?.get(id);
       if (
         prewarmed &&
         now - prewarmed.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS
       ) {
-        this.prewarmedTimeBankExtras.delete(id);
+        this.prewarmedTimeBankExtras?.delete(id);
         const res = await prewarmed.result;
         if (res.ok) {
           if (res.value !== undefined) combined.set(id, res.value);
           continue;
         }
       } else if (prewarmed) {
-        this.prewarmedTimeBankExtras.delete(id);
+        this.prewarmedTimeBankExtras?.delete(id);
       }
       missing.push(id);
     }
@@ -4214,19 +4216,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         combined.set(id, preparedMap.get(id) === true);
         continue;
       }
-      const prewarmed = this.prewarmedAutoTimeBankPreferences.get(id);
+      const prewarmed = this.prewarmedAutoTimeBankPreferences?.get(id);
       if (
         prewarmed &&
         now - prewarmed.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS
       ) {
-        this.prewarmedAutoTimeBankPreferences.delete(id);
+        this.prewarmedAutoTimeBankPreferences?.delete(id);
         const res = await prewarmed.result;
         if (res.ok) {
           combined.set(id, res.value);
           continue;
         }
       } else if (prewarmed) {
-        this.prewarmedAutoTimeBankPreferences.delete(id);
+        this.prewarmedAutoTimeBankPreferences?.delete(id);
       }
       missing.push(id);
     }
