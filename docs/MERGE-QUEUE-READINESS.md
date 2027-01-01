@@ -125,6 +125,8 @@ One repository variable, written by the ruleset writer and by nothing else:
 
 `scripts/ci/apply-main-ruleset.mjs --merge-queue=on` sets it to `on` after the `merge_queue` rule is in place, and `--merge-queue=off` sets it to `off` before the rule is removed (section 6.2 has the order). That is the whole interface between the writer and `ci.yml`: the name and the two values. Nobody sets it by hand, and no workflow writes it (the law reads every workflow and script for the name).
 
+The writer's side was built in parallel (pull request #15576, open when this was written) and leaves the name open as `MERGE_QUEUE_VARIABLE`, `null` until this section names it. Its value for this switch is `{ name: 'MAIN_MERGE_QUEUE', on: 'on', off: 'off' }`. Writing a variable needs "Variables: Read and write" on the writer's token. Until that constant is set the writer changes the rule alone, every pull request run stays complete, and the queue doubles the heavy runs: safe, and the reason not to leave the queue on without it.
+
 **The switch cannot claim a queue that is not there.** A light run is green without the heavy suites, which is safe only because the queue runs them before anything lands. So `on` is not believed by itself. In the job "What changed", the step `mode` starts only for a pull request while the variable is `on` (GitHub compares without regard to case, so the script checks the exact spelling again); `scripts/ci/pull-request-run-mode.mjs` then asks GitHub which rules apply to main (`GET /repos/{owner}/{repo}/rules/branches/main`, readable by the job's read-only token) and answers light only when a `merge_queue` rule is among them. A variable left `on` after the queue was removed by hand, or set before a ruleset write that failed, costs a warning on every run ("MAIN_MERGE_QUEUE IS ON BUT MAIN HAS NO MERGE QUEUE") and nothing else: every suite runs on the pull request.
 
 **No answer is not yes.** The step failed, timed out, was skipped, GitHub did not answer, the answer was not a list of rules, the pull request could not be read: the run is complete. The other direction does not exist: nothing in the step can make a draft, a superseded head, a merge-group run or a scheduled run lighter than it was, and the law runs every condition and gate to show it.
@@ -151,6 +153,8 @@ On `merge_group` the step never starts, `light` is empty, and everything the cha
 
 Between 1 and 3 the queue is still on, so nothing merges without the heavy suites. Switching on has no such order: until the variable is `on` and the rule is live, every run is complete.
 
+A writer that moves the variable and the rule in one operation (variable first, rule second) has the order right and skips step 2. Step 2 belongs between its two writes: `lightHeads()` is exported from the script for that, and `off` should not remove the rule while it names a pull request or cannot tell. Until the writer does that, run the script straight after `--merge-queue=off` and re-run every run it names; a pull request it names must not be merged before its re-run has finished. Listed in section 8.
+
 ### 6.3 What It Costs An Agent
 
 - **Later bad news.** A heavy-suite failure arrives after queueing (15 to 60 minutes) instead of after each push, and removes the pull request from the queue. `CI: full` is how an agent asks first.
@@ -173,7 +177,7 @@ Nothing below was run. Every ruleset change needs a short-lived token with "Admi
 
 1. Decide section 4's open point (lead, or jump the queue).
 2. Fix the money trigger's 300-file limit (section 8, first item), or accept that a deep queue will remove entries.
-3. Teach `scripts/ci/apply-main-ruleset.mjs` the queue: a `--merge-queue=on|off` argument that adds or omits the rule below, and a refusal to drop a live `merge_queue` rule unless `--merge-queue=off` is given (the same pattern as `--allow-drop`). Without this a later `--stage=2` would silently switch the queue off. Its law test moves with it. The same argument writes the repository variable `MAIN_MERGE_QUEUE` (section 6.1): `on` after the rule is live, `off` before it is removed, and between the two the three steps of section 6.2.
+3. Teach `scripts/ci/apply-main-ruleset.mjs` the queue: a `--merge-queue=on|off` argument that adds or omits the rule below, and a refusal to drop a live `merge_queue` rule unless `--merge-queue=off` is given (the same pattern as `--allow-drop`). Without this a later `--stage=2` would silently switch the queue off. Its law test moves with it.
 
 The rule (parameter names from GitHub's REST reference for repository rules):
 
@@ -239,5 +243,6 @@ Leave the queue on only with section 6's switch on as well (`MAIN_MERGE_QUEUE` =
 - **The live ruleset is not compared with the writer automatically.** They agreed on 2026-12-31 (read by hand). A check added by hand to the live ruleset is not seen by the new law.
 - **The flaky-failure rate of the required checks** was not measured; section 6 depends on it.
 - **Section 6 has never run light.** The switch is unset, so no run has been light and no merge group has run the heavy matrix. What is proven is by evaluating every condition and running every gate script of `ci.yml` as written (the law), by the workflow of the commit before giving the same answers with the switch off, and by real pull request runs after the merge starting the same jobs as before. That the job token can read main's rules was read once against GitHub with a read-only token on 2026-12-31; in a run it is first exercised when the variable is `on`, and a refusal there is a complete run.
-- **`MAIN_MERGE_QUEUE` is not set, and the writer does not set it yet.** The `--merge-queue=on|off` argument of `scripts/ci/apply-main-ruleset.mjs` is another change (section 7.1 step 3).
+- **`MAIN_MERGE_QUEUE` is not set, and the writer does not set it yet.** The `--merge-queue=on|off` argument of `scripts/ci/apply-main-ruleset.mjs` is another change (section 7.1 step 3), and its `MERGE_QUEUE_VARIABLE` has to be given the name and values of section 6.1.
+- **Nothing makes the writer wait for the light greens.** Section 6.2's step 2 (no open pull request green from a light run before the rule goes) is a script a person or the writer runs, not yet a refusal inside `--merge-queue=off`.
 - **Commit messages of group commits** (whether the "(#number)" suffix is kept) were not established; anything that parses a pull request number out of a main commit's subject should be checked in Stage B.
