@@ -137,6 +137,17 @@ groups:
           # hours, and one with a fifth of them at 18 of 21 (16 before). No series
           # from yesterday silences nothing.
           unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
+          # A FEW TABLES ARE NOT A RATIO (2027-01-01). The night floor is 3 to 8 tables,
+          # so 5 to 2 read as a collapse on December 28 at 3:47 AM and January 1 at 4:43 AM
+          # Chicago. The count must also be 12 tables below yesterday's low end. Measured on
+          # every minute of December 26 to January 1: when both ratios held on a healthy floor,
+          # the gap was 11 tables at most. Judged on lost tables, not on the size of the floor:
+          # the daily dip near 10:45 AM is from about 20 to 6, and fired on December 25.
+          # What this gives up is a loss of under 12 tables. A floor of any size on which no
+          # table can deal is HorseFleetCollapsed (15 minutes, critical), one that deals
+          # nothing SLOHandsAreNotBeingDealt, an engine that is gone EngineScrapeDown.
+          # No series from yesterday still silences nothing.
+          unless quantile_over_time(0.2, poker_active_tables[2h] offset 23h) - poker_active_tables < 12
         for: 15m
         labels:
           severity: warning
