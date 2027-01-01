@@ -127,7 +127,7 @@ Nothing below was run. Every ruleset change needs a short-lived token with "Admi
 
 1. Decide section 4's open point (lead, or jump the queue).
 2. Fix the money trigger's 300-file limit (section 8, first item), or accept that a deep queue will remove entries.
-3. Teach `scripts/ci/apply-main-ruleset.mjs` the queue: a `--merge-queue=on|off` argument that adds or omits the rule below, and a refusal to drop a live `merge_queue` rule unless `--merge-queue=off` is given (the same pattern as `--allow-drop`). Without this a later `--stage=2` would silently switch the queue off. Its law test moves with it.
+3. Done on 2026-12-31 (`tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts`): `scripts/ci/apply-main-ruleset.mjs` takes `--merge-queue=on|off`. Every run reads the live ruleset first and sends nothing when it cannot. Without the argument a live `merge_queue` rule is sent back unchanged, with its live parameters, so a later `--stage=2` no longer switches the queue off. `on` writes the rule below and is refused unless section 1's law passes on a tree whose workflows and CI scripts are main's. `off` removes the rule and needs neither. Every run prints the exact difference between the live ruleset and what it sends; `--dry-run` stops there. The repository variable of section 6 is an extension point in the writer (`MERGE_QUEUE_VARIABLE`, null until that step names it): once set, the rule and the variable change in one operation or not at all, the rule first when switching on and the variable first when switching off, so pull requests never run light without a queue behind them.
 
 The rule (parameter names from GitHub's REST reference for repository rules):
 
