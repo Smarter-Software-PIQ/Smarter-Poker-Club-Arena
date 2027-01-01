@@ -45,9 +45,11 @@ export function moments(now) {
     { name: 'the evening in Chicago, already tomorrow in UTC', at: at(0, 30) },
     { name: 'the last minutes before midnight Pacific in winter', at: at(7, 58, 30) },
     { name: 'the last minutes before midnight UTC', at: at(23, 58, 30) },
+    // Also the first hour of a UTC month and year, when "an hour ago" is last month's
+    // (it was 3:00 UTC until 2026-12-31, when a fixture failed from midnight to 1:00).
     {
-      name: 'the last evening of the year in Chicago',
-      at: new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1, 3, 0)),
+      name: 'the last evening of the year in Chicago, the first minutes of the next in UTC',
+      at: new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1, 0, 20)),
     },
     // A fixed date in a fixture, read by a page that takes the past 90 days.
     {

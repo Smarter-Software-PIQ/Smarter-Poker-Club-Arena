@@ -14,6 +14,7 @@
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import {
   recordDecisionArrivals,
+  turnOnTheAppsClock,
   tapLightningFold,
   verifyLightningFoldFrames,
 } from '../e2e/support/lightningFoldFrames';
@@ -358,7 +359,10 @@ function backend() {
   });
 }
 
-async function openRoom(page: Page, opts: { muted: boolean }): Promise<LightningEngine> {
+async function openRoom(
+  page: Page,
+  opts: { muted: boolean; stoppableClock?: boolean }
+): Promise<LightningEngine> {
   await signIn(page, backend());
   await page.addInitScript(
     ([room, cluster, club, muted]) => {
@@ -396,6 +400,7 @@ async function openRoom(page: Page, opts: { muted: boolean }): Promise<Lightning
     [ROOM, CLUSTER, CLUB, opts.muted] as const
   );
   await recordDecisionArrivals(page);
+  if (opts.stoppableClock) await page.clock.install();
   const engine = await LightningEngine.install(page);
   // The page reports each hand it had to ask again for, once, by name.
   page.on('console', (m) => {
@@ -496,7 +501,7 @@ for (const muted of [true, false]) {
 test('PLO5 decision survives a delayed start with every visible frame and card hit target recorded', async ({
   page,
 }, testInfo) => {
-  const engine = await openRoom(page, { muted: true });
+  const engine = await openRoom(page, { muted: true, stoppableClock: true });
   try {
     await firstHand(page, engine);
     const name = page.locator('.seat--hero .seat__name');
@@ -538,8 +543,7 @@ test('PLO5 decision survives a delayed start with every visible frame and card h
     engine.deal(102, 1, five);
     await expect(page.locator('.deal-animation__card')).toHaveCount(30);
     await expect(page.locator('.deal-animation')).toHaveCount(0);
-    const decisionAt = Date.now();
-    engine.publish(102, 1, decisionAt, 'plo5');
+    const decisionAt = await turnOnTheAppsClock(page, (at) => engine.publish(102, 1, at, 'plo5'));
     const picks = page.locator('.seat--hero .seat__cards--hero .seat__card-pick');
     await expect(picks).toHaveCount(5);
     const actions = page.locator('.action-panel--active button:enabled').first();
@@ -724,3 +728,67 @@ test('a late answer for the previous hand never replaces the live hand', async (
     engine.dispose();
   }
 });
+
+/* 2026-12-31. The decision budget above failed on a busy runner and passed on an idle one, so what it measures is
+   proved here on a page with nothing in it but the wait: an app that holds the controls back is refused however fast
+   the machine is, and a machine that stands still is not charged to the app. */
+for (const { says, hold, stall, kept } of [
+  { says: 'an app that shows the decision at once', hold: 0, stall: 0, kept: true },
+  { says: 'an app that holds it for 800 ms', hold: 800, stall: 0, kept: true },
+  { says: 'an app that holds it for 1,200 ms', hold: 1200, stall: 0, kept: false },
+  { says: 'a machine that stands still for 1,500 ms', hold: 0, stall: 1500, kept: true },
+]) {
+  test(`the turn budget is the app's own wait: ${says}`, async ({ page }) => {
+    await recordDecisionArrivals(page);
+    await page.addInitScript(() => {
+      (window as unknown as { machineNow: () => number }).machineNow =
+        performance.now.bind(performance);
+    });
+    await page.clock.install();
+    await page.route('**/turn-budget', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Turn</title>' })
+    );
+    await page.goto('turn-budget');
+    await page.evaluate(() => {
+      const nextFrame = window.lightningNextFrame!;
+      const proof: NonNullable<typeof window.lightningFoldProof> = {
+        frames: [],
+        running: true,
+        painted: async (count) => {
+          for (let n = 0; n < count; n++)
+            await new Promise<void>((done) => nextFrame(() => done()));
+        },
+      };
+      window.lightningFoldProof = proof;
+      const sample = () => {
+        proof.frames.push({
+          at: Date.now(),
+          canAct: document.querySelector('button') !== null,
+        } as (typeof proof.frames)[number]);
+        nextFrame(sample);
+      };
+      sample();
+    });
+    const turn = turnOnTheAppsClock(page, (turnStart) => {
+      void page.evaluate(
+        ([at, wait, still]) => {
+          window.lightningDecisionArrivals!.push({ at: Date.now(), turnStart: at });
+          const { machineNow } = window as unknown as { machineNow: () => number };
+          const until = machineNow() + still;
+          while (machineNow() < until);
+          const show = () => document.body.append(document.createElement('button'));
+          if (wait) setTimeout(show, wait);
+          else show();
+        },
+        [turnStart, hold, stall]
+      );
+    });
+    if (!kept) return expect(turn).rejects.toThrow('within one second of the turn');
+    const decisionAt = await turn;
+    const shownAt = await page.evaluate(
+      () => window.lightningFoldProof!.frames.find((frame) => frame.canAct)!.at
+    );
+    expect(shownAt - decisionAt).toBeGreaterThanOrEqual(hold);
+    expect(shownAt - decisionAt).toBeLessThan(hold + 100);
+  });
+}
