@@ -1,4 +1,4 @@
--- 20270101191500_the_receipt_waits_for_the_close_and_the_night_report_is_silent.sql
+-- 20270101191500_the_receipt_waits_and_the_night_report_is_silent.sql
 --
 -- THE RECEIPT WAITS FOR THE CLOSE, AND THE NIGHT REPORT IS SILENT (2027-01-01). Installs after
 -- 20270101190500_the_monday_close_is_judged_when_it_is_finished, and refuses without it.

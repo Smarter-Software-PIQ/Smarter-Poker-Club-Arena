@@ -10,7 +10,7 @@ import { DAN, UNION, monday, startMondayClose } from '../helpers/mondayClose';
  * The nightly attestation told him "all green" or counted open incidents. The weekly close
  * receipt ran at 4:30 AM, before any of the last four closes was complete.
  */
-const MIGRATION = migration('_the_receipt_waits_for_the_close_and_the_night_report_is_silent.sql');
+const MIGRATION = migration('_the_receipt_waits_and_the_night_report_is_silent.sql');
 const VERSION = '20270101191500';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
