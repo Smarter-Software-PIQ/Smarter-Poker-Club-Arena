@@ -96,6 +96,12 @@ describe('the club attention alerts', () => {
     expect(evaluate.match(/public\.fn_raise_notification\(/g)).toHaveLength(2);
     expect(evaluate).not.toMatch(/INSERT INTO public\.(notifications|push_outbox)/);
     expect(evaluate.match(/'member_attention'/g)).toHaveLength(2);
+    // The shared delivery rule (20270101041530) judges a notice that names a table
+    // or an event by that game's union. These name the club only, whose owner of
+    // record is the recipient, so the rule always lets them through.
+    expect(evaluate).not.toMatch(/'(table_id|tableId|tournament_id|tournamentId)'/);
+    expect(evaluate.match(/'club_id', p_club_id/g)).toHaveLength(2);
+    expect(file('20270101041530_')).toContain('v_house.owner_id = p_user');
     const map = file('20270101040852_');
     expect(map).toContain("('member_attention', 'member_attention'),");
     expect(resolveNotificationMuteTarget({ type: 'member_attention' })).toEqual({

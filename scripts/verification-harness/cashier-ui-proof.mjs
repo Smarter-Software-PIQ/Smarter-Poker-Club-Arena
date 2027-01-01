@@ -224,7 +224,8 @@ export async function pin(file, environment = process.env) {
   const source = git('rev-parse', 'HEAD');
   if (source !== environment.GITHUB_SHA)
     throw new Error('Verification checkout differs from its admitted source.');
-  git('fetch', '--no-tags', '--filter=blob:none', 'origin', 'main');
+  // No blob filter: in a complete clone it would stay in the config every worktree shares.
+  git('fetch', '--no-tags', 'origin', 'main');
   git('merge-base', '--is-ancestor', source, 'origin/main');
   git('merge-base', '--is-ancestor', CASE_FIX, source);
   const endpoints = [];

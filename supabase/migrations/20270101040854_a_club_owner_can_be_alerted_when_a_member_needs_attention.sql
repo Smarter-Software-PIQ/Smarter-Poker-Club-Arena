@@ -265,8 +265,12 @@ BEGIN
         public.fn_notify_display_name(r.member_id) || ' Is Down '
           || to_char(r.down, 'FM999,999,999,990.00') || ' At ' || r.table_name,
         v_link,
+        -- The row names the club and no table: the shared delivery rule
+        -- (20270101041530) then judges it by the club, whose owner of record is
+        -- this recipient by construction. A table id would make it judge by the
+        -- table's union instead.
         jsonb_build_object('kind', 'stuck', 'club_id', p_club_id, 'club_name', v_club_name,
-                           'member_id', r.member_id, 'table_id', r.table_id, 'down', r.down));
+                           'member_id', r.member_id, 'table_name', r.table_name, 'down', r.down));
       v_sent := v_sent + 1;
     END IF;
   END LOOP;

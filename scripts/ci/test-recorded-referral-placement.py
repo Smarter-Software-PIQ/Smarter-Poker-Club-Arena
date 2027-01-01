@@ -38,7 +38,10 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql',
                            '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
                            '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql',
-                           '20270101040852_the_bell_knows_the_member_attention_alerts.sql']
+                           '20270101040852_the_bell_knows_the_member_attention_alerts.sql',
+                           # Keeps a club's or a game's notice inside its club. A join notice is
+                           # its recipient's own, so every notice and push below is unchanged.
+                           '20270101041530_a_club_notification_stays_inside_its_club.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -731,6 +734,22 @@ try:
             # otherwise outside this chain, so run its own map step, byte for byte.
             step = (MIG / '20261223210607_owner_push_alert_on_four_verified_referrals.sql').read_text()
             q('DO $edit_pref_key$' + step.split('DO $edit_pref_key$', 1)[1].split('END $edit_pref_key$;', 1)[0] + 'END $edit_pref_key$;')
+        if successor == '20270101041530_a_club_notification_stays_inside_its_club.sql':
+            # Production's guard has learnt the join receipts since, which this chain
+            # does not write. So its helpers run byte for byte, and its question is put
+            # in the guard this chain has: the same text, in front of the same row.
+            q((ROOT / 'scripts/ci/fixtures/messenger-notification/club-notice.sql').read_text())
+            sql = (MIG / successor).read_text()
+            q(sql[sql.index('CREATE OR REPLACE FUNCTION smarter_private.notification_audience('):
+                  sql.index('CREATE OR REPLACE FUNCTION public.fn_notification_delivery_guard()')])
+            question = sql[sql.index('  IF NOT smarter_private.club_notice_may_reach(NEW.type'):]
+            question = question[:question.index('END IF;') + len('END IF;')]
+            guard = q("SELECT pg_get_functiondef('public.fn_notification_delivery_guard()'::regprocedure)")
+            check('the guard of this chain takes the question once', guard.count('\nBEGIN\n') == 1)
+            q(guard.replace('\nBEGIN\n', '\nBEGIN\n' + question + '\n') + ';')
+            # A join notice reads no game; the later steps bring their own tables.
+            q('DROP TABLE public.tournaments, public.tables, public.tournament_players, public.table_seats')
+            continue
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}')") == FRIEND)
