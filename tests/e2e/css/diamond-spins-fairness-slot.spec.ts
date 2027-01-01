@@ -69,7 +69,7 @@ for (const [size, width, height] of [
     await expect(verdict).toHaveText(/^Verified/);
     await expect.soft(panel.last().locator('.sc__pill')).toHaveText('Verified');
     const [r, g, b] = await verdict.evaluate((node) =>
-      (getComputedStyle(node).color.match(/\d+/g) ?? []).map(Number)
+      (getComputedStyle(node).webkitTextFillColor.match(/\d+/g) ?? []).map(Number)
     );
     expect.soft(g > r && g > b, `rgb(${r}, ${g}, ${b}) is green`).toBe(false);
 
