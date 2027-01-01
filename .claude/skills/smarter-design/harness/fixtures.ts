@@ -862,6 +862,72 @@ export const rpcFixtures: Record<string, unknown> = {
       })),
     };
   },
+  /* Club Data (route data): the viewer reads the whole club, with three
+     games in the window. */
+  fn_ca_club_data_scope: 'club',
+  ca_club_data_screen: (args: unknown) => {
+    const { p_start = '2026-12-31', p_end = '2026-12-31' } = (args ?? {}) as {
+      p_start?: string;
+      p_end?: string;
+    };
+    return {
+      range: { start: p_start, end: p_end, days: 1 },
+      scope: 'club',
+      club_name: 'Kings Club',
+      reporting_scope: 'club',
+      summary: { games: 3, total_winnings: -412.35, mtt_winnings: 180, fee: 96.4, players: 41 },
+      rows: (
+        [
+          ['CASH', 't-2', 'PLO Madness', 'PLO', '0.50/1', 41.2, -188.1, 14],
+          ['CASH', 't-3', 'NLH Classic', 'NLH', '1/2', 33.7, -404.25, 11],
+          ['MTT', 'ev-1', 'Midday Free Buy', 'NLH', null, 21.5, 180, 180],
+        ] as const
+      ).map(([kind, id, name, variant, blinds, fee, winnings, players]) => ({
+        kind,
+        id,
+        name,
+        variant,
+        blinds,
+        started_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        activity_at: new Date(Date.now() - 600_000).toISOString(),
+        status: 'running',
+        fee,
+        winnings,
+        players,
+        live: kind === 'CASH',
+      })),
+      generated_at: new Date().toISOString(),
+    };
+  },
+  /* Where Sessions End (ca_club_dropoff_report): the pages members were on
+     when their session ended, last 24 hours; `share` is ended_here / sessions. */
+  ca_club_dropoff_report: (args: unknown) => {
+    const pages = (
+      [
+        ['Club Arena', 'Lobby', 412, 66],
+        ['Club Arena', 'Cashier', 118, 41],
+        ['Club Arena', 'Tournament Lobby', 302, 28],
+        ['World Hub', 'Trivia', 141, 24],
+        ['Club Arena', 'Promotions', 96, 21],
+        ['Club Arena', 'Player Stats', 87, 13],
+        ['World Hub', 'Video Library', 63, 9],
+        ['Club Arena', 'Leaderboard', 71, 7],
+        ['Club Arena', 'Rewards', 34, 4],
+        ['Club Arena', 'Hand History', 27, 3],
+      ] as const
+    ).map(([area, page, visits, ended_here]) => ({ area, page, visits, ended_here }));
+    const sessions = pages.reduce((sum, page) => sum + page.ended_here, 0);
+    return {
+      show_locations: true,
+      days: (args as { p_days?: number } | undefined)?.p_days ?? 1,
+      history_hours: 24,
+      sessions,
+      pages: pages.map((page) => ({
+        ...page,
+        share: Math.round((page.ended_here / sessions) * 1000) / 1000,
+      })),
+    };
+  },
   /* The field of the one tournament seat above (Avg Stack, Players Left). */
   fn_tournament_hud_summary: (args: unknown) =>
     (args as { p_tournament_id?: string } | undefined)?.p_tournament_id === 'ev-1'
