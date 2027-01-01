@@ -18,6 +18,8 @@
  *      (2026-10-31, 2026-12-26) still leads a board and is pinned by its own
  *      laws; below it, and inside it, this order decides.
  */
+import { prioritizeTournamentFavorites } from '../src/components/lobby/tournamentFavoriteOrder';
+import { compareTournamentLobbyRow } from '../src/pages/tournament/tournamentLobbyOrder';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -185,5 +187,50 @@ describe('every tournament list is in the shared start order', () => {
     expect(compareTournamentLobbyRow(lobbyRow('a', 60), lobbyRow('b', 60), NOW)).toBeLessThan(0);
     expect(compareTournamentLobbyRow(lobbyRow('b', 60), lobbyRow('a', 60), NOW)).toBeGreaterThan(0);
     expect(compareTournamentLobbyRow(lobbyRow('z', 30), lobbyRow('a', 60), NOW)).toBeLessThan(0);
+  });
+});
+
+/* The board of 2027-01-01 at 2 AM Chicago, as production held it. The Nightly
+   35K and the 100 Chip Mystery Bounty are host pinned and stood above the 8 AM
+   game all day. Owner: "they should never be in a random order". */
+describe('a host pin never moves a scheduled event off the clock', () => {
+  it('the live Midway board reads in start order on both lobbies', () => {
+    const now = Date.parse('2027-01-01T08:00:00Z');
+    const board = [
+      ['Nightly 35K (NLH)', '2027-01-02T01:00:00Z', true],
+      ['100 Chip Mystery Bounty (NLH)', '2027-01-02T03:00:00Z', true],
+      ['Midday Free Buy (NLH)', '2027-01-01T18:30:00Z', false],
+      ['Sunrise Bounty (NLH)', '2027-01-01T14:00:00Z', false],
+      ['7 Chip Turbo (NLH)', '2027-01-01T21:15:00Z', false],
+    ] as const;
+    const expected = [...board].sort((a, b) => a[1].localeCompare(b[1])).map((r) => r[0]);
+
+    const page = board.map(([name, startTime, isPinned]) => ({
+      id: name,
+      name,
+      status: 'REGISTERING',
+      startTime,
+      isPinned,
+    })) as unknown as Parameters<typeof compareTournamentLobbyRow>[0][];
+    expect(page.sort((a, b) => compareTournamentLobbyRow(a, b, now)).map((r) => r.name)).toEqual(
+      expected
+    );
+
+    const club = [...board]
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([name, startTime, featured]) => ({
+        id: name,
+        name,
+        kind: 'mtt',
+        status: 'registering',
+        startTime,
+        featured,
+        raw: {},
+      })) as unknown as Parameters<typeof prioritizeTournamentFavorites>[0];
+    expect(
+      prioritizeTournamentFavorites(club, new Set(), new Set(club.filter((e) => e.featured))).map(
+        (e) => e.name
+      )
+    ).toEqual(expected);
   });
 });
