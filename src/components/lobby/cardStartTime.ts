@@ -1,14 +1,18 @@
 /**
  * THE START TIME ON A TOURNAMENT CARD (owner, 2027-01-01): "Tournaments cards
  * should have the 'starts in' count down clock but also have the 'Displayed
- * Starting Time' based on there location."
+ * Starting Time' based on there location." and, choosing the layout the same
+ * day: "use the first one with the 'starting time' on top. but make sure the
+ * count down clock is centered under the starts at time. and make sure the
+ * starting time is displayed by the users time zone they are currently in."
  *
- * "Their location" is the viewer's own time zone as the browser reports it.
- * Nothing asks for a position and nothing is stored: Intl already formats in
- * the device zone, which is also what every other clock in the lobby does
- * (StartsCell, the exact-start toggle). There is no player time-zone setting
- * in Club Arena; when one exists, pass it as `timeZone` here and every card
- * follows.
+ * The zone is the one the viewer's device is in NOW: `viewerTimeZone()` asks
+ * Intl on every call, so a player who travels sees the new local time on the
+ * card's next render (the card re-renders every second from the shared tick).
+ * It is never the club's zone, nothing asks for a position, and nothing is
+ * stored. Club Arena has no player time-zone setting (searched 2027-01-01:
+ * the only fixed zones in the lobby are the club's own schedule day in
+ * lobbyDay.ts and lateRegCountdown.ts, which decide dates, not this display).
  *
  * The card prints the clock time alone when the event starts on the viewer's
  * own calendar day ("12:30 PM"), the weekday when it starts on another day
@@ -18,20 +22,17 @@
  * shows it ("12:30 PM CST") one tap away.
  */
 
-/**
- * Where the start time prints on a scheduled tournament card.
- *  - `label`  (Option A): the countdown's own label, "Starts 12:30 PM" over the clock.
- *  - `cell`   (Option B): its own "Start Time" cell between Starts In and Entries.
- *  - `banner` (Option C): a chrome time chip in the upper-right corner of the art.
- *  - `off`: the card as it was before 2027-01-01.
- */
-export type CardStartTimeLayout = 'label' | 'cell' | 'banner' | 'off';
-
-/** The layout every card uses unless its board passes another (LobbyRowContext.startTimeLayout). */
-export const CARD_START_TIME_LAYOUT: CardStartTimeLayout = 'label';
+/** The IANA zone the viewer's device is in at this moment; undefined when the runtime cannot say. */
+export function viewerTimeZone(): string | undefined {
+  try {
+    return new Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface CardStartTimeOptions {
-  /** IANA zone. Omitted: the viewer's device zone. */
+  /** IANA zone, for tests. Omitted: the zone the viewer's device is in now. */
   timeZone?: string;
 }
 
@@ -73,8 +74,9 @@ export function formatCardStartTime(
   const startMs = instant(start);
   const nowMs = instant(now);
   if (!Number.isFinite(startMs) || !Number.isFinite(nowMs)) return null;
-  const at = partsIn(startMs, options.timeZone);
-  const today = partsIn(nowMs, options.timeZone);
+  const timeZone = options.timeZone ?? viewerTimeZone();
+  const at = partsIn(startMs, timeZone);
+  const today = partsIn(nowMs, timeZone);
   if (!at || !today) return null;
   const time = `${at.hour}:${at.minute} ${at.dayPeriod}`;
   if (at.year === today.year && at.month === today.month && at.day === today.day) return time;
@@ -82,22 +84,4 @@ export function formatCardStartTime(
   const ahead = startMs - nowMs;
   if (ahead > 0 && ahead < 6 * DAY_MS) return `${at.weekday} ${time}`;
   return `${at.month} ${at.day} ${time}`;
-}
-
-/** The full local date, time and zone, for a title or a screen reader. */
-export function describeCardStartTime(
-  start: string | number | Date | null | undefined,
-  options: CardStartTimeOptions = {}
-): string | null {
-  const startMs = instant(start);
-  if (!Number.isFinite(startMs)) return null;
-  try {
-    return new Date(startMs).toLocaleString('en-US', {
-      timeZone: options.timeZone,
-      dateStyle: 'full',
-      timeStyle: 'long',
-    });
-  } catch {
-    return null;
-  }
 }

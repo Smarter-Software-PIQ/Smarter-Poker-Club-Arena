@@ -1,7 +1,5 @@
 import type { LobbyEntry } from './lobbyEntries';
 
-import type { CardStartTimeLayout } from './cardStartTime';
-
 export interface LobbyRowContext {
   waitlistedIds: Set<string>;
   seatedIds: Set<string>;
@@ -18,11 +16,6 @@ export interface LobbyRowContext {
   /** Sender's Share & Invite code for chip clubs (attached as ?i=<CODE> on row invites). */
   inviteCode?: string | null;
   spinTopTierLive?: boolean;
-  /**
-   * Where a scheduled tournament card prints its local start time
-   * (cardStartTime.ts). Omitted: CARD_START_TIME_LAYOUT.
-   */
-  startTimeLayout?: CardStartTimeLayout;
   actionBusy?: boolean;
   /**
    * Why a seat cannot be taken here, when that is true of the whole board

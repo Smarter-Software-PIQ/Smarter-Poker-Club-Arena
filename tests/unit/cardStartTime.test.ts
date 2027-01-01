@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import {
-  CARD_START_TIME_LAYOUT,
-  describeCardStartTime,
-  formatCardStartTime,
-} from '../../src/components/lobby/cardStartTime';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatCardStartTime, viewerTimeZone } from '../../src/components/lobby/cardStartTime';
+
+const ORIGINAL_TZ = process.env.TZ;
+afterEach(() => {
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = ORIGINAL_TZ;
+});
 
 const CHICAGO = { timeZone: 'America/Chicago' };
 
@@ -68,7 +70,6 @@ describe('the start time a tournament card prints in the viewer zone', () => {
     expect(
       formatCardStartTime('2027-01-01T18:30:00Z', now, { timeZone: 'Mars/Olympus' })
     ).toBeNull();
-    expect(describeCardStartTime('not a date')).toBeNull();
   });
 
   it('uses plain spaces, so the label never carries a narrow no-break space', () => {
@@ -80,15 +81,30 @@ describe('the start time a tournament card prints in the viewer zone', () => {
     expect(text).toMatch(/^[A-Za-z0-9: ]+$/);
   });
 
-  it('falls back to the device zone when none is passed', () => {
+  it('uses the zone the device is in when none is passed', () => {
     const now = Date.parse('2027-01-01T06:53:00Z');
-    const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(formatCardStartTime('2027-01-02T18:30:00Z', now)).toBe(
-      formatCardStartTime('2027-01-02T18:30:00Z', now, { timeZone: device })
+      formatCardStartTime('2027-01-02T18:30:00Z', now, { timeZone: viewerTimeZone() })
     );
   });
 
-  it('ships Option A until the owner chooses', () => {
-    expect(CARD_START_TIME_LAYOUT).toBe('label');
+  it('follows a traveller: the next call after the device changes zone prints the new local time', () => {
+    // Owner, 2027-01-01: "displayed by the users time zone they are currently in".
+    const start = '2027-01-02T01:00:00Z';
+    const now = Date.parse('2027-01-01T20:00:00Z');
+    process.env.TZ = 'America/Chicago';
+    expect(viewerTimeZone()).toBe('America/Chicago');
+    expect(formatCardStartTime(start, now)).toBe('7:00 PM');
+    process.env.TZ = 'America/Los_Angeles';
+    expect(viewerTimeZone()).toBe('America/Los_Angeles');
+    expect(formatCardStartTime(start, now)).toBe('5:00 PM');
+    process.env.TZ = 'Asia/Manila';
+    expect(formatCardStartTime(start, now)).toBe('9:00 AM');
+  });
+
+  it('keeps no zone of its own: the module stores nothing between calls', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync('src/components/lobby/cardStartTime.ts', 'utf8');
+    expect(source).not.toMatch(/localStorage|sessionStorage|America\/|^(const|let) \w*[zZ]one\b/m);
   });
 });

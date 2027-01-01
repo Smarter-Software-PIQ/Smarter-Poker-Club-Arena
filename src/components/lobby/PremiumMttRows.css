@@ -2270,18 +2270,27 @@
 }
 
 /* THE LOCAL START TIME ON A SCHEDULED CARD (owner, 2027-01-01; cardStartTime.ts).
-   Three placements share one switch. Each only adds to the card: the countdown,
-   the Entries cell and the status pill keep their own rules above. */
-
-/* Option A, `label`: the countdown's label carries the time on one line. The
-   schedule cell takes the width "Starts Sat 12:30 PM" needs from the slack
-   beside the status pill; no type gets smaller. */
+   The countdown's label carries the time on one line, "Starts 12:30 PM", and
+   the countdown is centred under it (owner, same day: "make sure the count
+   down clock is centered under the starts at time"). The clock is as wide as
+   its longer line and stays at the left of its cell, so the two lines centre
+   on each other and nothing else on the card moves. The schedule cell takes
+   the width "Starts Sat 12:30 PM" needs from the slack beside the status
+   pill; no type gets smaller. */
 .has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
   white-space: nowrap;
+  /* Air before the Entries rule for the longest label, "Starts Jan 9 12:30 PM". */
+  margin-right: 5px;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock {
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  text-align: center;
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]:has([data-start-label]) {
   grid-template-columns:
-    minmax(0, 43fr) minmax(max-content, 19fr)
+    minmax(max-content, 43fr) minmax(max-content, 19fr)
     minmax(max-content, 38fr);
 }
 .has-premium-chassis
@@ -2299,69 +2308,18 @@
   .premium-lobby-clock__label {
   letter-spacing: 0;
 }
-
-/* Option B, `cell`: Start Time stands between the countdown and Entries, behind
-   the same hairline that separates Entries. The row gives the schedule cell the
-   room two readouts need and Entries keeps its own two rules. */
-.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]:has(.premium-lobby-start-time) {
-  grid-template-columns: 54fr 17fr 29fr;
-}
-.has-premium-chassis tbody tr[data-id] .premium-lobby-start-time .premium-lobby-clock__value {
-  white-space: nowrap;
-}
-.has-premium-chassis tbody tr[data-id] .lt-name__meta:has(.premium-lobby-start-time) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 0;
-}
-.has-premium-chassis tbody tr[data-id] .lt-name__startpart {
-  display: flex;
-  align-self: stretch;
-  align-items: center;
-  min-width: 0;
-  padding-left: clamp(6px, 2cqw, 16px);
-  background: linear-gradient(#43afff, #43afff) left center / 1px 55% no-repeat;
-}
-.has-premium-chassis tbody tr[data-id] .premium-lobby-start-time {
-  min-width: 0;
-}
-
-/* Option C, `banner`: a chrome-rimmed time chip tucked into the upper-right
-   corner of the art, in the status pill's own family (same glass, same rim
-   weight, same italic face), so it never reads as a second frame. The event
-   name is anchored to the bottom-left of the art and never reaches it. */
-.has-premium-chassis .lt-start-chip {
-  position: absolute;
-  z-index: 2;
-  top: clamp(6px, 1.9cqi, 12px);
-  right: clamp(6px, 1.9cqi, 12px);
-  padding: 0.3em 0.72em 0.26em;
-  border: 1px solid #c6cbd0;
-  border-radius: 2em;
-  background: linear-gradient(#0d3f8fe6, #001a4fe6 58%, #000d2be6);
-  box-shadow:
-    inset 0 1px 0 #ffffff59,
-    inset 0 -1px 2px #2185ff99,
-    0 2px 6px #000000b3;
-  font:
-    italic 800 clamp(12px, 3.3cqi, 20px)/1.12 Arial,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  color: #f0f8ff;
-  text-shadow: 0 1px 5px #2789d6;
-  white-space: nowrap;
-  pointer-events: none;
-}
-/* A sponsor's mark owns that corner when an event carries one. */
-.has-premium-chassis .mtt-scene:has(.mtt-badge--sponsorUrl) .lt-start-chip {
-  right: auto;
-  left: clamp(6px, 1.9cqi, 12px);
-}
-.has-premium-chassis
-  .mtt-scene:has(.mtt-badge--logoUrl):has(.mtt-badge--sponsorUrl)
-  .lt-start-chip {
-  left: 50%;
-  transform: translateX(-50%);
+/* A 320px phone: the longest label still clears the Entries rule and the pill
+   stays on the card. Measured 2027-01-01 at 320, 375 and 430. */
+@container (max-width: 350px) {
+  .has-premium-chassis
+    tbody
+    tr[data-mtt-artwork]
+    + tr[data-id]
+    [data-start-label]
+    .premium-lobby-clock__label {
+    font-size: 9.5px;
+  }
+  .has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+    margin-right: 2px;
+  }
 }
