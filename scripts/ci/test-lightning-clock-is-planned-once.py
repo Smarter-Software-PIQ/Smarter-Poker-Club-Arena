@@ -4,6 +4,13 @@
 The SQL functions 20261225162410 replaced are read from the migrations that made them, checked by the md5 of
 their bodies, and run over the same rows as the new ones: every ruled and unruled game, at 100 instants that
 cover ramp, window, peak, taper, weekend and both daylight-saving nights.
+
+THE CLOCK IS PINNED (2026-12-31). Five of the questions read the clock themselves. The old answers were taken, the
+migration was applied, and the new answers were taken up to minutes later: when a half hour passed in between, a
+taper step or a window's end had passed too, and the check called the functions different for an hour's difference of
+its own. Every reading of the clock in the fixture, the old functions and the migration is now one pinned instant, so
+both are asked at exactly the same moment, and they are asked at each of the moments in PINS: on, and a hair before, a
+half hour, an hour, midnight, a month's end and a daylight-saving change.
 """
 import hashlib
 import importlib.util
@@ -11,6 +18,16 @@ import re
 import tempfile
 from pathlib import Path
 
+PINS = [
+    '2026-12-23 20:10:17+00',          # an ordinary afternoon
+    '2026-12-23 20:29:59.999+00', '2026-12-23 20:30:00+00',    # the half hour
+    '2026-12-23 20:59:59.999+00', '2026-12-23 21:00:00+00',    # the hour
+    '2026-12-31 23:59:59.999+00', '2027-01-01 00:00:00+00',    # midnight and the month's end, UTC
+    '2027-01-01 05:59:59.999+00', '2027-01-01 06:00:00+00',    # the same in Chicago
+    '2026-11-01 06:59:59.999+00', '2026-11-01 07:00:00+00',    # the clocks go back
+]
+# The fleet reading takes seconds the old way and reads only how old an event is, which is the same at every pin.
+PINS_OF = {'fn_ca_horse_fleet_metrics': [PINS[0], '2027-01-01 00:00:00+00']}
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / 'supabase/migrations'
 spec = importlib.util.spec_from_file_location('foundation', ROOT / 'scripts/ci/test-multi-day-stage-foundation.py')
@@ -64,10 +81,6 @@ INSERT INTO public.cash_lightning_prime_time SELECT id, 'America/Chicago', (ARRA
   (ARRAY['01:00','23:30','02:30'])[1+n%3]::time, (n%4)*15, 6, 12+(n%5)::int*6, n%8<>0,
   CASE WHEN n%2=0 THEN '20:30'::time END, CASE WHEN n%2=0 THEN '22:30'::time END, 36, (n%3)*30,
   CASE WHEN n%3=0 THEN '03:00'::time END FROM public.games WHERE n<=40;
--- Ten games are inside their window now and five are tapering now, for the questions that read the clock themselves.
-INSERT INTO public.cash_lightning_prime_time SELECT id, 'UTC', ((now() AT TIME ZONE 'UTC') - interval '5 hours')::time,
-  ((now() AT TIME ZONE 'UTC') + CASE WHEN n<=50 THEN interval '3 hours' ELSE interval '-10 minutes' END)::time, 0, 6, 24, true, NULL, NULL, NULL, 600, NULL
-  FROM public.games WHERE n BETWEEN 41 AND 55;
 INSERT INTO public.profiles SELECT md5(random()::text)::uuid, (ARRAY[true,true,true,false,NULL])[1+n%5] FROM generate_series(1,600) n;
 INSERT INTO public.tables SELECT md5(random()::text)::uuid, g.id, NULL, k=5, (ARRAY['live','opening','closed','breaking',NULL])[1+(g.n+k)%5],
   CASE WHEN random()<0.6 THEN now()-make_interval(mins=>(random()*90)::int) END FROM public.games g, generate_series(1,5) k WHERE g.n<=55;
@@ -99,17 +112,29 @@ INSERT INTO public.accounting_tournament_fee_batches SELECT r.id, CASE WHEN t.n%
   FROM public.rake_records r JOIN (SELECT id, row_number() OVER (ORDER BY id) n FROM public.tournaments) t ON t.id=r.tournament_id WHERE t.n%4<>0 OR random()<0.95;
 ANALYZE;
 """
-# Some questions read the clock themselves, in whole minutes, and the old answers and the new ones are read minutes
-# apart on a slow runner. Those start from the same ages, half a minute from the nearest boundary. A question asked
-# at a fixed instant keeps the fixed dates.
+# Ten games are inside their window now and five are tapering now, for the questions that read the clock themselves,
+# and a seat or an event is as old as it was, whichever instant "now" is. A question asked at a fixed instant keeps
+# the fixed dates.
 DATES = """
 ALTER TABLE public.tournaments ADD COLUMN was timestamptz, ADD COLUMN age interval;
-UPDATE public.tournaments SET was = updated_at, age = date_trunc('minute', now() - updated_at + interval '30 seconds') + interval '30 seconds';
+UPDATE public.tournaments SET was = updated_at, age = now() - updated_at;
 ALTER TABLE public.tables ADD COLUMN was timestamptz, ADD COLUMN age interval;
-UPDATE public.tables SET was = last_human_seen_at, age = date_trunc('minute', now() - last_human_seen_at + interval '30 seconds') + interval '30 seconds';
+UPDATE public.tables SET was = last_human_seen_at, age = now() - last_human_seen_at;
 """
 FIXED_DATES = 'UPDATE public.tournaments SET updated_at = was; UPDATE public.tables SET last_human_seen_at = was;'
-SAME_AGES = 'UPDATE public.tournaments SET updated_at = now() - age; UPDATE public.tables SET last_human_seen_at = now() - age;'
+AS_OF_NOW = """
+UPDATE public.tournaments SET updated_at = now() - age; UPDATE public.tables SET last_human_seen_at = now() - age;
+DELETE FROM public.cash_lightning_prime_time WHERE game_id IN (SELECT id FROM public.games WHERE n BETWEEN 41 AND 55);
+INSERT INTO public.cash_lightning_prime_time SELECT id, 'UTC', ((now() AT TIME ZONE 'UTC') - interval '5 hours')::time,
+  ((now() AT TIME ZONE 'UTC') + CASE WHEN n<=50 THEN interval '3 hours' ELSE interval '-10 minutes' END)::time, 0, 6, 24, true, NULL, NULL, NULL, 600, NULL
+  FROM public.games WHERE n BETWEEN 41 AND 55;
+"""
+# The instant every reading of the clock answers. The two keep the kind of function they stand in for, because a
+# planner may fold a stable one and may not fold a volatile one.
+PINNED = """
+CREATE OR REPLACE FUNCTION public.pinned_now() RETURNS timestamptz LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN timestamptz '%(at)s'; END $$;
+CREATE OR REPLACE FUNCTION public.pinned_clock() RETURNS timestamptz LANGUAGE plpgsql VOLATILE AS $$ BEGIN RETURN timestamptz '%(at)s'; END $$;
+"""
 AT = 'public.games g CROSS JOIN public.instants i'
 # The clock is asked for every game at every instant. What only passes its answer on is asked for every game and
 # every instant, but not every pair: the old body costs 11 ms a call on Linux, as it did in production.
@@ -142,8 +167,17 @@ def old_source(version, name, body_md5):
         start = match.start() + tag.end()
         end = text.index(tag.group(1), start)
         if hashlib.md5(text[start:end].encode()).hexdigest() == body_md5:
-            return text[match.start():end] + tag.group(1) + ';'
+            return 'CREATE OR REPLACE ' + text[text.index('FUNCTION', match.start()):end] + tag.group(1) + ';'
     raise SystemExit('%s: the body production ran is not in %s' % (name, version))
+
+
+def pinned(sql):
+    """The same SQL with its clock pinned. How long a running query has run is a real duration, and stays one."""
+    sql = re.sub(r'\bclock_timestamp\(\)(?! - a\.query_start)', 'public.pinned_clock()', sql)
+    sql = re.sub(r'\b(?:now|transaction_timestamp|statement_timestamp)\(\)', 'public.pinned_now()', sql)
+    if re.search(r'\b(?:CURRENT_(?:TIMESTAMP|DATE|TIME)|LOCALTIME(?:STAMP)?|timeofday)\b', sql, re.I):
+        raise SystemExit('this SQL reads the clock in a way the pin does not cover')
+    return sql
 
 
 def check(value, message):
@@ -157,29 +191,50 @@ def main():
         c = base.Cluster(directory)
         try:
             c.start()
-            c.psql(FIXTURE)
-            c.psql(DATES)
-            for version, name, body_md5 in BEFORE:
-                c.psql(old_source(version, name, body_md5))
+            c.psql(PINNED % {'at': PINS[0]})
+            c.psql(pinned(FIXTURE))
+            c.psql(pinned(DATES))
+            bodies = {'before': [old_source(*old) for old in BEFORE], 'after': [MIGRATION.read_text()]}
             answers, timed, distinct = {}, {}, {}
-            for phase in ('before', 'after'):
-                for name, (call, rows, order) in ASKED.items():
-                    c.psql(FIXED_DATES if 'i.at' in call else SAME_AGES)
-                    answers[phase, name], distinct[name] = c.val(
-                        "SELECT md5(string_agg(coalesce(a.v,'-'),',' ORDER BY a.o))||' '||count(DISTINCT a.v) FROM (SELECT (%s)::text AS v, row_number() OVER (ORDER BY %s) AS o FROM %s OFFSET 0) a"
-                        % (call, order, rows)).split()
+
+            def ask(phase, name, at):
+                call, rows, order = ASKED[name]
+                answers[phase, name, at], count = c.val(
+                    "SELECT md5(string_agg(coalesce(a.v,'-'),',' ORDER BY a.o))||' '||count(DISTINCT a.v) FROM (SELECT (%s)::text AS v, row_number() OVER (ORDER BY %s) AS o FROM %s OFFSET 0) a"
+                    % (call, order, rows)).split()
+                distinct[name] = max(distinct.get(name, 0), int(count))
+
+            at_an_instant = [name for name in ASKED if 'i.at' in ASKED[name][0]]
+            for phase, sources in bodies.items():
+                for sql in sources:
+                    c.psql(pinned(sql))
+                c.psql(PINNED % {'at': PINS[0]})
+                c.psql(pinned(AS_OF_NOW))
+                c.psql(FIXED_DATES)
+                for name in at_an_instant:
+                    ask(phase, name, None)
+                for at in PINS:
+                    c.psql(PINNED % {'at': at})
+                    c.psql(pinned(AS_OF_NOW))
+                    for name in ASKED:
+                        if name not in at_an_instant and at in PINS_OF.get(name, PINS):
+                            ask(phase, name, at)
+                # How long one pass takes is asked of the functions as they ship, on the real clock.
+                for sql in sources:
+                    c.psql(sql)
+                c.psql(AS_OF_NOW)
                 for name in TIMED:
-                    ask = 'PERFORM * FROM public.%s(10)' % name if 'fleet' in name else 'PERFORM public.%s(r.id)' % name
+                    call = 'PERFORM * FROM public.%s(10)' % name if 'fleet' in name else 'PERFORM public.%s(r.id)' % name
                     timed[phase, name] = float(c.psql(
                         "CREATE TEMP TABLE t(ms float8); DO $$ DECLARE r record; a timestamptz; BEGIN FOR i IN 1..3 LOOP a:=clock_timestamp(); "
                         "FOR r IN SELECT id FROM public.games LIMIT %d LOOP %s; END LOOP; END LOOP; "
                         "INSERT INTO t SELECT extract(epoch FROM clock_timestamp()-a)*1000; END $$; SELECT ms FROM t"
-                        % (1 if 'fleet' in name else 61, ask)).splitlines()[-1])
-                if phase == 'before':
-                    c.psql(MIGRATION.read_text())
+                        % (1 if 'fleet' in name else 61, call)).splitlines()[-1])
             for name in ASKED:
-                check(int(distinct[name]) > 1, '%s: the rows ask %s different answers' % (name, distinct[name]))
-                check(answers['before', name] == answers['after', name], '%s gives the same answers' % name)
+                check(distinct[name] > 1, '%s: the rows ask %s different answers' % (name, distinct[name]))
+                for at in [None] if name in at_an_instant else PINS_OF.get(name, PINS):
+                    check(answers['before', name, at] == answers['after', name, at],
+                          '%s gives the same answers%s' % (name, ' at %s' % at if at else ''))
             for name, share in TIMED.items():
                 old, new = timed['before', name], timed['after', name]
                 check(new < old * share, '%s: %.1f ms before, %.1f ms after for one pass' % (name, old, new))
