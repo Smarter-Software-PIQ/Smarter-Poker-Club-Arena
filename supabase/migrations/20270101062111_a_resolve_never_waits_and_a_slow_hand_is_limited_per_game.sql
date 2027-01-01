@@ -28,9 +28,13 @@
 --     second job closes the incident after the commit.
 --   The held day trigger has the same limit and queue, and never fails the
 --     stage write.
---   Hand delay pages once per game in three hours, and money once per problem by
---     the rules it had. Both join the storm summary. A delay at a table that is
---     not his is still sent without its name; all of those share one limit.
+--   Hand delay has an alert per game for the agents. He gets at most two
+--     messages about it in any hour; the next slow game makes one summary that
+--     names every slow game so far, and the ten second job adds the later ones
+--     to that same message, at most once an hour. One game is said once in three
+--     hours. A delay at a table that is not his is said without its name. No
+--     other kind of alert, a frozen or stopped table above all, counts here.
+--   Money pages once per problem by the rules it had, and joins the storm summary.
 --   The watch opens an alert for each game that is proven slow: the slowest one,
 --     as before, and any other that holds two of the five slowest hands.
 --   A finding about one tournament or table is paged for that game.
@@ -45,15 +49,17 @@
 -- @replaces-md5: public.fn_ca_hand_gap_watch(timestamp with time zone)=2a12d24edd75c871f9ce783ea8e9c24b
 -- @replaces-md5: public.fn_ca_alert_route_drill()=100744b9efdc0e330a4f9ca2b738b500
 -- @replaces-md5: smarter_private.ca_owner_storm_text(text,text[])=cb954b5973a641dd033666382d8ea6b4
+-- @replaces-md5: smarter_private.ca_ten_second_round()=4a7efacd59be84c1b87085b089368806
 -- @replaces-md5: smarter_private.ca_owner_summary_adds(bigint,text[])=0daa3de633d61aa5797e7d22c12c0021
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_resolution_reaches_the_incident()'::regprocedure)) = '41d146b4e25db515b928270ab0ae04fb'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_tournament_day_held_trigger()'::regprocedure)) = 'b1d61bee67dca43f71534a6391894914'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_incident_raise_file(bigint)'::regprocedure)) = 'd01ba42280d563d5873c94321b2cdfe5'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '2f6776ee965aa6c3c2756093c2035e7d'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '8dd9348482d9c059f3d9b7b3e83a27fb'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_incident_notify(uuid,text,text,boolean)'::regprocedure)) = '163fe1a18fb36232f1919d72804148f4'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_hand_gap_watch(timestamp with time zone)'::regprocedure)) = 'b5df6144dd9730f0860eab6e6ed4d818'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = 'd825a3f8b57a130cbb1745445782ee5c'
--- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_storm_text(text,text[])'::regprocedure)) = '828945e1a11a82a248c6ffbfa580df47'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_storm_text(text,text[])'::regprocedure)) = 'd64e6471ab77d60d07b4461245749057'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.ca_ten_second_round()'::regprocedure)) = '138b6d3f8d6d5c9e730f5c9356ac9e5f'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_summary_adds(bigint,text[])'::regprocedure)) = '3b8ae529099ad20d6d21dc08d189d458'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_alert_resolution_roll_up(jsonb)'::regprocedure)) = 'bdd509be7111770539126067edf6050c'
 -- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.ca_alert_resolution_roll_up(jsonb)', 'EXECUTE')
@@ -75,6 +81,7 @@ BEGIN
     ('public.fn_ca_hand_gap_watch(timestamp with time zone)', '2a12d24edd75c871f9ce783ea8e9c24b'),
     ('public.fn_ca_alert_route_drill()', '100744b9efdc0e330a4f9ca2b738b500'),
     ('smarter_private.ca_owner_storm_text(text,text[])', 'cb954b5973a641dd033666382d8ea6b4'),
+    ('smarter_private.ca_ten_second_round()', '4a7efacd59be84c1b87085b089368806'),
     ('smarter_private.ca_owner_summary_adds(bigint,text[])', '0daa3de633d61aa5797e7d22c12c0021')
   ) AS installed(signature, pre) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pre THEN
@@ -271,7 +278,9 @@ REVOKE ALL ON FUNCTION smarter_private.ca_owner_problem_keys(text, text, jsonb, 
 
 SELECT pg_temp.ca_resolve_subst('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure,
   ARRAY[$o1$  -- A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230 (owner order 2026-12-30:$o1$,
-        $o2$  IF v_page AND v_kind IN ('tournament_frozen', 'settlement_blocked', 'dealing', 'stage_held') THEN$o2$],
+        $o2$  IF v_page AND v_kind IN ('tournament_frozen', 'settlement_blocked', 'dealing', 'stage_held') THEN$o2$,
+        $o3$  IF NOT v_page THEN
+    v_held := true;$o3$],
   ARRAY[$n1$  -- A_SECOND_GAME_IS_NEVER_HIDDEN_20270101 (2026-12-31: the Nightly used the
   -- limit of hand delay, and two slow cash tables were not sent). One slow game
   -- is sent once in three hours, whatever its hands are. A money problem keeps
@@ -314,13 +323,35 @@ SELECT pg_temp.ca_resolve_subst('public.fn_ca_a_real_alert_reaches_the_owner()':
   END IF;
 
   -- A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230 (owner order 2026-12-30:$n1$,
-        $n2$  IF v_page AND v_kind IN ('tournament_frozen', 'settlement_blocked', 'dealing', 'stage_held', 'hand_delay', 'money') THEN$n2$]);
+        $n2$  IF v_page AND v_kind IN ('tournament_frozen', 'settlement_blocked', 'dealing', 'stage_held', 'money') THEN$n2$,
+        $n3$  -- SLOW_HANDS_ARE_TWO_MESSAGES_AN_HOUR_20270101. After two messages about
+  -- slow hands in an hour the next slow game makes one summary of them all.
+  -- While that summary is in front of him no other message about slow hands
+  -- goes out: smarter_private.ca_owner_slow_hands_update names the later games.
+  IF v_page AND v_kind = 'hand_delay' THEN
+    BEGIN
+      v_storm := smarter_private.ca_owner_slow_hands_cap(v_keys, v_now);
+      v_page := NOT COALESCE(v_storm ? 'held', false);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_page := true;
+      v_storm := NULL;
+      RAISE WARNING 'owner page % could not be put in the summary of slow hands: %', NEW.id, SQLERRM;
+    END;
+  END IF;
+
+  IF NOT v_page THEN
+    v_held := true;$n3$]);
 
 -- The summary's words for the two.
 SELECT pg_temp.ca_resolve_subst('smarter_private.ca_owner_storm_text(text,text[])'::regprocedure,
   ARRAY[$o1$           CASE WHEN i.id = 'cash' THEN 'Cash tables'
 $o1$, $o2$                ELSE format('a game that could not be read (%s)', left(i.id, 8)) END$o2$,
-        $o3$          ELSE CASE WHEN w.total = 1 THEN ' Game Has Stopped'$o3$],
+        $o3$          ELSE CASE WHEN w.total = 1 THEN ' Game Has Stopped'$o3$,
+        $o4$      'detail', 'These raised alerts close together, so they are in one message: ' || w.names$o4$,
+        $o5$          || '. Any other one in the next 10 minutes is added to this list.',$o5$],
   ARRAY[$n1$           CASE WHEN i.id = 'cash' THEN 'Cash tables'
                 WHEN g.game = 'hand_delay:elsewhere' THEN 'Another table on the floor'
 $n1$, $n2$                WHEN p_kind = 'money' AND NOT pg_input_is_valid(i.id, 'uuid') THEN left(initcap(btrim(regexp_replace(regexp_replace(
@@ -328,10 +359,122 @@ $n1$, $n2$                WHEN p_kind = 'money' AND NOT pg_input_is_valid(i.id, 
                 ELSE format('a game that could not be read (%s)', left(i.id, 8)) END$n2$,
         $n3$          WHEN 'hand_delay' THEN CASE WHEN w.total = 1 THEN ' Game Has Slow Hands' ELSE ' Games Have Slow Hands' END
           WHEN 'money' THEN CASE WHEN w.total = 1 THEN ' Money Check Failed' ELSE ' Money Checks Failed' END
-          ELSE CASE WHEN w.total = 1 THEN ' Game Has Stopped'$n3$]);
+          ELSE CASE WHEN w.total = 1 THEN ' Game Has Stopped'$n3$,
+        $n4$      'detail', CASE p_kind WHEN 'hand_delay' THEN 'The next hand started late at these games, so they are in one message: '
+                                     ELSE 'These raised alerts close together, so they are in one message: ' END || w.names$n4$,
+        $n5$          || CASE p_kind WHEN 'hand_delay' THEN '. Other slow games are added to this list, at most once an hour.'
+                            ELSE '. Any other one in the next 10 minutes is added to this list.' END,$n5$]);
 SELECT pg_temp.ca_resolve_subst('smarter_private.ca_owner_summary_adds(bigint,text[])'::regprocedure,
   ARRAY[$o1$E'\nOpen: https://smarter.poker/hub/club-arena',$o1$],
   ARRAY[$n1$E'\nOpen: https://smarter.poker/hub/club-arena' || CASE WHEN p.kind = 'money' THEN '/financial-incidents' ELSE '' END,$n1$]);
+
+-- Slow hands: two messages in an hour, then one summary for three hours.
+ALTER TABLE smarter_private.ca_owner_pages ADD COLUMN summary_updated_at timestamptz;
+COMMENT ON COLUMN smarter_private.ca_owner_pages.summary_updated_at IS
+  'When games were last added to a summary of slow hands: at most once an hour.';
+
+-- NULL: a message of its own. held: the summary he has will name it. Else the
+-- summary to send: every game with slow hands in the last three hours.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_slow_hands_cap(p_keys text[], p_now timestamptz)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  c_episode CONSTANT interval := interval '3 hours';
+  c_hour CONSTANT interval := interval '1 hour';
+  v_open record;
+  v_games text[];
+  v_said jsonb;
+BEGIN
+  SELECT p.inbox_id, p.paged_at, p.in_messenger INTO v_open FROM smarter_private.ca_owner_pages p
+   WHERE p.kind = 'hand_delay' AND p.games IS NOT NULL AND p.paged_at > p_now - c_episode
+   ORDER BY p.paged_at DESC LIMIT 1;
+  IF FOUND THEN
+    -- One he deleted names nobody: after an hour the next game starts a new one.
+    IF v_open.paged_at > p_now - c_hour OR NOT v_open.in_messenger OR EXISTS (
+         SELECT 1 FROM public.social_messages m
+          WHERE m.sender_id = (SELECT rs.system_sender_id FROM smarter_private.reliability_settings rs WHERE rs.id)
+            AND m.request_id = md5('owner-real-alert:' || v_open.inbox_id::text)::uuid
+            AND NOT COALESCE(m.is_deleted, false)
+            AND NOT EXISTS (SELECT 1 FROM public.messenger_hidden_messages h
+                              JOIN public.ca_incident_recipients r ON r.user_id = h.user_id
+                             WHERE h.message_id = m.id AND r.scope = 'platform' AND r.active AND r.senior)) THEN
+      RETURN jsonb_build_object('held', true);
+    END IF;
+  ELSIF (SELECT count(*) FROM smarter_private.ca_owner_pages p
+          WHERE p.kind = 'hand_delay' AND p.paged_at > p_now - c_hour) < 2 THEN
+    RETURN NULL;
+  END IF;
+  SELECT array_agg(x.game ORDER BY x.n) INTO v_games FROM (
+    SELECT u.game, min(u.n) AS n FROM unnest(p_keys || ARRAY(
+      SELECT f.game FROM smarter_private.ca_owner_game_firings f
+       WHERE f.kind = 'hand_delay' AND f.last_firing_at > p_now - c_episode ORDER BY f.last_firing_at DESC, f.game)) WITH ORDINALITY AS u(game, n)
+     GROUP BY u.game) x;
+  v_said := smarter_private.ca_owner_storm_text('hand_delay', v_games);
+  RETURN v_said || jsonb_build_object('games', to_jsonb(v_games), 'told', to_jsonb(p_keys));
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_slow_hands_cap(text[], timestamptz) FROM PUBLIC, anon, authenticated;
+
+-- Names the games that became slow after the summary, in the same message.
+-- True when it changed the message. It sends nothing.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_slow_hands_update()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  c_hour CONSTANT interval := interval '1 hour';
+  v_now timestamptz := clock_timestamp();
+  v_page smarter_private.ca_owner_pages%ROWTYPE;
+  v_new text[];
+  v_changed boolean;
+BEGIN
+  SELECT * INTO v_page FROM smarter_private.ca_owner_pages p
+   WHERE p.kind = 'hand_delay' AND p.games IS NOT NULL AND p.paged_at > v_now - interval '5 hours'
+   ORDER BY p.paged_at DESC LIMIT 1;
+  IF NOT FOUND OR greatest(v_page.paged_at, v_page.summary_updated_at) > v_now - c_hour THEN RETURN false; END IF;
+  v_new := ARRAY(SELECT f.game FROM smarter_private.ca_owner_game_firings f
+                  WHERE f.kind = 'hand_delay' AND f.last_firing_at > v_page.paged_at AND NOT f.game = ANY (v_page.games)
+                    AND NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_pages o
+                                     WHERE o.kind = 'hand_delay' AND o.paged_at > v_page.paged_at AND f.game = ANY (o.subject_keys)));
+  IF cardinality(v_new) = 0 THEN RETURN false; END IF;
+  v_changed := smarter_private.ca_owner_summary_adds(v_page.inbox_id, v_new);
+  UPDATE smarter_private.ca_owner_pages p SET summary_updated_at = v_now WHERE p.id = v_page.id;
+  RETURN v_changed;
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_slow_hands_update() FROM PUBLIC, anon, authenticated;
+
+-- The ten second job, as installed, with the summary of slow hands after the pages.
+CREATE OR REPLACE PROCEDURE smarter_private.ca_ten_second_round()
+ LANGUAGE plpgsql
+AS $procedure$
+DECLARE
+  v_error text;
+BEGIN
+  BEGIN
+    PERFORM smarter_private.fn_ca_bulk_read_gives_way(20);
+  EXCEPTION WHEN OTHERS THEN
+    v_error := SQLERRM;
+  END;
+  COMMIT;
+  CALL smarter_private.ca_owner_pages_drain();
+  BEGIN
+    PERFORM smarter_private.ca_owner_slow_hands_update();
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'the summary of slow hands was not updated: %', SQLERRM;
+  END;
+  COMMIT;
+  IF v_error IS NOT NULL THEN
+    RAISE EXCEPTION 'fn_ca_bulk_read_gives_way failed: %', v_error;
+  END IF;
+END;
+$procedure$;
+REVOKE ALL ON PROCEDURE smarter_private.ca_ten_second_round() FROM PUBLIC, anon, authenticated;
 
 -- A finding about one tournament or table is its own finding.
 SELECT pg_temp.ca_resolve_subst('public.fn_ca_incident_notify(uuid,text,text,boolean)'::regprocedure,
@@ -454,6 +597,9 @@ END $declare$;
 -- @probe-for: smarter_private.ca_owner_problem_keys
 -- @probe-for: smarter_private.ca_owner_storm_text
 -- @probe-for: smarter_private.ca_owner_summary_adds
+-- @probe-for: smarter_private.ca_owner_slow_hands_cap
+-- @probe-for: smarter_private.ca_owner_slow_hands_update
+-- @probe-exempt: smarter_private.ca_ten_second_round a procedure that commits cannot run inside a migration; the probe calls the one function it gains
 -- @probe-exempt: public.fn_ca_a_real_alert_reaches_the_owner trigger function; the drill sends real alerts through it
 -- @probe-exempt: public.fn_ca_alert_resolution_reaches_the_incident trigger function of financial_alerts; the probe resolves an alert through it
 -- @probe-exempt: smarter_private.ca_tournament_day_held_trigger trigger function of tournament_stage_transitions, a table only the stage functions may write; the signal it calls is unchanged
@@ -498,6 +644,11 @@ BEGIN
   IF v_said ->> 'headline' IS DISTINCT FROM '1 Game Has Slow Hands' OR smarter_private.ca_owner_summary_adds(-1, ARRAY['probe']) THEN
     RAISE EXCEPTION 'the summary of slow games does not read as installed: %', v_said;
   END IF;
+  DELETE FROM smarter_private.ca_owner_pages WHERE kind = 'hand_delay';
+  IF smarter_private.ca_owner_slow_hands_cap(ARRAY['hand_delay:elsewhere'], clock_timestamp()) IS NOT NULL
+     OR smarter_private.ca_owner_slow_hands_update() THEN
+    RAISE EXCEPTION 'the first slow game does not get a message of its own';
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -510,11 +661,12 @@ BEGIN
     ('public.fn_ca_alert_resolution_reaches_the_incident()', '41d146b4e25db515b928270ab0ae04fb'),
     ('smarter_private.ca_tournament_day_held_trigger()', 'b1d61bee67dca43f71534a6391894914'),
     ('smarter_private.ca_incident_raise_file(bigint)', 'd01ba42280d563d5873c94321b2cdfe5'),
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '2f6776ee965aa6c3c2756093c2035e7d'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '8dd9348482d9c059f3d9b7b3e83a27fb'),
     ('public.fn_ca_incident_notify(uuid,text,text,boolean)', '163fe1a18fb36232f1919d72804148f4'),
     ('public.fn_ca_hand_gap_watch(timestamp with time zone)', 'b5df6144dd9730f0860eab6e6ed4d818'),
     ('public.fn_ca_alert_route_drill()', 'd825a3f8b57a130cbb1745445782ee5c'),
-    ('smarter_private.ca_owner_storm_text(text,text[])', '828945e1a11a82a248c6ffbfa580df47'),
+    ('smarter_private.ca_owner_storm_text(text,text[])', 'd64e6471ab77d60d07b4461245749057'),
+    ('smarter_private.ca_ten_second_round()', '138b6d3f8d6d5c9e730f5c9356ac9e5f'),
     ('smarter_private.ca_owner_summary_adds(bigint,text[])', '3b8ae529099ad20d6d21dc08d189d458'),
     ('smarter_private.ca_alert_resolution_roll_up(jsonb)', 'bdd509be7111770539126067edf6050c')
   ) AS installed(signature, post) LOOP

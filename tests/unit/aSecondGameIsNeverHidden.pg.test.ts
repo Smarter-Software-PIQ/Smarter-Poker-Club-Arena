@@ -7,7 +7,12 @@ import {
   migration,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
-import { installHandWatch, installResolvers, startAlertWriters } from '../helpers/alertWriters';
+import {
+  fixture,
+  installHandWatch,
+  installResolvers,
+  startAlertWriters,
+} from '../helpers/alertWriters';
 
 /**
  * A RESOLVE NEVER WAITS, AND A SECOND GAME IS NEVER HIDDEN, on real isolated
@@ -51,11 +56,22 @@ const queued = () =>
 const fresh = () =>
   db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = NULL, last_paged_at = NULL, window_started_at = NULL, pages_in_window = 0, held_since_page = 0;
           TRUNCATE smarter_private.ca_owner_pages, smarter_private.ca_owner_game_firings;`);
-/** So many minutes pass for the limits. */
-const age = (minutes: number) =>
-  db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = last_firing_at - interval '${minutes} minutes', last_paged_at = last_paged_at - interval '${minutes} minutes', window_started_at = window_started_at - interval '${minutes} minutes';
-          UPDATE smarter_private.ca_owner_pages SET paged_at = paged_at - interval '${minutes} minutes';
-          UPDATE smarter_private.ca_owner_game_firings SET last_firing_at = last_firing_at - interval '${minutes} minutes';`);
+/** So many minutes pass: everything he was sent, and every limit, is that much older. */
+const age = (minutes: number) => {
+  const by = `interval '${minutes} minutes'`;
+  db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = last_firing_at - ${by}, last_paged_at = last_paged_at - ${by}, window_started_at = window_started_at - ${by};
+          UPDATE smarter_private.ca_owner_pages SET paged_at = paged_at - ${by};
+          UPDATE smarter_private.ca_owner_game_firings SET last_firing_at = last_firing_at - ${by};
+          UPDATE public.notifications SET created_at = created_at - ${by};
+          UPDATE public.social_messages SET created_at = created_at - ${by};`);
+  if (installed)
+    db.sql(
+      `UPDATE smarter_private.ca_owner_pages SET summary_updated_at = summary_updated_at - ${by};`
+    );
+};
+let installed = false;
+/** The ten second job. */
+const round = () => db.session('CALL smarter_private.ca_ten_second_round();');
 beforeEach(async () => {
   await drain();
   fresh();
@@ -246,6 +262,7 @@ it('BEFORE: the watch names one game of a shape and hides the others', () => {
 it('installs whole and sends nothing', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
+  installed = true;
   await drain();
   expect([sent(), db.one('SELECT count(*) FROM public.notifications')]).toEqual(before);
   for (const fn of [
@@ -340,20 +357,119 @@ it('a stage write never waits for the alert of its day and never fails with it',
   expect([firing(3), queued()]).toEqual(['1', '0']);
 }, 30_000);
 
-it('that evening again: each slow game is sent once, whatever its hands are', async () => {
+it('two slow games are two messages, and the third one in the hour makes one summary of all', async () => {
   const start = sent();
   await evening();
   expect(sent()).toBe(start + 3);
-  const said = last(3);
-  for (const game of [nightly, plo4, plo5]) expect(said).toContain(game.name);
-  // The same game within three hours is silent, and after them it is sent.
-  slow('cash', 'showdown_checked_river', plo4);
-  await drain();
-  expect(sent()).toBe(start + 3);
-  age(150);
+  const said = last(3).split(' ## ');
+  expect(said[0]).toContain('UNINTENDED DELAY BETWEEN HANDS');
+  expect(said[1]).toContain(plo4.name);
+  expect(said[2]).toMatch(/^3 GAMES HAVE SLOW HANDS/);
+  for (const game of [nightly, plo4, plo5]) expect(said[2]).toContain(game.name);
+});
+
+it('one slow game is said once in three hours, whatever its hands are', async () => {
+  const start = sent();
   slow('cash', 'fold', plo4);
   await drain();
+  slow('cash', 'showdown_checked_river', plo4);
+  await drain();
+  age(170);
+  slow('cash', 'fold', plo4);
+  await drain();
+  expect(sent()).toBe(start + 1);
+  age(15);
+  slow('cash', 'fold', plo4);
+  await drain();
+  expect(sent()).toBe(start + 2);
+});
+
+const tables = (from: number, n: number) =>
+  db.sql(
+    Array.from(
+      { length: n },
+      (_, i) =>
+        `INSERT INTO public.tables (id, name, club_id, status) VALUES ('${id(from + i)}', 'Table ${from + i}', '${HIS_CLUB}', 'running') ON CONFLICT DO NOTHING;`
+    ).join('')
+  );
+const slowTable = async (n: number) => {
+  slow('cash', 'fold', { table: id(n), name: `Table ${n}` });
+  await round();
+};
+
+it('the summary names the later games in place, at most once an hour, and starts again after three', async () => {
+  const start = sent();
+  tables(50, 12);
+  for (let n = 50; n < 53; n++) await slowTable(n);
+  expect(sent()).toBe(start + 3);
+  expect(last()).toMatch(/^3 GAMES/);
+  // Ten minutes later: held, and the message does not change.
+  age(10);
+  await slowTable(53);
+  slow('cash', 'fold', { table: THEIRS, name: 'POW 1/2' });
+  await round();
+  expect(last()).toMatch(/^3 GAMES/);
+  // An hour after the summary the job names them, with no alert and no message.
+  age(51);
+  await round();
+  expect(sent()).toBe(start + 3);
+  expect(last()).toMatch(/^5 GAMES HAVE SLOW HANDS/);
+  expect(last()).toContain('Table 53 (Midway Union)');
+  expect(last()).toContain('Another table on the floor');
+  expect(last()).not.toContain('POW');
+  expect(
+    db.one(`SELECT message FROM public.notifications ORDER BY created_at DESC LIMIT 1`)
+  ).toMatch(/^5 Games Have Slow Hands/);
+  age(30);
+  await slowTable(54);
+  expect(last()).toMatch(/^5 GAMES/);
+  age(31);
+  await round();
+  expect(last()).toMatch(/^6 GAMES/);
+  // Three hours after the summary, a slow game has a message of its own again.
+  age(60);
+  await slowTable(55);
   expect(sent()).toBe(start + 4);
+  expect(last()).toContain('UNINTENDED DELAY BETWEEN HANDS');
+});
+
+it('a summary he deleted is not added to, and the next slow game makes a new one after an hour', async () => {
+  const start = sent();
+  tables(50, 12);
+  for (let n = 50; n < 53; n++) await slowTable(n);
+  db.sql(
+    `UPDATE public.social_messages SET is_deleted = true WHERE id = (SELECT max(id) FROM public.social_messages);`
+  );
+  age(20);
+  await slowTable(53);
+  expect(sent()).toBe(start + 3);
+  age(45);
+  await slowTable(54);
+  expect(sent()).toBe(start + 4);
+  expect(last()).toMatch(/^5 GAMES/);
+});
+
+it('a frozen or stopped table never counts against slow hands, nor they against it', async () => {
+  const start = sent();
+  tables(50, 12);
+  for (let n = 50; n < 55; n++) await slowTable(n);
+  expect(sent()).toBe(start + 3);
+  const alert = (source: string, name: string, payload: object) =>
+    db.sql(
+      `SELECT public.fn_record_operational_alert('${source}', '${name}-' || gen_random_uuid(), '${name}', 'firing', 'critical', '${JSON.stringify({ summary: name, ...payload })}');`
+    );
+  for (const n of [61, 60]) alert('ca-stall-watch', 'TableStoppedDealing', { table_id: id(n) });
+  alert('alertmanager', 'TournamentRestartLoop', { tournament_id: NIGHTLY });
+  await round();
+  expect(sent()).toBe(start + 6);
+  // And after five stopped tables a slow one is still said.
+  fresh();
+  for (const n of [56, 57, 58, 59, 60])
+    alert('ca-stall-watch', 'TableStoppedDealing', { table_id: id(n) });
+  await round();
+  const before = sent();
+  await slowTable(50);
+  expect(sent()).toBe(before + 1);
 });
 
 it('slow tables that are not his are sent without a name, and share one limit', async () => {
@@ -370,24 +486,8 @@ it('slow tables that are not his are sent without a name, and share one limit', 
   expect(sent()).toBe(start + 2);
 });
 
-it('a bad night is five messages and one summary, for slow hands and for money', async () => {
-  let start = sent();
-  db.sql(
-    Array.from(
-      { length: 9 },
-      (_, i) =>
-        `INSERT INTO public.tables (id, name, club_id, status) VALUES ('${id(50 + i)}', 'Table ${i}', '${HIS_CLUB}', 'running');`
-    ).join('')
-  );
-  for (let i = 0; i < 9; i++) slow('cash', 'fold', { table: id(50 + i), name: `Table ${i}` });
-  slow('cash', 'fold', { table: THEIRS, name: 'POW 1/2' });
-  await drain();
-  expect(sent()).toBe(start + 6);
-  expect(last()).toContain('10 GAMES HAVE SLOW HANDS');
-  expect(last()).toContain('Table 8 (Midway Union)');
-  expect(last()).toContain('Another table on the floor');
-  expect(last()).not.toContain('POW');
-  start = sent();
+it('many money problems at once are five messages and one summary', async () => {
+  const start = sent();
   calm();
   for (const key of [
     'a',
@@ -453,6 +553,97 @@ it('the watch opens an alert for every game that is proven slow, and closes them
   }
   expect(open()).toBe('Nightly 35K (NLH), Prime Time Free Buy (NLH)');
 });
+
+/** December 31 as the watch graded it, one window of five minutes after the other. */
+const replay = async () => {
+  const lines = fixture('slow-hands-20261231.txt')
+    .split('\n')
+    .filter((line) => line && !line.startsWith('#'));
+  const shapes: Record<string, string> = {
+    f: 'fold',
+    a: 'all_in_showdown',
+    c: 'showdown_checked_river',
+    r: 'showdown_river_chips',
+  };
+  const games = lines.filter((line) => line.startsWith('game '));
+  db.sql(
+    `UPDATE public.financial_alerts SET resolved = true WHERE source = 'fn_ca_hand_gap_watch' AND NOT resolved; TRUNCATE public.ca_hand_gap_watch_history, public.hand_gap_grade;` +
+      games
+        .map((line) => {
+          const [, n, type, name] = /^game (\d+) (\w) (.*)$/.exec(line)!;
+          const club = type === 'x' ? OTHER_CLUB : HIS_CLUB;
+          const event = type === 't' ? `'${id(600 + Number(n))}'` : 'NULL';
+          return `${type === 't' ? `INSERT INTO public.tournaments (id, name, club_id, status) VALUES (${event}, '${name}', '${club}', 'RUNNING');` : ''}
+            INSERT INTO public.tables (id, name, club_id, tournament_id, status) VALUES ('${id(500 + Number(n))}', '${name}', '${club}', ${event}, 'running');`;
+        })
+        .join('')
+  );
+  const windows = [...new Set(lines.filter((l) => /^\d{4} /.test(l)).map((l) => l.slice(0, 4)))];
+  const log: string[] = [];
+  let count = sent();
+  let shown = '';
+  // The watch runs four minutes after a window ends. Two quiet hours follow.
+  for (let step = 0; step < windows.length + 24; step++) {
+    const minutes = 20 * 60 + 30 + 5 * step;
+    const end = `2027-01-01 02:30+00`;
+    for (const line of lines.filter((l) => l.startsWith(`${windows[step]} `))) {
+      const [, kind, shape, hands, over, p95, max, worst] = line.split(' ');
+      db.sql(`INSERT INTO public.hand_gap_grade (window_end, kind, shape, graded, hands, unintended_p95_ms, unintended_p99_ms, over_budget, budget_ms, unintended_max_ms, worst_hands)
+        VALUES ('${end}'::timestamptz + interval '${5 * step} minutes', '${kind === 'c' ? 'cash' : 'tournament'}', '${shapes[shape]}', true, ${hands}, ${p95}, ${p95}, ${over}, 250, ${max ?? p95},
+          '${JSON.stringify(
+            (worst ?? '')
+              .split(',')
+              .filter(Boolean)
+              .map((x, n) => ({
+                hand_id: id(900 + n),
+                table_id: id(500 + Number(x.split(':')[0])),
+                unintended_ms: Number(x.split(':')[1]),
+              }))
+          )}');`);
+    }
+    db.sql(
+      `SELECT public.fn_ca_hand_gap_watch('${end}'::timestamptz + interval '${5 * step + 4} minutes');`
+    );
+    await round();
+    const clock = `${Math.floor((minutes + 4) / 60) - 12}:${String((minutes + 4) % 60).padStart(2, '0')} PM`;
+    const now = sent();
+    if (now > count)
+      for (const text of last(now - count).split(' ## ')) log.push(`${clock} NEW ${text}`);
+    else if (shown && last() !== shown) log.push(`${clock} EDIT ${last()}`);
+    count = now;
+    shown = last();
+    age(5);
+  }
+  return {
+    log,
+    alerts: Number(
+      db.one(
+        `SELECT count(*) FROM public.financial_alerts WHERE source = 'fn_ca_hand_gap_watch' AND severity = 'critical' AND context ? 'worst_hands' AND context->>'window_end' LIKE '2027-01-01%'`
+      )
+    ),
+  };
+};
+
+it('December 31 again, from the real grades', async () => {
+  const { log, alerts } = await replay();
+  // Every slow game has its alert for the agents; he gets three messages.
+  expect(alerts).toBe(17);
+  expect(log.map((text) => text.split('\n')[0])).toEqual([
+    '8:44 PM NEW UNINTENDED DELAY BETWEEN HANDS',
+    '8:49 PM NEW UNINTENDED DELAY BETWEEN HANDS',
+    '8:49 PM NEW 3 GAMES HAVE SLOW HANDS',
+    '9:49 PM EDIT 10 GAMES HAVE SLOW HANDS',
+  ]);
+  expect(log[0]).toContain('Top tournament: Nightly 35K (NLH).');
+  expect(log[1]).toContain('Top table: PLO4 0.25/0.50 Classic.');
+  for (const game of [
+    'Nightly 35K (NLH)',
+    'PLO4 0.25/0.50 Classic',
+    'PLO5 1/2 Madness',
+    'Prime Time Free Buy (NLH)',
+  ])
+    expect(log[3]).toContain(game);
+}, 120_000);
 
 it('the weekly drill proves the second game and the second problem', async () => {
   db.sql(

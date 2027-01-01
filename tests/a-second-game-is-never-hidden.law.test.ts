@@ -29,12 +29,22 @@ const keeps = (fn: string, ...marks: string[]) => {
 };
 
 describe('a second game is never hidden, and a resolve never waits', () => {
-  it('hand delay is limited per game and money per problem, and both join the summary', () => {
+  it('hand delay is limited per game and two messages an hour, and money per problem', () => {
     keeps(
       'public.fn_ca_a_real_alert_reaches_the_owner',
       'A_SECOND_GAME_IS_NEVER_HIDDEN_20270101',
-      "'stage_held', 'hand_delay', 'money') THEN"
+      'SLOW_HANDS_ARE_TWO_MESSAGES_AN_HOUR_20270101',
+      "'stage_held', 'money') THEN"
     );
+    // The job names the later games in the summary he has; whoever rewrites it keeps that.
+    for (const [name, text] of [[files[at], sql] as const, ...later]) {
+      const from = text.lastIndexOf('PROCEDURE smarter_private.ca_ten_second_round()\n');
+      if (from < 0 || !/CREATE OR REPLACE $/.test(text.slice(0, from))) continue;
+      expect(
+        text.slice(from, text.indexOf('$procedure$;', from)),
+        `${name} no longer names the later slow games`
+      ).toContain('PERFORM smarter_private.ca_owner_slow_hands_update();');
+    }
     expect(sql).toMatch(/CASE WHEN v_kind = 'hand_delay' THEN c_new_episode ELSE c_reminder END/);
     keeps('public.fn_ca_alert_route_drill', "'arm', 'a_second_game_is_not_hidden'");
   });
