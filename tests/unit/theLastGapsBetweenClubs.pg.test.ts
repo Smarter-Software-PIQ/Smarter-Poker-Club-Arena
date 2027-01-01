@@ -189,6 +189,12 @@ it('keeps a club’s vault, tables, message and settings to its own people', () 
     // The same boards in the same order, without what anybody paid.
     for (const call of BOARDS) expect(rake(call)).toMatch(/^none,none$/);
     expect(BOARDS.map(board)).toEqual(before);
+    expect(
+      one(
+        `SELECT bool_or(has_function_privilege('anon', oid, 'execute')) FROM pg_proc WHERE proname IN ('fn_global_leaderboard_period', 'fn_club_private_details')`
+      ),
+      'nobody signed out asks either'
+    ).toBe('f');
     expect(as(MEMBER, `public.fn_user_rank_global_period('${MEMBER}', 'profit') ->> 'rank'`)).toBe(
       '1'
     );

@@ -7,7 +7,7 @@ What [one club cannot see into another](2026-12-31-one-club-cannot-see-into-anot
 - **The club's vault sent items to people who had left or were waiting.** `ca_promo_vault_grant` listed the statuses to refuse, and one of them, `left`, is a status nobody has: a person who leaves becomes `suspended`. It now asks for a membership in force. It also had two overloads, so a call without `p_op_id` matched both and was refused; the older one is gone.
 - **A table's stakes and VPIP rule were answered to anybody.** `fn_cash_effective_buyin` and `fn_cash_vpip_status` run past row security and did not ask. To somebody outside the club, the table is now not found.
 - **A club's message and settings were read by strangers.** `clubs` answers everybody about every club, because the join page, club search and the invitation need its name and picture.
-- **The global leaderboard said what each player paid in rake.** No screen shows it. The column stays in the answer, so no reader breaks, and is empty.
+- **The global leaderboard said what each player paid in rake.** No screen shows it. The column stays in the answer, so no reader breaks, and is empty. The board also answered somebody signed out, which no page asks, and no longer does.
 
 ## The message and the settings
 

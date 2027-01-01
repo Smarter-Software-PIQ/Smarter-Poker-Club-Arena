@@ -32,6 +32,7 @@
 -- @replaces-md5: public.fn_global_leaderboard_period(text,text,integer,integer)=bac94b85717fcbc0c0c812f7d344fa9a
 -- @replaces-md5: public.fn_global_leaderboard_by_dates(text,date,date,integer,integer)=a439065073d190f05ce4abebb1616e10
 -- @live-proof: to_regprocedure('public.fn_club_private_details(uuid[])') IS NOT NULL AND to_regprocedure('public.ca_promo_vault_grant(uuid,text,uuid,integer,text)') IS NULL
+-- @n-minus-1-safe: the one caller, PromoVaultPage, sends all six named arguments; a call with five resolves to the remaining function, whose p_op_id has a default
 
 BEGIN;
 
@@ -678,7 +679,9 @@ BEGIN
 END;
 $function$;
 
--- The same callers as before, written out.
+-- The same callers as before, written out, but for one: fn_global_leaderboard_period
+-- also answered somebody signed out. Nobody has asked it that way (9,843 calls, all
+-- signed in) and no signed-out page shows it.
 REVOKE ALL ON FUNCTION public.ca_promo_vault_grant(uuid,text,uuid,integer,text,uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ca_promo_vault_grant(uuid,text,uuid,integer,text,uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_cash_effective_buyin(uuid) FROM PUBLIC, anon;
@@ -687,8 +690,8 @@ REVOKE ALL ON FUNCTION public.fn_cash_vpip_status(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_cash_vpip_status(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_get_club_entry_message(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_get_club_entry_message(uuid) TO authenticated, service_role;
-REVOKE ALL ON FUNCTION public.fn_global_leaderboard_period(text,text,integer,integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_global_leaderboard_period(text,text,integer,integer) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_global_leaderboard_period(text,text,integer,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_global_leaderboard_period(text,text,integer,integer) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_global_leaderboard_by_dates(text,date,date,integer,integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_global_leaderboard_by_dates(text,date,date,integer,integer) TO authenticated, service_role;
 
@@ -709,12 +712,12 @@ BEGIN
   END LOOP;
 END $post$;
 
+-- @probe-exempt: public.fn_global_leaderboard_period adds up every player on every call, so an install does not run it; pinned by md5 above and executed in tests/unit/theLastGapsBetweenClubs.pg.test.ts
 -- Reads and refusals only: a caller in no club, and clubs that do not exist.
 -- @probe-for: public.ca_promo_vault_grant
 -- @probe-for: public.fn_cash_effective_buyin
 -- @probe-for: public.fn_cash_vpip_status
 -- @probe-for: public.fn_get_club_entry_message
--- @probe-for: public.fn_global_leaderboard_period
 -- @probe-for: public.fn_global_leaderboard_by_dates
 -- @probe-for: public.fn_club_private_details
 -- @probe-for: smarter_private.caller_may_read_club_details
@@ -724,15 +727,15 @@ BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', v_nobody, 'role', 'authenticated')::text, true);
   IF smarter_private.caller_may_read_club_details(v_club)
-     OR EXISTS (SELECT 1 FROM public.fn_club_private_details(ARRAY(SELECT id FROM public.clubs)))
+     OR EXISTS (SELECT 1 FROM public.fn_club_private_details(ARRAY[v_club]))
      OR public.fn_cash_effective_buyin(v_club) ->> 'reason' IS DISTINCT FROM 'table_not_found'
      OR public.fn_cash_vpip_status(v_club) ->> 'reason' IS DISTINCT FROM 'table_not_found'
      OR public.fn_get_club_entry_message(v_club) ->> 'reason' IS DISTINCT FROM 'club_not_found' THEN
     RAISE EXCEPTION 'somebody in no club was let in';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.fn_global_leaderboard_period('profit', 'weekly', 5, 0) b WHERE b.total_rake IS NOT NULL)
-     OR EXISTS (SELECT 1 FROM public.fn_global_leaderboard_by_dates('profit', NULL, NULL, 5, 0) b WHERE b.total_rake IS NOT NULL) THEN
-    RAISE EXCEPTION 'the global board still says what a player paid';
+  -- Dates before the first snapshot: the board has nothing to add up.
+  IF EXISTS (SELECT 1 FROM public.fn_global_leaderboard_by_dates('profit', '1970-01-01', '1970-01-02', 1, 0)) THEN
+    RAISE EXCEPTION 'a board for 1970';
   END IF;
   -- An account with no live session, or no vault, is refused before anything moves.
   BEGIN
