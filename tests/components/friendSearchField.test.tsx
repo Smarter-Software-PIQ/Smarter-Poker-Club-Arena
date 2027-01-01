@@ -27,7 +27,7 @@ function Host() {
         onChange={setValue}
         placeholder="Type"
       />
-      <output>{value}</output>
+      <span data-testid="sent">{value}</span>
     </>
   );
 }
@@ -36,7 +36,7 @@ const type = (value: string) => {
   fireEvent.focus(field());
   fireEvent.change(field(), { target: { value } });
 };
-const sent = () => document.querySelector('output')!.textContent;
+const sent = () => screen.getByTestId('sent').textContent;
 
 afterEach(cleanup);
 
@@ -53,7 +53,8 @@ describe('the friend search ranks the list', () => {
     expect(ids('JOSÉ')).toEqual(['c']);
     expect(ids('riverrat')).toEqual(['e']);
     expect(ids('rat riv')).toEqual(['e']);
-    expect(ids('#1042')).toEqual(['b']);
+    // The player with that number comes first, then a name that holds it.
+    expect(ids('#1042')).toEqual(['b', 'z1042']);
   });
   it('forgives one slip only when nothing matches as typed, and never in a number', () => {
     expect(ids('wowoo')).toEqual(['f']);
