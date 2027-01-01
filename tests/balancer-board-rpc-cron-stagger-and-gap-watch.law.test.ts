@@ -30,7 +30,7 @@ const PHASE5_MIG_PATH = resolve(
 const PHASE5_MIG = readFileSync(PHASE5_MIG_PATH, 'utf8');
 const ROSTER = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
 
-// Exact 10 sources handled by World Hub's `OWNER_PAGE_ALERT_SOURCES` in
+// Exact 12 sources handled by World Hub's `OWNER_PAGE_ALERT_SOURCES` in
 // `Smarter-Poker-World-Hub/src/lib/notifications/operationalResolution.mjs`.
 const PINNED_WORLD_HUB_OWNER_PAGE_SOURCES = [
   'alertmanager',
@@ -41,7 +41,9 @@ const PINNED_WORLD_HUB_OWNER_PAGE_SOURCES = [
   'engine-cutover-watch',
   'financial-alerts-backfill',
   'hetzner-network-watch',
+  'meta-oauth-canary',
   'migration-install-watch',
+  'openclaw',
   'owner-operational-notifications',
 ];
 
@@ -162,7 +164,14 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
     for (const fullPath of candidatePaths) {
       const content = readFileSync(fullPath, 'utf8');
       if (!content.includes('fn_ca_owner_page_kind')) continue;
-      for (const m of content.matchAll(/p_source\s*=\s*''?([a-z0-9-]+)''?/g)) {
+      // A file may define other functions that also take a p_source (the money second
+      // reading does). Their bodies say nothing about what reaches him, so only they are
+      // left out; every other line of the file is still read.
+      const aboutThePages = content.replace(
+        /CREATE OR REPLACE FUNCTION (?!public\.fn_ca_owner_page_kind\b)[\w.]+\s*\([\s\S]*?\bAS (\$\w*\$)[\s\S]*?\1/g,
+        ''
+      );
+      for (const m of aboutThePages.matchAll(/p_source\s*=\s*''?([a-z0-9-]+)''?/g)) {
         collectedSources.add(m[1]);
       }
     }

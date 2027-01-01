@@ -15,7 +15,9 @@
 --     (failures_in_a_row, from World Hub). The two callbacks are not signing in.
 -- One message per episode: the dispatcher repeats an episode on the same row, and the queue
 -- takes a row once. Each door has its own limit. Nothing says it is over.
--- Like every new name it is first recorded in silence for 24 hours.
+-- Like every new name each is first tried in silence for 24 hours. A trial used to begin with
+--   the first alert, so the first closed door would have been kept from him; these three begin
+--   theirs when this file installs.
 --
 -- 2. A PROMO UNLOCK FINDING IS READ AGAIN (2027-01-01).
 -- WHY THE 7.44 OF DECEMBER 30 WAS SENT. Nothing could read that check a second time, so the
@@ -33,6 +35,7 @@
 -- @replaces-md5: smarter_private.ca_money_second_look_after(text,jsonb)=1e807d008cd163b47a358aaa0ececa15
 -- @replaces-md5: smarter_private.ca_money_finding_read(public.ca_drift_incidents)=5c3d8457e17b05a2e3ac96275ffd008c
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_owner_page_kind(text,text,text)'::regprocedure)) = '16ae4bb88aa4348e06f00040d7c12f84'
+-- @live-proof: (SELECT count(*) FROM smarter_private.ca_owner_alert_trials t WHERE t.kind = 'locked_out') = 3
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_page_enqueue()'::regprocedure)) = 'd80db1e2ec232752e711253d205d7633'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_pages_find_unqueued()'::regprocedure)) = '159eb9612f501252ea501f593728a789'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '186efc1b91136f8d0baafec1d3373459'
@@ -120,6 +123,10 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_owner_page_kind(text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_owner_page_kind(text, text, text) TO service_role;
+
+INSERT INTO smarter_private.ca_owner_alert_trials (source, alertname, kind)
+SELECT a.source, a.alertname, a.kind FROM smarter_private.ca_owner_page_alerts() a WHERE a.kind = 'locked_out'
+ON CONFLICT DO NOTHING;
 
 CREATE OR REPLACE FUNCTION smarter_private.ca_owner_page_enqueue()
  RETURNS trigger

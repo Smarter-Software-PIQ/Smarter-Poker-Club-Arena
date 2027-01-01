@@ -253,6 +253,9 @@ it('what later migrations make of the route is what every test below runs', () =
     const now = carriedPast('20261231203636', name, installed);
     if (now !== installed) db.sql(`${now};`);
   }
+  // A name mapped later has had its silent day too. How a day runs is the test of BrandNewAlert.
+  db.sql(`INSERT INTO smarter_private.ca_owner_alert_trials (source, alertname, kind, graduated_at)
+    SELECT a.source, a.alertname, a.kind, now() FROM smarter_private.ca_owner_page_alerts() a ON CONFLICT DO NOTHING;`);
 });
 
 it('another frozen tournament pages at once, however many pages there were today', () => {

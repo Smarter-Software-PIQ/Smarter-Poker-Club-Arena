@@ -63,10 +63,10 @@ const pages = () =>
     )
     .split('\x1e')
     .filter(Boolean);
-const silentDayIsOver = () =>
-  db.sql(`INSERT INTO smarter_private.ca_owner_alert_trials (source, alertname, kind, started_at, graduated_at)
-      SELECT a.source, a.alertname, a.kind, now() - interval '2 days', now() FROM smarter_private.ca_owner_page_alerts() a WHERE a.kind = 'locked_out'
-    ON CONFLICT (source, alertname) DO UPDATE SET graduated_at = now(), unjudged = 0;`);
+/** The three trials as the migration left them, a day later and with no alert in between. */
+const aQuietDayLater = () =>
+  db.sql(`UPDATE smarter_private.ca_owner_alert_trials SET firings = 0, unjudged = 0, last_firing_at = NULL, last_inbox_id = NULL,
+      started_at = now() - interval '25 hours', first_started_at = now() - interval '25 hours' WHERE kind = 'locked_out';`);
 beforeEach(() =>
   db.sql(`TRUNCATE smarter_private.ca_owner_pages, smarter_private.ca_owner_game_firings;
     DELETE FROM public.notifications; DELETE FROM smarter_private.ca_owner_page_outbox; DELETE FROM public.operational_alert_events;
@@ -97,18 +97,19 @@ describe('a closed door goes to him at once', () => {
     );
   });
 
-  it('a new name is recorded in silence for its first day', () => {
+  it('a new name is tried in silence for a day, and the day begins at the install', () => {
+    const trials = (seen: string) =>
+      db.one(
+        `SELECT count(*) FROM smarter_private.ca_owner_alert_trials WHERE kind = 'locked_out' AND graduated_at IS NULL AND ${seen}`
+      );
+    expect(trials('firings = 0')).toBe('3');
     everyDoor();
     expect(pages()).toEqual([]);
-    expect(
-      db.one(
-        `SELECT count(*) FROM smarter_private.ca_owner_alert_trials WHERE kind = 'locked_out' AND graduated_at IS NULL AND firings = 1`
-      )
-    ).toBe('3');
+    expect(trials('firings = 1')).toBe('3');
   });
 
-  it('then each door is one message in plain words, and one does not hold back another', () => {
-    silentDayIsOver();
+  it('then each door is one message in plain words, the first time it closes, and one does not hold back another', () => {
+    aQuietDayLater();
     everyDoor();
     const said = pages();
     expect(said).toHaveLength(3);
