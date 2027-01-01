@@ -2164,7 +2164,9 @@ BEGIN
 END;
 $function$;
 
--- It asks who is calling now, so somebody signed out has nothing to ask.
+-- Both ask who is calling now, so somebody signed out has nothing to ask.
+REVOKE ALL ON FUNCTION public.fn_spin_owner_state(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_spin_owner_state(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_tournament_prize_funding(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_tournament_prize_funding(uuid) TO authenticated, service_role;
 
