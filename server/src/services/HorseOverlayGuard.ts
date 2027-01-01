@@ -819,8 +819,17 @@ export async function lateRegisterHorsesOnce(
         if (!shouldContinue() || isMaintenanceFrozen()) return added;
         try {
           if (fundingError) throw new Error(fundingError.message);
-          missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
-          paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          /* A FREE ENTRY COVERS NOTHING, SO THERE IS NO NUMBER OF THEM TO ASK
+             FOR (2027-01-01). A guaranteed Free Buy is paid for by rebuys and
+             add-ons alone. Asking how many free entries cover it threw on
+             every cycle, and the throw cleared the cover reading below, so its
+             published ceiling never reached a Horse: the January 1 Morning
+             Free Buy took 1,003 on a 250 guarantee with the ceiling at 150%.
+             It counts as nothing missing, as it always has. */
+          if (entryAmount > 0) {
+            missing = horseOverlayRescueEntries(funding, entryAmount);
+            paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          }
           if (
             !attendanceFloors.has(t.id) &&
             guaranteeCountsEveryPaidEntry(
