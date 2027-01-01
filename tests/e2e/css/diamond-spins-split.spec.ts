@@ -71,7 +71,8 @@ for (const [size, width, height] of [
       await expect(page.locator('[data-spin-pays]')).toHaveText(before, { timeout: 40_000 });
       const spin = page.getByRole('button', { name: 'Spin 1,500', exact: true });
       await expect(spin).toBeEnabled({ timeout: 30_000 });
-      await page.waitForTimeout(800);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
       await shot('1-before');
       await page.getByRole('button', { name: 'Prizes & More' }).click();
       const line = page.getByTestId('diamond-spin-split');
@@ -88,6 +89,13 @@ for (const [size, width, height] of [
       await expect(page.locator('[role="dialog"]').getByText(`${after}.`)).toBeVisible({
         timeout: 60_000,
       });
+      // The split is a line under the prize, never its rival.
+      const fontSize = (selector: string) =>
+        page
+          .locator(`[role="dialog"] ${selector}`)
+          .first()
+          .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+      expect(await fontSize('[role="status"]')).toBeLessThan((await fontSize('h2')) * 0.6);
       await page.waitForTimeout(700);
       await shot('3-result');
       await page.keyboard.press('Escape');

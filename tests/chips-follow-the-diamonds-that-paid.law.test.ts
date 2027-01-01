@@ -9,8 +9,8 @@
  * (tests/fixtures/diamond-prize-splits). The same cases are played before the migration, where
  * they show what was wrong, and after it, where all of them hold.
  *
- * Set SPLIT_SPINS to play more than the default number of random spins. 5,859 were played with no
- * difference on a copy of production's functions when this was written.
+ * Set SPLIT_SPINS to play more than the default number of random spins. 6,515 spins among 20,000
+ * movements were played with no difference on a copy of production's functions when this was written.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
