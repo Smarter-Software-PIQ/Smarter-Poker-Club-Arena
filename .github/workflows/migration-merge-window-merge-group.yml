@@ -1,0 +1,91 @@
+name: Migration merge window (merge group)
+# THE MIGRATION MERGE WINDOW ANSWERS ON THE COMMIT A MERGE QUEUE BUILT (2026-12-31).
+#
+# "Migration merge window" is a required commit status. migration-merge-window.yml
+# keeps it on every open pull request. A merge queue does not merge a pull
+# request: it merges the commit it built for it, after every required check has
+# answered on THAT commit. This workflow writes the status there
+# (scripts/ci/migration-merge-window-group.mjs): success at once for an entry
+# that changes no engine migration and no release control; for one that does,
+# success only in a minute when the install window is open and its other
+# required checks have passed, and failure when the window closes first, so a
+# window that closes while a group is queued never merges late.
+#
+# TRUSTED BY CONSTRUCTION. A merge_group run executes the queued commit's own
+# workflow files, so this workflow does not start on merge_group. It starts on
+# workflow_run, when the run that holds nothing starts on the group
+# (money-trigger-merge-group-request.yml, the money trigger's request since
+# 2026-11-11). workflow_run always runs MAIN's copy of this file and of the
+# script. Only GitHub's own workflow_run fields are trusted: a merge_group run
+# of this repository on main's queue branch, and its head commit. The queued
+# commit is read as data through the API and never checked out.
+#
+# NOTHING HERE RUNS UNTIL A MERGE QUEUE EXISTS: a merge group is the only thing
+# that starts it. It is a file of its own so that migration-merge-window.yml,
+# which every pull request depends on today, is not changed by it.
+on:
+  workflow_run:
+    workflows: [Money Trigger Merge Group Request]
+    types: [requested]
+
+permissions:
+  checks: read # whether the group's other required checks have passed
+  contents: read
+  pull-requests: read # the queue entry's pull request: override label and body, laws verdict
+  statuses: write
+
+# One run for one queued commit, never cancelled: the run that wrote "window
+# open" is the one that closes it.
+concurrency:
+  group: migration-merge-window-group-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
+jobs:
+  group-window:
+    name: Keep the migration merge window status on the merge group
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' && github.event.workflow_run.path == '.github/workflows/money-trigger-merge-group-request.yml' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    # Above GROUP_KEEPER_MAX_MINUTES, so the script decides when it stops (law-tested).
+    timeout-minutes: 50
+    steps:
+      - name: Check out the default branch only
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            server/src/maintenance/maintenanceSchedulePolicy.json
+            supabase/migrations
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            server/src/maintenance/maintenanceSchedulePolicy.json
+            supabase/migrations
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Set the status on the queued commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GROUP_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: node scripts/ci/migration-merge-window-group.mjs
