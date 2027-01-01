@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
  *                                 the entry is their sum and the receipt says how its chips split
  *        "before27":true          with split: a server that still pays a mixed spin in one kind
  *        "contract":6             the owners' panel before the switch
+ *        "proof":true             the receipt keeps the seeds it was recorded with, so it checks out
  *        "checked":true           with wayBack: the finished round says what the server checked
  *        "wayBack":"mines"        the release returned to contract 6: its own recorded
  *                                 answers, which carry no odds, and a spin that wins this game
@@ -101,7 +102,7 @@ export function contract7Fixture() {
           fn_wheel_welcome_state:()=>({...fx.welcome,available:false,reason:'used',used:true}),
           fn_wheel_daily_bonus_state:()=>({...fx.daily,available:false,ticket_count:0}),
           fn_wheel_commit:()=>({ok:true,commit_id:'d1000000-0000-4000-8000-0000000001'+(10+(++s.ticket)),server_seed_hash:HASH,expires_at:''}),
-          fn_wheel_spin_v7:(a)=>{const r=copy(fx[cfg.spin||'spin_crash']);Object.assign(r.fairness,{commit_id:a.p_commit_id,client_seed:a.p_client_seed,server_seed_hash:HASH});
+          fn_wheel_spin_v7:(a)=>{const r=copy(fx[cfg.spin||'spin_crash']);Object.assign(r.fairness,{commit_id:a.p_commit_id},cfg.proof?{}:{client_seed:a.p_client_seed,server_seed_hash:HASH});
             r.balances={diamonds:12400,member_chips:r.outcome.kind==='chips'?246.5:245.5};
             if(mix){const k=mix.n/100;for(const g of [...(r.segments||[]),r.outcome]){g.amount=g.amount*k;g.value_chips=g.value_chips*k}
               Object.assign(r,{entry_value_diamonds:mix.n,player_cost_diamonds:mix.n,spin_price_diamonds:mix.n,minimum_payout_chips:mix.n/200,purchased_diamonds_used:mix.p,free_diamonds_used:mix.r,payout_unrestricted:cfg.before27?mix.p>mix.r:mix.r===0});

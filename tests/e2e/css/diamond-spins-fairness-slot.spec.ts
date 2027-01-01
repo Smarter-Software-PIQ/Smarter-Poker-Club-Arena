@@ -38,7 +38,7 @@ for (const [size, width, height] of [
       return route.fulfill({ status: 404, body: '' });
     });
     await page.setViewportSize({ width, height });
-    const cfg = encodeURIComponent(JSON.stringify({ spin: 'spin_chips', entry: 100 }));
+    const cfg = encodeURIComponent(JSON.stringify({ spin: 'spin_chips', entry: 100, proof: true }));
     await page.goto(`https://spins.local/app.html?path=/clubs/fixture/wheel&cfg=${cfg}`);
 
     const panel = page.locator('.sc', { has: page.getByText('Check Any Spin', { exact: true }) });
@@ -66,15 +66,21 @@ for (const [size, width, height] of [
     await shot('3-verdict');
     await panel.last().evaluate((node) => node.scrollIntoView({ block: 'start' }));
     await shot('2-checked');
-    const fair = (await verdict.innerText()).startsWith('Verified');
-    await expect.soft(panel.last().locator('.sc__pill')).toHaveText(fair ? 'Verified' : 'Mismatch');
+    await expect(verdict).toHaveText(/^Verified/);
+    await expect.soft(panel.last().locator('.sc__pill')).toHaveText('Verified');
     const [r, g, b] = await verdict.evaluate((node) =>
       (getComputedStyle(node).color.match(/\d+/g) ?? []).map(Number)
     );
-    expect(g > r && g > b, `rgb(${r}, ${g}, ${b}) is green`).toBe(false);
+    expect.soft(g > r && g > b, `rgb(${r}, ${g}, ${b}) is green`).toBe(false);
 
-    const history = page.locator('.sc', { has: page.getByText('History', { exact: true }) }).last();
-    await history.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    for (const [title, word] of [
+      ['Recent Wins', 'Latest'],
+      ['Replay Summary', 'Replays'],
+      ['History', 'Saved'],
+    ] as const) {
+      const card = page.locator('.sc', { has: page.getByText(title, { exact: true }) }).last();
+      await card.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+      await expect.soft(card.locator('.sc__pill')).toHaveText(word);
+    }
     await shot('4-history');
-    await expect(history.locator('.sc__pill')).toHaveText('Saved');
   });
