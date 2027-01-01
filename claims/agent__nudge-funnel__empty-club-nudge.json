@@ -1,0 +1,8 @@
+{
+  "branch": "agent/nudge-funnel/empty-club-nudge",
+  "feature": "One nudge to an owner whose club is empty, and the new club stall count",
+  "holder": "nudge-funnel",
+  "claimedAt": "2027-01-01T16:31:26.256Z",
+  "renewedAt": "2027-01-01T16:31:26.256Z",
+  "expiresAt": "2027-01-02T00:31:26.256Z"
+}
