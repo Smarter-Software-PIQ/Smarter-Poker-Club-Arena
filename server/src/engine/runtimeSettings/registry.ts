@@ -51,6 +51,7 @@ export type RuntimeSettingConsumer =
   | 'player_hud_integrity_publish'
   | 'tournament_horse_supply'
   | 'tournament_horse_field'
+  | 'tournament_horse_optional_buys'
   | 'lightning_operator_events'
   | 'spin_board_retirement'
   | 'horse_adaptive_journal';
@@ -371,6 +372,44 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       consumer: 'tournament_horse_field',
       source: 'mttHorseArrivalPlan.ts FREE_ENTRY_FIELD_MAX (the November 8 range ends at 600)',
       description: 'Free Entry Events: The Largest Opening Horse Field',
+    },
+    // ---- Horses pass once the guarantee is covered (services/horsesPassOnceTheGuaranteeIsCovered.ts): read from
+    // the store's current snapshot by the overlay guard each cycle ----
+    {
+      key: 'tournamentSupply.coveredPoolCeilingPctBounty',
+      kind: 'integer',
+      min: 0,
+      max: 400,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_optional_buys',
+      source:
+        'horsesPassOnceTheGuaranteeIsCovered.ts COVERED_POOL_CEILING_COMPILED (0 is off: a Horse decides its rebuys, add-ons and late entries as before; bounty, progressive knockout and mystery bounty events)',
+      description:
+        'Guaranteed Bounty Events: Once Paid Entries Cover The Guarantee Horses Pass On Optional Rebuys, Add-Ons And Late Entries, Up To This Percent Of The Guarantee (0 = Off, 100 To 400)',
+    },
+    {
+      key: 'tournamentSupply.coveredPoolCeilingPctRebuyMtt',
+      kind: 'integer',
+      min: 0,
+      max: 400,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_optional_buys',
+      source:
+        'horsesPassOnceTheGuaranteeIsCovered.ts COVERED_POOL_CEILING_COMPILED (0 is off: a Horse decides its rebuys, add-ons and late entries as before; other paid events that sell rebuys)',
+      description:
+        'Guaranteed Rebuy Events: Once Paid Entries Cover The Guarantee Horses Pass On Optional Rebuys, Add-Ons And Late Entries, Up To This Percent Of The Guarantee (0 = Off, 100 To 400)',
+    },
+    {
+      key: 'tournamentSupply.coveredPoolCeilingPctFreeBuy',
+      kind: 'integer',
+      min: 0,
+      max: 400,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_optional_buys',
+      source:
+        'horsesPassOnceTheGuaranteeIsCovered.ts COVERED_POOL_CEILING_COMPILED (0 is off: a Horse decides its rebuys, add-ons and late entries as before; free entry events)',
+      description:
+        'Guaranteed Free Entry Events: Once Paid Entries Cover The Guarantee Horses Pass On Optional Rebuys, Add-Ons And Late Entries, Up To This Percent Of The Guarantee (0 = Off, 100 To 400)',
     },
     // ---- Lightning operator events (lightning/LightningOperatorEvents.ts): read when the change feed has been
     // down for its grace period ----
