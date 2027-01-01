@@ -1,4 +1,4 @@
-name: A real tournament freeze, end to end
+name: A stopped tournament, end to end
 
 # A whole tournament on a schema-only copy of production is stopped from inside (a knockout that
 # cannot be recorded, a hand that stops, an engine killed in the middle of both, a fault that
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   rehearse:
-    name: Freeze rehearsal, ${{ matrix.case }}
+    name: Stopped tournament, ${{ matrix.case }}
     # Five machines for up to an hour: a draft waits until it is ready.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
