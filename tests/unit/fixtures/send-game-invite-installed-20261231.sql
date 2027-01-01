@@ -1,0 +1,221 @@
+-- public.fn_send_game_invite as installed in production before 20261231235634.
+CREATE OR REPLACE FUNCTION public.fn_send_game_invite(p_recipient_id uuid, p_kind text, p_table_id uuid DEFAULT NULL::uuid, p_tournament_id uuid DEFAULT NULL::uuid, p_cluster_id uuid DEFAULT NULL::uuid, p_invite_code text DEFAULT NULL::text, p_invite_token text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  c_repeat_window constant interval := interval '60 seconds';
+  c_rate_window   constant interval := interval '10 minutes';
+  c_rate_limit    constant integer  := 30;
+  v_uid           uuid := auth.uid();
+  v_kind          text := lower(btrim(COALESCE(p_kind, '')));
+  v_target        text;
+  v_target_id     uuid;
+  v_tournament_id uuid;
+  v_table_id      uuid;
+  v_cluster       uuid;
+  v_club          uuid;
+  v_union         uuid;
+  v_scope         uuid;
+  v_name          text;
+  v_row_cluster   uuid;
+  v_code          text := upper(btrim(COALESCE(p_invite_code, '')));
+  v_token         text := NULLIF(btrim(COALESCE(p_invite_token, '')), '');
+  v_key           text;
+  v_query         text;
+  v_path          text;
+  v_url           text;
+  v_sender        text;
+  v_title         text;
+  v_message       text;
+  v_prior_id      uuid;
+  v_prior_at      timestamptz;
+  v_recent        integer;
+  v_oldest        timestamptz;
+  v_notification  uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'sign_in_required');
+  END IF;
+  IF p_recipient_id IS NULL OR v_kind NOT IN ('cash', 'tournament', 'lightning') THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid_target');
+  END IF;
+  IF p_recipient_id = v_uid THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'self');
+  END IF;
+  IF v_token IS NOT NULL AND v_token !~ '^[A-Za-z0-9_-]{4,128}$' THEN
+    v_token := NULL;
+  END IF;
+
+  -- 1. The game the invite names, from its own row.
+  IF v_kind = 'lightning' THEN
+    IF p_cluster_id IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'invalid_target');
+    END IF;
+    SELECT g.club_id, g.union_id, g.name INTO v_club, v_union, v_name
+      FROM public.cash_games g WHERE g.id = p_cluster_id;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+    END IF;
+    v_target := 'lightning';
+    v_target_id := p_cluster_id;
+  ELSIF v_kind = 'tournament' THEN
+    IF p_table_id IS NOT NULL AND v_token IS NOT NULL THEN
+      -- A Heads Up seat held for a named player: that table, with its token.
+      SELECT t.club_id, t.union_id, t.tournament_id INTO v_club, v_union, v_tournament_id
+        FROM public.tables t WHERE t.id = p_table_id;
+      IF NOT FOUND OR v_tournament_id IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+      END IF;
+      SELECT tr.name INTO v_name FROM public.tournaments tr WHERE tr.id = v_tournament_id;
+      v_target := 'table';
+      v_target_id := p_table_id;
+      v_table_id := p_table_id;
+    ELSE
+      -- Every other tournament invite names the tournament, never the chair.
+      v_tournament_id := p_tournament_id;
+      IF v_tournament_id IS NULL AND p_table_id IS NOT NULL THEN
+        SELECT t.tournament_id INTO v_tournament_id FROM public.tables t WHERE t.id = p_table_id;
+      END IF;
+      IF v_tournament_id IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+      END IF;
+      SELECT tr.club_id, tr.union_id, tr.name INTO v_club, v_union, v_name
+        FROM public.tournaments tr WHERE tr.id = v_tournament_id;
+      IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+      END IF;
+      v_target := 'tournament';
+      v_target_id := v_tournament_id;
+    END IF;
+  ELSE
+    IF p_table_id IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'invalid_target');
+    END IF;
+    SELECT t.club_id, t.union_id, t.name, t.cluster_id INTO v_club, v_union, v_name, v_row_cluster
+      FROM public.tables t WHERE t.id = p_table_id;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+    END IF;
+    v_target := 'table';
+    v_target_id := p_table_id;
+    v_table_id := p_table_id;
+    -- The cash game travels only when it is the table's own.
+    IF p_cluster_id IS NOT NULL AND p_cluster_id = v_row_cluster THEN
+      v_cluster := p_cluster_id;
+    END IF;
+  END IF;
+
+  -- 2. The sender can see the game (the RESTRICTIVE SELECT policies' rule).
+  v_scope := COALESCE(v_union, v_club);
+  IF v_scope IS NOT NULL AND NOT COALESCE(public.fn_poker_can_read_games(v_scope), false) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+  END IF;
+
+  -- 3. The recipient is a friend, or plays in the game's club scope.
+  IF NOT EXISTS (
+       SELECT 1 FROM public.friendships f
+        WHERE f.status = 'accepted'
+          AND ((f.user_id = v_uid AND f.friend_id = p_recipient_id)
+            OR (f.user_id = p_recipient_id AND f.friend_id = v_uid)))
+     AND NOT (
+       v_scope IS NOT NULL AND EXISTS (
+         SELECT 1 FROM public.club_members m
+          WHERE m.user_id = p_recipient_id
+            AND m.club_id = ANY (public.fn_club_scope_ids(v_scope))
+            AND lower(COALESCE(m.status, '')) NOT IN ('banned', 'suspended', 'pending', 'rejected', 'left')))
+  THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  END IF;
+
+  -- 4. The link, spelled as every shared link spells it.
+  IF v_code !~ '^[A-HJ-NP-Z2-9]{7}$' OR NOT EXISTS (
+       SELECT 1 FROM public.club_invite_links l WHERE l.code = v_code AND l.inviter_id = v_uid) THEN
+    v_code := NULL;
+  END IF;
+  v_query := concat_ws('&',
+    CASE WHEN v_code IS NOT NULL THEN 'i=' || v_code END,
+    CASE WHEN v_cluster IS NOT NULL THEN 'cluster=' || v_cluster::text END,
+    CASE WHEN v_token IS NOT NULL THEN 'invite=' || v_token END);
+  v_path := CASE v_target
+              WHEN 'tournament' THEN '/tournaments/'
+              WHEN 'lightning' THEN '/lightning/'
+              ELSE '/table/'
+            END || v_target_id::text
+            || CASE WHEN v_query <> '' THEN '?' || v_query ELSE '' END;
+  v_url := '/hub/club-arena' || v_path;
+
+  -- 5 and 6. One invite per sender, recipient and game a minute; 30 in ten.
+  PERFORM pg_advisory_xact_lock(hashtextextended('ca_game_invite:' || v_uid::text, 0));
+  v_key := v_target || ':' || v_target_id::text;
+
+  SELECT s.notification_id, s.sent_at INTO v_prior_id, v_prior_at
+    FROM smarter_private.ca_game_invite_sends s
+   WHERE s.sender_id = v_uid
+     AND s.recipient_id = p_recipient_id
+     AND s.target_key = v_key
+     AND s.sent_at > now() - c_repeat_window
+   ORDER BY s.sent_at DESC
+   LIMIT 1;
+  IF FOUND THEN
+    RETURN jsonb_build_object(
+      'ok', true, 'duplicate', true, 'notification_id', v_prior_id,
+      'target', v_target, 'target_id', v_target_id, 'path', v_path, 'action_url', v_url,
+      'retry_after_seconds', GREATEST(1, ceil(extract(epoch FROM (v_prior_at + c_repeat_window - now())))::integer));
+  END IF;
+
+  SELECT count(*), min(s.sent_at) INTO v_recent, v_oldest
+    FROM smarter_private.ca_game_invite_sends s
+   WHERE s.sender_id = v_uid AND s.sent_at > now() - c_rate_window;
+  IF v_recent >= c_rate_limit THEN
+    RETURN jsonb_build_object(
+      'ok', false, 'reason', 'rate_limited',
+      'retry_after_seconds', GREATEST(1, ceil(extract(epoch FROM (v_oldest + c_rate_window - now())))::integer));
+  END IF;
+
+  SELECT COALESCE(NULLIF(btrim(p.alias), ''), NULLIF(btrim(p.username), '')) INTO v_sender
+    FROM public.profiles p WHERE p.id = v_uid;
+  v_sender := COALESCE(v_sender, 'A Friend');
+  v_name := COALESCE(NULLIF(btrim(v_name), ''),
+              CASE v_kind WHEN 'tournament' THEN 'This Tournament'
+                          WHEN 'lightning' THEN 'This Lightning Pool'
+                          ELSE 'This Table' END);
+  v_title := CASE v_kind WHEN 'tournament' THEN 'Tournament Invite'
+                         WHEN 'lightning' THEN 'Lightning Table Invite'
+                         ELSE 'Table Invite' END;
+  v_message := left(v_sender || ' Invited You To Join ' || v_name, 300);
+
+  INSERT INTO public.notifications (user_id, type, title, message, link, action_url, data, read)
+  VALUES (
+    p_recipient_id, 'table_invite', v_title, v_message, v_url, v_url,
+    jsonb_build_object(
+      'kind', v_kind,
+      'table_id', v_table_id, 'tableId', v_table_id,
+      'tournament_id', v_tournament_id, 'tournamentId', v_tournament_id,
+      'cluster_id', COALESCE(v_cluster, CASE WHEN v_target = 'lightning' THEN v_target_id END),
+      'clusterId', COALESCE(v_cluster, CASE WHEN v_target = 'lightning' THEN v_target_id END),
+      'table_name', v_name, 'tableName', v_name,
+      'invite_code', v_code, 'inviteCode', v_code,
+      'invite_token', v_token, 'inviteToken', v_token,
+      'from_user_id', v_uid, 'fromUserId', v_uid,
+      'from_name', v_sender, 'fromName', v_sender,
+      'action_url', v_url),
+    false)
+  RETURNING id INTO v_notification;
+
+  IF v_notification IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_delivered');
+  END IF;
+
+  INSERT INTO smarter_private.ca_game_invite_sends (sender_id, recipient_id, target_key, notification_id)
+  VALUES (v_uid, p_recipient_id, v_key, v_notification);
+  DELETE FROM smarter_private.ca_game_invite_sends s
+   WHERE s.sender_id = v_uid AND s.sent_at < now() - interval '7 days';
+
+  RETURN jsonb_build_object(
+    'ok', true, 'duplicate', false, 'notification_id', v_notification,
+    'target', v_target, 'target_id', v_target_id, 'path', v_path, 'action_url', v_url);
+END;
+$function$;
