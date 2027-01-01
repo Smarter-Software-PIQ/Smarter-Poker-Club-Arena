@@ -206,8 +206,8 @@ describe('no Horse buy decides without the cover reading', () => {
       'const stance = horseRebuyStanceFor({ ...t, id: this.tournamentId });'
     );
     expect(stance).toBeGreaterThan(ELIMINATIONS.indexOf('horseChoosesTournamentRebuy('));
-    expect(ELIMINATIONS.slice(stance, stance + 400)).toMatch(
-      /if \(stance !== 'ordinary'\) \{\s*choice = false;\s*choiceShare = 0;\s*\}\s*if \(!choice && \(stance !== 'pass' \|\| thinYes\.has\(bustKey\)\)\) \{\s*const thin = thinYes\.has\(bustKey\) \|\| \(await fieldIsThin\(\)\);/
+    expect(ELIMINATIONS).toMatch(
+      /const stance = horseRebuyStanceFor\(\{ \.\.\.t, id: this\.tournamentId \}\);\s*if \(stance !== 'ordinary'\) \{\s*choice = false;\s*choiceShare = 0;\s*\}\s*if \(!choice && \(stance !== 'pass' \|\| thinYes\.has\(bustKey\)\)\) \{\s*const thin = thinYes\.has\(bustKey\) \|\| \(await fieldIsThin\(\)\);/
     );
     // One place draws a Horse's tournament rebuy; a second would not ask.
     expect(ALL.match(/horseChoosesTournamentRebuy\(/g)).toHaveLength(1);
