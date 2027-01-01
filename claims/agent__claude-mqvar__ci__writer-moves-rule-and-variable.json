@@ -1,8 +1,0 @@
-{
-  "branch": "agent/claude-mqvar/ci/writer-moves-rule-and-variable",
-  "feature": "ruleset writer moves the merge queue rule and MAIN_MERGE_QUEUE together; off holds for light heads",
-  "holder": "claude-mqvar",
-  "claimedAt": "2027-01-01T04:22:50.648Z",
-  "renewedAt": "2027-01-01T04:22:50.648Z",
-  "expiresAt": "2027-01-01T08:22:50.648Z"
-}
