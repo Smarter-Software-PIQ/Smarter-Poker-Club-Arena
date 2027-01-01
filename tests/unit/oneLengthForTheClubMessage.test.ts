@@ -143,7 +143,18 @@ describe('only a message someone actually wrote earns the screen', () => {
    */
   it('the row keeps its own books, so the reader does not ask which door the text came through', () => {
     const sql = governingReader();
-    expect(sql).toMatch(/CREATE TRIGGER trg_clubs_lobby_message_keeps_its_own_books/);
+    // The trigger and the reader need not be replaced by the same migration: the
+    // newest word on the trigger has to be that it exists.
+    const trigger = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .flatMap((f) => [
+        ...readFileSync(resolve(MIGRATIONS_DIR, f), 'utf8').matchAll(
+          /^\s*(CREATE|DROP)\b[^;\n]*TRIGGER[^;\n]*\btrg_clubs_lobby_message_keeps_its_own_books\b/gim
+        ),
+      ])
+      .map((m) => m[1].toUpperCase());
+    expect(trigger.at(-1)).toBe('CREATE');
     expect(
       /v_updated\s+IS\s+NOT\s+NULL/i.test(shouldShowExpr(sql)),
       'should_show depends on lobby_message_updated_at again, which silenced every club ' +
