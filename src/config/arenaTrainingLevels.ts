@@ -97,3 +97,5 @@ export const LEVELS: TrainingLevel[] = [
     mastery_threshold: 0.85,
   },
 ];
+
+// Stage A merge queue rehearsal marker: exists only on the temporary branch merge-queue-rehearsal.
