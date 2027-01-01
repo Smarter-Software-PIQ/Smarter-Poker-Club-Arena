@@ -611,6 +611,7 @@ DECLARE
   v_alert uuid;
   v_queue bigint;
   v_said jsonb;
+  v_changed boolean;
 BEGIN
   v_run := public.fn_ca_alert_route_drill();
   SELECT string_agg(f, ', ') INTO v_bad FROM jsonb_array_elements_text(v_run->'failing') f
@@ -645,8 +646,9 @@ BEGIN
     RAISE EXCEPTION 'the summary of slow games does not read as installed: %', v_said;
   END IF;
   DELETE FROM smarter_private.ca_owner_pages WHERE kind = 'hand_delay';
-  IF smarter_private.ca_owner_slow_hands_cap(ARRAY['hand_delay:elsewhere'], clock_timestamp()) IS NOT NULL
-     OR smarter_private.ca_owner_slow_hands_update() THEN
+  v_said := smarter_private.ca_owner_slow_hands_cap(ARRAY['hand_delay:elsewhere'], clock_timestamp());
+  v_changed := smarter_private.ca_owner_slow_hands_update();
+  IF v_said IS NOT NULL OR v_changed THEN
     RAISE EXCEPTION 'the first slow game does not get a message of its own';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
