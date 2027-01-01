@@ -52,6 +52,8 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
   }, [clubId]);
 
   useEffect(() => {
+    // The count itself, not its value now: leaving must outdate whichever read is newest then.
+    const reads = generation;
     setHolds(null);
     setAsking(false);
     setName('');
@@ -59,7 +61,7 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
     decision.current = null;
     void load();
     return () => {
-      generation.current++;
+      reads.current++;
     };
   }, [load]);
 
