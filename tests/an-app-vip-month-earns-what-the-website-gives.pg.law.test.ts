@@ -14,7 +14,8 @@ const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name)
 const MIGRATION = '_a_vip_month_bought_in_the_app_earns_what_the_website_gives.sql';
 const PRODUCT = 'poker.smarter.clubarena.vip.monthly';
 const DAY = 86_400_000;
-const START = Date.UTC(2027, 1, 1, 18);
+/** The first month began an hour ago, so a membership is running whatever day this test runs. */
+const START = Date.now() - 3_600_000;
 
 /** Production on December 31 2026. `onSale` is the product row a later release adds. */
 function production(onSale: boolean): PromoStory {
