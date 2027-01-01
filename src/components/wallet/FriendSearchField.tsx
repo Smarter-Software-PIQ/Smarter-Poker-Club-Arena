@@ -3,7 +3,8 @@
  * 1,000+ row dropdown on Send Diamonds. Only a friend picked from the
  * suggestions becomes the recipient: typed text alone never does, and editing
  * the text drops the previous pick, so the name on screen is always the
- * account that is paid.
+ * account that is paid. The friends themselves are read only once something is
+ * typed (`onSearch`), never when the page opens.
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
@@ -22,15 +23,20 @@ export function FriendSearchField({
   friends,
   value,
   onChange,
-  disabled,
+  onSearch,
+  failed,
   placeholder,
 }: {
   label: string;
-  friends: readonly SearchableFriend[];
+  /** null until they have been read. */
+  friends: readonly SearchableFriend[] | null;
   /** The chosen friend's id, or '' while none is chosen. */
   value: string;
   onChange: (id: string) => void;
-  disabled?: boolean;
+  /** Something was typed: the friends are needed now. */
+  onSearch: () => void;
+  /** The read failed; the form says so and offers the retry. */
+  failed?: boolean;
   placeholder: string;
 }) {
   const id = useId();
@@ -40,8 +46,8 @@ export function FriendSearchField({
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
 
-  const chosen = value ? friends.find((f) => f.id === value) : undefined;
-  const matches = useMemo(() => searchFriends(friends, text), [friends, text]);
+  const chosen = value ? friends?.find((f) => f.id === value) : undefined;
+  const matches = useMemo(() => searchFriends(friends ?? [], text), [friends, text]);
   const shown = matches.slice(0, SHOWN);
   const searching = open && !chosen && friendSearchLength(text) >= FRIEND_SEARCH_MIN;
   const listed = searching && shown.length > 0;
@@ -95,7 +101,6 @@ export function FriendSearchField({
         spellCheck={false}
         enterKeyHint="search"
         placeholder={placeholder}
-        disabled={disabled}
         value={chosen ? chosen.name : text}
         onFocus={(event) => {
           setOpen(true);
@@ -106,6 +111,7 @@ export function FriendSearchField({
         onChange={(event) => {
           if (value) onChange('');
           setText(event.target.value);
+          if (friendSearchLength(event.target.value) > 0) onSearch();
           setActive(0);
           setOpen(true);
         }}
@@ -141,7 +147,12 @@ export function FriendSearchField({
           Down.
         </p>
       )}
-      {searching && matches.length === 0 && (
+      {searching && friends === null && !failed && (
+        <p className="friend-search__hint" role="status">
+          Finding Friends...
+        </p>
+      )}
+      {searching && friends !== null && friends.length > 0 && matches.length === 0 && (
         <p className="friend-search__hint" role="status">
           No Friend Matches That Name Or Player Number.
         </p>

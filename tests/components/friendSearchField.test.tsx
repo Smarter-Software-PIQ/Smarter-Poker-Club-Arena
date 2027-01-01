@@ -25,6 +25,7 @@ function Host() {
         friends={FRIENDS}
         value={value}
         onChange={setValue}
+        onSearch={() => {}}
         placeholder="Type"
       />
       <span data-testid="sent">{value}</span>
