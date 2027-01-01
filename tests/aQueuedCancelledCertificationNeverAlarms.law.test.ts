@@ -50,7 +50,7 @@ describe('a queued certification cancelled before starting never pages as a fail
               id: 2,
               name: 'pages',
               conclusion: 'cancelled',
-              steps: [{ name: 'Set up job', conclusion: null }],
+              steps: [{ name: 'Set up job', conclusion: 'skipped' }],
             },
           ],
         },

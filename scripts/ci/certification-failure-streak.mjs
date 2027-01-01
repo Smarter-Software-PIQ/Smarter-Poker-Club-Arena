@@ -35,6 +35,11 @@
  * step named SUPERSEDED_STEP before any proof starts, its own verdict job does
  * not run, and it neither continues nor breaks a streak.
  *
+ * The run itself is judged the same way (2027-01-01): a certificate cancelled
+ * before its first step was replaced while it waited in the queue. It certified
+ * nothing, so it is not the second failure in a row. One cancelled after it
+ * started may have hung, and still counts.
+ *
  * It also names the failed steps and the first error line of each failed
  * certificate job, for the alert's description. No timer and no watcher
  * (CLAUDE.md 10.85): it rides the run. It makes a fixed, small number of
@@ -82,8 +87,9 @@ export function decide({ result, previous, firstFailure = false, started = true 
       record: true,
       reason: 'the certificate passed; a passing run may close an open episode',
     };
-  if (result === 'skipped' || (result === 'cancelled' && !started))
-    return { record: false, reason: 'the certificate did not run' };
+  if (result === 'skipped') return { record: false, reason: 'the certificate did not run' };
+  if (result === 'cancelled' && !started)
+    return { record: false, reason: 'the certificate was replaced before it started' };
   if (firstFailure && FAILED.has(result))
     return { record: true, reason: 'the certificate failed, and its first failure alarms' };
   if (previous === 'unknown')
@@ -127,24 +133,19 @@ export function certificateConclusion(jobsPayload, jobName) {
 }
 
 /**
- * True when a cancelled certificate job was replaced in its concurrency queue
- * before a runner ever executed a step (alert 467441, run 53164241661:
- * conclusion 'cancelled', steps []). A job cancelled mid-run has steps that
- * ran or were cancelled after starting, so it still counts as started.
+ * True only when this run's own record shows the certificate job ended without
+ * executing a step (steps [] or every listed step explicitly 'skipped').
  */
-export function jobNeverStarted(jobsPayload, jobName) {
-  const jobs = jobsPayload && Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : null;
-  if (!jobs) return false;
-  const matches = jobs.filter((job) => job && job.name === jobName);
-  if (matches.length === 0) return false;
-  const job = matches[matches.length - 1];
-  if (job.conclusion !== 'cancelled') return false;
-  const steps = Array.isArray(job.steps) ? job.steps : [];
+export function neverStarted(jobsPayload, jobName) {
+  const jobs = jobsPayload && Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];
+  const job = jobs.filter((one) => one && one.name === jobName).pop();
+  if (job?.conclusion !== 'cancelled' || !Array.isArray(job.steps)) return false;
   return (
-    steps.length === 0 ||
-    steps.every((step) => !step || step.conclusion === null || step.conclusion === 'skipped')
+    job.steps.length === 0 ||
+    job.steps.every((step) => Boolean(step) && step.conclusion === 'skipped')
   );
 }
+export const jobNeverStarted = neverStarted;
 
 /** The lines a failed step wrote, by the log's own timestamps. A log with no usable time is kept whole. */
 function linesOfSteps(log, steps) {
@@ -295,28 +296,25 @@ async function main() {
   const jobName = need('CERT_JOB');
   const result = need('CERT_RESULT');
 
-  let started = true;
-  if (token && result === 'cancelled') {
-    try {
-      const thisRunJobs = await api(
+  // Unreadable means started: doubt is recorded.
+  const started =
+    result !== 'cancelled' ||
+    !token ||
+    !neverStarted(
+      await api(
         `/repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
         token
-      );
-      started = !jobNeverStarted(thisRunJobs, jobName);
-    } catch {
-      // Fail loud on unread job state: assume started so a real timeout/cancel is not hidden.
-      started = true;
-    }
-  }
-
+      ).catch(() => null),
+      jobName
+    );
   let previous = { previous: 'unknown', error: 'no GitHub token' };
   if (token && result !== PASSED && result !== 'skipped' && !(result === 'cancelled' && !started))
     previous = await readPrevious({ token, repo, workflowFile, runId, jobName });
   const outcome = decide({
     result,
+    started,
     previous: previous.previous,
     firstFailure: env.FIRST_FAILURE_ALERTS === 'yes',
-    started,
   });
 
   const lines = [];
