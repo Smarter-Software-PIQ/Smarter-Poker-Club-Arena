@@ -366,7 +366,7 @@
 }
 
 /* The fields are the workspace's dark wells; 16px so iOS does not zoom. */
-.wallet-page.arena-workspace :is(.vault-select, .vault-input).arena-ops-well {
+.wallet-page.arena-workspace .vault-input.arena-ops-well {
   min-height: 44px;
   border-color: #476079;
   color-scheme: dark;
@@ -375,7 +375,7 @@
     sans-serif;
 }
 
-.wallet-page.arena-workspace :is(.vault-select, .vault-input):focus-visible {
+.wallet-page.arena-workspace .vault-input:focus-visible {
   outline: 2px solid #9ae5ff;
   outline-offset: 2px;
 }

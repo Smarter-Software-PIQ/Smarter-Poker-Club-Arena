@@ -82,6 +82,7 @@ import { mediaUrl } from '../utils/mediaBase';
 import { reportError } from '../utils/errorReporter';
 import { useRealtimeFinancials } from '../hooks/useRealtimeFinancials';
 import { useDiamondLedger, type DiamondLedgerRow } from '../hooks/useDiamondLedger';
+import { FriendSearchField } from '../components/wallet/FriendSearchField';
 /* The paged tail both diamond panes render. `DIAMOND_LEDGER_PAGE` moved in
    there with the end line that reads it, so this page no longer imports it. */
 import { DiamondLedgerMore } from '../components/wallet/DiamondLedgerMore';
@@ -1567,30 +1568,22 @@ function PlayerWalletAccount({
                 </h3>
                 <p className="vault-panel__sub">Gifts Cannot Be Reversed.</p>
                 <div className="vault-form">
-                  <label className="vault-field">
-                    <span className="vault-field__label">Recipient</span>
-                    <select
-                      className="vault-select arena-ops-well"
-                      value={recipientId}
-                      onChange={(e) => setRecipientId(e.target.value)}
-                      disabled={friends === null || friends.length === 0}
-                    >
-                      <option value="">
-                        {friends === null
-                          ? 'Loading Friends...'
-                          : friends.length === 0
-                            ? friendsError
-                              ? 'Could Not Load Friends'
-                              : 'No Accepted Friends Yet'
-                            : 'Choose A Friend'}
-                      </option>
-                      {(friends || []).map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <FriendSearchField
+                    label="Recipient"
+                    friends={friends ?? []}
+                    value={recipientId}
+                    onChange={setRecipientId}
+                    disabled={friends === null || friends.length === 0}
+                    placeholder={
+                      friends === null
+                        ? 'Loading Friends...'
+                        : friends.length === 0
+                          ? friendsError
+                            ? 'Could Not Load Friends'
+                            : 'No Accepted Friends Yet'
+                          : 'Type 2 Letters To Find A Friend'
+                    }
+                  />
                   <label className="vault-field">
                     <span className="vault-field__label">Amount (Diamonds)</span>
                     <input
