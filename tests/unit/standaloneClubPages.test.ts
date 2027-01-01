@@ -8,6 +8,7 @@ import {
   openOwnerPages,
   pageProblems,
   playerPageProblems,
+  signedInPage,
   stillLoading,
 } from '../../scripts/ci/standalone-club-pages.mjs';
 
@@ -206,6 +207,37 @@ describe('every app update opens every club page', () => {
         playerPageProblems({ ...seen, ...change }).length,
         JSON.stringify(change)
       ).toBeGreaterThan(0);
+  });
+});
+
+describe('a signed-in page', () => {
+  // January 1, 2027: a new owner could not press Create A Club for thirty seconds,
+  // because the tour every account is shown once was in front of it.
+  it('skips the welcome tour and agrees to the terms, each when it is in front', async () => {
+    const pressed: string[] = [];
+    const handlers = new Map<string, () => Promise<unknown>>();
+    const found = (name: string): any => ({
+      name,
+      getByRole: (_role: string, options: { name: string }) => found(options.name),
+      click: async () => void pressed.push(name),
+      check: async () => void pressed.push(name),
+    });
+    const page = {
+      getByRole: (_role: string, options: { name: string }) => found(options.name),
+      addLocatorHandler: async (seen: { name: string }, run: () => Promise<unknown>) =>
+        void handlers.set(seen.name, run),
+    };
+    const browser = { newContext: async () => ({ newPage: async () => page }) };
+    expect(
+      await signedInPage(browser as any, {
+        session: { userId: 'u', token: 't', refresh: 'r', user: {} } as any,
+        origin: 'https://smarter.poker',
+        browserId: () => 'device',
+      })
+    ).toBe(page);
+    expect([...handlers.keys()].sort()).toEqual(['Poker Arena Tutorial', 'Terms Of Service']);
+    await handlers.get('Poker Arena Tutorial')!();
+    expect(pressed).toEqual(['Skip Tour']);
   });
 });
 
