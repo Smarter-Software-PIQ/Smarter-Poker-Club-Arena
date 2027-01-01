@@ -570,9 +570,11 @@ describe('every run plays in one club with the same accounts', () => {
     const settled = await emptyStandingClub({
       svc: async (path: string) => {
         const table = path.split('?')[0];
-        const rows = path.includes('tournament_type=in.')
+        let rows = path.includes('tournament_type=in.')
           ? (state.boards ?? [])
           : (state[table] ?? []);
+        if (path.includes('membership_lifecycle_status=eq.active'))
+          rows = rows.filter((row) => !(row as { ended?: boolean }).ended);
         // A seat, a table and a game are gone once they have been dealt with.
         if (['table_seats', 'tables', 'cash_games'].includes(table)) state[table] = [];
         return rows;
@@ -627,6 +629,17 @@ describe('every run plays in one club with the same accounts', () => {
   it('changes nothing in an empty club', async () => {
     const { settled, done } = await empty({});
     expect([settled, done]).toEqual([true, ['cash outs', 'prizes', 'roles']]);
+  });
+
+  it('is not stopped by the record a Horse leaves behind when its visit has ended', async () => {
+    const { settled, done } = await empty({
+      club_members: [
+        { user_id: 'horse', chip_balance: 0, ended: true },
+        { user_id: 'a', chip_balance: 3 },
+      ],
+    });
+    expect(settled).toBe(true);
+    expect(done).toContain('fn_club_wallet_claim_back');
   });
 
   it("never takes the chips of somebody who is not one of the run's players", async () => {

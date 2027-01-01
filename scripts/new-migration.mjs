@@ -213,6 +213,12 @@ writeFileSync(
 -- line "locks: public.clubs, public.tables" (same "-- @" prefix, comma
 -- separated, schema-qualified) so the installer sends files sharing a relation
 -- together. The locks line orders only; it never widens a timeout.
+--
+-- BEFORE YOU PUSH (seconds; every reason at once, the same check CI runs first):
+--   node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/${version}_${name}.sql
+-- The two it refuses most: a SECURITY DEFINER function with no probe after it
+-- (copy scripts/ci/templates/function-probe.sql), and a function pinned by its
+-- old md5 whose new md5 the file does not declare.
 
 BEGIN;
 
