@@ -77,6 +77,7 @@ describe('a chip prize is split by the Diamonds that paid', () => {
     'arena held',
     'a purchase that paid the debt of a refund',
     'a dispute won after Diamonds were spent',
+    'a hand lost with Diamonds whose pack was refunded',
     'a club shop item refunded, asked twice',
     'merchandise refunded, asked twice',
     'club Diamond Costs refunded after their pack was',
@@ -114,6 +115,14 @@ describe('a chip prize is split by the Diamonds that paid', () => {
     'club Diamond Costs refunded in two parts',
     'union Diamond Costs refunded',
     'a dispute won after Diamond Costs were refunded',
+    'a hand lost takes purchased Diamonds first',
+    'Diamonds won at a table are rewards',
+    'a top-up holds purchased Diamonds first',
+    'a top-up comes home with the winnings',
+    'the loser of that hand',
+    'a tournament entry and its add-on hold purchased Diamonds first',
+    'a tournament entry and its add-on refunded',
+    'a tournament entry partly paid to the prizes',
     'a mixed spin promised regular chips before install',
   ];
   const find = (from: Map<string, string>, name: string) =>

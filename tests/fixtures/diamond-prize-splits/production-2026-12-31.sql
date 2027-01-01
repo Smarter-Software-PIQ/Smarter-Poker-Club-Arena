@@ -62,6 +62,13 @@ CREATE SEQUENCE public.ca_commerce_events_id_seq
     NO MAXVALUE
     CACHE 1;
 
+CREATE SEQUENCE public.poker_diamond_tournament_ledger_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
 CREATE TABLE public.operational_alert_events (
     id bigint NOT NULL,
     source text NOT NULL,
@@ -3836,6 +3843,113 @@ CREATE TABLE public.ca_commerce_notices (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     suppressed_at timestamp with time zone,
     suppressed_reason text
+);
+
+CREATE TABLE public.ca_diamond_economics (
+    id bigint NOT NULL,
+    name text NOT NULL,
+    scope text DEFAULT 'all'::text NOT NULL,
+    value numeric,
+    value_text text,
+    units text NOT NULL,
+    approved_quote text NOT NULL,
+    basis text NOT NULL,
+    approved_on date NOT NULL,
+    recorded_by text NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ca_diamond_economics_basis_not_empty CHECK ((btrim(basis) <> ''::text)),
+    CONSTRAINT ca_diamond_economics_boolean_shape CHECK (((units <> 'boolean'::text) OR (value_text = ANY (ARRAY['yes'::text, 'no'::text])))),
+    CONSTRAINT ca_diamond_economics_choice_is_an_option CHECK (((units <> 'choice'::text) OR
+CASE name
+    WHEN 'guarantee_covers'::text THEN (value_text = ANY (ARRAY['prize_pool_only'::text, 'prize_pool_and_bounties'::text]))
+    WHEN 'guarantee_funding_moment'::text THEN (value_text = ANY (ARRAY['set_aside_at_creation'::text, 'checked_at_creation_paid_at_close'::text]))
+    WHEN 'freeroll_rebuy_cost'::text THEN (value_text = ANY (ARRAY['none_offered'::text, 'one_diamond_to_the_prize_pool'::text, 'one_hundred_diamonds_to_the_prize_pool'::text]))
+    WHEN 'freeroll_addon_cost'::text THEN (value_text = ANY (ARRAY['none_offered'::text, 'one_diamond_to_the_prize_pool'::text, 'one_hundred_diamonds_to_the_prize_pool'::text]))
+    WHEN 'promo_entry_refund_destination'::text THEN (value_text = ANY (ARRAY['funding_account'::text, 'unused_promotional_entry'::text, 'player_wallet'::text]))
+    WHEN 'horse_entry_funding'::text THEN (value_text = ANY (ARRAY['own_balance'::text, 'funding_account'::text]))
+    WHEN 'cash_rake_rounding'::text THEN (value_text = ANY (ARRAY['down'::text, 'nearest'::text, 'up'::text]))
+    ELSE false
+END)),
+    CONSTRAINT ca_diamond_economics_has_exactly_one_value CHECK (((value IS NULL) <> (value_text IS NULL))),
+    CONSTRAINT ca_diamond_economics_quote_and_basis_are_stated CHECK (((length(btrim(approved_quote)) > 0) AND (length(btrim(basis)) > 0))),
+    CONSTRAINT ca_diamond_economics_quote_not_empty CHECK ((btrim(approved_quote) <> ''::text)),
+    CONSTRAINT ca_diamond_economics_recorder_not_empty CHECK ((btrim(recorded_by) <> ''::text)),
+    CONSTRAINT ca_diamond_economics_role_is_real CHECK (((units <> 'role'::text) OR (value_text = ANY (ARRAY['platform_admin'::text, 'owner_only'::text])))),
+    CONSTRAINT ca_diamond_economics_scope_is_stated CHECK (((length(btrim(scope)) > 0) AND (scope = lower(scope)))),
+    CONSTRAINT ca_diamond_economics_value_is_sane CHECK (((value IS NULL) OR ((value >= (0)::numeric) AND ((units = 'percent'::text) OR (value = trunc(value))) AND ((units <> 'percent'::text) OR (value <= (100)::numeric)))))
+);
+
+CREATE TABLE public.poker_diamond_tournament_ledger (
+    id bigint NOT NULL,
+    tournament_id uuid NOT NULL,
+    arena_id uuid NOT NULL,
+    user_id uuid,
+    custody_id uuid,
+    kind text NOT NULL,
+    amount bigint NOT NULL,
+    prize_part bigint DEFAULT 0 NOT NULL,
+    bounty_part bigint DEFAULT 0 NOT NULL,
+    fee_part bigint DEFAULT 0 NOT NULL,
+    idempotency_key text NOT NULL,
+    wallet_journal_id uuid,
+    obligation_id uuid,
+    registration_id uuid,
+    request jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT poker_diamond_tournament_ledger_amount_check CHECK (((amount >= 1) AND (amount <= 2147483647))),
+    CONSTRAINT poker_diamond_tournament_ledger_bounty_bank CHECK (((kind <> 'bounty'::text) OR ((prize_part = 0) AND (fee_part = 0)))),
+    CONSTRAINT poker_diamond_tournament_ledger_bounty_part_check CHECK ((bounty_part >= 0)),
+    CONSTRAINT poker_diamond_tournament_ledger_fee_part_check CHECK ((fee_part >= 0)),
+    CONSTRAINT poker_diamond_tournament_ledger_idempotency_key_check CHECK (((length(idempotency_key) >= 1) AND (length(idempotency_key) <= 400))),
+    CONSTRAINT poker_diamond_tournament_ledger_kind_check CHECK ((kind = ANY (ARRAY['entry'::text, 'rebuy'::text, 'reentry'::text, 'addon'::text, 'prize'::text, 'bounty'::text, 'fee'::text, 'refund'::text, 'spin_underwrite'::text, 'spin_surplus'::text, 'overlay'::text, 'overlay_return'::text]))),
+    CONSTRAINT poker_diamond_tournament_ledger_outflow CHECK ((((kind = ANY (ARRAY['prize'::text, 'bounty'::text, 'refund'::text])) AND (user_id IS NOT NULL)) OR ((kind = 'fee'::text) AND (user_id IS NULL) AND (prize_part = 0) AND (bounty_part = 0)) OR (kind = ANY (ARRAY['entry'::text, 'rebuy'::text, 'reentry'::text, 'addon'::text])) OR ((kind = ANY (ARRAY['spin_underwrite'::text, 'spin_surplus'::text, 'overlay'::text, 'overlay_return'::text])) AND (user_id IS NOT NULL) AND (custody_id IS NOT NULL) AND (prize_part = amount) AND (bounty_part = 0) AND (fee_part = 0)))),
+    CONSTRAINT poker_diamond_tournament_ledger_parts CHECK ((((prize_part + bounty_part) + fee_part) = amount)),
+    CONSTRAINT poker_diamond_tournament_ledger_prize_bank CHECK (((kind <> 'prize'::text) OR ((bounty_part = 0) AND (fee_part = 0)))),
+    CONSTRAINT poker_diamond_tournament_ledger_prize_part_check CHECK ((prize_part >= 0))
+);
+
+CREATE TABLE public.table_seats (
+    id uuid DEFAULT extensions.uuid_generate_v4() NOT NULL,
+    table_id uuid NOT NULL,
+    seat_number integer NOT NULL,
+    user_id uuid,
+    player_id integer,
+    member_id uuid,
+    stack numeric(15,2) DEFAULT 0,
+    is_sitting_out boolean DEFAULT false,
+    is_away boolean DEFAULT false,
+    joined_at timestamp with time zone DEFAULT now(),
+    horse_id uuid,
+    scheduled_leave_hands integer,
+    left_at timestamp with time zone,
+    status text DEFAULT 'active'::text,
+    leave_pending boolean DEFAULT false,
+    auto_rebuy boolean DEFAULT false,
+    time_bank_remaining integer DEFAULT 30,
+    time_bank_uses_remaining integer DEFAULT 4,
+    club_id uuid,
+    sit_out_at timestamp with time zone,
+    entry_hold text,
+    entry_post_agreed boolean DEFAULT false NOT NULL,
+    occupancy_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    active_game_scope text,
+    active_parent_key text,
+    terminal_closed_at timestamp with time zone,
+    CONSTRAINT active_seat_requires_game_scope CHECK ((((left_at IS NULL) AND (active_game_scope IS NOT NULL) AND (user_id IS NOT NULL) AND (table_id IS NOT NULL)) OR ((left_at IS NOT NULL) AND (active_game_scope IS NULL)))),
+    CONSTRAINT active_seat_requires_open_parent CHECK ((((left_at IS NULL) AND (active_parent_key IS NOT NULL) AND (active_parent_key <> 'closed'::text)) OR ((left_at IS NOT NULL) AND (active_parent_key IS NULL)))),
+    CONSTRAINT table_seats_entry_hold_check CHECK (((entry_hold IS NULL) OR (entry_hold = ANY (ARRAY['waiting'::text, 'posting'::text, 'moved'::text])))),
+    CONSTRAINT table_seats_seat_number_check CHECK (((seat_number >= 1) AND (seat_number <= 10))),
+    CONSTRAINT table_seats_stack_nonneg CHECK ((stack >= (0)::numeric))
+)
+WITH (autovacuum_vacuum_cost_delay='2', autovacuum_vacuum_cost_limit='1000', autovacuum_vacuum_scale_factor='0.02', autovacuum_analyze_scale_factor='0.01', fillfactor='80');
+
+CREATE TABLE public.poker_diamond_hand_receipts (
+    table_id uuid NOT NULL,
+    hand_number bigint NOT NULL,
+    request jsonb NOT NULL,
+    receipt jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT poker_diamond_hand_receipts_hand_number_check CHECK ((hand_number >= 1000000))
 );
 
 CREATE OR REPLACE FUNCTION operational_source_intake.try_delivery(p_snapshot_id uuid)
@@ -20725,6 +20839,1020 @@ BEGIN
   RETURN v_id;
 END $function$;
 
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_entry_custody_is_the_entry()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_moved bigint;
+BEGIN
+ -- OLD is only touched inside the UPDATE branch; a BEFORE/AFTER INSERT has none.
+ IF TG_OP='UPDATE' THEN
+   IF OLD.purpose='tournament_entry' OR NEW.purpose='tournament_entry' THEN
+     IF NEW.user_id IS DISTINCT FROM OLD.user_id
+        OR NEW.target_id IS DISTINCT FROM OLD.target_id
+        OR NEW.arena_id IS DISTINCT FROM OLD.arena_id
+        OR NEW.entry_key IS DISTINCT FROM OLD.entry_key
+        OR NEW.purpose IS DISTINCT FROM OLD.purpose THEN
+       RAISE EXCEPTION 'A Diamond Tournament Entry Is Fixed To The Player And Event It Paid For'
+         USING ERRCODE='P0815';
+     END IF;
+   END IF;
+ END IF;
+ IF NEW.purpose <> 'tournament_entry' THEN RETURN NULL; END IF;
+
+ IF NEW.seat_id IS NOT NULL OR NEW.seat_joined_at IS NOT NULL OR NEW.occupancy_id IS NOT NULL THEN
+   RAISE EXCEPTION 'A Diamond Tournament Entry Never Binds To A Seat' USING ERRCODE='P0813';
+ END IF;
+
+ SELECT COALESCE(sum(CASE WHEN m.action='reserve' THEN m.amount ELSE -m.amount END),0)
+   INTO v_moved FROM public.poker_diamond_movements m WHERE m.custody_id=NEW.id;
+ IF NEW.balance IS DISTINCT FROM v_moved THEN
+   RAISE EXCEPTION 'A Diamond Tournament Entry Holds Only What Was Reserved For It'
+     USING ERRCODE='P0814';
+ END IF;
+
+ RETURN NULL;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_tournament_custody_add(p_custody_id uuid, p_amount numeric, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+ v_c public.poker_diamond_custody%ROWTYPE;
+ v_prev public.poker_diamond_movements%ROWTYPE;
+ v_request jsonb; v_receipt jsonb;
+ v_wallet bigint; v_locked bigint; v_days integer;
+ v_left bigint; v_take bigint; v_lot record; v_journal uuid;
+BEGIN
+ IF p_custody_id IS NULL OR p_request_id IS NULL
+    OR p_amount IS NULL OR p_amount NOT BETWEEN 1 AND 2147483647 OR p_amount<>trunc(p_amount) THEN
+  RAISE EXCEPTION 'invalid_diamond_tournament_add' USING ERRCODE='22023';
+ END IF;
+ SELECT user_id INTO v_c.user_id FROM public.poker_diamond_custody WHERE id=p_custody_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'diamond_custody_not_found'; END IF;
+ -- Wallet first, exactly as the reserve and the top-up take it.
+ SELECT diamonds INTO v_wallet FROM public.profiles WHERE id=v_c.user_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'profile_not_found'; END IF;
+ SELECT * INTO v_c FROM public.poker_diamond_custody WHERE id=p_custody_id FOR UPDATE;
+ v_request:=jsonb_build_object('user_id',v_c.user_id,'custody_id',p_custody_id,
+  'amount',p_amount,'action','tournament_add');
+ SELECT * INTO v_prev FROM public.poker_diamond_movements WHERE request_id=p_request_id;
+ IF FOUND THEN
+  IF v_prev.request IS DISTINCT FROM v_request THEN RAISE EXCEPTION 'idempotency_payload_mismatch'; END IF;
+  RETURN v_prev.receipt;
+ END IF;
+ IF v_c.purpose<>'tournament_entry' OR v_c.state<>'active' THEN
+  RAISE EXCEPTION 'diamond_tournament_custody_not_open' USING ERRCODE='55000';
+ END IF;
+ IF v_c.balance+p_amount>2147483647 THEN
+  RAISE EXCEPTION 'diamond_amount_out_of_range' USING ERRCODE='22003';
+ END IF;
+ SELECT settlement_window_days INTO v_days FROM public.ca_arena_settings WHERE id=1 AND club_id=v_c.arena_id;
+ IF v_days IS NULL THEN RAISE EXCEPTION 'diamond_arena_policy_missing'; END IF;
+ IF EXISTS(SELECT 1 FROM public.diamond_debts WHERE user_id=v_c.user_id AND settled_at IS NULL AND amount>0) THEN
+  RAISE EXCEPTION 'diamond_debt_requires_settlement';
+ END IF;
+ PERFORM id FROM public.diamond_purchase_lots WHERE user_id=v_c.user_id ORDER BY created_at,id FOR UPDATE;
+ SELECT COALESCE(sum(GREATEST(issued-consumed-refunded-arena_reserved,0)),0) INTO v_locked
+  FROM public.diamond_purchase_lots WHERE user_id=v_c.user_id
+   AND (frozen_at IS NOT NULL OR created_at>now()-make_interval(days=>v_days));
+ IF v_wallet IS NULL OR v_wallet-v_locked<p_amount THEN
+  RAISE EXCEPTION 'insufficient_settled_diamonds';
+ END IF;
+ v_left:=p_amount;
+ FOR v_lot IN SELECT id,GREATEST(issued-consumed-refunded-arena_reserved,0) available
+  FROM public.diamond_purchase_lots WHERE user_id=v_c.user_id AND frozen_at IS NULL
+   AND created_at<=now()-make_interval(days=>v_days) ORDER BY created_at,id LOOP
+  EXIT WHEN v_left=0;
+  v_take:=LEAST(v_left,v_lot.available);
+  IF v_take>0 THEN
+   UPDATE public.diamond_purchase_lots SET arena_reserved=arena_reserved+v_take WHERE id=v_lot.id;
+   UPDATE public.poker_diamond_lot_reservations SET amount=amount+v_take
+     WHERE custody_id=v_c.id AND lot_id=v_lot.id AND released_at IS NULL;
+   IF NOT FOUND THEN
+    BEGIN
+     INSERT INTO public.poker_diamond_lot_reservations(custody_id,lot_id,amount) VALUES(v_c.id,v_lot.id,v_take);
+    EXCEPTION WHEN unique_violation THEN
+     RAISE EXCEPTION 'diamond_tournament_lot_already_released' USING ERRCODE='23514';
+    END;
+   END IF;
+   v_left:=v_left-v_take;
+  END IF;
+ END LOOP;
+ INSERT INTO public.diamond_transactions(user_id,type,transaction_type,amount,balance_after,
+  reference_id,description,source,issuance_class,counterparty,metadata)
+ VALUES(v_c.user_id,'arena_deposit','arena_deposit',-p_amount::integer,v_wallet-p_amount,
+  'poker-tournament-add:'||p_request_id,'Added diamonds to a Poker Arena tournament entry','poker_arena','arena',
+  'arena_custody:'||v_c.id,jsonb_build_object('custody_id',v_c.id,'request_id',p_request_id,
+   'purpose','tournament_entry','target_id',v_c.target_id,'purchased_reserved',p_amount-v_left)) RETURNING id INTO v_journal;
+ UPDATE public.profiles SET diamonds=diamonds-p_amount::integer,updated_at=now() WHERE id=v_c.user_id;
+ UPDATE public.poker_diamond_custody SET balance=balance+p_amount WHERE id=v_c.id;
+ v_receipt:=jsonb_build_object('success',true,'custody_id',v_c.id,'request_id',p_request_id,
+  'amount',p_amount,'custody_balance',v_c.balance+p_amount,
+  'available_balance',v_wallet-p_amount,'journal_id',v_journal);
+ INSERT INTO public.poker_diamond_movements(request_id,custody_id,user_id,action,amount,
+  source_account,destination_account,wallet_journal_id,request,receipt)
+ VALUES(p_request_id,v_c.id,v_c.user_id,'reserve',p_amount,'player:'||v_c.user_id,
+  'arena_custody:'||v_c.id,v_journal,v_request,v_receipt);
+ RETURN v_receipt;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_diamond_economics_units_of(p_name text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT CASE p_name
+    -- Line (a)
+    WHEN 'guarantee_overlay_account'              THEN 'account'
+    WHEN 'guarantee_mint_may_issue'               THEN 'boolean'
+    WHEN 'guarantee_mint_monthly_ceiling'         THEN 'diamonds_per_month'
+    WHEN 'guarantee_max_per_event'                THEN 'diamonds_per_event'
+    WHEN 'guarantee_max_outstanding'              THEN 'diamonds'
+    WHEN 'guarantee_covers'                       THEN 'choice'
+    WHEN 'guarantee_funding_moment'               THEN 'choice'
+    WHEN 'guarantee_cap_refuses_creation'         THEN 'boolean'
+    WHEN 'guarantee_authority'                    THEN 'role'
+    WHEN 'freeroll_allowed'                       THEN 'boolean'
+    WHEN 'freeroll_rebuy_cost'                    THEN 'choice'
+    WHEN 'freeroll_addon_cost'                    THEN 'choice'
+    WHEN 'promo_entry_allowed'                    THEN 'boolean'
+    WHEN 'promo_entry_per_player_per_day'         THEN 'entries_per_player_per_day'
+    WHEN 'promo_entry_per_event'                  THEN 'entries_per_event'
+    WHEN 'promo_entry_monthly_diamonds'           THEN 'diamonds_per_month'
+    WHEN 'promo_entry_refund_destination'         THEN 'choice'
+    WHEN 'promo_entry_expiry_days'                THEN 'days'
+    WHEN 'horse_entry_funding'                    THEN 'choice'
+    WHEN 'horse_overlay_autofill'                 THEN 'boolean'
+    WHEN 'horse_freeroll_autofill'                THEN 'boolean'
+    -- Line (b)
+    WHEN 'tournament_fee_percent'                 THEN 'percent'
+    WHEN 'tournament_fee_percent_heads_up'        THEN 'percent'
+    WHEN 'tournament_rebuy_fee_percent'           THEN 'percent'
+    WHEN 'tournament_reentry_fee_percent'         THEN 'percent'
+    WHEN 'tournament_addon_fee_percent'           THEN 'percent'
+    WHEN 'tournament_fee_destination'             THEN 'account'
+    WHEN 'cash_rake_enabled'                      THEN 'boolean'
+    WHEN 'cash_rake_percent'                      THEN 'percent'
+    WHEN 'cash_rake_cap'                          THEN 'diamonds_per_hand'
+    WHEN 'cash_rake_percent_heads_up'             THEN 'percent'
+    WHEN 'cash_rake_cap_heads_up'                 THEN 'diamonds_per_hand'
+    WHEN 'cash_rake_percent_three_handed'         THEN 'percent'
+    WHEN 'cash_rake_cap_three_handed'             THEN 'diamonds_per_hand'
+    WHEN 'cash_rake_no_flop_no_drop'              THEN 'boolean'
+    WHEN 'cash_rake_min_pot'                      THEN 'diamonds'
+    WHEN 'cash_rake_rounding'                     THEN 'choice'
+    WHEN 'cash_rake_destination'                  THEN 'account'
+    WHEN 'rakeback_percent'                       THEN 'percent'
+    WHEN 'rakeback_period'                        THEN 'period'
+    WHEN 'rake_earns_vip_points'                  THEN 'boolean'
+    WHEN 'bbj_enabled'                            THEN 'boolean'
+    WHEN 'bbj_drop_per_hand'                      THEN 'diamonds_per_hand'
+    WHEN 'bbj_qualifying_hand'                    THEN 'hand'
+    WHEN 'bbj_excluded_games'                     THEN 'game_list'
+    WHEN 'bbj_min_pot'                            THEN 'diamonds'
+    WHEN 'bbj_min_dealt_in'                       THEN 'players'
+    WHEN 'bbj_pool_split'                         THEN 'shares'
+    WHEN 'bbj_hit_shares'                         THEN 'shares'
+    WHEN 'bbj_seed'                               THEN 'diamonds'
+    WHEN 'bbj_seed_account'                       THEN 'account'
+    WHEN 'bbj_pool_ceiling'                       THEN 'diamonds'
+    WHEN 'bbj_pool_ceiling_destination'           THEN 'account'
+    WHEN 'bbj_withdrawal_destination'             THEN 'account'
+    WHEN 'mini_bbj_enabled' THEN 'boolean'
+    WHEN 'mini_bbj_amount' THEN 'diamonds'
+    WHEN 'mini_bbj_reserve_floor' THEN 'diamonds'
+    -- Line (c)
+    WHEN 'chip_account_may_fund_a_diamond_format' THEN 'boolean'
+  END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_tournament_drain(p_tournament_id uuid, p_bank text, p_amount bigint, p_reason text, p_destination_account text, p_journal_for uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_left bigint := p_amount; v_take bigint; v_c record; v_lot record; v_loss bigint;
+  v_drained jsonb := '[]'::jsonb; v_req uuid; v_journal uuid; v_wallet bigint; v_name text;
+  v_register text; v_label text; v_supply numeric;
+  v_ticket uuid; v_ticket_payout uuid;
+BEGIN
+  IF p_tournament_id IS NULL OR p_bank NOT IN ('prize','fee','bounty') OR p_amount IS NULL OR p_amount < 1 OR p_reason IS NULL
+     OR p_destination_account IS NULL OR length(btrim(p_destination_account))=0 THEN
+    RAISE EXCEPTION 'invalid_diamond_tournament_drain' USING ERRCODE='22023';
+  END IF;
+  -- A ticket transfer is neither a wallet credit nor a house burn. Its
+  -- destination must be the exact already-authored immutable prize contract.
+  IF p_destination_account LIKE 'ticket_escrow:%' THEN
+    IF p_journal_for IS NOT NULL OR p_bank IS DISTINCT FROM 'prize'
+       OR p_destination_account !~ '^ticket_escrow:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'DIAMOND_VALUE_TICKET_DRAIN_CONTRACT_INVALID' USING ERRCODE='P0404';
+    END IF;
+    v_ticket:=substring(p_destination_account FROM 15)::uuid;
+    SELECT p.id INTO v_ticket_payout
+      FROM public.tournament_tickets t JOIN public.tournament_payouts p
+        ON p.tournament_id=t.source_satellite_id AND p.user_id=t.holder_id
+     WHERE t.id=v_ticket AND t.status='issued' AND t.redemption_mode='tournament_entry_only'
+       AND t.source_satellite_id=p_tournament_id AND t.value=p_amount
+       AND p.amount=t.value AND p.source='satellite_ticket'
+       AND p.metadata->>'ticket_id'=t.id::text
+       AND p.metadata->>'ticket_contract'='same_value_entry_v1'
+       AND p.metadata->>'asset'='diamonds'
+       AND public.fn_poker_diamond_tournament(p_tournament_id)
+       AND p_reason='poker-value-ticket-issue:'||t.id::text
+     FOR UPDATE OF t;
+    IF v_ticket_payout IS NULL THEN
+      RAISE EXCEPTION 'DIAMOND_VALUE_TICKET_DRAIN_BACKING_UNPROVEN' USING ERRCODE='P0404';
+    END IF;
+    IF EXISTS(SELECT 1 FROM public.poker_diamond_tournament_ledger WHERE idempotency_key=p_reason)
+       OR EXISTS(SELECT 1 FROM public.poker_diamond_tournament_ledger e
+         JOIN public.poker_diamond_movements m ON m.request_id=uuid_in(md5(p_reason||':'||e.custody_id::text)::cstring)
+         WHERE e.tournament_id=p_tournament_id AND e.custody_id IS NOT NULL
+           AND e.kind IN ('entry','rebuy','reentry','addon','spin_underwrite','overlay')) THEN
+      RAISE EXCEPTION 'DIAMOND_VALUE_TICKET_ALREADY_ISSUED' USING ERRCODE='P0404';
+    END IF;
+  END IF;
+  IF public.fn_poker_diamond_tournament_custody(p_tournament_id) < p_amount THEN
+    RAISE EXCEPTION 'diamond_tournament_custody_short' USING ERRCODE='P0404';
+  END IF;
+  SELECT t.name INTO v_name FROM public.tournaments t WHERE t.id=p_tournament_id;
+  SET CONSTRAINTS public.zzz_diamond_entry_custody_is_the_entry IMMEDIATE;
+  FOR v_c IN
+    SELECT c.id, c.user_id, c.balance, c.arena_id,
+           (SELECT COALESCE(sum(CASE WHEN p_bank='prize' THEN l.prize_part
+                                     WHEN p_bank='bounty' THEN l.bounty_part
+                                     ELSE l.fee_part END),0)
+              FROM public.poker_diamond_tournament_ledger l
+             WHERE l.custody_id=c.id AND l.kind IN ('entry','rebuy','reentry','addon','spin_underwrite','overlay'))
+         - (SELECT COALESCE(sum(m.amount),0) FROM public.poker_diamond_movements m
+             WHERE m.custody_id=c.id AND m.action='release'
+               AND m.request->>'action'='tournament_drain' AND m.request->>'bank'=p_bank) AS held
+      FROM public.poker_diamond_custody c
+     WHERE c.purpose='tournament_entry' AND c.target_id=p_tournament_id AND c.state<>'released' AND c.balance > 0
+     ORDER BY c.created_at, c.id
+     FOR UPDATE OF c
+  LOOP
+    EXIT WHEN v_left = 0;
+    CONTINUE WHEN v_c.held <= 0;
+    v_take := LEAST(v_left, v_c.held, v_c.balance);
+    -- The lots this row holds are consumed for what leaves it, oldest first,
+    -- exactly as fn_poker_diamond_settle_cash_hand consumes a lost stack.
+    v_loss := v_take;
+    FOR v_lot IN
+      SELECT l.id, r.amount-r.consumed AS held, greatest(l.issued-l.consumed-l.refunded,0) AS outstanding
+        FROM public.poker_diamond_lot_reservations r
+        JOIN public.diamond_purchase_lots l ON l.id=r.lot_id
+       WHERE r.custody_id=v_c.id AND r.released_at IS NULL
+       ORDER BY l.created_at, l.id FOR UPDATE OF l, r
+    LOOP
+      EXIT WHEN v_loss = 0;
+      IF v_lot.held > 0 THEN
+        UPDATE public.diamond_purchase_lots
+           SET arena_reserved=arena_reserved-LEAST(v_loss,v_lot.held),
+               consumed=consumed+LEAST(LEAST(v_loss,v_lot.held),v_lot.outstanding)::integer
+         WHERE id=v_lot.id;
+        UPDATE public.poker_diamond_lot_reservations SET consumed=consumed+LEAST(v_loss,v_lot.held)
+         WHERE custody_id=v_c.id AND lot_id=v_lot.id;
+        v_loss := v_loss - LEAST(v_loss,v_lot.held);
+      END IF;
+    END LOOP;
+    -- The journal row the movement carries: the recipient's credit for a
+    -- prize or a bounty, which moved that recipient's wallet.
+    --
+    -- A HOUSE-BOUND DRAIN (a fee, a Spin surplus, a guarantee overlay return)
+    -- MOVES NO WALLET, SO IT WRITES NO WALLET JOURNAL ROW (20261007132503).
+    -- The Diamonds left the player's wallet once, when the entry was bought
+    -- (that arena_deposit row is the wallet's record of it); here they leave
+    -- custody for the house. A diamond_transactions row would record the same
+    -- Diamonds leaving the wallet a second time, and from 13:03 UTC on
+    -- 2026-10-07 it did (four tournament_fee rows, 800 Diamonds). The register
+    -- still retires them from the player, because it counts custody Diamonds as
+    -- the player's: that burn is written here directly, with the wallet
+    -- unchanged on both sides, exactly as fn_ca_diamond_sweep_cash_rake writes
+    -- the cash rake (20261007112751).
+    IF p_journal_for IS NOT NULL THEN
+      v_journal := p_journal_for;
+      v_register := NULL;
+    ELSIF v_ticket IS NOT NULL THEN
+      -- Supply remains player-owned ticket escrow; no wallet or mint row.
+      v_journal := NULL;
+      v_register := NULL;
+    ELSE
+      v_journal := NULL;
+      v_register := p_reason||':'||v_c.id::text;
+      SELECT COALESCE(diamonds,0), COALESCE(NULLIF(btrim(username),''), full_name, id::text)
+        INTO v_wallet, v_label FROM public.profiles WHERE id=v_c.user_id;
+      IF v_supply IS NULL THEN
+        SELECT COALESCE(SUM(CASE WHEN action='mint' THEN amount ELSE -amount END),0) INTO v_supply
+          FROM public.ca_mint_ledger WHERE asset='diamonds';
+      END IF;
+      v_supply := v_supply - v_take;
+      INSERT INTO public.ca_mint_ledger
+        (op_id, action, asset, holder_type, holder_id, holder_label, amount,
+         balance_before, balance_after, supply_after, reason)
+      VALUES
+        (v_register, 'burn', 'diamonds', 'player', v_c.user_id, COALESCE(v_label, v_c.user_id::text), v_take,
+         COALESCE(v_wallet,0), COALESCE(v_wallet,0), v_supply,
+         CASE WHEN p_bank='prize' AND p_reason LIKE 'poker-guarantee-overlay-return:%'
+              THEN 'Diamond guarantee overlay returned from this player''s entry custody to the house: '||COALESCE(v_name,'tournament')
+              WHEN p_bank='prize'
+              THEN 'Diamond Spin surplus returned from this player''s entry custody to the house: '||COALESCE(v_name,'spin')
+              ELSE 'Tournament entry fee retired from this player''s entry custody for the house: '||COALESCE(v_name,'tournament') END
+         ||'. The wallet does not move: the Diamonds left it when the entry was bought.');
+    END IF;
+    -- The movement first, then the balance: P0814 (an entry holds exactly its
+    -- movements) is checked at the end of this UPDATE, not at commit, because
+    -- a row drained twice in one settlement (the fee, then a prize) would
+    -- otherwise present its first version against the final movement sum.
+    v_req := uuid_in(md5(p_reason||':'||v_c.id::text)::cstring);
+    INSERT INTO public.poker_diamond_movements(request_id,custody_id,user_id,action,amount,
+      source_account,destination_account,wallet_journal_id,request,receipt)
+    VALUES (v_req,v_c.id,v_c.user_id,'release',v_take,'arena_custody:'||v_c.id,p_destination_account,v_journal,
+      jsonb_build_object('action','tournament_drain','bank',p_bank,'reason',p_reason,'custody_id',v_c.id,'amount',v_take)
+        || CASE WHEN v_ticket IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+             'delivery','satellite_value_ticket','ticket_contract','same_value_entry_v1',
+             'ticket_id',v_ticket,'payout_id',v_ticket_payout) END,
+      jsonb_build_object('success',true,'custody_id',v_c.id,'amount',v_take,'custody_balance',v_c.balance-v_take,'journal_id',v_journal,
+                         'register_op_id',v_register));
+    UPDATE public.poker_diamond_custody SET balance=balance-v_take WHERE id=v_c.id;
+    v_drained := v_drained || jsonb_build_object('custody_id',v_c.id,'user_id',v_c.user_id,'amount',v_take,'journal_id',v_journal,
+                                                 'register_op_id',v_register,'request_id',v_req);
+    v_left := v_left - v_take;
+  END LOOP;
+  SET CONSTRAINTS public.zzz_diamond_entry_custody_is_the_entry DEFERRED;
+  IF v_left <> 0 THEN
+    RAISE EXCEPTION 'diamond_tournament_custody_short' USING ERRCODE='P0404';
+  END IF;
+  RETURN v_drained;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_tournament_custody(p_tournament_id uuid)
+ RETURNS bigint
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(sum(balance),0)::bigint FROM public.poker_diamond_custody
+   WHERE purpose = 'tournament_entry' AND target_id = p_tournament_id AND state <> 'released';
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_top_up(p_user_id uuid, p_table_id uuid, p_amount numeric, p_expected_stack numeric, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+ v_t public.tables%ROWTYPE;
+ v_seat public.table_seats%ROWTYPE;
+ v_c public.poker_diamond_custody%ROWTYPE;
+ v_prev public.poker_diamond_movements%ROWTYPE;
+ v_request jsonb; v_receipt jsonb;
+ v_wallet bigint; v_locked bigint; v_days integer;
+ v_left bigint; v_take bigint; v_lot record; v_journal uuid;
+BEGIN
+ IF p_user_id IS NULL OR p_table_id IS NULL OR p_request_id IS NULL
+    OR p_amount IS NULL OR p_amount NOT BETWEEN 1 AND 2147483647 OR p_amount<>trunc(p_amount)
+    OR p_expected_stack IS NULL OR p_expected_stack NOT BETWEEN 0 AND 2147483647
+    OR p_expected_stack<>trunc(p_expected_stack) THEN
+  RAISE EXCEPTION 'invalid_diamond_top_up' USING ERRCODE='22023';
+ END IF;
+ v_request:=jsonb_build_object('user_id',p_user_id,'table_id',p_table_id,
+  'amount',p_amount,'expected_stack',p_expected_stack,'action','top_up');
+ PERFORM pg_advisory_xact_lock(hashtextextended('table_seat:'||p_table_id,0));
+ -- The table row before the wallet. The hand settler, the buy-in and the cash-out
+ -- all take this table and then the wallet; a top-up that took the wallet first
+ -- deadlocked against the settlement of the hand it followed (Diamond Phase 11
+ -- line 5, measured). Locked bare, so every refusal and replay below answers as
+ -- it did: only the order in which the locks are taken changes.
+ PERFORM 1 FROM public.tables WHERE id=p_table_id FOR UPDATE;
+ -- Then the wallet, before its custody and lots, as the reserve and the settler take it.
+ SELECT diamonds INTO v_wallet FROM public.profiles WHERE id=p_user_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'profile_not_found'; END IF;
+ SELECT * INTO v_prev FROM public.poker_diamond_movements WHERE request_id=p_request_id;
+ IF FOUND THEN
+  IF v_prev.request IS DISTINCT FROM v_request THEN
+   RAISE EXCEPTION 'idempotency_payload_mismatch';
+  END IF;
+  RETURN v_prev.receipt;
+ END IF;
+ SELECT t.* INTO v_t FROM public.tables t
+   JOIN public.clubs c ON c.id=t.club_id
+   JOIN public.ca_arena_settings a ON a.id=1 AND a.club_id=c.id
+ WHERE t.id=p_table_id AND c.asset='diamonds' AND c.is_platform IS TRUE
+   AND c.union_id IS NULL AND t.union_id IS NULL AND a.cash_games_enabled
+ FOR UPDATE OF t;
+ IF NOT FOUND THEN RAISE EXCEPTION 'diamond_cash_not_open' USING ERRCODE='55000'; END IF;
+ IF NOT public.fn_poker_diamond_plain_cash_table(v_t) THEN
+  RAISE EXCEPTION 'diamond_plain_cash_table_required' USING ERRCODE='23514';
+ END IF;
+ IF EXISTS(SELECT 1 FROM (VALUES(v_t.small_blind),(v_t.big_blind),
+      (v_t.min_buy_in),(v_t.max_buy_in)) AS amount(value)
+      WHERE value IS NULL OR value NOT BETWEEN 1 AND 2147483647 OR value<>trunc(value))
+    OR COALESCE(v_t.ante,0) NOT BETWEEN 0 AND 9007199254740991
+    OR COALESCE(v_t.ante,0)<>trunc(COALESCE(v_t.ante,0)) THEN
+  RAISE EXCEPTION 'diamond_cash_requires_whole_amounts' USING ERRCODE='23514';
+ END IF;
+ SELECT * INTO v_seat FROM public.table_seats
+  WHERE table_id=p_table_id AND user_id=p_user_id AND left_at IS NULL FOR UPDATE;
+ IF NOT FOUND THEN
+  RAISE EXCEPTION 'diamond_top_up_requires_a_live_seat' USING ERRCODE='55000';
+ END IF;
+ IF v_seat.stack IS DISTINCT FROM p_expected_stack THEN
+  RAISE EXCEPTION 'diamond_top_up_stale_seat' USING ERRCODE='55000';
+ END IF;
+ IF v_seat.stack+p_amount>v_t.max_buy_in THEN
+  RAISE EXCEPTION 'diamond_top_up_exceeds_max_buy_in' USING ERRCODE='23514';
+ END IF;
+ SELECT * INTO v_c FROM public.poker_diamond_custody
+  WHERE occupancy_id=v_seat.occupancy_id AND seat_id=v_seat.id
+    AND seat_joined_at=v_seat.joined_at AND user_id=p_user_id
+    AND target_id=p_table_id AND arena_id=v_t.club_id
+    AND purpose='cash_seat' AND state='active' FOR UPDATE;
+ IF NOT FOUND OR v_c.balance IS DISTINCT FROM v_seat.stack::bigint THEN
+  RAISE EXCEPTION 'diamond_top_up_custody_mismatch' USING ERRCODE='23514';
+ END IF;
+ SELECT settlement_window_days INTO v_days FROM public.ca_arena_settings
+  WHERE id=1 AND club_id=v_t.club_id;
+ IF v_days IS NULL THEN RAISE EXCEPTION 'diamond_arena_policy_missing'; END IF;
+ IF EXISTS(SELECT 1 FROM public.diamond_debts
+   WHERE user_id=p_user_id AND settled_at IS NULL AND amount>0) THEN
+  RAISE EXCEPTION 'diamond_debt_requires_settlement';
+ END IF;
+ PERFORM id FROM public.diamond_purchase_lots WHERE user_id=p_user_id ORDER BY created_at,id FOR UPDATE;
+ SELECT COALESCE(sum(GREATEST(issued-consumed-refunded-arena_reserved,0)),0) INTO v_locked
+  FROM public.diamond_purchase_lots WHERE user_id=p_user_id
+   AND (frozen_at IS NOT NULL OR created_at>now()-make_interval(days=>v_days));
+ IF v_wallet IS NULL OR v_wallet-v_locked<p_amount THEN
+  RAISE EXCEPTION 'insufficient_settled_diamonds';
+ END IF;
+ v_left:=p_amount;
+ FOR v_lot IN SELECT id,GREATEST(issued-consumed-refunded-arena_reserved,0) available
+  FROM public.diamond_purchase_lots WHERE user_id=p_user_id AND frozen_at IS NULL
+   AND created_at<=now()-make_interval(days=>v_days) ORDER BY created_at,id LOOP
+  EXIT WHEN v_left=0;
+  v_take:=LEAST(v_left,v_lot.available);
+  IF v_take>0 THEN
+   UPDATE public.diamond_purchase_lots SET arena_reserved=arena_reserved+v_take WHERE id=v_lot.id;
+   -- (custody_id,lot_id) is the primary key and the hand settler consumes a lot
+   -- by that key. A second row for the same pair would let one loss be taken
+   -- twice, so a lot this custody already holds has its held amount raised.
+   UPDATE public.poker_diamond_lot_reservations SET amount=amount+v_take
+     WHERE custody_id=v_c.id AND lot_id=v_lot.id AND released_at IS NULL;
+   IF NOT FOUND THEN
+    BEGIN
+     INSERT INTO public.poker_diamond_lot_reservations(custody_id,lot_id,amount)
+      VALUES(v_c.id,v_lot.id,v_take);
+    EXCEPTION WHEN unique_violation THEN
+     RAISE EXCEPTION 'diamond_top_up_lot_already_released' USING ERRCODE='23514';
+    END;
+   END IF;
+   v_left:=v_left-v_take;
+  END IF;
+ END LOOP;
+ -- Journal before the balance, so the existing DR6 audit sees its evidence in
+ -- this same atomic transaction.
+ INSERT INTO public.diamond_transactions(user_id,type,transaction_type,amount,balance_after,
+  reference_id,description,source,issuance_class,counterparty,metadata)
+ VALUES(p_user_id,'arena_deposit','arena_deposit',-p_amount::integer,v_wallet-p_amount,
+  'poker-topup:'||p_request_id,'Added diamonds to a Poker Arena seat','poker_arena','arena',
+  'arena_custody:'||v_c.id,jsonb_build_object('custody_id',v_c.id,'request_id',p_request_id,
+   'purpose','cash_seat','target_id',p_table_id,'seat_id',v_seat.id,
+   'purchased_reserved',p_amount-v_left)) RETURNING id INTO v_journal;
+ UPDATE public.profiles SET diamonds=diamonds-p_amount::integer,updated_at=now() WHERE id=p_user_id;
+ UPDATE public.poker_diamond_custody SET balance=balance+p_amount WHERE id=v_c.id;
+ UPDATE public.table_seats SET stack=stack+p_amount
+  WHERE id=v_seat.id AND joined_at=v_seat.joined_at AND occupancy_id=v_seat.occupancy_id
+    AND left_at IS NULL;
+ IF NOT EXISTS(SELECT 1 FROM public.table_seats s
+    JOIN public.poker_diamond_custody c ON c.id=v_c.id AND c.seat_id=s.id
+   WHERE s.id=v_seat.id AND s.left_at IS NULL
+     AND s.stack=v_seat.stack+p_amount AND c.balance=v_c.balance+p_amount) THEN
+  RAISE EXCEPTION 'diamond_top_up_seat_write_failed' USING ERRCODE='23514';
+ END IF;
+ v_receipt:=jsonb_build_object('success',true,'custody_id',v_c.id,'request_id',p_request_id,
+  'amount',p_amount,'stack',v_seat.stack+p_amount,'custody_balance',v_c.balance+p_amount,
+  'available_balance',v_wallet-p_amount,'journal_id',v_journal);
+ INSERT INTO public.poker_diamond_movements(request_id,custody_id,user_id,action,amount,
+  source_account,destination_account,wallet_journal_id,request,receipt)
+ VALUES(p_request_id,v_c.id,p_user_id,'reserve',p_amount,'player:'||p_user_id,
+  'arena_custody:'||v_c.id,v_journal,v_request,v_receipt);
+ RETURN v_receipt;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_settle_cash_hand(p_table_id uuid, p_hand_number bigint, p_stacks jsonb, p_rake numeric, p_bbj numeric, p_ref text, p_inflow numeric)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_arena uuid;
+  v_bb bigint;
+  v_request jsonb;
+  v_stacks jsonb;
+  v_prior public.poker_diamond_hand_receipts%ROWTYPE;
+  v_c public.poker_diamond_custody%ROWTYPE;
+  v_seat public.table_seats%ROWTYPE;
+  v_e jsonb;
+  v_lot record;
+  v_before bigint;
+  v_after bigint;
+  v_loss bigint;
+  v_take bigint;
+  v_written jsonb := '{}'::jsonb;
+  v_result jsonb;
+  -- The rake arithmetic, all of it integer.
+  v_rake_on boolean;
+  v_rake bigint;
+  v_facts jsonb := NULL;
+  v_pot bigint;
+  v_dealt integer;
+  v_saw_flop boolean;
+  v_dealt_key text;
+  v_pct numeric;
+  v_cap numeric;
+  v_min_pot numeric;
+  v_no_drop boolean;
+  v_rounding text;
+  v_expected bigint;
+  v_attributed bigint;
+  v_bbj bigint;
+  v_bbj_on boolean;
+  v_bbj_due bigint;
+  v_pool uuid;
+  v_double_board boolean;
+BEGIN
+  IF p_table_id IS NULL OR p_hand_number IS NULL OR p_hand_number < 1000000
+     OR COALESCE(p_inflow,0) <> 0 THEN
+    -- Insurance remains refused. Jackpot price is recomputed below.
+    RAISE EXCEPTION 'diamond_plain_cash_hand_required' USING ERRCODE='22023';
+  END IF;
+  IF COALESCE(p_rake,0) < 0 OR COALESCE(p_rake,0) <> trunc(COALESCE(p_rake,0)) THEN
+    RAISE EXCEPTION 'diamond_plain_cash_hand_required' USING ERRCODE='22023';
+  END IF;
+  v_rake := COALESCE(p_rake,0)::bigint;
+  IF COALESCE(p_bbj,0) < 0 OR COALESCE(p_bbj,0) <> trunc(COALESCE(p_bbj,0)) THEN
+    RAISE EXCEPTION 'diamond_bbj_must_be_whole_diamonds' USING ERRCODE='22023';
+  END IF;
+  v_bbj := COALESCE(p_bbj,0)::bigint;
+  v_bbj_on := public.fn_ca_diamond_economic_on('bbj_enabled','all');
+  IF NOT v_bbj_on AND v_bbj <> 0 THEN
+    RAISE EXCEPTION 'diamond_bad_beat_jackpot_not_open' USING ERRCODE='22023';
+  END IF;
+
+  -- THE SWITCH IS AN ANSWER (design 3.2). Absent or off means the amount is
+  -- exactly zero and this door keeps refusing anything else; on with a required
+  -- value unset refuses by name, never "on with a default".
+  BEGIN
+    v_rake_on := public.fn_ca_diamond_economic_on('cash_rake_enabled','all');
+  EXCEPTION WHEN SQLSTATE 'PDE01' THEN
+    -- Switch ABSENT is the same answer as off (design 3.2): the amount is
+    -- exactly zero and this door keeps refusing anything else. Only the ABSENCE
+    -- is caught. A name the list does not know (PDE02) is a programming error
+    -- in this door and must not be swallowed into "off".
+    v_rake_on := false;
+  END;
+  IF NOT v_rake_on AND v_rake <> 0 THEN
+    RAISE EXCEPTION 'diamond_cash_rake_not_open' USING ERRCODE='22023';
+  END IF;
+
+  IF jsonb_typeof(p_stacks) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'diamond_hand_roster_required' USING ERRCODE='22023';
+  END IF;
+  IF jsonb_array_length(p_stacks) < 2 OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_stacks) x
+    WHERE jsonb_typeof(x) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(x->'user_id') IS DISTINCT FROM 'string'
+       OR jsonb_typeof(x->'seat_id') IS DISTINCT FROM 'string'
+       OR jsonb_typeof(x->'seat_joined_at') IS DISTINCT FROM 'string'
+       OR jsonb_typeof(x->'stack_before') IS DISTINCT FROM 'number'
+       OR jsonb_typeof(x->'stack') IS DISTINCT FROM 'number'
+  ) THEN
+    RAISE EXCEPTION 'diamond_exact_hand_roster_required' USING ERRCODE='22023';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_stacks) x
+    WHERE NOT pg_input_is_valid(x->>'user_id','uuid')
+       OR NOT pg_input_is_valid(x->>'seat_id','uuid')
+       OR NOT pg_input_is_valid(x->>'seat_joined_at','timestamp with time zone')
+       OR (x->>'stack')::numeric NOT BETWEEN 0 AND 2147483647
+       OR (x->>'stack_before')::numeric NOT BETWEEN 0 AND 2147483647
+       OR (x->>'stack')::numeric <> trunc((x->>'stack')::numeric)
+       OR (x->>'stack_before')::numeric <> trunc((x->>'stack_before')::numeric)
+  ) OR (SELECT count(*) <> count(DISTINCT (x->>'user_id')::uuid)
+         OR count(*) <> count(DISTINCT (x->>'seat_id')::uuid)
+        FROM jsonb_array_elements(p_stacks) x) THEN
+    RAISE EXCEPTION 'diamond_invalid_hand_amount_or_generation' USING ERRCODE='22023';
+  END IF;
+
+  -- CONSERVATION, RESTATED. The stacks after the hand are short by exactly the
+  -- rake and the jackpot drop, and by nothing else. With both zero this is the
+  -- rule that ran before this migration, unchanged.
+  IF (SELECT sum((x->>'stack')::numeric - (x->>'stack_before')::numeric)
+      FROM jsonb_array_elements(p_stacks) x) <> -(v_rake + COALESCE(p_bbj,0)) THEN
+    RAISE EXCEPTION 'diamond_hand_does_not_conserve' USING ERRCODE='23514';
+  END IF;
+
+  SELECT t.club_id, t.big_blind INTO v_arena, v_bb FROM public.tables t
+  JOIN public.clubs c ON c.id=t.club_id
+  WHERE t.id=p_table_id AND c.asset='diamonds' AND c.is_platform IS TRUE
+    AND c.union_id IS NULL AND t.union_id IS NULL
+    AND t.tournament_id IS NULL AND public.fn_poker_diamond_cash_variant(t.game_variant)
+    AND t.big_blind = trunc(t.big_blind) AND t.big_blind > 0
+  FOR UPDATE OF t;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'diamond_plain_cash_table_required' USING ERRCODE='23514';
+  END IF;
+
+  -- THE RECOMPUTE. With the switch on, every hand carries its facts and the
+  -- rake is recomputed from the Diamond schedule. A hand whose facts are
+  -- missing, malformed or self-contradictory is refused, not resolved.
+  IF v_rake_on OR v_bbj_on THEN
+    IF EXISTS (
+      SELECT 1 FROM jsonb_array_elements(p_stacks) x
+      WHERE jsonb_typeof(x->'contributed') IS DISTINCT FROM 'number'
+         OR jsonb_typeof(x->'dealt_in') IS DISTINCT FROM 'boolean'
+         OR jsonb_typeof(x->'hand_saw_flop') IS DISTINCT FROM 'boolean'
+         OR (x->>'contributed')::numeric < 0
+         OR (x->>'contributed')::numeric <> trunc((x->>'contributed')::numeric)
+         OR (x->>'contributed')::numeric > 2147483647
+    ) THEN
+      RAISE EXCEPTION 'diamond_cash_rake_facts_required' USING ERRCODE='22023';
+    END IF;
+    IF (SELECT count(DISTINCT (x->>'hand_saw_flop')) FROM jsonb_array_elements(p_stacks) x) <> 1 THEN
+      RAISE EXCEPTION 'diamond_cash_rake_facts_disagree' USING ERRCODE='22023';
+    END IF;
+    SELECT sum((x->>'contributed')::bigint),
+           count(*) FILTER (WHERE (x->>'dealt_in')::boolean),
+           bool_or((x->>'hand_saw_flop')::boolean)
+      INTO v_pot, v_dealt, v_saw_flop
+      FROM jsonb_array_elements(p_stacks) x;
+    -- A player who contributed cannot have been sitting out.
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_stacks) x
+                WHERE (x->>'contributed')::bigint > 0 AND NOT (x->>'dealt_in')::boolean) THEN
+      RAISE EXCEPTION 'diamond_cash_rake_facts_disagree' USING ERRCODE='22023';
+    END IF;
+    -- TWO BOUNDS THAT TIE THE CLAIMED CONTRIBUTIONS TO THE STACKS THAT MOVED.
+    -- Without them "contributed" is a number the engine asserts about itself and
+    -- the attribution rests on nothing.
+    --   A player cannot lose more than they put in. This is what makes the
+    --   per-player weights trustworthy, and summed it also gives pot >= losses.
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_stacks) x
+                WHERE greatest((x->>'stack_before')::bigint-(x->>'stack')::bigint,0)
+                      > (x->>'contributed')::bigint) THEN
+      RAISE EXCEPTION 'diamond_cash_rake_facts_disagree' USING ERRCODE='22023';
+    END IF;
+    --   Nobody contributes Diamonds they did not bring to the hand.
+    IF v_pot > (SELECT COALESCE(sum((x->>'stack_before')::bigint),0)
+                  FROM jsonb_array_elements(p_stacks) x) THEN
+      RAISE EXCEPTION 'diamond_cash_rake_facts_disagree' USING ERRCODE='22023';
+    END IF;
+
+    -- The dealt-in bracket is part of the NAME, not the scope: the settings
+    -- table's scope grammar is 'all' or '^bb:[0-9]+$' and nothing else, so a
+    -- stake key stays a stake key.
+    IF v_rake_on THEN
+    v_dealt_key := CASE WHEN v_dealt <= 2 THEN '_heads_up'
+                        WHEN v_dealt = 3 THEN '_three_handed'
+                        ELSE '' END;
+    -- EVERY NUMBER IS READ, NONE IS A LITERAL, AND NONE FALLS BACK. An unset
+    -- name raises diamond_economics_unset:<name>/<scope> out of this door and on
+    -- to the client, which is the design's rule: "the settler refuses a raked
+    -- hand with the unset name of B5", and the reader's SQLSTATE PDE01 travels
+    -- out of here untouched. A Diamond stake with no published cap row therefore
+    -- refuses by name rather than being raked at some other stake's cap: the
+    -- A-lane's reader "never falls back from a stake to all".
+    v_pct      := public.fn_ca_diamond_economic('cash_rake_percent'||v_dealt_key, 'all');
+    v_cap      := public.fn_ca_diamond_economic('cash_rake_cap'||v_dealt_key, 'bb:'||v_bb::text);
+    v_min_pot  := public.fn_ca_diamond_economic('cash_rake_min_pot','all');
+    v_no_drop  := public.fn_ca_diamond_economic_on('cash_rake_no_flop_no_drop','all');
+    v_rounding := public.fn_ca_diamond_economic_text('cash_rake_rounding','all');
+    -- Only "down" is implemented. A row that says something else is an answer
+    -- this door cannot honour, and honouring it approximately would be worse
+    -- than refusing: the refusal names the value it cannot apply.
+    IF v_rounding <> 'down' THEN
+      RAISE EXCEPTION 'diamond_cash_rake_rounding_unsupported:%', v_rounding USING ERRCODE='22023';
+    END IF;
+
+    v_expected := CASE
+      WHEN v_dealt < 2 THEN 0
+      WHEN NOT v_saw_flop AND v_no_drop THEN 0
+      WHEN v_pot < v_min_pot THEN 0
+      ELSE least(trunc(v_pot::numeric * v_pct / 100), v_cap)::bigint END;
+
+    IF v_rake <> v_expected THEN
+      RAISE EXCEPTION 'diamond_cash_rake_disagrees (engine %, settings % at pot %, % dealt, flop %)',
+        v_rake, v_expected, v_pot, v_dealt, v_saw_flop USING ERRCODE='23514';
+    END IF;
+    IF v_rake > v_pot THEN
+      RAISE EXCEPTION 'diamond_cash_rake_facts_disagree' USING ERRCODE='22023';
+    END IF;
+    END IF;
+  ELSIF v_rake <> 0 THEN
+    RAISE EXCEPTION 'diamond_cash_rake_not_open' USING ERRCODE='22023';
+  END IF;
+
+  IF v_bbj_on THEN
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_stacks) x
+        WHERE jsonb_typeof(x->'hand_double_board') IS DISTINCT FROM 'boolean')
+      OR (SELECT count(DISTINCT x->>'hand_double_board') FROM jsonb_array_elements(p_stacks) x) <> 1 THEN
+      RAISE EXCEPTION 'diamond_jackpot_board_facts_required' USING ERRCODE='22023';
+    END IF;
+    SELECT bool_or((x->>'hand_double_board')::boolean) INTO v_double_board
+      FROM jsonb_array_elements(p_stacks) x;
+    v_bbj_due := CASE WHEN v_saw_flop AND NOT v_double_board
+       AND v_dealt >= public.fn_ca_diamond_economic('bbj_min_dealt_in')
+       THEN public.fn_poker_diamond_jackpot_drop_due(p_table_id) ELSE 0 END;
+    IF v_bbj IS DISTINCT FROM v_bbj_due OR v_rake + v_bbj > v_pot THEN
+      RAISE EXCEPTION 'diamond_bbj_amount_disagrees_with_the_schedule' USING ERRCODE='23514';
+    END IF;
+  END IF;
+
+  SELECT jsonb_agg(jsonb_build_object(
+    'user_id',(x->>'user_id')::uuid, 'seat_id',(x->>'seat_id')::uuid,
+    'seat_joined_at',(x->>'seat_joined_at')::timestamptz,
+    'stack_before',(x->>'stack_before')::bigint, 'stack',(x->>'stack')::bigint)
+    ORDER BY (x->>'user_id')::uuid) INTO v_stacks
+    FROM jsonb_array_elements(p_stacks) x;
+  -- The facts are part of the request, so a replay that claims a different pot,
+  -- a different flop or a different roster is a payload mismatch rather than a
+  -- second settlement. They are kept apart from the stacks so the stack shape
+  -- the rest of this door reads is exactly what it was.
+  IF v_rake_on OR v_bbj_on THEN
+    SELECT jsonb_build_object('double_board',v_double_board,'pot',v_pot,'dealt',v_dealt,'saw_flop',v_saw_flop,
+             'contributions', jsonb_agg(jsonb_build_object(
+               'user_id',(x->>'user_id')::uuid,
+               'contributed',(x->>'contributed')::bigint,
+               'dealt_in',(x->>'dealt_in')::boolean)
+               ORDER BY (x->>'user_id')::uuid))
+      INTO v_facts FROM jsonb_array_elements(p_stacks) x;
+  END IF;
+  v_request := jsonb_build_object('stacks',v_stacks,'ref',p_ref,
+    'rake',p_rake,'bbj',p_bbj,'inflow',p_inflow)
+    || CASE WHEN v_facts IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('rake_facts',v_facts) END;
+
+  -- A REPLAY MOVES NOTHING TWICE. The receipt is read before any write, so a
+  -- redelivered hand returns the first receipt and touches no balance, no lot,
+  -- no seat and no accrual row.
+  SELECT * INTO v_prior FROM public.poker_diamond_hand_receipts
+    WHERE table_id=p_table_id AND hand_number=p_hand_number;
+  IF FOUND THEN
+    IF v_prior.request IS DISTINCT FROM v_request THEN
+      RAISE EXCEPTION 'diamond_hand_payload_mismatch' USING ERRCODE='22023';
+    END IF;
+    RETURN v_prior.receipt || jsonb_build_object('replay',true);
+  END IF;
+
+  -- Own the player-side jackpot bank before wallet locks; the payout takes
+  -- this same pool then wallet order inside the accepted-hand transaction.
+  IF v_bbj_on THEN
+    v_pool := public.fn_poker_diamond_jackpot_pool_for_table(p_table_id);
+    IF v_pool IS NULL THEN RAISE EXCEPTION 'diamond_jackpot_pool_absent'; END IF;
+    PERFORM 1 FROM public.poker_diamond_jackpot_pools WHERE id=v_pool FOR UPDATE;
+  END IF;
+
+  -- Match the wallet/refund lock order before touching purchase lots.
+  PERFORM p.id FROM public.profiles p
+    JOIN jsonb_array_elements(v_stacks) x ON (x->>'user_id')::uuid=p.id
+    ORDER BY p.id FOR UPDATE OF p;
+  -- Validate the entire roster while locks are held before changing one balance.
+  FOR v_e IN SELECT value FROM jsonb_array_elements(v_stacks) LOOP
+    SELECT * INTO v_seat FROM public.table_seats
+      WHERE id=(v_e->>'seat_id')::uuid AND table_id=p_table_id
+        AND user_id=(v_e->>'user_id')::uuid
+        AND joined_at=(v_e->>'seat_joined_at')::timestamptz
+        AND left_at IS NULL FOR UPDATE;
+    IF NOT FOUND OR v_seat.stack IS DISTINCT FROM (v_e->>'stack_before')::numeric THEN
+      RAISE EXCEPTION 'diamond_hand_stale_seat' USING ERRCODE='55000';
+    END IF;
+    SELECT * INTO v_c FROM public.poker_diamond_custody
+      WHERE occupancy_id=v_seat.occupancy_id AND seat_id=v_seat.id
+        AND seat_joined_at=v_seat.joined_at AND user_id=v_seat.user_id
+        AND target_id=p_table_id AND arena_id=v_arena
+        AND purpose='cash_seat' AND state='active' FOR UPDATE;
+    IF NOT FOUND OR v_c.balance IS DISTINCT FROM (v_e->>'stack_before')::bigint THEN
+      RAISE EXCEPTION 'diamond_hand_custody_mismatch' USING ERRCODE='23514';
+    END IF;
+  END LOOP;
+
+  FOR v_e IN SELECT value FROM jsonb_array_elements(v_stacks) LOOP
+    SELECT * INTO STRICT v_c FROM public.poker_diamond_custody
+      WHERE seat_id=(v_e->>'seat_id')::uuid
+        AND seat_joined_at=(v_e->>'seat_joined_at')::timestamptz
+        AND user_id=(v_e->>'user_id')::uuid AND target_id=p_table_id AND state='active';
+    v_before := (v_e->>'stack_before')::bigint;
+    v_after := (v_e->>'stack')::bigint;
+    v_loss := greatest(v_before-v_after,0);
+    -- THE RAKE NEEDS NO CHANGE HERE (design section 5, step 4): the settler
+    -- already consumes purchased lots for every loss, and every rake Diamond is
+    -- part of some player's loss.
+    FOR v_lot IN
+      SELECT l.id,r.amount-r.consumed AS held,
+        greatest(l.issued-l.consumed-l.refunded,0) AS outstanding
+      FROM public.poker_diamond_lot_reservations r
+      JOIN public.diamond_purchase_lots l ON l.id=r.lot_id
+      WHERE r.custody_id=v_c.id AND r.released_at IS NULL
+      ORDER BY l.created_at,l.id FOR UPDATE OF l,r
+    LOOP
+      EXIT WHEN v_loss=0;
+      v_take := least(v_loss,v_lot.held);
+      IF v_take>0 THEN
+        -- A provider reversal may already have retired this liability.
+        -- Remove the hold once; consume only liability still outstanding.
+        UPDATE public.diamond_purchase_lots
+          SET arena_reserved=arena_reserved-v_take,
+              consumed=consumed+least(v_take,v_lot.outstanding)::integer
+          WHERE id=v_lot.id;
+        UPDATE public.poker_diamond_lot_reservations
+          SET consumed=consumed+v_take
+          WHERE custody_id=v_c.id AND lot_id=v_lot.id;
+        v_loss := v_loss-v_take;
+      END IF;
+    END LOOP;
+    UPDATE public.poker_diamond_custody SET balance=v_after WHERE id=v_c.id;
+    UPDATE public.table_seats SET stack=v_after
+      WHERE id=v_c.seat_id AND joined_at=v_c.seat_joined_at
+        AND occupancy_id=v_c.occupancy_id AND left_at IS NULL;
+    IF NOT EXISTS (SELECT 1 FROM public.table_seats
+      WHERE id=v_c.seat_id AND joined_at=v_c.seat_joined_at
+        AND occupancy_id=v_c.occupancy_id AND left_at IS NULL AND stack=v_after) THEN
+      RAISE EXCEPTION 'diamond_hand_seat_write_failed' USING ERRCODE='23514';
+    END IF;
+    v_written := v_written || jsonb_build_object(v_c.user_id::text,v_after);
+  END LOOP;
+
+  -- ATTRIBUTION AND ACCRUAL (design section 5, steps 4 and 5)
+  --
+  -- WEIGHTED_CONTRIBUTED, the method the commit door already requires for chip
+  -- rake: each contributor's share of the rake is in proportion to what they put
+  -- into the pot. This moves no Diamond - the Diamonds already left the stacks
+  -- when the pot was cut. It decides WHOSE spend row records each Diamond of
+  -- rake, which is what the register needs at the sweep and what a rakeback
+  -- would need if B12 were ever yes.
+  --
+  -- THE REMAINDER RULE, STATED SO IT CAN BE PINNED. A proportional split of a
+  -- whole number of Diamonds almost never divides evenly, so:
+  --   1. each contributor takes floor(rake * contributed / pot);
+  --   2. the Diamonds left over go one each to the contributors with the largest
+  --      remainder (rake * contributed) mod pot, largest first;
+  --   3. ties on that remainder are broken by user_id ascending.
+  -- It is deterministic, it is total (the shares sum to the rake exactly, which
+  -- the assertion below proves on every hand), and it never gives a contributor
+  -- more than one extra Diamond.
+  --
+  -- NO is_horse ANYWHERE. A horse contributes and is attributed like anyone.
+  IF v_rake > 0 THEN
+    INSERT INTO public.ca_diamond_rake_accrual
+      (table_id, hand_number, arena_id, user_id, kind, amount)
+    WITH c AS (
+      SELECT (x->>'user_id')::uuid AS uid, (x->>'contributed')::bigint AS contributed
+        FROM jsonb_array_elements(p_stacks) x
+       WHERE (x->>'contributed')::bigint > 0
+    ), b AS (
+      SELECT uid,
+             div(v_rake * contributed, v_pot) AS base,
+             (v_rake * contributed) % v_pot AS frac
+        FROM c
+    ), r AS (
+      SELECT v_rake - COALESCE(sum(base),0) AS rem FROM b
+    ), o AS (
+      SELECT uid, base, row_number() OVER (ORDER BY frac DESC, uid ASC) AS rn FROM b
+    )
+    SELECT p_table_id, p_hand_number, v_arena, o.uid, 'rake',
+           o.base + CASE WHEN o.rn <= r.rem THEN 1 ELSE 0 END
+      FROM o CROSS JOIN r
+     WHERE o.base + CASE WHEN o.rn <= r.rem THEN 1 ELSE 0 END > 0;
+
+    SELECT COALESCE(sum(amount),0) INTO v_attributed
+      FROM public.ca_diamond_rake_accrual
+     WHERE table_id=p_table_id AND hand_number=p_hand_number AND kind='rake';
+    IF v_attributed IS DISTINCT FROM v_rake THEN
+      RAISE EXCEPTION 'diamond_cash_rake_attribution_does_not_sum (% of %)', v_attributed, v_rake
+        USING ERRCODE='23514';
+    END IF;
+  END IF;
+
+  IF v_bbj > 0 THEN
+    PERFORM public.fn_poker_diamond_jackpot_drop(p_table_id,p_hand_number,v_bbj,v_stacks);
+  END IF;
+
+  v_result := jsonb_build_object('success',true,'asset','diamonds',
+    'players',jsonb_array_length(v_stacks),'table_id',p_table_id,
+    'hand_id',md5('ca-hand:'||p_table_id||':'||p_hand_number
+      ||CASE WHEN p_ref IS NULL OR p_ref='' THEN '' ELSE ':'||p_ref END)::uuid,
+    'hand_number',p_hand_number,'net_deltas',-(v_rake + COALESCE(p_bbj,0)),
+    'rake',p_rake,'bbj',p_bbj,
+    'inflow',p_inflow,'mode','delta','rebased','{}'::jsonb,
+    'written',v_written,'departed','[]'::jsonb,'conservation_checked',true,
+    'rake_accrued',COALESCE(v_attributed,0),
+    'request',v_request);
+  INSERT INTO public.poker_diamond_hand_receipts(table_id,hand_number,request,receipt)
+    VALUES(p_table_id,p_hand_number,v_request,v_result);
+  RETURN v_result;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_diamond_economic_on(p_name text, p_scope text DEFAULT 'all'::text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.fn_ca_diamond_economic_text(p_name, p_scope) = 'yes'
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_cash_variant(p_variant text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  /* NULL-SAFE ON PURPOSE. `NULL IN (...)` is NULL, not false, so without the
+     first clause an unset `game_variant` made the whole plain-cash rule return
+     NULL rather than false: a row that is neither admitted nor refused. Every
+     caller today happens to treat unknown as refusal, which is exactly the
+     kind of accident that holds until one of them writes `IF fn(...) = false`.
+     An unset game is not a game. */
+  SELECT p_variant IS NOT NULL
+     AND p_variant IN ('nlh','plo4','plo5','plo6','plo8','pineapple','short_deck','flh','flo8');
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_diamond_economic_text(p_name text, p_scope text DEFAULT 'all'::text)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_units text;
+  v_value text;
+BEGIN
+  IF p_name IS NULL OR btrim(p_name) = '' THEN
+    RAISE EXCEPTION 'diamond_economics_unset:<null>/%', COALESCE(p_scope,'<null>')
+      USING ERRCODE = 'PDE01';
+  END IF;
+  v_units := public.fn_ca_diamond_economics_units_of(p_name);
+  IF v_units IS NULL THEN
+    RAISE EXCEPTION 'diamond_economics_unknown_name:%', p_name USING ERRCODE = 'PDE02';
+  END IF;
+  IF v_units NOT IN ('boolean','account','choice','role','hand','game_list','shares','period') THEN
+    RAISE EXCEPTION 'diamond_economics_not_a_word:% (units %, read it with fn_ca_diamond_economic)',
+      p_name, v_units USING ERRCODE = 'PDE02';
+  END IF;
+  SELECT e.value_text INTO v_value
+    FROM public.ca_diamond_economics e
+   WHERE e.name = p_name AND e.scope = COALESCE(p_scope,'all')
+   ORDER BY e.recorded_at DESC, e.id DESC
+   LIMIT 1;
+  IF v_value IS NULL THEN
+    RAISE EXCEPTION 'diamond_economics_unset:%/%', p_name, COALESCE(p_scope,'all')
+      USING ERRCODE = 'PDE01';
+  END IF;
+  RETURN v_value;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_lightning_table_size_allowed(p_handedness integer)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+ SET search_path TO 'pg_catalog'
+AS $function$ SELECT coalesce(p_handedness = 6, false) $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_lightning_template_allowed(p_template text, p_rules jsonb)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+ SET search_path TO 'pg_catalog'
+AS $function$ SELECT coalesce(p_template IN ('action','madness') AND p_rules->>'template'=p_template,false) $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_lightning_variant_allowed(p_variant text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+ SET search_path TO 'pg_catalog'
+AS $function$ SELECT coalesce(lower(p_variant) NOT IN
+  ('short_deck','shortdeck','flo8','plo8','omaha8','o8','pineapple','pineapple_holdem',
+   -- Owner ruling, November 14, 2026: every limit game is Classic.
+   'flh','flo4','flo5','flo6'), false) $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_cash_game_category_key(p_club uuid, p_variant text, p_sb numeric, p_bb numeric)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT CASE WHEN p_variant IN ('nlh','plo4','plo5','plo6','plo8')
+    AND p_sb = 0.50 AND p_bb = 1.00 THEN 'half_one'
+    ELSE public.fn_cash_stake_band(p_bb) END;
+$function$;
 
 
 SET statement_timeout = 0;
@@ -21513,12 +22641,10 @@ CREATE UNIQUE INDEX wheel_spins_one_welcome_per_member ON public.wheel_spins USI
 CREATE UNIQUE INDEX reliability_incidents_one_open_per_fingerprint ON smarter_private.reliability_incidents USING btree (fingerprint) WHERE (status <> 'closed'::text);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_money_rpc_registry
     ADD CONSTRAINT ca_money_rpc_registry_pkey PRIMARY KEY (proname);
-
 
 
 SET statement_timeout = 0;
@@ -21527,12 +22653,10 @@ ALTER TABLE ONLY public.wheel_segments
     ADD CONSTRAINT wheel_segments_pkey PRIMARY KEY (version, ord);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_diamond_rule_modes
     ADD CONSTRAINT ca_diamond_rule_modes_pkey PRIMARY KEY (rule);
-
 
 
 SET statement_timeout = 0;
@@ -21544,7 +22668,6 @@ ALTER TABLE ONLY public.feature_pricing
     ADD CONSTRAINT feature_pricing_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY smarter_private.diamond_activity_terms
@@ -21552,7 +22675,6 @@ ALTER TABLE ONLY smarter_private.diamond_activity_terms
 
 ALTER TABLE ONLY smarter_private.diamond_activity_terms
     ADD CONSTRAINT diamond_activity_terms_pkey PRIMARY KEY (version);
-
 
 
 SET statement_timeout = 0;
@@ -21573,12 +22695,10 @@ ALTER TABLE ONLY public.ca_diamond_house_ledger
     ADD CONSTRAINT ca_diamond_house_ledger_reference_key UNIQUE (reference);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.diamond_spins_unplayed_settlements
     ADD CONSTRAINT diamond_spins_unplayed_settlements_pkey PRIMARY KEY (ref_id);
-
 
 
 SET statement_timeout = 0;
@@ -21609,7 +22729,6 @@ CREATE UNIQUE INDEX tournaments_one_restart_per_source ON public.tournaments USI
 CREATE UNIQUE INDEX uq_scheduled_tournament_one_live_per_occurrence ON public.tournaments USING btree (club_id, tournament_type, name, start_time) WHERE ((status = ANY (ARRAY['ANNOUNCED'::text, 'REGISTERING'::text])) AND (tournament_type = ANY (ARRAY['MTT'::text, 'XMTT'::text])));
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.live_bans
@@ -21617,7 +22736,6 @@ ALTER TABLE ONLY public.live_bans
 
 ALTER TABLE ONLY public.live_bans
     ADD CONSTRAINT live_bans_stream_id_banned_user_id_key UNIQUE (stream_id, banned_user_id);
-
 
 
 SET statement_timeout = 0;
@@ -21629,7 +22747,6 @@ ALTER TABLE ONLY public.ca_launch_reset_retirement_reversals
     ADD CONSTRAINT ca_launch_reset_retirement_reversals_reverse_leg_id_key UNIQUE (reverse_leg_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_launch_reset_positions
@@ -21639,12 +22756,10 @@ ALTER TABLE ONLY public.ca_launch_reset_positions
     ADD CONSTRAINT ca_launch_reset_positions_pkey PRIMARY KEY (operation_id, relation_name, row_key, column_name);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_launch_reset_operations
     ADD CONSTRAINT ca_launch_reset_operations_pkey PRIMARY KEY (operation_id);
-
 
 
 SET statement_timeout = 0;
@@ -21656,7 +22771,6 @@ ALTER TABLE ONLY public.accounting_tournament_fee_custody_resolutions
     ADD CONSTRAINT accounting_tournament_fee_custody_resolutions_pkey PRIMARY KEY (tournament_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.accounting_tournament_fee_custody_obligations
@@ -21666,12 +22780,10 @@ ALTER TABLE ONLY public.accounting_tournament_fee_custody_obligations
     ADD CONSTRAINT accounting_tournament_fee_custody_obligations_tournament_id_key UNIQUE (tournament_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.tournament_terminal_settlements
     ADD CONSTRAINT tournament_terminal_settlements_pkey PRIMARY KEY (tournament_id);
-
 
 
 SET statement_timeout = 0;
@@ -21680,9 +22792,7 @@ ALTER TABLE ONLY public.accounting_tournament_fee_owner_bases
     ADD CONSTRAINT accounting_tournament_fee_owner_bases_pkey PRIMARY KEY (tournament_id);
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -21695,7 +22805,6 @@ ALTER TABLE ONLY public.accounting_correction_documents
 
 ALTER TABLE ONLY public.accounting_correction_documents
     ADD CONSTRAINT accounting_correction_documents_source_ledger_id_key UNIQUE (source_ledger_id);
-
 
 
 SET statement_timeout = 0;
@@ -21719,7 +22828,6 @@ ALTER TABLE ONLY public.accounting_cashier_events
     ADD CONSTRAINT accounting_cashier_events_source_transaction_id_key UNIQUE (source_transaction_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.accounting_credit_change_documents_v1
@@ -21730,7 +22838,6 @@ ALTER TABLE ONLY public.accounting_credit_change_documents_v1
 
 ALTER TABLE ONLY public.accounting_credit_change_documents_v1
     ADD CONSTRAINT accounting_credit_change_documents_v1_pkey PRIMARY KEY (id);
-
 
 
 SET statement_timeout = 0;
@@ -21751,12 +22858,10 @@ ALTER TABLE ONLY public.accounting_credit_reduction_operations_v1
     ADD CONSTRAINT accounting_credit_reduction_operations_v1_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY smarter_private.weekly_credit_bill_reductions
     ADD CONSTRAINT weekly_credit_bill_reductions_pkey PRIMARY KEY (operation_id);
-
 
 
 SET statement_timeout = 0;
@@ -21765,7 +22870,6 @@ ALTER TABLE ONLY public.credit_invoices
     ADD CONSTRAINT credit_invoices_pkey PRIMARY KEY (id);
 
 CREATE UNIQUE INDEX credit_invoices_agent_period_uidx ON public.credit_invoices USING btree (agent_id, period_end);
-
 
 
 SET statement_timeout = 0;
@@ -21783,12 +22887,10 @@ ALTER TABLE ONLY public.vip_gifts
     ADD CONSTRAINT vip_gifts_session_id_key UNIQUE (session_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_promo_freeroll_payout_receipts
     ADD CONSTRAINT ca_promo_freeroll_payout_receipts_pkey PRIMARY KEY (ledger_id);
-
 
 
 SET statement_timeout = 0;
@@ -21797,12 +22899,10 @@ ALTER TABLE ONLY public.ca_promo_event_realization_receipts
     ADD CONSTRAINT ca_promo_event_realization_receipts_pkey PRIMARY KEY (ledger_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_promo_profit_event_winnings_receipts
     ADD CONSTRAINT ca_promo_profit_event_winnings_receipts_pkey PRIMARY KEY (ledger_id);
-
 
 
 SET statement_timeout = 0;
@@ -21811,12 +22911,10 @@ ALTER TABLE ONLY public.ca_promo_integrity_event_receipts
     ADD CONSTRAINT ca_promo_integrity_event_receipts_pkey PRIMARY KEY (ledger_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_promo_profit_event_integrity_overlap_returns
     ADD CONSTRAINT ca_promo_profit_event_integrity_overlap_returns_pkey PRIMARY KEY (ledger_id, earning_receipt_id, grant_id, case_id, charge_ledger_id);
-
 
 
 SET statement_timeout = 0;
@@ -21825,9 +22923,7 @@ ALTER TABLE ONLY public.union_pnl_transaction_frames
     ADD CONSTRAINT union_pnl_transaction_frames_pkey PRIMARY KEY (transaction_id);
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -21848,12 +22944,10 @@ ALTER TABLE ONLY public.hand_atomic_commits
     ADD CONSTRAINT hand_atomic_commits_pkey PRIMARY KEY (table_id, hand_number);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_promo_cash_hand_clocks
     ADD CONSTRAINT ca_promo_cash_hand_clocks_pkey PRIMARY KEY (hand_id);
-
 
 
 SET statement_timeout = 0;
@@ -21865,13 +22959,10 @@ ALTER TABLE ONLY public.tournament_unregistration_receipts
     ADD CONSTRAINT tournament_unregistration_receipts_request_id_key UNIQUE (request_id);
 
 
-
 SET statement_timeout = 0;
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -21881,7 +22972,6 @@ ALTER TABLE ONLY public.tournament_cancellation_receipts
 
 ALTER TABLE ONLY public.tournament_cancellation_receipts
     ADD CONSTRAINT tournament_cancellation_receipts_spin_unwind_tournament_id_key UNIQUE (spin_unwind_tournament_id);
-
 
 
 SET statement_timeout = 0;
@@ -21902,7 +22992,6 @@ ALTER TABLE ONLY public.tournament_refund_tranches
     ADD CONSTRAINT tournament_refund_tranches_pkey PRIMARY KEY (wallet_transaction_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_promo_profit_ticket_fee_returns
@@ -21912,12 +23001,10 @@ ALTER TABLE ONLY public.ca_promo_profit_ticket_fee_returns
     ADD CONSTRAINT ca_promo_profit_ticket_fee_returns_pkey PRIMARY KEY (entitlement_id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.merchandise_items
     ADD CONSTRAINT merchandise_items_pkey PRIMARY KEY (id);
-
 
 
 SET statement_timeout = 0;
@@ -21928,12 +23015,10 @@ ALTER TABLE ONLY public.club_shop_items
 CREATE UNIQUE INDEX club_shop_one_active_throwable_per_club ON public.club_shop_items USING btree (club_id) WHERE (COALESCE(is_active, false) AND ((category = 'Throwables'::text) OR (COALESCE((grant_spec ->> 'type'::text), ''::text) = 'throwable'::text)));
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_commerce_products
     ADD CONSTRAINT ca_commerce_products_pkey PRIMARY KEY (sku);
-
 
 
 SET statement_timeout = 0;
@@ -21942,16 +23027,13 @@ ALTER TABLE ONLY public.ca_commerce_settings
     ADD CONSTRAINT ca_commerce_settings_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_arena_settings
     ADD CONSTRAINT ca_arena_settings_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -21960,7 +23042,6 @@ ALTER TABLE ONLY public.club_shop_purchases
     ADD CONSTRAINT club_shop_purchases_pkey PRIMARY KEY (id);
 
 CREATE UNIQUE INDEX club_shop_purchases_charge_reference_uidx ON public.club_shop_purchases USING btree (charge_reference) WHERE (charge_reference IS NOT NULL);
-
 
 
 SET statement_timeout = 0;
@@ -21990,7 +23071,6 @@ CREATE UNIQUE INDEX ux_merch_checkout_request ON public.merchandise_orders USING
 CREATE UNIQUE INDEX ux_merchandise_orders_checkout_session ON public.merchandise_orders USING btree (stripe_checkout_session_id) WHERE (stripe_checkout_session_id IS NOT NULL);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.poker_diamond_custody
@@ -22004,7 +23084,6 @@ CREATE UNIQUE INDEX poker_diamond_custody_occupancy ON public.poker_diamond_cust
 CREATE UNIQUE INDEX poker_diamond_one_open_entry ON public.poker_diamond_custody USING btree (user_id, purpose, target_id) WHERE (state <> 'released'::text);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE public.poker_diamond_movements
@@ -22014,9 +23093,7 @@ ALTER TABLE ONLY public.poker_diamond_movements
     ADD CONSTRAINT poker_diamond_movements_pkey PRIMARY KEY (request_id);
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -22030,7 +23107,6 @@ ALTER TABLE ONLY public.merchandise_item_variants
 CREATE UNIQUE INDEX ux_merchandise_item_variants_combo ON public.merchandise_item_variants USING btree (item_id, COALESCE(size, ''::text), COALESCE(color, ''::text));
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_diamond_arena_owner_closure
@@ -22038,7 +23114,6 @@ ALTER TABLE ONLY public.ca_diamond_arena_owner_closure
 
 ALTER TABLE ONLY public.ca_diamond_arena_owner_closure
     ADD CONSTRAINT ca_diamond_arena_owner_closure_pkey PRIMARY KEY (club_id);
-
 
 
 SET statement_timeout = 0;
@@ -22051,9 +23126,7 @@ CREATE UNIQUE INDEX ca_commerce_entitlements_asset_identity ON public.ca_commerc
 CREATE UNIQUE INDEX ca_commerce_entitlements_period_identity ON public.ca_commerce_entitlements USING btree (scope_kind, scope_id, kind, starts_at) WHERE ((state = 'effective'::text) AND (ends_at IS NOT NULL));
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -22067,12 +23140,10 @@ ALTER TABLE ONLY public.club_shop_inventory
 CREATE UNIQUE INDEX uq_shop_inventory_owned_per_item ON public.club_shop_inventory USING btree (user_id, club_id, item_id) WHERE ((status = 'owned'::text) AND (stackable_snapshot = false));
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.poker_diamond_lot_reservations
     ADD CONSTRAINT poker_diamond_lot_reservations_pkey PRIMARY KEY (custody_id, lot_id);
-
 
 
 SET statement_timeout = 0;
@@ -22082,7 +23153,6 @@ ALTER TABLE ONLY public.ca_commerce_price_versions
 
 ALTER TABLE ONLY public.ca_commerce_price_versions
     ADD CONSTRAINT ca_commerce_price_versions_sku_version_key UNIQUE (sku, version);
-
 
 
 SET statement_timeout = 0;
@@ -22097,12 +23167,10 @@ ALTER TABLE ONLY public.ca_commerce_refunds
     ADD CONSTRAINT ca_commerce_refunds_request_key_key UNIQUE (request_key);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_commerce_trial_scopes
     ADD CONSTRAINT ca_commerce_trial_scopes_pkey PRIMARY KEY (scope_kind, scope_id);
-
 
 
 SET statement_timeout = 0;
@@ -22111,19 +23179,16 @@ ALTER TABLE ONLY public.ca_commerce_quotes
     ADD CONSTRAINT ca_commerce_quotes_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.merchandise_order_events
     ADD CONSTRAINT merchandise_order_events_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_commerce_sponsorships
     ADD CONSTRAINT ca_commerce_sponsorships_pkey PRIMARY KEY (id);
-
 
 
 SET statement_timeout = 0;
@@ -22135,9 +23200,7 @@ ALTER TABLE ONLY public.ca_commerce_policies
     ADD CONSTRAINT ca_commerce_policies_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
-
 
 
 SET statement_timeout = 0;
@@ -22150,7 +23213,6 @@ ALTER TABLE ONLY public.ca_commerce_events
     ADD CONSTRAINT ca_commerce_events_pkey PRIMARY KEY (id);
 
 
-
 SET statement_timeout = 0;
 
 ALTER TABLE ONLY public.ca_commerce_notices
@@ -22158,6 +23220,81 @@ ALTER TABLE ONLY public.ca_commerce_notices
 
 ALTER TABLE ONLY public.ca_commerce_notices
     ADD CONSTRAINT ca_commerce_notices_pkey PRIMARY KEY (id);
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE public.ca_diamond_economics ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ca_diamond_economics_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+ALTER TABLE public.ca_diamond_economics
+    ADD CONSTRAINT ca_diamond_economics_account_exists CHECK (((units <> 'account'::text) OR (value_text = ANY (ARRAY['ca_diamond_house'::text, 'retired_from_supply'::text, 'surviving_diamond_jackpot_pool'::text, 'contributing_players_pro_rata'::text])))) NOT VALID;
+
+ALTER TABLE public.ca_diamond_economics
+    ADD CONSTRAINT ca_diamond_economics_name_is_a_question CHECK (((name = ANY (ARRAY['guarantee_overlay_account'::text, 'guarantee_mint_may_issue'::text, 'guarantee_mint_monthly_ceiling'::text, 'guarantee_max_per_event'::text, 'guarantee_max_outstanding'::text, 'guarantee_covers'::text, 'guarantee_funding_moment'::text, 'guarantee_cap_refuses_creation'::text, 'guarantee_authority'::text, 'freeroll_allowed'::text, 'freeroll_rebuy_cost'::text, 'freeroll_addon_cost'::text, 'promo_entry_allowed'::text, 'promo_entry_per_player_per_day'::text, 'promo_entry_per_event'::text, 'promo_entry_monthly_diamonds'::text, 'promo_entry_refund_destination'::text, 'promo_entry_expiry_days'::text, 'horse_entry_funding'::text, 'horse_overlay_autofill'::text, 'horse_freeroll_autofill'::text, 'tournament_fee_percent'::text, 'tournament_fee_percent_heads_up'::text, 'tournament_rebuy_fee_percent'::text, 'tournament_reentry_fee_percent'::text, 'tournament_addon_fee_percent'::text, 'tournament_fee_destination'::text, 'cash_rake_enabled'::text, 'cash_rake_percent'::text, 'cash_rake_cap'::text, 'cash_rake_percent_heads_up'::text, 'cash_rake_cap_heads_up'::text, 'cash_rake_percent_three_handed'::text, 'cash_rake_cap_three_handed'::text, 'cash_rake_no_flop_no_drop'::text, 'cash_rake_min_pot'::text, 'cash_rake_rounding'::text, 'cash_rake_destination'::text, 'rakeback_percent'::text, 'rakeback_period'::text, 'rake_earns_vip_points'::text, 'bbj_enabled'::text, 'bbj_drop_per_hand'::text, 'bbj_qualifying_hand'::text, 'bbj_excluded_games'::text, 'bbj_min_pot'::text, 'bbj_min_dealt_in'::text, 'bbj_pool_split'::text, 'bbj_hit_shares'::text, 'bbj_seed'::text, 'bbj_seed_account'::text, 'bbj_pool_ceiling'::text, 'bbj_pool_ceiling_destination'::text, 'bbj_withdrawal_destination'::text, 'chip_account_may_fund_a_diamond_format'::text])) OR (name = ANY (ARRAY['mini_bbj_enabled'::text, 'mini_bbj_amount'::text, 'mini_bbj_reserve_floor'::text])))) NOT VALID;
+
+ALTER TABLE public.ca_diamond_economics
+    ADD CONSTRAINT ca_diamond_economics_one_value CHECK ((((units = ANY (ARRAY['diamonds'::text, 'diamonds_per_month'::text, 'diamonds_per_event'::text, 'diamonds_per_rebuy'::text, 'diamonds_per_addon'::text, 'diamonds_per_hand'::text, 'entries_per_player_per_day'::text, 'entries_per_event'::text, 'days'::text, 'percent'::text, 'players'::text, 'big_blinds'::text])) AND (value IS NOT NULL) AND (value_text IS NULL)) OR ((units = ANY (ARRAY['boolean'::text, 'account'::text, 'choice'::text, 'role'::text, 'hand'::text, 'game_list'::text, 'shares'::text, 'period'::text])) AND (value_text IS NOT NULL) AND (btrim(value_text) <> ''::text) AND (value IS NULL)))) NOT VALID;
+
+ALTER TABLE ONLY public.ca_diamond_economics
+    ADD CONSTRAINT ca_diamond_economics_pkey PRIMARY KEY (id);
+
+ALTER TABLE public.ca_diamond_economics
+    ADD CONSTRAINT ca_diamond_economics_scope_shape CHECK (((scope = 'all'::text) OR (scope ~ '^bb:[0-9]+$'::text))) NOT VALID;
+
+ALTER TABLE public.ca_diamond_economics
+    ADD CONSTRAINT ca_diamond_economics_units_match_name CHECK ((units = public.fn_ca_diamond_economics_units_of(name))) NOT VALID;
+
+CREATE UNIQUE INDEX ux_ca_diamond_economics_name_scope_recorded ON public.ca_diamond_economics USING btree (name, scope, recorded_at DESC, id DESC);
+
+
+SET statement_timeout = 0;
+
+ALTER SEQUENCE public.poker_diamond_tournament_ledger_id_seq OWNED BY public.poker_diamond_tournament_ledger.id;
+
+ALTER TABLE ONLY public.poker_diamond_tournament_ledger ALTER COLUMN id SET DEFAULT nextval('public.poker_diamond_tournament_ledger_id_seq'::regclass);
+
+ALTER TABLE ONLY public.poker_diamond_tournament_ledger
+    ADD CONSTRAINT poker_diamond_tournament_ledger_idempotency_key_key UNIQUE (idempotency_key);
+
+ALTER TABLE public.poker_diamond_tournament_ledger
+    ADD CONSTRAINT poker_diamond_tournament_ledger_inflow CHECK (((kind <> ALL (ARRAY['entry'::text, 'rebuy'::text, 'reentry'::text, 'addon'::text])) OR ((user_id IS NOT NULL) AND (custody_id IS NOT NULL) AND (wallet_journal_id IS NOT NULL)) OR (((kind = 'entry'::text) AND (user_id IS NOT NULL) AND (custody_id IS NOT NULL) AND (registration_id IS NOT NULL) AND (wallet_journal_id IS NULL) AND ((request ->> 'source'::text) = 'satellite_value_ticket'::text) AND ((request ->> 'ticket_contract'::text) = 'same_value_entry_v1'::text) AND ((request ->> 'ticket_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND ((request ->> 'request_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (idempotency_key = ('poker-value-ticket-entry:'::text || (request ->> 'ticket_id'::text))) AND (((request ->> 'gross'::text))::numeric = (amount)::numeric) AND (((request ->> 'prize'::text))::numeric = (prize_part)::numeric) AND (((request ->> 'bounty'::text))::numeric = (bounty_part)::numeric) AND (((request ->> 'fee'::text))::numeric = (fee_part)::numeric) AND (bounty_part = 0) AND ((prize_part + fee_part) = amount)) IS TRUE))) NOT VALID;
+
+ALTER TABLE ONLY public.poker_diamond_tournament_ledger
+    ADD CONSTRAINT poker_diamond_tournament_ledger_pkey PRIMARY KEY (id);
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.table_seats ALTER COLUMN left_at SET STATISTICS 1000;
+
+ALTER TABLE ONLY public.table_seats
+    ADD CONSTRAINT one_committed_seat_per_game_player UNIQUE (user_id, active_game_scope) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.table_seats
+    ADD CONSTRAINT table_seats_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.table_seats
+    ADD CONSTRAINT table_seats_table_id_seat_number_key UNIQUE (table_id, seat_number);
+
+CREATE UNIQUE INDEX idx_unique_active_user_per_table ON public.table_seats USING btree (table_id, user_id) WHERE (left_at IS NULL);
+
+CREATE UNIQUE INDEX table_seats_occupancy_id_unique ON public.table_seats USING btree (occupancy_id);
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.poker_diamond_hand_receipts
+    ADD CONSTRAINT poker_diamond_hand_receipts_pkey PRIMARY KEY (table_id, hand_number);
+
+
+SET statement_timeout = 0;
 
 CREATE TRIGGER a00_operational_alert_stamp_destination BEFORE INSERT ON public.operational_alert_events FOR EACH ROW EXECUTE FUNCTION public.fn_operational_alert_stamp_destination();
 
@@ -22420,6 +23557,8 @@ CREATE TRIGGER zzzz_deleted_agent_credit AFTER UPDATE OF agent_wallet_balance ON
 CREATE TRIGGER zzzz_guard_horse_profile_authority BEFORE INSERT OR UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.fn_guard_horse_profile_authority();
 
 CREATE TRIGGER ca_engine_crash_episode BEFORE INSERT OR UPDATE OF recurrence_count, severity ON smarter_private.reliability_incidents FOR EACH ROW EXECUTE FUNCTION smarter_private.ca_engine_crash_episode();
+
+CREATE CONSTRAINT TRIGGER zzz_diamond_entry_custody_is_the_entry AFTER INSERT OR UPDATE ON public.poker_diamond_custody DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fn_poker_diamond_entry_custody_is_the_entry();
 
 CREATE TABLE public.tables (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -22951,6 +24090,52 @@ CREATE TABLE public.ca_commerce_renewal_mandates (
     CONSTRAINT ca_commerce_renewal_mandates_state_check CHECK ((state = ANY (ARRAY['authorized'::text, 'cancelled'::text, 'needs_attention'::text, 'completed'::text])))
 );
 
+CREATE TABLE public.cash_games (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    club_id uuid NOT NULL,
+    union_id uuid,
+    name text NOT NULL,
+    template_name text NOT NULL,
+    variant text NOT NULL,
+    sb numeric(14,2) NOT NULL,
+    bb numeric(14,2) NOT NULL,
+    handedness integer NOT NULL,
+    ruleset_snapshot jsonb NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    state text DEFAULT 'live'::text NOT NULL,
+    cap_mains integer DEFAULT 8 NOT NULL,
+    allow_second_feeder boolean DEFAULT false NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    must_move boolean DEFAULT true NOT NULL,
+    closed_at timestamp with time zone,
+    closed_by uuid,
+    opening_hold_since timestamp with time zone,
+    last_tick_at timestamp with time zone,
+    last_tick_actions jsonb,
+    opening_hold_rested_until timestamp with time zone,
+    cluster_mode text DEFAULT 'must_move'::text NOT NULL,
+    lightning_enabled boolean DEFAULT false NOT NULL,
+    cluster_epoch integer DEFAULT 0 NOT NULL,
+    lightning_off_condition_since timestamp with time zone,
+    lightning_on_condition_since timestamp with time zone,
+    CONSTRAINT cash_games_cap_mains_check CHECK (((cap_mains >= 1) AND (cap_mains <= 32))),
+    CONSTRAINT cash_games_check CHECK ((bb > sb)),
+    CONSTRAINT cash_games_cluster_epoch_nonneg CHECK ((cluster_epoch >= 0)),
+    CONSTRAINT cash_games_cluster_mode_check CHECK ((cluster_mode = ANY (ARRAY['created'::text, 'opening'::text, 'must_move'::text, 'pending_on'::text, 'lightning'::text, 'pending_off'::text, 'draining'::text, 'paused'::text, 'frozen'::text, 'dead'::text]))),
+    CONSTRAINT cash_games_handedness_check CHECK (((handedness >= 2) AND (handedness <= 9))),
+    CONSTRAINT cash_games_lightning_has_no_bomb_pots CHECK ((NOT (COALESCE(lightning_enabled, false) AND (COALESCE((ruleset_snapshot #>> '{bombs,enabled}'::text[]), 'false'::text) = 'true'::text)))),
+    CONSTRAINT cash_games_lightning_six_seat_only CHECK ((public.fn_lightning_table_size_allowed(handedness) OR ((NOT COALESCE(lightning_enabled, false)) AND (COALESCE(cluster_mode, 'must_move'::text) <> ALL (ARRAY['pending_on'::text, 'lightning'::text]))))),
+    CONSTRAINT cash_games_lightning_switches_on_above_one_table CHECK (((jsonb_typeof((ruleset_snapshot -> 'lightning'::text)) IS DISTINCT FROM 'object'::text) OR (COALESCE((ruleset_snapshot #>> '{lightning,always_on}'::text[]), 'false'::text) = 'true'::text) OR (jsonb_typeof((ruleset_snapshot #> '{lightning,on_threshold}'::text[])) IS DISTINCT FROM 'number'::text) OR (((ruleset_snapshot #>> '{lightning,on_threshold}'::text[]))::numeric > (COALESCE(handedness, 6))::numeric))),
+    CONSTRAINT cash_games_lightning_template_allowed CHECK ((public.fn_lightning_template_allowed(template_name, ruleset_snapshot) OR ((NOT COALESCE(lightning_enabled, false)) AND (COALESCE(cluster_mode, 'must_move'::text) <> ALL (ARRAY['pending_on'::text, 'lightning'::text]))))),
+    CONSTRAINT cash_games_lightning_variant_allowed CHECK ((public.fn_lightning_variant_allowed(variant) OR ((NOT COALESCE(lightning_enabled, false)) AND (COALESCE(cluster_mode, 'must_move'::text) <> ALL (ARRAY['pending_on'::text, 'lightning'::text]))))),
+    CONSTRAINT cash_games_sb_check CHECK ((sb > (0)::numeric)),
+    CONSTRAINT cash_games_state_check CHECK ((state = ANY (ARRAY['live'::text, 'dormant'::text]))),
+    CONSTRAINT cash_games_template_name_check CHECK ((template_name = ANY (ARRAY['classic'::text, 'action'::text, 'madness'::text]))),
+    CONSTRAINT cash_games_variant_check CHECK ((variant = ANY (ARRAY['nlh'::text, 'plo4'::text, 'plo5'::text, 'plo6'::text, 'plo8'::text, 'flo8'::text, 'flh'::text, 'short_deck'::text, 'pineapple'::text])))
+);
+
 CREATE OR REPLACE FUNCTION public.fn_ca_commerce_scope_trial(p_scope_kind text, p_scope_id uuid)
  RETURNS ca_commerce_trials
  LANGUAGE sql
@@ -22991,6 +24176,37 @@ AS $function$
     'committed_at', p_purchase.created_at,
     'lines', p_purchase.lines
   )
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_plain_cash_table(p_t tables)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT NOT (
+   NOT public.fn_poker_diamond_cash_variant(p_t.game_variant)
+   OR p_t.tournament_id IS NOT NULL
+   OR (p_t.cluster_id IS NOT NULL AND NOT EXISTS (
+     SELECT 1 FROM public.cash_games g JOIN public.clubs c ON c.id=g.club_id
+     WHERE g.id=p_t.cluster_id AND g.club_id=p_t.club_id
+       AND c.asset='diamonds' AND c.is_platform AND c.union_id IS NULL
+       AND g.union_id IS NULL AND p_t.union_id IS NULL AND g.must_move
+       AND NOT g.lightning_enabled AND g.cluster_mode IN ('must_move','paused')
+       AND g.variant=p_t.game_variant AND g.sb=p_t.small_blind AND g.bb=p_t.big_blind
+       AND p_t.role IN ('main','feeder') AND p_t.lifecycle IN ('opening','live','breaking')
+       AND (p_t.role='feeder' OR p_t.main_index>0)
+   ))
+   OR (p_t.cluster_id IS NULL AND p_t.lifecycle IS NOT NULL)
+   OR coalesce(p_t.is_template,false)
+   OR p_t.status NOT IN ('waiting','running','playing','active')
+   OR p_t.rake_percent IS DISTINCT FROM 0 OR p_t.rake_cap_bb IS DISTINCT FROM 0
+   OR p_t.bbj_percent IS DISTINCT FROM 0 OR coalesce(p_t.insurance_enabled,false)
+   OR p_t.run_it_twice IS NULL OR p_t.allow_run_it_twice IS NULL
+   OR coalesce(p_t.seven_deuce_enabled,false) OR coalesce(p_t.nit_game,false)
+   OR coalesce(p_t.all_in_or_fold,false) OR coalesce(p_t.pineapple_holdem,false)
+   OR coalesce(p_t.cap_enabled,false)
+ );
 $function$;
 
 ALTER TABLE ONLY public.accounting_tournament_fee_sources
@@ -23112,6 +24328,13 @@ ALTER TABLE ONLY public.ca_commerce_renewal_mandates
 
 ALTER TABLE ONLY public.ca_commerce_renewal_mandates
     ADD CONSTRAINT ca_commerce_renewal_mandates_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.cash_games
+    ADD CONSTRAINT cash_games_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX cash_games_one_per_band_action_madness ON public.cash_games USING btree (club_id, template_name, variant, public.fn_cash_game_category_key(club_id, variant, sb, bb)) WHERE (enabled AND (template_name = ANY (ARRAY['action'::text, 'madness'::text])));
+
+CREATE UNIQUE INDEX cash_games_one_per_key ON public.cash_games USING btree (club_id, variant, sb, bb, template_name) WHERE (enabled AND must_move);
 
 CREATE TRIGGER aa_poker_arena_no_chip_money BEFORE INSERT OR UPDATE OF club_id, tournament_id ON public.accounting_tournament_fee_sources FOR EACH ROW EXECUTE FUNCTION public.fn_poker_reject_diamond_chip_money();
 

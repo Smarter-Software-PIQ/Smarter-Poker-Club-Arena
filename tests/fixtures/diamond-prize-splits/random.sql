@@ -34,6 +34,11 @@ create or replace function lab.msettle(p uuid) returns void language plpgsql as 
     t:=least(paid,c.amt,coalesce((o->i->>'n')::bigint,paid)); insert into lab.mcover(u,pack,kind,by_pack,amt) values(p,d.pack,case when i<jsonb_array_length(o) then 'pack' else 'reward' end,(o->i->>'p')::uuid,t);
     if i<jsonb_array_length(o) then o:=jsonb_set(o,array[i::text,'n'],to_jsonb((o->i->>'n')::bigint-t)); end if;
     update lab.mcover set amt=amt-t where id=c.id; c.amt:=c.amt-t; paid:=paid-t; end loop; end loop; end loop; end $$;
+-- One chair loses a part of its stack to another. Its purchased Diamonds go first, oldest pack first, and never come home.
+create or replace function lab.mlose(a uuid,b uuid) returns void language plpgsql as $$ declare t bigint:=(select balance from poker_diamond_custody where id=a); n bigint; q bigint; m record; begin
+ if t<1 then return; end if; n:=greatest(1,(t*random())::bigint); perform lab.hand(a,b,n); perform lab.t('arena hand');
+ for m in select e.key pack,e.value::bigint held from lab.seat z cross join jsonb_each_text(z.used) e join lab.model d on d.pack=e.key::uuid where z.id=a order by d.seq loop exit when n<=0; q:=least(n,m.held);
+  update lab.seat set used=used||jsonb_build_object(m.pack,m.held-q) where id=a; n:=n-q; if q>0 then perform lab.t('arena hand took purchased'); end if; end loop; end $$;
 create or replace function lab.check(p uuid,what text) returns void language plpgsql as $$ declare a bigint; b bigint; bad text; begin
  perform lab.msettle(p);
  select coalesce(sum(left_) filter(where not frozen),0) into a from lab.model where u=p; b:=fn_ca_purchased_diamonds(p);
@@ -82,8 +87,14 @@ begin
    insert into lab.mcover(u,pack,kind,amt) select w,x.pack,y.k1,y.a1 from (values('reward',n),('debt',rew)) y(k1,a1) where a1>0; if n<0 then raise exception 'card refund took % too many',-n; end if;
    perform lab.t('card refund, its Diamonds '||case when pur>0 then 'there' else 'gone' end); if rew>0 then perform lab.t('card refund left a debt'); end if; end if;
  elsif r<0.51 then what:='arena seat'; n:=1+(random()*least(d-1,400))::int; if not exists(select 1 from lab.seat where u=w) and not exists(select 1 from diamond_debts where user_id=w and settled_at is null)
-   and d-(select coalesce(sum(left_),0) from lab.model where u=w and frozen)>=n then pk:=lab.sit(w,n,'seat'||i); insert into lab.seat values(pk,w,lab.mtake(w,n)); perform lab.t('arena seat taken'); end if;
- elsif r<0.57 then what:='arena release'; select * into x from lab.seat where u=w; if found then perform lab.leave(x.id); for s in select key::uuid p,value::bigint n from jsonb_each_text(x.used) loop perform lab.mhome(s.p,s.n); end loop; delete from lab.seat where id=x.id; perform lab.t('arena seat left'); end if;
+   and d-(select coalesce(sum(left_),0) from lab.model where u=w and frozen)>=n then pk:=lab.live(lab.sit(w,n,'seat'||i)); insert into lab.seat values(pk,w,lab.mtake(w,n)); perform lab.t('arena seat taken'); end if;
+ elsif r<0.57 then what:='arena release'; select * into x from lab.seat where u=w; if found then
+  -- A top-up, then a hand against somebody else who is seated, then the chair is left.
+  n:=1+(random()*300)::int; if random()<0.3 and not exists(select 1 from diamond_debts where user_id=w and settled_at is null) and d-(select coalesce(sum(left_),0) from lab.model where u=w and frozen)>=n then
+   perform lab.topup(x.id,n); select coalesce(jsonb_object_agg(k2,v2),'{}') into o from (select key k2,sum(value::bigint) v2 from (select * from jsonb_each_text(x.used) union all select * from jsonb_each_text(lab.mtake(w,n))) y group by key) z; x.used:=o; update lab.seat set used=o where id=x.id; perform lab.t('arena top-up'); end if;
+  select * into s from lab.seat where u<>w order by random() limit 1;
+  if found then if random()<0.5 then perform lab.mlose(x.id,s.id); else perform lab.mlose(s.id,x.id); end if; select * into x from lab.seat where id=x.id; end if;
+  perform lab.stand(x.id); for s in select key::uuid p,value::bigint n from jsonb_each_text(x.used) loop perform lab.mhome(s.p,s.n); end loop; delete from lab.seat where id=x.id; perform lab.t('arena seat left'); end if;
  else what:='spin';
   n:=2*(1+(random()*least((d-2)/2,1200))::int); if n>d then n:=n-2; end if; if n<2 then return; end if;
   o:=lab.mtake(w,n); pur:=lab.msum(o); rew:=n-pur; c0:=lab.chips(w); p0:=lab.promo(w);

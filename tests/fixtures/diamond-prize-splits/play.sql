@@ -1,4 +1,5 @@
 -- Buys, credits, spins and plays through the player's own doors. Purchases, prizes and refunds are production's own functions.
+\set ON_ERROR_STOP on
 drop schema if exists lab cascade; create schema lab; grant usage on schema lab to public;
 create function lab.u(i int) returns uuid language sql immutable as $$select ('d0000000-0000-4000-8000-0000000000'||lpad(i::text,2,'0'))::uuid$$;
 create function lab.cl() returns uuid language sql immutable as $$select 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid$$;
@@ -45,7 +46,7 @@ create function lab.dia(u uuid) returns bigint language sql as $$select diamonds
 create or replace function lab.stake(u uuid,n int,k text,ref text) returns void language plpgsql as $$ declare j jsonb; begin perform lab.act(null); j:=add_diamonds_to_balance(u,-n::bigint,k,'lab',ref); if j->>'success'<>'true' then raise exception '%',j; end if; end $$;
 -- The Diamond arena, the club shop, merchandise and the club and union Diamond Costs, each through its own functions.
 create function lab.age(u uuid) returns void language sql as $$update diamond_purchase_lots set created_at=created_at-interval '60 days' where user_id=u and created_at>now()-interval '30 days'$$;
-create function lab.arena() returns uuid language plpgsql as $$ declare c uuid:='d1000000-0000-4000-8000-000000000001'; t uuid:='d1000000-0000-4000-8000-000000000002'; begin
+create function lab.arena() returns uuid language plpgsql as $$ declare c uuid:='002c2d27-9584-4e52-835a-bb2be148fc81'; t uuid:='d1000000-0000-4000-8000-000000000002'; begin
  if exists(select 1 from tables where id=t) then return t; end if;
  set local session_replication_role=replica; insert into clubs(id,name,asset,is_platform,owner_id,chip_treasury,chip_pool,promo_balance,insurance_balance) values(c,'Lab Arena','diamonds',true,lab.u(1),0,0,0,0);
  insert into ca_arena_settings(id,club_id,settlement_window_days) values(1,c,7); insert into tables(id,club_id,name,min_buy_in,max_buy_in,status,game_variant,game_type) values(t,c,'Lab Arena Table',1,1000000,'waiting',null,'cash');
@@ -72,3 +73,25 @@ create function lab.costs(u uuid,n int,k text default 'club') returns uuid langu
   jsonb_build_array(jsonb_build_object('index',0,'sku','lab_'||k,'kind',case k when 'club' then 'capacity' else 'union_back_office' end,'capacity',50,'quantity',1,'gross',n,'net',n,'credit',0,'starts_at',now(),'ends_at',now()+interval '30 days')),'lab',ctx,fn_ca_commerce_catalog_version(),n,n,now()+interval '1 hour');
  j:=fn_ca_commerce_purchase_impl(u,q,'lab-costs-'||q,'purchase'); if j->>'success'<>'true' then raise exception 'costs %',j; end if; return (j->>'purchase_id')::uuid; end $$;
 create function lab.uncosts(p uuid,n int) returns void language plpgsql as $$ declare j jsonb; begin perform lab.act(null); j:=fn_ca_commerce_refund(p,0,n,'lab refund of the costs','lab-uncosts-'||gen_random_uuid()); if j->>'success'<>'true' then raise exception 'costs refund %',j; end if; end $$;
+-- A hand, a top-up and a tournament entry, each through its own function. The chairs and the event are placed by hand.
+create function lab.live(c uuid) returns uuid language plpgsql as $$ declare x poker_diamond_custody; s uuid:=gen_random_uuid(); o uuid; j timestamptz; begin
+ set local session_replication_role=replica; update ca_arena_settings set cash_games_enabled=true where id=1;
+ update tables set rake_percent=0,rake_cap_bb=0,bbj_percent=0,game_variant='nlh' where id=lab.arena();
+ set local session_replication_role=replica; insert into ca_diamond_economics(name,scope,value_text,units,approved_quote,basis,approved_on,recorded_by) select v,'all','no','boolean','lab','lab',current_date,'lab' from unnest(array['bbj_enabled','cash_rake_enabled']) v where not exists(select 1 from ca_diamond_economics e where e.name=v);
+ select * into x from poker_diamond_custody where id=c;
+ insert into table_seats(id,active_game_scope,active_parent_key,table_id,user_id,seat_number,stack,joined_at) values(s,'lab:'||s,x.target_id::text,x.target_id,x.user_id,(select min(k) from generate_series(1,10) k where not exists(select 1 from table_seats z where z.table_id=x.target_id and z.left_at is null and z.seat_number=k)),x.balance,clock_timestamp()) returning occupancy_id,joined_at into o,j;
+ update poker_diamond_custody set state='active',seat_id=s,seat_joined_at=j,occupancy_id=o where id=c; set local session_replication_role=origin; return c; end $$;
+-- p_loser loses n to p_winner.
+create function lab.hand(p_loser uuid,p_winner uuid,n bigint) returns void language plpgsql as $$ declare st jsonb; begin perform lab.act(null);
+ select jsonb_agg(jsonb_build_object('user_id',x.user_id,'seat_id',x.seat_id,'seat_joined_at',x.seat_joined_at,'stack_before',x.balance,'stack',x.balance+case when x.id=p_winner then n else -n end)) into st from poker_diamond_custody x where x.id in (p_loser,p_winner);
+ perform fn_poker_diamond_settle_cash_hand(lab.arena(),1000000+(select count(*) from poker_diamond_hand_receipts),st,0,0,null,0); end $$;
+create function lab.topup(c uuid,n bigint) returns void language plpgsql as $$ declare x poker_diamond_custody; begin select * into x from poker_diamond_custody where id=c; perform lab.age(x.user_id); perform lab.act(null);
+ perform fn_poker_diamond_top_up(x.user_id,x.target_id,n,x.balance,gen_random_uuid()); end $$;
+create function lab.stand(c uuid) returns void language plpgsql as $$ begin set local session_replication_role=replica; update table_seats set left_at=now(),active_game_scope=null,active_parent_key=null where id=(select seat_id from poker_diamond_custody where id=c); set local session_replication_role=origin; perform lab.leave(c); set local session_replication_role=replica; delete from table_seats where id=(select seat_id from poker_diamond_custody where id=c); set local session_replication_role=origin; end $$;
+create function lab.enter(u uuid,n bigint,k text) returns uuid language plpgsql as $$ declare c uuid:=lab.sit(u,n,k); begin set local session_replication_role=replica; update poker_diamond_custody set purpose='tournament_entry',state='active' where id=c; set local session_replication_role=origin; return c; end $$;
+create function lab.addon(c uuid,n bigint) returns void language plpgsql as $$ begin perform lab.age((select user_id from poker_diamond_custody where id=c)); perform lab.act(null); perform fn_poker_diamond_tournament_custody_add(c,n,gen_random_uuid()); end $$;
+-- The event keeps n of this entry for its prizes.
+create function lab.drain(c uuid,n bigint) returns void language plpgsql as $$ declare x poker_diamond_custody; begin select * into x from poker_diamond_custody where id=c; perform lab.act(null); set local session_replication_role=replica;
+ insert into poker_diamond_tournament_ledger(tournament_id,arena_id,user_id,custody_id,kind,amount,prize_part,idempotency_key,request,wallet_journal_id) values(x.target_id,x.arena_id,x.user_id,c,'entry',x.balance,x.balance,'lab:'||gen_random_uuid(),'{}',gen_random_uuid()); set local session_replication_role=origin;
+ perform fn_poker_diamond_tournament_drain(x.target_id,'prize',n,'lab-drain:'||gen_random_uuid(),'house',null); end $$;
+create function lab.unenter(c uuid) returns void language plpgsql as $$ begin perform set_config('app.poker_diamond_tournament_release',c::text,true); perform lab.leave(c); end $$;
