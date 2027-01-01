@@ -167,60 +167,62 @@ describe('the record of a prize is exactly what it owes', () => {
   });
 });
 
+/** The preview as production has it, with the day the figure for older pages ends. */
+const previewBody = () => {
+  const body = s.play(
+    `select pg_get_functiondef('fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure);`
+  );
+  const found = body.match(/now\(\) < '([^']+)'::timestamptz/g) ?? [];
+  expect(found).toHaveLength(1);
+  return { body, ends: found[0].match(/'([^']+)'/)![1] };
+};
+/** What a player with these Diamonds is told. The end is moved, so no hour of the clock decides. */
+const preview = (purchased: number, reward: number, ends: 'infinity' | '-infinity') => {
+  const now = previewBody();
+  return JSON.parse(
+    s
+      .play(
+        `begin; ${now.body.replace(now.ends, ends)};
+         select lab.hold(lab.u(5), ${purchased}, ${reward}) is null; select lab.act(lab.u(5));
+         select fn_ca_my_diamond_spin_funding_preview(${purchased + reward}); rollback;`
+      )
+      .split('\n')
+      .at(-1)!
+  );
+};
+
 describe('an open tab never promises more than the server pays', () => {
-  const preview = (purchased: number, reward: number) =>
-    JSON.parse(
-      s
-        .play(
-          `begin; select lab.hold(lab.u(5), ${purchased}, ${reward}) is null; select lab.act(lab.u(5));
-           select fn_ca_my_diamond_spin_funding_preview(${purchased + reward}); rollback;`
-        )
-        .split('\n')
-        .at(-1)!
-    );
   it('the one word an older page reads is true only when every chip is regular', () => {
-    expect(preview(1000, 500).payout_unrestricted).toBe(false);
-    expect(preview(999, 1).payout_unrestricted).toBe(false);
-    expect(preview(1000, 0).payout_unrestricted).toBe(true);
+    for (const ends of ['infinity', '-infinity'] as const) {
+      expect(preview(1000, 500, ends).payout_unrestricted).toBe(false);
+      expect(preview(999, 1, ends).payout_unrestricted).toBe(false);
+      expect(preview(1000, 0, ends).payout_unrestricted).toBe(true);
+    }
   });
   it('the largest regular entry an older page names is one purchased Diamonds cover', () => {
     for (const purchased of [1, 2, 3, 80, 999, 1000]) {
-      const old = preview(purchased, 500).purchased_diamonds * 2 - 1;
-      expect(Math.floor(old / 2) * 2).toBeLessThanOrEqual(purchased);
-      expect(preview(purchased, 500).purchased_available).toBe(purchased);
+      const told = preview(purchased, 500, 'infinity');
+      const entry = Math.floor((told.purchased_diamonds * 2 - 1) / 2) * 2;
+      expect(entry).toBeLessThanOrEqual(purchased);
+      expect(told.purchased_available).toBe(purchased);
     }
   });
 });
 
+// A test that turns red on a date fails for everybody on that day, so the date is in the function
+// and the function ends the figure itself. This holds it to 14 days.
 describe('the figure for pages that were open at the change ends by itself', () => {
-  const ends = () => {
-    const body = s.play(
-      `select pg_get_functiondef('fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure);`
-    );
-    const found = body.match(/now\(\) < '([^']+)'::timestamptz/g) ?? [];
-    expect(found).toHaveLength(1);
-    return { body, at: found[0].match(/'([^']+)'/)![1] };
-  };
   it('at most 14 days after the migration, and the body says what removes it', () => {
-    const { body, at } = ends();
+    const { body, ends } = previewBody();
     expect(
       s.play(
-        `select '${at}'::timestamptz <= '2027-01-01 03:45:00+00'::timestamptz + interval '14 days';`
+        `select '${ends}'::timestamptz <= '2027-01-01 03:45:00+00'::timestamptz + interval '14 days';`
       )
     ).toBe('t');
     expect(body).toContain('follow-up "remove the old page figure');
   });
   it('after that date every page is given the true figure', () => {
-    const { body, at } = ends();
-    const later = body.replace(at, '2020-01-01 00:00:00+00');
-    const figure = s
-      .play(
-        `begin; ${later}; select lab.hold(lab.u(5), 1000, 500) is null; select lab.act(lab.u(5));
-         select fn_ca_my_diamond_spin_funding_preview(1500) ->> 'purchased_diamonds'; rollback;`
-      )
-      .split('\n')
-      .at(-1);
-    expect(figure).toBe('1000');
+    expect(preview(1000, 500, '-infinity').purchased_diamonds).toBe(1000);
   });
 });
 

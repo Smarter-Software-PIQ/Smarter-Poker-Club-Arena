@@ -1116,6 +1116,7 @@ REVOKE ALL ON FUNCTION public.fn_wheel_purchased_available(uuid) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.fn_ca_giftable_balance(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_consume_purchase_lots(uuid,bigint) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_add_daily_prize(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_on_ledger() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_poker_diamond_release(uuid,uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_commerce_refund(uuid,integer,integer,text,text) FROM PUBLIC, anon, authenticated;
 
