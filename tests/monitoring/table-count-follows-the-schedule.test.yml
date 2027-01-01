@@ -218,7 +218,7 @@
           ],
       },
       {
-        'name': 'Twelve tables short of yesterday fires',
+        'name': 'Twelve tables short of yesterday fires after 15 minutes, once',
         'interval': '1m',
         'input_series':
           [
@@ -238,10 +238,15 @@
               'eval_time': '1660m',
               'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
             },
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1690m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
+            },
           ],
       },
       {
-        'name': 'Eleven tables short of yesterday is silent',
+        'name': 'Eleven tables short of yesterday fires after 40 minutes',
         'interval': '1m',
         'input_series':
           [
@@ -263,8 +268,13 @@
             },
             {
               'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
-              'eval_time': '1690m',
+              'eval_time': '1678m',
               'exp_samples': [],
+            },
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1682m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
             },
           ],
       },
@@ -325,6 +335,34 @@
               'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
               'eval_time': '1660m',
               'exp_samples': [],
+            },
+          ],
+      },
+      {
+        'name': 'Four in five tables lost on a night floor of five: fires at 40 minutes',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_active_tables{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '5+0x1639 1+0x59',
+            },
+            {
+              'series': 'poker_maintenance_break_active{job="engine_game_server",instance="engine",app="club-arena-engine",host="engine-01",role="engine"}',
+              'values': '0+0x1700',
+            },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1678m',
+              'exp_samples': [],
+            },
+            {
+              'expr': 'count by (alertname) (ALERTS{alertstate="firing",alertname="EngineTableCountAnomaly"})',
+              'eval_time': '1682m',
+              'exp_samples': [{ 'labels': '{alertname="EngineTableCountAnomaly"}', 'value': 1 }],
             },
           ],
       },

@@ -137,21 +137,17 @@ groups:
           # hours, and one with a fifth of them at 18 of 21 (16 before). No series
           # from yesterday silences nothing.
           unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
-          # A FEW TABLES ARE NOT A RATIO (2027-01-01). The night floor is 3 to 8 tables,
-          # so 5 to 2 read as a collapse on December 28 at 3:47 AM and January 1 at 4:43 AM
-          # Chicago. The count must also be 12 tables below yesterday's low end. Measured on
-          # every minute of December 26 to January 1: when both ratios held on a healthy floor,
-          # the gap was 11 tables at most. Judged on lost tables, not on the size of the floor:
-          # the daily dip near 10:45 AM is from about 20 to 6, and fired on December 25.
-          # What this gives up is a loss of under 12 tables. A floor of any size on which no
-          # table can deal is HorseFleetCollapsed (15 minutes, critical), one that deals
-          # nothing SLOHandsAreNotBeingDealt, an engine that is gone EngineScrapeDown.
-          # No series from yesterday still silences nothing.
+          # A FEW TABLES ARE NOT A RATIO IN FIFTEEN MINUTES (2027-01-01). The night floor is
+          # 3 to 8 tables, so 5 to 2 read as a collapse on December 28 at 3:47 AM and January 1
+          # at 4:43 AM Chicago. After 15 minutes the count must also be 12 tables below
+          # yesterday's low end: in every minute of December 26 to January 1 a healthy floor
+          # that met both ratios was 11 short at most. A smaller loss is the next rule's.
           unless quantile_over_time(0.2, poker_active_tables[2h] offset 23h) - poker_active_tables < 12
         for: 15m
         labels:
           severity: warning
           component: engine
+          loss: at_least_12_tables
         annotations:
           summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
@@ -161,6 +157,35 @@ groups:
             This detects the fleet SHRINKING. It does not detect a fleet that
             is the right size and dealing slowly - that is
             EngineFleetThroughputCollapsed.
+
+      - alert: EngineTableCountAnomaly
+        # THE SAME LOSS ON A SMALL FLOOR TAKES LONGER TO TELL (2027-01-01). Both ratios as
+        # above and the same guards, whatever the number of tables. An ordinary night held
+        # both for 28 minutes at most (December 28 and January 1). Replayed from 148 start
+        # hours of December 26 to January 1, the two rules hear every total loss and 137
+        # losses of four in five tables, and nothing on the healthy floor of those days.
+        # Not free: on December 25 the dip after the morning event held both ratios for 58
+        # minutes, and this rule would have fired at 11:09 AM. 60 minutes would be quiet
+        # that day too, but hears 137 total losses and 115 of four in five.
+        # Silent while the rule above is firing, so one loss is one alert.
+        expr: |
+          poker_active_tables < 0.4 * avg_over_time(poker_active_tables[1h] offset 1h)
+          unless max_over_time(poker_maintenance_break_active[6m]) == 1
+          unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
+          unless on() ALERTS{alertname="EngineTableCountAnomaly",loss="at_least_12_tables",alertstate="firing"}
+        for: 40m
+        labels:
+          severity: warning
+          component: engine
+          loss: any_size
+        annotations:
+          summary: 'Active table count has been >60% below its 1h baseline and well below this time yesterday for 40 minutes'
+          description: |
+            {{ $labels.instance }} reports {{ $value }} tables. The floor was small, so the
+            loss is under 12 tables or came slowly, but it has lasted longer than any
+            ordinary night. Investigate lobby.promote failures.
 
   # ═══════════════════════════════════════════════════════════════════
   # RECOVERED FROM engine-01, 2026-09-06 (Realtime Programme phase 7).
