@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude-mq/merge-queue-readiness",
+  "feature": "Merge queue readiness: required checks answer on a merge group",
+  "holder": "claude-mq-merge-queue-readiness",
+  "claimedAt": "2027-01-01T00:05:17.472Z",
+  "renewedAt": "2027-01-01T00:05:17.472Z",
+  "expiresAt": "2027-01-01T04:05:17.472Z"
+}
