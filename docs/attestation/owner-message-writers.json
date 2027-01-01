@@ -4,7 +4,7 @@
     "tests/a-money-finding-takes-the-one-door.law.test.ts fails when a migration adds one that is not here. A new one that says money is wrong or missing files it with fn_ca_raise_drift_incident and sends nothing itself.",
     "money_past_the_door may only shrink: those were found on 2027-01-01 and still write to an owner themselves. Read from production and from the migrations; a function no migration here writes is named too."
   ],
-  "money_past_the_door_at_most": 15,
+  "money_past_the_door_at_most": 11,
   "writers": {
     "public.commander_home_announce": {
       "kind": "business",
@@ -41,10 +41,6 @@
     "public.fn_ca_club_attention_evaluate": {
       "kind": "business",
       "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
-    },
-    "public.fn_ca_daily_attestation": {
-      "kind": "money_past_the_door",
-      "why": "Daily count of open incidents. Not in a migration here."
     },
     "public.fn_ca_incident_notify": {
       "kind": "door",
@@ -178,17 +174,9 @@
       "kind": "business",
       "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
     },
-    "public.fn_weekly_accounting_owner_summary_tick": {
-      "kind": "money_past_the_door",
-      "why": "Monday summary with open alerts and promo leaks."
-    },
     "public.fn_weekly_accounting_preflight_tick": {
       "kind": "money_past_the_door",
       "why": "Sunday preview. It can say Check First and a number of promo leaks."
-    },
-    "public.fn_weekly_close_check_ran": {
-      "kind": "money_past_the_door",
-      "why": "Says the Monday close check has not run. Two hours of silence, not one reading."
     },
     "public.fn_wheel_finance_prize": {
       "kind": "money_past_the_door",
@@ -260,7 +248,7 @@
     },
     "smarter_private.reliability_owner_money_summary": {
       "kind": "money_past_the_door",
-      "why": "One summary a day of what is still open."
+      "why": "One summary a day of critical money alerts. It leaves out a finding the door kept for the agents."
     },
     "smarter_private.send_agent_weekly_statement": {
       "kind": "report",
@@ -289,10 +277,6 @@
     "smarter_private.weekly_agent_statements_due": {
       "kind": "report",
       "why": "A scheduled report or statement. It claims no fault."
-    },
-    "smarter_private.weekly_close_record": {
-      "kind": "money_past_the_door",
-      "why": "Says payouts or statements do not add up on one reading, and again when they do. On December 28 it said 0.00 against 262,248.51 at 4:37 AM while the documents were still being sent, and matched at 5:07 AM."
     },
     "smarter_private.weekly_close_tick": {
       "kind": "report",
