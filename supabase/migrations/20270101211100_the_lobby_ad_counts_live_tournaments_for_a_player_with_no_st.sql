@@ -106,6 +106,9 @@ BEGIN
   ), '[]'::jsonb);
 END $fn$;
 
+REVOKE ALL ON FUNCTION public.fn_lobby_ads() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_lobby_ads() TO authenticated;
+
 -- @probe-for: public.fn_lobby_ads
 DO $probe$
 DECLARE
@@ -113,6 +116,12 @@ DECLARE
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_user)::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user::text, true);
+  -- A schema-only copy holds no ads. Undone with the rest of the probe.
+  INSERT INTO public.ad_catalog (ad_key, category, headline, approved_at)
+  VALUES ('feature_poker_near_me', 'feature', 'Poker Near Me', now()) ON CONFLICT (ad_key) DO NOTHING;
+  INSERT INTO public.ad_placement (ad_id, slot)
+  SELECT id, 'lobby_feature' FROM public.ad_catalog WHERE ad_key = 'feature_poker_near_me'
+  ON CONFLICT DO NOTHING;
   IF jsonb_array_length(public.fn_lobby_ads()) = 0 THEN
     RAISE EXCEPTION 'fn_lobby_ads returned no ads';
   END IF;
