@@ -1636,6 +1636,8 @@ def certificate_copy(repo, sha, backup_info, gh_get, gh_bytes, run_attempts=None
         "exportedAt": None,
         "versions": None,
         "migrationNames": None,
+        "rows": None,
+        "statusDescription": backup_info.get("description") or "",
         "cert": cert,
         "database": database,
     }
@@ -1657,6 +1659,7 @@ def certificate_copy(repo, sha, backup_info, gh_get, gh_bytes, run_attempts=None
         exportedAt=exported,
         versions=versions,
         migrationNames=migration_names,
+        rows={row[0]: row[1] for row in evidence["migrations"] if len(row) == 2},
     )
     return copy
 
@@ -1878,6 +1881,39 @@ def judge_certificate_selectability(
                 f"Backup copy lacks candidate-added ordinary migration(s): {', '.join(missing_req)}; "
                 "needs a fresh-copy Backup run",
             )
+
+    # The cutover holds only the digest the certificate names. When even the copy's own set does
+    # not answer to it, the cutover will refuse: the 10:00 refusal of 2027-01-01 (run 53159134100).
+    # The selector asks the same cutover_answer().
+    if (
+        copy.get("rows")
+        and copy.get("statusDescription")
+        and control_sha
+        and callable(getattr(inert_helper, "cutover_answer", None))
+    ):
+        try:
+            named = inert_helper.CERTIFIED.search(copy["statusDescription"])
+            if named:
+                root = str(repo_root)
+                inert = inert_helper.inert_versions(root, control_sha, candidate_sha)
+                answer = inert_helper.cutover_answer(
+                    copy["rows"],
+                    named[1],
+                    inert_helper.window_versions(root, candidate_sha),
+                    inert_helper.tree_versions(root, candidate_sha, control_sha),
+                    inert,
+                )
+                if not answer["ok"]:
+                    note = inert_helper.difference_note(
+                        answer["compared"],
+                        named[1],
+                        inert_helper.tree_versions(root, candidate_sha),
+                        inert,
+                        copy=copy["rows"],
+                    )
+                    return ("stale", f"the cutover would refuse this certificate: {note}; needs a new Backup run")
+        except Exception as exc:  # noqa: BLE001 - fail closed to unread on unreadable git
+            return ("unread", f"could not ask the cutover's question of the certificate: {exc}")
 
     return (None, None)
 

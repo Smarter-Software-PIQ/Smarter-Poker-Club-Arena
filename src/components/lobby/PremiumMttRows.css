@@ -1929,6 +1929,23 @@
   pointer-events: auto;
   isolation: auto;
 }
+/* A Sit N Go prints Invite in its heading, under this body row, so the row's
+   empty glass took every tap meant for the button (2027-01-01). Its cells stay
+   live; the gap between them lets the tap reach the heading, which selects the
+   same game. */
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]:has(.lt-tournament-heading__guarantee--invite)
+  + tr[data-kind][data-id] {
+  pointer-events: none;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]:has(.lt-tournament-heading__guarantee--invite)
+  + tr[data-kind][data-id]
+  > td {
+  pointer-events: auto;
+}
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id]::before {
   inset: 5% 0 6% 22%;
   background:
