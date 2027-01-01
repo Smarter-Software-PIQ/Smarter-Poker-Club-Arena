@@ -1,0 +1,3 @@
+# tests/chips-never-leave-a-club-outside-a-union.law.test.ts
+
+Ruling 27, rule 11: the owner of a club outside every union may turn Diamonds into regular chips, because those chips cannot leave that club. Ten chips in any one place the club keeps them (main bank, promo, a wallet, a hold, a lock, an agent wallet, a seat, the jackpot) stop the one insert every join, approval and admin route makes. No table or event elsewhere charges the club, a send reaches its own members only, and nobody mints into a club of a union. Six known gaps are written as expected failures and turn red when they are closed.
