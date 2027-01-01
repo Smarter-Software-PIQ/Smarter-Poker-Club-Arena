@@ -43,16 +43,20 @@ ALTER TABLE public.vip_signup_promo_awards
   DROP CONSTRAINT vip_signup_promo_awards_stripe_invoice_id_check,
   DROP CONSTRAINT vip_signup_promo_awards_stripe_subscription_id_check,
   ADD CONSTRAINT vip_signup_promo_awards_stripe_invoice_id_check
-    CHECK (stripe_invoice_id ~ '^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'),
+    CHECK (stripe_invoice_id ~ '^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$') NOT VALID,
   ADD CONSTRAINT vip_signup_promo_awards_stripe_subscription_id_check
-    CHECK (stripe_subscription_id ~ '^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$');
+    CHECK (stripe_subscription_id ~ '^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$') NOT VALID;
 ALTER TABLE public.vip_renewal_promo_awards
   DROP CONSTRAINT vip_renewal_promo_awards_stripe_invoice_id_check,
   DROP CONSTRAINT vip_renewal_promo_awards_stripe_subscription_id_check,
   ADD CONSTRAINT vip_renewal_promo_awards_stripe_invoice_id_check
-    CHECK (stripe_invoice_id ~ '^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'),
+    CHECK (stripe_invoice_id ~ '^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$') NOT VALID,
   ADD CONSTRAINT vip_renewal_promo_awards_stripe_subscription_id_check
-    CHECK (stripe_subscription_id ~ '^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$');
+    CHECK (stripe_subscription_id ~ '^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$') NOT VALID;
+ALTER TABLE public.vip_signup_promo_awards VALIDATE CONSTRAINT vip_signup_promo_awards_stripe_invoice_id_check;
+ALTER TABLE public.vip_signup_promo_awards VALIDATE CONSTRAINT vip_signup_promo_awards_stripe_subscription_id_check;
+ALTER TABLE public.vip_renewal_promo_awards VALIDATE CONSTRAINT vip_renewal_promo_awards_stripe_invoice_id_check;
+ALTER TABLE public.vip_renewal_promo_awards VALIDATE CONSTRAINT vip_renewal_promo_awards_stripe_subscription_id_check;
 
 -- THE ONE READER OF A PAID STORE MONTH. What was paid is decided by the kind of period the store
 -- sold, not by the price it reports: a store charges in the buyer's own currency and tier, so the
