@@ -147,12 +147,17 @@ export interface FunctionNow {
 
 const answers = new Map<string, FunctionNow>();
 
-/** Newest migration first, back to the one that defines it; then every edit since, in order. */
-export function functionNow(name: string): FunctionNow {
-  const known = answers.get(name);
+/**
+ * Newest migration first, back to the one that defines it; then every edit since, in order.
+ * `before` stops short of a migration version: the function as it stood until then.
+ */
+export function functionNow(name: string, before = ''): FunctionNow {
+  const key = `${name} ${before}`;
+  const known = answers.get(key);
   if (known) return known;
   const later: Array<{ file: string; body: string }> = [];
   for (const file of files()) {
+    if (before && file >= before) continue;
     const sql = sqlOf(file);
     if (!sql.includes(name)) continue;
     const definition = definitionIn(sql, name);
@@ -169,7 +174,7 @@ export function functionNow(name: string): FunctionNow {
       }
       now.file = edit.file;
     }
-    answers.set(name, now);
+    answers.set(key, now);
     return now;
   }
   throw new Error(`no migration defines ${name}`);
@@ -177,3 +182,30 @@ export function functionNow(name: string): FunctionNow {
 
 /** The function as the migrations leave it. */
 export const newestFunctionText = (name: string): string => functionNow(name).text;
+
+/**
+ * A statement that installs that function over whatever a proof has installed. A proof that stops
+ * at the migration it was written for stays green after a later one takes the fix out (2026-12-31).
+ */
+export const installNewest = (name: string, before = ''): string =>
+  `${functionNow(name, before).text.replace(/^CREATE FUNCTION/i, 'CREATE OR REPLACE FUNCTION')};\n`;
+
+/**
+ * What the migrations after `file` put in place of a function that `file` edited in a way this
+ * helper cannot read: a whole later definition, or '' when nothing later touches it. A later edit
+ * in place throws, because nobody here could say what it leaves: write the function whole.
+ */
+export function installSince(name: string, file: string): string {
+  let whole = '';
+  for (const later of files().filter((f) => f > file)) {
+    const sql = sqlOf(later);
+    if (!sql.includes(name)) continue;
+    const definition = definitionIn(sql, name);
+    const after = definition ? sql.slice(sql.lastIndexOf(definition) + definition.length) : sql;
+    if (editsIn(after, name).length > 0)
+      throw new Error(`${later} edits ${name} in place: write the function whole instead`);
+    whole = definition ?? '';
+    if (whole) break;
+  }
+  return whole && `${whole.replace(/^CREATE FUNCTION/i, 'CREATE OR REPLACE FUNCTION')};\n`;
+}

@@ -79,6 +79,8 @@ describe('the chip-purchase money core is proved on every format it can sell to'
     expect(probe).toContain('REBUY_FORMAT_MONEY_PG17_OK');
   });
 
+  // The machine that runs this file in CI has no PostgreSQL 17, so the case below is skipped there.
+  // A required job runs the same probe on one (tests/a-postgres-proof-is-never-skipped-in-ci.law.test.ts).
   const bin = pg17Bin();
   it.skipIf(bin === null)(
     'conserves every purchase, funds exactly one head on a bounty rebuy or re-entry and none on an add-on',
