@@ -30,14 +30,6 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
-DO $pre$
-BEGIN
-  IF md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure))
-       IS DISTINCT FROM '858b60d25a5494534a10fe766c08d9b1' THEN
-    RAISE EXCEPTION 'SEARCH_COUNT: the listing rule changed; copy the new rule here first';
-  END IF;
-END $pre$;
-
 CREATE FUNCTION smarter_private.fn_ca_listed_player_ids()
 RETURNS SETOF uuid
 LANGUAGE sql
@@ -108,7 +100,8 @@ BEGIN
   END IF;
 END $patch$;
 
--- Both spellings of the rule, on every profile there is.
+-- Both spellings of the rule, on every profile there is. This compares answers, so it also
+-- refuses a rule that has changed since this list was copied from it.
 DO $verify$
 DECLARE v_wrong integer;
 BEGIN
