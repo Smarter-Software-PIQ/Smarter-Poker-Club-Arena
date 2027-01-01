@@ -203,6 +203,11 @@ END $post$;
 DO $probe$
 DECLARE v_club uuid; v_nobody uuid := gen_random_uuid(); v_id uuid;
 BEGIN
+  -- A club that does not exist is not ours to judge; neither is a notice of none.
+  IF NOT smarter_private.club_notice_may_reach('table_invite', jsonb_build_object('club_id', gen_random_uuid()), NULL, v_nobody)
+     OR NOT smarter_private.club_notice_may_reach('like', '{}'::jsonb, NULL, v_nobody) THEN
+    RAISE EXCEPTION 'a notice that names no club of ours was judged';
+  END IF;
   IF smarter_private.notification_audience('table_invite') <> 'club'
      OR smarter_private.notification_audience('a kind nobody named') <> 'club'
      OR smarter_private.notification_audience('club_invite') <> 'person' THEN

@@ -26,9 +26,8 @@
 --    fn_lightning_pool_status and fn_spin_tier_availability the rest.
 --  * fn_community_search listed the games of clubs that are not public.
 --  * ca_can_view_club counted an unanswered join request as a member, and with it
---    the club's activity, rake, games and player board. fn_promo_vault_visible,
---    fn_ca_can_review_integrity and ca_promo_vault_grant let
---    other ended or waiting memberships through.
+--    the club's activity, rake, games and player board. fn_promo_vault_visible
+--    and fn_ca_can_review_integrity let other ended or waiting memberships through.
 --  * four helpers told any account which club any other account plays in.
 --
 -- One question now answers for all of them: smarter_private.caller_may_see_club.
@@ -52,7 +51,6 @@
 -- @replaces-md5: public.ca_can_view_club(uuid)=0fa2974fd5b8d2b3b8089a1c172cbd7a
 -- @replaces-md5: public.fn_ca_can_review_integrity(uuid)=467eefb60b03c014b554e68b5f0bc789
 -- @replaces-md5: public.fn_set_club_rules(uuid,text)=153fe3fb1bd153179d9be0826f90d10c
--- @replaces-md5: public.ca_promo_vault_grant(uuid,text,uuid,integer,text,uuid)=609100591a32ac6347a5ec4c9601528f
 -- @replaces-md5: public.fn_promo_vault_visible(uuid)=7e8782ec40764f999a3ebe19ed268554
 -- @replaces-md5: public.fn_update_table_bomb_settings(uuid,jsonb)=90eb0aee3a028d2a1f8cbcc64754b5e6
 -- @replaces-md5: public.fn_request_manual_bomb_pot(uuid)=922484ef9f907b2297e145dad69076a8
@@ -84,7 +82,6 @@ BEGIN
     ('public.ca_can_view_club(uuid)', '0fa2974fd5b8d2b3b8089a1c172cbd7a'),
     ('public.fn_ca_can_review_integrity(uuid)', '467eefb60b03c014b554e68b5f0bc789'),
     ('public.fn_set_club_rules(uuid,text)', '153fe3fb1bd153179d9be0826f90d10c'),
-    ('public.ca_promo_vault_grant(uuid,text,uuid,integer,text,uuid)', '609100591a32ac6347a5ec4c9601528f'),
     ('public.fn_promo_vault_visible(uuid)', '7e8782ec40764f999a3ebe19ed268554'),
     ('public.fn_update_table_bomb_settings(uuid,jsonb)', '90eb0aee3a028d2a1f8cbcc64754b5e6'),
     ('public.fn_request_manual_bomb_pot(uuid)', '922484ef9f907b2297e145dad69076a8'),
@@ -1760,139 +1757,6 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.ca_promo_vault_grant(p_club_id uuid, p_item_key text, p_recipient_user_id uuid, p_quantity integer, p_note text DEFAULT NULL::text, p_op_id uuid DEFAULT NULL::uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-DECLARE
-  v_scope     uuid[];
-  v_held      int;
-  v_qty       int;
-  v_remaining int;
-  v_del       record;
-  v_prior     record;
-  v_purchase  uuid;
-  v_expires   timestamptz;
-BEGIN
-  -- A dead session moves no money and changes no role (20261211015845).
-  IF NOT public.fn_caller_session_is_live() THEN
-    RAISE EXCEPTION 'SESSION_REVOKED: this session is signed out - sign in again' USING ERRCODE = '28000';
-  END IF;
-  IF auth.uid() IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'You Must Be Signed In To Send Items.');
-  END IF;
-
-  IF NOT public.fn_promo_vault_can_manage(p_club_id) THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'error', 'Only An Owner, Co-Owner Or Admin Can Send From This Vault.'
-    );
-  END IF;
-
-  -- A REPEAT UNDER THE SAME KEY REPLAYS. Checked before anything is read for
-  -- update, so a retry costs nothing and cannot send twice.
-  IF p_op_id IS NOT NULL THEN
-    SELECT r.id, r.item_key, r.quantity, r.recipient_user_id, r.delivered_ref
-      INTO v_prior
-      FROM public.promo_vault_records r
-     WHERE r.club_id = p_club_id AND r.op_id = p_op_id;
-    IF FOUND THEN
-      RETURN jsonb_build_object(
-        'success', true, 'error', NULL, 'replayed', true,
-        'record_id', v_prior.id, 'item_key', v_prior.item_key,
-        'quantity', v_prior.quantity, 'delivered_ref', v_prior.delivered_ref,
-        'remaining', (SELECT quantity FROM public.promo_vault_inventory
-                       WHERE club_id = p_club_id AND item_key = v_prior.item_key));
-    END IF;
-  END IF;
-
-  v_qty := coalesce(p_quantity, 0);
-  IF v_qty <= 0 THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Choose At Least One Item To Send.');
-  END IF;
-  IF v_qty > 999 THEN
-    RETURN jsonb_build_object('success', false, 'error', 'You Can Send At Most 999 At A Time.');
-  END IF;
-
-  IF p_recipient_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Choose A Player To Send This To.');
-  END IF;
-
-  -- CAN THIS ITEM REACH A PLAYER AT ALL? Asked BEFORE the stock is touched, so
-  -- a refusal leaves the shelf exactly as it was.
-  SELECT * INTO v_del FROM public.fn_promo_vault_delivery_for(p_item_key);
-  IF v_del.why_not IS NOT NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', v_del.why_not, 'undeliverable', true);
-  END IF;
-
-  v_scope := public.fn_club_scope_ids(p_club_id);
-  IF NOT EXISTS (
-    SELECT 1 FROM public.club_members cm
-    WHERE cm.user_id = p_recipient_user_id
-      AND cm.club_id = ANY(v_scope)
-      AND coalesce(cm.status, 'approved') IN ('active', 'approved')
-  ) THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'error', 'That Player Is Not A Member Of This Club Or Union.'
-    );
-  END IF;
-
-  SELECT quantity INTO v_held
-  FROM public.promo_vault_inventory
-  WHERE club_id = p_club_id AND item_key = p_item_key
-  FOR UPDATE;
-
-  IF NOT FOUND OR coalesce(v_held, 0) < v_qty THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'error', format(
-        'Not Enough In The Vault. You Hold %s Of This Item.',
-        coalesce(v_held, 0)::text
-      ),
-      'remaining', coalesce(v_held, 0)
-    );
-  END IF;
-
-  UPDATE public.promo_vault_inventory
-  SET quantity = quantity - v_qty,
-      updated_at = now()
-  WHERE club_id = p_club_id AND item_key = p_item_key
-  RETURNING quantity INTO v_remaining;
-
-  -- THE DELIVERY. One row per grant, carrying the whole pack, in the same
-  -- transaction as the decrement - so the stock and the entitlement move
-  -- together or neither moves.
-  IF v_del.duration_days IS NOT NULL THEN
-    v_expires := now() + make_interval(days => v_del.duration_days);
-  END IF;
-
-  INSERT INTO public.feature_purchases
-    (user_id, feature, cost, usage_type, uses_remaining, expires_at)
-  VALUES
-    (p_recipient_user_id, v_del.feature, 0, 'per_use',
-     v_del.uses_per_unit * v_qty, v_expires)
-  RETURNING id INTO v_purchase;
-
-  INSERT INTO public.promo_vault_records
-    (club_id, item_key, action, quantity, diamonds_spent, actor_user_id,
-     recipient_user_id, note, op_id, delivered_ref)
-  VALUES
-    (p_club_id, p_item_key, 'grant', v_qty, 0, auth.uid(),
-     p_recipient_user_id, nullif(btrim(p_note), ''), p_op_id, v_purchase);
-
-  RETURN jsonb_build_object(
-    'success', true, 'error', NULL, 'replayed', false,
-    'remaining', v_remaining,
-    'delivered_ref', v_purchase,
-    'delivered_feature', v_del.feature,
-    'delivered_uses', v_del.uses_per_unit * v_qty,
-    'expires_at', v_expires);
-END;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.fn_promo_vault_visible(p_club_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -2164,11 +2028,47 @@ BEGIN
 END;
 $function$;
 
--- Both ask who is calling now, so somebody signed out has nothing to ask.
+-- The same callers as before, written out: signed-in players and the server, or
+-- the server alone. The prize figures had a signed-out reader; they ask who is
+-- calling now, so somebody signed out has nothing to ask.
+REVOKE ALL ON FUNCTION public.fn_ca_entry_scope_ok(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_entry_scope_ok(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_table_waitlist_join(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_table_waitlist_join(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_cash_game_join(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_cash_game_join(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_cash_game_lobby(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_cash_game_lobby(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_diamond_game_floor(uuid,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_diamond_game_floor(uuid,integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_wheel_state(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_wheel_state(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_diamond_game_state(uuid,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_diamond_game_state(uuid,text) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_spin_owner_state(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_spin_owner_state(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_spin_tier_availability() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_spin_tier_availability() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_lightning_pool_status(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_pool_status(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_tournament_prize_funding(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_tournament_prize_funding(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_community_search(text,text,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_community_search(text,text,integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ca_can_view_club(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ca_can_view_club(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_can_review_integrity(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_can_review_integrity(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_set_club_rules(uuid,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_set_club_rules(uuid,text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_promo_vault_visible(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_promo_vault_visible(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_update_table_bomb_settings(uuid,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_update_table_bomb_settings(uuid,jsonb) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_request_manual_bomb_pot(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_request_manual_bomb_pot(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_launch_table_from_template(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_launch_table_from_template(uuid) TO authenticated, service_role;
 
 -- Which club an account plays in is the server's question. No page asks it.
 REVOKE ALL ON FUNCTION public.fn_player_home_club(uuid,uuid) FROM PUBLIC, anon, authenticated;
@@ -2196,7 +2096,6 @@ BEGIN
     ('public.ca_can_view_club(uuid)', '4e9564a1b5ded1aac1e99f4820c672af'),
     ('public.fn_ca_can_review_integrity(uuid)', '5362b167c66d8d409fe36e4223baf544'),
     ('public.fn_set_club_rules(uuid,text)', '838c1bfd3c5f9a76c7351e776e253476'),
-    ('public.ca_promo_vault_grant(uuid,text,uuid,integer,text,uuid)', '66eb65a318420b2158c3c87456d72796'),
     ('public.fn_promo_vault_visible(uuid)', 'be75f3e22e511e72a47af492d6f38165'),
     ('public.fn_update_table_bomb_settings(uuid,jsonb)', 'eef737bdf616b137e34a6ea2010bce1a'),
     ('public.fn_request_manual_bomb_pot(uuid)', 'b7913499f78c6863440a9b774ae42dba'),
@@ -2225,7 +2124,6 @@ END $post$;
 -- @probe-for: public.ca_can_view_club
 -- @probe-for: public.fn_ca_can_review_integrity
 -- @probe-for: public.fn_set_club_rules
--- @probe-for: public.ca_promo_vault_grant
 -- @probe-for: public.fn_promo_vault_visible
 -- @probe-for: public.fn_update_table_bomb_settings
 -- @probe-for: public.fn_request_manual_bomb_pot
@@ -2268,7 +2166,10 @@ BEGIN
   END IF;
   BEGIN PERFORM public.fn_launch_table_from_template(v_club); v := 'answered'; EXCEPTION WHEN raise_exception THEN v := SQLERRM; END;
   IF v NOT LIKE 'TEMPLATE_NOT_FOUND%' THEN RAISE EXCEPTION 'template: %', v; END IF;
-  BEGIN PERFORM public.ca_promo_vault_grant(v_club, 'x', v_nobody, 1, NULL, NULL); EXCEPTION WHEN insufficient_privilege OR invalid_authorization_specification THEN NULL; END;
+  -- The lobby embeds the Lightning state, which still counts people, not Horses.
+  IF position('fn_cash_cluster_human_demand' in pg_get_functiondef('public.fn_cash_cluster_lightning_state(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'the Lightning state lost its human demand';
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
