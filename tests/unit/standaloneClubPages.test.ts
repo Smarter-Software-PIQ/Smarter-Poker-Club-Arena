@@ -195,9 +195,9 @@ describe('opening a page behind the terms window', () => {
       waitFor: async () => {
         if (terms) throw Error('still in front');
       },
-      check: async () => void did.push(`tick ${name}`),
-      click: async () => {
-        did.push(name);
+      // Trying a click is what makes the browser run the page's terms handler.
+      click: async (how: { trial?: boolean }) => {
+        did.push(`${how.trial ? 'try' : 'click'} ${name}`);
         terms = false;
       },
       innerText: async () => (terms ? 'Terms Of Service ' : '') + words,
@@ -221,7 +221,7 @@ describe('opening a page behind the terms window', () => {
       pages: [{ path: '/rules' }, { full: '/invite/:clubId', leads: null }],
       judge: playerPageProblems,
     });
-    expect(did).toEqual([expect.stringMatching(/^tick I Have Read/), 'Accept & Continue']);
+    expect(did).toEqual(['try body']);
     expect(seen.map(({ problems }) => problems)).toEqual([[], []]);
   });
 });
