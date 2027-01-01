@@ -823,6 +823,17 @@ const FINALIZED_FINISH_RETRY_MS = 5 * 60_000;
  */
 const STALL_SAMPLE_FLOOR_MS = 30_000;
 /**
+ * How long a table has stopped for the people sitting at it, which is what the
+ * stall watch is told. A table retrying a step that never gets through, or still
+ * saving the result of its last hand, is alive
+ * for the reaper and the liveness verdict, which keep reading msSinceProgress.
+ */
+const msStopped = (t: {
+  msSinceProgress: number;
+  msInABlockedStep?: number;
+  settlementAgeMs?: number | null;
+}): number => Math.max(t.msSinceProgress, t.msInABlockedStep ?? 0, t.settlementAgeMs ?? 0);
+/**
  * How many stalled (or undealable) tables keep a per-table sample.
  *
  * The point of a per-table line is to NAME a table for a human. Forty names is
@@ -7601,9 +7612,44 @@ export class GameServer {
   private tablesPastStallFloor(liveness: ReturnType<GameServer['tableLivenessSnapshot']>) {
     return liveness
       .filter(
-        (t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS
+        (t) => t.dealable >= 2 && !t.liveDecisionClock && msStopped(t) >= STALL_SAMPLE_FLOOR_MS
       )
-      .sort((a, b) => b.msSinceProgress - a.msSinceProgress);
+      .sort((a, b) => msStopped(b) - msStopped(a));
+  }
+
+  /**
+   * A TABLE WITH NO DEALER HAS STOPPED TOO (freeze rehearsal, 2027-01-01).
+   *
+   * A hand that could not be saved ends its engine, and while the row stays locked
+   * every replacement dies before it is ready. Such a table has no seats loaded,
+   * so it is dealable 0 and outside the filter above: for seven minutes eight
+   * players sat at a dead table, the rest of the event dealt on, and no number
+   * anywhere said so. The stuck-table watchdog already knows since when each table
+   * has had no running dealer; the stall watch is now told. A table of an event
+   * that is over is not one: nobody is waiting there.
+   */
+  private tournamentTablesWithNoDealer(
+    now: number
+  ): Array<{ tableId: string; paused: boolean; msSinceProgress: number }> {
+    const over = new Set<string>();
+    for (const manager of this.tournamentEngines?.values() ?? [])
+      if (manager.hasCommittedFinish?.() === true || manager.hasCommittedCancellation?.() === true)
+        for (const tableId of manager.getTableIds?.() ?? []) over.add(tableId);
+    return [...(this.stuckTournamentTableSince ?? [])]
+      .filter(([tableId, since]) => !over.has(tableId) && now - since >= STALL_SAMPLE_FLOOR_MS)
+      .map(([tableId, since]) => ({ tableId, paused: false, msSinceProgress: now - since }));
+  }
+
+  /** Every stopped table the stall watch is told about, worst first, uncapped. */
+  private stoppedTables(
+    liveness: ReturnType<GameServer['tableLivenessSnapshot']>
+  ): Array<{ tableId: string; paused: boolean; msSinceProgress: number }> {
+    const stalled = this.tablesPastStallFloor(liveness);
+    const known = new Set(stalled.map((t) => t.tableId));
+    return [
+      ...stalled,
+      ...this.tournamentTablesWithNoDealer(Date.now()).filter((t) => !known.has(t.tableId)),
+    ].sort((a, b) => msStopped(b) - msStopped(a));
   }
 
   private fleetTablesStalledLines(count: number): string[] {
@@ -7615,7 +7661,13 @@ export class GameServer {
   }
 
   private tableMsSinceProgressLines(
-    samples: ReturnType<GameServer['tableLivenessSnapshot']>
+    samples: ReadonlyArray<{
+      tableId: string;
+      paused: boolean;
+      msSinceProgress: number;
+      msInABlockedStep?: number;
+      settlementAgeMs?: number | null;
+    }>
   ): string[] {
     return [
       '# HELP poker_table_ms_since_progress Milliseconds since this table last made observable progress (stalled tables only); paused="1" marks a table stopped on purpose by a pause authority (hand-for-hand, break, deal hold)',
@@ -7624,7 +7676,7 @@ export class GameServer {
         // 2026-10-31: the database stall watch reads this per-table line and
         // cannot otherwise tell a hand-for-hand or break pause from a stall.
         (t) =>
-          `poker_table_ms_since_progress{table_id="${t.tableId}",paused="${t.paused ? 1 : 0}"} ${t.msSinceProgress}`
+          `poker_table_ms_since_progress{table_id="${t.tableId}",paused="${t.paused ? 1 : 0}"} ${msStopped(t)}`
       ),
     ];
   }
@@ -7654,7 +7706,7 @@ export class GameServer {
    * them to what the two database readers parse.
    */
   getStallWatchMetrics(): string {
-    const stalledTables = this.tablesPastStallFloor(this.tableLivenessSnapshot());
+    const stalledTables = this.stoppedTables(this.tableLivenessSnapshot());
     let activeTables = 0;
     for (const engine of this.tableEngines.values()) {
       activeTables += engine.telemetry.activeTableCount();
@@ -7713,7 +7765,7 @@ export class GameServer {
        progress clock is expected to show tens of seconds. Only a table that
        could deal and did not is a stall, which is the definition the liveness
        verdict and the alerts already use. */
-    const stalledTables = this.tablesPastStallFloor(liveness);
+    const stalledTables = this.stoppedTables(liveness);
     const stalledSamples = stalledTables.slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
     const undealableSamples = liveness
       .filter((t) => t.dealable <= 0)
@@ -8615,6 +8667,7 @@ export class GameServer {
         humans: engine.humansSeated(),
         handCount: engine.getHandCount(),
         msSinceProgress: engine.msSinceProgress(),
+        msInABlockedStep: engine.msInABlockedStep?.() ?? 0,
         settlementAgeMs: engine.settlementAgeMs(),
         // 2026-08-22: where the dealing loop actually is, e.g. `load_seats+96s`.
         // /health could say a table had made no progress for 96 seconds but not

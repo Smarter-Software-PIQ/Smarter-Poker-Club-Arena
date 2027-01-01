@@ -3376,8 +3376,9 @@ export abstract class TournamentManagerBase {
     this.successorDrainRequested = true;
     if (!alreadyRequested) this.successorDrainRequestedAtMs = Date.now();
     for (const table of this.tableEngines.values()) {
-      if (table.isRunning())
-        table.pauseAfterHand(undefined, { beforeNextHand: true, untilResumed: true });
+      if (!table.isRunning()) continue;
+      table.pauseAfterHand(undefined, { beforeNextHand: true, untilResumed: true });
+      table.releaseUnansweredSave?.();
     }
     this.completeSuccessorDrain();
     // Acceptance reserves the caller's existing bounded handoff allowance.
