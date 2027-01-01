@@ -21,7 +21,7 @@
 -- departure the staff door makes, so he can join again like any player.
 --
 -- THE LOCK. CREATE TRIGGER takes a brief lock on union_clubs (4 rows); it gives
--- up after five seconds rather than wait in front of anybody.
+-- up after three seconds rather than wait in front of anybody.
 --
 -- @standalone-clubs: this trigger refuses nobody and no club. It only stops early while the club is still in a union its owner holds; a standalone club gets the point of it, which is that no union owner is left inside it.
 --
@@ -29,8 +29,8 @@
 
 BEGIN;
 
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE OR REPLACE FUNCTION smarter_private.union_owner_leaves_with_the_union()
 RETURNS trigger
