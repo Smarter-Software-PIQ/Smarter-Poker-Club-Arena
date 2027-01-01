@@ -80,7 +80,8 @@ describe('live horse decisions stay outside the table event loop', () => {
   it('counts queue and compute latency inside the chosen visible think time', () => {
     const schedule = sliceMethod(turns, '  protected scheduleHorseAction(');
 
-    expect(schedule).toContain('const turnStartedAtMs = Date.now();');
+    // 2026-12-31: a tournament turn that waited for its preparation counts from the moment it began waiting.
+    expect(schedule).toContain('const turnStartedAtMs = waited?.startedAtMs ?? Date.now();');
     expect(schedule).toContain('decisionTimeMs: Date.now(),');
     expect(schedule).toContain('const remainingThinkMs = Math.min(');
     expect(schedule).toContain(

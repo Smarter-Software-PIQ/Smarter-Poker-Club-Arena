@@ -197,6 +197,7 @@ import {
   horseDecisionDeadlineMs,
 } from './horseDecision/decisionDeadline.js';
 import { horseDecideOptsFromRuntimeSettings } from './runtimeSettings/apply.js';
+import { tournamentHorseTurnLane } from './tournamentHorseTurnLane.js';
 import { SeatLatencyLedger, MAX_LAG_COMPENSATION_MS } from './seatLatency.js';
 import { signalPlayerTimeout } from '../services/playerTimeoutSignal.js';
 
@@ -4596,6 +4597,53 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     }
   }
 
+  /**
+   * This turn is prepared in a later pass of the event loop. It is owned
+   * from now on: cancelling the turn's work drops it, and the watchdogs see it
+   * pending, exactly as if its decision were already with the worker.
+   */
+  private waitForTournamentTurnPass(
+    player: SeatedPlayer,
+    seat: number,
+    protectedDeadlineMs: number | undefined,
+    leaseRetryAttempt: number
+  ): void {
+    this.cancelHorseDecisionWork();
+    const waiting = new AbortController();
+    this.horseDecisionAbortController = waiting;
+    const waited = { startedAtMs: Date.now(), pauseStamp: this.weeklyPayoutPausedMilliseconds() };
+    const controller = this.handController;
+    const handNumber = this.handCount;
+    tournamentHorseTurnLane.wait(waiting.signal, () => {
+      if (this.horseDecisionAbortController !== waiting) return;
+      const state =
+        controller && controller === this.handController && this.handCount === handNumber
+          ? controller.getState()
+          : null;
+      const actor = state?.players.find((candidate) => candidate.seat === seat);
+      if (
+        !state ||
+        !actor ||
+        state.currentPlayerSeat !== seat ||
+        !this.lifecycleCanMutate() ||
+        this.isOwnClientControlling(player.user_id)
+      ) {
+        // Nobody is left to act on this turn: it is not pending any more.
+        this.cancelHorseDecisionWork();
+        return;
+      }
+      this.scheduleHorseAction(
+        player,
+        seat,
+        actor,
+        state,
+        protectedDeadlineMs,
+        leaseRetryAttempt,
+        waited
+      );
+    });
+  }
+
   protected scheduleHorseAction(
     player: SeatedPlayer,
     seat: number,
@@ -4609,16 +4657,26 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       stage: HandStage;
     },
     protectedDeadlineMs?: number,
-    leaseRetryAttempt = 0
+    leaseRetryAttempt = 0,
+    /** Set when this turn waited in the tournament lane: its own start, so the wait is think time. */
+    waited?: { startedAtMs: number; pauseStamp: number }
   ): void {
+    // Every table shares this thread. Tournament turns begin in bunches, and a bunch prepared to its end keeps
+    // a cash table from its next hand (tournamentHorseTurnLane.ts). A cash turn never waits.
+    const tournamentTurnNow = waited === undefined && this.isTournamentTable();
+    if (tournamentTurnNow && !tournamentHorseTurnLane.hasRoomNow()) {
+      this.waitForTournamentTurnPass(player, seat, protectedDeadlineMs, leaseRetryAttempt);
+      return;
+    }
+    const chargeTournamentPass = tournamentTurnNow ? tournamentHorseTurnLane.startNow() : undefined;
     // One turn owns one worker request, optional deep replay and action timer.
     // Cancel the previous set as a unit before publishing a new local fence.
     this.cancelHorseDecisionWork();
     const turnToken = this.horseTurnToken;
     const abortController = new AbortController();
     this.horseDecisionAbortController = abortController;
-    const turnStartedAtMs = Date.now();
-    const decisionPauseStamp = this.weeklyPayoutPausedMilliseconds();
+    const turnStartedAtMs = waited?.startedAtMs ?? Date.now();
+    const decisionPauseStamp = waited?.pauseStamp ?? this.weeklyPayoutPausedMilliseconds();
     const decisionPauseShift = () => this.weeklyPayoutPausedMilliseconds() - decisionPauseStamp;
     const protectedClockDeadline = () =>
       protectedDeadlineMs === undefined ? undefined : protectedDeadlineMs + decisionPauseShift();
@@ -7010,5 +7068,6 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           reportError(error, 'ServerTableEngineTurns.horse_decision_continuation');
         }
       });
+    chargeTournamentPass?.();
   }
 }

@@ -116,7 +116,10 @@ beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
 });
 
-afterEach(() => {
+/** The event loop turns between two captures, as it does between two turns (tournamentHorseTurnLane.ts). */
+const nextPass = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+afterEach(async () => {
+  await nextPass();
   for (const engine of engines.splice(0)) {
     engine.cancelHorseDecisionWork();
     engine.running = false;
@@ -708,6 +711,7 @@ describe('a tournament decision records the context it read (tc)', () => {
 
   /** A second capture inside one test: retire the engine of the first, then capture again. */
   const recapture = async (cached: tournamentContext.TournamentBrainContextSnapshot) => {
+    await nextPass();
     for (const engine of engines.splice(0)) {
       engine.cancelHorseDecisionWork();
       engine.running = false;
