@@ -1789,6 +1789,10 @@ export abstract class ServerTableEngineBase {
     return true;
   }
 
+  protected async waitAtOperatorFloorBoundary(): Promise<void> {
+    await this.waitForPlayersPause(ServerTableEngineBase.WAIT_FOR_PLAYERS_POLL_MS);
+  }
+
   /**
    * Wall-clock instant before which this table must not deal (2026-08-21).
    *
@@ -6126,7 +6130,7 @@ export abstract class ServerTableEngineBase {
           this.setLoopPhase('start_wait_for_players');
         }
         if (!this.pendingOriginalContinuation && (await this.passOperatorFloorBoundary())) {
-          await this.waitForPlayersPause(ServerTableEngineBase.WAIT_FOR_PLAYERS_POLL_MS);
+          await this.waitAtOperatorFloorBoundary();
           continue;
         }
         const idsBeforeSweep = new Set(this.seatedPlayers.map((p) => p.user_id));
