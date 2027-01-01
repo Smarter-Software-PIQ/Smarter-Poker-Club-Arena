@@ -4344,7 +4344,22 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // decision contract must describe the cards actually dealt now.
         gameVariant: activeVariant,
         entrants: tctx?.entrants ?? 0,
-        nearBubble: tctx?.nearBubble ?? false,
+        nearBubble: (() => {
+          const rawBubble = tctx?.nearBubble ?? false;
+          if (!rawBubble) return false;
+          const runtimeOpts = horseDecideOptsFromRuntimeSettings(this.currentHandRuntimeSettings);
+          const wtaGuardActive =
+            runtimeOpts?.omahaOpponentLifetimeHud === true ||
+            runtimeOpts?.tournamentUtilityStackScaledMargin === true;
+          if (!wtaGuardActive || tctx?.satellite === true) return rawBubble;
+          const paidPlaces = tctx?.spotsPaid ?? 1;
+          const hasSecondAward =
+            Array.isArray(tctx?.payoutPct) &&
+            tctx.payoutPct.filter((p) => typeof p === 'number' && Number.isFinite(p) && p > 0)
+              .length >= 2;
+          if (paidPlaces <= 1 && !hasSecondAward) return false;
+          return rawBubble;
+        })(),
         inMoney: tctx?.inMoney ?? false,
         playersLeft: tctx?.playersLeft ?? 0,
         spotsPaid: tctx?.spotsPaid ?? 0,
@@ -5982,6 +5997,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                             holdemDominatedFold: false,
                             ...(decisionSnapshot.opts?.omahaOpponentLifetimeHud === true
                               ? { omahaOpponentLifetimeHud: true }
+                              : {}),
+                            ...(decisionSnapshot.opts?.tournamentUtilityStackScaledMargin === true
+                              ? { tournamentUtilityStackScaledMargin: true }
                               : {}),
                             ...(commitHoldemFourBetOneSize
                               ? { holdemPremiumFourBetIsOneSize: true }

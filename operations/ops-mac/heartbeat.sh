@@ -102,6 +102,12 @@ for name, v in d.get("checks", {}).items():
     touch "$CM"
   fi
 fi
+# THE LEAD WATCHER (2026-12-31). Its watchdog told the owner about a fault and
+# recorded nothing. Measured here from its own files every heartbeat; one open
+# row, closed when it works again. Can never fail this heartbeat.
+if [ -f "$O/lead_watcher_watch.py" ]; then
+  python3 -B "$O/lead_watcher_watch.py" --record >> $L 2>&1 || true
+fi
 # EVERY OTHER CREDENTIAL, AND WHO CAN READ THE FILES (2026-12-25). Once per
 # Chicago day: each provider is asked whether it still accepts the .env's
 # credential, 14 days ahead where it says when it ends, and no .env file may be

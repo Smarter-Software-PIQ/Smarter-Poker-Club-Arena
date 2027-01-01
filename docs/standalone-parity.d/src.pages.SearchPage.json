@@ -1,0 +1,8 @@
+{
+  "path": "src/pages/SearchPage.tsx",
+  "why": "Kings Club has its own picture.",
+  "standaloneGets": "The picture its owner chose.",
+  "asks": {
+    "Number(club.club_number) === SHARK_CLUB_ID": 1
+  }
+}

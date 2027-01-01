@@ -24,7 +24,7 @@
   --ink-muted: #9aa5b3;
   --ink-red: #ff5b6e;
   --ink-green: #c8ffd2;
-  --ink-gold: #ffd700;
+  --ink-gold: #86daff;
   --ink-muted-shadow: 0 1px 1.5px rgb(0 0 0 / 80%);
   --desk-glow: 0 0 5px rgb(140 210 255 / 90%), 0 1px 0 rgb(0 0 0 / 70%);
   --desk-row: #080b0f;
@@ -617,7 +617,6 @@
   text-transform: uppercase;
 }
 
-.vault-select,
 .vault-input {
   width: 100%;
   min-height: 50px;
@@ -632,16 +631,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.vault-select {
-  appearance: none;
-  padding-right: 36px;
-}
-
-.vault-select:disabled {
+.vault-input:disabled {
   opacity: 0.55;
 }
 
-.vault-select:focus-visible,
 .vault-input:focus-visible {
   border-color: var(--ink-blue);
   outline: none;
@@ -1135,7 +1128,7 @@
   .wallet-page *,
   .wallet-page *::before,
   .wallet-page *::after {
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

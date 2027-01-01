@@ -10,7 +10,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
 import { retryTransient, TRANSIENT_RETRY_DELAYS_MS } from './transient-retry.mjs';
+import { standingEmail } from './standing-certification-club.mjs';
 import { awaitMembershipWindow, awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
+import { fetchPasswordGrantWithRetry } from './password-grant-retry.mjs';
 
 const ACCOUNT_PREFIX = 'ca-customization-cert-postdeploy-';
 const ACCOUNT_SUFFIX = '@example.invalid';
@@ -605,17 +607,17 @@ export async function prepareProductionE2EStaffMembership({
   );
   // Membership creation itself must go through the public join contract. The
   // database correctly rejects even service-role inserts that bypass it.
-  const authResponse = await fetchImpl(
-    `${configuration.supabaseUrl}/auth/v1/token?grant_type=password`,
-    {
-      method: 'POST',
-      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: account.email, password: account.password }),
-    }
-  );
-  const session = await responseBody(authResponse);
-  if (!authResponse.ok || !session?.access_token) {
-    throw new Error(`Reserved staff authentication failed (${authResponse.status}).`);
+  const authGrant = await fetchPasswordGrantWithRetry({
+    url: `${configuration.supabaseUrl}/auth/v1/token?grant_type=password`,
+    apikey: anonKey,
+    email: account.email,
+    password: account.password,
+    fetchImpl,
+    wait,
+  });
+  const session = authGrant.session;
+  if (!authGrant.ok || !session?.access_token) {
+    throw new Error(`Reserved staff authentication failed (${authGrant.status}).`);
   }
   // A parallel fixture can hold the cashier hierarchy lock during fn_join_club.
   // Repeat only an explicitly aborted transaction. Network failures and
@@ -871,13 +873,16 @@ export async function prepareProductionE2ETemplateFixture({
   if (!anonKey) throw new Error('SUPABASE_ANON_KEY or VITE_SUPABASE_ANON_KEY is required.');
   if (!environment.DATABASE_URL)
     throw new Error('Template fixture creation requires DATABASE_URL for rollback qualification.');
-  const login = await fetchImpl(`${configuration.supabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: account.email, password: account.password }),
+  const loginGrant = await fetchPasswordGrantWithRetry({
+    url: `${configuration.supabaseUrl}/auth/v1/token?grant_type=password`,
+    apikey: anonKey,
+    email: account.email,
+    password: account.password,
+    fetchImpl,
+    wait,
   });
-  const session = await responseBody(login);
-  if (!login.ok || !session?.access_token)
+  const session = loginGrant.session;
+  if (!loginGrant.ok || !session?.access_token)
     throw new Error('Reserved template authentication failed.');
   const authHeaders = { apikey: anonKey, Authorization: `Bearer ${session.access_token}` };
   const verified = await fetchImpl(`${configuration.supabaseUrl}/auth/v1/user`, {
@@ -2369,6 +2374,9 @@ export async function createProductionE2EAccount({
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   firstRun = false,
   spectator = false,
+  // A role of the standing certification club (standing-certification-club.mjs):
+  // one fixed account, created once and kept, never swept as residue.
+  standing = null,
 } = {}) {
   const configuration = requireEnvironment(environment);
   if (!environment.GITHUB_ENV) throw new Error('GITHUB_ENV is required to share the account.');
@@ -2378,13 +2386,13 @@ export async function createProductionE2EAccount({
   // cleanup retire that exact record. Recover interrupted runs explicitly after
   // verifying their terminal ownership, never by sweeping during another create.
   const suffix = `${Date.now()}-${randomUUID()}`;
-  const email = `${ACCOUNT_PREFIX}${suffix}${ACCOUNT_SUFFIX}`;
+  const email = standing ? standingEmail(standing) : `${ACCOUNT_PREFIX}${suffix}${ACCOUNT_SUFFIX}`;
   const password = `Ca!${randomUUID()}aA7`;
   // handle_new_user clips non-exact aliases to 15 characters, leaving
   // just five hex digits after PostDeploy. Retired profiles can still own
   // those names. Use the full 20-character exact signup contract so a
   // conflict fails the insert atomically instead of stranding an auth user.
-  const alias = `PostDeploy${suffix.slice(-10)}`;
+  const alias = standing ? `StandingCert${standing}` : `PostDeploy${suffix.slice(-10)}`;
   let account;
 
   try {

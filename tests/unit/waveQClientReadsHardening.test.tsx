@@ -217,32 +217,18 @@ describe('Wave Q P1/P2 Client Reads Hardening', () => {
   it('P1-1: AdminDashboardPage DashboardTab renders health and runs <=2 cycles under 10 rapid realtime reloads 100ms apart with 300ms queries', async () => {
     vi.useFakeTimers();
     let memberBatchStarts = 0;
-
-    state.fromHandler = (q) => {
-      if (q.table === 'club_members' && q.selectCols.includes('is_active')) {
-        memberBatchStarts += 1;
-      }
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          if (q.table === 'club_members' && q.selectCols.includes('is_active')) {
-            resolve({
-              data: [
-                { user_id: 'u1', role: 'player', is_active: true },
-                { user_id: 'u2', role: 'agent', is_active: true },
-              ],
-              error: null,
-              count: 2,
-            });
-          } else if (q.table === 'tables') {
-            resolve({ data: [{ id: 't1', current_players: 4, status: 'active' }], error: null });
-          } else if (q.table === 'player_stats') {
-            resolve({ data: [{ total_rake: 500 }], error: null });
-          } else {
-            resolve({ data: [], error: null, count: 1 });
-          }
-        }, 300);
+    const later = (answer: unknown) =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(answer), 300);
       });
+    state.rpcHandler = (name: string) => {
+      if (name === 'ca_club_dashboard_stats') {
+        memberBatchStarts += 1;
+        return later({ data: { total_members: 2, daily_series: [] }, error: null });
+      }
+      return later({ data: name === 'ca_club_members' ? [] : null, error: null });
     };
+    state.fromHandler = () => later({ data: [], error: null, count: 1 });
 
     render(
       <MemoryRouter>

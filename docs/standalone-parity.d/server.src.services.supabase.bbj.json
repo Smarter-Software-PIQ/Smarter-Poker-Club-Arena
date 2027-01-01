@@ -1,0 +1,8 @@
+{
+  "path": "server/src/services/supabase/bbj.ts",
+  "why": "Clubs in a union share one jackpot, so a hit is announced to all of them.",
+  "standaloneGets": "Its own jackpot, announced in its own club.",
+  "asks": {
+    "club?.union_id": 1
+  }
+}

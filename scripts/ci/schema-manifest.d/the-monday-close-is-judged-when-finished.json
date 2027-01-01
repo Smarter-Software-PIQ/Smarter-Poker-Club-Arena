@@ -1,0 +1,12 @@
+{
+  "_owner": "agent/the-monday-close-is-judged-when-it-is-finished. Two migrations: the Monday close check, and what the reports repeat.",
+  "functions": [
+    "fn_ca_daily_attestation",
+    "weekly_close_check_finished",
+    "weekly_close_findings_close",
+    "weekly_close_finished",
+    "weekly_close_part_now",
+    "weekly_close_receipt"
+  ],
+  "tables": ["weekly_close_receipts"]
+}

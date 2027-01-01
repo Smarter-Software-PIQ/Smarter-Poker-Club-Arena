@@ -1,5 +1,6 @@
 import { KINGS_CLUB_UUID, SHARK_CLUB_ID } from '../lib/constants';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { readKingsClubDisplayTotals } from '../services/KingsClubDisplayService';
 /**
  * 📨 INVITE PAGE — Club Invitation
@@ -470,13 +471,17 @@ export default function InvitePage() {
       <div className="invite-frame">
         <div className="invite-card" style={inviteStepAnimationStyle}>
           <div className="club-avatar">
-            {logo ? (
-              <img src={sizedStorageUrl(logo, 208)} alt="" loading="lazy" />
-            ) : club.id === KINGS_CLUB_UUID ? (
-              <img src={`${MEDIA_BASE}images/kings-club-logo.png`} alt="" loading="lazy" />
-            ) : (
-              <span aria-hidden="true">{club.name[0]?.toUpperCase()}</span>
-            )}
+            <ClubLogoImage
+              src={logo && sizedStorageUrl(logo, 208)}
+              loading="lazy"
+              fallback={
+                club.id === KINGS_CLUB_UUID ? (
+                  <img src={`${MEDIA_BASE}images/kings-club-logo.png`} alt="" loading="lazy" />
+                ) : (
+                  <span aria-hidden="true">{club.name[0]?.toUpperCase()}</span>
+                )
+              }
+            />
           </div>
 
           <h1 className="club-name">{club.name}</h1>

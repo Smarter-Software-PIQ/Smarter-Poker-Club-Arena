@@ -17,7 +17,9 @@
  *      minutes (poker_tournament_watchdog_handoffs_10m);
  *   2. how long busted players have been waiting to be recorded out, counted
  *      across generations and standing still during a break
- *      (poker_tournament_unrecorded_bust_seconds).
+ *      (poker_tournament_unrecorded_bust_seconds). It is published only while
+ *      a manager is reporting on the event and ends when the event finishes
+ *      (UNWITNESSED_SILENCE_MS, forget): a finished event is never "frozen".
  *
  * A series carries a tournament_id label only while that tournament is in
  * trouble, and at most TROUBLE_SERIES_CAP of them, so the alert can name the
@@ -38,6 +40,26 @@ export const SWEEP_CANNOT_VOUCH_MS = 60_000;
 export const SUCCESSOR_CLEAN_CONFIRM_MS = 30_000;
 /** A tournament no manager has reported for this long is forgotten. */
 export const UNOBSERVED_FORGET_MS = 15 * 60_000;
+/**
+ * A wait no manager has reported on for this long is not published.
+ *
+ * 2026-12-31, 01:49 to 02:05 Chicago: three heads-up Sit & Gos (PLO4 Heads-Up 2
+ * f632cb4e and two NLH Heads-Up 1 Turbo, 4d2e30b9 and 5d96876c) each finished
+ * and paid in full within two seconds of their last bust. One watchdog pass
+ * read each manager inside those two seconds, so a wait was opened; the
+ * manager then left with its finished event, nothing reported on that
+ * tournament again, and the wait kept counting with nobody behind it.
+ * TournamentBustsNotRecorded paged the owner "frozen" for all three, five
+ * minutes after each had ended.
+ *
+ * A bust can only be waiting in an event some manager is running. The engine
+ * watchdog reads every live manager on each discovery pass (about five
+ * seconds), so a minute of silence means no manager holds the event: it ended,
+ * or it is between generations. The entry is kept so a successor that finds
+ * the busts still waiting continues the first clock, silence included; it is
+ * only withheld from /metrics until a manager is reporting again.
+ */
+export const UNWITNESSED_SILENCE_MS = 60_000;
 
 export type WatchdogHandoffReason = 'stuck_table' | 'manager_rebuilt' | 'stalled_bust_stage';
 const HANDOFF_REASONS: readonly WatchdogHandoffReason[] = [
@@ -121,8 +143,11 @@ export class TournamentFreezeSignals {
         return;
       }
       if (wait.reporter === manager) {
-        // The same manager's clock moves forward only when it recorded a bust.
-        if (reporterSince > wait.reporterSince + 1_000) wait.since = reporterSince;
+        // The same manager's clock moves forward only when it recorded a bust,
+        // and never rewinds backward over pause shifts accumulated during a break.
+        if (reporterSince > wait.reporterSince + 1_000) {
+          wait.since = Math.max(wait.since, reporterSince);
+        }
       } else {
         // A successor found busts waiting: the wait it inherited goes on.
         wait.reporter = manager;
@@ -153,10 +178,44 @@ export class TournamentFreezeSignals {
     return wait ? Math.max(0, now - wait.since) : 0;
   }
 
-  /** The tournament finished or was cancelled. */
+  /**
+   * How long the oldest unrecorded bust has waited, as a live manager sees it;
+   * 0 when none is waiting or no manager has reported inside
+   * UNWITNESSED_SILENCE_MS. This is the number /metrics publishes.
+   */
+  witnessedUnrecordedBustMs(tournamentId: string, now: number): number {
+    const wait = this.bustWaits.get(tournamentId);
+    if (!wait || now - wait.lastObservedAt >= UNWITNESSED_SILENCE_MS) return 0;
+    return Math.max(0, now - wait.since);
+  }
+
+  /**
+   * The tournament finished or was cancelled: it has no bust left to record
+   * and no generation to hand on to. GameServer calls this from the watchdog
+   * pass for every manager whose finish is committed.
+   */
   forget(tournamentId: string): void {
     this.handoffs.delete(tournamentId);
     this.bustWaits.delete(tournamentId);
+  }
+
+  /**
+   * Reconcile against a complete fresh read of the RUNNING board: any tracked
+   * tournament that is no longer RUNNING in the database and has no live
+   * manager in memory (e.g. completed, cancelled, or operator-aborted) is
+   * forgotten immediately so neither handoff loops nor bust waits linger.
+   */
+  settleRunningBoard(
+    running: ReadonlyArray<{ id: string | number }>,
+    hasLiveManager: (tournamentId: string) => boolean
+  ): void {
+    const runningIds = new Set(running.map((row) => String(row.id)));
+    for (const id of [...this.handoffs.keys()]) {
+      if (!runningIds.has(id) && !hasLiveManager(id)) this.handoffs.delete(id);
+    }
+    for (const id of [...this.bustWaits.keys()]) {
+      if (!runningIds.has(id) && !hasLiveManager(id)) this.bustWaits.delete(id);
+    }
   }
 
   private prune(now: number): void {
@@ -175,8 +234,11 @@ export class TournamentFreezeSignals {
     const loops = [...this.handoffs]
       .map(([id, times]) => [id, times.length] as const)
       .sort((a, b) => b[1] - a[1]);
-    const waits = [...this.bustWaits]
-      .map(([id, wait]) => [id, Math.max(0, now - wait.since)] as const)
+    // Only a wait a live manager is reporting on is published (see
+    // UNWITNESSED_SILENCE_MS): a finished event has no manager and no series.
+    const waits = [...this.bustWaits.keys()]
+      .map((id) => [id, this.witnessedUnrecordedBustMs(id, now)] as const)
+      .filter(([, ms]) => ms > 0)
       .sort((a, b) => b[1] - a[1]);
     const lines = [
       '# HELP poker_tournament_watchdog_handoffs_total Times a stall watchdog handed a tournament to a successor generation or rebuilt its manager, by reason, since this engine process started',

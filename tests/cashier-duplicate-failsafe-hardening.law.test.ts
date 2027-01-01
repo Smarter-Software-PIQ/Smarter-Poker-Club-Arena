@@ -132,7 +132,9 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     expect(modalSrc).toContain('document.body.style.overflow = prevOverflow');
 
     const hostSrc = read('src/components/common/confirmDialog.tsx');
-    expect(hostSrc).toContain("key={current?.id ?? 'closed'}");
+    // Drawn only while a question is open, and a new window for each one.
+    expect(hostSrc).toContain('key={current.id}');
+    expect(hostSrc).toMatch(/if \(!current\) \{[^}]*return null;/);
     expect(hostSrc).toContain("req.resolve('cancel')");
   });
 

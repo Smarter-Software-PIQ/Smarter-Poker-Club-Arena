@@ -475,6 +475,13 @@ lives on work nobody has merged yet, which no clock can see.
 It writes the file from the correct skeleton too, including the single-
 transaction requirement from the production DDL policy in section 2.
 
+### Ask every rule before you push (2027-01-01)
+
+`node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/<file>.sql`
+takes seconds and prints every reason at once: a missing function probe, an undeclared post-image, grants, cron
+and index rules. CI runs the same command in its first check, drafts included. In one day 21 branches paid for a
+full test batch to learn one of these.
+
 ---
 
 ## 5. CODE SAFETY RULES
@@ -1282,6 +1289,31 @@ Before the first push of any pull request that adds or changes a Horse option, r
 
 ---
 
+## 10.91 A CHIP MOVE IS ONE TAP, AND IT FOLLOWS THE CHIPS (Dan, 2026-12-31, BINDING)
+
+**Dan, verbatim: "TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY
+NEED TO AUTO SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT".**
+
+On 2026-12-31 he sent 2,500 into a super agent's Agent Wallet by mistake. Claim Back opened on the empty Player
+Wallet (it always did, without reading balances), queued the claim there, refused his next try as "already open",
+and needed a release and a third try. Rules for every form that sends, claims or pulls chips:
+
+1. **Never choose a wallet without reading the balances.** The opening wallet comes from `preferredClaimSource`
+   and the claim from `planInstantClaim` (`src/services/ownerWalletClaim.ts`); each opening reads fresh.
+2. **No second confirmation and no "release it first".** One tap submits. The viewer's own earlier waiting claim
+   on the wallet is replaced by the new one (`fn_cancel_owner_wallet_claim`, then one resend), never a refusal.
+3. **A claim never leaves a future auto-collect behind unless the owner ticked it by name.** An unasked remainder
+   is released in the same tap. This keeps what the December 12 confirmation protected (the 140.69 stacked on one
+   player on 2026-12-11) without the step.
+4. **The duplicate-send failsafe stays** (owner order 2026-12-29, `cashierDuplicateSendGuard.ts`), and so do the
+   confirmations on moves that cannot be undone (diamond gifts, a bankroll surrender).
+
+Pinned by `tests/claim-back-follows-the-chips.law.test.ts` and
+`tests/owner-wallet-claim-single-open-per-wallet.law.test.ts`;
+`docs/changelog/2026-12-31-a-chip-move-is-one-tap.md`.
+
+---
+
 ## 10.9 YOU DECIDE THE MONEY (Dan, 2026-09-02, BINDING)
 
 **Dan, verbatim: "YOU HAVE FULL CONTROL TO MAKE ANY AND ALL DECISIONS ON WHAT
@@ -1626,11 +1658,18 @@ it kept drifting for another 135 commits.
    and HEAD last, and a `reference-transaction` refusal of the HEAD update
    (measured on Apple git 2.50.1) leaves the tree and index on the target
    branch with HEAD still on `main` - the half-switched "everything staged"
-   state of rule 1, which is worse than the checkout. So no git hook is
-   built. Since 2026-12-30 Claude Code's Bash tool refuses the command before
-   git runs (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the
-   Mac's `host_terminal` starts in the home folder, not in the clone; an
-   explicit `cd` there is still yours to get right. Claim a worktree with
+   state of rule 1, which is worse than the checkout. Since 2026-12-30 Claude
+   Code's Bash tool refuses the command before git runs
+   (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the Mac's
+   `host_terminal` starts in the home folder. Since 2026-12-31 git itself
+   refuses `switch`, `checkout <branch>`, `reset --hard` and every `stash`
+   that touches files there, whatever typed them: `core.fsmonitor`, set only
+   in that clone's own `config.worktree`, names
+   `operations/ops-mac/ca-shared-clone-guard`, which git starts before it
+   rewrites anything (law: `tests/git-itself-keeps-the-shared-clone-on-main`).
+   `git merge --ff-only origin/main`, `git switch main` and file checkouts
+   pass. A repair under rule 2, inventoried first, names itself with
+   `git -c core.fsmonitor=false reset --hard ...`. Claim a worktree with
    `scripts/agent-workspace.sh` and switch branches only there;
    `guard-shared-clone.sh` still refuses any commit or push from the shared
    clone, and the freshness check names its branch.

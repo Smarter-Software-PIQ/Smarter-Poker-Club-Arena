@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';

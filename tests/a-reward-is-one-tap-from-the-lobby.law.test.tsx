@@ -221,6 +221,8 @@ describe('a claimed reward can be used at once', () => {
       'cosmetic-rivercrest cosmetic-crownframe';
     expect(
       catalog.index
+        // The monthly pieces have their own law: each-month-has-its-own-set.law.test.tsx.
+        .filter((row) => row.kind !== 'Monthly Cosmetic')
         .map((row) => row.id)
         .filter(canWear)
         .sort()

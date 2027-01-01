@@ -258,11 +258,11 @@ const TIER_LABELS: Record<ClubTier, string> = {
  *   #8b95a7  steel      early tiers, unremarkable by design
  *   #1877f2  blue       the brand primary
  *   #00d4ff  cyan       live/active accent
- *   #ffb800  gold       money and prestige
+ *   #9fe9ff  ice        the last steps before the top
  *   #e8edf5  platinum   the top of the ladder
  *
  * The ramp now READS as progress in one hue family: steel climbs to blue,
- * blue to cyan, cyan to gold, gold to platinum. Nothing shouts before it has
+ * blue to cyan, cyan to ice, ice to platinum. Nothing shouts before it has
  * earned it, and a club owner can tell roughly where they sit from colour
  * alone without reading the label.
  */
@@ -275,8 +275,8 @@ const TIER_COLORS: Record<ClubTier, string> = {
   regional: '#00c8ff', // Cyan
   major: '#00d4ff', // Cyan, bright
   network: '#6fdcff', // Cyan, pale
-  enterprise: '#ffb800', // Brand gold
-  elite: '#ffd76b', // Gold, bright
+  enterprise: '#9fe9ff', // Ice
+  elite: '#c9f3ff', // Ice, bright
   legendary: '#e8edf5', // Platinum
 };
 
@@ -294,8 +294,8 @@ const TIER_GRADIENTS: Record<ClubTier, string> = {
   regional: 'linear-gradient(135deg, #00c8ff 0%, #0a7fd4 100%)',
   major: 'linear-gradient(135deg, #00d4ff 0%, #0090ff 100%)',
   network: 'linear-gradient(135deg, #6fdcff 0%, #00b4e6 100%)',
-  enterprise: 'linear-gradient(135deg, #ffb800 0%, #cc8f00 100%)',
-  elite: 'linear-gradient(135deg, #ffd76b 0%, #ffb800 100%)',
+  enterprise: 'linear-gradient(135deg, #9fe9ff 0%, #6fdcff 100%)',
+  elite: 'linear-gradient(135deg, #c9f3ff 0%, #9fe9ff 100%)',
   legendary: 'linear-gradient(135deg, #e8edf5 0%, #9fb0c8 100%)',
 };
 

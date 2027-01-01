@@ -32,8 +32,8 @@ function makeRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'inv-1',
     number: 'INV-1042',
-    kind: 'union',
-    title: 'Weekly Union Settlement',
+    kind: 'credit',
+    title: 'Agent Wallet Top-Up',
     payer_name: 'Kings Club',
     payee_name: 'Midway Union',
     purpose: 'Weekly Square Up',
@@ -188,7 +188,7 @@ describe('DockInvoiceCard', () => {
       target: { value: 'Duplicate' },
     });
     expect(screen.getByText('Remaining After Correction: 2,500.00 Chips')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Correction' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Undo' }));
     expect(await screen.findByText("You're Owed 2,500.00 Chips")).toBeVisible();
     expect(screen.getByText('Duplicate')).toBeVisible();
     expect(screen.getByText(/Dan Confirmed 2,500.00 Chips Received/)).toBeVisible();
@@ -264,6 +264,46 @@ describe('DockInvoiceCard', () => {
     expect(onOpenFull).toHaveBeenCalledTimes(1);
   });
 
+  it('the billed side reports a payment and the balance stays open', async () => {
+    let row = makeRow({ can_mark_paid: false, can_report_payment: true });
+    const sent: any[] = [];
+    const request = vi.fn(async (_path: string, options: { body: string }) => {
+      const body = JSON.parse(options.body);
+      if (body.action === 'report_payment') {
+        sent.push(body);
+        row = {
+          ...row,
+          can_report_payment: false,
+          payment_report: { report_id: 'r', amount: body.amount, by_name: 'Boss' },
+        } as typeof row;
+        return json({ success: true });
+      }
+      return json({ success: true, payable: true, ...row, invoice: row });
+    });
+    render(
+      <DockInvoiceCard meta={META} services={{ request }} actorId={ACTOR} identity={identity} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'I Sent This Payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tell Them 2,500.00 Chips Was Sent' }));
+    expect(await screen.findByText('Boss Reported 2,500.00 Chips Sent')).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ invoiceId: 'inv-1', amount: 2500, note: null });
+    expect(screen.queryByRole('button', { name: 'Mark As Paid' })).toBeNull();
+  });
+
+  it('a union invoice is the club copy: nothing on it decides a payment', async () => {
+    const { request } = receivablesService(
+      makeRow({ kind: 'union', issuer_name: 'Midway Union', can_mark_paid: true })
+    );
+    render(
+      <DockInvoiceCard meta={META} services={{ request }} actorId={ACTOR} identity={identity} />
+    );
+    expect(
+      await screen.findByText('Mark This Paid In The Midway Union Invoices Folder')
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mark As Paid' })).toBeNull();
+  });
+
   it('Cancel backs out without sending anything', async () => {
     const { request, calls } = receivablesService(makeRow());
     render(
@@ -280,7 +320,7 @@ describe('DockInvoiceCard', () => {
     render(
       <DockInvoiceCard meta={META} services={{ request }} actorId={ACTOR} identity={identity} />
     );
-    expect(await screen.findByText('Awaiting Midway Union To Confirm Payment')).toBeTruthy();
+    expect(await screen.findByText('Awaiting Midway Union To Mark This Paid')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Mark As Paid' })).toBeNull();
   });
 

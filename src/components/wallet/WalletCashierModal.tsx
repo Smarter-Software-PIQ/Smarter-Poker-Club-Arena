@@ -7,7 +7,16 @@ import {
   memberClaimRpc,
   ownerClaimAmount,
   ownerClaimReceipt,
-  ownerClaimQueuePreview,
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
+  ownerClaimReplacesMessage,
+  ownerClaimCents,
+  planInstantClaim,
+  instantClaimPreview,
+  preferredClaimSource,
+  fundedClaimAlternative,
+  claimAlternativeMessage,
+  type OpenOwnerClaimSummary,
   type OwnerClaimReceipt,
   type ClaimSource,
   CLAIM_SOURCE_LABELS,
@@ -27,6 +36,7 @@ import {
   cashierAmountInputValue,
   parseTradeAmount,
   exactChipFigure,
+  chipCents,
 } from '../../utils/cashierAmount';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -143,7 +153,6 @@ import {
   cashierTabs,
   cashierDestinations,
   canUseCashier,
-  claimNeedsConfirm,
   cashierRefusesSelfSend,
   secondsLeftFromServer,
   DEFAULT_CASHIER_WALLET,
@@ -196,7 +205,6 @@ const AGENT_ONLY: DestinationWallet[] = ['agent_wallet', 'promo_wallet'];
  * zero was mistyped is not, and the confirm costs one tap when it is genuinely
  * meant.
  */
-const CONFIRM_SHARE_OF_BANK = 0.25;
 
 const LEDGER_PAGE = 40;
 /** Client-side cap on an export, so a 37,000-row ledger cannot hang a phone. */
@@ -412,7 +420,6 @@ export default function WalletCashierModal({
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendReceipt, setSendReceipt] = useState<string | null>(null);
   const [sendReceiptWarning, setSendReceiptWarning] = useState(false);
-  const [confirming, setConfirming] = useState(false);
 
   /**
    * What the CLAIM source wallet actually holds, fetched when a holder is
@@ -423,6 +430,22 @@ export default function WalletCashierModal({
    */
   const [agentTransferable, setAgentTransferable] = useState<number | null>(null);
   const [holderHeld, setHolderHeld] = useState<number | null>(null);
+  /* Every chip wallet of the chosen holder, read with the figure above. The
+     claim opens on the wallet that holds the chips (incident 2026-12-31). */
+  const [holderWallets, setHolderWallets] = useState<{
+    /** The opening and holder this read belongs to. A read never outlives them. */
+    key: string;
+    holderId: string;
+    balances: Partial<Record<ClaimSource, number>>;
+  } | null>(null);
+  const claimSourceSettledFor = useRef<string | null>(null);
+  /* Each opening of the cashier is its own read (incident 2026-12-31). The
+     counter is part of the key every claim decision is made under, so a
+     reopened form can never choose its wallet from the previous opening. */
+  const [claimOpening, setClaimOpening] = useState(0);
+  /* An owner's choice, off by default: also take what the wallets do not hold
+     now when chips return. Nothing is ever left waiting without it. */
+  const [claimWaitsForChips, setClaimWaitsForChips] = useState(false);
 
   /**
    * The AGENT wallet's Claim Back tab: the sends this agent made inside the
@@ -455,6 +478,7 @@ export default function WalletCashierModal({
   /** Bumped after a claim lands so the agent / promo holder figure re-reads. */
   const [holderNonce, setHolderNonce] = useState(0);
   const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
+  const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
   /**
    * A MONEY MOVE THAT GOT NO ANSWER (2026-10-09, dialogs merge; the "unknown
    * outcome" render). A send, claim, claim back or reversal whose request died
@@ -951,7 +975,10 @@ export default function WalletCashierModal({
     setAmount('');
     setReason('');
     setSearch('');
-    setConfirming(false);
+    setHolderWallets(null);
+    claimSourceSettledFor.current = null;
+    setClaimOpening((n) => n + 1);
+    setClaimWaitsForChips(false);
     setLedger([]);
     /* THE ROSTER BELONGS TO THE CLUB THAT WAS OPEN. It was not cleared here,
        so reopening the cashier for a DIFFERENT club rendered the previous
@@ -1071,7 +1098,24 @@ export default function WalletCashierModal({
   // The player wallet figure already rides on the member row; the agent and
   // promo floats live on the agents table and are fetched when the holder is
   // chosen. The claim button stays disabled until the figure is known.
+  /* Every claim the form sends (an owner's, a co-owner's, an admin's, a super
+     agent's, and a claim from the viewer's own wallets) reads every wallet of
+     the holder, so each of them opens on the wallet that holds the chips. The
+     recent-send reversal list is a different control and reads nothing here. */
+  const claimForm = tab === 'claim' && !agentClaimTab;
+  const claimSettleKey =
+    claimForm && recipient
+      ? `${claimOpening}:${recipient.user_id}:${recipient.user_id === user?.id ? 'self' : 'member'}`
+      : null;
+  /* Read through a ref: both follow tab, recipient and the opening, which the
+     read below already depends on (the opening always changes the recipient). */
+  const claimReadInputs = useRef({ claimForm, claimSettleKey });
+  claimReadInputs.current = { claimForm, claimSettleKey };
   useEffect(() => {
+    const { claimForm, claimSettleKey } = claimReadInputs.current;
+    /* A READ BELONGS TO ONE OPENING AND ONE HOLDER. Whatever was read before
+       is dropped the moment either changes, before the new read starts. */
+    setHolderWallets(null);
     /* EVERY WALLET'S SEND FORM OPENS ON THE CHOSEN PLAYER (Dan 2026-10-19), and
        that card prints what they hold in the destination wallet, so the figure
        is read for any send or claim form - not only the Club Bank's. */
@@ -1079,36 +1123,27 @@ export default function WalletCashierModal({
       setHolderHeld(null);
       return;
     }
-    if (shownDestination === 'player_wallet' && !personalClaim && !ownerClaim) {
+    if (shownDestination === 'player_wallet' && !claimForm) {
       setHolderHeld(recipient.chip_balance ?? null);
       return;
     }
     let cancelled = false;
+    const readKey = claimSettleKey;
     setHolderHeld(null);
-    (async () => {
-      if (personalClaim || ownerClaim) {
-        try {
-          const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
-            p_club_id: clubUuid,
-            p_user_ids: [recipient.user_id],
+    /* The one wallet the form names, read the way it was before every claim
+       read all of them. Sends use it, and a claim falls back to it when the
+       viewer may not read the holder's other wallets. */
+    const readNamedWallet = async () => {
+      if (shownDestination === 'player_wallet') {
+        const held = recipient.chip_balance ?? null;
+        if (cancelled || !isMounted.current) return;
+        setHolderHeld(held);
+        if (readKey && held !== null)
+          setHolderWallets({
+            key: readKey,
+            holderId: recipient.user_id,
+            balances: { player_wallet: held },
           });
-          if (error) throw error;
-          const row = Array.isArray(data)
-            ? data.find((item) => item.user_id === recipient.user_id)
-            : null;
-          const value = row?.[shownDestination];
-          if (value === null || value === undefined || !Number.isFinite(Number(value)))
-            throw new Error('Your Wallet Balance Could Not Be Verified');
-          if (!cancelled && isMounted.current) {
-            setHolderHeld(Number(value));
-            setAgentTransferable(row?.agent_transferable ?? null);
-          }
-        } catch (error) {
-          if (!cancelled && isMounted.current) {
-            setHolderHeld(null);
-            setSendError(safeErrorMessage(error, 'Your Wallet Balance Could Not Be Verified'));
-          }
-        }
         return;
       }
       const { data, error: holderError } = await supabase
@@ -1127,15 +1162,59 @@ export default function WalletCashierModal({
         setHolderHeld(null);
         return;
       }
-      setHolderHeld(
+      const figure =
         shownDestination === 'promo_wallet'
-          ? data?.promo_wallet_balance !== undefined && data?.promo_wallet_balance !== null
-            ? Number(data?.promo_wallet_balance)
-            : null
-          : data?.agent_wallet_balance !== undefined && data?.agent_wallet_balance !== null
-            ? Number(data?.agent_wallet_balance)
-            : null
-      );
+          ? data?.promo_wallet_balance
+          : data?.agent_wallet_balance;
+      const held = figure !== undefined && figure !== null ? Number(figure) : null;
+      setHolderHeld(held);
+      if (readKey && held !== null && shownDestination === 'agent_wallet')
+        setHolderWallets({
+          key: readKey,
+          holderId: recipient.user_id,
+          balances: { agent_wallet: held },
+        });
+    };
+    (async () => {
+      if (claimForm) {
+        try {
+          const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
+            p_club_id: clubUuid,
+            p_user_ids: [recipient.user_id],
+          });
+          if (error) throw error;
+          const row = Array.isArray(data)
+            ? data.find((item) => item.user_id === recipient.user_id)
+            : null;
+          const value = row?.[shownDestination];
+          if (value === null || value === undefined || !Number.isFinite(Number(value)))
+            throw new Error('Your Wallet Balance Could Not Be Verified');
+          if (!cancelled && isMounted.current) {
+            setHolderHeld(Number(value));
+            setAgentTransferable(row?.agent_transferable ?? null);
+            const balances: Partial<Record<ClaimSource, number>> = {};
+            for (const wallet of ['player_wallet', 'agent_wallet'] as const) {
+              const held = row?.[wallet];
+              if (held !== null && held !== undefined && Number.isFinite(Number(held)))
+                balances[wallet] = Number(held);
+            }
+            if (readKey) setHolderWallets({ key: readKey, holderId: recipient.user_id, balances });
+          }
+        } catch (error) {
+          if (cancelled || !isMounted.current) return;
+          if (personalClaim || ownerClaim) {
+            setHolderHeld(null);
+            setSendError(safeErrorMessage(error, 'Your Wallet Balance Could Not Be Verified'));
+            return;
+          }
+          /* A co-owner, admin or super agent who may not read every wallet of
+             this holder still claims from the wallet the form names. */
+          reportError(error, 'WalletCashierModal.claimWallets');
+          await readNamedWallet();
+        }
+        return;
+      }
+      await readNamedWallet();
     })();
     return () => {
       cancelled = true;
@@ -1151,6 +1230,49 @@ export default function WalletCashierModal({
     walletType,
     personalClaim,
   ]);
+
+  /* THE CLAIM FOLLOWS THE CHIPS (incident 2026-12-31). A form left on an empty
+     Player Wallet claimed against nothing while the chips sat in the holder's
+     Agent Wallet. Decided once per opened holder, from a read made under that
+     same opening; a wallet the viewer picks is never moved. */
+  const claimWalletsRead =
+    claimSettleKey && recipient && holderWallets?.key === claimSettleKey
+      ? holderWallets.balances
+      : null;
+  const claimSettleInputs = useRef({ destination, destinations, memberPromoSource });
+  claimSettleInputs.current = { destination, destinations, memberPromoSource };
+  useEffect(() => {
+    if (!claimSettleKey) {
+      claimSourceSettledFor.current = null;
+      return;
+    }
+    if (!claimWalletsRead || claimSourceSettledFor.current === claimSettleKey) return;
+    claimSourceSettledFor.current = claimSettleKey;
+    const inputs = claimSettleInputs.current;
+    if (inputs.memberPromoSource) return;
+    const next = preferredClaimSource(
+      claimWalletsRead,
+      inputs.destination as ClaimSource,
+      inputs.destinations as ClaimSource[]
+    );
+    if (next !== inputs.destination) {
+      setDestination(next as DestinationWallet);
+      setAmount('');
+    }
+  }, [claimSettleKey, claimWalletsRead]);
+  /* The owner's choice to wait belongs to one holder and one wallet. */
+  useEffect(() => {
+    setClaimWaitsForChips(false);
+  }, [claimSettleKey, source]);
+  const claimAlternative =
+    claimWalletsRead && !memberPromoSource
+      ? fundedClaimAlternative(
+          claimWalletsRead,
+          source,
+          Number(amount) > 0 ? Number(amount) : 0,
+          destinations as ClaimSource[]
+        )
+      : null;
 
   // A send that lands, a claim, a reversal, or a mint changes the bank and the
   // recipient. Refetch rather than patching state by hand — a hand-patched
@@ -1324,24 +1446,53 @@ export default function WalletCashierModal({
       ? agentTransferLimit(holderHeld, agentTransferable, amt)
       : null;
   const cap = tab === 'claim' ? holderHeld : spendBalance;
-  const queuePreview =
-    canQueue && parsedAmount.ok && cap !== null ? ownerClaimQueuePreview(exactRequest, cap) : '';
-  const overCap = canQueue ? Boolean(queuePreview) : cap !== null && amt > cap;
+  /* A CLAIM BACK IS ONE TAP (Dan, 2026-12-31: "TRANSACTIONS SHOULD BE INSTANT
+     AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS ... AUTO SEND, AUTO
+     TAKE BACK"). What one tap will do: read by the button, the preview line
+     and the claim itself, so the three can never disagree. Only an owner can
+     leave a remainder waiting, and only by ticking the box. */
+  const claimPlan =
+    claimForm && recipient && parsedAmount.ok && claimWalletsRead && holderHeld !== null
+      ? planInstantClaim({
+          requested: amt,
+          selected: source,
+          balances: { ...claimWalletsRead, [source]: holderHeld },
+          allowed: destinations as ClaimSource[],
+          waitForChips: canQueue && claimWaitsForChips,
+          crossWallet: recipient.user_id !== user?.id,
+        })
+      : null;
+  const claimPlanPreview = claimPlan ? instantClaimPreview(claimPlan) : '';
+  // The plan's own sentence replaces the plain "Claiming X" line when it has one.
+  const planSpeaks = tab === 'claim' && Boolean(claimPlanPreview);
+  // A send spends only what its wallet holds. A claim is decided by its plan.
+  const overCap = tab !== 'claim' && cap !== null && amt > cap;
+  const activeOpenClaim = useMemo(
+    () =>
+      canQueue && recipient
+        ? findOpenOwnerClaim(openOwnerClaims, {
+            clubId: clubUuid,
+            holderId: recipient.user_id,
+            source,
+          })
+        : null,
+    [canQueue, openOwnerClaims, clubUuid, recipient, source]
+  );
   // Use the same strict hundredth-chip parser as Trade. Valid cents must not
   // be blocked or rounded in confirmations; exponent/hex spellings stay refused.
   const amountIsValid = parsedAmount.ok && (canQueue || amt <= 1e9);
   const canSend =
     Boolean(recipient && !blockFor(recipient)) &&
     (tab !== 'claim' || Boolean(effectiveClaimReturn)) &&
+    /* An earlier waiting claim of the viewer's own never blocks: this claim
+       replaces it. A claim with nothing to take and nothing asked to wait is
+       not offered. */
+    (tab !== 'claim' || (claimPlan !== null && claimPlan.steps.length > 0)) &&
     amountIsValid &&
     cap !== null &&
     !ownLimit?.over &&
-    (!overCap || canQueue) &&
+    !overCap &&
     !sending;
-  const needsConfirm =
-    tab === 'claim'
-      ? claimNeedsConfirm(amt)
-      : spendBalance !== null && spendBalance > 0 && amt >= spendBalance * CONFIRM_SHARE_OF_BANK;
   /** The account a send spends, by name, for the sentences that quote it (audit C2-14). */
   const spentAccount =
     spendWallet === 'club_bank'
@@ -1361,11 +1512,40 @@ export default function WalletCashierModal({
   // Key Belongs To A Different Cashier Request".
   useEffect(() => {
     opIdRef.current = newOpId();
-    setConfirming(false);
     setSendError(null);
   }, [recipient?.user_id, amount, source, tab, reason, spendWallet, effectiveClaimReturn]);
 
+  /* THE DUPLICATE FAILSAFE (owner order 2026-12-29) guards a send and a claim
+     alike. It is not a confirmation step of the movement: it speaks only when
+     the same movement was made moments ago. */
+  const confirmNotDuplicate = (
+    senderId: string,
+    club: string,
+    target: Member,
+    targetWallet: string,
+    onConfirmedDuplicate: () => void
+  ) =>
+    confirmDuplicateCashierSend({
+      clubId: club,
+      senderId,
+      senderRole: role,
+      direction: tab === 'claim' ? 'claim' : 'send',
+      checkRapidDifferentAmount: tab === 'send',
+      onConfirmedDuplicate,
+      targets: [
+        {
+          recipientId: target.user_id,
+          recipientName: target.name || target.username || 'This Player',
+          amount: amt,
+          targetWallet,
+          shortId: target.short_id ?? null,
+          currentBalance: typeof target.chip_balance === 'number' ? target.chip_balance : null,
+        },
+      ],
+    });
+
   const doSend = async () => {
+    if (tab === 'claim') return;
     if (!canSend || !clubUuid || !recipient || busyRef.current) return;
     const owningView = actionView.current;
     busyRef.current = true;
@@ -1377,48 +1557,23 @@ export default function WalletCashierModal({
     let reservedOperationId: string | null = null;
     try {
       let confirmedDuplicate = false;
-      if ((tab === 'send' || tab === 'claim') && user?.id) {
-        const proceed = await confirmDuplicateCashierSend({
-          clubId: clubUuid,
-          senderId: user.id,
-          senderRole: role,
-          direction: tab === 'claim' ? 'claim' : 'send',
-          checkRapidDifferentAmount: tab === 'send',
-          onConfirmedDuplicate: () => {
-            confirmedDuplicate = true;
-          },
-          targets: [
-            {
-              recipientId: recipient.user_id,
-              recipientName: recipient.name || recipient.username || 'This Player',
-              amount: amt,
-              targetWallet: tab === 'send' ? destination : source,
-              shortId: recipient.short_id ?? null,
-              currentBalance:
-                typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
-            },
-          ],
+      if (user?.id) {
+        const proceed = await confirmNotDuplicate(user.id, clubUuid, recipient, destination, () => {
+          confirmedDuplicate = true;
         });
         if (!proceed || !isMounted.current || actionView.current !== owningView) return;
       }
       const effectiveReason = appendDuplicateConfirmedReason(reason, confirmedDuplicate, 140);
       const action =
-        tab === 'claim'
-          ? claimAction
-          : spendWallet === 'promo_wallet'
-            ? promoSendRpc(spendPromoSource)
-            : spendWallet === 'agent_wallet'
-              ? 'fn_agent_wallet_send'
-              : 'fn_club_bank_send';
+        spendWallet === 'promo_wallet'
+          ? promoSendRpc(spendPromoSource)
+          : spendWallet === 'agent_wallet'
+            ? 'fn_agent_wallet_send'
+            : 'fn_club_bank_send';
       const operation = await reserveCashierWalletOperation(user?.id || '', clubUuid, action, {
         p_club_id: clubUuid,
-        ...(tab === 'claim'
-          ? {
-              p_from_user_id: recipient.user_id,
-              p_source: source,
-              p_destination: effectiveClaimReturn,
-            }
-          : { p_to_user_id: recipient.user_id, p_destination: destination }),
+        p_to_user_id: recipient.user_id,
+        p_destination: destination,
         p_amount: exactRequest,
         p_reason: effectiveReason,
       });
@@ -1426,31 +1581,12 @@ export default function WalletCashierModal({
       reservedOperationId = operation.operationId;
       if (!isMounted.current || actionView.current !== owningView) return;
       opIdRef.current = operation.operationId;
-      let res:
-        | ({
-            success?: boolean;
-            error?: string;
-            replayed?: boolean;
-          } & OwnerClaimReceipt)
-        | null = null;
-      if (tab === 'claim') {
-        // CLAIM BACK. Chips come OUT of the chosen wallet INTO the Club Bank.
-        const { data, error } = await supabase.rpc(claimAction, {
-          p_club_id: clubUuid,
-          p_from_user_id: recipient.user_id,
-          p_amount: exactRequest,
-          p_source: source,
-          p_destination: effectiveClaimReturn,
-          p_reason: effectiveReason,
-          p_op_id: opIdRef.current,
-        });
-        if (error) {
-          if (await closeFailedWalletSend(operation, error.code))
-            throw new CashierRefusal('Send Closed. No Chips Were Sent');
-          throw error;
-        }
-        res = Array.isArray(data) ? data[0] : data;
-      } else if (spendWallet === 'promo_wallet') {
+      let res: {
+        success?: boolean;
+        error?: string;
+        replayed?: boolean;
+      } | null = null;
+      if (spendWallet === 'promo_wallet') {
         // Dan 2026-08-24: the promo wallet sends to a player wallet (as cash)
         // or to another agent's promo wallet. One RPC, one ledger row, keyed.
         // 2026-09-05: WHICH promo wallet is the source switch's decision -
@@ -1515,66 +1651,45 @@ export default function WalletCashierModal({
         throw new CashierRefusal(res?.error || 'The Cashier Refused That Movement');
       }
 
-      const ownerReceipt = canQueue ? ownerClaimReceipt(res, exactRequest, claimReturnLabel) : null;
       await clearCashierWalletOperation(operation);
-      if ((tab === 'send' || tab === 'claim') && user?.id) {
+      if (user?.id) {
         recordRecentCashierSend({
           clubId: clubUuid,
           senderId: user.id,
           recipientId: recipient.user_id,
           amount: amt,
-          destination: tab === 'claim' ? source : destination,
-          direction: tab === 'claim' ? 'claim' : 'send',
+          destination,
+          direction: 'send',
         });
       }
       if (!isMounted.current || actionView.current !== owningView) return;
       const destLabel = destinationLabel(destination) || 'Wallet';
-      if (ownerReceipt?.queuedOnly) {
-        (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
-        setOwnerClaimsAutoExpand((n) => n + 1);
-      } else {
-        toast?.success?.(
-          ownerReceipt?.message ??
-            (tab === 'claim'
-              ? res.replayed
-                ? `That Claim Had Already Gone Through. ${fmtMovement(amt)} Chips Are Back In ${claimReturnLabel}`
-                : `Claimed ${fmtMovement(amt)} Chips Back From ${titleCase(recipient.name)} Into ${claimReturnLabel}`
-              : res.replayed
-                ? `That Send Had Already Gone Through. ${fmtMovement(amt)} Chips Are With ${titleCase(recipient.name)}`
-                : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`),
-          undefined,
-          undefined,
-          operation.operationId
-        );
-      }
-      if (!ownerReceipt?.queuedOnly) {
-        masterBus.emit('CHIPS_DISTRIBUTED', {
-          clubId: clubUuid,
-          amount: ownerReceipt?.collected ?? amt,
-          userId: recipient.user_id,
-        });
-      }
+      toast?.success?.(
+        res.replayed
+          ? `That Send Had Already Gone Through. ${fmtMovement(amt)} Chips Are With ${titleCase(recipient.name)}`
+          : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`,
+        undefined,
+        undefined,
+        operation.operationId
+      );
+      masterBus.emit('CHIPS_DISTRIBUTED', {
+        clubId: clubUuid,
+        amount: amt,
+        userId: recipient.user_id,
+      });
       masterBus.emit('BALANCE_UPDATED', { source: 'club_bank_cashier', userId: user?.id || '' });
       addRecipient(recipient.user_id);
       setAmount('');
       setReason('');
-      setSendReceiptWarning(Boolean(ownerReceipt?.queuedOnly));
-      setSendReceipt(
-        ownerReceipt?.message ??
-          (tab === 'claim'
-            ? `Claimed ${fmtMovement(amt)} Chips Into ${claimReturnLabel}`
-            : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`)
-      );
-      setConfirming(false);
+      setSendReceiptWarning(false);
+      setSendReceipt(`Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`);
       opIdRef.current = newOpId();
       setHolderNonce((n) => n + 1);
       setUnconfirmed(null);
       refresh();
-      /* Dan, 2026-10-22: a confirmed send or claim toasts and closes the
-         cashier. The operator never has to X off a finished movement. Refusals,
-         zero-collection queued claims and unknown outcomes keep the cashier
-         open with their reason. */
-      closeAfterSuccess = !ownerReceipt?.queuedOnly;
+      /* Dan, 2026-10-22: a confirmed send toasts and closes the cashier.
+         Refusals and unknown outcomes keep it open. */
+      closeAfterSuccess = true;
     } catch (e) {
       if (!isMounted.current || actionView.current !== owningView) return;
       reportError(e, 'WalletCashierModal.send');
@@ -1587,7 +1702,7 @@ export default function WalletCashierModal({
       // to find the original instead of sending a second time. And the sheet
       // says so, and re-reads what it can, because that toast is silenced.
       if (outcomeUnknown(e) && isMounted.current) {
-        setUnconfirmed(tab === 'claim' ? 'claim' : 'send');
+        setUnconfirmed('send');
         refresh();
       }
     } finally {
@@ -1598,13 +1713,272 @@ export default function WalletCashierModal({
     if (closeAfterSuccess && isMounted.current) onClose();
   };
 
+  /**
+   * A CLAIM BACK IS ONE TAP (Dan, 2026-12-31: "TRANSACTIONS SHOULD BE INSTANT
+   * AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY NEED TO AUTO
+   * SEND, AUTO TAKE BACK").
+   *
+   * The tap takes what the chosen wallet holds, then the rest from the member's
+   * other chip wallet. Nothing is confirmed twice. Nothing is left waiting
+   * unless an owner ticked the box: a remainder the server left outstanding
+   * that was not asked for is released here, in the same tap. An earlier
+   * waiting claim of the viewer's own on the same wallet is released and this
+   * claim is sent again once; it is never a reason to refuse.
+   *
+   * Each wallet is one audited call with its own journal entry, reserved,
+   * cleared and released exactly as the single claim always was.
+   */
+  const doClaim = async () => {
+    if (tab !== 'claim') return;
+    if (!canSend || !clubUuid || !recipient || busyRef.current) return;
+    const plan = claimPlan;
+    if (!plan || plan.steps.length === 0) return;
+    const owningView = actionView.current;
+    const current = () => isMounted.current && actionView.current === owningView;
+    const claimSource = source;
+    const returnWallet = effectiveClaimReturn;
+    const returnLabel = claimReturnLabel;
+    const holderName = titleCase(recipient.name);
+    const wholeClaim =
+      plan.steps.length === 1 && plan.steps[0].source === claimSource && plan.missing === 0;
+    busyRef.current = true;
+    setSending(true);
+    setSendError(null);
+    setSendReceipt(null);
+    setSendReceiptWarning(false);
+    let closeAfterSuccess = false;
+    let reservedOperationId: string | null = null;
+    let collectedCents = 0n;
+    let waitingCents = 0n;
+    let waitingSource: ClaimSource | null = null;
+    let replacedEarlier = false;
+    let releasedUnasked = false;
+    let lockedNote = '';
+    let lastOperationId: string | undefined;
+    let wholeToast: string | null = null;
+    let wholeReceipt: string | null = null;
+    const figure = (cents: bigint) => fmtMovement(chipCents(Number(cents) / 100));
+    type ClaimAnswer = {
+      success?: boolean;
+      error?: string;
+      replayed?: boolean;
+    } & OwnerClaimReceipt;
+    try {
+      let confirmedDuplicate = false;
+      if (user?.id) {
+        const proceed = await confirmNotDuplicate(user.id, clubUuid, recipient, claimSource, () => {
+          confirmedDuplicate = true;
+        });
+        if (!proceed || !current()) return;
+      }
+      const effectiveReason = appendDuplicateConfirmedReason(reason, confirmedDuplicate, 140);
+      const claimOnce = async (wallet: ClaimSource, stepAmount: number | string) => {
+        const args = {
+          p_club_id: clubUuid,
+          p_from_user_id: recipient.user_id,
+          p_source: wallet,
+          p_destination: returnWallet,
+          p_amount: stepAmount,
+          p_reason: effectiveReason,
+        };
+        const operation = await reserveCashierWalletOperation(
+          user?.id || '',
+          clubUuid,
+          claimAction,
+          args
+        );
+        if (!operation)
+          throw new CashierRefusal('Cashier Safety Storage Is Unavailable. Try Again');
+        reservedOperationId = operation.operationId;
+        try {
+          opIdRef.current = operation.operationId;
+          // CLAIM BACK. Chips come OUT of the named wallet INTO the return wallet.
+          const { data, error } = await supabase.rpc(claimAction, {
+            p_club_id: clubUuid,
+            p_from_user_id: recipient.user_id,
+            p_amount: stepAmount,
+            p_source: wallet,
+            p_destination: returnWallet,
+            p_reason: effectiveReason,
+            p_op_id: operation.operationId,
+          });
+          if (error) {
+            if (await closeFailedWalletSend(operation, error.code))
+              throw new CashierRefusal('Send Closed. No Chips Were Sent');
+            throw error;
+          }
+          const res = (Array.isArray(data) ? data[0] : data) as ClaimAnswer | null;
+          // A definitive refusal moved nothing, so its journal entry is closed.
+          if (res && res.success === false) await clearCashierWalletOperation(operation);
+          return { res, operation };
+        } finally {
+          releaseCashierWalletOperationInFlight(operation.operationId);
+          reservedOperationId = null;
+        }
+      };
+      for (const step of plan.steps) {
+        if (!current()) return;
+        const stepAmount = wholeClaim ? exactRequest : step.amount;
+        let answer = await claimOnce(step.source, stepAmount);
+        /* An earlier waiting claim of the viewer's own on this wallet is
+           replaced: it is released and this claim is sent again, once. Another
+           person's claim is theirs and still refuses. */
+        if (
+          isOpenClaimExistsRefusal(answer.res) &&
+          answer.res?.existing_actor_is_caller &&
+          answer.res.existing_op_id
+        ) {
+          const { data: released, error: releaseError } = await supabase.rpc(
+            'fn_cancel_owner_wallet_claim',
+            { p_op_id: answer.res.existing_op_id }
+          );
+          const releasedRow = Array.isArray(released) ? released[0] : released;
+          if (releaseError || !releasedRow?.success) {
+            throw new CashierRefusal(answer.res.error || 'The Cashier Refused That Movement');
+          }
+          replacedEarlier = true;
+          answer = await claimOnce(step.source, stepAmount);
+        }
+        const res = answer.res;
+        // The RPCs return refusals as { success: false, error } rather than
+        // throwing. Toasting success over a refusal is how a cashier lies.
+        if (!res?.success) {
+          if (isOpenClaimExistsRefusal(res) && current()) setOwnerClaimsAutoExpand((n) => n + 1);
+          throw new CashierRefusal(res?.error || 'The Cashier Refused That Movement');
+        }
+        lastOperationId = answer.operation.operationId;
+        // A receipt whose totals do not add up keeps its journal entry, so the
+        // same claim can be retried to learn what happened.
+        const receipt = canQueue ? ownerClaimReceipt(res, stepAmount, returnLabel) : null;
+        await clearCashierWalletOperation(answer.operation);
+        if (receipt) {
+          collectedCents += ownerClaimCents(res.collected_amount_text ?? res.collected_amount);
+          let released = false;
+          if (
+            receipt.hasOutstanding &&
+            step.waits === 0 &&
+            res.pending_reason !== 'platform_frozen'
+          ) {
+            /* The wallet paid out less than it showed a moment ago. Nothing was
+               asked to wait, so nothing is left waiting. */
+            const { data: cancelled, error: cancelError } = await supabase.rpc(
+              'fn_cancel_owner_wallet_claim',
+              { p_op_id: answer.operation.operationId }
+            );
+            const cancelledRow = Array.isArray(cancelled) ? cancelled[0] : cancelled;
+            released = !cancelError && Boolean(cancelledRow?.success);
+            if (released) {
+              releasedUnasked = true;
+              if (res.pending_reason === 'promo_restricted')
+                lockedNote = ' The Chips In That Wallet Are Promo-Locked.';
+            }
+          }
+          if (receipt.hasOutstanding && !released) {
+            waitingCents += ownerClaimCents(res.outstanding_amount_text ?? res.outstanding_amount);
+            waitingSource = step.source;
+          }
+          if (wholeClaim && !released) {
+            wholeToast = receipt.message;
+            wholeReceipt = receipt.message;
+          }
+        } else {
+          collectedCents += BigInt(Math.round(step.amount * 100));
+          if (wholeClaim) {
+            wholeToast = res.replayed
+              ? `That Claim Had Already Gone Through. ${fmtMovement(amt)} Chips Are Back In ${returnLabel}`
+              : `Claimed ${fmtMovement(amt)} Chips Back From ${holderName} Into ${returnLabel}`;
+            wholeReceipt = `Claimed ${fmtMovement(amt)} Chips Into ${returnLabel}`;
+          }
+        }
+        if (user?.id) {
+          recordRecentCashierSend({
+            clubId: clubUuid,
+            senderId: user.id,
+            recipientId: recipient.user_id,
+            amount: wholeClaim ? amt : step.amount,
+            destination: step.source,
+            direction: 'claim',
+          });
+        }
+      }
+      if (!current()) return;
+      const waitingLabel = waitingSource ? CLAIM_SOURCE_LABELS[waitingSource as ClaimSource] : '';
+      const combined =
+        (collectedCents > 0n
+          ? `Collected ${figure(collectedCents)} From ${holderName} Into ${returnLabel}.`
+          : `No Chips Collected Now.${lockedNote}`) +
+        (waitingCents > 0n
+          ? ` ${figure(waitingCents)} Is Taken When Chips Return To The ${waitingLabel}.`
+          : '') +
+        (plan.missing > 0 && collectedCents > 0n
+          ? ` ${fmtMovement(plan.missing)} Was Not In Their Wallets.`
+          : '');
+      const replacedNote = replacedEarlier ? ' Your Earlier Waiting Claim Was Replaced.' : '';
+      const toastMessage = (wholeToast ?? combined) + replacedNote;
+      const nothingCollected = collectedCents === 0n;
+      if (nothingCollected) {
+        (toast?.warning ?? toast?.info)?.(toastMessage);
+      } else {
+        toast?.success?.(toastMessage, undefined, undefined, lastOperationId);
+      }
+      // The claims list changed: something waits, was replaced, or was released.
+      if (waitingCents > 0n || replacedEarlier || releasedUnasked)
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      if (!nothingCollected) {
+        masterBus.emit('CHIPS_DISTRIBUTED', {
+          clubId: clubUuid,
+          amount: Number(collectedCents) / 100,
+          userId: recipient.user_id,
+        });
+      }
+      masterBus.emit('BALANCE_UPDATED', { source: 'club_bank_cashier', userId: user?.id || '' });
+      addRecipient(recipient.user_id);
+      setAmount('');
+      setReason('');
+      setClaimWaitsForChips(false);
+      setSendReceiptWarning(nothingCollected);
+      setSendReceipt((wholeReceipt ?? combined) + replacedNote);
+      opIdRef.current = newOpId();
+      setHolderNonce((n) => n + 1);
+      setUnconfirmed(null);
+      refresh();
+      /* Dan, 2026-10-22: a fully collected claim toasts and closes the
+         cashier. A claim the owner asked to leave waiting keeps it open with
+         the waiting claim in view. */
+      closeAfterSuccess = !nothingCollected && waitingCents === 0n;
+    } catch (e) {
+      if (!current()) return;
+      reportError(e, 'WalletCashierModal.send');
+      // A refusal sentence passes through; a thrown object never prints raw.
+      const reasonText = safeErrorMessage(e, 'Send Failed');
+      const message =
+        collectedCents > 0n
+          ? `Collected ${figure(collectedCents)} Into ${returnLabel}. The Rest Was Not Claimed: ${reasonText}`
+          : reasonText;
+      setSendError(message);
+      toast?.error?.(message);
+      // The key is NOT rotated here. If this failed because the response was
+      // lost rather than because the claim was refused, the retry must be able
+      // to find the original instead of claiming a second time.
+      if (outcomeUnknown(e) && isMounted.current) {
+        setUnconfirmed('claim');
+        refresh();
+      } else if (collectedCents > 0n) {
+        setHolderNonce((n) => n + 1);
+        refresh();
+      }
+    } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
+      busyRef.current = false;
+      if (isMounted.current) setSending(false);
+    }
+    if (closeAfterSuccess && isMounted.current) onClose();
+  };
+
+  // One tap. Nothing is confirmed twice (Dan 2026-12-31).
   const onSendPressed = () => {
     if (!canSend) return;
-    if (needsConfirm && !confirming) {
-      setConfirming(true);
-      return;
-    }
-    void doSend();
+    void (tab === 'claim' ? doClaim() : doSend());
   };
 
   /**
@@ -1995,25 +2369,21 @@ export default function WalletCashierModal({
               formTab
                 ? {
                     secondary: {
-                      label: confirming ? 'Go Back' : 'Cancel',
+                      label: 'Cancel',
                       disabled: inFlight,
-                      onClick: () => (confirming ? setConfirming(false) : closeIfIdle()),
-                      'aria-label': confirming ? 'Go Back' : 'Close The Cashier',
+                      onClick: () => closeIfIdle(),
+                      'aria-label': 'Close The Cashier',
                     },
                     primary: {
                       label: sending
                         ? tab === 'claim'
                           ? 'Claiming'
                           : 'Sending'
-                        : confirming
-                          ? tab === 'claim'
-                            ? 'Yes, Claim It'
-                            : 'Yes, Send It'
-                          : bankTransfer
-                            ? 'Confirm'
-                            : tab === 'claim'
-                              ? 'Claim Chips'
-                              : 'Send Chips',
+                        : bankTransfer
+                          ? 'Confirm'
+                          : tab === 'claim'
+                            ? 'Claim Chips'
+                            : 'Send Chips',
                       ink: canSend ? 'white' : 'muted',
                       disabled: !canSend,
                       onClick: onSendPressed,
@@ -2179,7 +2549,6 @@ export default function WalletCashierModal({
                     setAmount('');
                     setReason('');
                     setSearch('');
-                    setConfirming(false);
                   }}
                 >
                   To My Player Wallet
@@ -2192,6 +2561,10 @@ export default function WalletCashierModal({
                   memberName={(id) => members.find((member) => member.user_id === id)?.name}
                   actionClassName="cbc-word"
                   autoExpandKey={ownerClaimsAutoExpand}
+                  selectedClubId={clubUuid}
+                  selectedHolderId={recipient?.user_id ?? null}
+                  selectedSource={recipient ? source : null}
+                  onOpenClaimsChange={setOpenOwnerClaims}
                 />
               )}
               {ownerView && walletType === 'agent_wallet' && tab === 'claim' && (
@@ -2204,7 +2577,6 @@ export default function WalletCashierModal({
                     setPersonalClaim(false);
                     setRecipient(null);
                     setAmount('');
-                    setConfirming(false);
                     setDestination('player_wallet');
                   }}
                 >
@@ -2223,7 +2595,6 @@ export default function WalletCashierModal({
                       setPersonalClaim(true);
                       setAmount('');
                       setReason('');
-                      setConfirming(false);
                       setDestination(
                         holdsPlayerWallet(viewerRole) ? 'player_wallet' : 'agent_wallet'
                       );
@@ -2426,6 +2797,7 @@ export default function WalletCashierModal({
                           disabled={inFlight}
                           onChange={(event) => {
                             const wallet = event.target.value as ClaimSource;
+                            if (claimSettleKey) claimSourceSettledFor.current = claimSettleKey;
                             setMemberPromoSource(wallet === 'member_promo_wallet');
                             setDestination(
                               wallet === 'member_promo_wallet' ? 'player_wallet' : wallet
@@ -2599,7 +2971,6 @@ export default function WalletCashierModal({
                           if (busyRef.current || unconfirmed) return;
                           if (tab === 'claim') {
                             setClaimReturn(event.target.value as ClaimDestination);
-                            setConfirming(false);
                             return;
                           }
                           if (tab !== 'send') return;
@@ -2674,7 +3045,7 @@ export default function WalletCashierModal({
                         directly beneath a header already showing "..." for the
                         same number. The send is refused anyway (canSend requires
                         cap !== null); the sentence just has to stop lying. */}
-                    {amt > 0 && !overCap && spendBalance !== null && (
+                    {amt > 0 && !overCap && spendBalance !== null && !planSpeaks && (
                       <div className="cbc-blurb">
                         {tab === 'claim'
                           ? `Claiming ${fmtMovement(exactRequest)}. Returning To ${claimReturnLabel}.`
@@ -2705,11 +3076,54 @@ export default function WalletCashierModal({
                     )}
                     {overCap && !ownLimit?.over && (
                       <div className="cbc-warn">
-                        {canQueue
-                          ? `${fmtWallet(cap ?? 0)} In This Wallet. ${queuePreview}`
-                          : tab === 'claim'
-                            ? `That Wallet Only Holds ${fmtWallet(cap ?? 0)} Chips.`
-                            : `The Wallet Only Holds ${fmtWallet(cap ?? 0)} Chips.`}
+                        {`The Wallet Only Holds ${fmtWallet(cap ?? 0)} Chips.`}
+                      </div>
+                    )}
+                    {/* An earlier waiting claim of the viewer's own never
+                        blocks: this claim replaces it. */}
+                    {activeOpenClaim && (
+                      <div className="cbc-blurb" role="status">
+                        {ownerClaimReplacesMessage(activeOpenClaim)}
+                      </div>
+                    )}
+                    {/* The only way a claim is ever left waiting: the owner
+                        asks for it, here, by name. Off by default. */}
+                    {canQueue && claimPlan && (claimPlan.missing > 0 || claimWaitsForChips) && (
+                      <label className="cbc-blurb">
+                        <input
+                          type="checkbox"
+                          checked={claimWaitsForChips}
+                          disabled={inFlight}
+                          onChange={(event) => setClaimWaitsForChips(event.target.checked)}
+                        />{' '}
+                        Also Take The Rest When Chips Return To Their {CLAIM_SOURCE_LABELS[source]}
+                      </label>
+                    )}
+                    {tab === 'claim' && claimPlanPreview && !ownLimit?.over && (
+                      <div className="cbc-blurb" role="status">
+                        {claimPlanPreview}
+                      </div>
+                    )}
+                    {!claimPlanPreview && claimAlternative && recipient && (
+                      <div className="cbc-warn" role="alert">
+                        {claimAlternativeMessage(
+                          titleCase(recipient.name),
+                          source,
+                          claimAlternative
+                        )}{' '}
+                        <button
+                          type="button"
+                          className="cbc-word"
+                          disabled={inFlight}
+                          onClick={() => {
+                            if (claimSettleKey) claimSourceSettledFor.current = claimSettleKey;
+                            setMemberPromoSource(false);
+                            setDestination(claimAlternative.source as DestinationWallet);
+                            setAmount('');
+                          }}
+                        >
+                          Claim From {CLAIM_SOURCE_LABELS[claimAlternative.source]}
+                        </button>
                       </div>
                     )}
                     {sendError && (
@@ -2759,17 +3173,6 @@ export default function WalletCashierModal({
                       aria-label="Reason"
                     />
                   </div>
-
-                  {confirming && recipient && (
-                    <div className="cbc-confirmbox" role="alert">
-                      {/* THE ACCOUNT BY ITS NAME (audit C2-14). This said "Of The
-                          Club Bank" on every cashier, so an agent sending 20 of
-                          a 40 chip float read "50 Percent Of The Club Bank". */}
-                      {tab === 'claim'
-                        ? `Claim ${fmtMovement(exactRequest)} Chips From ${titleCase(recipient.name)} Into ${claimReturnLabel}?`
-                        : `That Is ${((amt / (spendBalance || 1)) * 100).toFixed(1)} Percent Of ${spentAccount}. Send ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)}?`}
-                    </div>
-                  )}
 
                   {/* CANCEL / SEND ARE THE PAINTED PLATES NOW. The pair used to
                       be two drawn pills at the bottom of the scrolling body,

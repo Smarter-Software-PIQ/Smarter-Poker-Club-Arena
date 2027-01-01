@@ -1,0 +1,3 @@
+# server/src/lightning/aCompletedPostCommitEnvelopeNeverPagesAStall.law.test.ts
+
+When a single post-commit RPC timeout consumes `POST_COMMIT_BUDGET_MS` on attempt 1, `LightningHandHost.drainPostCommit` runs one bounded confirmation attempt while it holds the host table lease, and when `oldestPendingPostCommit` resolves to `null` (empty table queue) or to a `hand_number` strictly newer than `this.handNumber`, the hand's obligations are already complete and never open a false `LightningHandHost.post_commit_obligations_pending` stall alert; `LightningHandBackend.oldestPendingPostCommit` throws on database errors so an unreadable table is never confused with an empty queue.

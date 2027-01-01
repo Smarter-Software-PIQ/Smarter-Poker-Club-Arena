@@ -98,6 +98,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { loadAliases } from './migration-aliases.mjs';
+import { installInProgress } from './install-in-progress.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DIR = join(ROOT, 'supabase', 'migrations');
@@ -981,6 +982,11 @@ function main() {
       const since = MIN_AGE_HOURS > 0 ? inFlightSince(m.file) : at;
       if (MIN_AGE_HOURS > 0 && since !== null && Date.now() - since < MIN_AGE_HOURS * 3600000) {
         inFlight.push({ ...m, gone, bad });
+        continue;
+      }
+      const installing = installInProgress(m.file);
+      if (installing) {
+        console.log(`[migrations-are-live] being installed (not failed): ${m.file}: ${installing}`);
         continue;
       }
       notApplied.push({ ...m, gone, bad });

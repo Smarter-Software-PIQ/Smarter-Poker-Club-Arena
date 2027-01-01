@@ -35,6 +35,8 @@ import {
   SUCCESSOR_CLEAN_CONFIRM_MS,
   TROUBLE_SERIES_CAP,
   TournamentFreezeSignals,
+  UNOBSERVED_FORGET_MS,
+  UNWITNESSED_SILENCE_MS,
 } from './tournamentFreezeSignals.js';
 
 const ROOT = join(__dirname, '..', '..', '..');
@@ -159,6 +161,106 @@ describe('the bust wait survives the hand-off that used to erase it', () => {
     for (let at = 54 * MIN + 15_000; at <= 60 * MIN; at += 15_000)
       signals.observeBustStage(T, first, waiting(at - 53 * MIN), true, at);
     expect(signals.unrecordedBustMs(T, 60 * MIN)).toBe(MIN);
+  });
+});
+
+/**
+ * A FINISHED TOURNAMENT IS NEVER PAGED AS FROZEN (owner order, 2026-12-31).
+ *
+ * 01:49 to 02:05 Chicago on 2026-12-31 three heads-up Sit & Gos (PLO4 Heads-Up 2
+ * f632cb4e, NLH Heads-Up 1 Turbo 4d2e30b9 and 5d96876c) each finished and paid
+ * in full within two seconds of their last bust. One watchdog pass read each
+ * manager inside those two seconds and opened a bust wait; the manager left
+ * with its finished event, nothing ended the wait, and
+ * TournamentBustsNotRecorded paged "frozen" five minutes after each had ended.
+ */
+describe('a finished tournament has no bust waiting and is never paged as frozen', () => {
+  const manager = {};
+  const successor = {};
+  const SNG = 'f632cb4e-1d5c-420e-8308-436310d219f2';
+  const series = `poker_tournament_unrecorded_bust_seconds{tournament_id="${SNG}"}`;
+  const OLDEST = 'poker_tournament_unrecorded_bust_oldest_seconds';
+  const perEvent = (lines: string[]) =>
+    lines.filter((l) => l.startsWith('poker_tournament_unrecorded_bust_seconds{'));
+
+  it('the 2026-12-31 page: a wait opened two seconds before the finish is never published once the manager is gone', () => {
+    const signals = new TournamentFreezeSignals();
+    // The one pass that caught the final bust mid-recording; no manager reports again.
+    signals.observeBustStage(SNG, manager, { msBustWaiting: 1_500, msSweepInFlight: 0 }, false, 0);
+    for (let at = 15_000; at <= UNOBSERVED_FORGET_MS + MIN; at += 15_000) {
+      const lines = signals.prometheusLines(at);
+      // Past the silence bound nothing is published at any scrape; before it the wait is under a minute.
+      expect(perEvent(lines), `scrape at ${at} ms`).toEqual([]);
+      if (at >= UNWITNESSED_SILENCE_MS) expect(value(lines, OLDEST), `oldest at ${at} ms`).toBe(0);
+    }
+    // 240 seconds held for a minute is the page: at five and six minutes there is no series to hold.
+    expect(signals.witnessedUnrecordedBustMs(SNG, 5 * MIN)).toBe(0);
+    expect(signals.witnessedUnrecordedBustMs(SNG, 6 * MIN)).toBe(0);
+  });
+
+  it('a committed finish ends the wait at once, with the hand-off count', () => {
+    const signals = new TournamentFreezeSignals();
+    signals.observeBustStage(
+      SNG,
+      manager,
+      { msBustWaiting: 3 * MIN, msSweepInFlight: 0 },
+      false,
+      10 * MIN
+    );
+    signals.noteWatchdogHandoff(SNG, 'stalled_bust_stage', 10 * MIN);
+    expect(value(signals.prometheusLines(10 * MIN), series)).toBe(180);
+    signals.forget(SNG);
+    const after = signals.prometheusLines(10 * MIN + 1);
+    expect(value(after, series)).toBeUndefined();
+    expect(value(after, OLDEST)).toBe(0);
+    expect(signals.handoffsInWindow(SNG, 10 * MIN + 1)).toBe(0);
+  });
+
+  it('a real stall still pages: a live manager reporting keeps the series, and a successor continues the clock through the silence', () => {
+    const signals = new TournamentFreezeSignals();
+    for (let at = 0; at <= 5 * MIN; at += 5_000)
+      signals.observeBustStage(
+        SNG,
+        manager,
+        { msBustWaiting: MIN + at, msSweepInFlight: 0 },
+        false,
+        at
+      );
+    expect(value(signals.prometheusLines(5 * MIN), series)).toBe(360);
+    // Handed on: two minutes with no manager, withheld, not erased.
+    expect(value(signals.prometheusLines(7 * MIN), series)).toBeUndefined();
+    signals.observeBustStage(
+      SNG,
+      successor,
+      { msBustWaiting: 2_000, msSweepInFlight: 2_000 },
+      false,
+      7 * MIN
+    );
+    expect(value(signals.prometheusLines(7 * MIN), series)).toBe(480);
+  });
+
+  it('the manager ends its own bust clock where the finish commits, and GameServer forgets a finished event before it observes it', () => {
+    const eliminations = read('server/src/tournament/TournamentManagerEliminations.ts');
+    const commits = eliminations.split('this.committedFinishReceipt = receipt;').length - 1;
+    expect(commits).toBeGreaterThanOrEqual(2);
+    // Every place the finish receipt is committed also ends the bust clock.
+    expect(
+      eliminations.split('this.noteFinishCommitted();\n    this.committedFinishReceipt = receipt;')
+        .length - 1
+    ).toBe(commits);
+    expect(eliminations).toMatch(
+      /private noteFinishCommitted\(\): void \{\s*this\.finishCommitted = true;\s*this\.bustAwaitingSinceMs = 0;\s*this\.knockoutWaits\?\.clear\(\);\s*\}/
+    );
+    // The latch is never cleared: nothing assigns it false after its declaration.
+    expect(eliminations.split('this.finishCommitted = ').length - 1).toBe(1);
+    const server = read('server/src/GameServer.ts');
+    expect(server).toMatch(
+      /if \(manager\.hasCommittedFinish\?\.\(\) === true\) tournamentFreezeSignals\.forget\(tournamentId\);\s*else if \(manager\.isRunning\?\.\(\) !== false\)\s*tournamentFreezeSignals\.observeBustStage\(/
+    );
+    // The published number is the witnessed one, for the named series and the oldest alike.
+    const source = read('server/src/observability/tournamentFreezeSignals.ts');
+    expect(source).toContain('this.witnessedUnrecordedBustMs(id, now)');
+    expect(source).not.toContain('Math.max(0, now - wait.since)] as const');
   });
 });
 

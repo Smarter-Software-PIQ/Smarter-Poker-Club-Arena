@@ -1,0 +1,8 @@
+{
+  "path": "src/utils/clubIdResolver.ts",
+  "why": "Two old web addresses, kings-club and shark-club, that must keep opening the same club.",
+  "standaloneGets": "Its own web address, looked up from its own row.",
+  "asks": {
+    "uses: KINGS_CLUB_UUID": 1
+  }
+}

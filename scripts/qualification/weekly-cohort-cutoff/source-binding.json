@@ -298,8 +298,8 @@
       "sha256": "0d963d68abc79558029bd3a44069f851c03ccfa882b041dc785e280261027b54"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 163568,
-      "sha256": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f"
+      "bytes": 167634,
+      "sha256": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3296,6 +3296,66 @@
         "current": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f",
         "previousBytes": 163345,
         "currentBytes": 163568
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "pinnedImageKeepsPackages_20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains one actions/cache step and one env line before each of the two builds of the native qualification image. No proof, command, fixture or condition changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f",
+        "current": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
+        "previousBytes": 163568,
+        "currentBytes": 164133
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fasterRuns_20261231": {
+    "reason": "Reviewed exact diff of the changes job of ci.yml: heavy-slots.mjs moves after the plan and reads the outputs of the classifier, tier and plan steps, and one step records when the job had its machine. No classification, output, admission condition, accounting step or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
+        "current": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "previousBytes": 164133,
+        "currentBytes": 164687
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "lightPullRequestsHeavyMergeGroups20261231": {
+    "reason": "Reviewed exact diff of ci.yml: the changes job gains the output light and the step mode, which starts only for a pull request while the repository variable MAIN_MERGE_QUEUE is on; the light rule sits beside the draft rule in the 14 held-back job conditions, accounting_postgres among them; the gates and the report excuse a skipped suite on a light run through LIGHT_DEFERRED; fixture-native-gate.mjs takes the same answer for the two runtime probes. With the variable unset light is empty and every condition and gate evaluates as before. No accounting step, matrix or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "current": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "previousBytes": 164687,
+        "currentBytes": 166471
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftRunHasItsOwnGroup_20270101": {
+    "reason": "Reviewed exact diff: ci.yml globalContext only. A draft pull request's run gets its own concurrency group (suffix -draft), with the comment that explains it. No accounting job, step, command, input or classifier flag differs in the projection.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "current": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4",
+        "previousBytes": 166471,
+        "currentBytes": 167634
       }
     ],
     "financialRecertification": false,

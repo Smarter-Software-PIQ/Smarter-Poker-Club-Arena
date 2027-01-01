@@ -1593,6 +1593,28 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           </button>
         )}
 
+        {/* Edit Lobby Design (Dan 2027-01-01): "move the "edit lobby design" to the
+            hamburger menu." It stood on the lobby itself. The owner's own, as there. */}
+        {clubRole === 'owner' && workspace.clubUUID && clubId !== DIAMOND_ARENA_SLUG && (
+          <button
+            type="button"
+            className={styles.navItem}
+            onClick={() => handleNavigate(`/clubs/${workspace.clubUUID}/settings#settings-lobby`)}
+            aria-label="Edit Lobby Design"
+          >
+            <DrawerIcon label={'Lobby Design Setup'} />
+            <span>
+              <span className={styles.navLabel}>Edit Lobby Design</span>
+              <span className={styles.navDescription}>
+                Choose The Header And The Cash Game Look Of Your Lobby
+              </span>
+            </span>
+            <span className={styles.navArrow} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        )}
+
         {/* Notes are private to their author: a signed-out visitor has none. */}
         {user?.id && (
           <button
@@ -2169,7 +2191,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
           currentAvatarUrl={avatarUrl || DEFAULT_POKER_AVATAR_URL}
-          isVip={isVIP}
         />
       )}
 

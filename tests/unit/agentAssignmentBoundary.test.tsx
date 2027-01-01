@@ -30,6 +30,8 @@ vi.mock('../../src/utils/fetchAllRows', () => ({
     { user_id: 'player', role: 'player', agent_id: 'source' },
     { user_id: 'source', role: 'agent', agent_id: null },
     { user_id: 'target', role: 'super_agent', agent_id: null },
+    { user_id: 'owner', role: 'owner', agent_id: null },
+    { user_id: 'cohost', role: 'co_owner', agent_id: null },
   ],
 }));
 vi.mock('../../src/services/AgentAssignmentService', () => ({
@@ -63,6 +65,8 @@ beforeEach(() => {
           { id: 'player', alias: 'Player One' },
           { id: 'source', alias: 'Source Agent' },
           { id: 'target', alias: 'Target Agent' },
+          { id: 'owner', alias: 'Club Owner' },
+          { id: 'cohost', alias: 'Co Host' },
         ],
         error: null,
       }),
@@ -103,6 +107,20 @@ describe('assignment access and safe retry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry Same Assignment' }));
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith('1 Members Reassigned'));
     expect(state.assign.mock.calls[1]).toEqual(first);
+  });
+  // Dan, 2026-12-31: the owner must be able to take a player or agent back.
+  it('offers the club owner as a destination and never a co-owner the review refuses', async () => {
+    render(<AgentAssignmentPanel clubId="club" />);
+    const destination = await screen.findByLabelText('Destination Agent');
+    const offered = Array.from(destination.querySelectorAll('option')).map((o) => o.value);
+    expect(offered).toEqual(expect.arrayContaining(['owner', 'source', 'target']));
+    expect(offered).not.toContain('cohost');
+    fireEvent.change(screen.getByLabelText('Current Agent'), { target: { value: 'source' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Select All Shown' }));
+    fireEvent.change(destination, { target: { value: 'owner' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review Assignment Or Transfer' }));
+    await screen.findByRole('button', { name: 'Confirm Transfer' });
+    expect(state.preview).toHaveBeenCalledWith('club', ['player'], 'owner', 'source');
   });
   it('requires a new review after a stale hierarchy refusal', async () => {
     state.assign.mockRejectedValueOnce({

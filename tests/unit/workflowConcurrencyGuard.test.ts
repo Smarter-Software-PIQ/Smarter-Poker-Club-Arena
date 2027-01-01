@@ -42,6 +42,7 @@ const NEVER_CANCEL = [
   'money-trigger-recovery.yml',
   'post-deploy-e2e.yml',
   'engine-drill.yml',
+  'engine-owner-restart.yml',
   'engine-rollback-drill.yml',
   'main-rewind-guard.yml',
 ];

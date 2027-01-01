@@ -54,7 +54,8 @@ const IncomingCallAlertHost = lazyWithRetry(
 );
 import UnionSkinGuard from './components/common/UnionSkinGuard';
 import LastClubTracker from './components/common/LastClubTracker';
-import WaitlistBanner from './components/common/WaitlistBanner';
+// Out of the entry chunk; it mounts together with the listener it shows.
+const WaitlistBanner = lazyWithRetry(() => import('./components/common/WaitlistBanner'));
 
 // Intro Video — lazy-loaded (only shown once per session, not needed for initial paint)
 const IntroVideo = lazyWithRetry(() => import('./components/IntroVideo'));
@@ -79,7 +80,9 @@ const ConnectionStatusBar = lazyWithRetry(() => import('./components/ConnectionS
 import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
-import { SignUpHost } from './components/tournament/signUpDialog';
+const SignUpHost = lazyWithRetry(() =>
+  import('./components/tournament/signUpDialog').then((m) => ({ default: m.SignUpHost }))
+);
 const MaintenanceBreakDialogHost = lazyWithRetry(() =>
   import('./components/tournament/maintenanceBreakDialog').then((m) => ({
     default: m.MaintenanceBreakDialogHost,
@@ -127,6 +130,9 @@ const MaintenanceClockSync = lazyWithRetry(
    when no table, unsaved work or cashier step can be lost. Lazy: nothing in
    it is needed for first paint. */
 const NewVersionBanner = lazyWithRetry(() => import('./components/common/NewVersionBanner'));
+const LiveWaitlistWarmupStrip = lazyWithRetry(
+  () => import('./components/common/LiveWaitlistWarmupStrip')
+);
 const PushSubscriptionSync = lazyWithRetry(
   () => import('./components/notifications/PushSubscriptionSync')
 );
@@ -382,6 +388,10 @@ const DiamondStaffDeskPage = lazyWithRetry(() => import('./pages/admin/DiamondSt
    reveal's charge through the audited staff door. PlatformStaffGuard closes
    the route; fn_staff_correct_rabbit_hunt_charge checks staff again. */
 const MoneyFreezePage = lazyWithRetry(() => import('./pages/admin/MoneyFreezePage'));
+/* Live Tournament Health (owner order 2026-12-30): every running tournament
+   and whether its tables are dealing. The database returns rows only to the
+   people who run the club, so the route needs sign-in and nothing else. */
+const TournamentHealthPage = lazyWithRetry(() => import('./pages/admin/TournamentHealthPage'));
 const RabbitHuntDeskPage = lazyWithRetry(() => import('./pages/admin/RabbitHuntDeskPage'));
 /* Smarter HUD Desk (2026-12-06, wave 3): platform staff run the HUD rollout (beta list, removals,
    problem reports). PlatformStaffGuard closes the route; every database door checks staff again. */
@@ -753,7 +763,9 @@ function FullApp() {
           goes through useTournamentRegistration, which awaits this imperatively,
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
-        <SignUpHost />
+        <Suspense fallback={null}>
+          <SignUpHost />
+        </Suspense>
         <Suspense fallback={null}>
           <MaintenanceBreakDialogHost />
         </Suspense>
@@ -792,6 +804,9 @@ function FullApp() {
         <Suspense fallback={null}>
           <NewVersionBanner />
         </Suspense>
+        <Suspense fallback={null}>
+          <LiveWaitlistWarmupStrip />
+        </Suspense>
         {/* Accessibility: Skip to main content link */}
         <a href="#main-content" className="skip-link">
           Skip To Main Content
@@ -817,6 +832,8 @@ function FullApp() {
             </Suspense>
           )}
           <Suspense fallback={null}>
+            {/* One boundary: the banner is subscribed before the listener can speak. */}
+            <WaitlistBanner playing={playing} />
             <GlobalWaitlistListener />
           </Suspense>
           <Suspense fallback={null}>
@@ -825,7 +842,6 @@ function FullApp() {
           <Suspense fallback={null}>
             <IncomingCallAlertHost />
           </Suspense>
-          <WaitlistBanner playing={playing} />
           {/* Offline Banner — subtle amber bar, only for navigator.onLine === false.
               2026-09-04 (disconnect audit item 7): NOT over a table. Dan: "all
               disconnection, reconnecting messages should be on the table, not
@@ -844,8 +860,8 @@ function FullApp() {
                 left: 0,
                 right: 0,
                 zIndex: 9999,
-                background: 'linear-gradient(135deg, #92400e 0%, #78350f 100%)',
-                color: '#fbbf24',
+                background: 'linear-gradient(135deg, #3a0d14 0%, #26070c 100%)',
+                color: '#ff8a93',
                 textAlign: 'center',
                 padding: '6px 16px',
                 fontSize: '0.75rem',
@@ -2698,6 +2714,16 @@ function FullApp() {
                           <MoneyFreezePage />
                         </PageErrorBoundary>
                       </PlatformStaffGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="tournament-health"
+                  element={
+                    <AuthGuard>
+                      <PageErrorBoundary pageName="Tournament Health">
+                        <TournamentHealthPage />
+                      </PageErrorBoundary>
                     </AuthGuard>
                   }
                 />

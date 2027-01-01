@@ -15,6 +15,7 @@ import {
 } from './tableSettingIntents';
 import { reportError } from '../utils/errorReporter';
 import { rosterSearchKey } from './rosterCache';
+import type { RosterAnchor } from '../hooks/useRosterWindow';
 import type { RosterFilter, RosterSort } from '../services/ClubRosterService';
 
 export type RosterColumn = 'downlines' | 'wallets' | 'fees' | 'activity';
@@ -30,6 +31,12 @@ export interface RosterReturnPosition {
   workspace: RosterWorkspace;
   viewportTop: number;
   windowTop: number;
+  /** The players on screen, top first, each with its place against the list's
+   * top edge. Pixels alone name a different player once the cards above are
+   * estimated again; they remain the fallback (and all an older save has). */
+  players?: RosterAnchor[];
+  /** The first of those players' row in the loaded list, before a promo filter. */
+  row?: number;
 }
 const workspaceRevisions = new Map<string, number>();
 const FILTERS = [
@@ -47,7 +54,9 @@ const FILTERS = [
 const SORTS = ['newest', 'oldest', 'hierarchy', 'activity', 'name', 'downlines', 'wallet', 'fees'];
 export const ROSTER_COLUMNS: RosterColumn[] = ['downlines', 'wallets', 'fees', 'activity'];
 export const ROSTER_ROW_HEIGHT = 123;
-export const MAX_ROSTER_RETURN_TOP = ROSTER_ROW_HEIGHT * 10_000;
+const MAX_ROSTER_RETURN_ROWS = 10_000;
+export const MAX_ROSTER_RETURN_TOP = ROSTER_ROW_HEIGHT * MAX_ROSTER_RETURN_ROWS;
+const MAX_ROSTER_ANCHORS = 12;
 /* Fees lead, wallets are opt-in: Player Management always shows fees
    generated, never a wallet balance by default (Dan, 2026-10-14). */
 export const DEFAULT_ROSTER_COLUMNS: RosterColumn[] = ['fees', 'downlines', 'activity'];
@@ -205,6 +214,32 @@ export function writeRosterWorkspace(
   );
   void saveWorkspace(viewer, club, safe, id);
 }
+/** The optional half of a saved position: anything malformed is dropped whole,
+ * and the pixels still apply. */
+function decodeAnchors(
+  players: unknown,
+  row: unknown
+): Pick<RosterReturnPosition, 'players' | 'row'> {
+  if (!Array.isArray(players) || players.length === 0) return {};
+  const kept = players.slice(0, MAX_ROSTER_ANCHORS) as Array<Partial<RosterAnchor> | null>;
+  if (
+    !kept.every(
+      (p) =>
+        typeof p?.user_id === 'string' &&
+        p.user_id.length > 0 &&
+        p.user_id.length <= 64 &&
+        typeof p.offset === 'number' &&
+        Math.abs(p.offset) <= 5_000
+    )
+  )
+    return {};
+  return {
+    players: (kept as RosterAnchor[]).map(({ user_id, offset }) => ({ user_id, offset })),
+    ...(Number.isInteger(row) && (row as number) >= 0 && (row as number) <= MAX_ROSTER_RETURN_ROWS
+      ? { row: row as number }
+      : {}),
+  };
+}
 export function writeRosterReturnPosition(
   viewer: string,
   club: string,
@@ -221,6 +256,7 @@ export function writeRosterReturnPosition(
         workspace,
         viewportTop: Math.min(MAX_ROSTER_RETURN_TOP, Math.max(0, position.viewportTop)),
         windowTop: Math.min(MAX_ROSTER_RETURN_TOP, Math.max(0, position.windowTop)),
+        ...decodeAnchors(position.players, position.row),
       })
     );
   } catch {
@@ -249,7 +285,14 @@ export function takeRosterReturnPosition(
       !validOffset(v.windowTop)
     )
       return null;
-    return { version: 1, entryKey, workspace, viewportTop: v.viewportTop, windowTop: v.windowTop };
+    return {
+      version: 1,
+      entryKey,
+      workspace,
+      viewportTop: v.viewportTop,
+      windowTop: v.windowTop,
+      ...decodeAnchors(v.players, v.row),
+    };
   } catch {
     return null;
   }

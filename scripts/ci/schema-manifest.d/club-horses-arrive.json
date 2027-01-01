@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270101202711: the service-only door that brings a borrowed Horse to a club outside every union.",
+  "tables": [],
+  "functions": ["fn_club_horses_arrive"]
+}

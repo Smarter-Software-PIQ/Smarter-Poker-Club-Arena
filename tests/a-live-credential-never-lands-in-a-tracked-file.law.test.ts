@@ -212,7 +212,7 @@ describe('a live credential never lands in this public repository', () => {
     );
 
     const typecheck = ci.slice(ci.indexOf('\n  typecheck:'), ci.indexOf('\n  typecheck_compile:'));
-    expect(typecheck).toContain('name: TypeScript Check');
+    expect(typecheck).toMatch(/^ {4}name: .*'TypeScript Check' \}\}$/m);
     expectTypecheckWaitsForCredentialScan(ci);
     expect(typecheck).toContain('CREDENTIAL_RESULT: ${{ needs.credential_gate.result }}');
     expect(typecheck).toContain('run: node scripts/ci/fixture-native-gate.mjs');

@@ -1,0 +1,8 @@
+{
+  "path": "src/services/TableService.ts",
+  "why": "Lists the tables of the union with the club.",
+  "standaloneGets": "Its own tables.",
+  "asks": {
+    "unionId": 4
+  }
+}

@@ -117,6 +117,8 @@ import {
   guaranteedMttWaitApplies,
   humanDemandSupplySettingsFrom,
 } from './services/humanDemandHorseSupply.js';
+import { stallWatchExposition } from './observability/stallWatchExposition.js';
+import { horseFieldSettingsFrom } from './services/horseFieldFitsTheGuarantee.js';
 import { readTournamentDemandNow, tournamentEntryState } from './services/tournamentHumanEntry.js';
 import { engineRuntimeSettings } from './engine/runtimeSettings/index.js';
 import { synchronizedBreakCallAt } from './tournament/cutoverHourBreak.js';
@@ -134,6 +136,7 @@ import {
   bindToProcessRoot,
 } from './services/supabase/dataActorContext.js';
 import { tournamentFreezeSignals } from './observability/tournamentFreezeSignals.js';
+import { KnockoutRecoveryPauses } from './tournament/knockoutRecoveryPause.js';
 import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
@@ -492,6 +495,7 @@ import {
   selectOrphanClaims,
   selectRunningResumes,
 } from './tournamentResumeBudget.js';
+import { EventsKnownToHaveDealt } from './tournament/eventsKnownToHaveDealt.js';
 import {
   QuarantinedTournamentManagers,
   QUARANTINE_SELF_REPAIR_ATTEMPT,
@@ -818,6 +822,17 @@ const FINALIZED_FINISH_RETRY_MS = 5 * 60_000;
  * healthy gap between hands.
  */
 const STALL_SAMPLE_FLOOR_MS = 30_000;
+/**
+ * How long a table has stopped for the people sitting at it, which is what the
+ * stall watch is told. A table retrying a step that never gets through, or still
+ * saving the result of its last hand, is alive
+ * for the reaper and the liveness verdict, which keep reading msSinceProgress.
+ */
+const msStopped = (t: {
+  msSinceProgress: number;
+  msInABlockedStep?: number;
+  settlementAgeMs?: number | null;
+}): number => Math.max(t.msSinceProgress, t.msInABlockedStep ?? 0, t.settlementAgeMs ?? 0);
 /**
  * How many stalled (or undealable) tables keep a per-table sample.
  *
@@ -2047,6 +2062,8 @@ export class GameServer {
    * most recent tournament to start its countdown, `tournaments` how many
    * have started one in that break. Published on /health and /metrics so a
    * slow break start is a number, not a screenshot. Identification only.
+   * Cleared to "no observation" when the next break is called, tournaments
+   * in it or not (2026-12-31, beginBreakLastHandWait).
    */
   private breakLastHandWait = {
     breakGeneration: 0,
@@ -2641,6 +2658,15 @@ export class GameServer {
   private tournamentEngines: Map<string, TournamentManager> = new Map();
   /** Cursor for the existing bounded never-dealt candidate pass; no new timer. */
   private neverDealtCandidateCursor: string | null = null;
+  /**
+   * RUNNING events proved to have dealt a hand; the never-dealt sweep skips
+   * them. Built on first use: harnesses assemble a GameServer from the
+   * prototype, where field initializers never run.
+   */
+  private eventsKnownToHaveDealtOwned?: EventsKnownToHaveDealt;
+  private get eventsKnownToHaveDealt(): EventsKnownToHaveDealt {
+    return (this.eventsKnownToHaveDealtOwned ??= new EventsKnownToHaveDealt());
+  }
   /**
    * When each installed manager was admitted. The never-dealt sweep measures a
    * manager's idleness from here, not from the event's started_at: an event
@@ -4658,6 +4684,16 @@ export class GameServer {
   static readonly DARK_TOURNAMENT_REBUILD_EVERY_MS = 30 * 60 * 1000;
   static readonly FAILING_RESUME_PAGE_AFTER_MS = 10 * 60 * 1000;
   static readonly FAILING_RESUME_PAGE_EVERY_MS = 30 * 60 * 1000;
+  /**
+   * How old the last good settle of the resume streaks may be for the failing
+   * resume page to speak (2026-12-31). The RUNNING board is read on every
+   * discovery pass, TOURNAMENT_DISCOVERY_INTERVAL (5 s) apart, and the pager
+   * runs once a minute; two minutes is two pager passes and about twenty-four
+   * board reads, so one slow pass never silences a true page and a board that
+   * has been unreadable for longer than that says nothing about what is
+   * RUNNING. See pageLongFailingResumes.
+   */
+  static readonly FAILING_RESUME_BOARD_FRESH_MS = 2 * 60 * 1000;
   /** Last fn_tournament_money_conservation pass (2026-08-27 phase 3). */
   private lastConservationAt = 0;
   /** Last fn_detect_results_without_a_hand pass (2026-09-01 phase 7). */
@@ -6623,6 +6659,29 @@ export class GameServer {
      */
     const DRAIN_BUDGET_MS = 12_000;
     const DRAIN_POLL_MS = 250;
+    /**
+     * A TABLE THE DRAIN PARKED STAYS PARKED UNTIL IT IS STOPPED (Nightly 35K
+     * restart, December 30 2026).
+     *
+     * The pause below carried DRAIN_BUDGET_MS as its own safety timeout, and
+     * that timeout is counted from the moment each table parks, not from the
+     * start of the drain. The drain window is the same twelve seconds, so the
+     * first tables to park timed out just as it closed, and the rest in the
+     * seconds after it, while shutdown still had its lease renewal, its
+     * lifecycle drain and every dealer and manager stop to run. Measured at
+     * 21:25:37 Chicago: the first table parked 3.9 s into shutdown, the drain
+     * ended at 15.8 s, and from 15.9 s to 20.0 s seventeen tables logged
+     * "Pause safety timeout after 12s - resuming to avoid a wedged table" and
+     * went back to dealing (five hand-number allocations, a run-it-twice
+     * offer) into the stop that began at 20.0 s. A shutdown that had already
+     * waited for those hands to finish then opened new ones and cut them.
+     *
+     * The wait for hands to finish is still DRAIN_BUDGET_MS. The hold on a
+     * table that has parked is longer than the whole shutdown can last
+     * (index.ts SHUTDOWN_DEADLINE_MS exits the process first), so the only
+     * thing that ends it is the stop it was parked for.
+     */
+    const SHUTDOWN_PARK_HOLD_MS = 120_000;
     const engineTableIds = [...this.tableEngines.keys()];
     const engines = [...this.tableEngines.values()];
     const cashLeaseClaimsByTable = new Map(this.directTablePendingLeaseReleases);
@@ -6645,7 +6704,7 @@ export class GameServer {
       for (const engine of engines) {
         try {
           // A drain is stopping the process: do not start another hand.
-          engine.pauseAfterHand(DRAIN_BUDGET_MS, { beforeNextHand: true });
+          engine.pauseAfterHand(SHUTDOWN_PARK_HOLD_MS, { beforeNextHand: true });
         } catch {
           /* a table that cannot be asked to pause is stopped below regardless */
         }
@@ -7546,6 +7605,124 @@ export class GameServer {
     };
   }
 
+  // ── The lines /metrics and /metrics/stall-watch both carry. One writer each,
+  // so the two answers cannot say different things about the same fleet.
+
+  /** Dealable tables with no progress for STALL_SAMPLE_FLOOR_MS, worst first, uncapped. */
+  private tablesPastStallFloor(liveness: ReturnType<GameServer['tableLivenessSnapshot']>) {
+    return liveness
+      .filter(
+        (t) => t.dealable >= 2 && !t.liveDecisionClock && msStopped(t) >= STALL_SAMPLE_FLOOR_MS
+      )
+      .sort((a, b) => msStopped(b) - msStopped(a));
+  }
+
+  /**
+   * A TABLE WITH NO DEALER HAS STOPPED TOO (freeze rehearsal, 2027-01-01).
+   *
+   * A hand that could not be saved ends its engine, and while the row stays locked
+   * every replacement dies before it is ready. Such a table has no seats loaded,
+   * so it is dealable 0 and outside the filter above: for seven minutes eight
+   * players sat at a dead table, the rest of the event dealt on, and no number
+   * anywhere said so. The stuck-table watchdog already knows since when each table
+   * has had no running dealer; the stall watch is now told. A table of an event
+   * that is over is not one: nobody is waiting there.
+   */
+  private tournamentTablesWithNoDealer(
+    now: number
+  ): Array<{ tableId: string; paused: boolean; msSinceProgress: number }> {
+    const over = new Set<string>();
+    for (const manager of this.tournamentEngines?.values() ?? [])
+      if (manager.hasCommittedFinish?.() === true || manager.hasCommittedCancellation?.() === true)
+        for (const tableId of manager.getTableIds?.() ?? []) over.add(tableId);
+    return [...(this.stuckTournamentTableSince ?? [])]
+      .filter(([tableId, since]) => !over.has(tableId) && now - since >= STALL_SAMPLE_FLOOR_MS)
+      .map(([tableId, since]) => ({ tableId, paused: false, msSinceProgress: now - since }));
+  }
+
+  /** Every stopped table the stall watch is told about, worst first, uncapped. */
+  private stoppedTables(
+    liveness: ReturnType<GameServer['tableLivenessSnapshot']>
+  ): Array<{ tableId: string; paused: boolean; msSinceProgress: number }> {
+    const stalled = this.tablesPastStallFloor(liveness);
+    const known = new Set(stalled.map((t) => t.tableId));
+    return [
+      ...stalled,
+      ...this.tournamentTablesWithNoDealer(Date.now()).filter((t) => !known.has(t.tableId)),
+    ].sort((a, b) => msStopped(b) - msStopped(a));
+  }
+
+  private fleetTablesStalledLines(count: number): string[] {
+    return [
+      '# HELP poker_fleet_tables_stalled Dealable tables (two or more seats that can be dealt) that have made no observable progress for at least 30s; a table below its deal minimum is waiting, not stalled',
+      '# TYPE poker_fleet_tables_stalled gauge',
+      `poker_fleet_tables_stalled ${count}`,
+    ];
+  }
+
+  private tableMsSinceProgressLines(
+    samples: ReadonlyArray<{
+      tableId: string;
+      paused: boolean;
+      msSinceProgress: number;
+      msInABlockedStep?: number;
+      settlementAgeMs?: number | null;
+    }>
+  ): string[] {
+    return [
+      '# HELP poker_table_ms_since_progress Milliseconds since this table last made observable progress (stalled tables only); paused="1" marks a table stopped on purpose by a pause authority (hand-for-hand, break, deal hold)',
+      '# TYPE poker_table_ms_since_progress gauge',
+      ...samples.map(
+        // 2026-10-31: the database stall watch reads this per-table line and
+        // cannot otherwise tell a hand-for-hand or break pause from a stall.
+        (t) =>
+          `poker_table_ms_since_progress{table_id="${t.tableId}",paused="${t.paused ? 1 : 0}"} ${msStopped(t)}`
+      ),
+    ];
+  }
+
+  private engineInfoLines(): string[] {
+    return [
+      '# HELP poker_engine_info Always 1. Labels identify the process answering this scrape.',
+      '# TYPE poker_engine_info gauge',
+      `poker_engine_info{instance_id="${INSTANCE_ID}",pid="${process.pid}",version="${ENGINE_RELEASE_IDENTITY.version}"} 1`,
+    ];
+  }
+
+  private maintenanceBreakActiveLines(): string[] {
+    return [
+      '# HELP poker_maintenance_break_active 1 while the scheduled :55 maintenance break is running',
+      '# TYPE poker_maintenance_break_active gauge',
+      `poker_maintenance_break_active ${this.maintenanceBreak.isActive() ? 1 : 0}`,
+    ];
+  }
+
+  /**
+   * `GET /metrics/stall-watch` (2026-12-31): the part of /metrics the database
+   * stall watch reads, and nothing else. The watch asks every ten seconds and
+   * used to be sent the whole exposition, 331 KB built on this thread and
+   * 0.65 s on the wire, to read about ten numbers out of it. The families are
+   * named in observability/stallWatchExposition.ts beside the test that holds
+   * them to what the two database readers parse.
+   */
+  getStallWatchMetrics(): string {
+    const stalledTables = this.stoppedTables(this.tableLivenessSnapshot());
+    let activeTables = 0;
+    for (const engine of this.tableEngines.values()) {
+      activeTables += engine.telemetry.activeTableCount();
+    }
+    return stallWatchExposition([
+      ...EngineTelemetry.activeTablesLines(activeTables),
+      ...EngineTelemetry.uptimeLines(),
+      ...this.maintenanceBreakActiveLines(),
+      ...this.fleetTablesStalledLines(stalledTables.length),
+      ...this.tableMsSinceProgressLines(stalledTables.slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP)),
+      ...this.engineInfoLines(),
+      ...eventDbBulkheadPrometheusLines(),
+      ...tournamentFreezeSignals.prometheusLines(),
+    ]);
+  }
+
   /**
    * Bible V8 §10.4: Aggregate Prometheus metrics from all table engines.
    * Returns Prometheus text exposition format for /metrics endpoint.
@@ -7588,12 +7765,8 @@ export class GameServer {
        progress clock is expected to show tens of seconds. Only a table that
        could deal and did not is a stall, which is the definition the liveness
        verdict and the alerts already use. */
-    const stalledSamples = liveness
-      .filter(
-        (t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS
-      )
-      .sort((a, b) => b.msSinceProgress - a.msSinceProgress)
-      .slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
+    const stalledTables = this.stoppedTables(liveness);
+    const stalledSamples = stalledTables.slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
     const undealableSamples = liveness
       .filter((t) => t.dealable <= 0)
       .slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
@@ -7757,9 +7930,7 @@ export class GameServer {
       // (deal rate, hands/min, fleet floor) can carry `unless
       // poker_maintenance_break_active == 1` instead of firing hourly about a
       // stop we scheduled on purpose.
-      '# HELP poker_maintenance_break_active 1 while the scheduled :55 maintenance break is running',
-      '# TYPE poker_maintenance_break_active gauge',
-      `poker_maintenance_break_active ${this.maintenanceBreak.isActive() ? 1 : 0}`,
+      ...this.maintenanceBreakActiveLines(),
       '# HELP poker_maintenance_break_remaining_ms Milliseconds of break left; 0 outside a break',
       '# TYPE poker_maintenance_break_remaining_ms gauge',
       `poker_maintenance_break_remaining_ms ${this.maintenanceBreak.remainingMs()}`,
@@ -7898,9 +8069,7 @@ export class GameServer {
       '# HELP poker_fleet_table_stall_max_ms Milliseconds since the least-recently-progressed table that should be dealing (two or more dealable seats, not paused by design inside its bound) made progress',
       '# TYPE poker_fleet_table_stall_max_ms gauge',
       `poker_fleet_table_stall_max_ms ${fleetStallMaxMs(liveness)}`,
-      '# HELP poker_fleet_tables_stalled Dealable tables (two or more seats that can be dealt) that have made no observable progress for at least 30s; a table below its deal minimum is waiting, not stalled',
-      '# TYPE poker_fleet_tables_stalled gauge',
-      `poker_fleet_tables_stalled ${liveness.filter((t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS).length}`,
+      ...this.fleetTablesStalledLines(stalledTables.length),
       '# HELP poker_fleet_dealable_seats Seats able to be dealt into, summed across every table',
       '# TYPE poker_fleet_dealable_seats gauge',
       `poker_fleet_dealable_seats ${liveness.reduce((sum, t) => sum + t.dealable, 0)}`,
@@ -7910,14 +8079,7 @@ export class GameServer {
       '# HELP poker_fleet_per_table_liveness_samples Per-table liveness samples this exposition carries',
       '# TYPE poker_fleet_per_table_liveness_samples gauge',
       `poker_fleet_per_table_liveness_samples ${stalledSamples.length + undealableSamples.length}`,
-      '# HELP poker_table_ms_since_progress Milliseconds since this table last made observable progress (stalled tables only); paused="1" marks a table stopped on purpose by a pause authority (hand-for-hand, break, deal hold)',
-      '# TYPE poker_table_ms_since_progress gauge',
-      ...stalledSamples.map(
-        // 2026-10-31: the database stall watch reads this per-table line and
-        // cannot otherwise tell a hand-for-hand or break pause from a stall.
-        (t) =>
-          `poker_table_ms_since_progress{table_id="${t.tableId}",paused="${t.paused ? 1 : 0}"} ${t.msSinceProgress}`
-      ),
+      ...this.tableMsSinceProgressLines(stalledSamples),
       '# HELP poker_table_dealable_seats Seats able to be dealt into on this table (undealable tables only)',
       '# TYPE poker_table_dealable_seats gauge',
       ...undealableSamples.map(
@@ -7928,9 +8090,7 @@ export class GameServer {
       // hostname Prometheus scrapes whichever the proxy picks and silently
       // averages two different realities. The instance label makes the series
       // distinct: two live `instance_id` values on this job IS the alert.
-      '# HELP poker_engine_info Always 1. Labels identify the process answering this scrape.',
-      '# TYPE poker_engine_info gauge',
-      `poker_engine_info{instance_id="${INSTANCE_ID}",pid="${process.pid}",version="${ENGINE_RELEASE_IDENTITY.version}"} 1`,
+      ...this.engineInfoLines(),
       '# HELP poker_lease_conflicts Tables this instance was refused because another engine holds them',
       '# TYPE poker_lease_conflicts gauge',
       `poker_lease_conflicts ${leaseDiagnostics().conflictCount}`,
@@ -8102,6 +8262,9 @@ export class GameServer {
       // observability/tournamentFreezeSignals.ts): watchdog hand-offs in ten
       // minutes and the bust wait across generations.
       ...tournamentFreezeSignals.prometheusLines(),
+      // The announced pause an event takes once its restart budget is spent
+      // (2026-12-31, tournament/knockoutRecoveryPause.ts).
+      ...(this.knockoutRecoveryPauses?.prometheusLines() ?? []),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
@@ -8451,7 +8614,30 @@ export class GameServer {
       string,
       { gameFormat: 'mtt' | 'spin' | 'sng'; clubId: string | null; satellite: boolean }
     >();
+    /* THE STOPPED TABLES OF AN EVENT THAT IS OVER ARE NOT STALLED TABLES
+       (2026-12-31). A manager stop that fails after its table engines have
+       stopped (retained time-bank custody, a refused seat-move certificate)
+       throws before it unregisters them, and a committed finish whose cleanup
+       cannot release a table leaves it the same way: stopped, still
+       registered, still holding the seats it last loaded, under a manager
+       that stays in the map on its quarantine retry. A stopped engine
+       answers dealableCount() and msSinceProgress() from that leftover
+       memory, and nothing below asked whether it was running, so the final
+       table of a chopped event or the tables of a cancelled one were counted
+       as tables that should be dealing and were not: poker_stalled_tables
+       (PokerTablesFrozen), the fleet stall maximum, the per-table stall
+       samples, the liveness verdict and the deal-rate verifier's list.
+
+       Only an event its own manager says is over is left out: the finish is
+       committed (every place paid) or the cancellation is (every refund
+       settled). Nobody is waiting for a card there. The stopped table of an
+       event that is still RUNNING is a table with players and no dealer, and
+       it keeps counting exactly as before. The table stays in the snapshot,
+       so the not-running gauges still show it until its manager is gone. */
+    const tablesOfEndedEvents = new Set<string>();
     for (const manager of this.tournamentEngines.values()) {
+      if (manager.hasCommittedFinish?.() === true || manager.hasCommittedCancellation?.() === true)
+        for (const tableId of manager.getTableIds?.() ?? []) tablesOfEndedEvents.add(tableId);
       const gameFormat = manager.getPublicLiveTableFormat();
       if (!gameFormat) continue;
       const clubId = manager.getPublicLiveTableClubId();
@@ -8463,6 +8649,10 @@ export class GameServer {
 
     return [...this.tableEngines].map(([id, engine]) => {
       const tournament = tournamentDescriptorByTableId.get(id);
+      const running = engine.isRunning();
+      // Stopped, and its event is over: the seats it remembers are nobody's
+      // to deal to (see the note above).
+      const stoppedAfterItsEventEnded = !running && tablesOfEndedEvents.has(id);
       return {
         tableId: id,
         // Public category and club scope only. The manager's row and lease
@@ -8473,10 +8663,11 @@ export class GameServer {
         clubId: tournament?.clubId ?? null,
         satellite: tournament?.satellite ?? false,
         seated: engine.seatedCount(),
-        dealable: engine.dealableCount(),
+        dealable: stoppedAfterItsEventEnded ? 0 : engine.dealableCount(),
         humans: engine.humansSeated(),
         handCount: engine.getHandCount(),
         msSinceProgress: engine.msSinceProgress(),
+        msInABlockedStep: engine.msInABlockedStep?.() ?? 0,
         settlementAgeMs: engine.settlementAgeMs(),
         // 2026-08-22: where the dealing loop actually is, e.g. `load_seats+96s`.
         // /health could say a table had made no progress for 96 seconds but not
@@ -8493,7 +8684,7 @@ export class GameServer {
         // engine base for why this could not be inferred from the fields
         // above: such a table reports dealable 0, so it is outside every
         // stall filter rather than merely under a threshold.
-        running: engine.isRunning(),
+        running,
         neverStarted: engine.hasNeverStarted(),
         msSinceLoopPhase: engine.msSinceLoopPhase(),
         isTournament: engine.isTournament(),
@@ -8953,6 +9144,7 @@ export class GameServer {
      */
     this.synchronizedBreakGeneration++;
     const breakGeneration = this.synchronizedBreakGeneration;
+    this.beginBreakLastHandWait(breakGeneration, Date.now());
     this.clearTournamentBreakResumeTimers();
     const open = this.openTournamentBreaks();
     open.clear();
@@ -9221,6 +9413,7 @@ export class GameServer {
     );
     this.synchronizedBreakGeneration++;
     const breakGeneration = this.synchronizedBreakGeneration;
+    this.beginBreakLastHandWait(breakGeneration, Date.now());
     this.clearTournamentBreakResumeTimers();
     this.openTournamentBreaks().clear();
     this.breakCountdownStarted = false;
@@ -9369,6 +9562,25 @@ export class GameServer {
     } catch (err: any) {
       reportError(err, 'GameServer.hold_new_tournament_for_break');
     }
+  }
+
+  /**
+   * A new break was called: its last-hand wait has no observation yet
+   * (2026-12-31). The slowest wait used to be cleared only when the first
+   * tournament of a LATER break reported, so a slow tournament that had since
+   * completed kept TournamentBreakStartedSlow on through every following
+   * break that had no tournament in it. The gauge now says -1 from the
+   * moment the next break is called until a tournament of that break reports.
+   */
+  private beginBreakLastHandWait(breakGeneration: number, calledAt: number): void {
+    // Measurement only: it must never be able to throw into the break itself.
+    this.breakLastHandWait = {
+      breakGeneration,
+      calledAt,
+      lastMs: -1,
+      maxMs: -1,
+      tournaments: 0,
+    };
   }
 
   /** One tournament's last hand landed; see `breakLastHandWait`. */
@@ -11022,6 +11234,8 @@ export class GameServer {
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
                 guaranteedBounty: isGuaranteedBountyMtt({ ...tournament }),
+                freeFieldRange: horseFieldSettingsFrom(engineRuntimeSettings().current())
+                  .freeEntryField,
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
@@ -12059,6 +12273,9 @@ export class GameServer {
         this.neverDealtCandidateCursor = maybeNeverDealt.length < 15 ? null : previousCandidate;
         neverDealtCandidate: for (const t of maybeNeverDealt) {
           if (!this.directAdmissionIsCurrent(generation)) break;
+          // An event that has dealt a hand has dealt one for good: do not read
+          // its tables and count its hands again on every pass.
+          if (this.eventsKnownToHaveDealt.has(t.id)) continue;
           const tableRead = await fetchAllRows<{ id: string; status: string }>(
             (cursor, want) => {
               let query = supabase
@@ -12091,6 +12308,7 @@ export class GameServer {
               .select('id', { count: 'exact', head: true })
               .in('table_id', tableIds.slice(offset, offset + 200));
             if (!this.directAdmissionIsCurrent(generation)) break neverDealtCandidate;
+            this.eventsKnownToHaveDealt.record(t.id, dealt, dealtErr);
             if (dealtErr || dealt === null || dealt === undefined || dealt !== 0)
               continue neverDealtCandidate;
           }
@@ -12221,7 +12439,8 @@ export class GameServer {
    *    TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS. A bust recorded (or a bust stage
    *    completed) after the last hand-off is proof it worked and gives the
    *    whole budget back. Past the budget the event is not restarted again:
-   *    its tables keep dealing as they are and it pages once. A hand-off
+   *    it pages once, and an event whose knockouts cannot be recorded takes
+   *    one announced pause (tournament/knockoutRecoveryPause.ts). A hand-off
    *    leaves the budget when it is an hour old, so an event nothing has
    *    cured is retried at that falling rate and never left for good.
    *
@@ -12234,6 +12453,20 @@ export class GameServer {
   static readonly TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS = 60 * 60_000;
   private tournamentWatchdogHandoffsAt?: Map<string, number[]>;
   private tournamentWatchdogBudgetPaged?: Set<string>;
+  /**
+   * The knockouts that were waiting when the event was last handed on. Another
+   * player's knockout recorded since is not proof that the hand-off worked for
+   * these (freeze rehearsal, 2027-01-01): the budget is theirs until they are
+   * recorded. Without this one stuck knockout in a busy field got a fresh budget
+   * with every other bust, and every hand-off freezes the whole field.
+   */
+  private tournamentWatchdogKnockouts?: Map<string, string[]>;
+  /**
+   * AN EVENT OUT OF RESTARTS TAKES AN ANNOUNCED PAUSE (owner order,
+   * 2026-12-30). Past the budget a stalled bust stage is no longer left
+   * dealing: the event takes its own break (tournament/knockoutRecoveryPause.ts).
+   */
+  private knockoutRecoveryPauses?: KnockoutRecoveryPauses;
   /**
    * A REBUILT EVENT GETS TIME TO RECORD ITS BUSTS (2026-12-31).
    *
@@ -12264,8 +12497,20 @@ export class GameServer {
     if (!spent || spent.length === 0) return;
     const progressAt = manager.getLastBustRecordedAtMs?.() ?? 0;
     if (!(progressAt > spent[spent.length - 1])) return;
+    if (this.knockoutsOfTheHandoffStillWait(tournamentId, manager)) return;
+    this.tournamentWatchdogKnockouts?.delete(tournamentId);
     this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
     this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+  }
+
+  private knockoutsOfTheHandoffStillWait(
+    tournamentId: string,
+    manager: TournamentManager
+  ): boolean {
+    const then = this.tournamentWatchdogKnockouts?.get(tournamentId);
+    if (!then || then.length === 0) return false;
+    const now = new Set(manager.waitingKnockouts?.() ?? []);
+    return then.some((userId) => now.has(userId));
   }
 
   /**
@@ -12294,26 +12539,84 @@ export class GameServer {
     }
     if (!paged.has(tournamentId)) {
       paged.add(tournamentId);
-      reportError(
-        new Error(
-          `Tournament ${tournamentId} was handed to a successor ${spent.length} times since ` +
-            `${new Date(spent[0]).toISOString()} and no bust has been recorded since the last one ` +
-            `(${why}). Another restart cannot cure it: it is not handed on again before ` +
-            `${new Date(
-              spent[0] + GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
-            ).toISOString()}; its tables keep dealing as they are - read its engine log`
-        ),
-        errorKey,
-        { tournamentId, handoffsAt: spent.map((at) => new Date(at).toISOString()) }
-      );
+      const message =
+        `Tournament ${tournamentId} was handed to a successor ${spent.length} times since ` +
+        `${new Date(spent[0]).toISOString()} and no bust has been recorded since the last one ` +
+        `(${why}). Another restart cannot cure it: it is not handed on again before ` +
+        `${new Date(
+          spent[0] + GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
+        ).toISOString()}; its tables are left as they are (an event whose knockouts ` +
+        `cannot be recorded takes one announced pause) - read its engine log`;
+      reportError(new Error(message), errorKey, {
+        tournamentId,
+        handoffsAt: spent.map((at) => new Date(at).toISOString()),
+      });
+      this.pageTournamentWatchdogLoop(tournamentId, errorKey, message, spent, now);
     }
     return false;
   }
 
+  /**
+   * A WATCHDOG THAT STOPS RESTARTING AN EVENT SAYS SO TO A PERSON (review of
+   * the December 30 2026 fixes, December 31).
+   *
+   * The budget above ends a restart loop, and its refusal was a reportError
+   * line: console output, which reaches nobody. TournamentRestartLoop reads
+   * two hand-offs inside ten minutes, and the same change spaced these
+   * watchdogs at least ten minutes apart, so a loop of one hand-off every ten
+   * minutes never reads two. An event with dead tables and a spent budget was
+   * then left exactly as it was with no page at all. So the second hand-off of
+   * an unreleased budget (the first did not cure it) and the refusal of a
+   * spent one raise a durable critical alert. It shares the page cadence of
+   * the other "a restart did not cure it" alerts
+   * (repeatedTournamentRecoveryAlertedAt), so an event is named once per
+   * window whichever of them saw it first.
+   */
+  private pageTournamentWatchdogLoop(
+    tournamentId: string,
+    source: string,
+    message: string,
+    handoffsAt: readonly number[],
+    now: number
+  ): void {
+    const alerted = (this.repeatedTournamentRecoveryAlertedAt ??= new Map());
+    for (const [id, at] of alerted) if (now - at >= REPEATED_RECOVERY_WINDOW_MS) alerted.delete(id);
+    if (alerted.has(tournamentId)) return;
+    alerted.set(tournamentId, now);
+    void raiseFinancialAlert(
+      'critical',
+      source,
+      message,
+      {
+        tournament_id: tournamentId,
+        handoffs_at: handoffsAt.map((at) => new Date(at).toISOString()),
+      },
+      `tournament-watchdog-handoffs:${tournamentId}`,
+      tournamentId
+    ).catch((alertError) =>
+      reportError(alertError, 'GameServer.tournament_watchdog_loop_alert_failed', {
+        tournamentId,
+      })
+    );
+  }
+
   private spendTournamentWatchdogHandoff(tournamentId: string, now: number): void {
     const spent$: Map<string, number[]> = (this.tournamentWatchdogHandoffsAt ??= new Map());
-    spent$.set(tournamentId, [...(spent$.get(tournamentId) ?? []), now]);
+    const spent = [...(spent$.get(tournamentId) ?? []), now];
+    spent$.set(tournamentId, spent);
     this.noteTournamentHandedOn(tournamentId, now);
+    // The budget still holds an earlier hand-off: no bust has been recorded
+    // since it, so it did not cure the event and this one is a repeat.
+    if (spent.length >= 2)
+      this.pageTournamentWatchdogLoop(
+        tournamentId,
+        'GameServer.tournament_watchdog_handoff_repeated',
+        `Tournament ${tournamentId} was handed to a successor again (${spent.length} times since ` +
+          `${new Date(spent[0]).toISOString()}) and no bust has been recorded between them: the ` +
+          `earlier hand-off did not cure it, and every hand-off freezes its tables while they reload`,
+        spent,
+        now
+      );
   }
 
   /**
@@ -12393,7 +12696,19 @@ export class GameServer {
         since$.set(tableId, since);
         if (now - since < GameServer.STUCK_TOURNAMENT_TABLE_MS) continue;
         const handoffs = handoffs$.get(tableId) ?? 0;
-        if (handoffs >= GameServer.STUCK_TOURNAMENT_TABLE_MAX_HANDOFFS) continue;
+        if (handoffs >= GameServer.STUCK_TOURNAMENT_TABLE_MAX_HANDOFFS) {
+          // "Past it the table only pages": it does now (see pageTournamentWatchdogLoop).
+          this.pageTournamentWatchdogLoop(
+            tournamentId,
+            'GameServer.stuck_tournament_table_handoffs_exhausted',
+            `Tournament ${tournamentId} table ${tableId} still has no running dealer after ` +
+              `${handoffs} hand-offs (${Math.round((now - since) / 1000)}s); it is not handed on ` +
+              `again and its players are at a dead table - read its engine log`,
+            [],
+            now
+          );
+          continue;
+        }
         const last = lastAt$.get(tournamentId);
         if (last !== undefined && now - last < GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS)
           continue;
@@ -12410,6 +12725,19 @@ export class GameServer {
         if (!manager.requestSuccessorForStuckTable?.(tableId)) continue;
         handoffs$.set(tableId, handoffs + 1);
         this.spendTournamentWatchdogHandoff(tournamentId, now);
+        // The same table again: busts recorded elsewhere in the event give the
+        // event's budget back, but they do not show this table was cured.
+        if (handoffs >= 1)
+          this.pageTournamentWatchdogLoop(
+            tournamentId,
+            'GameServer.tournament_watchdog_handoff_repeated',
+            `Tournament ${tournamentId} was handed to a successor again for table ${tableId} ` +
+              `(hand-off ${handoffs + 1} for that table), which still has no running dealer: the ` +
+              `earlier hand-off did not cure it, and every hand-off freezes the event's tables ` +
+              `while they reload`,
+            [now],
+            now
+          );
         reportError(
           new Error(
             `Tournament ${tournamentId} table ${tableId} had no running dealer for ` +
@@ -12477,23 +12805,59 @@ export class GameServer {
       if (
         uncured &&
         generation !== uncured.generation &&
-        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs
+        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs &&
+        !this.knockoutsOfTheHandoffStillWait(tournamentId, manager)
       ) {
         handedOn$.delete(tournamentId);
         uncured = undefined;
       }
       const stalled = manager.getStalledEliminationSweep?.(now);
+      const recoveryPauses = (this.knockoutRecoveryPauses ??= new KnockoutRecoveryPauses({
+        // A pause that did not cure reaches a person through the same durable
+        // door as the other "a restart did not cure it" alerts, under its own
+        // key: the spent budget has already used the shared one this hour.
+        onHeld: (heldTournamentId, message) =>
+          void raiseFinancialAlert(
+            'critical',
+            'GameServer.knockout_recovery_pause_did_not_cure',
+            message,
+            { tournament_id: heldTournamentId },
+            `tournament-knockout-recovery-held:${heldTournamentId}`,
+            heldTournamentId
+          ).catch((alertError) =>
+            reportError(alertError, 'GameServer.knockout_recovery_held_alert_failed', {
+              tournamentId: heldTournamentId,
+            })
+          ),
+      }));
+      recoveryPauses.drive(tournamentId, manager, stalled, now);
+      const bustClockHeldStill = isMaintenanceFrozen() || manager.isOnBreak?.() === true;
       // The bust wait is kept outside the manager, so a hand-off cannot
-      // restart it; a break or the maintenance freeze holds it still.
-      tournamentFreezeSignals.observeBustStage(
-        tournamentId,
-        manager,
-        stalled
-          ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
-          : null,
-        isMaintenanceFrozen() || manager.isOnBreak?.() === true,
-        now
-      );
+      // restart it; a break or the maintenance freeze holds it still, and a
+      // committed finish ends it: the event is over, and its last bust was
+      // recorded by the finish itself (three finished heads-up Sit & Gos
+      // paged as frozen, 2026-12-31).
+      // A manager that is not running its event (stopped, or its lease is
+      // gone) cannot vouch for a bust stage either way, so it reports nothing
+      // and the wait goes unwitnessed until a running manager speaks.
+      // A knockout recovery pause is a break taken because a bust is waiting:
+      // its wait goes on, so the alert on it is never silenced by the pause.
+      if (manager.hasCommittedFinish?.() === true) tournamentFreezeSignals.forget(tournamentId);
+      else if (manager.isRunning?.() !== false)
+        tournamentFreezeSignals.observeBustStage(
+          tournamentId,
+          manager,
+          stalled
+            ? {
+                // Every knockout from its own start: progress for one player
+                // must not hide another (tournament/knockoutWaits.ts).
+                msBustWaiting: Math.max(stalled.msBustWaiting, stalled.msOldestKnockout ?? 0),
+                msSweepInFlight: stalled.msInFlight,
+              }
+            : null,
+          bustClockHeldStill && (isMaintenanceFrozen() || !recoveryPauses.isOpen(tournamentId)),
+          now
+        );
       if (!stalled) continue;
       // An elimination sweep recording a large bust batch advances
       // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
@@ -12518,6 +12882,10 @@ export class GameServer {
         )
           continue;
       }
+      // A field parking for its announced pause, or counting it down, is not
+      // handed on underneath it. A pause that did not cure (held) is.
+      const recoveryPhase = recoveryPauses.phaseOf(tournamentId);
+      if (recoveryPhase === 'announced' || recoveryPhase === 'counting') continue;
       // One clock for every path: a drain held at a park that was rebuilt, a
       // stuck table and a manager's own hand-off all count as the last one.
       const last = lastAt$.get(tournamentId);
@@ -12542,10 +12910,16 @@ export class GameServer {
           `bust stage still stalled: sweep in flight ${Math.round(stalled.msInFlight / 1000)}s, ` +
             `oldest bust waiting ${Math.round(stalled.msBustWaiting / 1000)}s`
         )
-      )
+      ) {
+        // No restart is left, and a restart cannot drain a lane: the field
+        // parks on its own break so the bust stage can record.
+        recoveryPauses.request(tournamentId, manager, now, isMaintenanceFrozen());
         continue;
+      }
+      const waiting = manager.waitingKnockouts?.() ?? [];
       if (!manager.requestSuccessorForStalledEliminationSweep?.()) continue;
       this.spendTournamentWatchdogHandoff(tournamentId, now);
+      (this.tournamentWatchdogKnockouts ??= new Map()).set(tournamentId, waiting);
       handedOn$.set(tournamentId, { atMs: now, generation });
       reportError(
         new Error(
@@ -12570,6 +12944,7 @@ export class GameServer {
       );
       tournamentFreezeSignals.noteWatchdogHandoff(tournamentId, 'stalled_bust_stage', now);
     }
+    this.knockoutRecoveryPauses?.forgetAbsent(this.tournamentEngines, now);
     // A spent budget outlives manager replacement, like the table counts
     // below: only its own window, or an event that is gone, lets it go.
     for (const [tournamentId, spent] of [...(this.tournamentWatchdogHandoffsAt ?? [])]) {
@@ -12579,6 +12954,7 @@ export class GameServer {
       ) {
         this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
         this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+        this.tournamentWatchdogKnockouts?.delete(tournamentId);
       }
     }
     for (const tableId of [...since$.keys()]) {
@@ -13032,6 +13408,15 @@ export class GameServer {
         } else {
           this.tournamentResumeCooldowns.settle(running, (id) => this.tournamentEngines.has(id));
           this.settleQuarantinedTournamentManagers(running, generation);
+          tournamentFreezeSignals.settleRunningBoard(running, (id) => {
+            const m = this.tournamentEngines.get(id);
+            return Boolean(
+              m &&
+              m.isRunning?.() !== false &&
+              m.hasCommittedFinish?.() !== true &&
+              m.hasCommittedCancellation?.() !== true
+            );
+          });
         }
 
         /**
@@ -13692,7 +14077,9 @@ export class GameServer {
     const accepted = manager.requestEliminationSweep(String(row.reason ?? ''), id, generation);
     // A chair or a stack the database committed is shown now, not at each
     // table's next hand boundary (committedSeatShow.ts). Display only.
-    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.();
+    // The wake's own identity: delivered again while pending, it is the same
+    // committed change and is not read again once shown.
+    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.(`${id}:${generation}`);
     if (row.reason === 'late_registration') {
       await this.admitCapacityTablesOnLateRegistrationWake(tournamentId, manager);
     }
@@ -14820,6 +15207,11 @@ export class GameServer {
       if (manager) {
         if (manager.getTournamentLeaseGeneration() !== originalGeneration)
           throw new Error('tournament_abort_terminal_owner_mismatch');
+        // The receipt above is the committed cancellation: every refund is
+        // settled and the event is CANCELLED. The manager is told before its
+        // stop is tried, because a stop that fails leaves it in the map with
+        // stopped tables, and those are not stalled tables (2026-12-31).
+        manager.noteCancellationCommitted?.();
         // This checks the stable operation even after a prior release flag.
         manager.releaseTournamentAbortBoundary(operationId);
         const stopped = await this.stopTournamentManagerIfOwned(
@@ -15266,7 +15658,9 @@ export class GameServer {
    * after its rebuild is something a rebuild cannot cure (a refused
    * settlement, a custody refusal): that is paged as a CRITICAL financial
    * alert, once per tournament per rebuild window, on top of the database's
-   * own page at twenty minutes.
+   * own page at twenty minutes. Only the dark episode the rebuild was made
+   * in counts: an event that dealt again and went dark later is a new
+   * episode with its own rebuild (2026-12-31, see the note at the page).
    *
    * Never touches: a manager this process does not hold (the resume lane
    * owns it), a quarantined manager (its own retry schedule owns it), a
@@ -15354,7 +15748,36 @@ export class GameServer {
       ) {
         continue;
       }
-      if (rebuiltAt !== undefined) {
+      /* A REBUILD ONLY ANSWERS THE DARK EPISODE IT WAS MADE IN (2026-12-31).
+         The rebuild record is kept for six hours after the event stops being
+         dark, and until this date the page below asked only whether a record
+         existed. An event that went dark at 20:00, was rebuilt, dealt
+         normally from 20:02 and went dark again at 23:00 was paged on the
+         first sweep of the second episode as "still dealing nothing after its
+         manager was rebuilt at 20:00; a rebuild cannot cure it", before a
+         rebuild for that episode had been tried at all. The rebuild at 20:00
+         had cured the stall it was made for.
+
+         The record now pages only for the episode it belongs to. This episode
+         is a new one when this sweep first saw it dark AFTER the rebuild (the
+         first-seen time is dropped whenever the event leaves the candidate
+         list) and the database does not say otherwise. An event leaves the
+         list for a short break without dealing a card, so the row is asked
+         too: when its
+         last activity is not later than the rebuild, or its live minutes of
+         silence (breaks excluded, so never an overstatement) reach back to
+         the rebuild, nothing was cured and it is still the same episode. A
+         new episode falls through to its own rebuild under the same spacing
+         rules; if it is still dark a window later, that rebuild is the one
+         the page names. */
+      const lastActivityMs = Date.parse(String(row.last_activity ?? ''));
+      const silentSinceBeforeRebuild =
+        rebuiltAt !== undefined &&
+        ((Number.isFinite(lastActivityMs) && lastActivityMs <= rebuiltAt) ||
+          (liveMinutes > 0 && now - liveMinutes * 60_000 <= rebuiltAt));
+      const darkAgainAfterACure =
+        rebuiltAt !== undefined && seenDarkSince > rebuiltAt && !silentSinceBeforeRebuild;
+      if (rebuiltAt !== undefined && !darkAgainAfterACure) {
         const pagedAt = this.darkAfterRebuildPagedAtMs.get(tournamentId) ?? 0;
         if (now - pagedAt >= GameServer.DARK_TOURNAMENT_REBUILD_EVERY_MS) {
           this.darkAfterRebuildPagedAtMs.set(tournamentId, now);
@@ -15506,6 +15929,17 @@ export class GameServer {
   private async pageLongFailingResumes(): Promise<void> {
     if (!this.running) return;
     const now = Date.now();
+    /* THE PAGE SPEAKS ONLY FROM A BOARD IT HAS JUST READ (2026-12-31). The
+       message says the event "is RUNNING", and the only thing that ends a
+       streak for an event that finished or was cancelled is a settle against
+       a good read of the RUNNING board. While that read was failing, a streak
+       kept its last known state and this pass paged a critical financial
+       alert for an event that might no longer be RUNNING. A failing board has
+       its own report (GameServer.running_board_read_failed). The streaks are
+       kept as they are: the next good read settles them, and whatever is
+       still waiting then is paged from fresh knowledge. */
+    const settledAt = this.tournamentResumeCooldowns.lastSettledAtMs;
+    if (settledAt === null || now - settledAt > GameServer.FAILING_RESUME_BOARD_FRESH_MS) return;
     const streaks = this.tournamentResumeCooldowns.longStreaks(
       now,
       GameServer.FAILING_RESUME_PAGE_AFTER_MS

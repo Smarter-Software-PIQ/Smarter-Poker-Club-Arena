@@ -70,7 +70,7 @@
 }
 
 .summary-card .value.text-amber {
-  color: #f59e0b;
+  color: #86daff;
 }
 
 .summary-card .value.text-purple {
@@ -254,8 +254,8 @@
   color: #a855f7;
 }
 .diamond-type-badge.tournament {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+  background: rgba(134, 218, 255, 0.15);
+  color: #86daff;
 }
 .diamond-type-badge.adjustment {
   background: rgba(239, 68, 68, 0.15);

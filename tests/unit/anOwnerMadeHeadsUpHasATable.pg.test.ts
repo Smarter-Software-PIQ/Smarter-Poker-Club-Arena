@@ -33,6 +33,13 @@ const MIG = readFileSync(
   ),
   'utf8'
 );
+const WINNER_TAKES_ALL = readFileSync(
+  resolve(
+    DIR,
+    readdirSync(DIR).find((f) => f.endsWith('_an_owner_made_heads_up_is_winner_takes_all.sql'))!
+  ),
+  'utf8'
+);
 const CLUB = 'c1000000-0000-4000-8000-000000000001';
 const OWNER = 'a1000000-0000-4000-8000-000000000001';
 const WAITING = '7bfbd304-f829-49e4-855b-846af6883af9';
@@ -500,12 +507,17 @@ it('opens the table with the event, for every game that is entered by taking a s
     started = true;
     sql(STUB);
     /** What an owner's form sends, as the owner, and what it left behind. */
-    const create = (type: string, seats: number, blinds = '[{"smallBlind":25,"bigBlind":50}]') => {
+    const create = (
+      type: string,
+      seats: number,
+      blinds = '[{"smallBlind":25,"bigBlind":50}]',
+      payouts = '[{"place":1,"percentage":100}]'
+    ) => {
       const made = JSON.parse(
         one(`SELECT set_config('test.uid','${OWNER}',false); SELECT public.fn_create_tournament_governed_legacy('${CLUB}',
           jsonb_build_object('type','${type}','name','Owner ${type}','buyIn',10,'maxPlayers',${seats},'minPlayers',2,
             'tableSize',${seats},'gameVariant','PLO4','blindStructure','${blinds}'::jsonb,
-            'payoutStructure','[{"place":1,"percentage":100}]'::jsonb))`)
+            'payoutStructure','${payouts}'::jsonb))`)
           .split('\n')
           .pop()!
       ) as { success: boolean; tournament_id: string };
@@ -534,6 +546,20 @@ it('opens the table with the event, for every game that is entered by taking a s
     const events = one('SELECT count(*) FROM public.tournaments');
     expect(() => create('sng', 2, '[{"smallBlind":0,"bigBlind":0}]')).toThrow(/INVALID_BLINDS/);
     expect(one('SELECT count(*) FROM public.tournaments')).toBe(events);
+    // The form sent the six-seat payout for two players; the door pays the winner.
+    const paid = () =>
+      one(`SELECT string_agg(max_players || ':' || jsonb_array_length(payout_structure::jsonb), ',' ORDER BY max_players)
+             FROM public.tournaments WHERE name = 'Owner sng'`);
+    const sixSeat = '[{"place":1,"percentage":65},{"place":2,"percentage":35}]';
+    sql('DELETE FROM public.tournaments');
+    create('sng', 2, undefined, sixSeat);
+    expect(paid(), 'the defect: the loser is paid').toBe('2:2');
+    sql(WINNER_TAKES_ALL);
+    sql('DELETE FROM public.tournaments');
+    create('sng', 2, undefined, sixSeat);
+    create('sng', 6, undefined, sixSeat);
+    expect(paid()).toBe('2:1,6:2');
+
     // A player cannot call either door directly.
     expect(
       one(

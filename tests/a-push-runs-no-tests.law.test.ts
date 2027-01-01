@@ -37,6 +37,7 @@ function push(files: Record<string, string>, ref = 'refs/heads/agent/x', dirty =
     git('init', '-q', '-b', 'main');
     for (const sh of ['guard-bare-flip', 'guard-shared-clone', 'guard-merged-branch'])
       put(`scripts/${sh}.sh`, 'exit 0\n');
+    put('scripts/worktree-pressure.sh', 'echo "the disk warning ran" >&2\nexit 1\n');
     put('docs/agent-policy/agent-policy.mjs', '');
     put('scripts/agents/claim-branch.mjs', '');
     put(
@@ -80,6 +81,9 @@ describe('a push runs no tests', () => {
   it('an ordinary change is pushed', () => {
     const { status, said } = push({ 'src/a.tsx': 'export const a = 1;\n' });
     expect(said).toContain('GitHub runs what this change can break');
+    // The 2026-12-27 rewrite dropped this call and the boot disk fell from 117 to 27 GiB
+    // unseen (2027-01-01). It warns; its failure never refuses a push.
+    expect(said).toContain('the disk warning ran');
     expect(status).toBe(0);
   });
 

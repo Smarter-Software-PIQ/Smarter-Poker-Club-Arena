@@ -641,6 +641,24 @@ function extractInPlaceRewriteFirstOffsets(code, precomputedBlocks) {
       while ((rm = rowRe.exec(bodyWithoutMd5Pins)) !== null) recordRewrite(rm[1], block.closeEnd);
     }
 
+    // 3c. The same catalog row named by a VALUES loop field (e.g. 20261228150743):
+    //     SELECT pg_get_functiondef(oid) INTO body FROM pg_proc WHERE oid = r.sig::regprocedure,
+    //     then body := replace(body, ...) and EXECUTE body.
+    if (
+      /\bVALUES\b/i.test(bodyWithoutMd5Pins) &&
+      /pg_get_functiondef\s*\(\s*(?:\w+\.)?oid\s*\)[\s\S]*?\boid\s*=\s*\w+\.\w+\s*::\s*regprocedure/i.test(
+        bodyWithoutMd5Pins
+      ) &&
+      /(\b[A-Za-z_]\w*)\s*:=\s*(?:pg_catalog\.)?replace\s*\(\s*\1\b[\s\S]*\bexecute\s+\1\s*;/i.test(
+        bodyWithoutMd5Pins
+      )
+    ) {
+      const outerBody = bodyWithoutMd5Pins.replace(/\$([A-Za-z0-9_]*)\$[\s\S]*?\$\1\$/g, "''");
+      const valSigRe =
+        /\(\s*(?:\d+\s*,\s*)?'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'/g;
+      while ((m = valSigRe.exec(outerBody)) !== null) recordRewrite(m[1], block.closeEnd);
+    }
+
     // 4. Temp-table-driven in-place rewrites (e.g. 20261211015845 / 20261211232145):
     //    migration inserts signatures into `pg_temp.<tbl>` and this DO block loops
     //    `FROM pg_temp.<tbl>` and rewrites each via pg_get_functiondef + EXECUTE.

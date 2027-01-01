@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useState } from 'react';
 import { publicOrigin } from '../../lib/appBase';
 import '../ops/ArenaOps.css';

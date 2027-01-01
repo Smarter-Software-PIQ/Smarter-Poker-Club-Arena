@@ -141,8 +141,10 @@ describe('a request that never left has no database time', () => {
   });
 
   it('congestion on the purchase lane does not arm the hand-path bound to halve', async () => {
-    const { EventDatabaseBulkhead } = await import('./eventDatabaseBulkhead.js');
-    const bulkhead = new EventDatabaseBulkhead({ log: () => {} });
+    const { EventDatabaseBulkhead, EVENT_DB_SLOW_CALL_MS } =
+      await import('./eventDatabaseBulkhead.js');
+    let clock = 0;
+    const bulkhead = new EventDatabaseBulkhead({ log: () => {}, now: () => clock });
     const limitOf = () => bulkhead.snapshot().events.find((e) => e.key === 'event')?.limit;
     const keepsTheEvent = await bulkhead.acquire('event');
     const purchase = await bulkhead.acquire('event', undefined, 'normal', 'serialized_rebuy');
@@ -151,10 +153,13 @@ describe('a request that never left has no database time', () => {
     // Purchases queueing behind one another in the database: a lane lock timeout.
     bulkhead.release(purchase, 'congested');
     // One slow hand-path answer on its own is not yet a reason to halve.
+    clock += EVENT_DB_SLOW_CALL_MS;
     bulkhead.release(handPath, 'slow');
     expect(limitOf()).toBe(full);
     // Two in a row still are.
-    bulkhead.release(await bulkhead.acquire('event'), 'slow');
+    const second = await bulkhead.acquire('event');
+    clock += EVENT_DB_SLOW_CALL_MS;
+    bulkhead.release(second, 'slow');
     expect(limitOf()).toBeLessThan(full!);
     bulkhead.release(keepsTheEvent, 'neutral');
     bulkhead.openForShutdown();

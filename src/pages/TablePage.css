@@ -253,9 +253,9 @@
   max-width: calc(100% - 84px);
   padding: 5px 9px;
   transform: translateX(-50%);
-  border: 1px solid rgba(218, 172, 82, 0.5);
+  border: 1px solid rgba(134, 218, 255, 0.5);
   border-radius: 4px;
-  color: #d9aa4e;
+  color: #86daff;
   background: linear-gradient(180deg, rgba(7, 13, 23, 0.96), rgba(2, 6, 12, 0.94));
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.55),
@@ -270,13 +270,13 @@
 }
 .final-table-broadcast-hud strong {
   padding-inline: 7px;
-  border-inline: 1px solid rgba(218, 172, 82, 0.25);
+  border-inline: 1px solid rgba(134, 218, 255, 0.25);
   color: #fff;
   font-size: 9px;
   letter-spacing: 0.14em;
 }
 .final-table-broadcast-hud b {
-  color: #d9aa4e;
+  color: #86daff;
   font: inherit;
 }
 
@@ -2242,6 +2242,15 @@
   z-index: 11;
 }
 
+/* On a short six-max phone felt a lower player's headwear reaches the name box
+   of the player above him. The box is what is read there. Seats are drawn in
+   seat order, which starts anywhere on the ring, so the order is stated. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-seats='6'] .seat-wrapper--low:not(.seat-wrapper--showing) {
+    z-index: 9;
+  }
+}
+
 /* The two `@media (max-height: 700px|600px)` blocks that used to sit here held
    nothing but --hero-lift: 62px and 50px. They went with the lift itself (see
    the note above) — a short viewport now gets its relief from --sp-table-h,
@@ -3350,8 +3359,8 @@
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0ms !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -4960,7 +4969,7 @@ button.post-bb-overlay-button {
   font-size: clamp(11px, 1.4vw, 15px);
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: rgba(255, 235, 200, 0.9);
+  color: rgba(189, 208, 226, 0.9);
 }
 @keyframes bombScoopIn {
   from {
@@ -6860,5 +6869,18 @@ html.reduced-effects .table-page .seat__info,
   .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage)
     .table-brand:not([data-wide-showdown]) {
     margin-top: -8px;
+  }
+}
+
+/* A six-max phone page under 1121px tall (320x568, 375x667, and any phone with
+   the browser's bars showing) shrinks the felt but not the name boxes, so the
+   upper side boxes reached 1 to 5px onto the board (run 52920807988,
+   2026-12-31). The chairs keep their stations: the board sits 8px lower, and
+   the print follows it. That clears the boxes at every height from 880px up. */
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.table-page--desktop-ui, .shared-table-stage, [data-boards])
+    .table-surface
+    > .community-area {
+    margin-top: 8px;
   }
 }

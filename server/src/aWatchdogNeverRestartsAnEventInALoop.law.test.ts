@@ -14,7 +14,8 @@
  *
  *  1. The stuck-table and stalled-sweep watchdogs together hand one event on
  *     at most three times an hour; a bust recorded after the last hand-off
- *     gives the budget back; past it the event pages once and is left dealing.
+ *     gives the budget back; past it the event pages once and is not restarted
+ *     (a stalled bust stage then takes one announced pause, 2026-12-31).
  *  2. Every path that hands a whole event on moves one clock, and each path's
  *     spacing is measured from it.
  *  3. The first stall is still handed on at once (October 22 2026).
@@ -23,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from './GameServer.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
 import { reportError } from './services/errorReporter.js';
+import { raiseFinancialAlert } from './services/financialAlerts.js';
 
 vi.mock('./services/errorReporter.js', () => ({ reportError: vi.fn() }));
 vi.mock('./services/financialAlerts.js', () => ({ raiseFinancialAlert: vi.fn(async () => {}) }));
@@ -34,6 +36,12 @@ const T0 = Date.UTC(2026, 11, 31, 2, 45, 0);
 
 const pages = (key: string) =>
   vi.mocked(reportError).mock.calls.filter(([, context]) => context === key).length;
+
+/** Durable critical alerts raised under one source: what reaches a person. */
+const alerts = (source: string) =>
+  vi
+    .mocked(raiseFinancialAlert)
+    .mock.calls.filter(([severity, from]) => severity === 'critical' && from === source);
 
 type Stall = { msInFlight: number; msBustWaiting: number } | null;
 
@@ -72,6 +80,7 @@ const STALLED: Stall = {
 
 beforeEach(() => {
   vi.mocked(reportError).mockClear();
+  vi.mocked(raiseFinancialAlert).mockClear();
   vi.spyOn(eventDatabaseBulkhead, 'parkedFor').mockReturnValue(0);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -119,6 +128,24 @@ describe('the stalled-sweep watchdog has a budget', () => {
     expect(m.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(4);
   });
 
+  it("another player's knockout does not give back a budget spent on one that still waits", () => {
+    // Freeze rehearsal, 2027-01-01: in a busy field somebody is recorded every
+    // few seconds, so one stuck knockout would be handed on for ever.
+    const view: { stall: Stall; bustProgressAt?: number } = { stall: STALLED };
+    const m = { ...sweepManager(view), waitingKnockouts: () => ['stuck', `other`] };
+    const s = server(m);
+    for (let minute = 0; minute <= 59; minute++) {
+      view.bustProgressAt = T0 + minute * MIN;
+      s.escalateStuckTournamentTables(T0 + minute * MIN + 1_000);
+    }
+    expect(m.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(3);
+    // The stuck one is recorded: the budget is whole again.
+    m.waitingKnockouts = () => ['other-now'];
+    view.stall = null;
+    s.escalateStuckTournamentTables(T0 + 59 * MIN + 2_000);
+    expect(s.tournamentWatchdogHandoffsAt.has(EVENT)).toBe(false);
+  });
+
   it('a bust recorded before the last hand-off proves nothing about it', () => {
     const m = sweepManager({ stall: STALLED, bustProgressAt: T0 - MIN });
     const s = server(m);
@@ -159,6 +186,104 @@ describe('the stuck-table watchdog spends the same budget', () => {
     for (let minute = 0; minute <= 55; minute++) s.escalateStuckTournamentTables(T0 + minute * MIN);
     expect(next).toBe(GameServer.TOURNAMENT_WATCHDOG_MAX_HANDOFFS);
     expect(pages('GameServer.stuck_tournament_handoff_budget_exhausted')).toBe(1);
+  });
+});
+
+describe('a loop the budget ends reaches a person, not only the engine log', () => {
+  const deadTable = (m: ReturnType<typeof sweepManager>) => {
+    const dead = `d0000000-0000-4000-8000-000000000001`;
+    m.getTableIds = () => [dead];
+    const s = server(m);
+    s.tableEngines = new Map([
+      [dead, { isRunning: () => false, isTournament: () => true, msSinceProgress: () => 1_000 }],
+    ]);
+    s.tournamentOwnedTables = new Set([dead]);
+    return s;
+  };
+
+  it('a stuck-table loop spaced ten minutes apart is paged though it never reads two in ten minutes', () => {
+    const m = sweepManager({ stall: null });
+    const s = deadTable(m);
+    for (let minute = 0; minute <= 14; minute++) s.escalateStuckTournamentTables(T0 + minute * MIN);
+    // One hand-off is the cure working as designed: nobody is paged for it.
+    expect(m.requestSuccessorForStuckTable).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(raiseFinancialAlert)).not.toHaveBeenCalled();
+    for (let minute = 15; minute <= 40; minute++)
+      s.escalateStuckTournamentTables(T0 + minute * MIN);
+    expect(m.requestSuccessorForStuckTable).toHaveBeenCalledTimes(3);
+    const at = s.tournamentWatchdogHandoffsAt.get(EVENT) as number[];
+    // Never two inside one ten-minute window: TournamentRestartLoop stays silent.
+    expect(at[1] - at[0]).toBeGreaterThanOrEqual(GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS);
+    expect(at[2] - at[1]).toBeGreaterThanOrEqual(GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS);
+    // The second hand-off says the first did not cure it, durably and once:
+    // the third and the refused fourth are the same fact inside the window.
+    const repeated = alerts('GameServer.tournament_watchdog_handoff_repeated');
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0][4]).toBe(`tournament-watchdog-handoffs:${EVENT}`);
+    expect(repeated[0][5]).toBe(EVENT);
+    expect(String(repeated[0][2])).toContain(EVENT);
+    expect(vi.mocked(raiseFinancialAlert)).toHaveBeenCalledTimes(1);
+  });
+
+  it('a table handed on again while the rest of the event records busts is still paged', () => {
+    // Busts recorded at the other tables give the event's budget back after
+    // every hand-off, so the event-wide count never reaches two.
+    const view: { stall: Stall; bustProgressAt?: number } = { stall: null };
+    const m = sweepManager(view);
+    const s = deadTable(m);
+    for (let minute = 0; minute <= 60; minute++) {
+      view.bustProgressAt = T0 + minute * MIN - 1;
+      s.escalateStuckTournamentTables(T0 + minute * MIN);
+    }
+    expect(m.requestSuccessorForStuckTable).toHaveBeenCalledTimes(
+      GameServer.STUCK_TOURNAMENT_TABLE_MAX_HANDOFFS
+    );
+    expect(alerts('GameServer.tournament_watchdog_handoff_repeated')).toHaveLength(1);
+    // Once per event per hour, whichever alert saw it first.
+    expect(vi.mocked(raiseFinancialAlert)).toHaveBeenCalledTimes(1);
+    // The table that is never handed on again is named when the hour has passed.
+    for (let minute = 61; minute <= 80; minute++)
+      s.escalateStuckTournamentTables(T0 + minute * MIN);
+    expect(alerts('GameServer.stuck_tournament_table_handoffs_exhausted')).toHaveLength(1);
+  });
+
+  it('a spent budget nobody was paged for is paged when it is refused', () => {
+    const m = sweepManager({ stall: null });
+    const s = deadTable(m);
+    s.stuckTournamentTableSince = new Map([
+      [`d0000000-0000-4000-8000-000000000001`, T0 - 30 * MIN],
+    ]);
+    s.tournamentWatchdogHandoffsAt = new Map([
+      [EVENT, [T0 - 40 * MIN, T0 - 30 * MIN, T0 - 20 * MIN]],
+    ]);
+    s.escalateStuckTournamentTables(T0);
+    s.escalateStuckTournamentTables(T0 + MIN);
+    expect(m.requestSuccessorForStuckTable).not.toHaveBeenCalled();
+    const refused = alerts('GameServer.stuck_tournament_handoff_budget_exhausted');
+    expect(refused).toHaveLength(1);
+    expect(refused[0][5]).toBe(EVENT);
+  });
+
+  it('a hand-off that worked is not a repeat: the next stall pages nobody', () => {
+    const view: { stall: Stall; bustProgressAt?: number } = { stall: null };
+    const m = sweepManager(view);
+    const s = deadTable(m);
+    for (let minute = 0; minute <= 6; minute++) s.escalateStuckTournamentTables(T0 + minute * MIN);
+    expect(m.requestSuccessorForStuckTable).toHaveBeenCalledTimes(1);
+    // The successor's dealer runs and it records a bust: the hand-off worked.
+    for (const id of [...s.tableEngines.keys()])
+      s.tableEngines.set(id, {
+        isRunning: () => true,
+        isTournament: () => true,
+        msSinceProgress: () => 1_000,
+      });
+    view.bustProgressAt = T0 + 7 * MIN;
+    s.escalateStuckTournamentTables(T0 + 8 * MIN);
+    // A new stall half an hour on is handed on at once, and is nobody's page.
+    view.stall = STALLED;
+    s.escalateStuckTournamentTables(T0 + 30 * MIN);
+    expect(m.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(raiseFinancialAlert)).not.toHaveBeenCalled();
   });
 });
 

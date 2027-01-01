@@ -26,11 +26,9 @@
  * more, which no other check in this estate can see, because every one of them
  * measures jobs that RUN AND FAIL and a job that no longer exists never fails.
  *
- * THE ONE THAT MATTERS LATER. The pin binds from the file's own observed_at.
- * Any job added after it moves the body, the header and the constant below,
- * and all three have to move together in one reviewed diff. That is the whole
- * mechanism: the number is not defended, it is made impossible to change
- * quietly.
+ * THE ONE THAT MATTERS LATER. The rows are the pin. Any job added or retired
+ * moves its own row in a reviewed diff, and Cron Health compares every row with
+ * production. The totals below are history; nothing keeps one any more.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -77,7 +75,7 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
  * spent schedule whose next fire is 2027. One job left the ACTIVE set without
  * vanishing: union-weekly-rakeback-close is still row jobid 272 of cron.job
  * with active = false, stood down while 20260928164258 reworked the weekly
- * close, which is why RETAINED_INACTIVE moves with ACTIVE_JOBS here. Each move
+ * close, which is why RETAINED_INACTIVE moved with the active total then. Each move
  * is named in docs/attestation/cron-roster.tsv's header beside this one.
  *
  * 124 -> 125 active and 3 -> 2 retained inactive on 2026-10-03, read live from
@@ -205,9 +203,17 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 26 jobs/min across the year by migration 20261229191500.
 // 2026-12-30: 202 -> 204 active: ca-leaderboard-payout-watch-hourly and
 // ca-leaderboard-last-day-reminder, scheduled by migration 20261231034954.
-const ACTIVE_JOBS = 204;
+// 2026-12-31: 204 -> 206 active: ca-leaderboard-hands-check-daily and ca-member-play-days-hourly,
+// scheduled by migration 20261231035503, listed in the roster header and body.
+// 2026-12-31: 206 -> 207 active: ca-alert-route-drill-weekly, the weekly drill of the
+// owner alert route, scheduled by migration 20261231081035.
+// 2026-12-31: 207 -> 208 active: daily-reward-reminders-hourly (21 * * * *), scheduled by migration
+// 20261231064117 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
+// 2026-12-31: 208 -> 209 active: close-abandoned-clubs, scheduled by migration 20261231085204,
+// listed in the roster header and body.
+// 2027-01-01: +1 active: ca-club-attention-alerts (19 minutes of each hour), scheduled by migration 20270101040854
+// on the owner's order of 2026-12-31 (member attention alerts, off for every club by default).
 const RETAINED_INACTIVE = 2;
-const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
 const validSchedule = (schedule: string): boolean =>
   schedule.trim().split(/\s+/).length >= 5 ||
@@ -234,26 +240,26 @@ describe('the scheduled-work roster is pinned', () => {
     ])
       expect(validSchedule(schedule)).toBe(false);
   });
-  it('holds exactly the number of active jobs this law was measured against', () => {
-    expect(
-      body.length,
-      `the roster holds ${body.length} active job(s) and this law was measured at ` +
-        `${ACTIVE_JOBS}. A job appeared or vanished on production. Do not edit one ` +
-        `number to match the other: find out which job moved and why, then move the ` +
-        `file, its "# active:" header and ACTIVE_JOBS together in one reviewed change.`
-    ).toBe(ACTIVE_JOBS);
-  });
-
-  it('the file agrees with itself about how many it holds', () => {
-    expect(Number(headerValue('active'))).toBe(body.length);
+  /**
+   * THE ROWS ARE THE PIN (2026-12-31). A total used to be typed in the header, here, in the
+   * title of a case and in a second law. Every change that added a job edited the same four
+   * lines, so two such changes always conflicted, and the later one could not merge until
+   * somebody recounted (PR 15409, behind 15343 and 15399). The total never caught anything
+   * the rows do not: Cron Health compares every row with production, both ways, which also
+   * catches a swap that leaves the total unchanged.
+   */
+  it('carries no total, in the file or in this law', () => {
+    expect(raw).not.toMatch(/^#\s*active:/m);
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
+    expect(body.length).toBeGreaterThan(100);
   });
 
-  it('206 total is 204 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(206);
-    // The two bust sweeps 20260910073355 restored disabled are both of them
-    // again: union-weekly-rakeback-close was the third until 20261003101805
-    // re-armed jobid 272, and it is now an ACTIVE row of the body instead.
+  it('keeps its rows in name order, so two new jobs land on different lines', () => {
+    const names = body.map((l) => l.split('\t')[0]);
+    expect(names).toEqual([...names].sort());
+  });
+
+  it('the two rows cron.job keeps inactive are named, and the re-armed one is active', () => {
     expect(raw).toContain('20260910073355');
     expect(body.some((l) => l.startsWith('union-weekly-rakeback-close\t'))).toBe(true);
   });

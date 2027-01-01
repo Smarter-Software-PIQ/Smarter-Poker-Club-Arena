@@ -37,11 +37,13 @@ import type {
 import { getUserMemberships } from '../services/ClubsService';
 import { exportToCSV } from '../lib/export';
 import { shareLink } from '../lib/share';
+import { isDiamondArenaClubKey } from '../lib/constants';
 import { playerDisplayName } from '../utils/playerDisplayName';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
 import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
+import { MoreBoards } from '../components/leaderboard/MoreBoards';
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
@@ -1608,6 +1610,15 @@ export default function LeaderboardPage() {
   const programMetricLabel = leaderboardMetricLabel(settings?.payout_metric);
   const selectedClubRecord = userClubs.find((club) => club.id === selectedClubId) || null;
   const selectedClubName = selectedClubRecord?.name;
+  // A member club's boards are its union's. A club of its own has its own; the
+  // Diamond Arena is the platform's room and has neither.
+  const boardsScope = selectedClubRecord?.isUnion
+    ? 'union'
+    : selectedClubRecord &&
+        !selectedClubRecord.unionId &&
+        !isDiamondArenaClubKey(selectedClubRecord.id)
+      ? 'club'
+      : null;
   // The union's own row names itself as its union, so its board never points to itself.
   const unionBoard = selectedClubRecord?.isUnion
     ? null
@@ -2045,6 +2056,10 @@ export default function LeaderboardPage() {
             </div>
           </div>
         </div>
+
+        {scope === 'my-clubs' && boardsScope === 'union' && selectedClubId && (
+          <MoreBoards unionId={selectedClubId} canManage={canManagePrizes} />
+        )}
 
         {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}
         <div className="lb-dashboard-grid">
@@ -3116,6 +3131,11 @@ export default function LeaderboardPage() {
             </aside>
           )}
         </div>
+        {/* Below the board: which club is selected is known only after the clubs
+            load, and a row arriving above would push every control down. */}
+        {scope === 'my-clubs' && boardsScope === 'club' && selectedClubId && (
+          <MoreBoards unionId={selectedClubId} canManage={canManagePrizes} scope="club" />
+        )}
       </SpadeConsole>
 
       {/* ── 5. STICKY EXPANDABLE PRIZE POOL BAR (MOBILE / TABLET < 1024px) ── */}

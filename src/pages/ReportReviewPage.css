@@ -69,7 +69,7 @@
 .report-cap {
   margin: 0;
   padding: 6px 4px;
-  color: #ffd700;
+  color: #86daff;
   font:
     700 11px 'Arial Narrow',
     Arial,
@@ -177,6 +177,6 @@
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }

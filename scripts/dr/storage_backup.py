@@ -596,16 +596,27 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
 # --------------------------------------------------------------------------- room left
 
 
+USUAL_HOST_BYTES_A_DAY = 1024 ** 3
+
+
 def space_reading(listing: Iterable[dict], free: int, floor_bytes: int = DEFAULT_FLOOR_BYTES,
                   now: dt.datetime | None = None) -> dict:
-    """How long the target has before the copy must refuse, judged by measured growth.
+    """How many days the target has before the copy must refuse, at the pace files arrive now.
 
     WHY (2026-12-28). A 170 GB bucket took the host from 247 to 90 GiB free in two
     days and nothing said so: the first sign would have been the copy refusing at the
-    floor. A fixed number would be wrong at either pace, about 1 GiB a day before
-    that and 170 GB in two days after it, so the room is compared with what the
-    listing says was added: less than the last 30 days brought is a warning (a month
-    of notice at the usual pace), less than the last 7 days brought is critical."""
+    floor. Under a month of room is a warning, under a week is critical.
+
+    PACE, NOT A TOTAL (2027-01-01). Room used to be compared with everything added in
+    the last 7 and 30 days. One upload of films on December 27 to 29 then read as
+    "less than a week of room left" for a week, and would have read as less than a
+    month until January 28, while free space had not moved for four days. The pace is
+    the largest of four: the last three days (a bulk upload in progress is seen the
+    same night), the middle day of the last thirty (the usual pace, which one upload
+    cannot move), the thirty days without their fullest seven (uploads that come back,
+    such as one a week: the middle day of those is empty, and between two of them the
+    last three days are too), and USUAL_HOST_BYTES_A_DAY (what everything on this host
+    took in December, uploads or not)."""
     now = now or dt.datetime.now(dt.timezone.utc)
     rows = [(dt.datetime.fromisoformat(o['updated_at']), int(o.get('size') or 0), o['bucket']) for o in listing]
     if not rows:
@@ -615,15 +626,20 @@ def space_reading(listing: Iterable[dict], free: int, floor_bytes: int = DEFAULT
         return sum(size for at, size, _ in rows if at >= now - dt.timedelta(days=days))
 
     room, week, month = max(0, free - floor_bytes), added(7), added(30)
+    each_day = [added(d + 1) - added(d) for d in range(30)]
+    middle = sorted(each_day)
+    fullest_week = max(sum(each_day[d:d + 7]) for d in range(24))
+    pace = max(added(3) // 3, (middle[14] + middle[15]) // 2, (sum(each_day) - fullest_week) // 23,
+               USUAL_HOST_BYTES_A_DAY)
     by_bucket: dict[str, int] = {}
     for at, size, bucket in rows:
         if at >= now - dt.timedelta(days=30):
             by_bucket[bucket] = by_bucket.get(bucket, 0) + size
     biggest = max(by_bucket, key=by_bucket.__getitem__) if by_bucket else None
     return {
-        'level': 'critical' if room < week else 'warning' if room < month else 'ok',
+        'level': 'critical' if room < 7 * pace else 'warning' if room < 30 * pace else 'ok',
         'free_bytes': free, 'floor_bytes': floor_bytes, 'room_bytes': room,
-        'added_7d_bytes': week, 'added_30d_bytes': month,
+        'pace_bytes_a_day': pace, 'added_7d_bytes': week, 'added_30d_bytes': month,
         'biggest_bucket': biggest, 'biggest_bucket_30d_bytes': by_bucket.get(biggest, 0),
     }
 

@@ -242,8 +242,15 @@ export default function AgentAssignmentPanel({ clubId }: { clubId: string }) {
       </p>
     ) : null;
   const agents = members.filter(
-    (m) => m.holds_agent && ['owner', 'co_owner', 'admin', ...AGENT_ROLES].includes(m.role)
+    (m) =>
+      m.role === 'owner' ||
+      (m.holds_agent && ['co_owner', 'admin', ...AGENT_ROLES].includes(m.role))
   );
+  // What fn_preview_club_assignment accepts as a destination: the club owner
+  // (on the membership alone, 20261231235632) or an agent tier with its active
+  // row. A co-owner or admin can be a Current Agent filter, never a destination
+  // the review would then refuse.
+  const destinations = agents.filter((m) => m.role === 'owner' || AGENT_ROLES.includes(m.role));
   const assignable = members.filter(
     (m) =>
       ['member', 'player', ...AGENT_ROLES].includes(m.role) && (!source || m.agent_id === source)
@@ -320,7 +327,7 @@ export default function AgentAssignmentPanel({ clubId }: { clubId: string }) {
             onChange={(e) => setTarget(e.target.value)}
           >
             <option value="">Select Destination Agent</option>
-            {agents
+            {destinations
               .filter((m) => !selected.includes(m.user_id) && m.user_id !== source)
               .map((m) => (
                 <option key={m.user_id} value={m.user_id}>

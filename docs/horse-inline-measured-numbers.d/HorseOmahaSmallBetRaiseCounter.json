@@ -2,6 +2,8 @@
   "source": "src/engine/HorseOmahaSmallBetRaiseCounter.ts",
   "rules": {
     "OMAHA_SMALL_BET_RAISE_PRIOR": "baseline shrinkage anchor (0.12) handed to decisionOpponentKnowledge for omaha.cash.raiseVsSmallBet z-score comparison (inactive when tier === 'prior')",
-    "OMAHA_FOLD_TO_BET_PRIOR": "baseline shrinkage anchor (0.38) handed to decisionOpponentKnowledge for omaha.cash.foldToBet small-bet probe damping (inactive when tier === 'prior')"
+    "OMAHA_FOLD_TO_BET_PRIOR": "baseline shrinkage anchor (0.38) handed to decisionOpponentKnowledge for omaha.cash.foldToBet small-bet probe damping (inactive when tier === 'prior')",
+    "OMAHA_TOURNAMENT_SMALL_BET_RAISE_PRIOR": "baseline shrinkage anchor (0.11) handed to decisionOpponentKnowledge for omaha.tournament.raiseVsSmallBet z-score comparison (inactive when tier === 'prior')",
+    "OMAHA_TOURNAMENT_FOLD_TO_BET_PRIOR": "baseline shrinkage anchor (0.45) handed to decisionOpponentKnowledge for omaha.tournament.foldToBet small-bet probe damping (inactive when tier === 'prior')"
   }
 }
