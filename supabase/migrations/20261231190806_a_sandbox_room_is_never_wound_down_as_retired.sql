@@ -232,6 +232,12 @@ BEGIN
          ->> 'skipped' IS DISTINCT FROM 'sandbox' THEN
     RAISE EXCEPTION 'probe failed: sandbox room % would be wound down', v_sandbox;
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION
+  WHEN raise_exception THEN
+    IF SQLERRM <> 'probe-unwind' THEN
+      RAISE;
+    END IF;
 END;
 $probe$;
 
