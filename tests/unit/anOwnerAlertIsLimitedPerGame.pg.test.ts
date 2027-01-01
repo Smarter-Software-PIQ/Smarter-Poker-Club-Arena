@@ -1250,3 +1250,76 @@ it('the weekly drill passes on the installed route and says each new arm', () =>
     before
   );
 });
+
+it('one frozen tournament is one message, whichever alert sees it first', () => {
+  // As it was: each kind of alert counted only its own pages.
+  const from = 'CREATE OR REPLACE FUNCTION smarter_private.ca_owner_games_may_page(';
+  const old = MIGRATION.slice(MIGRATION.indexOf(from));
+  db.sql(old.slice(0, old.indexOf('$function$;') + '$function$;'.length));
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED', ended_at = now();`);
+  const t = event(61);
+  const all = [
+    () => stopped(961, t, 3, 3),
+    () => frozen(t, 'TournamentBustsNotRecorded'),
+    () => (stopTables(t), blocked()),
+  ];
+  fresh();
+  let start = sent();
+  all.forEach((alert) => alert());
+  expect(sent()).toBe(start + 3);
+
+  // The migration, whole. Any order is one message, for 30 minutes.
+  db.sql(migration('20270101193211_'));
+  for (const order of [
+    [0, 1, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+  ]) {
+    fresh();
+    start = sent();
+    order.forEach((i) => all[i]());
+    age(29);
+    order.forEach((i) => all[i]());
+    expect(sent(), String(order)).toBe(start + 1);
+    // Still frozen after them: he is told again, once.
+    age(2);
+    order.slice(1).forEach((i) => all[i]());
+    expect(sent(), String(order)).toBe(start + 2);
+  }
+
+  // Another tournament, a cash table, a late start and the whole floor are not
+  // this event: each is told at once.
+  fresh();
+  all[1]();
+  start = sent();
+  stopped(962, event(62), 3, 3);
+  stopped(963);
+  expect(sent()).toBe(start + 2);
+  fire('alertmanager', 'EngineDown', { summary: 'x' });
+  expect(sent()).toBe(start + 3);
+  const late = event(63, 'REGISTERING', { started_at: 'NULL', current_players: '9' });
+  db.sql(
+    `INSERT INTO smarter_private.ca_owner_pages (inbox_id, kind, alert_source, alertname, issue, subject_keys, headline, paged_at)
+       VALUES (810000, 'dealing', 'alertmanager', 'TournamentNeverStarted', 'x', ARRAY['dealing:not_started:${late}'], 'x', now());`
+  );
+  expect(
+    db.one(
+      `SELECT may_page FROM smarter_private.ca_owner_games_may_page('tournament_frozen', ARRAY['tournament_frozen:${late}'], clock_timestamp())`
+    )
+  ).toBe('t');
+  // Two games in one alert: the one he was not told about is enough.
+  expect(
+    db.one(
+      `SELECT may_page FROM smarter_private.ca_owner_games_may_page('settlement_blocked', ARRAY['settlement_blocked:${t}', 'settlement_blocked:cash'], clock_timestamp())`
+    )
+  ).toBe('t');
+  // A game that was named in a summary was told about too.
+  db.sql(
+    `UPDATE smarter_private.ca_owner_pages SET games = ARRAY['dealing:${late}'] WHERE inbox_id = 810000;`
+  );
+  expect(
+    db.one(
+      `SELECT may_page FROM smarter_private.ca_owner_games_may_page('tournament_frozen', ARRAY['tournament_frozen:${late}'], clock_timestamp())`
+    )
+  ).toBe('f');
+});
