@@ -490,4 +490,7 @@ if [ -n "$tables_list$dropped_list" ]; then
   rechecked=$(grep -c $'\tCHECKED\t' <<<"$touched" || true)
   say "- $rechecked function(s) re-checked, $new new error(s)"
 fi
+# The checker names a line, not a statement, so a line is judged as one statement:
+# telling them apart by its words let bodies through that fail on every write.
+[ "$errors" -eq 0 ] || say "- A line is judged as one statement. If a refused line holds several, put each statement on its own line."
 [ "$errors" -eq 0 ]

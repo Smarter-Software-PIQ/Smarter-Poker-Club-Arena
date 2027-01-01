@@ -1,13 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { VISITS, visit } from '../../scripts/ci/check-club-pages.mjs';
+import { devices } from 'playwright';
+import { UNKNOWN_STEP } from '../../scripts/ci/certification-failure-streak.mjs';
+import { BROWSERS, TIMES_ARTIFACT } from '../../scripts/ci/club-page-times.mjs';
+import { VISITS, playedDuring, timesOf, visit } from '../../scripts/ci/check-club-pages.mjs';
 import {
   NOT_THE_OWNERS,
   OWNER_PAGES,
   openOwnerPages,
   pageProblems,
   playerPageProblems,
+  settledWatch,
+  signedInPage,
   stillLoading,
 } from '../../scripts/ci/standalone-club-pages.mjs';
 
@@ -77,7 +82,9 @@ describe('the club certificate opens every page of a club', () => {
     const seen = await openOwnerPages({
       page: {
         on: () => {},
-        goto: async (to: string) => void (url = to.replace('/the-id', `/${nameFor(visits++)}`)),
+        goto: async (to: string) => {
+          if (to !== 'about:blank') url = to.replace('/the-id', `/${nameFor(visits++)}`);
+        },
         waitForTimeout: async () => {},
         locator: () => locator,
         getByRole: () => ({ isVisible: async () => false }),
@@ -113,21 +120,54 @@ describe('every app update opens every club page', () => {
       branches: ['main'],
     });
     expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
-    expect(String(wf.jobs.pages.if)).toContain("workflow_run.conclusion == 'success'");
-    expect(wf.jobs.pages.concurrency).toEqual({
-      group: 'club-pages-after-publish',
+    expect(String(wf.jobs.look.if)).toContain("workflow_run.conclusion == 'success'");
+    // Each browser waits in its own line: in one, the two would replace each other.
+    expect(wf.jobs.look.concurrency).toEqual({
+      group: 'club-pages-after-publish-${{ matrix.browser }}',
       'cancel-in-progress': false,
     });
+    expect(wf.jobs.look.strategy).toEqual({
+      'fail-fast': false,
+      matrix: { browser: [...new Set(VISITS.map(({ browser }) => browser))] },
+    });
+    expect(wf.jobs.look.strategy.matrix.browser).toEqual([...BROWSERS]);
     expect(workflow).toContain('WORKFLOW_FILE: club-pages-after-publish.yml');
     expect(workflow).toContain('ALERT_SOURCE: club-arena.club-pages-after-publish');
   });
 
-  it('looks as the owner on a phone and a desktop, and as a player', () => {
-    expect(VISITS.map(({ who, size }) => `${who} ${size}`)).toEqual([
-      'Owner phone',
-      'Owner desktop',
-      'A phone',
+  it('puts both browsers together in the job whose result it is', () => {
+    const { pages } = parse(workflow).jobs;
+    expect(pages.needs).toEqual(['look']);
+    expect(pages.if).toContain('always()');
+    const step = (named: string) =>
+      pages.steps.find((one: { name?: string; id?: string }) => named === (one.id ?? one.name));
+    expect(step('pages').run).toContain('node scripts/ci/club-page-times.mjs');
+    expect(step('Keep The Times For The Next Run').with.name).toBe(TIMES_ARTIFACT);
+    // Kept after a fault too, and never when the earlier ones could not be read.
+    expect(step('Keep The Times For The Next Run').if).toBe(
+      "${{ always() && steps.pages.outputs.keep == 'true' }}"
+    );
+    expect(step(UNKNOWN_STEP).if).toContain("conclusion == 'unknown'");
+    expect(JSON.stringify(pages)).not.toContain('secrets.');
+    // Two slow runs in a row are already the repeat, so they are not waited for twice.
+    expect(workflow).toContain(
+      "FIRST_FAILURE_ALERTS: ${{ needs.pages.outputs.slow == 'true' && 'yes' || 'no' }}"
+    );
+  });
+
+  it('looks as the owner and a player, on a phone, a desktop and an iPhone', () => {
+    expect(VISITS.map(({ browser, who, size }) => `${browser} ${who} ${size}`)).toEqual([
+      'chromium Owner phone',
+      'chromium Owner desktop',
+      'chromium A phone',
+      'webkit Owner iPhone',
+      'webkit A iPhone',
     ]);
+    for (const { browser, device } of VISITS) {
+      const phone = device && devices[device];
+      expect(phone?.defaultBrowserType ?? 'chromium').toBe(browser);
+      if (phone) expect(phone).toMatchObject({ isMobile: true, hasTouch: true });
+    }
     // It only looks: no door that changes anything, and none of the engine's.
     const source = readFileSync('scripts/ci/check-club-pages.mjs', 'utf8');
     expect(source.match(/svcRpc\('(\w+)'/g)).toEqual(["svcRpc('fn_platform_frozen'"]);
@@ -154,6 +194,31 @@ describe('every app update opens every club page', () => {
       ['/a', '/b'],
     ]);
     expect(wrong.map((page: { name: string }) => page.name)).toEqual(['/b']);
+  });
+
+  it('does not blame a page for a table its own player was sitting at', async () => {
+    const since = Date.parse('2027-01-01T12:18:00Z');
+    const asked: string[] = [];
+    const answer = (rows: unknown) => async (path: string) => {
+      asked.push(path);
+      return rows;
+    };
+    const ask = (svc: (path: string) => Promise<unknown>) =>
+      playedDuring({ svc, userId: 'player-a', since });
+    expect(await ask(answer([{ table_id: 't' }]))).toBe(true);
+    expect(await ask(answer([]))).toBe(false);
+    // Could not be read: the fault stands.
+    expect(await ask(answer({ message: 'permission denied' }))).toBe(false);
+    expect(await ask(() => Promise.reject(new Error('fetch failed')))).toBe(false);
+    // Still seated, or got up after the look began; and a chair left over from another day never counts.
+    expect(asked[0]).toContain('user_id=eq.player-a');
+    expect(asked[0]).toContain('or=(left_at.is.null,left_at.gte.2027-01-01T12:18:00.000Z)');
+    expect(asked[0]).toContain('joined_at=gte.2027-01-01T10:43:00.000Z');
+
+    const source = readFileSync('scripts/ci/check-club-pages.mjs', 'utf8');
+    expect(source).toMatch(/\(busy \? playing : wrong\)\.push\(/);
+    // A real fault still fails the run, whatever the other account was doing.
+    expect(source.indexOf('if (wrong.length)')).toBeLessThan(source.indexOf('if (playing.length)'));
   });
 
   it('lets a page tell a player it is not his, and nothing worse', () => {
@@ -184,6 +249,77 @@ describe('every app update opens every club page', () => {
   });
 });
 
+describe('how long a page takes', () => {
+  beforeEach(() =>
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'performance'] })
+  );
+  afterEach(() => vi.useRealTimers());
+  const settledWhen = (says: (ms: number) => string, until = 20_000) => {
+    const start = performance.now();
+    Object.defineProperty(document.body, 'innerText', {
+      configurable: true,
+      get: () => says(performance.now() - start),
+    });
+    (0, eval)(settledWatch);
+    vi.advanceTimersByTime(until);
+    const { settled } = (window as never as { __clubPageWatch: { settled: number | null } })
+      .__clubPageWatch;
+    return settled === null ? null : settled - start;
+  };
+  const words = 'A page of the club with plenty to say. '.repeat(3);
+
+  it('is measured inside the page, to the moment it said its last new thing', () => {
+    expect(
+      settledWhen((ms) => (ms < 2000 ? 'Loading Members...' : ms < 2450 ? words : `${words} more`))
+    ).toBe(2500);
+  });
+  it('does not wait for a clock, and has no figure for a page that never stands still', () => {
+    expect(settledWhen((ms) => `${words} Starts In ${Math.round(ms)}`)).toBeLessThan(200);
+    expect(settledWhen((ms) => words + 'x'.repeat(ms / 500))).toBe(null);
+    expect(settledWhen(() => 'Loading Members...')).toBe(null);
+  });
+  it('keeps a time only for a page that opened as it should', () => {
+    expect(
+      timesOf({ who: 'A', size: 'iPhone' }, [
+        { name: '', problems: [], settled: 900 },
+        { name: '/a', problems: ['it is empty'], settled: 900 },
+        { name: '/b', problems: [], settled: null },
+      ])
+    ).toEqual({ 'player, iPhone, /': 900 });
+  });
+});
+
+describe('a signed-in page', () => {
+  // January 1, 2027: a new owner could not press Create A Club for thirty seconds,
+  // because the tour every account is shown once was in front of it.
+  it('skips the welcome tour and agrees to the terms, each when it is in front', async () => {
+    const pressed: string[] = [];
+    const handlers = new Map<string, () => Promise<unknown>>();
+    const found = (name: string): any => ({
+      name,
+      getByRole: (_role: string, options: { name: string }) => found(options.name),
+      click: async () => void pressed.push(name),
+      check: async () => void pressed.push(name),
+    });
+    const page = {
+      getByRole: (_role: string, options: { name: string }) => found(options.name),
+      addLocatorHandler: async (seen: { name: string }, run: () => Promise<unknown>) =>
+        void handlers.set(seen.name, run),
+    };
+    const browser = { newContext: async () => ({ newPage: async () => page }) };
+    expect(
+      await signedInPage(browser as any, {
+        session: { userId: 'u', token: 't', refresh: 'r', user: {} } as any,
+        origin: 'https://smarter.poker',
+        browserId: () => 'device',
+      })
+    ).toBe(page);
+    expect([...handlers.keys()].sort()).toEqual(['Poker Arena Tutorial', 'Terms Of Service']);
+    await handlers.get('Poker Arena Tutorial')!();
+    expect(pressed).toEqual(['Skip Tour']);
+  });
+});
+
 describe('opening a page behind the terms window', () => {
   // The first live run read that window fifty-six times and passed every page behind it.
   it('agrees to the terms first, and an invitation is a page of this club', async () => {
@@ -205,9 +341,10 @@ describe('opening a page behind the terms window', () => {
       count: async () => 3,
     });
     let url = '';
+    const went: string[] = [];
     const page = {
       on: () => {},
-      goto: async (to: string) => void (url = to),
+      goto: async (to: string) => void (went.push(to), (url = to)),
       waitForTimeout: async () => {},
       url: () => url,
       locator: part,
@@ -222,6 +359,10 @@ describe('opening a page behind the terms window', () => {
       judge: playerPageProblems,
     });
     expect(did).toEqual(['try body']);
+    // Each page is left before the next is judged: WebKit reports what the last one
+    // dropped while the next one opens.
+    expect(went.filter((to) => to === 'about:blank')).toHaveLength(2);
+    expect(went[0]).toBe('about:blank');
     expect(seen.map(({ problems }) => problems)).toEqual([[], []]);
   });
 });

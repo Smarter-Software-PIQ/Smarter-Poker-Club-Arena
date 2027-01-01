@@ -67,6 +67,7 @@ CREATE TABLE public.private_seat_first_matches (tournament_id uuid PRIMARY KEY, 
 CREATE TABLE public.private_game_admissions (tournament_id uuid, user_id uuid);
 CREATE TABLE public.spin_reserve_ledger (tournament_id uuid, kind text);
 CREATE TABLE public.spin_draw_receipts (tournament_id uuid);
+CREATE TABLE public.spin_bonus_pools (club_id uuid PRIMARY KEY, is_active boolean, deactivated_at timestamptz, balance numeric);
 CREATE TABLE public.spin_fill_policy (id boolean PRIMARY KEY DEFAULT true, unfilled_timeout_minutes integer);
 CREATE TABLE smarter_private.daily_window_policy (singleton boolean PRIMARY KEY DEFAULT true, time_zone text, spin_sng_stop time,
   last_hand time, window_start time, window_end time);

@@ -24,9 +24,8 @@ import {
 import LobbyFilterLabel from '../components/lobby/LobbyFilterLabel';
 import LobbyGameSections from '../components/lobby/LobbyGameSections';
 import {
-  isLateRegistrationTournament,
-  isStartingSoonTournament,
   prioritizeTournamentFavorites,
+  withinAllTabCap,
   withoutFavoritesBeyondHorizon,
 } from '../components/lobby/tournamentFavoriteOrder';
 import {
@@ -264,7 +263,7 @@ import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
-import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
+import SmarterPokerAd from '../components/lobby/SmarterPokerAd';
 import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
@@ -5602,13 +5601,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       // Rank before the cap so today's host pins, late-reg, and starting-soon
       // tournaments can never disappear beyond row ten (Dan 2026-12-26).
       const prioritized = prioritizeTournamentFavorites(candidates, favoriteGameIds);
-      const urgentCount = prioritized.filter(
-        (e) =>
-          (e.kind !== 'cash' && e.featured) ||
-          isLateRegistrationTournament(e) ||
-          isStartingSoonTournament(e)
-      ).length;
-      const selectedTourns = prioritized.slice(0, Math.max(ALL_TAB_MTT_CAP, urgentCount));
+      const selectedTourns = withinAllTabCap(prioritized, ALL_TAB_MTT_CAP);
 
       return [...selectedTourns, ...cash];
     }
@@ -6544,6 +6537,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             )}
             {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
+            <SmarterPokerAd userId={currentUserId} />
             {isOwner && !isAutomaticArena && (
               <button
                 type="button"
@@ -6603,7 +6597,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             server names the running Lightning games and their live counts;
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
-          <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

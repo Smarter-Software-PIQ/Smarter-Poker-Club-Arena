@@ -137,10 +137,17 @@ groups:
           # hours, and one with a fifth of them at 18 of 21 (16 before). No series
           # from yesterday silences nothing.
           unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
+          # A FEW TABLES ARE NOT A RATIO IN FIFTEEN MINUTES (2027-01-01). The night floor is
+          # 3 to 8 tables, so 5 to 2 read as a collapse on December 28 at 3:47 AM and January 1
+          # at 4:43 AM Chicago. After 15 minutes the count must also be 12 tables below
+          # yesterday's low end: in every minute of December 26 to January 1 a healthy floor
+          # that met both ratios was 11 short at most. A smaller loss is the next rule's.
+          unless quantile_over_time(0.2, poker_active_tables[2h] offset 23h) - poker_active_tables < 12
         for: 15m
         labels:
           severity: warning
           component: engine
+          loss: at_least_12_tables
         annotations:
           summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
@@ -150,6 +157,35 @@ groups:
             This detects the fleet SHRINKING. It does not detect a fleet that
             is the right size and dealing slowly - that is
             EngineFleetThroughputCollapsed.
+
+      - alert: EngineTableCountAnomaly
+        # THE SAME LOSS ON A SMALL FLOOR TAKES LONGER TO TELL (2027-01-01). Both ratios as
+        # above and the same guards, whatever the number of tables. An ordinary night held
+        # both for 28 minutes at most (December 28 and January 1). Replayed from 148 start
+        # hours of December 26 to January 1, the two rules hear every total loss and 137
+        # losses of four in five tables, and nothing on the healthy floor of those days.
+        # Not free: on December 25 the dip after the morning event held both ratios for 58
+        # minutes, and this rule would have fired at 11:09 AM. 60 minutes would be quiet
+        # that day too, but hears 137 total losses and 115 of four in five.
+        # Silent while the rule above is firing, so one loss is one alert.
+        expr: |
+          poker_active_tables < 0.4 * avg_over_time(poker_active_tables[1h] offset 1h)
+          unless max_over_time(poker_maintenance_break_active[6m]) == 1
+          unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
+          unless on() ALERTS{alertname="EngineTableCountAnomaly",loss="at_least_12_tables",alertstate="firing"}
+        for: 40m
+        labels:
+          severity: warning
+          component: engine
+          loss: any_size
+        annotations:
+          summary: 'Active table count has been >60% below its 1h baseline and well below this time yesterday for 40 minutes'
+          description: |
+            {{ $labels.instance }} reports {{ $value }} tables. The floor was small, so the
+            loss is under 12 tables or came slowly, but it has lasted longer than any
+            ordinary night. Investigate lobby.promote failures.
 
   # ═══════════════════════════════════════════════════════════════════
   # RECOVERED FROM engine-01, 2026-09-06 (Realtime Programme phase 7).
@@ -1812,6 +1848,39 @@ groups:
             than the platform intends (CLAUDE.md 10.5 is not broken - every
             seat gets the same engine - but the room is playing worse than it
             was built to). Capacity, not a bug.
+
+  # Its limit is from recorded evenings, not from the governor's table, so it is
+  # not in engine-core.
+  - name: engine-main-thread
+    interval: 15s
+    rules:
+      # THE THREAD WAS FULL AND NOTHING SAID SO (2026-12-31). From 8:30 to 9:40
+      # PM Chicago 95 cash hands started late because this thread was 98% busy.
+      # EngineCoreOutOfHeadroom went pending and never fired: it reads one-second
+      # samples, and one sample under 40 ms starts its ten minutes again.
+      # This rule averages the 60-second p95 instead. Limit from every minute of
+      # December 25 to January 1: above 80 ms for ten minutes happened in eight
+      # spells, all between 8:06 and 9:43 PM on December 28, 29, 30 and 31, the
+      # four evenings cash hands ran late, and at no other time.
+      # For the agents: warning, and never mapped in fn_ca_owner_page_kind.
+      - alert: EngineMainThreadFull
+        expr: |
+          avg_over_time(poker_event_loop_delay_recent_p95_ms[5m]) > 80
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The engine''s main thread is full: every table waits for it'
+          description: |
+            Every table on the engine shares one main thread. Its delay, 95th
+            percentile over the last minute and averaged over five, has been
+            above 80 ms for ten minutes outside a break. Cash hands then start
+            late even while the database answers at its usual speed. Agents:
+            find what fills the thread (CPU profile, garbage collection share,
+            Horse turns prepared per second) before looking at the database.
+          runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
 
   # ── BOUNDED TOURNAMENT WORK LANES (2026-09-07) ────────────────────────
   # The old design opened one five-second elimination timer per tournament.

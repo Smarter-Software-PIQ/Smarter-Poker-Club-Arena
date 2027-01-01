@@ -943,10 +943,7 @@ function LobbyFlagChips({ entry }: { entry: LobbyEntry }) {
         </span>
       )}
       {showFeatured && (
-        <span
-          className="lt-flag lt-flag--featured"
-          title="Featured By The Host. Pinned To The Top Unless You Choose A Sort"
-        >
+        <span className="lt-flag lt-flag--featured" title="Featured By The Host">
           FEATURED
         </span>
       )}
@@ -2479,8 +2476,8 @@ export default function LobbyTable({
   );
   /* Owner update October 31: only today's top events float above the schedule.
      Future nightly and weekly editions remain ordinary rows. Rows that lose the pin
-     lose the FEATURED chip too, since the chip says "Pinned To The Top Of The
-     Board". Unchanged rows keep their identity. See src/lib/featuredOnItsDay.ts. */
+     lose the FEATURED chip too. Since 2027-01-01 the chip marks a scheduled
+     event and never moves it. Unchanged rows keep their identity. See src/lib/featuredOnItsDay.ts. */
   const entries = useMemo(() => {
     const keep = featuredNow(liveEntries, (e) => ({
       pinned: e.kind !== 'cash' && e.featured,
@@ -2637,8 +2634,7 @@ export default function LobbyTable({
           r.status !== 'closed' &&
           r.status !== 'completed';
         if (!seatFirstJoinable(r)) gone.push(r);
-        else if (r.featured && r.kind === 'mtt') pinned.push(r);
-        else if (r.featured && enterable && !orderObeyed) pinned.push(r);
+        else if (r.kind !== 'mtt' && r.featured && enterable && !orderObeyed) pinned.push(r);
         else if (r.kind === 'cash' && (r.players || 0) === 0) empty.push(r);
         else open.push(r);
       }
