@@ -15,6 +15,7 @@ import {
 } from '../../scripts/ci/standalone-club-case.mjs';
 import { parse } from 'yaml';
 import {
+  PAYOUTS,
   asOwnersEvent,
   differentTerms,
   midwayCashKinds,
@@ -535,7 +536,9 @@ describe('every run plays in one club with the same accounts', () => {
     const settled = await emptyStandingClub({
       svc: async (path: string) => {
         const table = path.split('?')[0];
-        const rows = state[table] ?? [];
+        const rows = path.includes('tournament_type=in.')
+          ? (state.boards ?? [])
+          : (state[table] ?? []);
         // A seat, a table and a game are gone once they have been dealt with.
         if (['table_seats', 'tables', 'cash_games'].includes(table)) state[table] = [];
         return rows;
@@ -617,6 +620,38 @@ describe('every run plays in one club with the same accounts', () => {
     expect(books()).toBe(true);
     expect(books({}, [{ amount: 0.3 }])).toBe(false);
     for (const key of Object.keys(open).slice(1)) expect(books({ [key]: 6 }), key).toBe(false);
+  });
+
+  // The first live run (2026-12-31) closed every waiting board, the engine
+  // posted them again, and the run failed for the club being open.
+  it('a board nobody has sat at is the club being open, and nothing else is', () => {
+    const withBoards = (boards: number, change = {}) =>
+      standingBooks({
+        before: { chips: 100000 },
+        after: {
+          chips: open.wallet_chips,
+          boards,
+          open: {
+            ...open,
+            running_tables: 12,
+            active_tournaments: 12,
+            open_obligations: 17,
+            ...change,
+          },
+        },
+        retired: [{ amount: 0.43 }],
+      }).ok;
+    expect(withBoards(12)).toBe(true);
+    expect(withBoards(11)).toBe(false);
+    expect(withBoards(12, { running_tables: 13 })).toBe(false);
+  });
+
+  it('leaves a waiting board alone, and ends every other event', async () => {
+    const { done } = await empty({
+      tournaments: [{ id: 't' }, { id: 'b' }],
+      boards: [{ id: 'b' }],
+    });
+    expect(done.filter((step) => step.startsWith('end '))).toEqual(['end t']);
   });
 
   it('reads again while the last rake is still on its way, and then says so', async () => {
@@ -785,6 +820,18 @@ describe('a standalone club opens everything Midway runs', () => {
     expect(event).toMatchObject({ type: 'progressive_bounty', gameVariant: 'NLH', ...start });
     expect(Object.keys(event).filter((key) => /midway|horse/i.test(key))).toEqual([]);
     expect(() => assertTournamentRpcConfig(event, { surface: 'create' })).not.toThrow();
+    // Midway's schedules name their payouts; the door takes the places themselves.
+    const engine = readFileSync('server/src/services/ScheduledTournamentService.ts', 'utf8');
+    for (const [name, shares] of Object.entries(PAYOUTS)) {
+      const preset = engine.slice(engine.indexOf(`  ${name}: [`)).split('],')[0];
+      expect([...preset.matchAll(/percentage: ([\d.]+)/g)].map((m) => Number(m[1]))).toEqual(
+        shares
+      );
+      const named = asOwnersEvent({ ...config, payoutPreset: name }, start);
+      expect(named.payoutStructure.map((row: { percentage: number }) => row.percentage)).toEqual(
+        shares
+      );
+    }
     const satellite = asOwnersEvent(
       { ...config, type: 'satellite', satelliteTargetName: 'x', satelliteSeats: 1 },
       { ...start, satelliteTargetId: 'target' }
