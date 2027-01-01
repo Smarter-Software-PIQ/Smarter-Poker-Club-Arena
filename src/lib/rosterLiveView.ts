@@ -97,6 +97,40 @@ export function idleLabel(idleSeconds: number): string {
   return `Idle ${Math.floor(minutes / 60).toLocaleString('en-US')}h ${String(minutes % 60).padStart(2, '0')}m`;
 }
 
+/** What the strip prints for an online member whose client has never said a page. */
+export const PAGE_NOT_REPORTED = 'Page Not Reported Yet';
+
+/**
+ * Online, off a table, and no page on record (2027-01-01): a tab left open
+ * from before page reporting shipped still heartbeats but never says where
+ * it is. In a club that shows locations the card says so, instead of a bare
+ * "Online" that read as broken. Never for a club that hides locations, a
+ * seated member, an offline member or a member with any report on record.
+ *
+ * And only for a viewer whose live answer lists the whole club
+ * (`wholeClub`, see readsWholeClubLocations): anyone else is listed only
+ * their own downline's locations, so for them "no location" can also mean
+ * "not yours to see", and the card must not call that unreported.
+ */
+export function pageNotReported(member: {
+  locationsShown: boolean;
+  wholeClub: boolean;
+  seated: boolean;
+  online: boolean;
+  location: MemberLocation | undefined;
+}): boolean {
+  return (
+    member.locationsShown && member.wholeClub && !member.seated && member.online && !member.location
+  );
+}
+
+/**
+ * The one viewer `ca_club_roster_live` lists every member's location to: the
+ * club's owner. Every other role is listed their own downline only.
+ */
+export const readsWholeClubLocations = (viewerRole: string | null | undefined): boolean =>
+  viewerRole === 'owner';
+
 /**
  * "Seen 5 Mins Ago" and, when one is stored, the offline member's last page
  * ("Cashier"). The caller passes a location only for a card that reads Offline.
@@ -143,19 +177,47 @@ export function matchesLiveFilter(
   return !state.seated && state.online;
 }
 
-export function liveFilterCounts<T extends { user_id: string }>(
+const byUserId = (row: { user_id: string }): string => row.user_id;
+
+/** The keys' counts over any list of rows, given how a row names its member. */
+export function liveFilterCountsBy<T>(
   rows: readonly T[],
+  idOf: (row: T) => string,
   states: ReadonlyMap<string, LiveFilterState>,
   attention: ReadonlyMap<string, string>
 ): Record<LiveFilter, number> {
   const counts: Record<LiveFilter, number> = { cash: 0, tournaments: 0, browsing: 0, attention: 0 };
   for (const row of rows) {
-    const state = states.get(row.user_id);
-    const flagged = Boolean(attention.get(row.user_id));
+    const id = idOf(row);
+    const state = states.get(id);
+    const flagged = Boolean(attention.get(id));
     for (const filter of LIVE_FILTERS)
       if (matchesLiveFilter(filter, state, flagged)) counts[filter] += 1;
   }
   return counts;
+}
+
+/** The rows a key keeps; the same array back when no key is pressed. */
+export function filterByLiveBy<T>(
+  rows: readonly T[],
+  idOf: (row: T) => string,
+  filter: LiveFilter | null,
+  states: ReadonlyMap<string, LiveFilterState>,
+  attention: ReadonlyMap<string, string>
+): readonly T[] {
+  if (!filter) return rows;
+  return rows.filter((row) => {
+    const id = idOf(row);
+    return matchesLiveFilter(filter, states.get(id), Boolean(attention.get(id)));
+  });
+}
+
+export function liveFilterCounts<T extends { user_id: string }>(
+  rows: readonly T[],
+  states: ReadonlyMap<string, LiveFilterState>,
+  attention: ReadonlyMap<string, string>
+): Record<LiveFilter, number> {
+  return liveFilterCountsBy(rows, byUserId, states, attention);
 }
 
 export function filterByLive<T extends { user_id: string }>(
@@ -164,10 +226,7 @@ export function filterByLive<T extends { user_id: string }>(
   states: ReadonlyMap<string, LiveFilterState>,
   attention: ReadonlyMap<string, string>
 ): readonly T[] {
-  if (!filter) return rows;
-  return rows.filter((row) =>
-    matchesLiveFilter(filter, states.get(row.user_id), Boolean(attention.get(row.user_id)))
-  );
+  return filterByLiveBy(rows, byUserId, filter, states, attention);
 }
 
 /* ── The session sort ────────────────────────────────────────────────── */
