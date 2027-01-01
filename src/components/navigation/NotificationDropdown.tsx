@@ -42,12 +42,11 @@ import {
   CLUB_ARENA_BASE_PATH,
   formatNotificationDisplayText,
   groupConsecutivePromoNotifications,
-  isInAppClubArenaRoute,
   isOperationalTelemetryNotification,
   isSameSmarterPokerHost,
   resolveNotificationDisplayTitle,
   resolveOperationalResolutionStatus,
-  stripClubArenaBasePrefix,
+  notificationArenaRoute,
 } from '../../lib/notificationDisplay';
 
 interface Notification {
@@ -861,16 +860,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       }
       // Club Arena paths route in-SPA; anything else is a real navigation
       // out of the SPA and onNavigate (react-router) cannot serve it.
-      const strippedArenaPath = stripClubArenaBasePrefix(path);
-      if (strippedArenaPath !== null) {
-        if (onNavigate) onNavigate(strippedArenaPath);
-        else leaveForHub(path);
-      } else if (isInAppClubArenaRoute(path)) {
-        if (onNavigate) onNavigate(path);
-        else leaveForHub(`${CLUB_ARENA_BASE_PATH}${path}`);
-      } else {
-        leaveForHub(path);
-      }
+      const arenaRoute = notificationArenaRoute(path, notification.data);
+      if (arenaRoute === null) leaveForHub(path);
+      else if (onNavigate) onNavigate(arenaRoute);
+      else leaveForHub(`${CLUB_ARENA_BASE_PATH}${arenaRoute}`);
     }
     setIsOpen(false);
   };
