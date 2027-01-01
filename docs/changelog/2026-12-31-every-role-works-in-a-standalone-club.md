@@ -13,6 +13,8 @@ Found and fixed:
 
 Found here and fixed in `20270101041527` and `20270101041528`, by the same day's work on what one club can see of another: anybody signed in could rewrite any club's rules, force a bomb pot or change a table's bomb pot settings, and a suspended super agent could still blacklist and mute.
 
+The favorite reminder test failed when it ran within twenty minutes of midnight in Chicago, because it read one day of a readout that then holds two. It adds the days up now.
+
 New parts for the club certificate, not yet called by it:
 
 - `standalone-club-roles-case.mjs` gives the test players a role through the owner's own door, proves what each may and may not do, and puts the roles back.
