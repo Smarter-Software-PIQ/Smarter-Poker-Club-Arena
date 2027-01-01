@@ -1,0 +1,3 @@
+# server/src/services/supabase/aLostCashOutAnswerIsRemembered.law.test.ts
+
+A cash-out the engine stops waiting for is not stopped in the database, so it can still commit. Its stay is kept out of the deal while the request runs and for 35 seconds after an answer that proves nothing, whoever sent the request. Until December 31 2026 only the table's own engine left that note. The lifecycle sweeps, which cash out seats at tables that have no engine, left none, so an engine starting in those seconds could deal a seat that was being paid. The note is now made in `atomicCashout`, the one door every cash-out goes through. A refusal the database rolled back is an answer and holds nobody.

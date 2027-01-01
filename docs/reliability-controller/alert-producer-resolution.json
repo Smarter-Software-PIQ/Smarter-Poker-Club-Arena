@@ -63,6 +63,10 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (rabbit-hunt-certification.yml resolved verdict)"
     },
+    "club-arena.club-pages-after-publish": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (club-pages-after-publish.yml resolved verdict)"
+    },
     "club-arena.standalone-club-certification": {
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (standalone-club-certification.yml resolved verdict)"

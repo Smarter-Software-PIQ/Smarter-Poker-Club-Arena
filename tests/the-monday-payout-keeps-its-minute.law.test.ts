@@ -7,9 +7,10 @@
  * the whole scheduler until it ends (17 times on 2026-12-28, up to 261 s).
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { postgresBin } from './helpers/postgresBin';
 import { isNonEngineMigration } from '../scripts/ci/non-engine-migration.mjs';
 import { migrationTransactionShape } from '../scripts/ci/migration-transaction-shape.mjs';
 import { findCronJobDirectDmlViolations } from '../scripts/ci/check-new-migration-law-invariants.mjs';
@@ -78,11 +79,9 @@ describe('the Monday payout cadence and the scheduler it runs on', () => {
   });
 
   it('is proved on a real pg_cron: the old front stops the scheduler, the new one does not', () => {
-    const bin = [
-      process.env.PG_BIN,
-      '/opt/homebrew/opt/postgresql@17/bin',
-      '/usr/lib/postgresql/17/bin',
-    ].find((p) => p && existsSync(`${p}/initdb`));
+    // This runner has no pg_cron, so here the script may say "skipped". The weekly refusal cover
+    // job has one and may not skip it: a-postgres-proof-is-never-skipped-in-ci.law.test.ts.
+    const bin = postgresBin();
     if (!bin) return;
     const out = execFileSync(
       'python3',

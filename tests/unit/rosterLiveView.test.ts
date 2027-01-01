@@ -20,6 +20,9 @@ import {
   matchesLiveFilter,
   memberSessionResult,
   orderBySessionResult,
+  PAGE_NOT_REPORTED,
+  pageNotReported,
+  readsWholeClubLocations,
   resultTone,
   seenParts,
   seenWithLastLocation,
@@ -152,6 +155,9 @@ const rows = [...states.keys(), 'unlisted'].map((user_id) => ({ user_id }));
 const attention = new Map([
   ['cash-down', 'stuck'],
   ['browsing', 'cashier_empty'],
+  // Sitting down is routine: tagged on the card, never counted or kept.
+  ['cash-unknown', 'just_sat'],
+  ['event', 'just_sat'],
 ]);
 
 describe('the live filter keys', () => {
@@ -179,6 +185,10 @@ describe('the live filter keys', () => {
     expect(ids('browsing')).toEqual(['browsing']);
     expect(ids('attention')).toEqual(['cash-down', 'browsing']);
     expect(filterByLive(rows, null, states, attention)).toBe(rows);
+  });
+  it('keeps a member who just sat when another tag needs a look', () => {
+    const both = new Map([['cash-down', 'stuck,just_sat']]);
+    expect(liveFilterCounts(rows, states, both).attention).toBe(1);
   });
   it('never counts a member with no live state as browsing', () => {
     expect(matchesLiveFilter('browsing', undefined, false)).toBe(false);
@@ -219,5 +229,36 @@ describe('the session sort', () => {
       'offline',
       'unlisted',
     ]);
+  });
+});
+
+describe('an online member with no page on record', () => {
+  const member = {
+    locationsShown: true,
+    wholeClub: true,
+    seated: false,
+    online: true,
+    location: undefined as MemberLocation | undefined,
+  };
+  it('reads Page Not Reported Yet for the viewer who is listed the whole club', () => {
+    expect(PAGE_NOT_REPORTED).toBe('Page Not Reported Yet');
+    expect(pageNotReported(member)).toBe(true);
+  });
+  it('is never shown when the club switch is off', () => {
+    expect(pageNotReported({ ...member, locationsShown: false })).toBe(false);
+  });
+  it('is never shown for an offline or a seated member', () => {
+    expect(pageNotReported({ ...member, online: false })).toBe(false);
+    expect(pageNotReported({ ...member, seated: true })).toBe(false);
+  });
+  it('is never shown for a member with any report on record, current or stale', () => {
+    expect(pageNotReported({ ...member, location: where() })).toBe(false);
+    expect(pageNotReported({ ...member, location: where({ online: false }) })).toBe(false);
+  });
+  it('is never shown to a viewer who is listed only a downline', () => {
+    expect(pageNotReported({ ...member, wholeClub: false })).toBe(false);
+    expect(readsWholeClubLocations('owner')).toBe(true);
+    for (const role of ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent', 'player', null])
+      expect(readsWholeClubLocations(role)).toBe(false);
   });
 });
