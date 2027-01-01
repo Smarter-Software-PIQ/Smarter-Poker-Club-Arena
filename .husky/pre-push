@@ -73,6 +73,12 @@ fi
 # next checkout or `git reset --hard` takes the lot with nobody warned.
 bash "$(git rev-parse --show-toplevel)/scripts/guard-shared-clone.sh" push
 
+# ── The disk filling is the one failure on this Mac that looks like somebody else's bug ─
+# Warns, never blocks, and is cut off after ten seconds (a drive that stops answering holds df).
+# The 2026-12-27 rewrite dropped this line, and the boot disk fell from 117 to 27 GiB unseen.
+DISK_WARNING="$(git rev-parse --show-toplevel)/scripts/worktree-pressure.sh"
+[ ! -f "$DISK_WARNING" ] || perl -e 'alarm 10; exec @ARGV' bash "$DISK_WARNING" </dev/null || true
+
 REMOTE="$1"
 URL="$2"
 FAIL=0
