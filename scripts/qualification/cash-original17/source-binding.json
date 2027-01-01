@@ -482,8 +482,8 @@
       "sha256": "0c3c357e106b6daf5461587e707e63d47260837870a7fb423d2f4fdd00b339bd"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 166471,
-      "sha256": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
+      "bytes": 167634,
+      "sha256": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3620,6 +3620,21 @@
         "current": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
         "previousBytes": 164687,
         "currentBytes": 166471
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftRunHasItsOwnGroup_20270101": {
+    "reason": "Reviewed exact diff: ci.yml globalContext only. A draft pull request's run gets its own concurrency group (suffix -draft), with the comment that explains it. No accounting job, step, command, input or classifier flag differs in the projection.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "current": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4",
+        "previousBytes": 166471,
+        "currentBytes": 167634
       }
     ],
     "financialRecertification": false,

@@ -37,6 +37,15 @@ const OWN = ['scripts/ci/clock-tests.mjs', CHILDREN, CLOCK];
 /** Such a change needs every client machine: on three, 2027-01-01, the hours took over their 20 minutes. */
 export const runsEveryClockTest = (paths) => paths.some((path) => OWN.includes(path));
 
+const chicagoHour = (at) =>
+  Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(at)
+  );
+
 /** The hours, as UTC instants after `now`. Chicago and Pacific differ from UTC by date there. */
 export function moments(now) {
   const at = (hour, minute, second = 0) => {
@@ -45,6 +54,13 @@ export function moments(now) {
   };
   return [
     { name: 'the evening in Chicago, already tomorrow in UTC', at: at(0, 30) },
+    // The product's own day ends here, and no hour stood at it until 2027-01-01: the favorite
+    // reminder test put an event 20 minutes ahead, which is tomorrow from 23:40 on, and stopped
+    // two client publications (alert 467027). 4:56 UTC in summer, 5:56 in winter.
+    {
+      name: 'the last minutes before midnight in Chicago',
+      at: [at(4, 56), at(5, 56)].find((time) => chicagoHour(time) === 23),
+    },
     { name: 'the last minutes before midnight Pacific in winter', at: at(7, 58, 30) },
     { name: 'the last minutes before midnight UTC', at: at(23, 58, 30) },
     // The first hour of a UTC month, when "an hour ago" is last month's. Until

@@ -475,6 +475,13 @@ lives on work nobody has merged yet, which no clock can see.
 It writes the file from the correct skeleton too, including the single-
 transaction requirement from the production DDL policy in section 2.
 
+### Ask every rule before you push (2027-01-01)
+
+`node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/<file>.sql`
+takes seconds and prints every reason at once: a missing function probe, an undeclared post-image, grants, cron
+and index rules. CI runs the same command in its first check, drafts included. In one day 21 branches paid for a
+full test batch to learn one of these.
+
 ---
 
 ## 5. CODE SAFETY RULES

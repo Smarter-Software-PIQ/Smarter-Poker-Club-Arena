@@ -12,6 +12,7 @@ import { retryAsync } from '../utils/retryAsync';
 import { PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { retryFetch } from '../utils/retryFetch';
 import { sanitizeInput } from '../utils/sanitizeInput';
+import { clubNameProblem } from '../utils/clubName';
 import { escapeIlikePattern } from '../utils/clubSlug';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 import { QUERY_LIMITS } from '../lib/constants';
@@ -265,6 +266,7 @@ export async function createClub(clubData: CreateClubData): Promise<Club> {
       if (cleanupError) reportError(cleanupError, 'ClubsService.createClub.OrphanLogoCleanup');
     }
     const message = createError?.message || 'Failed to create club';
+    if (/generated name/i.test(message)) throw new Error('Choose Your Own Club Name');
     if (/already exists|duplicate|unique/i.test(message)) {
       throw new Error('A club with this name already exists. Please choose a different name.');
     }
@@ -1125,7 +1127,7 @@ export async function updateClub(clubId: string, updates: Record<string, any>): 
   // since updateClub accepts arbitrary field updates.
   const { data: club, error: clubErr } = await supabase
     .from('clubs')
-    .select('owner_id')
+    .select('owner_id, name')
     .eq('id', resolvedId)
     .maybeSingle();
 
@@ -1177,6 +1179,13 @@ export async function updateClub(clubId: string, updates: Record<string, any>): 
     throw new Error('No valid fields to update');
   }
 
+  // A new name is checked the way a new club's is. An unchanged one is not, so a club
+  // still waiting for its name can save every other setting.
+  if ('name' in sanitizedUpdates && sanitizedUpdates.name !== club.name) {
+    const problem = clubNameProblem(sanitizedUpdates.name);
+    if (problem) throw new Error(problem);
+  }
+
   const { data, error } = await supabase
     .from('clubs')
     .update(sanitizedUpdates)
@@ -1188,6 +1197,8 @@ export async function updateClub(clubId: string, updates: Record<string, any>): 
 
   if (error) {
     reportError(error, 'ClubsService.Update_club_failed');
+    if (error.code === '23505' && 'name' in sanitizedUpdates)
+      throw new Error('That Club Name Is Already Taken');
     throw new Error('Failed to update club');
   }
 

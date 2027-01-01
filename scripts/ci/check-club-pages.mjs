@@ -60,9 +60,17 @@ export const timesOf = ({ who, size }, seen) =>
 
 /**
  * Only what is still wrong the second time: a page opened while its own publish
- * is landing, or through a dropped connection, opens the next time.
+ * is landing, or through a dropped connection, opens the next time. ready() is
+ * waited for first: both looks of run 53182514399 fell into the break of an engine
+ * update, and two pages were blamed for the engine's own 503 (2027-01-01).
  */
-export async function visit({ open, pages = OWNER_PAGES, log = () => {}, onFirst = () => {} }) {
+export async function visit({
+  open,
+  pages = OWNER_PAGES,
+  log = () => {},
+  onFirst = () => {},
+  ready = async () => {},
+}) {
   const first = await open(pages);
   onFirst(first);
   const again = pages.filter((page) => {
@@ -70,6 +78,7 @@ export async function visit({ open, pages = OWNER_PAGES, log = () => {}, onFirst
     return first.some((seen) => seen.name === name && seen.problems.length);
   });
   if (!again.length) return [];
+  await ready();
   log(`${again.length} pages are opened once more`);
   return (await open(again)).filter((seen) => seen.problems.length);
 }
@@ -116,10 +125,14 @@ async function main() {
     console.log(`CLUB_PAGES ${conclusion.toUpperCase()}: ${text}`);
   };
   // On a break every page says so, and that is right.
-  for (let look = 0; (await c.svcRpc('fn_platform_frozen', {})) !== false; look += 1) {
-    if (look >= 30) return conclude('unknown', 'the platform stayed on its break');
-    await new Promise((resolve) => setTimeout(resolve, 30_000));
-  }
+  const platformIsOpen = async () => {
+    for (let look = 0; (await c.svcRpc('fn_platform_frozen', {})) !== false; look += 1) {
+      if (look >= 30) return false;
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+    }
+    return true;
+  };
+  if (!(await platformIsOpen())) return conclude('unknown', 'the platform stayed on its break');
   // The other browser's job may ask for the same account at the same moment, and
   // the newer sign-in link replaces the older.
   const sessionFor = (email) =>
@@ -147,6 +160,7 @@ async function main() {
       const since = Date.now();
       const found = await visit({
         log: (text) => console.log(`[${who}, ${size}]`, text),
+        ready: platformIsOpen,
         onFirst: (seen) => Object.assign(ms, timesOf({ who, size }, seen)),
         open: async (pages) => {
           const page = await signedInPage(browser, {

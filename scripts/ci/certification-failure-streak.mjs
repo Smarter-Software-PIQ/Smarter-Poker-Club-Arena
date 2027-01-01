@@ -68,7 +68,7 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 const PASSED = 'success';
 // The exact step a certificate workflow fails on when a newer publish replaced
 // its revision mid-wait (club-create-certification.yml). Pinned by
-// tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.test.ts.
+// tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.law.test.ts.
 export const SUPERSEDED_STEP = 'A Newer Publish Superseded This Revision';
 
 // A certificate that ended UNKNOWN (entries closed, a freeze) is a green job that

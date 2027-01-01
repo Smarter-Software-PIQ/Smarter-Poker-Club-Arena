@@ -115,9 +115,10 @@ describe('the ledger rows name the other player', () => {
     expect(hook).toContain("direction === 'out' ? meta.recipient_id : meta.sender_id");
     expect(hook).toContain('counterpartyId: string | null;');
   });
-  it('the page resolves it through the friend list on both panes', () => {
+  it('the page reads only the names on its own rows, never the whole friend list', () => {
     expect(page).toContain("describeRow(row, 'Sent To')");
     expect(page).toContain("describeRow(row, 'Received From')");
-    expect(page).toContain("(activeTab === 'send' || activeTab === 'receive') && friends === null");
+    expect(page).toContain('readFriends(ids)');
+    expect(page).not.toContain("activeTab === 'receive') && friends === null");
   });
 });

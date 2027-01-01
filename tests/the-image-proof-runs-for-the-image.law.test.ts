@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '..', path), 'utf8');
 const proof = parse(read('.github/workflows/engine-build-resource-proof.yml'));
@@ -46,7 +47,7 @@ it('the required checks build the image, measure its memory and prove each file 
   expect(run).toContain('node scripts/ci/engine-emit-heap-headroom.mjs');
   expect(run).toContain('bash scripts/ci/server-dockerfile-smoke.sh');
   expect(ci.jobs.server.needs).toContain('server_dockerfile_smoke');
-  expect(ci.jobs.server.name).toBe('Server Engine (typecheck + tests)');
+  expect(checkName(ci.jobs.server.name)).toBe('Server Engine (typecheck + tests)');
   for (const law of [
     'tests/the-engine-emit-is-batched.law.test.ts',
     'server/src/engine/aRuntimeSourceImportsOnlyEmittedJson.law.test.ts',
