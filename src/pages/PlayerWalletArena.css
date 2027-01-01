@@ -116,7 +116,7 @@
 
 .wallet-page.arena-workspace .wallet-balance__item.is-held dd {
   max-width: none;
-  color: #ffe98a;
+  color: #86daff;
   font-size: 13px;
   line-height: 1.3;
 }
@@ -142,7 +142,7 @@
 }
 
 .wallet-page.arena-workspace .wallet-dock__line.is-gold {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 .wallet-page.arena-workspace .wallet-dock__line.is-red {

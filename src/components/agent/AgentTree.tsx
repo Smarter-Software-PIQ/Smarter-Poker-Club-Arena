@@ -113,7 +113,7 @@ function TreeNode({
 
   const hasChildren = node.children.length > 0;
   const roleColors = {
-    super_agent: '#fbbf24',
+    super_agent: '#f4f8ff',
     agent: '#a78bfa',
     sub_agent: '#60a5fa',
   };
@@ -361,7 +361,7 @@ export default function AgentTree({ clubId, onAgentClick, onTransferClick }: Age
       {/* Legend */}
       <div className={styles.legend}>
         <span className={styles.legendItem}>
-          <span style={{ color: '#fbbf24' }}>●</span> Super Agent
+          <span style={{ color: '#f4f8ff' }}>●</span> Super Agent
         </span>
         <span className={styles.legendItem}>
           <span style={{ color: '#a78bfa' }}>●</span> Agent

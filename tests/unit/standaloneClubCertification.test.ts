@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CASH_HANDS,
-  STANDALONE_RETIREMENT_DOOR,
   STANDALONE_ROLES,
   cashBooks,
   HEADS_UP_FEE_CENTS,
@@ -29,9 +28,17 @@ import {
 import {
   CASH_DESCRIPTIONS,
   passesByItself,
-  settleRabbitHuntClub,
+  settleStrandedRabbitHuntClub,
   verdict,
 } from '../../scripts/ci/certify-rabbit-hunt.mjs';
+import {
+  emptyStandingClub,
+  proveStandingClub,
+  standingAccount,
+  standingBooks,
+  standingClub,
+  standingEmail,
+} from '../../scripts/ci/standing-certification-club.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
@@ -99,7 +106,7 @@ describe('one standalone club is certified from start to finish', () => {
       expect(passesByItself(reason), reason).toBe(true);
     for (const reason of [
       'tournaments are closed at this hour (Chicago)',
-      'the standalone fixture retirement door is not installed yet',
+      'the standing certification club rules are not installed yet',
       'the engine does not carry the feature yet (abc lacks #9233)',
     ])
       expect(passesByItself(reason), reason).toBe(false);
@@ -189,68 +196,20 @@ describe('the chips are counted to the cent', () => {
 describe('it creates nothing it could not finish or retire', () => {
   const day = new Date('2026-12-31T22:00:00Z'); // 4 PM Chicago
   const rpc =
-    (door: unknown, frozen: unknown = false) =>
+    (rules: unknown, frozen: unknown = false) =>
     async (name: string) =>
-      name === STANDALONE_RETIREMENT_DOOR ? door : frozen;
+      name === 'fn_ca_is_standing_certification_identity' ? rules : frozen;
 
-  it('stands down until the retirement door is installed, during a freeze and overnight', async () => {
-    expect(await standaloneRefusal(rpc({ available: true, cash_out: true }), day)).toBeNull();
+  it('stands down until its accounts are kept, during a freeze and overnight', async () => {
+    expect(await standaloneRefusal(rpc(false), day)).toBeNull();
     expect(await standaloneRefusal(rpc({ code: 'PGRST202' }), day)).toMatch(/not installed/);
-    // The first door could not retire a club after an approved cash out.
-    expect(await standaloneRefusal(rpc({ available: true }), day)).toMatch(/not installed/);
-    expect(await standaloneRefusal(rpc({ available: true, cash_out: true }, true), day)).toMatch(
-      /frozen/
+    expect(await standaloneRefusal(rpc(false, true), day)).toMatch(/frozen/);
+    expect(await standaloneRefusal(rpc(false, { code: 'x' }), day)).toMatch(/frozen/);
+    expect(await standaloneRefusal(rpc(false), new Date('2026-12-31T10:00:00Z'))).toMatch(
+      /closed at this hour/
     );
-    expect(
-      await standaloneRefusal(rpc({ available: true, cash_out: true }, { code: 'x' }), day)
-    ).toMatch(/frozen/);
-    expect(
-      await standaloneRefusal(
-        rpc({ available: true, cash_out: true }),
-        new Date('2026-12-31T10:00:00Z')
-      )
-    ).toMatch(/closed at this hour/);
     expect(runner.indexOf('await standaloneRefusal(')).toBeLessThan(
       runner.indexOf('preparing = prepareFixture();')
-    );
-  });
-
-  it('retires through the standalone door and waits out a busy lane', async () => {
-    const answers = [{ message: 'CANCELLATION_BARRIER_BUSY' }, { success: true, club_id: 'club' }];
-    const doors: string[] = [];
-    const c = {
-      svc: async () => [],
-      sessionFor: async () => ({ token: 't', userId: 'owner' }),
-      rpc: vi.fn(),
-      svcRpc: async (name: string) => {
-        doors.push(name);
-        return answers.shift();
-      },
-    };
-    const outcome = await settleRabbitHuntClub({
-      c,
-      clubId: 'club',
-      clubName: 'Cert RH 12345678',
-      ownerEmail: 'owner',
-      memberIds: ['owner', 'a'],
-      tableIds: [],
-      note: () => {},
-      sleep: async () => {},
-      retireStandaloneFixture: true,
-    });
-    expect(outcome.settled).toBe(true);
-    expect(doors).toEqual([STANDALONE_RETIREMENT_DOOR, STANDALONE_RETIREMENT_DOOR]);
-    expect(c.rpc).not.toHaveBeenCalled();
-  });
-
-  it('a stranded club is sent to the same door by the description the database pins', () => {
-    const door = readFileSync(
-      'supabase/migrations/20261231041953_a_played_standalone_certification_club_retires.sql',
-      'utf8'
-    );
-    expect(door).toContain(`'${CASH_DESCRIPTIONS.standalone}'`);
-    expect(runner).toContain(
-      'retireStandaloneFixture: club.description === CASH_DESCRIPTIONS.standalone,'
     );
   });
 
@@ -408,8 +367,6 @@ describe('the owner runs the club the way a Midway host runs Midway', () => {
         },
         step: (name: string, ok: boolean) => steps.push([name, ok]),
         owner: { closeGame: async () => ({ body: { ok: true } }) },
-        onTable: () => {},
-        onTournament: () => {},
         publicBase: '',
         sleep: async () => {},
       });
@@ -449,5 +406,199 @@ describe('the owner runs the club the way a Midway host runs Midway', () => {
       { user_id: 'a', amount: 2, source: 'agent_wallet', destination: 'player_wallet' },
     ]);
     expect(notes.every(([, ok]) => ok)).toBe(true);
+  });
+});
+
+describe('every run plays in one club with the same accounts', () => {
+  const owner = { userId: 'owner', token: 'owner-token' };
+  const players = [
+    { userId: 'a', token: 'a-token' },
+    { userId: 'b', token: 'b-token' },
+  ];
+
+  it('creates an account once, and never one the residue sweep would take', async () => {
+    const create = vi.fn(async () => ({ id: 'new' }));
+    expect(await standingAccount({ svc: async () => [], role: 'Owner', create })).toEqual({
+      id: 'new',
+      email: 'ca-customization-cert-postdeploy-standing-owner@example.invalid',
+      created: true,
+    });
+    const svc = async () => [{ id: 'kept', status: 'active' }];
+    expect((await standingAccount({ svc, role: 'Owner', create })).id).toBe('kept');
+    expect(create).toHaveBeenCalledTimes(1);
+    // An unreadable answer is never "no account".
+    await expect(
+      standingAccount({ svc: async () => ({ code: 'x' }), role: 'A', create })
+    ).rejects.toThrow(/could not read/);
+    const migration = readFileSync(
+      'supabase/migrations/20261231231956_the_club_certificate_keeps_one_club_and_its_accounts.sql',
+      'utf8'
+    );
+    const prefix = standingEmail('').replace('@example.invalid', '');
+    expect(migration.split(`NOT LIKE '${prefix}%'`)).toHaveLength(3);
+    expect(readFileSync('scripts/ci/production-e2e-account.mjs', 'utf8')).toContain(
+      'standing ? standingEmail(standing) :'
+    );
+  });
+
+  it('refuses any club but its own private one', async () => {
+    const description = CASH_DESCRIPTIONS.standalone;
+    const club = { id: 'c', description, is_public: false };
+    const read = (rows: unknown) =>
+      standingClub({ svc: async () => rows, ownerId: 'owner', description });
+    expect(await read([])).toBeNull();
+    expect(await read([club])).toEqual(club);
+    for (const rows of [
+      [club, club],
+      [{ ...club, description: 'Another' }],
+      [{ ...club, is_public: true }],
+      { code: 'x' },
+    ])
+      await expect(read(rows)).rejects.toThrow();
+  });
+
+  it('is never retired by the sweep that settles a dead rabbit hunt run', async () => {
+    await expect(
+      settleStrandedRabbitHuntClub({
+        environment: {
+          SUPABASE_URL: 'https://db',
+          SUPABASE_SERVICE_ROLE_KEY: 'k',
+          VITE_SUPABASE_ANON_KEY: 'k',
+        },
+        fetchImpl: async () => ({
+          json: async () => [
+            {
+              id: 'club',
+              owner_id: 'owner',
+              name: 'Cert RH 12345678',
+              description: CASH_DESCRIPTIONS.standalone,
+              lifecycle_status: 'active',
+            },
+          ],
+        }),
+        clubId: 'club',
+        ownerId: 'owner',
+        isReserved: () => true,
+      })
+    ).rejects.toThrow(/Refusing to settle club/);
+  });
+
+  /** A club in this state, put away; what was done, in order. */
+  const empty = async (state: Record<string, unknown[]>) => {
+    const done: string[] = [];
+    const notes: Array<[string, boolean]> = [];
+    const settled = await emptyStandingClub({
+      svc: async (path: string) => {
+        const table = path.split('?')[0];
+        const rows = state[table] ?? [];
+        // A seat, a table and a game are gone once they have been dealt with.
+        if (['table_seats', 'tables', 'cash_games'].includes(table)) state[table] = [];
+        return rows;
+      },
+      rpc: async (_token: string, door: string) => {
+        done.push(door);
+        return { body: { ok: true, success: true } };
+      },
+      clubId: 'club',
+      owner,
+      players,
+      leave: async (who: { userId: string }) => void done.push(`leave ${who.userId}`),
+      close: async (kind: string, id: string) => {
+        done.push(`close ${kind} ${id}`);
+        return { body: { ok: true } };
+      },
+      endTournament: async (id: string) => void done.push(`end ${id}`),
+      settleCashOuts: async () => void done.push('cash outs'),
+      note: (name: string, ok: boolean) => notes.push([name, ok]),
+      sleep: async () => {},
+    });
+    return { settled, done, notes };
+  };
+
+  it('puts away what a run that died left behind, chips off the tables first', async () => {
+    const { settled, done } = await empty({
+      tournament_schedules: [{ id: 's', name: 'Weekly' }],
+      tournaments: [{ id: 't' }],
+      table_seats: [{ user_id: 'a', table_id: 'x' }],
+      club_members: [
+        { user_id: 'a', chip_balance: '7.50' },
+        { user_id: 'b', chip_balance: 0 },
+      ],
+      tables: [{ id: 'x' }],
+      cash_games: [{ id: 'g' }],
+    });
+    expect(settled).toBe(true);
+    expect(done).toEqual([
+      'fn_delete_tournament_schedule',
+      'end t',
+      'leave a',
+      'cash outs',
+      'fn_club_wallet_claim_back',
+      'close table x',
+    ]);
+  });
+
+  it('changes nothing in an empty club', async () => {
+    const { settled, done } = await empty({});
+    expect([settled, done]).toEqual([true, ['cash outs']]);
+  });
+
+  it("never takes the chips of somebody who is not one of the run's players", async () => {
+    await expect(
+      empty({ club_members: [{ user_id: 'stranger', chip_balance: 5 }] })
+    ).rejects.toThrow(/somebody else is a member/);
+  });
+
+  const open = {
+    wallet_chips: '99999.57',
+    running_tables: 0,
+    active_tournaments: 0,
+    active_cash_games: 0,
+    active_tournament_schedules: 0,
+    pending_managed_commands: 0,
+    // Diamond Spins and its four bonus games are on in every new club.
+    open_obligations: 5,
+    active_diamond_games: 5,
+  };
+  const books = (change = {}, retired = [{ amount: 0.3 }, { amount: '0.13' }]) =>
+    standingBooks({
+      before: { chips: 100000 },
+      after: { chips: open.wallet_chips, open: { ...open, ...change } },
+      retired,
+    }).ok;
+  it('passes only an empty club whose every chip is still there or retired', () => {
+    expect(books()).toBe(true);
+    expect(books({}, [{ amount: 0.3 }])).toBe(false);
+    for (const key of Object.keys(open).slice(1)) expect(books({ [key]: 6 }), key).toBe(false);
+  });
+
+  it('reads again while the last rake is still on its way, and then says so', async () => {
+    const reads = [{ amount: 0.3 }];
+    const notes: Array<[string, boolean]> = [];
+    const prove = (reads_: unknown[][]) =>
+      proveStandingClub({
+        before: { at: '2026-12-31T00:00:00+00:00', chips: 100000 },
+        svc: async (path: string) =>
+          path.includes('category=eq.burn') ? (reads_.length > 1 ? reads_.shift() : reads_[0]) : [],
+        rpc: async () => ({ body: open }),
+        clubId: 'club',
+        ownerToken: 't',
+        note: (name: string, ok: boolean) => notes.push([name, ok]),
+        sleep: async () => {},
+      });
+    expect((await prove([reads, [...reads, { amount: 0.13 }]])).ok).toBe(true);
+    expect((await prove([reads])).ok).toBe(false);
+    expect(notes.map(([, ok]) => ok)).toEqual([true, false]);
+  });
+
+  it('empties the club before a run is funded and after it, and proves it', () => {
+    const before = runner.indexOf('const emptied = await emptyStandingClub({');
+    expect(before).toBeGreaterThan(0);
+    expect(runner.indexOf('S.before = await clubReading(')).toBeGreaterThan(before);
+    expect(runner.indexOf('S.before = await clubReading(')).toBeLessThan(
+      runner.indexOf("rpc(P.owner.token, 'fn_cashier_batch_transfer'")
+    );
+    expect(runner).toContain('await emptyStandingClub({ ...S.standing, note });');
+    expect(runner).toContain('await proveStandingClub({');
   });
 });
