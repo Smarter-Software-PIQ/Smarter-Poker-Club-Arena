@@ -161,7 +161,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           WORKFLOW_FILE: club-pages-after-publish.yml
           # The name GitHub lists the job under, not its key in this file.
-          CERT_JOB: Open every club page on the published app
+          CERT_JOB: pages
           CERT_RESULT: ${{ needs.pages.result }}
           FIRST_FAILURE_ALERTS: ${{ needs.pages.outputs.slow == 'true' && 'yes' || 'no' }}
         run: node scripts/ci/certification-failure-streak.mjs
