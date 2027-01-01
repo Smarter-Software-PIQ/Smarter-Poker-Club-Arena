@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { allShards } from './helpers/ciShards';
+import { allShards, checkName } from './helpers/ciShards';
 import { checkedOutOnce } from './support/checkoutTwice';
 import {
   FixtureGateNoVerdict,
@@ -141,7 +141,7 @@ describe('a duplicate run for the same commit is not a verdict', () => {
   });
 
   it('keeps the gate behind the required TypeScript Check on always() and passes CREDENTIAL_RESULT into it', () => {
-    expect(ci.jobs.typecheck.name).toBe('TypeScript Check');
+    expect(checkName(ci.jobs.typecheck.name)).toBe('TypeScript Check');
     expect(ci.jobs.typecheck.if).toMatch(/^always\(\)/);
     expect(ci.jobs.typecheck.needs).toContain('credential_gate');
     expect(ci.jobs.typecheck.needs).toContain('typecheck_compile');
@@ -276,7 +276,7 @@ describe('the PostgreSQL accounting qualification runs as ten shards of one job'
   });
 
   it('still feeds the required Server Engine aggregate, which needs every shard', () => {
-    expect(ci.jobs.server.name).toBe('Server Engine (typecheck + tests)');
+    expect(checkName(ci.jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     expect(ci.jobs.server.needs).toContain('accounting_postgres');
     expect(ci.jobs.server.steps[0].env.ACCOUNTING_RESULT).toBe(
       '${{ needs.accounting_postgres.result }}'

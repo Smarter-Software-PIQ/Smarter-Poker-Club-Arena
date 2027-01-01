@@ -1,7 +1,7 @@
 /**
- * Player Management's live keys and session sort (2026-12-31): four chrome
- * keys count and filter the LOADED roster (At Cash, In Tournaments, Browsing,
- * Needs Attention), Biggest Loss and Biggest Win re-order it by open cash
+ * Player Management's live keys and session sort (2026-12-31): three chrome
+ * keys count and filter the LOADED roster (At Cash, In Tournaments,
+ * Browsing), Biggest Loss and Biggest Win re-order it by open cash
  * session, a watcher's location strip opens the watched table, and a club
  * that hides locations shows none. No roster re-read for any of it.
  */
@@ -215,17 +215,20 @@ const key = (label: string) =>
     name: new RegExp(`^${label}, `),
   });
 
-it('counts and filters the loaded roster with four keys, and clears on a second tap', async () => {
+it('counts and filters the loaded roster with three keys, and clears on a second tap', async () => {
   await open();
-  for (const label of ['At Cash', 'In Tournaments', 'Browsing', 'Needs Attention']) {
+  for (const label of ['At Cash', 'In Tournaments', 'Browsing']) {
     expect(key(label)).toHaveAccessibleName(`${label}, 0`);
     expect(key(label)).toBeDisabled();
   }
+  // Needs Attention was removed (Dan, 2027-01-01); its tags stay on the card.
+  expect(
+    within(screen.getByRole('group', { name: 'Live Views' })).getAllByRole('button')
+  ).toHaveLength(3);
   goLive();
   expect(key('At Cash')).toHaveAccessibleName('At Cash, 2');
   expect(key('In Tournaments')).toHaveAccessibleName('In Tournaments, 1');
   expect(key('Browsing')).toHaveAccessibleName('Browsing, 2');
-  expect(key('Needs Attention')).toHaveAccessibleName('Needs Attention, 2');
   expect(names()).toHaveLength(6);
 
   fireEvent.click(key('At Cash'));
@@ -236,14 +239,12 @@ it('counts and filters the loaded roster with four keys, and clears on a second 
   expect(names()).toEqual(['Cal']);
   fireEvent.click(key('Browsing'));
   expect(names()).toEqual(['Dee', 'Eve']);
-  fireEvent.click(key('Needs Attention'));
-  expect(names()).toEqual(['Bob', 'Eve']);
+  fireEvent.click(key('Browsing'));
+  expect(key('Browsing')).toHaveAttribute('aria-pressed', 'false');
+  expect(names()).toHaveLength(6);
   expect(
     [...document.querySelectorAll('.member-flags > .player-tag')].map((tag) => tag.textContent)
   ).toEqual(['Stuck', 'At Cashier, Empty Wallet']);
-  fireEvent.click(key('Needs Attention'));
-  expect(key('Needs Attention')).toHaveAttribute('aria-pressed', 'false');
-  expect(names()).toHaveLength(6);
   // The keys work on what is loaded: the roster was read once.
   expect(f.page).toHaveBeenCalledTimes(1);
 });
@@ -318,7 +319,6 @@ it('shows nothing about where anyone is when the club hides locations', async ()
   expect(
     [...document.querySelectorAll('.member-flags > .player-tag')].map((tag) => tag.textContent)
   ).toEqual(['Stuck']);
-  expect(key('Needs Attention')).toHaveAccessibleName('Needs Attention, 1');
 });
 
 /* Page Not Reported (2027-01-01): online, off a table, no page on record. */

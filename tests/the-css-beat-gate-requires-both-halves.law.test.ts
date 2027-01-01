@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkName, DRAFT_RUN_STOPS } from './helpers/ciShards';
 
 const root = resolve(__dirname, '..');
 const ci = parse(readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8')) as {
@@ -39,7 +40,9 @@ describe('the CSS Beat gate requires both halves', () => {
 
   it('the required name is still required, and only the gate carries it', () => {
     expect(ruleset).toContain(`'${REQUIRED}'`);
-    const carriers = Object.entries(ci.jobs).filter(([, job]) => job.name === REQUIRED);
+    const carriers = Object.entries(ci.jobs).filter(
+      ([, job]) => checkName(job.name ?? '') === REQUIRED
+    );
     expect(carriers.map(([id]) => id)).toEqual(['css-beats-gate']);
   });
 
@@ -71,7 +74,17 @@ describe('the CSS Beat gate requires both halves', () => {
   const HALF =
     "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && ";
   it('is admitted whenever a half is; each half may stand down only on its own answer', () => {
-    const own = admission(gate.if, 'always() && ');
+    // The gate itself runs on every current head since 2027-01-01 and says when nothing was due:
+    // its name is an expression, and a skipped job publishes one unread. So a half is admitted
+    // where the gate is AND a client file changed (or nobody could say).
+    const every = admission(gate.if, `always() && ${DRAFT_RUN_STOPS} && `);
+    expect(every).not.toContain('needs.changes.outputs.src');
+    const own = every.replace(
+      "needs.changes.outputs.head_current != 'false')",
+      "needs.changes.outputs.head_current != 'false' && " +
+        "(needs.changes.result != 'success' || needs.changes.outputs.src == 'true'))"
+    );
+    expect(own).not.toBe(every);
     // change-tier.mjs, 2026-12-27; the verdict on a stood-down half is not-every-change-is-the-same.
     const unless = (answer: string) =>
       own.replace(
@@ -90,8 +103,6 @@ describe('the CSS Beat gate requires both halves', () => {
     expect(admission(ci.jobs['diamond-playfield-e2e'].if, HALF)).toBe(
       unless("playfield != 'false'")
     );
-    // The fail-closed admission css-beats-e2e has always had.
-    expect(squash(gate.if)).toContain("needs.changes.result != 'success'");
   });
 
   it('fails unless both results are exactly success', () => {

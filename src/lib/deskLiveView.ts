@@ -46,7 +46,7 @@ export function deskLiveStates(
 }
 
 /**
- * Each listed member's Needs Attention tags, as the one comparable key the
+ * Each listed member's tags, as the one comparable key the
  * card takes. `showsWallet` says whether the desk prints that row's Player
  * Wallet: a wallet the viewer is not shown is never called empty.
  */
