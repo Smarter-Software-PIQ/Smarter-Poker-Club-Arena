@@ -643,6 +643,7 @@ export const rpcFixtures: Record<string, unknown> = {
         ['m-3', 'JoeMama', 'player', 'KingFish', '1038669', '30.50', false, true, 0],
         ['m-5', 'jddev81', 'player', 'ChrisMorgan21', '1041980', '27.06', false, true, 0],
         ['m-10', 'AcesAnna', 'player', 'ChrisMorgan21', '1043310', '0.00', false, true, 0],
+        ['m-12', 'OldTabOtto', 'player', 'KingFish', '1036120', '18.75', false, true, 0],
         ['m-6', 'iwishudcall', 'player', 'KingFish', '1044834', '0.00', false, false, 5],
         ['m-11', 'NitNate', 'player', 'KingFish', '1039004', '64.20', false, false, 190],
       ] as const
@@ -668,7 +669,7 @@ export const rpcFixtures: Record<string, unknown> = {
     ),
     next_cursor: null,
     has_more: false,
-    filtered_total: 11,
+    filtered_total: 12,
   },
   /* The Agent Desk's player list: the same members as Player Management, so
      its cards show the same table and location strips. */
@@ -680,6 +681,7 @@ export const rpcFixtures: Record<string, unknown> = {
       ['m-4', 'KingFish', 'owner', 1, 4846.18],
       ['m-3', 'JoeMama', 'player', 1038669, 30.5],
       ['m-5', 'jddev81', 'player', 1041980, 27.06],
+      ['m-12', 'OldTabOtto', 'player', 1036120, 18.75],
       ['m-6', 'iwishudcall', 'player', 1044834, 0],
     ] as const
   ).map(([user_id, name, role, player_number, chip_balance], index) => ({
@@ -881,7 +883,8 @@ export const rpcFixtures: Record<string, unknown> = {
     { user_id: 'm-5', area: 'Club Arena', page: 'Tournament Lobby' },
   ],
   fn_profile_presence: [
-    ...['m-3', 'm-4', 'm-5', 'm-10'].map((user_id) => ({ user_id, is_online: true })),
+    // m-12 is online from a tab that has never said a page (Page Not Reported Yet).
+    ...['m-3', 'm-4', 'm-5', 'm-10', 'm-12'].map((user_id) => ({ user_id, is_online: true })),
     ...['m-6', 'm-11'].map((user_id) => ({ user_id, is_online: false })),
   ],
   /* The Settlement Center's retained ledger (contract ca_club_chip_ledger.v2). */

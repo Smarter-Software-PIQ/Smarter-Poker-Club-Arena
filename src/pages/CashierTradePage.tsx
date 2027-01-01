@@ -126,6 +126,7 @@ import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import { pageNotReported, readsWholeClubLocations } from '../lib/rosterLiveView';
 import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
 import '../components/club/PlayerCards.css';
 import { useClubLiveSeats, useLoadedPresence } from '../hooks/useRosterLiveOrder';
@@ -3363,12 +3364,16 @@ function CashierTradeWorkspace() {
      this page already watches for its table strips, so it costs no request.
      A club that hides locations answers none. */
   const [cardLocations, setCardLocations] = useState<OnlineLocations>(NO_CARD_LOCATIONS);
+  /* True once the live answer says this club shows locations. */
+  const [cardLocationsShown, setCardLocationsShown] = useState(false);
   useEffect(() => {
     setCardLocations(NO_CARD_LOCATIONS);
+    setCardLocationsShown(false);
     if (!cardClub) return;
-    return watchClubOnlineLocations(cardClub, (answer, showLocations) =>
-      setCardLocations(showLocations ? answer : NO_CARD_LOCATIONS)
-    );
+    return watchClubOnlineLocations(cardClub, (answer, showLocations) => {
+      setCardLocations(showLocations ? answer : NO_CARD_LOCATIONS);
+      setCardLocationsShown(showLocations);
+    });
   }, [cardClub]);
   const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
   const cardWeek = useScopedRosterWinLoss(
@@ -7512,6 +7517,14 @@ function CashierTradeWorkspace() {
                       !table && reported?.online && cardPresence.get(r.userId)
                         ? reported
                         : undefined;
+                    /* Online with no page on record: the strip says so. */
+                    const unreported = pageNotReported({
+                      locationsShown: !!cardClub && cardLocationsShown,
+                      wholeClub: readsWholeClubLocations(myRole),
+                      seated: !!table,
+                      online: cardPresence.get(r.userId) === true,
+                      location: reported,
+                    });
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -7625,6 +7638,8 @@ function CashierTradeWorkspace() {
                                 : undefined
                             }
                           />
+                        ) : unreported ? (
+                          <PlayerLocationStrip />
                         ) : null}
                         {cardClub && !r.isSelf ? (
                           <PlayerMessageButton

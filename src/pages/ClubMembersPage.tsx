@@ -57,6 +57,8 @@ import {
   type LiveFilter,
   type SessionSort,
   cashRollup,
+  pageNotReported,
+  readsWholeClubLocations,
   filterByLive,
   liveFilterCounts,
   orderBySessionResult,
@@ -405,14 +407,19 @@ export default function ClubMembersPage() {
      the live seats, from the door that lists a viewer only their own people.
      The card prints the label of a report that is current. */
   const [onlineLocations, setOnlineLocations] = useState<OnlineLocations>(NO_LOCATIONS);
+  /* True once the live answer says this club shows locations. Until then, and
+     in a club that hides them, no card says anything about a page. */
+  const [locationsShown, setLocationsShown] = useState(false);
   useEffect(() => {
     setOnlineLocations(NO_LOCATIONS);
+    setLocationsShown(false);
     if (!resolvedClubId || !directoryAvailable) return;
     // A club whose owner turned locations off answers an empty map, so
     // nothing about where a member is reaches a card.
-    return watchClubOnlineLocations(resolvedClubId, (answer, showLocations) =>
-      setOnlineLocations(showLocations ? answer : NO_LOCATIONS)
-    );
+    return watchClubOnlineLocations(resolvedClubId, (answer, showLocations) => {
+      setOnlineLocations(showLocations ? answer : NO_LOCATIONS);
+      setLocationsShown(showLocations);
+    });
   }, [resolvedClubId, directoryAvailable]);
   /* WHO NEEDS A LOOK, AND THE LIVE KEYS (2026-12-31). Read from what the page
      already holds (src/lib/rosterAttention.ts, src/lib/rosterLiveView.ts):
@@ -2249,6 +2256,8 @@ export default function ClubMembersPage() {
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
                 where={onlineLocations.get(member.user_id)}
+                locationsShown={locationsShown}
+                wholeClub={readsWholeClubLocations(summary.viewer_role)}
                 attention={attention.get(member.user_id)}
                 onWatch={watchTable}
                 onWatchLocation={watchLocationTable}
@@ -2300,6 +2309,8 @@ export const MemberRow = memo(function MemberRow({
   onMessage,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
   where,
+  locationsShown = false,
+  wholeClub = false,
   attention,
   onWatch = () => {},
   onWatchLocation,
@@ -2331,6 +2342,10 @@ export const MemberRow = memo(function MemberRow({
   live?: LiveState;
   /** Where the member said they are, current or last; absent when the club hides it. */
   where?: MemberLocation;
+  /** The club shows locations (the live answer said so). */
+  locationsShown?: boolean;
+  /** The viewer is listed the whole club's locations, not a downline's. */
+  wholeClub?: boolean;
   /** The card's Needs Attention tags (src/lib/rosterAttention.ts), as one key. */
   attention?: string;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
@@ -2364,6 +2379,14 @@ export const MemberRow = memo(function MemberRow({
   const flags = attentionFromKey(attention);
   const status = seated ? 'At A Table' : online ? 'Online' : 'Offline';
   const viewing = !seated && online && where?.online ? where : undefined;
+  /* Online with no page on record: the strip says so (rosterLiveView.ts). */
+  const unreported = pageNotReported({
+    locationsShown,
+    wholeClub,
+    seated,
+    online,
+    location: where,
+  });
   /* Inside the last day the last-seen label counts minutes and hours, so the
      row re-reads it on the shared minute clock (Dan, 2026-10-31). */
   const showsLastSeen = !seated && !online && columns.has('activity') && !!member.last_login;
@@ -2372,7 +2395,7 @@ export const MemberRow = memo(function MemberRow({
   );
   return (
     <div
-      className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}${viewing ? ' member-row--located' : ''}`}
+      className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}${viewing || unreported ? ' member-row--located' : ''}`}
       data-club-level={clubLevel(member.role)}
       data-player-card=""
       role="listitem"
@@ -2508,6 +2531,8 @@ export const MemberRow = memo(function MemberRow({
                     : undefined
                 }
               />
+            ) : unreported ? (
+              <PlayerLocationStrip />
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (

@@ -314,3 +314,58 @@ it('shows nothing about where anyone is when the club hides locations', async ()
   ).toEqual(['Stuck']);
   expect(key('Needs Attention')).toHaveAccessibleName('Needs Attention, 1');
 });
+
+/* Page Not Reported (2027-01-01): online, off a table, no page on record. */
+const fayOnline = () =>
+  act(() => {
+    f.presenceListener?.(
+      new Map([
+        ['u-dee', true],
+        ['u-eve', true],
+        ['u-fay', true],
+      ])
+    );
+  });
+const fayStrip = () =>
+  [...document.querySelectorAll('[data-player-card]')]
+    .find((card) => card.querySelector('.member-alias')?.textContent === 'Fay')
+    ?.querySelector('.member-location');
+
+it('says Page Not Reported Yet under a steel lamp for an online member with no page', async () => {
+  await open();
+  goLive();
+  expect(fayStrip()).toBeNull();
+  fayOnline();
+  const strip = fayStrip();
+  expect(strip).toHaveTextContent('Currently Viewing');
+  expect(strip).toHaveTextContent('Page Not Reported Yet');
+  expect(strip).toHaveAttribute('data-idle');
+  expect(strip).toHaveAccessibleName('Currently Viewing Page Not Reported Yet');
+  expect(strip?.tagName).toBe('SPAN');
+});
+
+it('never says Page Not Reported Yet when the club hides locations', async () => {
+  await open();
+  goLive(false);
+  fayOnline();
+  expect(document.querySelector('.member-location')).toBeNull();
+});
+
+it('never says Page Not Reported Yet to a viewer who is listed only a downline', async () => {
+  f.summary.mockResolvedValue({
+    viewer_role: 'agent',
+    capabilities: {
+      can_view_financials: true,
+      can_export: false,
+      can_manage_members: false,
+      can_view_notes: false,
+    },
+    counts: { total: 6, online: 0, seated: 0, agents: 0, admins: 0 },
+    data_version: null,
+    page_size: 80,
+  });
+  await open();
+  goLive();
+  fayOnline();
+  expect(fayStrip()).toBeNull();
+});
