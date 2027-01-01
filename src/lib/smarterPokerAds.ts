@@ -90,20 +90,34 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
 export const SMARTER_POKER_AD_KEY = 'ca.lobby.smarter-poker-ad';
 let shown: string | null = null;
 
+/** The app restarts itself for a new version. The player did not come or go. */
+const RESTART_MS = 30_000;
+function restartedItself(): boolean {
+  const at = Number(new URLSearchParams(window.location.search).get('_cb') ?? NaN);
+  return Math.abs(Date.now() - at) < RESTART_MS;
+}
+
 /** The ad after the last one this device showed, so each gets its turn. */
 export function nextSmarterPokerAd(): SmarterPokerAdEntry {
-  try {
-    shown = window.localStorage.getItem(SMARTER_POKER_AD_KEY) ?? shown;
-  } catch {
-    /* Storage is off: this page load keeps its own place. */
+  const opening = shown === null;
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      // This tab's own memory last, so it wins: an iPhone can hand a page an old shared one.
+      shown = window[store].getItem(SMARTER_POKER_AD_KEY) ?? shown;
+    } catch {
+      /* Storage is off: this page load keeps its own place. */
+    }
   }
+  const held = opening && restartedItself() && SMARTER_POKER_ADS.find((ad) => ad.id === shown);
   const at = SMARTER_POKER_ADS.findIndex((ad) => ad.id === shown);
-  const ad = SMARTER_POKER_ADS[(at + 1) % SMARTER_POKER_ADS.length];
+  const ad = held || SMARTER_POKER_ADS[(at + 1) % SMARTER_POKER_ADS.length];
   shown = ad.id;
-  try {
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, ad.id);
-  } catch {
-    /* As above. */
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      window[store].setItem(SMARTER_POKER_AD_KEY, ad.id);
+    } catch {
+      /* As above. */
+    }
   }
   return ad;
 }
@@ -143,4 +157,9 @@ export async function readLaterIssue(): Promise<LaterIssue | null> {
     cover: cover.startsWith('https://') ? cover : null,
     image: magazineLater,
   };
+}
+
+/** Test seam: what a new page load starts with. */
+export function forgetSmarterPokerAdsForTests(): void {
+  shown = null;
 }

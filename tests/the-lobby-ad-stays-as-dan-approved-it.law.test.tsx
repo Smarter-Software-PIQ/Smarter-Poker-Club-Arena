@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import SmarterPokerAd from '../src/components/lobby/SmarterPokerAd';
 import { InTabLobbyContext } from '../src/context/InTabLobbyContext';
 import {
+  forgetSmarterPokerAdsForTests,
   nextSmarterPokerAd,
   SMARTER_POKER_AD_KEY,
   SMARTER_POKER_ADS,
@@ -52,7 +53,10 @@ const PAGES = [
 ];
 
 const ad = () => screen.getByTestId('smarter-poker-ad');
-const after = (id: string) => window.localStorage.setItem(SMARTER_POKER_AD_KEY, id);
+const after = (id: string) => {
+  window.sessionStorage.clear();
+  window.localStorage.setItem(SMARTER_POKER_AD_KEY, id);
+};
 const restore = (persisted: boolean) =>
   act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted })));
 
@@ -62,6 +66,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   magazine.answer.mockReset();
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 
 describe('what the ad shows', () => {
@@ -112,8 +118,24 @@ describe('when it changes', () => {
       throw new Error('refused');
     };
     vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse });
+    vi.stubGlobal('sessionStorage', { getItem: refuse, setItem: refuse });
     const first = nextSmarterPokerAd().id;
     expect(nextSmarterPokerAd().id).not.toBe(first);
+  });
+
+  it('stays on the same ad when the app restarts itself, and moves on at a real reload', () => {
+    after('poker-near-me');
+    forgetSmarterPokerAdsForTests();
+    expect(nextSmarterPokerAd().id).toBe('training-games');
+    // Seen on a real iPhone: the shared memory was old, and the restart changed the ad mid-tap.
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'daily-trivia');
+    window.history.replaceState(null, '', `/?_cb=${Date.now()}`);
+    forgetSmarterPokerAdsForTests();
+    expect(nextSmarterPokerAd().id).toBe('training-games');
+    expect(nextSmarterPokerAd().id).toBe('bankroll-manager');
+    window.history.replaceState(null, '', `/?_cb=${Date.now() - 60_000}`);
+    forgetSmarterPokerAdsForTests();
+    expect(nextSmarterPokerAd().id).toBe('personal-assistant');
   });
 
   it('moves on when the lobby opens again and when Back restores it, never while looking', () => {
