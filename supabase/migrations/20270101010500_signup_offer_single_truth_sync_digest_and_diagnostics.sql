@@ -26,7 +26,7 @@
 -- 6. smarter_private.fn_diagnose_player_signup(text): one-call service_role support RPC.
 --
 -- periodic-work: Settles free signup bonuses on a 30-minute staggered cadence for verified players who completed phone verification on World Hub and joined a club before opening the Club Arena SPA, executing all anti-abuse checks without a 48-hour delay.
--- @replaces-md5: smarter_private.owed_signup_chips(uuid)=1d92aca28e93c3efd24d64250ec1c5fb
+-- @replaces-md5: smarter_private.owed_signup_chips(uuid)=d5b4fe0a0371404903771d1ef5ad15fc
 -- @replaces-md5: smarter_private.fn_ca_find_linked_accounts_2hop(uuid)=59080978599c8da0720d9a87be03b5b5
 -- @replaces-md5: smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)=0b7e5a45b8fa2a633e676c4bc48b6f75
 -- @replaces-md5: smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)=3898ef7ead93cc8348955ad637f2ad84
@@ -65,6 +65,7 @@ DECLARE
   v_vip record;
   v_review record;
   v_denial record;
+  v_fb_email_unproven boolean := false;
   v_has_sighting boolean := false;
   v_offer_kind text := 'ineligible';
   v_payout_status text := 'not_applicable';
@@ -106,7 +107,7 @@ BEGIN
     );
   END IF;
 
-  SELECT u.id, u.created_at, u.email_confirmed_at, u.is_anonymous
+  SELECT u.id, u.created_at, u.email, u.email_confirmed_at, u.is_anonymous, u.raw_app_meta_data
     INTO v_user
     FROM auth.users u
    WHERE u.id = p_user_id;
@@ -116,6 +117,11 @@ BEGIN
   );
   v_phone_verified := COALESCE(v_profile.phone_verified, false);
   v_email_verified := (COALESCE(v_profile.email_verified, false) OR v_user.email_confirmed_at IS NOT NULL);
+  v_fb_email_unproven := (
+    COALESCE(v_user.raw_app_meta_data ->> 'provider', '') = 'facebook'
+    AND v_profile.email_verified IS NOT TRUE
+    AND (POSITION('@' IN COALESCE(v_user.email, '')) = 0 OR v_user.email_confirmed_at IS NULL)
+  );
   v_signed_up_at := LEAST(v_profile.created_at, COALESCE(v_user.created_at, v_profile.created_at));
   v_in_free_window := (
     v_user.created_at IS NOT NULL
@@ -205,7 +211,7 @@ BEGIN
       v_denial_reason := COALESCE(v_denial_reason, v_queue.ticket_status);
     ELSIF NOT v_phone_verified THEN
       v_payout_status := 'awaiting_phone';
-    ELSIF smarter_private.facebook_email_unproven(p_user_id) THEN
+    ELSIF v_fb_email_unproven THEN
       v_payout_status := 'not_applicable';
     ELSE
       v_payout_status := 'owed_ready';
@@ -237,7 +243,7 @@ BEGIN
       v_payout_status := 'denied';
     ELSIF NOT v_phone_verified THEN
       v_payout_status := 'awaiting_phone';
-    ELSIF smarter_private.facebook_email_unproven(p_user_id) THEN
+    ELSIF v_fb_email_unproven THEN
       v_payout_status := 'not_applicable';
     ELSE
       v_has_sighting := EXISTS (
@@ -328,7 +334,13 @@ AS $function$
         WHERE r.user_id = p.id
           AND r.decision = 'denied'
      )
-     AND NOT smarter_private.facebook_email_unproven(p.id)
+     AND NOT EXISTS (
+       SELECT 1 FROM auth.users u
+        WHERE u.id = p.id
+          AND u.raw_app_meta_data ->> 'provider' = 'facebook'
+          AND p.email_verified IS NOT TRUE
+          AND (POSITION('@' IN COALESCE(u.email, '')) = 0 OR u.email_confirmed_at IS NULL)
+     )
      AND smarter_private.december_signup_chips_unclaimed(p.id)
      AND (smarter_private.fn_player_signup_offer_state(p.id) ->> 'offer_kind') = 'chips25'
      AND (smarter_private.fn_player_signup_offer_state(p.id) ->> 'payout_status') IN ('owed_ready', 'awaiting_device_sighting');
@@ -1617,6 +1629,7 @@ BEGIN
 
   v_after := pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure);
   IF position('otp_non_voip_block_spike' in v_after) = 0
+     OR position('fn_sp_digest_tournament_scorecard' in v_after) = 0
      OR position('drift_incident:|financial_alerts:' in v_after) = 0
      OR position('max_degraded_run' in v_after) = 0
      OR position('ONE_PERSON_ONE_FAULT_20261225' in v_after) = 0
@@ -1636,7 +1649,7 @@ INSERT INTO smarter_private.reliability_alert_classes (
 SELECT
   150, 'sp-daily-digest', 'DailyDigest.otp_non_voip_block_spike', '%',
   'product_health', 'warning', false, true,
-  1800, '%', 'fn_sp_digest_attention: non-VoIP OTP block spike >=5 and >20% (20261231233500)'
+  1800, '%', 'fn_sp_digest_attention: non-VoIP OTP block spike >=5 and >20% (20270101010500)'
 WHERE NOT EXISTS (
   SELECT 1
     FROM smarter_private.reliability_alert_classes c

@@ -84,7 +84,7 @@ REVIEWED_CALLERS = {
     # Reconciles phone-verified signup bonuses via fn_ca_signup_bonus without changing
     # its body or any join-notification function; proven by
     # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
-    '20261231233500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
+    '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',

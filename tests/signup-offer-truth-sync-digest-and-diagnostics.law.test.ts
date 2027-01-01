@@ -23,7 +23,7 @@ import { engineObjectsChanged, isNonEngineMigration } from '../scripts/ci/non-en
 import { offenders, unjustifiedPeriodicWork } from '../scripts/ci/check-no-new-band-aids.mjs';
 
 const ROOT = resolve(__dirname, '..');
-const MIG_FILE = '20261231233500_signup_offer_single_truth_sync_digest_and_diagnostics.sql';
+const MIG_FILE = '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql';
 const MIG_REL = `supabase/migrations/${MIG_FILE}`;
 const MIG_SQL = readFileSync(resolve(ROOT, MIG_REL), 'utf8');
 const ROSTER_TSV = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
