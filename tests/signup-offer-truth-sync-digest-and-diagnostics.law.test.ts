@@ -149,6 +149,8 @@ describe('signup offer single truth, bonus reconciliation, email sync, shadow te
     expect(MIG_SQL).toContain('COALESCE(v_otp_non_voip_blocks, 0) >= 5');
     expect(MIG_SQL).toContain('(v_otp_non_voip_blocks / v_otp_total) > 0.20');
     expect(MIG_SQL).toContain("'DailyDigest.otp_non_voip_block_spike'");
+    expect(MIG_SQL).toContain("public.fn_sp_digest_attention('2020-01-07'::date, '{}'::jsonb)");
+    expect(MIG_SQL).not.toContain("public.fn_sp_digest_attention('2020-01-06'::date");
   });
 
   it('6. provides service_role-only one-call support diagnostic RPC smarter_private.fn_diagnose_player_signup', () => {

@@ -701,16 +701,6 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.fn_backfill_confirmed_profile_emails(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_backfill_confirmed_profile_emails(integer) TO service_role;
 
--- Backfill recent 30-day real-human confirmed signups (~235 rows, <50ms) inside
--- the migration; remaining historical rows are drained via fn_backfill_confirmed_profile_emails.
-UPDATE public.profiles p
-   SET email_verified = true
-  FROM smarter_private.sp_real_humans h
- WHERE p.id = h.id
-   AND h.email_confirmed_at IS NOT NULL
-   AND p.email_verified IS DISTINCT FROM true
-   AND p.created_at >= now() - interval '30 days';
-
 -- =============================================================================
 -- 4. Shadow-Mode Anti-Abuse Telemetry + Compound hw_fp + /24 + shadow_* OTP Log
 -- =============================================================================
@@ -2032,7 +2022,7 @@ BEGIN
   END IF;
 
   INSERT INTO public.sms_otp_send_log (purpose, outcome, created_at)
-  VALUES ('phone_verify', 'shadow_hw_fp_subnet24', '2020-01-06 15:00:00+00'::timestamptz);
+  VALUES ('phone_verify', 'shadow_hw_fp_subnet24', '2020-01-07 15:00:00+00'::timestamptz);
 
   v_ring := smarter_private.fn_ca_find_linked_accounts_2hop(v_nil);
   IF v_ring IS NULL OR cardinality(v_ring) <> 0 THEN
@@ -2049,18 +2039,20 @@ BEGIN
     RAISE EXCEPTION 'probe failed: fn_ca_free_signup_bonus_auto_deny nil status %', v_deny;
   END IF;
 
-  -- 5. Probe fn_sp_digest_attention and verify otp_non_voip_block_spike fires on >=5 and >20% non-VoIP blocks
+  -- 5. Probe fn_sp_digest_attention on a non-Monday date (2020-01-07, Tuesday) so the
+  -- Monday-only 14-day tournament scorecard scan does not consume the 12s install transaction budget,
+  -- while verifying otp_non_voip_block_spike fires on >=5 and >20% non-VoIP blocks.
   INSERT INTO public.sms_otp_send_log (purpose, outcome, created_at)
   VALUES
-    ('phone_verify', 'sent', '2020-01-06 15:01:00+00'::timestamptz),
-    ('phone_verify', 'sent', '2020-01-06 15:02:00+00'::timestamptz),
-    ('phone_verify', 'abuse_denied', '2020-01-06 15:03:00+00'::timestamptz),
-    ('phone_verify', 'abuse_denied', '2020-01-06 15:04:00+00'::timestamptz),
-    ('phone_verify', 'datacenter_vpn_asn', '2020-01-06 15:05:00+00'::timestamptz),
-    ('phone_verify', 'bot_velocity', '2020-01-06 15:06:00+00'::timestamptz),
-    ('phone_verify', 'duplicate_phone', '2020-01-06 15:07:00+00'::timestamptz);
+    ('phone_verify', 'sent', '2020-01-07 15:01:00+00'::timestamptz),
+    ('phone_verify', 'sent', '2020-01-07 15:02:00+00'::timestamptz),
+    ('phone_verify', 'abuse_denied', '2020-01-07 15:03:00+00'::timestamptz),
+    ('phone_verify', 'abuse_denied', '2020-01-07 15:04:00+00'::timestamptz),
+    ('phone_verify', 'datacenter_vpn_asn', '2020-01-07 15:05:00+00'::timestamptz),
+    ('phone_verify', 'bot_velocity', '2020-01-07 15:06:00+00'::timestamptz),
+    ('phone_verify', 'duplicate_phone', '2020-01-07 15:07:00+00'::timestamptz);
 
-  v_att := public.fn_sp_digest_attention('2020-01-06'::date, '{}'::jsonb);
+  v_att := public.fn_sp_digest_attention('2020-01-07'::date, '{}'::jsonb);
   IF NOT EXISTS (
     SELECT 1
       FROM jsonb_array_elements(v_att) elem
