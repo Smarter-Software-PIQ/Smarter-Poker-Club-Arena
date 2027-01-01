@@ -152,6 +152,9 @@ const rows = [...states.keys(), 'unlisted'].map((user_id) => ({ user_id }));
 const attention = new Map([
   ['cash-down', 'stuck'],
   ['browsing', 'cashier_empty'],
+  // Sitting down is routine: tagged on the card, never counted or kept.
+  ['cash-unknown', 'just_sat'],
+  ['event', 'just_sat'],
 ]);
 
 describe('the live filter keys', () => {
@@ -179,6 +182,10 @@ describe('the live filter keys', () => {
     expect(ids('browsing')).toEqual(['browsing']);
     expect(ids('attention')).toEqual(['cash-down', 'browsing']);
     expect(filterByLive(rows, null, states, attention)).toBe(rows);
+  });
+  it('keeps a member who just sat when another tag needs a look', () => {
+    const both = new Map([['cash-down', 'stuck,just_sat']]);
+    expect(liveFilterCounts(rows, states, both).attention).toBe(1);
   });
   it('never counts a member with no live state as browsing', () => {
     expect(matchesLiveFilter('browsing', undefined, false)).toBe(false);
