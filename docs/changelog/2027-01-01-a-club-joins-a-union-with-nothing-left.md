@@ -13,7 +13,9 @@ were open. They are closed.
   engine keeps about eight empty Spins open and each counted as running. They are cancelled first now. A Spin with a player
   in it is played out, and the pool comes home by itself when the last one ends. A seed taken from promo goes back to promo;
   the ledger refused that before. A union's pool keeps its winnings as it did. A pool whose last Spin ended before the trigger was
-  installed comes home with that install (`20270101101659`), and a return that fails tells the owner and the staff.
+  installed comes home with that install (`20270101101659`), and a return that is refused tells the
+  owner and the staff, once. A lock in the way is not a failure: the game ends, nobody is told, and the ten-minute sweep that refunds
+  Spins nobody filled (`fn_spin_expire_unfilled`) asks for the pool again.
 - **Turning Spins on or off takes the club's lane first** and lets a game that is being opened finish. It crossed a union join
   and a new Spin, and one of the two was refused.
 - **An empty club with waiting games can join.** The join cancels them, and the second cancellation was refused inside the

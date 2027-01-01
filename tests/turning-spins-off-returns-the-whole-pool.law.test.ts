@@ -6,6 +6,8 @@
  * leave the pool. Production's own functions and journal are played on bare tables, as they were and
  * as they are. Every chip that moves is in the journal once.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { newestFunction } from './helpers/promoRulesToday';
 import type { PromoStory } from './helpers/promoStory';
@@ -149,7 +151,7 @@ describe('turning Spins off', () => {
       expect(s.play(`select count(*) from tournaments where status = 'COMPLETED'`)).toBe('2');
       // The owner and the staff are both told. Until then it was one line in a log.
       expect(s.play(`select user_id || '|' || message from notifications`)).toBe(
-        `${OWNER.slice(1, 37)}|1,250.00 Chips Are Still In Your Spins Wallet After Your Last Spin Ended. They Are Safe, And Our Team Has Been Told.`
+        `${OWNER.slice(1, 37)}|1,250.00 Chips Are Still In Your Spins Wallet After Your Last Spin Ended. They Are Safe, And Our Team Has Been Told. We Keep Trying. You Can Also Turn Spins On And Off Again In Club Settings.`
       );
       expect(s.play(`select severity || '|' || source from financial_alerts`)).toBe(
         'critical|spin_waiting_pool'
@@ -160,18 +162,59 @@ describe('turning Spins off', () => {
     }
   });
 
-  it('a busy moment is asked again with the finish, and alarms nobody', () => {
+  /** Production's row: nobody waits over half an hour for a third player. */
+  const SWEEP = `select fn_spin_expire_unfilled(50)->>'pools_returned'`;
+  it.each(['55P03', '40P01', '40001'])(
+    'a busy moment (%s) ends the game, alarms nobody, and the sweep brings the pool home',
+    (state) => {
+      const real = newestFunction('smarter_private.spin_pool_goes_home');
+      // Busy only once the last Spin is over, which is when the pool is asked for.
+      s.play(
+        real.replace(
+          '  v_wallet := v_pool.seed_source_wallet;',
+          `  IF v_live = 0 THEN RAISE EXCEPTION USING ERRCODE = '${state}'; END IF;\n$&`
+        )
+      );
+      try {
+        expect(finish(OWN)).toEqual(['1250|200|0|0|0', '1250|200|0|0|0']);
+        expect(s.play(`select count(*) from tournaments where status = 'COMPLETED'`)).toBe('2');
+        expect(s.play(SWEEP)).toBe('0');
+        expect(
+          s.play(
+            'select (select count(*) from financial_alerts) + (select count(*) from notifications)'
+          )
+        ).toBe('0');
+      } finally {
+        s.play(real);
+      }
+      expect(s.play(SWEEP)).toBe('1');
+      expect(s.play(SEEN)).toBe('0|0|1250|0|1250');
+      expect(s.play(SWEEP)).toBe('0');
+    }
+  );
+
+  it('a real refusal is told once, however often the sweep asks, and closes itself when the pool is home', () => {
     const real = newestFunction('smarter_private.spin_pool_goes_home');
-    s.play(real.replace(/\nBEGIN\n/, "\nBEGIN\n  RAISE EXCEPTION USING ERRCODE = '55P03';\n"));
+    s.play(real.replace("ELSE 'club_treasury' END,", "ELSE 'promo_wallet' END,"));
+    const told = () =>
+      s.play(`select (select count(*) from financial_alerts where not resolved) || '|' ||
+      (select count(*) from notifications)`);
     try {
-      expect(() => finish(OWN)).toThrow(/55P03|lock_not_available|unhandled/i);
-      expect(s.play(`select count(*) from tournaments where status = 'RUNNING'`)).toBe('2');
-      expect(s.play('select count(*) from financial_alerts')).toBe('0');
+      finish(OWN);
+      for (let pass = 0; pass < 3; pass++) expect(s.play(SWEEP)).toBe('0');
+      expect(told()).toBe('1|1');
     } finally {
       s.play(real);
     }
-    // The same finish, asked again.
-    expect(finish(OWN)).toEqual(['1250|200|0|0|0', '0|0|1250|0|1250']);
+    expect(s.play(SWEEP)).toBe('1');
+    expect(told()).toBe('0|1');
+    s.play('delete from notifications; delete from financial_alerts;');
+  });
+
+  it('the sweep that asks again is the one the engine runs', () => {
+    expect(readFileSync(join(__dirname, '../server/src/GameServer.ts'), 'utf8')).toMatch(
+      /10 \* 60 \* 1000\)[\s\S]{0,300}rpc\('fn_spin_expire_unfilled'/
+    );
   });
 
   it('a last Spin that ended before the trigger was installed: its pool comes home with the install', () => {
