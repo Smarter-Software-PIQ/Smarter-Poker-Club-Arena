@@ -9,7 +9,7 @@ const root = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
 const harness = read('scripts/ci/test-cancel-chain-on-production-schema.py');
 const pins = JSON.parse(read('scripts/ci/cancel-chain/production-identity.json')) as {
-  functions: Record<string, string>;
+  functions: Record<string, string | string[]>;
   triggers: Record<string, [string, string]>;
 };
 const workflow = read('.github/workflows/cancel-chain-production-schema.yml');

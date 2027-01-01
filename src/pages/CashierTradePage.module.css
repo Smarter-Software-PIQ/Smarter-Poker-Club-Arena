@@ -4046,6 +4046,13 @@ summary.ticketGroupTitle::-webkit-details-marker {
     & :global(.member-location) {
       grid-area: 2/1/3/-1;
     }
+    /* Tags and a multi-table roll-up stack above the strip in that same
+       row; the strip inside keeps its own dress. */
+    & :global(.member-live-stack) {
+      grid-area: 2/1/3/-1;
+      display: grid;
+      min-width: 0;
+    }
     & :global(.member-seated--table) {
       grid-area: 2/1/3/-1;
       /* Press filters on the strip re-anchor the absolute Watch label to
@@ -4128,6 +4135,13 @@ summary.ticketGroupTitle::-webkit-details-marker {
     &:focus-visible {
       outline: 2px solid #86daff;
     }
+  }
+  /* The live keys read as they do on Player Management: the console's
+     lit-word dress (capitals, tracking, glow) is for its own controls. */
+  & :global(.members-live-keys) > button {
+    letter-spacing: 0;
+    text-transform: none;
+    text-shadow: none;
   }
   & .navGroup :global(.arena-switch) > button {
     background: var(--player-glass);

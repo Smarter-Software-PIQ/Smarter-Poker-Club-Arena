@@ -643,6 +643,7 @@ export const rpcFixtures: Record<string, unknown> = {
         ['m-3', 'JoeMama', 'player', 'KingFish', '1038669', '30.50', false, true, 0],
         ['m-5', 'jddev81', 'player', 'ChrisMorgan21', '1041980', '27.06', false, true, 0],
         ['m-10', 'AcesAnna', 'player', 'ChrisMorgan21', '1043310', '0.00', false, true, 0],
+        ['m-12', 'OldTabOtto', 'player', 'KingFish', '1036120', '18.75', false, true, 0],
         ['m-6', 'iwishudcall', 'player', 'KingFish', '1044834', '0.00', false, false, 5],
         ['m-11', 'NitNate', 'player', 'KingFish', '1039004', '64.20', false, false, 190],
       ] as const
@@ -668,7 +669,7 @@ export const rpcFixtures: Record<string, unknown> = {
     ),
     next_cursor: null,
     has_more: false,
-    filtered_total: 11,
+    filtered_total: 12,
   },
   /* The Agent Desk's player list: the same members as Player Management, so
      its cards show the same table and location strips. */
@@ -677,9 +678,12 @@ export const rpcFixtures: Record<string, unknown> = {
       ['m-2', 'Brian358', 'player', 1037617, 0.4],
       ['m-7', 'RiverRita', 'player', 1040112, 12],
       ['m-8', 'TiltProof', 'player', 1042207, 250],
+      ['m-9', 'ChrisMorgan21', 'agent', 1030045, 1840.75],
       ['m-4', 'KingFish', 'owner', 1, 4846.18],
       ['m-3', 'JoeMama', 'player', 1038669, 30.5],
       ['m-5', 'jddev81', 'player', 1041980, 27.06],
+      ['m-10', 'AcesAnna', 'player', 1043310, 0],
+      ['m-12', 'OldTabOtto', 'player', 1036120, 18.75],
       ['m-6', 'iwishudcall', 'player', 1044834, 0],
     ] as const
   ).map(([user_id, name, role, player_number, chip_balance], index) => ({
@@ -832,6 +836,104 @@ export const rpcFixtures: Record<string, unknown> = {
     ),
     show_locations: true,
   },
+  /* Activity Trail (ca_member_location_trail): where one member has been in
+     the last 24 hours, newest first; `seconds` is null on the newest row.
+     m-6 left before any page was kept, so their dialog shows the empty state. */
+  ca_member_location_trail: (args: unknown) => {
+    const { p_user_id } = (args ?? {}) as { p_user_id?: string };
+    if (p_user_id === 'm-6') return { show_locations: true, rows: [] };
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    return {
+      show_locations: true,
+      rows: (
+        [
+          // area, page, detail, table, table name, minutes ago, seconds stayed
+          ['World Hub', 'Trivia', '1v1 Match', null, null, 1, null],
+          ['Club Arena', 'Lobby', null, null, null, 6, 300],
+          ['Club Arena', 'Watching A Table', null, 't-2', 'PLO Madness', 19, 780],
+          ['Club Arena', 'Cashier', null, null, null, 21, 95],
+          ['Club Arena', 'Tournament Lobby', 'Nightly 35K', null, null, 64, 2580],
+          ['Club Arena', 'Player Stats', null, null, null, 69, 40],
+          ['World Hub', 'Video Library', null, null, null, 171, 6120],
+          ['Club Arena', 'Promotions', null, null, null, 1310, 410],
+        ] as const
+      ).map(([area, page, detail, table_id, table_name, ago, seconds]) => ({
+        area,
+        page,
+        detail,
+        table_id,
+        table_name,
+        at: minutesAgo(ago),
+        seconds,
+      })),
+    };
+  },
+  /* Club Data (route data): the viewer reads the whole club, with three
+     games in the window. */
+  fn_ca_club_data_scope: 'club',
+  ca_club_data_screen: (args: unknown) => {
+    const { p_start = '2026-12-31', p_end = '2026-12-31' } = (args ?? {}) as {
+      p_start?: string;
+      p_end?: string;
+    };
+    return {
+      range: { start: p_start, end: p_end, days: 1 },
+      scope: 'club',
+      club_name: 'Kings Club',
+      reporting_scope: 'club',
+      summary: { games: 3, total_winnings: -412.35, mtt_winnings: 180, fee: 96.4, players: 41 },
+      rows: (
+        [
+          ['CASH', 't-2', 'PLO Madness', 'PLO', '0.50/1', 41.2, -188.1, 14],
+          ['CASH', 't-3', 'NLH Classic', 'NLH', '1/2', 33.7, -404.25, 11],
+          ['MTT', 'ev-1', 'Midday Free Buy', 'NLH', null, 21.5, 180, 180],
+        ] as const
+      ).map(([kind, id, name, variant, blinds, fee, winnings, players]) => ({
+        kind,
+        id,
+        name,
+        variant,
+        blinds,
+        started_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        activity_at: new Date(Date.now() - 600_000).toISOString(),
+        status: 'running',
+        fee,
+        winnings,
+        players,
+        live: kind === 'CASH',
+      })),
+      generated_at: new Date().toISOString(),
+    };
+  },
+  /* Where Sessions End (ca_club_dropoff_report): the pages members were on
+     when their session ended, last 24 hours; `share` is ended_here / sessions. */
+  ca_club_dropoff_report: (args: unknown) => {
+    const pages = (
+      [
+        ['Club Arena', 'Lobby', 412, 66],
+        ['Club Arena', 'Cashier', 118, 41],
+        ['Club Arena', 'Tournament Lobby', 302, 28],
+        ['World Hub', 'Trivia', 141, 24],
+        ['Club Arena', 'Promotions', 96, 21],
+        ['Club Arena', 'Player Stats', 87, 13],
+        ['World Hub', 'Video Library', 63, 9],
+        ['Club Arena', 'Leaderboard', 71, 7],
+        ['Club Arena', 'Rewards', 34, 4],
+        ['Club Arena', 'Hand History', 27, 3],
+      ] as const
+    ).map(([area, page, visits, ended_here]) => ({ area, page, visits, ended_here }));
+    const sessions = pages.reduce((sum, page) => sum + page.ended_here, 0);
+    return {
+      show_locations: true,
+      days: (args as { p_days?: number } | undefined)?.p_days ?? 1,
+      history_hours: 24,
+      sessions,
+      pages: pages.map((page) => ({
+        ...page,
+        share: Math.round((page.ended_here / sessions) * 1000) / 1000,
+      })),
+    };
+  },
   /* The field of the one tournament seat above (Avg Stack, Players Left). */
   fn_tournament_hud_summary: (args: unknown) =>
     (args as { p_tournament_id?: string } | undefined)?.p_tournament_id === 'ev-1'
@@ -887,7 +989,8 @@ export const rpcFixtures: Record<string, unknown> = {
     { user_id: 'm-5', area: 'Club Arena', page: 'Tournament Lobby' },
   ],
   fn_profile_presence: [
-    ...['m-3', 'm-4', 'm-5', 'm-10'].map((user_id) => ({ user_id, is_online: true })),
+    // m-12 is online from a tab that has never said a page (Page Not Reported Yet).
+    ...['m-3', 'm-4', 'm-5', 'm-10', 'm-12'].map((user_id) => ({ user_id, is_online: true })),
     ...['m-6', 'm-11'].map((user_id) => ({ user_id, is_online: false })),
   ],
   /* The Settlement Center's retained ledger (contract ca_club_chip_ledger.v2). */

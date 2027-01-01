@@ -59,6 +59,7 @@ on:
       - scripts/ci/fixtures/whole-hand-attribution-cover/**
       - scripts/ci/test-whole-hand-attribution-cover-postgres.py
       - tests/whole-hand-quality-reads-the-attribution-cover.law.test.ts
+      - scripts/ci/test-an-hourly-close-can-be-withdrawn.py
       - scripts/ci/test-rathole-floor-per-game-postgres.py
       - scripts/ci/test-preflop-board-asks-once-per-player-postgres.py
       - scripts/ci/fixtures/preflop-board-predecessor.sql
@@ -86,6 +87,8 @@ on:
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
       - scripts/ci/test-roster-live-audience-postgres.py
       - scripts/ci/test-location-trail-audience-postgres.py
+      - scripts/ci/test-a-closed-account-leaves-no-presence-postgres.py
+      - tests/fixtures/a-closed-account-leaves-no-presence/**
       - scripts/ci/test-club-attention-alerts-postgres.py
       - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
       - scripts/ci/fixtures/trivia-standings-predecessor.sql
@@ -123,6 +126,14 @@ jobs:
         id: postgres
         uses: ./.github/actions/install-postgres-17
 
+      # An hourly close whose answer was lost can be withdrawn, a paid one never (20261231174101).
+      - name: An hourly close can be withdrawn, a paid one never
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-an-hourly-close-can-be-withdrawn.py
       - name: Home Games respect recurring dates and calendar exceptions
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 3
@@ -426,6 +437,19 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-location-trail-audience-postgres.py
+
+      # ── a-closed-account-leaves-no-presence ──
+      # Each of the three ways an account is closed (a person closing their own, a retired
+      # certification identity, a removed one) takes its location row and its trail, the
+      # certification path also clears is_online, and the one-time settlement removes only
+      # rows of closed or vanished accounts and refuses above its ceiling (20270101040658).
+      - name: A closed account leaves no presence
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-closed-account-leaves-no-presence-postgres.py
 
       # ── club-attention-alerts ──
       # A club owner is alerted about a member only after turning the switch on, once per
