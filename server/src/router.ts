@@ -33,7 +33,12 @@ import { sendJSON, corsHeaders } from './http/respond.js';
 import { arrivedThroughThePublicProxy } from './http/publicStranger.js';
 import { createSharedPublicAnswer } from './http/sharedPublicAnswer.js';
 import { reportError } from './services/errorReporter.js';
-import { handleHealth, handleWsMetrics, handleMetrics } from './handlers/health.js';
+import {
+  handleHealth,
+  handleWsMetrics,
+  handleMetrics,
+  handleStallWatchMetrics,
+} from './handlers/health.js';
 import { handleStableHand } from './handlers/stableHand.js';
 import { handleAction } from './handlers/action.js';
 import { handleTimebank } from './handlers/timebank.js';
@@ -420,6 +425,7 @@ export function createRouter(
   let publicHealthCache: { statusCode: number; body: string; expiresAt: number } | null = null;
   const publicMetrics = createSharedPublicAnswer();
   const publicWsMetrics = createSharedPublicAnswer();
+  const publicStallWatchMetrics = createSharedPublicAnswer();
 
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     /* ROLLING HANDOFF RELAY (2026-11-19, handoff/handoffRelay.ts). Null with
@@ -709,6 +715,14 @@ export function createRouter(
           handleMetrics(capture, { gameServer }, { withoutSeatMix: true })
         );
       return handleMetrics(res, { gameServer }, { withoutSeatMix: false });
+    }
+    if (url === '/metrics/stall-watch' && method === 'GET') {
+      // The part of /metrics the database stall watch reads (2026-12-31). Strangers share one answer a second.
+      if (isPublicStranger(req))
+        return publicStallWatchMetrics.answer(res, (capture) =>
+          handleStallWatchMetrics(capture, { gameServer })
+        );
+      return handleStallWatchMetrics(res, { gameServer });
     }
 
     // ─────────────────────────────────────────────────────────────────────────

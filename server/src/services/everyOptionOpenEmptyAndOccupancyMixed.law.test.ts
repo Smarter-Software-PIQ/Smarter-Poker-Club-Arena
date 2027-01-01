@@ -27,6 +27,13 @@
  *   4. GameServer.discoverTournaments past-start walk previously fell through
  *      for empty (roster === 0) seat-first boards and would auto-fill 0/3 and
  *      0/2 boards to 3/3 and 2/2 once start_time passed.
+ *
+ * MOVED 2026-12-31 (owner, told it reverses the ruling above, ordered it built):
+ * "every option" is every option that is not retired. A house Spin board whose
+ * live setting spinBoard.retired.<speed>.<game>.<buyIn> is published as 1 is no
+ * longer posted, and an open one nobody sits at is closed. Compiled, no board is
+ * retired and everything below holds for all 64 (section 7). The retirement
+ * itself is pinned by aRetiredSpinBoardIsClosedAndNeverReposted.law.test.ts.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -50,6 +57,11 @@ import {
   nextRungMs,
 } from '../config/seatFirstLadder.js';
 import { shouldCancelEmptyPastStartEvent } from '../tournament/emptyPastStartEvent.js';
+import {
+  RUNTIME_SETTINGS_REGISTRY,
+  compiledRuntimeSettingValues,
+} from '../engine/runtimeSettings/registry.js';
+import { retiredSpinBoardSlugs, spinConfigsStillOffered } from './spinBoardRetirement.js';
 
 const MIN = 60_000;
 const RECURRING = readFileSync(
@@ -380,5 +392,19 @@ describe('6. concurrency hardening: same-pass 2/3 tracker & human-seat race prot
     expect(open).toMatch(
       /const outcome = await this\.reopenEmptySeatFirstBoard\(board\);\s*if \(outcome === 'no_horses'\) break;\s*if \(outcome === 'seeded'\) seedBudget\.left--;/
     );
+  });
+});
+
+describe('7. the full catalogue is the compiled behaviour; a board leaves it only by its own published setting (2026-12-31)', () => {
+  it('every one of the 64 Spin boards has a retirement setting and each ships as 0', () => {
+    const specs = RUNTIME_SETTINGS_REGISTRY.filter((s) => s.consumer === 'spin_board_retirement');
+    expect(specs).toHaveLength(64);
+    expect(specs.every((s) => s.compiledDefault === 0)).toBe(true);
+    expect(retiredSpinBoardSlugs({ values: compiledRuntimeSettingValues() }).size).toBe(0);
+  });
+
+  it('with nothing retired the house is passed the catalogue itself', () => {
+    const all = [{ name: 'a', retirementSlug: 'turbo.nlh.1' }];
+    expect(spinConfigsStillOffered(all, retiredSpinBoardSlugs(null))).toBe(all);
   });
 });

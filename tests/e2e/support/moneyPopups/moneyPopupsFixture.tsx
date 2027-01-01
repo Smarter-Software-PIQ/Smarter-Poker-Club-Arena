@@ -34,13 +34,11 @@ import {
   showMaintenanceBreakDialog,
 } from '../../../../src/components/tournament/maintenanceBreakDialog';
 import { SpadeConsole } from '../../../../src/components/console/SpadeConsole';
-import { ClubPageSection } from '../../../../src/components/club/ClubPageSection';
 import { CashierActionForm } from '../../../../src/components/wallet/CashierActions';
 import { CashierDialogFrame } from '../../../../src/components/wallet/CashierDialogFrame';
 import DiamondWalletModal from '../../../../src/components/wallet/DiamondWalletModal';
 import PlayerWalletModal from '../../../../src/components/wallet/PlayerWalletModal';
 import trade from '../../../../src/pages/CashierTradePage.module.css';
-import classic from '../../../../src/pages/CashierPage.module.css';
 import { ANSWER_DELAY_MS, CLUB_ID, FIXTURE_USER_ID, UNION_ID } from './supabaseStub';
 
 const no = () => undefined;
@@ -437,25 +435,6 @@ popups['trade-send'] = () => (
         >
           <div className={trade.glass}>{facts(16)}</div>
         </CashierActionForm>
-      </div>
-    </div>
-  </div>
-);
-popups['cashier-confirm-send'] = () => (
-  <div className={classic.page}>
-    <div className={classic.modalOverlay}>
-      <div className={classic.consoleDialog} role="dialog">
-        <ClubPageSection
-          onClose={no}
-          eyebrow="Protected Transfer"
-          title="Confirm Transfer"
-          subtitle="25,000 Chips To Fixture Player 1"
-          pill="Verify"
-          className="arena-case arena-transfer-review"
-          plates={plates('Confirm Send')}
-        >
-          {facts(4)}
-        </ClubPageSection>
       </div>
     </div>
   </div>

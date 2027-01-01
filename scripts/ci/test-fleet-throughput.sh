@@ -37,6 +37,9 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # missing-domain alarm fires on the every-cash-showdown-hand shape and on a
 # partial share, and stays quiet on a healthy fleet, below its 50-hand floor
 # and on the exempt unsupported-variant reason.
+# owner-alert-normal-states.test.yml (2026-12-31, owner list) proves every
+# alert that can reach the owner stays silent on a quiet floor and through the
+# scheduled break and its restart, and still fires for its own fault.
 #
 # One processor each, as many files at once as the machine has (2026-12-26): one
 # file takes seven of the eleven minutes they took in a line. xargs fails when
@@ -62,6 +65,7 @@ rule_tests=(
   release-gate-daily-window.test.yml
   cash-pass-after-a-break.test.yml
   next-hand-gap.test.yml
+  owner-alert-normal-states.test.yml
 )
 rule_test() {
   docker run --rm --network none --read-only \

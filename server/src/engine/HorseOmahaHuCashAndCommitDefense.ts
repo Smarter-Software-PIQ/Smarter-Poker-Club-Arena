@@ -1,6 +1,7 @@
 /**
  * Heads-Up Omaha Cash Raise-Then-Fold / Limp-Then-Fold Priced Defense (PLO4, PLO5, PLO6)
- * & Omaha Tournament Preflop Commit-Zone Price Floor (PLO4, PLO5, PLO6, non-satellite).
+ * & Omaha Tournament Preflop Commit-Zone / Open-vs-3-Bet & SB-Limp-vs-Iso Price Floor
+ * (PLO4, PLO5, PLO6, non-satellite).
  *
  * Pure, deterministic, identity-blind source module:
  *  - Zero Math.random(), zero fastRandom(), zero Date.now()
@@ -10,14 +11,24 @@
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import { variantInfo } from './HorseEval.js';
 import {
+  W9A_PLO_TOURNEY_OOP_FOUR_BET_MAX_SPR,
+  W9A_PLO_TOURNEY_OOP_FOUR_BET_MIN_EQUITY,
+  effectiveCallBubbleFactor,
+  icmNonlinearRequiredEquity,
+  isPlayableConnectedOrSuitedOmahaHand,
+  isStructurallySelfDeadOmahaHand,
+} from './HorseOmahaTournamentPreflopDiscipline.js';
+export { isPlayableConnectedOrSuitedOmahaHand };
+import {
   omahaPreflopDefenceEquity,
   omahaPreflopDefenceRake,
   omahaPreflopDefenceRangeWidth,
   omahaPreflopDefenceShape,
 } from './HorseOmahaPreflopReraiseDefence.js';
 import { preflopRaiseCount } from './HorseOmahaReraisedPot.js';
-import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import { postedBlindSeatsOf, seatRing } from './HorseSeatRoles.js';
+import { computePairwiseTournamentBubbleFactor } from './HorseTournamentStackPreservation.js';
+import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 
 export const OMAHA_HU_AND_COMMIT_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5', 'plo6']);
@@ -36,10 +47,17 @@ export const HU_OMAHA_CASH_MIN_SHAPE = -0.045;
 export const HU_OMAHA_CASH_THREE_BET_EQUILIBRIUM_ANCHOR = 0.12;
 export const HU_OMAHA_CASH_ISO_RAISE_EQUILIBRIUM_ANCHOR = 0.28;
 
-export const OMAHA_TOURNEY_COMMIT_MIN_EFFECTIVE_INVESTED = 0.28;
-export const OMAHA_TOURNEY_COMMIT_MAX_POT_ODDS = 0.36;
-export const OMAHA_TOURNEY_COMMIT_JAM_MAX_SPR = 0.45;
+/**
+ * W9A: Lowered from `0.28` to `0.075` so ANY prior voluntary open (`2.0-3.5bb` off `10-35bb`)
+ * facing a 3-bet (including `Spot #1` `3bb -> 5bb` IP getting `4:1` or `2bb -> 6bb` pot-3-bet)
+ * is priced on exact card-ID Monte Carlo equity + nonlinear Malmuth-Harville ICM price instead
+ * of `p.plo_commit_fold` / `V38`'s uncalibrated fixed domination bar.
+ */
+export const OMAHA_TOURNEY_COMMIT_MIN_EFFECTIVE_INVESTED = 0.075;
+export const OMAHA_TOURNEY_COMMIT_MAX_POT_ODDS = 0.4;
+export const OMAHA_TOURNEY_COMMIT_JAM_MAX_SPR = W9A_PLO_TOURNEY_OOP_FOUR_BET_MAX_SPR;
 export const OMAHA_TOURNEY_COMMIT_JAM_MIN_EQUITY = 0.5;
+export const OMAHA_TOURNEY_COMMIT_OOP_JAM_MIN_EQUITY = W9A_PLO_TOURNEY_OOP_FOUR_BET_MIN_EQUITY;
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -71,98 +89,6 @@ function decisionAtMsOf(gs: HorseGameStateV2, fallbackMs: number | undefined): n
   }
   if (latest > 0) return latest;
   return fin(fallbackMs) && fallbackMs > 0 ? fallbackMs : 0;
-}
-
-/**
- * Verifies that an Omaha hand has playable connected or suited structure and is not
- * structurally self-dead (e.g. quads in hand, trips in 4/5-card PLO, 4+ of one suit in PLO4/5,
- * 5+ of one suit in PLO6, dangler-heavy low trash, or scattered rainbow offsuit rags).
- */
-export function isPlayableConnectedOrSuitedOmahaHand(cards: readonly Card[]): boolean {
-  const n = cards.length;
-  if (n < 4 || n > 6) return false;
-
-  const rankCounts = new Map<number, number>();
-  const suitCounts = new Map<string, number>();
-  const distinctRanks: number[] = [];
-  let lowCardCount = 0;
-
-  for (const c of cards) {
-    const r = RANK_NUM[c.rank] ?? 0;
-    if (r <= 0) return false;
-    if (r <= 7) lowCardCount++;
-    const prevR = rankCounts.get(r) ?? 0;
-    if (prevR === 0) distinctRanks.push(r);
-    rankCounts.set(r, prevR + 1);
-    suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
-  }
-
-  let maxRankMult = 0;
-  for (const count of rankCounts.values()) {
-    if (count > maxRankMult) maxRankMult = count;
-  }
-  // Quads in hand or trips in 4/5-card PLO burn too many self-outs to defend light.
-  if (maxRankMult >= 4 || (n <= 5 && maxRankMult >= 3)) return false;
-
-  let suitedPairs = 0;
-  let maxSuitMult = 0;
-  for (const count of suitCounts.values()) {
-    if (count >= 2) suitedPairs++;
-    if (count > maxSuitMult) maxSuitMult = count;
-  }
-  // 4+ of one suit in PLO4/PLO5 (or 5+ in PLO6) destroys flush outs.
-  if ((n <= 5 && maxSuitMult >= 4) || maxSuitMult >= 5) return false;
-
-  const hasHighPair = [...rankCounts.entries()].some(([r, cnt]) => cnt >= 2 && r >= 10);
-  const hasPremiumPair = [...rankCounts.entries()].some(([r, cnt]) => cnt >= 2 && r >= 12);
-  const hasSuitedAce = cards.some((c) => c.rank === 'A' && (suitCounts.get(c.suit) ?? 0) >= 2);
-  const hasNutOrKingSuit = cards.some(
-    (c) => (c.rank === 'A' || c.rank === 'K') && (suitCounts.get(c.suit) ?? 0) >= 2
-  );
-
-  // Reject dangler-heavy low trash (more than half the cards <= 7) unless anchored by nut Ace-suit or QQ+.
-  if (lowCardCount > Math.floor(n / 2) && !hasSuitedAce && !hasPremiumPair) {
-    return false;
-  }
-
-  if (omahaPreflopDefenceShape(cards) < HU_OMAHA_CASH_MIN_SHAPE && !hasHighPair && !hasSuitedAce) {
-    return false;
-  }
-
-  distinctRanks.sort((a, b) => a - b);
-  const midHighRanks = distinctRanks.filter((r) => r >= 6);
-  let hasTightThreeCardCluster = false;
-  for (let i = 0; i + 2 < midHighRanks.length; i++) {
-    if (midHighRanks[i + 2]! - midHighRanks[i]! <= 3) {
-      hasTightThreeCardCluster = true;
-      break;
-    }
-  }
-  let hasTightFourCardRundown = false;
-  for (let i = 0; i + 3 < midHighRanks.length; i++) {
-    if (midHighRanks[i + 3]! - midHighRanks[i]! <= 4) {
-      hasTightFourCardRundown = true;
-      break;
-    }
-  }
-
-  // In 6-card PLO, weak non-nut suits and scattered gapped danglers are heavily dominated postflop.
-  if (n === 6) {
-    if (suitedPairs < 1) return false;
-    return (
-      (hasNutOrKingSuit && (suitedPairs >= 2 || hasTightThreeCardCluster || hasHighPair)) ||
-      (hasPremiumPair && suitedPairs >= 1 && (hasTightThreeCardCluster || suitedPairs >= 2)) ||
-      (suitedPairs >= 2 && (hasTightFourCardRundown || hasTightThreeCardCluster))
-    );
-  }
-
-  return (
-    hasSuitedAce ||
-    (hasHighPair && suitedPairs >= 1) ||
-    (suitedPairs >= 2 && (hasTightThreeCardCluster || hasNutOrKingSuit)) ||
-    (suitedPairs >= 1 && hasTightThreeCardCluster) ||
-    hasTightFourCardRundown
-  );
 }
 
 const isRaiseAction = (action: string): boolean =>
@@ -387,10 +313,16 @@ export function evaluateOmahaHuCashPreflopDefense(input: {
 }
 
 /**
- * 3b. Omaha Tournament Preflop Commit-Zone Price Floor (`PLO4`, `PLO5`, `PLO6`, `isTournament && !isSatellite`):
- * Rescues fixed-bar folds (`p.plo_commit_fold` / short-stack fixed bar) when Hero has already voluntarily
- * invested `>= 28%` of the effective stack (`potOdds <= 0.36`) in a verified non-satellite tournament
- * and Hero's deterministic card-id equity clears `potOdds + icmRiskMargin + realizationMargin`.
+ * 3b. Omaha Tournament Preflop Open-vs-3-Bet, SB-Limp-vs-Iso, & Commit-Zone Price Floor
+ * (`PLO4`, `PLO5`, `PLO6`, `isTournament && !isSatellite`):
+ *  - Rescues fixed-bar folds (`p.plo_commit_fold`, `p.three_bet_faced_fold`, `p.fold_to_open`,
+ *    and `V38` domination-padded `p.price_fold`) across `PLO4`, `PLO5`, and `PLO6` tournaments
+ *    whenever Hero already voluntarily opened (`investedEffectiveShare >= 0.075`) or completed SB
+ *    facing a single iso-raise IP, and Hero's deterministic card-ID equity (`omahaPreflopDefenceEquity`)
+ *    clears exact nonlinear Malmuth-Harville `(potOdds * effBF) / (1 + potOdds * (effBF - 1)) + postflopMargin`.
+ *  - Upgrades `sprAfterCall < 0.45` OOP continuations with `equity >= 0.48 + icmMargin` (and IP
+ *    continuations with `equity >= 0.50 + icmMargin`) to pot-4-bet commitment when `allowCommitRaise`
+ *    is permitted on the active route.
  */
 export function evaluateOmahaTournamentCommitZonePriceFloor(input: {
   readonly decision: HorseDecision;
@@ -434,19 +366,21 @@ export function evaluateOmahaTournamentCommitZonePriceFloor(input: {
 
   const history = gs.actionHistory ?? [];
   const raises = preflopRaiseCount(history);
-  if (raises < 2) return null;
+  if (raises < 1) return null;
 
-  let heroVoluntarilyInvested = false;
+  let heroRaised = false;
+  let heroLimped = false;
   let lastRaiserSeat = -1;
   for (const act of history) {
     if (act.stage !== 'preflop') continue;
     if (isRaiseAction(act.action)) {
-      if (act.seat === player.seat) heroVoluntarilyInvested = true;
+      if (act.seat === player.seat) heroRaised = true;
       lastRaiserSeat = act.seat;
     } else if (act.action === 'call' && act.seat === player.seat) {
-      heroVoluntarilyInvested = true;
+      heroLimped = true;
     }
   }
+  const heroVoluntarilyInvested = heroRaised || heroLimped;
   if (!heroVoluntarilyInvested || lastRaiserSeat < 0 || lastRaiserSeat === player.seat) {
     return null;
   }
@@ -465,42 +399,6 @@ export function evaluateOmahaTournamentCommitZonePriceFloor(input: {
   );
   if (othersLive.length > 0) return null;
 
-  const heroTotal = stack + heroBet;
-  const raiserStack = fin(raiser.stack) ? Math.max(0, raiser.stack) : 0;
-  const raiserBet = fin(raiser.bet) ? Math.max(0, raiser.bet) : currentBet;
-  const raiserTotal = raiserStack + raiserBet;
-  const effectiveStack = Math.min(heroTotal, raiserTotal);
-  if (!(effectiveStack > 0)) return null;
-
-  const investedEffectiveShare = Math.min(heroBet, effectiveStack) / effectiveStack;
-  if (investedEffectiveShare + 1e-9 < OMAHA_TOURNEY_COMMIT_MIN_EFFECTIVE_INVESTED) {
-    return null;
-  }
-
-  const call = Math.min(toCall, stack);
-  const potAfterCall = pot + call;
-  const potOdds = call / potAfterCall;
-  if (potOdds > OMAHA_TOURNEY_COMMIT_MAX_POT_ODDS + 1e-9) {
-    return null;
-  }
-
-  // Opponent reraise range width conditioned on shared read when available, anchored to equilibrium.
-  const atMs = decisionAtMsOf(gs, opts.decisionTimeMs);
-  const baseThreeBetPrior =
-    players.filter((p) => !p.is_sitting_out || p.is_all_in).length <= 2 ? 0.11 : 0.075;
-  const read3Bet =
-    opts.mind !== false && raiser.user_id
-      ? decisionOpponentKnowledge(raiser.user_id, 'omaha.tournament.threeBet', {
-          prior: baseThreeBetPrior,
-          atMs,
-        })
-      : null;
-  const reraiseRate = read3Bet ? read3Bet.p : baseThreeBetPrior;
-  const villainWidth = clamp(omahaPreflopDefenceRangeWidth(reraiseRate, raises), 0.08, 0.52);
-
-  const equity = omahaPreflopDefenceEquity(hole, player.knownDeadCards ?? [], villainWidth);
-  if (equity === null || !fin(equity)) return null;
-
   const activeSeats = players.filter((p) => !p.is_sitting_out || p.is_all_in);
   const dealtSeatNums = activeSeats.map((p) => p.seat).sort((a, b) => a - b);
   const ring = seatRing(
@@ -515,27 +413,130 @@ export function evaluateOmahaTournamentCommitZonePriceFloor(input: {
       ? heroRingIdx > raiserRingIdx
       : player.seat === gs.dealerSeat;
 
-  const effBehindAfterCall = Math.max(0, Math.min(stack - call, raiserStack));
-  const sprAfterCall = effBehindAfterCall / potAfterCall;
+  // `raises === 1` applies strictly to SB limper IP facing BB iso-raise; `raises >= 2` applies to any voluntary open/call facing a 3-bet+.
+  const isSbLimpFacingIso = raises === 1 && heroLimped && !heroRaised && inPosition;
+  if (raises === 1 && !isSbLimpFacingIso) return null;
 
-  const riskShare = clamp(call / Math.max(1, heroTotal), 0, 1);
-  const icmMargin = Math.max(0, fin(icmRiskPremium) ? icmRiskPremium : 0) * Math.sqrt(riskShare);
-  const postflopMargin =
-    clamp(sprAfterCall, 0, 1.2) *
-    ((inPosition ? 0.015 : 0.045) + 0.008 * Math.max(0, hole.length - 4));
+  const heroTotal = stack + heroBet;
+  const raiserStack = fin(raiser.stack) ? Math.max(0, raiser.stack) : 0;
+  const raiserBet = fin(raiser.bet) ? Math.max(0, raiser.bet) : currentBet;
+  const raiserTotal = raiserStack + raiserBet;
+  const effectiveStack = Math.min(heroTotal, raiserTotal);
+  if (!(effectiveStack > 0)) return null;
 
-  if (equity + 1e-9 < potOdds + icmMargin + postflopMargin) {
+  const investedEffectiveShare = Math.min(heroBet, effectiveStack) / effectiveStack;
+  if (
+    !isSbLimpFacingIso &&
+    investedEffectiveShare + 1e-9 < OMAHA_TOURNEY_COMMIT_MIN_EFFECTIVE_INVESTED
+  ) {
     return null;
   }
 
-  // Commit jam / pot-raise when sprAfterCall < 0.45 at a non-tiny price and equity clears the commitment threshold.
+  const call = Math.min(toCall, stack);
+  const potAfterCall = pot + call;
+  const potOdds = call / potAfterCall;
+  const maxAllowedPotOdds = isSbLimpFacingIso
+    ? 0.34
+    : investedEffectiveShare >= 0.22
+      ? OMAHA_TOURNEY_COMMIT_MAX_POT_ODDS
+      : 0.37;
+  if (potOdds > maxAllowedPotOdds + 1e-9) {
+    return null;
+  }
+
+  if (isStructurallySelfDeadOmahaHand(hole)) return null;
+  const playable = isPlayableConnectedOrSuitedOmahaHand(hole);
+  if (
+    !playable &&
+    investedEffectiveShare < 0.25 &&
+    !(inPosition && potOdds <= 0.21 && raises >= 2)
+  ) {
+    return null;
+  }
+
+  // Opponent reraise / iso-raise range width conditioned on shared read when available, anchored to equilibrium.
+  const atMs = decisionAtMsOf(gs, opts.decisionTimeMs);
+  let villainWidth: number;
+  if (isSbLimpFacingIso) {
+    const baseIsoPrior = HU_OMAHA_CASH_ISO_RAISE_EQUILIBRIUM_ANCHOR;
+    const readIso =
+      opts.mind !== false && raiser.user_id
+        ? decisionOpponentKnowledge(raiser.user_id, 'omaha.tournament.preflopRaise', {
+            prior: baseIsoPrior,
+            atMs,
+          })
+        : null;
+    villainWidth = mapIsoRaiseRateToRangeWidth(readIso ? readIso.p : baseIsoPrior);
+  } else {
+    const baseThreeBetPrior =
+      activeSeats.length <= 2 ? 0.11 : activeSeats.length === 3 ? 0.09 : 0.075;
+    const read3Bet =
+      opts.mind !== false && raiser.user_id
+        ? decisionOpponentKnowledge(raiser.user_id, 'omaha.tournament.threeBet', {
+            prior: baseThreeBetPrior,
+            atMs,
+          })
+        : null;
+    const reraiseRate = read3Bet ? read3Bet.p : baseThreeBetPrior;
+    villainWidth = clamp(omahaPreflopDefenceRangeWidth(reraiseRate, raises), 0.08, 0.52);
+  }
+
+  const equity = omahaPreflopDefenceEquity(hole, player.knownDeadCards ?? [], villainWidth);
+  if (equity === null || !fin(equity)) return null;
+
+  const effBehindAfterCall = Math.max(0, Math.min(stack - call, raiserStack));
+  const sprAfterCall = effBehindAfterCall / potAfterCall;
+
+  // Compute exact pairwise Malmuth-Harville ICM required equity when full tournament ladder is present;
+  // fall back smoothly to risk-scaled icmRiskPremium for minimal test stubs lacking payout ladders.
+  let icmRequiredEq = potOdds;
+  const hasFullLadder =
+    Array.isArray(trustedTournament.payoutPct) &&
+    trustedTournament.payoutPct.length >= 2 &&
+    (trustedTournament.spotsPaid ?? trustedTournament.payoutPct.length) >= 2;
+  if (hasFullLadder) {
+    const bfRead = computePairwiseTournamentBubbleFactor({
+      gs,
+      tournament: trustedTournament,
+      heroUserId: player.user_id,
+      heroTotalChips: heroTotal,
+      opponentUserId: raiser.user_id,
+      opponentTotalChips: raiserTotal,
+      riskChips: Math.min(heroTotal, raiserTotal),
+    });
+    const callBf = effectiveCallBubbleFactor(bfRead.bubbleFactor, call, stack, heroTotal);
+    icmRequiredEq = icmNonlinearRequiredEquity(potOdds, callBf);
+  } else if (fin(icmRiskPremium) && icmRiskPremium > 0) {
+    const riskShare = clamp(call / Math.max(1, heroTotal), 0, 1);
+    icmRequiredEq = clamp(potOdds + icmRiskPremium * Math.sqrt(riskShare), 0, 0.98);
+  }
+  const icmMargin = Math.max(0, icmRequiredEq - potOdds);
+
+  const shapeCredit = clamp(omahaPreflopDefenceShape(hole) * 0.25, -0.015, 0.015);
+  const postflopMargin = Math.max(
+    0,
+    clamp(sprAfterCall, 0, 1.2) *
+      ((inPosition ? 0.014 : 0.042) + 0.008 * Math.max(0, hole.length - 4)) -
+      shapeCredit
+  );
+
+  if (equity + 1e-9 < icmRequiredEq + postflopMargin) {
+    return null;
+  }
+
+  // Upgrade `sprAfterCall < 0.45` OOP dead flats (`>= 0.48 + icmMargin`) and shallow IP commits (`>= 0.50 + icmMargin`)
+  // to pot-4-bet commitment whenever `allowCommitRaise` is permitted on the active reference route.
+  const minFourBetEq =
+    (inPosition ? OMAHA_TOURNEY_COMMIT_JAM_MIN_EQUITY : OMAHA_TOURNEY_COMMIT_OOP_JAM_MIN_EQUITY) +
+    icmMargin;
   if (
     allowCommitRaise &&
+    !isSbLimpFacingIso &&
     potOdds > 0.15 &&
     sprAfterCall < OMAHA_TOURNEY_COMMIT_JAM_MAX_SPR &&
     raiserStack > 0.005 &&
     stack > call + 0.005 &&
-    equity >= OMAHA_TOURNEY_COMMIT_JAM_MIN_EQUITY + icmMargin
+    equity + 1e-9 >= minFourBetEq
   ) {
     const raiseTo = potLimitMaxRaiseTo(pot, currentBet, call, heroBet, stack, gs.maxRaiseTo);
     const minTo = fin(gs.minRaiseTo) ? gs.minRaiseTo : currentBet + call;

@@ -1,3 +1,4 @@
+import { keptImmutable } from '../../lib/keptImmutable.js';
 import type { HorseDecisionJobRequest } from './protocol.js';
 
 // Includes posted requests until their actual terminal response, not merely
@@ -31,10 +32,20 @@ export interface HorseRequestAllowanceMetrics {
  * per-property overhead are charged conservatively; no getter is executed.
  * Repeated references are charged on each path; depth/node bounds refuse cycles.
  * Parallel value/depth stacks avoid per-node wrapper object allocations on the
- * hot main-thread dispatch path (incident 1e532243). */
+ * hot main-thread dispatch path (incident 1e532243). A value kept immutable is
+ * walked once and charged the same bytes and nodes from then on. */
 export function horseRequestAllowanceMetrics(
   value: unknown,
   maximum = HORSE_REQUEST_MAX_BYTES
+): HorseRequestAllowanceMetrics {
+  return walkAllowance(value, maximum, false);
+}
+
+function walkAllowance(
+  value: unknown,
+  maximum: number,
+  /** the root is a kept value being measured for the first time */
+  measuringRoot: boolean
 ): HorseRequestAllowanceMetrics {
   const pendingValues: unknown[] = [value];
   const pendingDepths: number[] = [0];
@@ -51,6 +62,17 @@ export function horseRequestAllowanceMetrics(
         throw new HorseRequestCapacityError();
       bytes += 16;
     } else {
+      const kept = measuringRoot && item === value ? undefined : keptImmutable(item);
+      if (kept !== undefined) {
+        if (kept.nodes < 0) {
+          const own = walkAllowance(item, HORSE_REQUEST_MAX_BYTES, true);
+          kept.bytes = own.bytes - 256;
+          kept.nodes = own.nodes;
+        }
+        bytes += kept.bytes;
+        nodes += kept.nodes - 1;
+        continue;
+      }
       const prototype = Object.getPrototypeOf(item);
       if (!Array.isArray(item) && prototype !== Object.prototype && prototype !== null)
         throw new HorseRequestCapacityError();
@@ -69,7 +91,7 @@ export function horseRequestAllowanceMetrics(
       }
     }
   }
-  if (bytes > maximum) throw new HorseRequestCapacityError();
+  if (nodes > HORSE_REQUEST_MAX_NODES || bytes > maximum) throw new HorseRequestCapacityError();
   return { bytes, nodes };
 }
 

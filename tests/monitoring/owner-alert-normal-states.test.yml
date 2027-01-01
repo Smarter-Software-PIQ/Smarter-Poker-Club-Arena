@@ -1,0 +1,466 @@
+# Every Alertmanager alert that can reach the owner, against the same normal
+# states (owner list, Dan, 2026-12-31). On 2026-12-31 he was paged about
+# tournaments that had finished: a normal state no rule had been tried on.
+#
+# A quiet floor and the scheduled break with its restart fire nothing; each
+# alert still fires for its own fault. The names, and which state each case
+# proves, are in tests/fixtures/owner-alert-matrix.json; the law
+# tests/an-alert-that-reaches-the-owner-has-a-normal-state-row.law.test.ts
+# keeps both in step with fn_ca_owner_page_kind.
+# During a break the discovery loop keeps completing and clients reload at most a
+# couple of times: neither alert has fired at an hourly break since October 7.
+# Run by scripts/ci/test-fleet-throughput.sh (pinned Prometheus image).
+
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+  - ../../infra/monitoring/engine-freeze-rules.yml
+  - ../../infra/monitoring/slo-rules.yml
+  - ../../infra/monitoring/slo-alerts.yml
+  - ../../infra/monitoring/spin-rules.yml
+  - ../../infra/monitoring/tournament-rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: 'a quiet floor: every game finished, cancelled or waiting for friends'
+    interval: 30s
+    input_series:
+      - series: 'up{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_uptime_seconds{job="engine_game_server",instance="a"}'
+        values: '1000+30x180'
+      - series: 'poker_engine_liveness{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_hands_dealt_total{job="engine_game_server",instance="a"}'
+        values: '3000x180'
+      - series: 'poker_active_players{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_dealable_tables{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_fleet_table_stall_max_ms{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_discovery_stale_ms{job="engine_game_server",instance="a"}'
+        values: '5000x180'
+      - series: 'poker_operator_floor_park_share{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_stalled_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_progressing_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_metrics_stale_seconds{job="engine_game_server",instance="a"}'
+        values: '10x180'
+      - series: 'poker_tournaments_overdue_start{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_fleet_unserved{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_table_never_started_oldest_seconds{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_ws_client_reconnects_total{job="engine_game_server",instance="a",reason="auto_reload"}'
+        values: '0x180'
+      - series: 'poker_money_undeclared_triggers{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournaments_unpaid_completed{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_spin_unpaid_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_blocked_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms{job="engine_game_server",instance="a"}'
+        values: '90x180'
+      - series: 'smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}'
+        values: '25920000x180'
+      - series: 'smarter_poker_tls_cert_expiry_timestamp_seconds{host="smarter.poker"}'
+        values: '5184000x180'
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 20m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 60m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 90m
+        exp_samples: []
+
+  - name: 'the scheduled break and the restart inside it'
+    interval: 30s
+    input_series:
+      - series: 'up{job="engine_game_server",instance="a"}'
+        values: '1x61 0 0 1x120'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="a"}'
+        values: '0x59 1 1 _ _ 1x5 0x120'
+      - series: 'poker_uptime_seconds{job="engine_game_server",instance="a"}'
+        values: '1000+30x61 _ _ 0+30x120'
+      - series: 'poker_engine_liveness{job="engine_game_server",instance="a"}'
+        values: '1x60 0 _ _ 0x5 1x120'
+      - series: 'poker_hands_dealt_total{job="engine_game_server",instance="a"}'
+        values: '0+40x60 2400 _ _ 0x7 40+40x115'
+      - series: 'poker_active_players{job="engine_game_server",instance="a"}'
+        values: '200x61 _ _ 200x120'
+      - series: 'poker_dealable_tables{job="engine_game_server",instance="a"}'
+        values: '30x61 _ _ 0x6 30x120'
+      - series: 'poker_fleet_table_stall_max_ms{job="engine_game_server",instance="a"}'
+        values: '4000x60 34000 _ _ 60000+30000x8 4000x112'
+      - series: 'poker_discovery_stale_ms{job="engine_game_server",instance="a"}'
+        values: '5000x60 35000 _ _ 5000x122'
+      - series: 'poker_operator_floor_park_share{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_stalled_running{job="engine_game_server",instance="a"}'
+        values: '0x61 _ _ 12x7 0x120'
+      - series: 'poker_mtt_progressing_running{job="engine_game_server",instance="a"}'
+        values: '12x61 _ _ 0x7 12x120'
+      - series: 'poker_tournament_metrics_stale_seconds{job="engine_game_server",instance="a"}'
+        values: '10x180'
+      - series: 'poker_tournaments_overdue_start{job="engine_game_server",instance="a"}'
+        values: '0x65 1x7 0x120'
+      - series: 'poker_tournament_fleet_unserved{job="engine_game_server",instance="a"}'
+        values: '0x61 _ _ 1x7 0x120'
+      - series: 'poker_tournament_table_never_started_oldest_seconds{job="engine_game_server",instance="a"}'
+        values: '0x50 0+30x9 300 _ _ 0+30x12 0x110'
+      - series: 'poker_ws_client_reconnects_total{job="engine_game_server",instance="a",reason="auto_reload"}'
+        values: '0x61 _ _ 0x6 0+1x2 2x120'
+      - series: 'poker_money_undeclared_triggers{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournaments_unpaid_completed{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_spin_unpaid_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_blocked_settlements{job="engine_game_server",instance="a"}'
+        values: '0x59 3 3 _ _ 3x6 0x120'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms{job="engine_game_server",instance="a"}'
+        values: '90x180'
+      - series: 'smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}'
+        values: '25920000x180'
+      - series: 'smarter_poker_tls_cert_expiry_timestamp_seconds{host="smarter.poker"}'
+        values: '5184000x180'
+      - series: 'poker_tournament_watchdog_handoffs_10m{job="engine_game_server",instance="a",tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '1x59 2 2 _ _ 2x5 stale'
+      - series: 'poker_event_db_bulkhead_lane_starved_seconds{job="engine_game_server",instance="a",tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60x59 200 230 _ _ 260x5 stale'
+      - series: 'poker_tournament_unrecorded_bust_seconds{job="engine_game_server",instance="a",tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60x59 250 250 _ _ 250x5 stale'
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 29m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 31m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 32m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 33m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 34m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 35m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 36m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 38m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 40m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 42m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 45m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 50m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 60m
+        exp_samples: []
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 80m
+        exp_samples: []
+
+  - name: 'a real fault on the floor'
+    interval: 30s
+    input_series:
+      - series: 'up{job="engine_game_server",instance="a"}'
+        values: '1x40 0x140'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_uptime_seconds{job="engine_game_server",instance="a"}'
+        values: '1000+30x40 0+30x140'
+      - series: 'poker_engine_liveness{job="engine_game_server",instance="a"}'
+        values: '1x40 0x140'
+      - series: 'poker_hands_dealt_total{job="engine_game_server",instance="a"}'
+        values: '3000x180'
+      - series: 'poker_active_players{job="engine_game_server",instance="a"}'
+        values: '200x180'
+      - series: 'poker_dealable_tables{job="engine_game_server",instance="a"}'
+        values: '30x180'
+      - series: 'poker_fleet_table_stall_max_ms{job="engine_game_server",instance="a"}'
+        values: '0+30000x180'
+      - series: 'poker_discovery_stale_ms{job="engine_game_server",instance="a"}'
+        values: '0+30000x180'
+      - series: 'poker_operator_floor_park_share{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_stalled_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_progressing_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_metrics_stale_seconds{job="engine_game_server",instance="a"}'
+        values: '10x180'
+      - series: 'poker_tournaments_overdue_start{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_fleet_unserved{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_table_never_started_oldest_seconds{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_ws_client_reconnects_total{job="engine_game_server",instance="a",reason="auto_reload"}'
+        values: '0+1x180'
+      - series: 'poker_money_undeclared_triggers{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournaments_unpaid_completed{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_spin_unpaid_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_blocked_settlements{job="engine_game_server",instance="a"}'
+        values: '0x40 3x140'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms{job="engine_game_server",instance="a"}'
+        values: '90x180'
+      - series: 'smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}'
+        values: '25920000x180'
+      - series: 'smarter_poker_tls_cert_expiry_timestamp_seconds{host="smarter.poker"}'
+        values: '5184000x180'
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 75m
+        exp_samples:
+          - labels: '{alertname="EngineDiscoveryStalled"}'
+            value: 1
+          - labels: '{alertname="EngineDown"}'
+            value: 1
+          - labels: '{alertname="EngineFleetThroughputCollapsed"}'
+            value: 1
+          - labels: '{alertname="EngineHandsStopped"}'
+            value: 1
+          - labels: '{alertname="EngineLivenessDead"}'
+            value: 1
+          - labels: '{alertname="EngineScrapeDown"}'
+            value: 1
+          - labels: '{alertname="PokerSettlementBlocked"}'
+            value: 1
+          - labels: '{alertname="SLOHandsAreNotBeingDealt"}'
+            value: 1
+          - labels: '{alertname="SLOTableHasStalled"}'
+            value: 1
+          - labels: '{alertname="TablesAreReloadingThemselves"}'
+            value: 1
+
+  - name: 'an engine restart with no break running'
+    interval: 30s
+    input_series:
+      - series: 'up{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_uptime_seconds{job="engine_game_server",instance="a"}'
+        values: '1000+30x40 0+30x140'
+      - series: 'poker_engine_liveness{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_hands_dealt_total{job="engine_game_server",instance="a"}'
+        values: '3000x180'
+      - series: 'poker_active_players{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_dealable_tables{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_fleet_table_stall_max_ms{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_discovery_stale_ms{job="engine_game_server",instance="a"}'
+        values: '5000x180'
+      - series: 'poker_operator_floor_park_share{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_stalled_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_progressing_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_metrics_stale_seconds{job="engine_game_server",instance="a"}'
+        values: '10x180'
+      - series: 'poker_tournaments_overdue_start{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_fleet_unserved{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_table_never_started_oldest_seconds{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_ws_client_reconnects_total{job="engine_game_server",instance="a",reason="auto_reload"}'
+        values: '0x180'
+      - series: 'poker_money_undeclared_triggers{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournaments_unpaid_completed{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_spin_unpaid_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_blocked_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms{job="engine_game_server",instance="a"}'
+        values: '90x180'
+      - series: 'smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}'
+        values: '25920000x180'
+      - series: 'smarter_poker_tls_cert_expiry_timestamp_seconds{host="smarter.poker"}'
+        values: '5184000x180'
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 24m
+        exp_samples:
+          - labels: '{alertname="EngineRestartedOutsideTheBreak"}'
+            value: 1
+
+  - name: 'a real fault in a tournament'
+    interval: 30s
+    input_series:
+      - series: 'up{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_uptime_seconds{job="engine_game_server",instance="a"}'
+        values: '1000+30x180'
+      - series: 'poker_engine_liveness{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_hands_dealt_total{job="engine_game_server",instance="a"}'
+        values: '3000x180'
+      - series: 'poker_active_players{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_dealable_tables{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_fleet_table_stall_max_ms{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_discovery_stale_ms{job="engine_game_server",instance="a"}'
+        values: '5000x180'
+      - series: 'poker_operator_floor_park_share{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_stalled_running{job="engine_game_server",instance="a"}'
+        values: '0x40 12x140'
+      - series: 'poker_mtt_progressing_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_metrics_stale_seconds{job="engine_game_server",instance="a"}'
+        values: '10x180'
+      - series: 'poker_tournaments_overdue_start{job="engine_game_server",instance="a"}'
+        values: '0x40 1x140'
+      - series: 'poker_tournament_fleet_unserved{job="engine_game_server",instance="a"}'
+        values: '0x40 1x140'
+      - series: 'poker_tournament_table_never_started_oldest_seconds{job="engine_game_server",instance="a"}'
+        values: '0x40 0+30x140'
+      - series: 'poker_ws_client_reconnects_total{job="engine_game_server",instance="a",reason="auto_reload"}'
+        values: '0x180'
+      - series: 'poker_money_undeclared_triggers{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournaments_unpaid_completed{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_spin_unpaid_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_blocked_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms{job="engine_game_server",instance="a"}'
+        values: '90x180'
+      - series: 'smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}'
+        values: '25920000x180'
+      - series: 'smarter_poker_tls_cert_expiry_timestamp_seconds{host="smarter.poker"}'
+        values: '5184000x180'
+      - series: 'poker_tournament_watchdog_handoffs_10m{job="engine_game_server",instance="a",tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '1x40 2x140'
+      - series: 'poker_event_db_bulkhead_lane_starved_seconds{job="engine_game_server",instance="a",tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60x40 60+30x140'
+      - series: 'poker_tournament_unrecorded_bust_seconds{job="engine_game_server",instance="a",tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60x40 60+30x140'
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 60m
+        exp_samples:
+          - labels: '{alertname="MttFleetNotDealing"}'
+            value: 1
+          - labels: '{alertname="MttPlayStopped"}'
+            value: 1
+          - labels: '{alertname="PokerTournamentTableNeverStarted"}'
+            value: 1
+          - labels: '{alertname="TournamentBustsNotRecorded"}'
+            value: 1
+          - labels: '{alertname="TournamentDatabaseLaneStarved"}'
+            value: 1
+          - labels: '{alertname="TournamentFleetUnserved"}'
+            value: 1
+          - labels: '{alertname="TournamentNeverStarted"}'
+            value: 1
+          - labels: '{alertname="TournamentRestartLoop"}'
+            value: 1
+
+  - name: 'money, names and certificates'
+    interval: 30s
+    input_series:
+      - series: 'up{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_uptime_seconds{job="engine_game_server",instance="a"}'
+        values: '1000+30x180'
+      - series: 'poker_engine_liveness{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_hands_dealt_total{job="engine_game_server",instance="a"}'
+        values: '3000x180'
+      - series: 'poker_active_players{job="engine_game_server",instance="a"}'
+        values: '1x180'
+      - series: 'poker_dealable_tables{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_fleet_table_stall_max_ms{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_discovery_stale_ms{job="engine_game_server",instance="a"}'
+        values: '5000x180'
+      - series: 'poker_operator_floor_park_share{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_stalled_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_mtt_progressing_running{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_metrics_stale_seconds{job="engine_game_server",instance="a"}'
+        values: '10x180'
+      - series: 'poker_tournaments_overdue_start{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_fleet_unserved{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_tournament_table_never_started_oldest_seconds{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_ws_client_reconnects_total{job="engine_game_server",instance="a",reason="auto_reload"}'
+        values: '0x180'
+      - series: 'poker_money_undeclared_triggers{job="engine_game_server",instance="a"}'
+        values: '0x20 1x160'
+      - series: 'poker_tournaments_unpaid_completed{job="engine_game_server",instance="a"}'
+        values: '0x20 1x160'
+      - series: 'poker_spin_unpaid_settlements{job="engine_game_server",instance="a"}'
+        values: '0x20 1x160'
+      - series: 'poker_blocked_settlements{job="engine_game_server",instance="a"}'
+        values: '0x180'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms{job="engine_game_server",instance="a"}'
+        values: '90x180'
+      - series: 'smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}'
+        values: '432000x180'
+      - series: 'smarter_poker_tls_cert_expiry_timestamp_seconds{host="smarter.poker"}'
+        values: '432000x180'
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|EngineDiscoveryStalled|EngineDown|EngineFleetThroughputCollapsed|EngineHandsStopped|EngineLivenessDead|EngineRestartedOutsideTheBreak|EngineScrapeDown|MttFleetNotDealing|MttPlayStopped|PokerSettlementBlocked|PokerTournamentTableNeverStarted|SLOHandsAreNotBeingDealt|SLOTableHasStalled|SpinPrizeUnpaid|TablesAreReloadingThemselves|TlsCertificateExpiresWithin7Days|TournamentBustsNotRecorded|TournamentCompletedUnpaid|TournamentDatabaseLaneStarved|TournamentFleetUnserved|TournamentNeverStarted|TournamentRestartLoop|UndeclaredTriggerOnAMoneyTable"})'
+        eval_time: 80m
+        exp_samples:
+          - labels: '{alertname="DomainRegistrationExpiresWithin21Days"}'
+            value: 1
+          - labels: '{alertname="DomainRegistrationExpiresWithin7Days"}'
+            value: 1
+          - labels: '{alertname="SpinPrizeUnpaid"}'
+            value: 1
+          - labels: '{alertname="TlsCertificateExpiresWithin7Days"}'
+            value: 1
+          - labels: '{alertname="TournamentCompletedUnpaid"}'
+            value: 1
+          - labels: '{alertname="UndeclaredTriggerOnAMoneyTable"}'
+            value: 1

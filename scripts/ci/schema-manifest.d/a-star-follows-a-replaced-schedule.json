@@ -1,0 +1,8 @@
+{
+  "_owner": "fix/a-star-follows-a-replaced-schedule",
+  "_comment": "Migration 20261231195126. A star on a retired schedule follows its one live replacement.",
+  "functions": [
+    "fn_lobby_forward_retired_schedule_stars",
+    "trg_lobby_forward_retired_schedule_stars"
+  ]
+}

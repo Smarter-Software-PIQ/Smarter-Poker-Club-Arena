@@ -31,6 +31,10 @@ import {
   OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX,
 } from '../HorseOmahaBlanketRowsOffInPlo45Cash.js';
 import {
+  SPIN_BOARD_RETIRED_SETTING_PREFIX,
+  SPIN_BOARD_RETIREMENT_SLUGS,
+} from '../../services/spinBoardRetirement.js';
+import {
   VPIP_FLOOR_TEN_HAND_WINDOW_GAMES,
   VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX,
 } from '../HorseVpipFloorTenHandWindowGames.js';
@@ -46,7 +50,9 @@ export type RuntimeSettingConsumer =
   | 'player_hud_rollout'
   | 'player_hud_integrity_publish'
   | 'tournament_horse_supply'
+  | 'tournament_horse_field'
   | 'lightning_operator_events'
+  | 'spin_board_retirement'
   | 'horse_adaptive_journal';
 
 export interface RuntimeSettingSpec {
@@ -332,6 +338,40 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       description:
         'Spins: No Horse Is The First To Sit, Every Spin Waits At 0/3 For A Person (0 = Off, 1 = On)',
     },
+    // ---- Horse field sizes (services/horseFieldFitsTheGuarantee.ts): attendance planning, read from the store's
+    // current snapshot each time the fleet sizes a field ----
+    {
+      key: 'tournamentSupply.guaranteeCountsRebuyEntries',
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_field',
+      source:
+        'horseFieldFitsTheGuarantee.ts GUARANTEE_COUNTS_REBUY_ENTRIES_COMPILED (0 keeps the December 22 rule with bounty events only)',
+      description:
+        'A Guarantee Asks For Horses Only Until Paid Entries Cover It (0 = Bounty Events Only, 1 = Every Guaranteed MTT That Sells Rebuys)',
+    },
+    {
+      key: 'tournamentSupply.freeEntryFieldMin',
+      kind: 'integer',
+      min: 20,
+      max: 600,
+      compiledDefault: 400,
+      consumer: 'tournament_horse_field',
+      source: 'mttHorseArrivalPlan.ts FREE_ENTRY_FIELD_MIN (the November 8 range starts at 400)',
+      description: 'Free Entry Events: The Smallest Opening Horse Field',
+    },
+    {
+      key: 'tournamentSupply.freeEntryFieldMax',
+      kind: 'integer',
+      min: 20,
+      max: 600,
+      compiledDefault: 600,
+      consumer: 'tournament_horse_field',
+      source: 'mttHorseArrivalPlan.ts FREE_ENTRY_FIELD_MAX (the November 8 range ends at 600)',
+      description: 'Free Entry Events: The Largest Opening Horse Field',
+    },
     // ---- Lightning operator events (lightning/LightningOperatorEvents.ts): read when the change feed has been
     // down for its grace period ----
     {
@@ -394,6 +434,18 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       consumer: 'horse_ten_hand_window_games',
       source: `HorseVpipFloorTenHandWindowGames.ts (opts.vpipFloorLimpOnlyTenHandWindowGames includes '${game}'; 0 is not listed)`,
       description: `Cash Tables Judged At Ten Hands: The Ten-Hand Window Switch Acts In ${game} (0 = Not Listed, 1 = Listed; None Listed = Every Game)`,
+    })),
+    // ---- House Spin boards no real player enters (services/spinBoardRetirement.ts): one key per board of the
+    // house catalogue; read by TournamentRecurringService on each Spin board tick ----
+    ...SPIN_BOARD_RETIREMENT_SLUGS.map((slug) => ({
+      key: SPIN_BOARD_RETIRED_SETTING_PREFIX + slug,
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'spin_board_retirement',
+      source: `spinBoardRetirement.ts SPIN_BOARD_RETIRED_COMPILED (retiredSpinBoardSlugs includes '${slug}'; 0 is the full catalogue of 2026-11-22)`,
+      description: `House Spin Board ${slug}: Retired, Not Posted Again And Closed Once Nobody Sits At It (0 = Open, 1 = Retired)`,
     })),
   ].map((spec) => Object.freeze(spec as RuntimeSettingSpec))
 );

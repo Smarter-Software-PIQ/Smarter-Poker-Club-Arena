@@ -7,12 +7,23 @@
 //                wallet; another request is declined and its chips come back
 //   high stakes  every stake a Midway host may open, up to 50/100, and a 0.50/1
 //                Lightning game beside a 1/2 one (#15464)
-//   recurring    the owner creates a recurring tournament, turns it off, on and
-//                off again (#15463)
+//                and one of every kind of cash game Midway has on, and one of every
+//                kind of tournament (standalone-club-midway-case.mjs)
+//   recurring    the owner creates a recurring tournament with a guarantee; the
+//                engine puts today's event on the board, three players play it,
+//                the winner is paid the whole guarantee and the club's bank makes
+//                up the difference; the owner turns it off, on and off again
 //   images       the owner uploads a logo, the public address serves it, the
 //                club carries it, and it is taken off again
 import { randomUUID } from 'node:crypto';
-import { cents, standaloneTournament } from './standalone-club-case.mjs';
+import { readMidwayCashKinds, runMidwayTournaments } from './standalone-club-midway-case.mjs';
+import {
+  ENTRY_CENTS,
+  FEE_CENTS,
+  cents,
+  chicagoHour,
+  standaloneTournament,
+} from './standalone-club-case.mjs';
 
 /** What A cashes out and B asks for and is refused. Each player is funded 8. */
 export const CASH_OUT = 2;
@@ -26,34 +37,42 @@ export const OWNER_STAKES = Object.freeze([
   { name: '0.50/1 Lightning', template: 'madness', sb: 0.5, bb: 1, mustMove: true },
 ]);
 
+/** Long enough for the cluster controller's next passes to open a table, if it were going to. */
+export const REOPEN_WATCH_MS = 20_000;
+
 /** A 1x1 PNG, so the public address can be checked byte for byte. */
 export const LOGO_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64'
 );
 
-/**
- * A recurring tournament on one weekday, five days from now at noon Chicago:
- * inside the start hours and beyond the three days ahead the engine writes
- * events for, so turning it off leaves nothing on the board.
- */
+/** What the recurring tournament guarantees. Three entries bring in 2.70. */
+export const GUARANTEE = 5;
+/** Time for the engine's scheduler, which looks once a minute, and for three registrations. */
+export const SCHEDULE_LEAD_MS = 6 * 60_000;
+
+/** A recurring tournament on today's weekday, a few minutes from now, on the club's own clock. */
 export function standaloneSchedule(clubId, now = Date.now()) {
-  const day = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short' });
+  const start = new Date(Math.ceil((now + SCHEDULE_LEAD_MS) / 60_000) * 60_000);
+  const part = (options) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', ...options }).format(start);
   const { startTime: _start, ...config } = standaloneTournament(now);
+  const name = 'Cert RH Guaranteed';
   return {
-    unionId: null,
-    clubId,
-    name: 'Cert RH Weekly',
-    active: true,
-    daysOfWeek: [
-      ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
-        day.format(new Date(now + 5 * 24 * 60 * 60_000))
-      ),
-    ],
-    startTimesUtc: ['12:00'],
-    timeZone: 'America/Chicago',
-    intervalMinutes: null,
-    config: { ...config, name: 'Cert RH Weekly' },
+    start: start.toISOString(),
+    schedule: {
+      unionId: null,
+      clubId,
+      name,
+      active: true,
+      daysOfWeek: [
+        ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(part({ weekday: 'short' })),
+      ],
+      startTimesUtc: [part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })],
+      timeZone: 'America/Chicago',
+      intervalMinutes: null,
+      config: { ...config, name, guaranteedPrize: GUARANTEE },
+    },
   };
 }
 
@@ -79,9 +98,11 @@ export async function runStandaloneOwnerCases({
   step,
   one,
   wallets,
-  onTable,
-  onTournament,
   publicBase,
+  sleep,
+  until,
+  enter,
+  playToTheEnd,
 }) {
   const requestOf = (id) =>
     one(`cashout_requests?id=eq.${id}&select=status,completed_at,cancelled_at,amount`);
@@ -167,22 +188,22 @@ export async function runStandaloneOwnerCases({
 
   await part('high stakes', async () => {
     const opened = [];
-    for (const stake of OWNER_STAKES) {
+    // The stakes an owner could once not open, then one of everything Midway has on.
+    for (const stake of [...OWNER_STAKES, ...(await readMidwayCashKinds(svc))]) {
       const game = await rpc(players.owner.token, 'fn_cash_game_create', {
         p_club_id: clubId,
         p_template: stake.template,
-        p_variant: 'NLH',
+        p_variant: stake.variant ?? 'NLH',
         p_sb: stake.sb,
         p_bb: stake.bb,
-        p_handedness: stake.template === 'classic' ? 6 : null,
+        p_handedness: stake.handedness ?? (stake.template === 'classic' ? 6 : null),
         p_overrides: {},
         p_name: 'Cert RH',
         p_must_move: stake.mustMove,
       });
       const id = game.body?.table_id;
       if (id) {
-        onTable(id);
-        opened.push({ id, stake });
+        opened.push({ id, stake, game: game.body.game_id });
       }
       const table = id
         ? await one(`tables?id=eq.${id}&select=club_id,small_blind,big_blind,status`)
@@ -200,16 +221,41 @@ export async function runStandaloneOwnerCases({
     const failed = {};
     for (const { id, stake } of opened) {
       const answer = await owner.closeGame('table', id);
-      const table = await one(`tables?id=eq.${id}&select=status`);
-      if (answer.body?.ok !== true || table?.status !== 'closed')
-        failed[stake.name] = { answer: answer.body, status: table?.status };
+      if (answer.body?.ok !== true) failed[stake.name] = answer.body;
     }
-    step('high stakes: the owner closed every one of them', !Object.keys(failed).length, failed);
+    // And they stay closed. Both Lightning games answered ok on 2026-12-31 and
+    // were back with a new table two seconds later.
+    await sleep(REOPEN_WATCH_MS);
+    for (const { stake, game } of opened) {
+      const row = await one(`cash_games?id=eq.${game}&select=enabled,state`);
+      const open = await svc(`tables?cluster_id=eq.${game}&status=neq.closed&select=id`);
+      if (row?.enabled !== false || !Array.isArray(open) || open.length)
+        failed[stake.name] ??= { game: row, open };
+    }
+    step(
+      'high stakes: the owner closed every one of them, and they stayed closed',
+      !Object.keys(failed).length,
+      failed
+    );
+  });
+
+  await part("Midway's tournaments", async () => {
+    // They would start within the hour, and none may start after 11 PM.
+    if (chicagoHour() >= 21) return;
+    await runMidwayTournaments({
+      clubId,
+      svc,
+      rpc,
+      owner: players.owner,
+      closeGame: owner.closeGame,
+      step,
+    });
   });
 
   await part('recurring tournament', async () => {
+    const { schedule, start } = standaloneSchedule(clubId);
     const created = await rpc(players.owner.token, 'fn_create_tournament_schedule_request', {
-      p_schedule: standaloneSchedule(clubId),
+      p_schedule: schedule,
       p_request_id: randomUUID(),
       p_user_id: players.owner.userId,
     });
@@ -228,7 +274,49 @@ export async function runStandaloneOwnerCases({
     if (!id) return;
     const off = () =>
       rpc(players.owner.token, 'fn_delete_tournament_schedule', { p_schedule_id: id });
+    const bank = async () =>
+      (await one(`clubs?id=eq.${clubId}&select=chip_treasury`))?.chip_treasury;
     try {
+      const event = await until(
+        "the engine to put today's event on the board",
+        () =>
+          one(
+            `tournaments?schedule_id=eq.${id}&select=id,status,club_id,union_id,start_time,guaranteed_prize`
+          ),
+        5 * 60_000,
+        3000
+      );
+      const asked =
+        event.club_id === clubId &&
+        event.union_id === null &&
+        Date.parse(event.start_time) === Date.parse(start) &&
+        cents(event.guaranteed_prize) === cents(GUARANTEE);
+      step(
+        "recurring tournament: the engine put today's event on the board, at its time and guarantee",
+        asked,
+        { start, event }
+      );
+      if (asked) {
+        const held = await bank();
+        const before = await enter('recurring tournament', event.id);
+        if (before) {
+          await playToTheEnd(
+            'recurring tournament',
+            event.id,
+            ['A', 'B', 'C'],
+            FEE_CENTS,
+            before,
+            cents(GUARANTEE)
+          );
+          const short = cents(GUARANTEE) - 3 * (ENTRY_CENTS - FEE_CENTS);
+          const left = await bank();
+          step(
+            "recurring tournament: the club's bank made up exactly what the entries left short",
+            cents(left) === cents(held) - short,
+            { held, left, short }
+          );
+        }
+      }
       await off();
       const stopped = await read();
       step('recurring tournament: the owner turned it off', stopped?.active === false, stopped);
@@ -243,8 +331,6 @@ export async function runStandaloneOwnerCases({
       );
     } finally {
       await off();
-      const events = await svc(`tournaments?schedule_id=eq.${id}&select=id`);
-      if (Array.isArray(events)) events.forEach((event) => onTournament(event.id));
     }
     const last = await read();
     step('recurring tournament: it ended the run turned off', last?.active === false, last);

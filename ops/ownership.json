@@ -430,7 +430,12 @@
         "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
         "ops/ownership.json",
-        "tests/engine-public-path-diagnostic.law.test.ts"
+        "tests/engine-public-path-diagnostic.law.test.ts",
+        ".github/workflows/migration-merge-window-merge-group.yml",
+        "docs/MERGE-QUEUE-READINESS.md",
+        "tests/every-required-check-answers-on-a-merge-group.law.test.ts",
+        "tests/the-migration-merge-window-holds-on-a-merge-group.law.test.ts",
+        "tests/a-merge-group-is-rehearsed-by-mains-code.law.test.ts"
       ],
       "functions": []
     },

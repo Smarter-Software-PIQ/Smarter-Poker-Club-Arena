@@ -1297,8 +1297,8 @@ dialog.dock-media-viewer::backdrop {
 }
 .dock-official-pill-claimed,
 .dock-preview-pill-warning {
-  background: rgba(245, 158, 11, 0.16);
-  color: #d97706;
+  background: rgba(8, 102, 255, 0.16);
+  color: #0866ff;
 }
 .dock-official-pill-resolved {
   background: rgba(16, 185, 129, 0.16);
