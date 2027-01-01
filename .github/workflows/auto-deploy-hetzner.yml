@@ -788,6 +788,7 @@ jobs:
       superseded_by: ${{ steps.release.outputs.superseded_by || '' }}
       verified: ${{ steps.verify.outputs.verified || 'false' }}
       canary_passed: ${{ steps.canary.outputs.passed || '' }}
+      canary_rollback_handed: ${{ steps.canary.outputs.rollback_handed || 'false' }}
       freeze_drain_summary: ${{ steps.freeze_drain_summary.outputs.summary || '' }}
       shipped: ${{ (steps.release.outputs.result == 'sealed' || steps.release.outputs.result == 'already-released') && steps.verify.outputs.verified == 'true' && steps.canary.outputs.passed != 'false' }}
     env:
@@ -1732,6 +1733,8 @@ jobs:
             sleep 1
           done
           REMOTE
+          # Reached only when the host accepted the rollback (set -e above).
+          echo 'rollback_handed=true' >> "$GITHUB_OUTPUT"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             echo "- **Automatic Rollback:** Handed deterministic rollback to sealed intake (\`install-engine-drill.sh --mode rollback --canary-recovery\`, run \`$RB_RUN_KEY\`) after canary hard SLO breach." >> "$GITHUB_STEP_SUMMARY" || true
           fi
@@ -2425,6 +2428,7 @@ jobs:
           OWNER_WINDOW_ID: ${{ github.event.client_payload.owner_window_id }}
           RELEASE_RESULT: ${{ needs.deploy.outputs.release_result }}
           SHIPPED: ${{ needs.deploy.outputs.shipped }}
+          ROLLBACK_HANDED: ${{ needs.deploy.outputs.canary_rollback_handed }}
           FAILED_STAGE: ${{ needs.deploy.outputs.release_failure }}
           EXIT_STAGE: ${{ needs.deploy.outputs.exit_stage }}
           EXIT_ERROR: ${{ needs.deploy.outputs.exit_error }}
@@ -2448,7 +2452,12 @@ jobs:
           previous=$(gh api --paginate "repos/$REPO/issues/$LOG_ISSUE/comments?per_page=100" \
             --jq '.[] | select(.user.login == "github-actions[bot]") | .body' \
             | sed -n 's/^Sealed SHA: `\([0-9a-f]\{40\}\)`.*/\1/p' | tail -1) || previous=''
-          if [ "$RELEASE_RESULT" = sealed ] && [ "$SHIPPED" = true ]; then
+          # A SEAL IS A SEAL, EVEN WHEN THE CHECK AFTER IT FAILS (2027-01-01).
+          # Sealed means the host serves this SHA. Three sealed engines whose
+          # canary failed were logged as "REFUSED (the serving engine keeps
+          # running)" while they served. Only an accepted rollback takes the
+          # release out of the seals.
+          if [ "$RELEASE_RESULT" = sealed ] && [ "$ROLLBACK_HANDED" != true ]; then
             prs='(previous seal unknown)'
             if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && [ "$previous" != "$ENGINE_SHA" ]; then
               prs=$(gh api "repos/$REPO/compare/$previous...$ENGINE_SHA" \
@@ -2461,6 +2470,12 @@ jobs:
             fi
             body=$(printf 'Cycle: %s\nResult: SEALED%s\nSealed SHA: `%s`\nPrevious seal: `%s`\nIncluded PRs since previous seal: %s\nReceiver: %s\n' \
               "$cycle" "$drain_suffix" "$ENGINE_SHA" "${previous:-unknown}" "$prs" "$RUN_URL")
+            if [ "$SHIPPED" != true ]; then
+              body="$body"$'\n'"Check after the swap: FAILED at stage ${EXIT_STAGE:-unknown}${EXIT_ERROR:+ ($EXIT_ERROR)}. The release stays sealed: no rollback was accepted."
+            fi
+          elif [ "$RELEASE_RESULT" = sealed ]; then
+            body=$(printf 'Cycle: %s\nResult: ROLLBACK REQUESTED\nCandidate SHA: `%s`\nReason: sealed, then the check after the swap failed at stage %s; the host accepted a rollback to the previous engine\nReceiver: %s (job result %s)\n' \
+              "$cycle" "$ENGINE_SHA" "${EXIT_STAGE:-unknown}" "$RUN_URL" "$DEPLOY_RESULT")
           else
             reason="${RELEASE_RESULT:-not completed}; stage ${FAILED_STAGE:-${EXIT_STAGE:-unknown}}"
             [ -z "$EXIT_ERROR" ] || reason="$reason; $EXIT_ERROR"
