@@ -8,11 +8,13 @@
   margin: 10px 0 12px;
 }
 .club-bank__total > strong {
-  color: transparent;
-  background: linear-gradient(#fff 8%, #cfd9e6 42%, #7f8fa3 54%, #e9f1fb 92%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 85%)) drop-shadow(0 0 12px rgb(49 168 255 / 35%));
+  color: #f1f5fc;
+  text-shadow:
+    0 -1px 0 rgb(255 255 255 / 45%),
+    0 1px 0 #6f8096,
+    0 2px 0 #2b3542,
+    0 4px 5px rgb(0 0 0 / 90%),
+    0 0 18px rgb(49 168 255 / 45%);
   font:
     800 clamp(36px, 9vw, 52px) / 1 'Roboto Condensed',
     'Arial Narrow',

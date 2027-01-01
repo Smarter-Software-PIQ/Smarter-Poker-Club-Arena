@@ -22,10 +22,11 @@ export const event = table;
 const TABLES = `
   create schema smarter_private; create schema auth;
   do $$ begin create role anon; create role authenticated; create role service_role; exception when duplicate_object then null; end $$;
+  create function auth.role() returns text language sql stable as $$select coalesce(nullif(current_setting('test.role', true), ''), 'service_role')$$;
   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid', true), '')::uuid$$;
-  create table profiles(id uuid primary key, is_horse boolean, username text, full_name text);
+  create table profiles(id uuid primary key, is_horse boolean, username text, full_name text, role text);
   create table unions(id uuid primary key, owner_id uuid);
-  create table union_admins(union_id uuid, user_id uuid);
+  create table union_admins(union_id uuid, user_id uuid, role text);
   create table clubs(id uuid primary key, owner_id uuid, union_id uuid, is_union boolean, is_platform boolean, asset text default 'chips', name text default 'Own Club', lifecycle_status text default 'active', spins_enabled boolean, spins_preseed_amount numeric,
     club_commission_rate numeric, updated_at timestamptz, chip_pool numeric default 0,
     chip_treasury numeric default 0, promo_balance numeric default 0, insurance_balance numeric default 0);
@@ -48,13 +49,24 @@ const TABLES = `
   create table cashout_requests(id uuid primary key default gen_random_uuid(), club_id uuid, player_id uuid);
   create table chip_escrow(cashout_request_id uuid, player_id uuid, amount numeric, released_at timestamptz);
   create table chip_escrow_holds(club_id uuid, user_id uuid, amount numeric, status text);
-  create table club_wallets(club_id uuid, chip_balance numeric);
+  create table club_wallets(id uuid default gen_random_uuid(), club_id uuid, chip_balance numeric);
   create table tournament_tickets(club_id uuid, holder_id uuid, value numeric, status text default 'issued');
-  create table tournaments(id uuid primary key, club_id uuid, union_id uuid, buy_in_amount numeric default 5, buy_in_fee numeric default 0, tournament_type text, status text, bounty_amount numeric,
+  create table tournaments(id uuid primary key, club_id uuid, union_id uuid, buy_in_amount numeric default 5, buy_in_fee numeric default 0, tournament_type text, status text, variant text, satellite_target_id uuid, satellite_target text, schedule_id uuid, started_at timestamptz, bounty_amount numeric,
     rebuy_cost numeric, addon_cost numeric, is_rebuy boolean, is_reentry boolean, add_on_available boolean, is_bounty boolean, is_pko boolean, is_mystery_bounty boolean);
   create table tournament_players(tournament_id uuid, user_id uuid, club_id uuid);
   create table union_clubs(union_id uuid, club_id uuid, club_commission_rate numeric, unique (union_id, club_id));
-  create table union_wallets(union_id uuid primary key, chip_balance numeric default 0, updated_at timestamptz);
+  create table union_wallets(id uuid default gen_random_uuid(), union_id uuid primary key, chip_balance numeric default 0, rake_wallet numeric default 0, bbj_wallet numeric default 0,
+    promo_wallet numeric default 0, insurance_wallet numeric default 0, spin_reserve_wallet numeric default 0, updated_at timestamptz);
+  create table tournament_escrow(tournament_id uuid, prize_balance numeric default 0, bounty_balance numeric default 0, fee_balance numeric default 0);
+  create table club_opening_setups(club_id uuid, leaderboard_seed_remaining numeric);
+  create table cash_rake_pending(hand_id uuid, table_id uuid, amount numeric); create table hand_bank_obligation_pending(hand_id uuid, table_id uuid, felt_amount numeric);
+  create table hand_wallet_return_pending(table_id uuid, club_id uuid);
+  create table tournament_schedules(id uuid, club_id uuid, active boolean); create table cash_games(id uuid, club_id uuid, enabled boolean, state text, closed_at timestamptz, updated_at timestamptz);
+  create table lightning_pool_session(cluster_id uuid, exited_at timestamptz);
+  create table ca_ledger_invariant_mode(mode text); insert into ca_ledger_invariant_mode values ('refuse');
+  create table ca_ledger_invariant_store_mode(store text, mode text);
+  create table ca_ledger_invariant_findings(txid xid8, account_key text, balance_delta numeric, ledger_net numeric, mode text, actor_service text, db_role text, statement text, found_at timestamptz);
+  create table smarter_private.spin_owner_command_receipts(actor_id uuid, request_id uuid, owner_id uuid, request jsonb, response jsonb);
   create table union_wallet_transactions(union_id uuid, wallet text, direction text, amount numeric, balance_after numeric, tx_type text, notes text);
   create table ca_money_rpc_registry(proname text primary key, status text, notes text);
   create table ca_mint_ledger(op_id text, action text, asset text, holder_type text, holder_id uuid, holder_label text, amount numeric, balance_before numeric,
@@ -80,7 +92,16 @@ const NEIGHBOURS = `
     'select role from club_members where club_id = p_club and user_id = auth.uid()';
   create function fn_club_cashier_can_transact(uuid, uuid, uuid) returns boolean language sql as 'select true';
   create function fn_ensure_agent_row(uuid, uuid, text) returns uuid language sql as 'select null::uuid';
-  create function fn_ca_post_leg(text, text, uuid, text, uuid, numeric, uuid, text, text) returns boolean language sql as 'select true';
+  create function fn_ca_post_leg(text, text, uuid, text, uuid, numeric, uuid, text, text) returns boolean language sql as
+    'insert into chip_ledger(category, from_type, from_entity_id, to_type, to_entity_id, amount, club_id, idempotency_key, description) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning true';
+  create function fn_union_close_club_tables_for_join(uuid) returns jsonb language sql as $$select '{"success":true}'::jsonb$$;
+  create function fn_ca_tournament_counts(uuid) returns boolean language sql as 'select true';
+  create function fn_ca_felt_counts_table(uuid) returns boolean language sql as 'select true';
+  create function fn_ca_ledger_refusal_record(jsonb) returns void language sql as 'select';
+  -- The cancellation itself is a stand-in, inside the real lane: it refuses a second event inside the first one's.
+  create function atomic_cancel_tournament(p_id uuid, p_admin uuid) returns jsonb language plpgsql as
+    $$begin perform smarter_private.cancellation_lane(p_id); update tournaments set status = 'CANCELLED' where id = p_id;
+      return jsonb_build_object('ok', true, 'status', 'CANCELLED', 'fully_settled', true); end$$;
   create function fn_ca_require_second_factor() returns void language sql as 'select';
   create function fn_platform_frozen() returns boolean language sql as 'select false';
   create function fn_ca_lock_settlement_lane_for_club(uuid) returns void language sql as 'select';
@@ -112,12 +133,43 @@ export const productionBodies = () =>
     .split(/(?=^CREATE OR REPLACE FUNCTION )/m)
     .slice(1)
     .map((body) => ({
-      name: /FUNCTION public\.(\w+)\(/.exec(body)![1],
+      name: /FUNCTION \w+\.(\w+)\(/.exec(body)![1],
       body,
       md5: createHash('md5')
         .update(body.trimEnd().replace(/\n?;$/, '') + '\n')
         .digest('hex'),
     }));
+
+/** NO BALANCE MOVES WITHOUT ITS LEDGER ROW: production's own check, on every store here. */
+const LEDGER_CHECK = (
+  [
+    ['clubs', 'balance_move', 'chip_treasury, chip_pool'],
+    ['club_members', 'balance_move', 'chip_balance'],
+    ['union_wallets', 'balance_move', 'chip_balance, promo_wallet, rake_wallet'],
+    ['bbj_pools', 'balance_move', 'main_balance, backup_balance, promo_balance'],
+    ['clubs', 'store_move', 'promo_balance, insurance_balance'],
+    ['club_members', 'store_move', 'promo_balance'],
+    ['spin_bonus_pools', 'store_move', 'balance'],
+    ['agents', 'store_move', 'agent_wallet_balance, promo_wallet_balance'],
+  ] as const
+)
+  .map(([store, tally, columns]) => {
+    const check =
+      tally === 'balance_move'
+        ? 'zz_ca_balance_has_its_ledger_row'
+        : 'zz_ca_store_has_its_ledger_row';
+    return `
+  create trigger zy_ca_tally_${tally} after update of ${columns} on ${store} for each row execute function fn_ca_tally_${tally}();
+  create constraint trigger ${check} after update of ${columns} on ${store} deferrable initially deferred
+    for each row execute function fn_ca_balance_has_its_ledger_row();`;
+  })
+  .concat(
+    `
+  create trigger zy_ca_tally_ledger_leg after insert on chip_ledger for each row execute function fn_ca_tally_ledger_leg();
+  create constraint trigger zz_ca_ledger_row_has_its_balance after insert on chip_ledger deferrable initially deferred
+    for each row execute function fn_ca_balance_has_its_ledger_row();`
+  )
+  .join('');
 
 /** The triggers as production had them (read 2027-01-01). */
 const TRIGGERS = `
@@ -133,7 +185,9 @@ const TRIGGERS = `
     execute function fn_ca_autoledger('chip_treasury=club_treasury', 'promo_balance=promo_wallet', 'insurance_balance=insurance_bank');
   create trigger trg_ca_autoledger after update of main_balance, backup_balance, promo_balance on bbj_pools for each row
     execute function fn_ca_autoledger('main_balance=bbj_pool', 'backup_balance=bbj_pool', 'promo_balance=bbj_pool');
-  create trigger trg_ca_autoledger after update of balance on spin_bonus_pools for each row execute function fn_ca_autoledger('balance=spin_reserve');`;
+  create trigger trg_ca_autoledger after update of balance on spin_bonus_pools for each row execute function fn_ca_autoledger('balance=spin_reserve');
+  create trigger trg_union_join_removes_club_games before insert or update of club_id, union_id on union_clubs for each row execute function fn_ca_union_join_removes_club_games();
+  ${LEDGER_CHECK}`;
 
 /** The owner's club with one player in it, a union with one club, and another club on its own. */
 const WORLD = `
@@ -158,6 +212,8 @@ const NEWEST = [
   'fn_enforce_club_enters_union_empty',
   'fn_club_union_needs_its_membership',
   'fn_spin_deactivate',
+  'fn_spin_waiting_pool_goes_home',
+  'fn_spin_owner_command',
   'fn_club_bank_emptying_state',
   'fn_club_empties_its_bank',
 ];
@@ -186,10 +242,16 @@ export function unionFence(when: 'on 2027-01-01' | 'today'): PromoStory {
   }
 }
 
-/** One value, in a transaction that is always undone. */
+/** Chips put where they are before the case begins, with nothing in the journal. */
+export const given = (chips: string) =>
+  `set local session_replication_role = replica; ${chips} set local session_replication_role = origin;`;
+
+/** One value, in a transaction that is always undone. The ledger check is asked before the answer. */
 export const ask = (s: PromoStory, before: string, question: string) =>
   s
-    .play(`begin; ${before} select 'answer=' || coalesce((${question})::text, 'nobody'); rollback;`)
+    .play(
+      `begin; ${before} create temp table asked as select (${question})::text as a; set constraints all immediate; select 'answer=' || coalesce(a, 'nobody') from asked; rollback;`
+    )
     .split('\n')
     .find((line) => line.startsWith('answer='))
     ?.slice(7);

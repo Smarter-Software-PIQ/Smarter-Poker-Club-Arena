@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PromoStory } from './helpers/promoStory';
 import {
   ask,
+  given,
   JOIN,
   OWN,
   OWNER,
@@ -32,9 +33,6 @@ afterAll(() => {
   s?.stop();
 });
 
-/** Chips put where they are before the case begins, with nothing in the journal. */
-const given = (chips: string) =>
-  `set local session_replication_role = replica; ${chips} set local session_replication_role = origin;`;
 const pool = (
   balance: number,
   seed: number,
@@ -65,6 +63,13 @@ describe('a fresh club goes into a union', () => {
     expect(ask(s, `${FRESH} ${as(OWNER)} select ${empty()};`, seen)).toBe(
       '0 left, 100000 retired, 100000 on the register'
     );
+  });
+
+  it('the eight empty Spins the engine keeps open do not stop it, and are closed', () => {
+    const waiting = given(
+      `insert into tournaments(id, club_id, tournament_type, status) select gen_random_uuid(), ${OWN}, 'SPIN', 'REGISTERING' from generate_series(1, 8);`
+    );
+    expect(route(s, `${FRESH} ${waiting} ${as(OWNER)} select ${empty()};`)).toBe('joined');
   });
 
   it('every wallet the club has is journaled once, to the cent', () => {
@@ -107,7 +112,7 @@ describe('a fresh club goes into a union', () => {
   });
 
   it('the club stays open and can be filled again if it does not join', () => {
-    const after = `${FRESH} ${as(OWNER)} select ${empty()}; update clubs set chip_treasury = 500 where id = ${OWN};`;
+    const after = `${FRESH} ${as(OWNER)} select ${empty()}; ${given(`update clubs set chip_treasury = 500 where id = ${OWN};`)}`;
     expect(route(s, after)).toBe(REFUSED);
     expect(ask(s, after, `select lifecycle_status from clubs where id = ${OWN}`)).toBe('active');
     expect(JOIN).toContain(OWN);

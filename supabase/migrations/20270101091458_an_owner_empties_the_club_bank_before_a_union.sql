@@ -14,9 +14,9 @@
 -- ORDER. After 20270101082219 and 20270101082220, and refuses without them.
 -- @standalone-clubs: this is a door only a club in no union has. It is how such a club enters one. A club in a union cannot use it, because its bank is funded by the union.
 -- One line is added to ca_money_rpc_registry. No balance is written by this file.
--- @replaces-md5: public.fn_club_union_join_blockers(uuid)=2ea958802502756430d752d4815c4c4a
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '14bc2b404db1e9071a747fbe640e11d5'
--- @live-proof: md5(pg_get_functiondef('public.fn_club_bank_emptying_state(uuid)'::regprocedure)) = '3bd1ac8ef1445dd57ab727f01ca12154'
+-- @replaces-md5: public.fn_club_union_join_blockers(uuid)=b3507d80364428c345a62486c844e99b
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '3e86cf9da45a68e424247992cff6da5a'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_bank_emptying_state(uuid)'::regprocedure)) = 'e52edb9d2aa261c5c46f6f815c990198'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text)'::regprocedure)) = 'ca092ebd4298048cb4b19c6f8c58569b'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_bank_emptying_state(uuid)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_bank_emptying_state(uuid)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_empties_its_bank(uuid,text)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_empties_its_bank(uuid,text)','EXECUTE')
@@ -37,7 +37,7 @@ $order$;
 DO $before$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM '2ea958802502756430d752d4815c4c4a' THEN
+     IS DISTINCT FROM 'b3507d80364428c345a62486c844e99b' THEN
     RAISE EXCEPTION 'CLUB_BANK_PREIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
 END
@@ -68,6 +68,8 @@ DECLARE
   v_tickets_n   int     := 0;
   v_insurance   numeric := 0;
   v_other       numeric := 0;
+  v_prizes      numeric := 0;
+  v_hands       int     := 0;
   v_total       numeric := 0;
   v_steps       text[]  := '{}';
 BEGIN
@@ -148,12 +150,31 @@ BEGIN
     LEFT JOIN profiles p ON p.id = k.holder_id
    WHERE k.club_id = p_club_id AND k.status = 'issued' AND NOT COALESCE(p.is_horse, false);
 
+  -- Prize money an event of this club still owes, and prize money the club set aside for a leaderboard.
+  SELECT COALESCE(SUM(COALESCE(e.prize_balance, 0) + COALESCE(e.bounty_balance, 0) + COALESCE(e.fee_balance, 0)), 0)
+    INTO v_prizes
+    FROM tournament_escrow e JOIN tournaments t ON t.id = e.tournament_id
+   WHERE t.club_id = p_club_id;
+  v_prizes := v_prizes + COALESCE((SELECT SUM(o.leaderboard_seed_remaining) FROM club_opening_setups o WHERE o.club_id = p_club_id), 0);
+
+  -- A hand whose money has not all landed. What it still moves is not a balance yet, so it is a count.
+  SELECT (SELECT COUNT(*) FROM cash_rake_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
+       + (SELECT COUNT(*) FROM hand_bank_obligation_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
+       + (SELECT COUNT(*) FROM hand_wallet_return_pending w WHERE w.club_id = p_club_id)
+    INTO v_hands;
+
   v_total := v_treasury + v_club_promo + v_people + v_agents + v_felt + v_bbj
-           + v_spins + v_waiting + v_tickets + v_insurance + v_other;
+           + v_spins + v_waiting + v_tickets + v_insurance + v_other + v_prizes;
 
   -- What to do, in the order that works: players first, the club's own money last.
   IF v_felt <> 0 THEN
     v_steps := v_steps || format('%s Chips Are On Your Tables. Ask Every Player To Leave, Then Close The Tables.', to_char(v_felt, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_hands > 0 THEN
+    v_steps := v_steps || 'The Last Hand Is Still Being Settled. Try Again In A Minute.'::text;
+  END IF;
+  IF v_prizes <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are Prize Money Not Paid Yet. Finish Or Cancel The Events That Owe It.', to_char(v_prizes, 'FM999,999,999,990.00'));
   END IF;
   IF v_waiting <> 0 THEN
     v_steps := v_steps || format('%s Chips Are In Cash Outs Waiting For An Answer. Approve Or Decline Each One.', to_char(v_waiting, 'FM999,999,999,990.00'));
@@ -179,7 +200,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'club_id',         p_club_id,
-    'is_empty',        (v_total = 0),
+    'is_empty',        (v_total = 0 AND v_hands = 0),
     'total',           v_total,
     'club_treasury',   v_treasury,
     'club_promo',      v_club_promo,
@@ -200,6 +221,9 @@ BEGIN
     'ticket_count',    v_tickets_n,
     'insurance_bank',  v_insurance,
     'other_stores',    v_other,
+    'prizes_owed',     v_prizes,
+    'hands_settling',  v_hands,
+    'rake_this_week',  smarter_private.club_rake_recorded(p_club_id, NULL, public.fn_union_week_start(now()), 'infinity'),
     'steps',           to_jsonb(v_steps)
   );
 END;
@@ -229,11 +253,6 @@ BEGIN
   END IF;
   b := public.fn_club_union_join_blockers(c.id);
   v_reason := smarter_private.played_club_close_reason(c.id);
-  IF v_reason IS NULL AND (b->>'spins_pool')::numeric > 0 AND EXISTS (
-    SELECT 1 FROM public.tournaments t WHERE t.club_id = c.id AND t.tournament_type::text = 'SPIN'
-      AND t.status::text NOT IN ('COMPLETED', 'CANCELLED')) THEN
-    v_reason := 'A Spin Is Still Running. Try Again When It Ends.';
-  END IF;
   RETURN jsonb_build_object(
     'applies', true,
     'reason', v_reason,
@@ -408,11 +427,11 @@ GRANT EXECUTE ON FUNCTION public.fn_club_empties_its_bank(uuid,text) TO authenti
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM '14bc2b404db1e9071a747fbe640e11d5' THEN
+     IS DISTINCT FROM '3e86cf9da45a68e424247992cff6da5a' THEN
     RAISE EXCEPTION 'CLUB_BANK_POSTIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_bank_emptying_state(uuid)'::regprocedure))
-     IS DISTINCT FROM '3bd1ac8ef1445dd57ab727f01ca12154' THEN
+     IS DISTINCT FROM 'e52edb9d2aa261c5c46f6f815c990198' THEN
     RAISE EXCEPTION 'CLUB_BANK_POSTIMAGE_MISMATCH: public.fn_club_bank_emptying_state(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text)'::regprocedure))

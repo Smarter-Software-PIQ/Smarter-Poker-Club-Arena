@@ -7,10 +7,13 @@ were open. They are closed.
   bank. The Spins pool was the live one: joining paid it into the club's main bank inside the union.
 - **Checked now**: a union membership changed to name another club, and the union written on the club record by itself.
 - **The refusal says what to do**, in order: players and agents first, the club's own money last.
-- **Turning Spins off returns the whole pool** (`20270101082220`) to a club in no union. Only the seed came back before, so
-  what Spins had won could never leave. A union's pool is as it was.
-- **`fn_atomic_buyin` is retired** (`20270101090559`). It took Diamonds for chips at any rate it was given. Nothing calls it
-  and it has never paid anything.
+- **Money still on its way counts** too: prizes an event owes, a leaderboard's prize money, and a hand that is still settling.
+- **Turning Spins off returns the whole pool** (`20270101082220`) to a club in no union. It returned nothing to any club: the
+  engine keeps about eight empty Spins open and each counted as running. They are cancelled first now. A Spin with a player
+  in it is played out, and the pool comes home by itself when the last one ends. A seed taken from promo goes back to promo;
+  the ledger refused that before. A union's pool keeps its winnings as it did.
+- **An empty club with waiting games can join.** The join cancels them, and the second cancellation was refused inside the
+  first one's lane.
 
 No club in a union changes. Of the 10 open clubs in none, all 10 hold chips and were refused before, and the same 10 are
 refused now.

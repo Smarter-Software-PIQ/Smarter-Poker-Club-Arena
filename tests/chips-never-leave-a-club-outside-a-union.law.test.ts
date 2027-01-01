@@ -18,6 +18,7 @@ import type { PromoStory } from './helpers/promoStory';
 import {
   ask,
   event,
+  given,
   JOIN,
   MEMBER_CLUB,
   OTHER_CLUB,
@@ -26,12 +27,15 @@ import {
   PLAYER,
   productionBodies,
   REFUSED,
-  route,
+  route as into,
   STRANGER,
   table,
   UNION,
   unionFence,
 } from './helpers/unionFence';
+
+/** What the club holds is there before the case begins. */
+const route = (s: PromoStory, chips: string, door?: string) => into(s, given(chips), door);
 
 let then: PromoStory;
 let s: PromoStory;
@@ -68,8 +72,8 @@ describe('a club that holds chips cannot join a union', () => {
     ["a player's promo", `update club_members set promo_balance = 10 where user_id = ${PLAYER};`],
     ["a player's hold", `update club_members set held_chips = 10 where user_id = ${PLAYER};`],
     ['a lock', `update club_members set locked_chips = 10 where user_id = ${PLAYER};`],
-    ['an agent wallet', `update agents set agent_wallet_balance = 10;`],
-    ['an agent promo', `update agents set promo_wallet_balance = 10;`],
+    ['an agent wallet', `update agents set agent_wallet_balance = 10, business_balance = 10;`],
+    ['an agent promo', `update agents set promo_wallet_balance = 10, promo_balance = 10;`],
     ['a seat', `insert into table_seats values (${table.own}, ${PLAYER}, ${OWN}, 10, null);`],
     ['its jackpot', `update bbj_pools set main_balance = 10 where club_id = ${OWN};`],
     ['its jackpot backup', `update bbj_pools set backup_balance = 10 where club_id = ${OWN};`],
@@ -96,9 +100,9 @@ describe('a club that holds chips cannot join a union', () => {
       `update union_clubs set club_id = ${OWN} where club_id = ${MEMBER_CLUB};`,
     ],
   ];
-  it.each(WAS_OPEN)('ten chips in %s went through, and are stopped', (_where, chips, into) => {
-    expect(route(then, chips, into)).toBe('joined');
-    expect(route(s, chips, into)).toBe(REFUSED);
+  it.each(WAS_OPEN)('ten chips in %s went through, and are stopped', (_where, chips, door) => {
+    expect(route(then, chips, door)).toBe('joined');
+    expect(route(s, chips, door)).toBe(REFUSED);
   });
 
   it('the club record named a union by itself, and now follows a membership', () => {
@@ -110,10 +114,41 @@ describe('a club that holds chips cannot join a union', () => {
     expect(route(s, '', born)).toBe('This Club Is Not A Member Of That Union.');
   });
 
+  it('prize money an event still owes, and a hand that is still settling, stop it', () => {
+    const owed = `insert into tournament_escrow(tournament_id, prize_balance) values (${event.own}, 10);`;
+    const seed = `insert into club_opening_setups values (${OWN}, 10);`;
+    for (const chips of [
+      owed,
+      seed,
+      `insert into cash_rake_pending(table_id, amount) values (${table.own}, 1);`,
+      `insert into hand_bank_obligation_pending(table_id, felt_amount) values (${table.own}, 0);`,
+      `insert into hand_wallet_return_pending(club_id) values (${OWN});`,
+    ]) {
+      expect(route(then, chips), chips).toBe('joined');
+      expect(route(s, chips), chips).toBe(REFUSED);
+    }
+  });
+
+  it('an empty club joins with its waiting games: they are cancelled, all of them', () => {
+    const games = (kind: string) =>
+      `insert into tournaments(id, club_id, tournament_type, status) select gen_random_uuid(), ${OWN}, '${kind}', 'REGISTERING' from generate_series(1, 3);`;
+    const waiting = games('SPIN') + games('SNG');
+    // The second cancellation was refused inside the first one's lane.
+    expect(route(then, waiting)).toMatch(/^A club tournament could not be removed/);
+    expect(route(s, waiting)).toBe('joined');
+    expect(
+      ask(
+        s,
+        given(waiting) + JOIN,
+        `select count(*) from tournaments where club_id = ${OWN} and status <> 'CANCELLED'`
+      )
+    ).toBe('0');
+  });
+
   it('two stores nobody fills are counted too', () => {
     for (const chips of [
       `update clubs set chip_pool = 10 where id = ${OWN};`,
-      `insert into club_wallets values (${OWN}, 10);`,
+      `insert into club_wallets(club_id, chip_balance) values (${OWN}, 10);`,
       `insert into chip_escrow_holds values (${OWN}, ${PLAYER}, 10, 'held');`,
     ])
       expect(route(s, chips), chips).toBe(REFUSED);
@@ -130,6 +165,15 @@ describe('a club that holds chips cannot join a union', () => {
     expect(route(s, over)).toBe('joined');
   });
 
+  it('the check also answers the week question, so a route can ask both before it closes a table', () => {
+    const rake = (yes: boolean) =>
+      `create or replace function smarter_private.club_rake_recorded(uuid, uuid, timestamptz, timestamptz) returns boolean language sql as 'select ${yes}';`;
+    const asked = `select fn_club_union_join_blockers(${OWN})->>'rake_this_week'`;
+    expect(ask(s, rake(false), asked)).toBe('false');
+    expect(ask(s, rake(true), asked)).toBe('true');
+    expect(route(s, '', `${rake(true)} ${JOIN}`)).toMatch(/taken rake/);
+  });
+
   it('the refusal says what to empty and how, players first and the bank last', () => {
     const chips = `
       update clubs set chip_treasury = 99700 where id = ${OWN};
@@ -137,7 +181,7 @@ describe('a club that holds chips cannot join a union', () => {
       update spin_bonus_pools set balance = 198.8 where club_id = ${OWN};
       update club_members set chip_balance = 12.5 where user_id = ${PLAYER};`;
     expect(
-      JSON.parse(ask(s, chips, `select fn_club_union_join_blockers(${OWN})->'steps'`) ?? '')
+      JSON.parse(ask(s, given(chips), `select fn_club_union_join_blockers(${OWN})->'steps'`) ?? '')
     ).toEqual([
       '12.50 Chips Are In Player Wallets, Yours Included. Claim Them Back To The Club Bank.',
       '198.80 Chips Are In The Spins Wallet. Turn Spins Off When No Spin Is Running.',
@@ -159,6 +203,12 @@ describe('a club already in a union is left alone', () => {
       expect(route(s, RICH, write), write).toBe('joined');
   });
 
+  it('the membership it is let in by is held until the write commits', () => {
+    expect(newestFunction('public.fn_enforce_club_enters_union_empty')).toMatch(
+      /FROM public\.union_clubs uc\s+WHERE [^;]* FOR SHARE;\s+IF FOUND THEN\s+RETURN NEW;/
+    );
+  });
+
   it('it can leave, and the World Hub order works both ways', () => {
     const leave = `delete from union_clubs where club_id = ${MEMBER_CLUB}; update clubs set union_id = null where id = ${MEMBER_CLUB};`;
     expect(route(s, RICH, leave)).toBe('joined');
@@ -168,7 +218,9 @@ describe('a club already in a union is left alone', () => {
 });
 
 describe("a club's chips are spent in that club only", () => {
-  const RICH = `update club_members set chip_balance = 100 where user_id in (${OWNER}, ${PLAYER});`;
+  const RICH = given(
+    `update club_members set chip_balance = 100 where user_id in (${OWNER}, ${PLAYER});`
+  );
   /** The same player also belongs to both other clubs, with nothing there. */
   const EVERYWHERE = `insert into club_members(club_id, user_id) values (${MEMBER_CLUB}, ${PLAYER}), (${OTHER_CLUB}, ${PLAYER});`;
   const own = OWN.slice(1, 37);
