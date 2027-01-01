@@ -22,7 +22,6 @@ import { csvEscape } from './downloadCsv';
 // Match the page door's native default so a ceiling-size 20,000-row export
 // needs 20 round trips rather than 100, while staying below its 2,000 hard cap.
 const RAKE_EXPORT_PAGE_SIZE = 1000;
-const RAKE_EXPORT_MAX_ROWS = 20_000;
 export const RAKE_EXPORT_SEARCH_MAX_LENGTH = 160;
 
 type RakeBreakdownKind = Exclude<RakeSnapshot['breakdown_kind'], 'none'>;
@@ -341,7 +340,6 @@ function parseRakeExportReceipt(
     value.status !== 'ready' ||
     !isNonEmptyString(value.export_id) ||
     !isNonNegativeInteger(value.total_rows) ||
-    value.total_rows > RAKE_EXPORT_MAX_ROWS ||
     !isFiniteNumber(value.total_amount) ||
     !isTimestamp(value.expires_at) ||
     !isNonEmptyString(value.metadata_fingerprint) ||
