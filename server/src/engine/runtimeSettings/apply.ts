@@ -35,6 +35,19 @@ export function horseDecideOptsFromRuntimeSettings(
 ): LiveHorseDecideOpts | undefined {
   // an engine built without its constructor (tests) has no pinned snapshot: the compiled defaults, so nothing passes
   if (!snapshot?.values) return undefined;
+  // One published version answers the same for every decision until the next one is published, and reading its
+  // several hundred names took half a percent of the engine's one thread (2026-12-31). Only a frozen snapshot is
+  // remembered: nothing can have changed it since.
+  if (!Object.isFrozen(snapshot) || !Object.isFrozen(snapshot.values))
+    return readDecideOpts(snapshot);
+  let known = decideOptsOf.get(snapshot.values);
+  if (!known) decideOptsOf.set(snapshot.values, (known = { opts: readDecideOpts(snapshot) }));
+  return known.opts;
+}
+
+const decideOptsOf = new WeakMap<object, { opts: LiveHorseDecideOpts | undefined }>();
+
+function readDecideOpts(snapshot: RuntimeSettingsSnapshot): LiveHorseDecideOpts | undefined {
   let out: Record<string, unknown> | undefined;
   for (const [key, option] of Object.entries(HORSE_OPTION_OF)) {
     const value = snapshot.values[key];

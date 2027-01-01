@@ -12,7 +12,7 @@
  */
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   horseRequestAllowanceMetrics,
   HorseRequestCapacityError,
@@ -78,6 +78,32 @@ function twins(depth: number): [unknown, unknown] {
 }
 
 describe('a kept value answers exactly what it answered before it was kept', () => {
+  it('a getter, a named property on a list and a mostly empty list are never kept (2027-01-01)', () => {
+    let ran = 0;
+    const getter = {
+      get x() {
+        ran += 1;
+        return 1;
+      },
+    };
+    const named = Object.assign([1, 2], { extra: 3 });
+    const holeAndName = Object.assign([1, , 3], { extra: 3 }); // eslint-disable-line no-sparse-arrays
+    const empty: number[] = [];
+    empty[70_000] = 1;
+    for (const odd of [getter, named, holeAndName, empty])
+      for (const value of [odd, { inside: odd }, [odd]]) {
+        expect(keptImmutable(keepImmutable(value) as object)).toBeUndefined();
+      }
+    expect(ran).toBe(0);
+    // so each meets the walk that refuses it, or counts it, as it always did
+    for (const refused of [getter, empty])
+      expect(() => horseRequestAllowanceMetrics({ refused })).toThrow(HorseRequestCapacityError);
+    expect(ran).toBe(0);
+    expect(horseRequestAllowanceMetrics({ named }).nodes).toBe(5);
+    // a full list is kept whatever it holds
+    for (const list of [[], [undefined], [null, 'a', [1]]])
+      expect(keptImmutable(keepImmutable(list))).toBeDefined();
+  });
   it('2,000 random records: same key, same allowance, same copy, first time and again', () => {
     for (let i = 0; i < 2000; i++) {
       const [plain, kept] = twins(5);
@@ -209,6 +235,20 @@ describe('the opponent packets of a real store', () => {
     // eight thin records here; a busy player's holds about ten times as much under the same few kept values
     expect(all).toBeGreaterThan(1000);
     expect(values(p, true)).toBeLessThanOrEqual(8 * 7 + 20);
+  });
+  it('are measured the first time without an object per value they hold (2027-01-01)', () => {
+    const { packets } = seededStore();
+    const p = packets(1);
+    const held = values(p, false);
+    const descriptor = vi.spyOn(Object, 'getOwnPropertyDescriptor');
+    try {
+      horseRequestAllowanceMetrics(p);
+      expect(held).toBeGreaterThan(1000);
+      // what is not kept is still checked a property at a time, and it is a few values per opponent
+      expect(descriptor.mock.calls.length).toBeLessThanOrEqual(8 * 7 + 20);
+    } finally {
+      descriptor.mockRestore();
+    }
   });
   it('are the same objects for every opponent who decides, until that player plays another hand', () => {
     const { store, packets } = seededStore();
