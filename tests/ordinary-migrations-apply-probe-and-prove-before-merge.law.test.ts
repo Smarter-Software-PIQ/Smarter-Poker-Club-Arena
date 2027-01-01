@@ -170,7 +170,7 @@ describe('the job is wired, trusted and required', () => {
     // full-ledger since 2026-12-26: this required check reads that job's answer in its last step.
     expect(job.needs).toEqual(['scope', 'capture', 'full-ledger']);
     expect(job.if).toBe(
-      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')"
+      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))"
     );
     expect(text).toContain("needs.capture.result != 'success'");
     const checkout = job.steps.find((s: any) =>
