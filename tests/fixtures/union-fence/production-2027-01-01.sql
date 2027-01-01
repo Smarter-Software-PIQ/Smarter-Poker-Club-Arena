@@ -1701,3 +1701,24 @@ BEGIN
 END;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_funded_chip_return_journal()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF NEW.from_type='promo_wallet' AND NEW.amount>0 AND COALESCE(NEW.status,'posted')='posted'
+    AND (NEW.to_type IN('club_treasury','union_bank','credit_facility')
+         OR (NEW.to_type='union_wallet' AND NEW.to_label IS NOT NULL AND NEW.to_label<>'union_wallets.promo_wallet')) THEN
+  RAISE EXCEPTION 'Promo Chips Must Return To A Promo Wallet'
+    USING ERRCODE='23514', HINT='promo_wallet_cannot_convert_to_non_promo';
+ END IF;
+ IF NEW.amount>0 AND NEW.category='refund' AND NEW.from_type=ANY(public.fn_ca_noncirculating_chip_stores()) AND NEW.to_type='player_wallet' THEN
+  UPDATE public.ca_emergency_refund_provenance SET journal_id=NEW.id,state='consumed'
+   WHERE asset='chips' AND refund_key=NEW.idempotency_key AND user_id=NEW.to_entity_id AND amount=NEW.amount AND state='planned';
+ END IF;
+ RETURN NEW;
+END $function$
+;

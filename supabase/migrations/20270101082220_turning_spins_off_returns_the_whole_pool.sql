@@ -10,7 +10,7 @@
 -- names that wallet. A Spin with a player in it is played out, and the pool comes home by itself when
 -- the last one ends (20270101101659). A union's pool still returns its seed only and keeps its winnings.
 -- A return that fails never undoes a finished game: it is undone by itself and the pool waits.
--- CALLERS. fn_spin_owner_command (takes the club's lane first), fn_close_played_club,
+-- CALLERS. fn_spin_owner_command (takes the club's lane first, for on and for off), fn_close_played_club,
 -- close_abandoned_club and the two welcome package unwinds, which already hold that lane. They read
 -- seed_returned, which means what it meant.
 -- No row is written by this file.
@@ -19,7 +19,7 @@
 -- @replaces-md5: public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)=456095e8d088c638a5a73d3dfd5081b3
 -- @live-proof: md5(pg_get_functiondef('public.fn_spin_deactivate(uuid,uuid)'::regprocedure)) = 'ece6e226cde6d1dff03c90548bf881fc'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.spin_pool_goes_home(uuid,uuid)'::regprocedure)) = '03b8dd4bfbd085ddccd8c6d37a7059b3'
--- @live-proof: md5(pg_get_functiondef('public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)'::regprocedure)) = 'b99f03b3eaf895815c3c0cfc1598cfd8'
+-- @live-proof: md5(pg_get_functiondef('public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)'::regprocedure)) = '540b44448ce03985d03555b6b4e5ffee'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_spin_deactivate(uuid,uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_spin_deactivate(uuid,uuid)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','smarter_private.spin_pool_goes_home(uuid,uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','smarter_private.spin_pool_goes_home(uuid,uuid)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)','EXECUTE')
@@ -288,15 +288,17 @@ BEGIN
     IF public.fn_platform_frozen() IS DISTINCT FROM false THEN
       RAISE EXCEPTION 'spin_owner_command_platform_frozen' USING ERRCODE = '55000';
     END IF;
-    -- Turning Spins off closes the games nobody is in, and the club's lane comes before any row.
-    IF p_action = 'deactivate' AND NOT v_union THEN
+    -- The club's lane comes before any row, on and off alike. Turning Spins on locked the pool and then
+    -- the club while a union join held the club and waited for the pool, and one of them was refused.
+    IF NOT v_union THEN
       PERFORM public.fn_ca_lock_settlement_lane_for_club(v_owner);
     END IF;
     PERFORM public.fn_spin_reserve_pool(p_club_id);
   END IF;
   PERFORM 1 FROM public.spin_bonus_pools WHERE club_id = v_owner FOR UPDATE;
-  -- @lifecycle-exclusive-lock: the owner, the union and the pool may not change under a money command.
-  SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
+  -- NO KEY: the owner, the union and the bank may not change under a money command, and a game that is
+  -- being opened, which holds the club's key and waits for the pool, does not have to end first.
+  SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR NO KEY UPDATE;
   -- @lifecycle-exclusive-lock: the actor's role is read for this command and may not change under it.
   PERFORM 1 FROM public.profiles WHERE id = p_actor FOR SHARE;
   PERFORM 1 FROM public.union_admins WHERE union_id = v_owner AND user_id = p_actor FOR SHARE;
@@ -361,7 +363,7 @@ BEGIN
     RAISE EXCEPTION 'SPINS_OFF_POSTIMAGE_MISMATCH: smarter_private.spin_pool_goes_home(uuid,uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)'::regprocedure))
-     IS DISTINCT FROM 'b99f03b3eaf895815c3c0cfc1598cfd8' THEN
+     IS DISTINCT FROM '540b44448ce03985d03555b6b4e5ffee' THEN
     RAISE EXCEPTION 'SPINS_OFF_POSTIMAGE_MISMATCH: public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)';
   END IF;
 END

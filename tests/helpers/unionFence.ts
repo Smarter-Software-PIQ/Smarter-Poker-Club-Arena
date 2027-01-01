@@ -27,7 +27,7 @@ const TABLES = `
   create table profiles(id uuid primary key, is_horse boolean, username text, full_name text, role text);
   create table unions(id uuid primary key, owner_id uuid);
   create table union_admins(union_id uuid, user_id uuid, role text);
-  create table clubs(id uuid primary key, owner_id uuid, union_id uuid, is_union boolean, is_platform boolean, asset text default 'chips', name text default 'Own Club', lifecycle_status text default 'active', spins_enabled boolean, spins_preseed_amount numeric,
+  create table clubs(id uuid primary key, owner_id uuid, union_id uuid, is_union boolean, is_platform boolean, asset text default 'chips', name text default 'Own Club', lifecycle_status text default 'active', settlement_locked boolean, settlement_lock_until timestamptz, spins_enabled boolean, spins_preseed_amount numeric,
     club_commission_rate numeric, updated_at timestamptz, chip_pool numeric default 0,
     chip_treasury numeric default 0, promo_balance numeric default 0, insurance_balance numeric default 0);
   create table club_members(club_id uuid, user_id uuid, role text default 'player', status text default 'active', is_bot boolean,
@@ -49,7 +49,10 @@ const TABLES = `
   create table cashout_requests(id uuid primary key default gen_random_uuid(), club_id uuid, player_id uuid);
   create table chip_escrow(cashout_request_id uuid, player_id uuid, amount numeric, released_at timestamptz);
   create table chip_escrow_holds(club_id uuid, user_id uuid, amount numeric, status text);
-  create table club_wallets(id uuid default gen_random_uuid(), club_id uuid, chip_balance numeric);
+  create table club_wallets(id uuid default gen_random_uuid(), club_id uuid, chip_balance numeric, insurance_balance numeric);
+  create table table_pending_addons(id uuid default gen_random_uuid(), table_id uuid, user_id uuid, amount numeric, resolved_at timestamptz);
+  create table financial_alerts(severity text, source text, message text, context jsonb);
+  create table notifications(user_id uuid, type text, title text, message text, link text, action_url text, data jsonb);
   create table tournament_tickets(club_id uuid, holder_id uuid, value numeric, status text default 'issued');
   create table tournaments(id uuid primary key, club_id uuid, union_id uuid, buy_in_amount numeric default 5, buy_in_fee numeric default 0, tournament_type text, status text, variant text, satellite_target_id uuid, satellite_target text, schedule_id uuid, started_at timestamptz, bounty_amount numeric,
     rebuy_cost numeric, addon_cost numeric, is_rebuy boolean, is_reentry boolean, add_on_available boolean, is_bounty boolean, is_pko boolean, is_mystery_bounty boolean);
@@ -69,6 +72,13 @@ const TABLES = `
   create table smarter_private.spin_owner_command_receipts(actor_id uuid, request_id uuid, owner_id uuid, request jsonb, response jsonb);
   create table union_wallet_transactions(union_id uuid, wallet text, direction text, amount numeric, balance_after numeric, tx_type text, notes text);
   create table ca_declared_money_triggers(table_name text, trigger_name text, note text);
+  -- What a club owes: rakeback, commission (production's view of it is a table here) and the weeks it took rake in.
+  create table rakeback_periods(club_id uuid, user_id uuid, rakeback_amount numeric, status text);
+  create table agent_commissions_unsettled(club_id uuid, user_id uuid, amount numeric);
+  create table accounting_cash_rake_sources(club_id uuid, coordinator_union_id uuid, earned_at timestamptz);
+  create table accounting_tournament_fee_sources(id uuid, club_id uuid, coordinator_union_id uuid);
+  create table accounting_tournament_recognized_sources(source_id uuid, recognized_at timestamptz, disposition text);
+  create table accounting_routed_settlement_runs(standalone_club_id uuid, period_start timestamptz, period_end timestamptz, completed_at timestamptz);
   create table ca_money_rpc_registry(proname text primary key, status text, notes text);
   create table ca_mint_ledger(op_id text, action text, asset text, holder_type text, holder_id uuid, holder_label text, amount numeric, balance_before numeric,
     balance_after numeric, supply_after numeric, reason text, performed_by uuid, performed_by_label text, chip_ledger_id uuid);
@@ -103,6 +113,8 @@ const NEIGHBOURS = `
   create function atomic_cancel_tournament(p_id uuid, p_admin uuid) returns jsonb language plpgsql as
     $$begin perform smarter_private.cancellation_lane(p_id); update tournaments set status = 'CANCELLED' where id = p_id;
       return jsonb_build_object('ok', true, 'status', 'CANCELLED', 'fully_settled', true); end$$;
+  create function fn_ca_noncirculating_chip_stores() returns text[] language sql as $$select '{}'::text[]$$;
+  create function fn_ca_launch_accounting_accepts(uuid, timestamptz) returns boolean language sql as 'select true';
   create function fn_ca_require_second_factor() returns void language sql as 'select';
   create function fn_platform_frozen() returns boolean language sql as 'select false';
   create function fn_ca_lock_settlement_lane_for_club(uuid) returns void language sql as 'select';
@@ -125,6 +137,8 @@ const FENCE = [
   'fn_ca_entry_scope_ok',
   'fn_cashier_mint_scope',
   'fn_cashier_player_wallet_send',
+  'fn_raise_notification',
+  'fn_club_settlement_frozen',
 ];
 
 const FIXTURE = join(__dirname, '../fixtures/union-fence/production-2027-01-01.sql');
@@ -178,6 +192,8 @@ const TRIGGERS = `
   create function journal_key() returns trigger language plpgsql as
     $$begin new.idempotency_key := coalesce(new.idempotency_key, nullif(current_setting('app.ledger_idempotency_key', true), '')); return new; end$$;
   create trigger journal_key before insert on chip_ledger for each row execute function journal_key();
+  -- Production's own refusal: promo chips go back to a promo wallet, never to a bank.
+  create trigger zz_ca_funded_return_journal before insert on chip_ledger for each row execute function fn_ca_funded_chip_return_journal();
   create trigger trg_sync_agent_wallets before update on agents for each row execute function sync_agent_wallet_columns();
   create trigger trg_club_enters_a_union_empty before insert on union_clubs for each row execute function fn_enforce_club_enters_union_empty();
   create trigger trg_union_clubs_sync_mirror after insert on union_clubs for each row execute function fn_sync_club_union_mirror();
@@ -202,10 +218,12 @@ const WORLD = `
   insert into bbj_pools(club_id) values (${OWN}); insert into spin_bonus_pools(club_id) values (${OWN});
   insert into agents(club_id, user_id) values (${OWN}, ${PLAYER});`;
 
+/** Brings a waiting pool home. It installs in the daily window, after the two before it. */
+export const WAITING = '_a_waiting_spin_pool_returns_when_its_last_game_ends.sql';
 const MIGRATIONS = [
   '_a_club_joins_a_union_with_nothing_left.sql',
   '_turning_spins_off_returns_the_whole_pool.sql',
-  '_a_waiting_spin_pool_returns_when_its_last_game_ends.sql',
+  WAITING,
   '_an_owner_empties_the_club_bank_before_a_union.sql',
 ];
 /** What a later migration could rewrite: it is played last, so dropping the fence fails here. */
@@ -215,13 +233,17 @@ const NEWEST = [
   'fn_club_union_needs_its_membership',
   'fn_spin_deactivate',
   'fn_spin_waiting_pool_goes_home',
+  'smarter_private.waiting_spin_pool_comes_home',
   'fn_spin_owner_command',
+  'smarter_private.club_bank_emptying_reason',
   'fn_club_bank_emptying_state',
   'fn_club_empties_its_bank',
 ];
 
 /** A server with the world in it, as it was, or with today's migrations. */
-export function unionFence(when: 'on 2027-01-01' | 'today'): PromoStory {
+export function unionFence(
+  when: 'on 2027-01-01' | 'before the last Spins migration' | 'today'
+): PromoStory {
   const s = PromoStory.empty();
   try {
     s.play(
@@ -235,7 +257,13 @@ export function unionFence(when: 'on 2027-01-01' | 'today'): PromoStory {
     );
     if (when === 'today') {
       for (const file of MIGRATIONS) s.migrate(file);
-      s.play(NEWEST.map((name) => newestFunction(`public.${name}`)).join('\n'));
+      s.play(
+        NEWEST.map((name) => newestFunction(name.includes('.') ? name : `public.${name}`)).join(
+          '\n'
+        )
+      );
+    } else if (when === 'before the last Spins migration') {
+      for (const file of MIGRATIONS.filter((name) => name !== WAITING)) s.migrate(file);
     }
     return s;
   } catch (error) {

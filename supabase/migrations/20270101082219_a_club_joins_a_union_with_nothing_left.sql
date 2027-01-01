@@ -21,7 +21,7 @@
 -- Horses keep their chips (Dan, 2026-08-26): their wallets, cashouts and tickets never block.
 -- @replaces-md5: public.fn_club_union_join_blockers(uuid)=1231e7223d37d07fa5f50d4501418acc
 -- @replaces-md5: public.fn_enforce_club_enters_union_empty()=e9364155aefe5105d8e2ac9bcfecdd9b
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = 'b3507d80364428c345a62486c844e99b'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '33848b0a03bc91746f880fbdc035aa2d'
 -- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '4198827f6b92e241dbd88f4a54c0196e'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_union_needs_its_membership()'::regprocedure)) = 'e113d8fdfe430ebda03f11cef58a1c94'
 -- @live-proof: (SELECT count(*) FROM pg_trigger WHERE tgenabled = 'O' AND ((tgrelid = 'public.union_clubs'::regclass AND tgname = 'trg_club_enters_a_union_empty' AND tgtype = 23) OR (tgrelid = 'public.clubs'::regclass AND tgname = 'trg_club_union_needs_its_membership' AND tgtype = 23))) = 2
@@ -70,13 +70,14 @@ DECLARE
   v_other       numeric := 0;
   v_prizes      numeric := 0;
   v_hands       int     := 0;
+  v_addons      numeric := 0;
   v_total       numeric := 0;
   v_steps       text[]  := '{}';
 BEGIN
   SELECT COALESCE(chip_treasury, 0), COALESCE(promo_balance, 0), COALESCE(insurance_balance, 0), COALESCE(chip_pool, 0)
     INTO v_treasury, v_club_promo, v_insurance, v_other
     FROM clubs WHERE id = p_club_id;
-  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(w.chip_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(COALESCE(w.chip_balance, 0) + COALESCE(w.insurance_balance, 0)) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
 
   SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
     INTO v_people, v_people_n
@@ -150,6 +151,12 @@ BEGIN
     LEFT JOIN profiles p ON p.id = k.holder_id
    WHERE k.club_id = p_club_id AND k.status = 'issued' AND NOT COALESCE(p.is_horse, false);
 
+  -- Chips a player has paid in at a table, for the next hand. They left the wallet and are on no stack.
+  SELECT COALESCE(SUM(a.amount), 0) INTO v_addons
+    FROM table_pending_addons a JOIN tables t ON t.id = a.table_id
+    LEFT JOIN profiles p ON p.id = a.user_id
+   WHERE t.club_id = p_club_id AND a.resolved_at IS NULL AND NOT COALESCE(p.is_horse, false);
+
   -- Prize money an event of this club still owes, and prize money the club set aside for a leaderboard.
   SELECT COALESCE(SUM(COALESCE(e.prize_balance, 0) + COALESCE(e.bounty_balance, 0) + COALESCE(e.fee_balance, 0)), 0)
     INTO v_prizes
@@ -164,11 +171,14 @@ BEGIN
     INTO v_hands;
 
   v_total := v_treasury + v_club_promo + v_people + v_agents + v_felt + v_bbj
-           + v_spins + v_waiting + v_tickets + v_insurance + v_other + v_prizes;
+           + v_spins + v_waiting + v_tickets + v_insurance + v_other + v_prizes + v_addons;
 
   -- What to do, in the order that works: players first, the club's own money last.
   IF v_felt <> 0 THEN
     v_steps := v_steps || format('%s Chips Are On Your Tables. Ask Every Player To Leave, Then Close The Tables.', to_char(v_felt, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_addons <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are Add Ons Waiting For The Next Hand. They Go Back To The Player When The Table Closes.', to_char(v_addons, 'FM999,999,999,990.00'));
   END IF;
   IF v_hands > 0 THEN
     v_steps := v_steps || 'The Last Hand Is Still Being Settled. Try Again In A Minute.'::text;
@@ -223,6 +233,7 @@ BEGIN
     'other_stores',    v_other,
     'prizes_owed',     v_prizes,
     'hands_settling',  v_hands,
+    'addons_waiting',  v_addons,
     'rake_this_week',  smarter_private.club_rake_recorded(p_club_id, NULL, public.fn_union_week_start(now()), 'infinity'),
     'steps',           to_jsonb(v_steps)
   );
@@ -332,7 +343,7 @@ GRANT EXECUTE ON FUNCTION public.fn_club_union_needs_its_membership() TO service
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM 'b3507d80364428c345a62486c844e99b' THEN
+     IS DISTINCT FROM '33848b0a03bc91746f880fbdc035aa2d' THEN
     RAISE EXCEPTION 'FENCE_POSTIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure))

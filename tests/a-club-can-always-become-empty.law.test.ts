@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PromoStory } from './helpers/promoStory';
 import {
   ask,
+  event,
   given,
   JOIN,
   OWN,
@@ -47,7 +48,10 @@ describe('a fresh club goes into a union', () => {
   const FRESH = given(`update clubs set chip_treasury = 99700 where id = ${OWN}; ${pool(200, 200)}
     update bbj_pools set main_balance = 100 where club_id = ${OWN};`);
   const as = (who: string) => `select set_config('test.uid', ${who}::text, true);`;
-  const empty = (name = 'Own Club') => `fn_club_empties_its_bank(${OWN}, '${name}')`;
+  const REQUEST = "'c0000000-0000-4000-8000-000000000001'";
+  /** The total is what the page showed the owner, so a case that moves chips later names the old one. */
+  const empty = (name = 'Own Club', total: number | string = 100000, request = REQUEST) =>
+    `fn_club_empties_its_bank(${OWN}, '${name}', ${total}, ${request})`;
 
   it('it could not: no step an owner had emptied it', () => {
     expect(route(then, `${FRESH} select fn_spin_deactivate(${OWN}, ${OWNER});`)).toBe(
@@ -72,14 +76,105 @@ describe('a fresh club goes into a union', () => {
     expect(route(s, `${FRESH} ${waiting} ${as(OWNER)} select ${empty()};`)).toBe('joined');
   });
 
-  it('every wallet the club has is journaled once, to the cent', () => {
+  it('every wallet the club has is journaled once, to the cent, and promo never enters the bank', () => {
     const all =
       given(`update clubs set chip_treasury = 99.17, promo_balance = 12.5, insurance_balance = 3.03 where id = ${OWN};
       ${pool(230.4, 200)} update bbj_pools set main_balance = 140.25, backup_balance = 20.1 where club_id = ${OWN};`);
     const legs = `select string_agg(from_type || '>' || to_type || ' ' || trim_scale(amount), ', ' order by created_at, amount) from chip_ledger`;
-    expect(ask(s, `${all} ${as(OWNER)} select ${empty()};`, legs)).toBe(
-      'spin_reserve>club_treasury 200, spin_reserve>club_treasury 30.4, bbj_pool>club_treasury 160.35, promo_wallet>club_treasury 12.5, insurance_bank>club_treasury 3.03, club_treasury>chip_retirement 505.45'
+    expect(ask(s, `${all} ${as(OWNER)} select ${empty('Own Club', 505.45)};`, legs)).toBe(
+      'spin_reserve>club_treasury 200, spin_reserve>club_treasury 30.4, bbj_pool>club_treasury 160.35, insurance_bank>club_treasury 3.03, promo_wallet>chip_retirement 12.5, club_treasury>chip_retirement 492.95'
     );
+    const register = `select string_agg(trim_scale(amount)::text, '+' order by amount) from ca_mint_ledger where action = 'burn' and chip_ledger_id is not null`;
+    expect(ask(s, `${all} ${as(OWNER)} select ${empty('Own Club', 505.45)};`, register)).toBe(
+      '12.5+492.95'
+    );
+  });
+
+  it('a Spins seed that came from promo goes back to promo and is retired there', () => {
+    const promo = given(`update clubs set chip_treasury = 10 where id = ${OWN};
+      ${pool(230, 200, "'promo_balance'")}`);
+    expect(route(s, `${promo} ${as(OWNER)} select ${empty('Own Club', 240)};`)).toBe('joined');
+  });
+
+  /** What is still owed is paid from this bank. Each of these went through before. */
+  const WEEK = `'2026-12-28 08:00+00'::timestamptz`;
+  const rake = `insert into accounting_cash_rake_sources values (${OWN}, null, ${WEEK} + interval '1 day');`;
+  const fee = `insert into accounting_tournament_fee_sources values (${PLAYER}, ${OWN}, null);
+    insert into accounting_tournament_recognized_sources values (${PLAYER}, ${WEEK} + interval '1 day', 'earned');`;
+  const run = (done: string) =>
+    `insert into accounting_routed_settlement_runs values (${OWN}, ${WEEK}, ${WEEK} + interval '7 days', ${done});`;
+  const MONDAY = 'After The Week Closes On Monday. Empty The Bank After That.';
+  const OPEN_WEEK =
+    'This Club Took Rake In A Week That Is Not Paid Out Yet. It Closes On Monday. Empty The Bank After That.';
+  it.each([
+    [
+      'rakeback and commission',
+      `insert into rakeback_periods values (${OWN}, ${PLAYER}, 4, 'pending'); insert into agent_commissions_unsettled values (${OWN}, ${PLAYER}, 6);`,
+      `You Still Owe 4.00 Chips In Rakeback To Your Players And 6.00 Chips In Commission To Your Agents. They Are Paid ${MONDAY}`,
+    ],
+    [
+      'rakeback alone',
+      `insert into rakeback_periods values (${OWN}, ${PLAYER}, 0.11, 'pending');`,
+      `You Still Owe 0.11 Chips In Rakeback To Your Players. They Are Paid ${MONDAY}`,
+    ],
+    ['a week of cash rake nobody has closed', rake, OPEN_WEEK],
+    ['a week of tournament fees nobody has closed', fee, OPEN_WEEK],
+    ['a close that started and did not end', rake + run('null'), OPEN_WEEK],
+    [
+      'prize money',
+      `insert into tournament_escrow(tournament_id, prize_balance) values (${event.own}, 10);`,
+      '10.00 Chips Are Prize Money Not Paid Yet. Finish Or Cancel The Events That Owe It.',
+    ],
+    [
+      'chips in an old wallet',
+      `insert into club_wallets(club_id, chip_balance) values (${OWN}, 7);`,
+      '7.00 Chips Are In An Old Club Wallet That This Page Cannot Empty. Ask Support To Move Them First.',
+    ],
+    [
+      'the accounting being closed',
+      `update clubs set settlement_locked = true where id = ${OWN};`,
+      "This Week's Accounting Is Being Closed. Try Again When It Is Done.",
+    ],
+  ])('%s stops it, in a sentence, and the page says the same one first', (_what, owed, why) => {
+    const world = `${FRESH} ${given(owed)} ${as(OWNER)}`;
+    const said = `select (${empty()}->>'error') || '|' || (select count(*) from chip_ledger)`;
+    expect(ask(s, world, said)).toBe(`${why}|0`);
+    expect(ask(s, world, `select fn_club_bank_emptying_state(${OWN})->>'reason'`)).toBe(why);
+  });
+
+  it('what is paid and closed does not stop it', () => {
+    const paid =
+      given(`insert into rakeback_periods values (${OWN}, ${PLAYER}, 4, 'paid'), (${OWN}, ${PLAYER}, 4, 'closed');
+      ${rake} ${fee} ${run('now()')}`);
+    expect(route(s, `${FRESH} ${paid} ${as(OWNER)} select ${empty()};`)).toBe('joined');
+  });
+
+  it('only the total the owner read goes: 50 chips minted meanwhile stop it', () => {
+    const minted = given(`update clubs set chip_treasury = chip_treasury + 50 where id = ${OWN};`);
+    const said = `select (${empty()}->>'error') || '|' || (select count(*) from chip_ledger)`;
+    expect(ask(s, `${FRESH} ${minted} ${as(OWNER)}`, said)).toBe(
+      'The Total Is Now 100,050.00 Chips, Not 100,000.00. Nothing Was Given Back. Read It Again Before You Confirm.|0'
+    );
+  });
+
+  it('the same request again is the same answer, and the 30 chips that came since stay', () => {
+    const since = given(`update clubs set chip_treasury = 30 where id = ${OWN};`);
+    const world = `${FRESH} ${as(OWNER)} select ${empty()}; ${since}`;
+    const bank = `(select trim_scale(chip_treasury) from clubs where id = ${OWN})`;
+    expect(
+      ask(
+        s,
+        `${world} select ${empty()};`,
+        `select ${bank} || '|' || (${empty()}->>'chips_retired')`
+      )
+    ).toBe('30|100000');
+    expect(ask(s, world, `select (${empty('Own Club', 30)}->>'error') || '|' || ${bank}`)).toBe(
+      'This Request Was Already Used. Open Club Settings Again|30'
+    );
+    for (const nothing of [empty('Own Club', 'null'), empty('Own Club', 100000, 'null')])
+      expect(ask(s, `${FRESH} ${as(OWNER)}`, `select ${nothing}->>'error'`)).toBe(
+        'Open Club Settings Again And Read The Total First'
+      );
   });
 
   it.each([
