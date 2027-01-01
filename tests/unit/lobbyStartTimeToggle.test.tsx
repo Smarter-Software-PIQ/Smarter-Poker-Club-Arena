@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LobbyTable from '../../src/components/lobby/LobbyTable';
 import { tournamentEntry, type LobbyTournamentRow } from '../../src/components/lobby/lobbyEntries';
+import { formatCardStartTime } from '../../src/components/lobby/cardStartTime';
 
 vi.mock('../../src/hooks/useSpinTierAvailability', () => ({
   useSpinTierAvailability: () => null,
@@ -14,6 +15,7 @@ vi.mock('../../src/services/tableWarmup', () => ({
 
 const NOW = Date.parse('2026-11-01T18:00:00Z');
 const START = '2026-11-04T05:15:08.000Z';
+const LOCAL_START = formatCardStartTime(START, NOW)!;
 
 beforeEach(() => {
   localStorage.clear();
@@ -26,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(width: number) {
+function mount(width: number, overrides: Partial<LobbyTournamentRow> = {}) {
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('max-width') ? width <= 660 : false,
     media: query,
@@ -50,6 +52,7 @@ function mount(width: number) {
     current_players: 2,
     max_players: null,
     starting_chips: 20000,
+    ...overrides,
   };
   const onSelect = vi.fn();
   const onActivate = vi.fn();
@@ -89,7 +92,8 @@ describe('exact start time is touch-accessible on the real lobby row', () => {
       const showExact = ui.getByRole('button', { name: 'Show Exact Start Time' });
       expect(showExact).toHaveAttribute('aria-pressed', 'false');
       expect(within(showExact).getByText('2d 11h', { selector: 'strong' })).toBeInTheDocument();
-      expect(within(showExact).getByText('Starts In')).toBeInTheDocument();
+      // The label carries the start in the viewer's own zone.
+      expect(within(showExact).getByText(`Starts ${LOCAL_START}`)).toBeInTheDocument();
       expect(showExact).not.toHaveTextContent('59:15:08');
 
       fireEvent.click(showExact);
@@ -122,4 +126,85 @@ describe('exact start time is touch-accessible on the real lobby row', () => {
       for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
     }
   );
+});
+
+describe('the local start time prints on the card beside the countdown', () => {
+  const boards = [
+    ['compact', 393, '.compact-lobby'],
+    ['wide', 1280, '.lobby-table-wrap'],
+  ] as const;
+
+  it('names another day, in the viewer zone', () => {
+    expect(LOCAL_START).toMatch(/^(Tue|Wed) \d{1,2}:\d{2} (AM|PM)$/);
+  });
+
+  it.each(boards)('%s: the countdown label carries it', (_, width, selector) => {
+    mount(width);
+    const board = document.querySelector(selector) as HTMLElement;
+    const clock = board.querySelector('.premium-lobby-clock') as HTMLElement;
+    expect(clock).toHaveAttribute('data-start-label', 'true');
+    expect(clock.querySelector('.premium-lobby-clock__label')).toHaveTextContent(
+      `Starts ${LOCAL_START}`
+    );
+    expect(clock.querySelector('.premium-lobby-clock__value')).toHaveTextContent('2d 11h');
+  });
+
+  it.each(boards)(
+    '%s: a running event in late registration invents no start time',
+    (_, width, selector) => {
+      const started = new Date(NOW - 10 * 60_000).toISOString();
+      mount(width, {
+        status: 'RUNNING',
+        start_time: started,
+        started_at: started,
+        late_reg_mins: 60,
+      } as Partial<LobbyTournamentRow>);
+      const board = document.querySelector(selector) as HTMLElement;
+      expect(board.querySelector('[data-start-label]')).toBeNull();
+      expect(board.querySelector('.premium-lobby-clock__label')).toHaveTextContent('Late Reg Ends');
+      expect(board.textContent).not.toMatch(/Starts \d/);
+    }
+  );
+
+  it('the countdown keeps ticking under the label', () => {
+    vi.setSystemTime(Date.parse(START) - 90_000);
+    mount(393);
+    const value = () =>
+      document.querySelector('.compact-lobby .premium-lobby-clock__value')?.textContent;
+    expect(value()).toBe('1:30');
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(value()).toBe('1:28');
+  });
+
+  it('one layout only: no switch, second cell or art chip is left in the source', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = [
+      'LobbyTable.tsx',
+      'PremiumMttRows.css',
+      'cardStartTime.ts',
+      'lobbyCardContext.ts',
+    ]
+      .map((file) => readFileSync(`src/components/lobby/${file}`, 'utf8'))
+      .join('\n');
+    expect(source).not.toMatch(
+      /startTimeLayout|CARD_START_TIME_LAYOUT|lt-start-chip|premium-lobby-start-time|lt-name__startpart/
+    );
+  });
+
+  it('the countdown is centred under the label on the card', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/components/lobby/PremiumMttRows.css', 'utf8');
+    const rules = [
+      ...css.matchAll(
+        /\.has-premium-chassis tbody tr\[data-mtt-artwork\] \+ tr\[data-id\] \.premium-lobby-clock \{([^}]*)\}/g
+      ),
+    ].map((match) => match[1]);
+    // The last rule wins: the clock hugs its longer line and centres the other on it.
+    const last = rules.at(-1) ?? '';
+    expect(last).toMatch(/width:\s*max-content/);
+    expect(last).toMatch(/align-items:\s*center/);
+    expect(last).toMatch(/text-align:\s*center/);
+  });
 });
