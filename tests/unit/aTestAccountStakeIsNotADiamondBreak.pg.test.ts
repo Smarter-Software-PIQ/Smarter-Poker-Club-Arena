@@ -86,6 +86,7 @@ describe("a test account's stake is not a Diamond break", () => {
       CREATE FUNCTION public.fn_ca_arena_diamonds() RETURNS numeric LANGUAGE sql STABLE AS $$
         SELECT COALESCE((SELECT sum(balance) FROM public.poker_diamond_custody), 0)
              + COALESCE((SELECT sum(pending_diamonds) FROM public.diamond_spin_days WHERE status = 'open'), 0) $$;
+      ${functionNow('fn_ca_arena_fixture_diamonds').text};
       ${functionNow(NAME, FILE).text};
       REVOKE ALL ON FUNCTION public.${NAME}(timestamptz) FROM PUBLIC;
       GRANT EXECUTE ON FUNCTION public.${NAME}(timestamptz) TO service_role;`);
