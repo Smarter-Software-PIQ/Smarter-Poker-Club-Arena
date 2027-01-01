@@ -1524,13 +1524,7 @@ export default function DetailOverviewTab({
         !isBagged &&
         !closingStatus &&
         !startsWhenFull &&
-        !isRegistered && (
-          <SatelliteWayIn
-            tournamentId={tournament.id}
-            currentUserId={currentUserId}
-            onOpenTab={onOpenTab}
-          />
-        )}
+        !isRegistered && <SatelliteWayIn tournamentId={tournament.id} onOpenTab={onOpenTab} />}
 
       {/* ── BAND 2 — the figures that move ── */}
       <div className="tl-stat-grid dov-stats">

@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 const state = vi.hoisted(() => ({ cards: [] as Record<string, unknown>[] }));
 const NOW = new Date(2027, 0, 1, 17, 0).getTime();
 vi.mock('../../src/utils/serverClock', () => ({ serverNow: () => NOW }));
-vi.mock('../../src/components/tournament/details/useSatellites', () => ({
-  useSatellites: () => ({ cards: state.cards }),
+vi.mock('../../src/components/tournament/details/useOpenSatellites', () => ({
+  useOpenSatellites: () => state.cards,
 }));
 
 import SatelliteWayIn from '../../src/components/tournament/details/SatelliteWayIn';
@@ -24,8 +24,7 @@ const card = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const open = vi.fn();
-const show = () =>
-  render(<SatelliteWayIn tournamentId="event" currentUserId="me" onOpenTab={open} />);
+const show = () => render(<SatelliteWayIn tournamentId="event" onOpenTab={open} />);
 
 beforeEach(() => open.mockReset());
 afterEach(cleanup);

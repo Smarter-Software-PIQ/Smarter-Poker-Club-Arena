@@ -12,18 +12,16 @@ import { FREE_BUY_LABEL } from '../../../utils/freeBuy';
 import { serverNow } from '../../../utils/serverClock';
 import { tournamentRowUnitCents, type TabId } from './types';
 import { satelliteWayIn } from './nextOpenSatellite';
-import { useSatellites } from './useSatellites';
+import { useOpenSatellites } from './useOpenSatellites';
 
 export default function SatelliteWayIn({
   tournamentId,
-  currentUserId,
   onOpenTab,
 }: {
   tournamentId: string;
-  currentUserId?: string | null;
   onOpenTab: (tab: TabId) => void;
 }) {
-  const { cards } = useSatellites(tournamentId, currentUserId);
+  const cards = useOpenSatellites(tournamentId);
   const now = serverNow();
   const way = satelliteWayIn(cards, now);
   if (!way) return null;
