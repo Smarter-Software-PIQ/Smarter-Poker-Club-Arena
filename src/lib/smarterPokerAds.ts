@@ -237,19 +237,34 @@ function following(userId: string | null): SmarterPokerAdEntry {
   return ads[(at + 1) % ads.length];
 }
 
+/** The app restarts itself for a new version. The player did not come or go. */
+const RESTART_MS = 30_000;
+function restartedItself(): boolean {
+  const at = Number(new URLSearchParams(window.location.search).get('_cb') ?? NaN);
+  return Math.abs(Date.now() - at) < RESTART_MS;
+}
+
 /** The ad after the last one this device showed, so each gets its turn. */
 export function nextSmarterPokerAd(userId: string | null = null): SmarterPokerAdEntry {
-  try {
-    shown = window.localStorage.getItem(SMARTER_POKER_AD_KEY) ?? shown;
-  } catch {
-    /* Storage is off: this page load keeps its own place. */
+  const opening = shown === null;
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      // This tab's own memory last, so it wins: an iPhone can hand a page an old shared one.
+      shown = window[store].getItem(SMARTER_POKER_AD_KEY) ?? shown;
+    } catch {
+      /* Storage is off: this page load keeps its own place. */
+    }
   }
-  const ad = following(userId);
+  const held =
+    opening && restartedItself() && smarterPokerAdsFor(userId).find((ad) => ad.id === shown);
+  const ad = held || following(userId);
   shown = ad.id;
-  try {
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, ad.id);
-  } catch {
-    /* As above. */
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      window[store].setItem(SMARTER_POKER_AD_KEY, ad.id);
+    } catch {
+      /* As above. */
+    }
   }
   return ad;
 }

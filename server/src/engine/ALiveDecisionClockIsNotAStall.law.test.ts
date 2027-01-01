@@ -418,10 +418,11 @@ describe('source-contract hardening across GameServer, Turns, and Runout', () =>
     // One filter since 2026-12-31 (tablesPastStallFloor); /metrics and /metrics/stall-watch
     // take both the per-table samples and the fleet count from it.
     expect(gs).toMatch(
-      /private tablesPastStallFloor\([^\n]*\) \{\s*return liveness\s*\.filter\(\s*\(t\) => t\.dealable >= 2 && !t\.liveDecisionClock && t\.msSinceProgress >= STALL_SAMPLE_FLOOR_MS\s*\)/
+      /private tablesPastStallFloor\([^\n]*\) \{\s*return liveness\s*\.filter\(\s*\(t\) => t\.dealable >= 2 && !t\.liveDecisionClock && msStopped\(t\) >= STALL_SAMPLE_FLOOR_MS\s*\)/
     );
-    expect(gs.match(/msSinceProgress >= STALL_SAMPLE_FLOOR_MS/g)).toHaveLength(1);
-    expect(gs.match(/= this\.tablesPastStallFloor\(/g)).toHaveLength(2);
+    expect(gs.match(/msStopped\(t\) >= STALL_SAMPLE_FLOOR_MS/g)).toHaveLength(1);
+    expect(gs.match(/= this\.tablesPastStallFloor\(/g)).toHaveLength(1);
+    expect(gs.match(/= this\.stoppedTables\(/g)).toHaveLength(2);
     expect(gs.match(/fleetTablesStalledLines\(stalledTables\.length\)/g)).toHaveLength(2);
     expect(gs.match(/stalledTables\.slice\(0, PER_TABLE_LIVENESS_SAMPLE_CAP\)/g)).toHaveLength(2);
     expect(gs).toContain('t.humans > 0 && !t.liveDecisionClock');

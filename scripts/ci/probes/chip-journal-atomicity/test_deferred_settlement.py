@@ -30,6 +30,8 @@ conserving stand-in that writes the wallet and one chip_ledger leg.
 import json, os, re, subprocess
 from pathlib import Path
 
+from horse_funding_neighbours import horse_funding_neighbours
+
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[3]
 FIX=ROOT/'tests/fixtures/deferred-settlement'
@@ -215,7 +217,7 @@ def bbj_ddl():
 
 
 def verify_deferred_settlement(run):
- ddl=SCHEMA+(HERE/'cash-rake-posting-fixture.sql').read_text()+latest('fn_ca_settle_hand_stacks_absolute')+pinned('resolve_pending_addon')+latest('fn_ca_process_hand_post_commit_obligations')
+ ddl=SCHEMA+horse_funding_neighbours(ROOT)+(HERE/'cash-rake-posting-fixture.sql').read_text()+latest('fn_ca_settle_hand_stacks_absolute')+pinned('resolve_pending_addon')+latest('fn_ca_process_hand_post_commit_obligations')
  hand=(HERE/'hand-fixture.sql').read_text().replace('ALTER TABLE tournaments ADD COLUMN starting_chips numeric, ADD COLUMN rebuy_chips numeric, ADD COLUMN addon_chips numeric;','')
  # A role is cluster-wide, so the committed concurrency clones must not create
  # one: later journal probes require the postgres role to be absent. The
