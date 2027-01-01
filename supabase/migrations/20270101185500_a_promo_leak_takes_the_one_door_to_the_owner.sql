@@ -1,7 +1,7 @@
--- 20270101184500_a_promo_leak_takes_the_one_door_to_the_owner.sql
+-- 20270101185500_a_promo_leak_takes_the_one_door_to_the_owner.sql
 --
 -- A PROMO LEAK TAKES THE ONE DOOR TO THE OWNER (2027-01-01). Installs after
--- 20270101164500_promo_recheck_before_close_and_diamond_area_routing and
+-- 20270101185000_promo_recheck_firing_gate_and_summary_line (#15765) and
 -- 20270101170500_a_money_alert_proves_itself_before_it_reaches_the_owner, and
 -- refuses without either.
 --
@@ -18,17 +18,17 @@
 --   Its check is read again after 30 seconds, for the same window and the same
 --     ledger rows. What is gone by then, or only test accounts, stays with the agents.
 --   The same leak an hour later is the same finding: one message, not one an hour.
---   It closes when #15719's re-check finds the flagged rows accounted for.
+--   It closes when its own credits are read again and every one is accounted for.
 -- On the wrong check this alone would have sent one message, not none: it would have
 -- been wrong again 30 seconds later. With the rule of 20261231171047 in place that
 -- morning sends none.
 --
 -- Messenger: this file sends nothing. It adds no all-clear.
 --
--- @replaces-md5: public.fn_ca_promo_run_scheduled_leak_audit(integer)=8198e5c81218974fdf32bfae7cb084f1
+-- @replaces-md5: public.fn_ca_promo_run_scheduled_leak_audit(integer)=e1489177ada7b57ee793e9dee0073686
 -- @replaces-md5: smarter_private.ca_money_second_look_after(text,jsonb)=1e807d008cd163b47a358aaa0ececa15
 -- @replaces-md5: smarter_private.ca_money_finding_read(public.ca_drift_incidents)=5c3d8457e17b05a2e3ac96275ffd008c
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure)) = 'dbc98c60cd011bf5b5a7b6cd9d46f0c6'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure)) = '8473e6cfa02df73a99148b629daabead'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_money_second_look_after(text,jsonb)'::regprocedure)) = 'bac6b9f26d77b3afda17edb3620993a1'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_money_finding_read(public.ca_drift_incidents)'::regprocedure)) = 'ec25ac358538018f1544974bd0fa9049'
 
@@ -43,11 +43,11 @@ BEGIN
      OR to_regprocedure('smarter_private.ca_money_page_gate(public.ca_drift_incidents,text,text,boolean)') IS NULL THEN
     RAISE EXCEPTION 'A_PROMO_LEAK_TAKES_THE_ONE_DOOR_20270101: install 20270101170500_a_money_alert_proves_itself_before_it_reaches_the_owner first';
   END IF;
-  IF strpos(pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure), 'v_recheck_cnt') = 0 THEN
-    RAISE EXCEPTION 'A_PROMO_LEAK_TAKES_THE_ONE_DOOR_20270101: install 20270101164500_promo_recheck_before_close_and_diamond_area_routing first';
+  IF strpos(pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure), 'alert is actually firing') = 0 THEN
+    RAISE EXCEPTION 'A_PROMO_LEAK_TAKES_THE_ONE_DOOR_20270101: install 20270101185000_promo_recheck_firing_gate_and_summary_line first';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_promo_run_scheduled_leak_audit(integer)', '8198e5c81218974fdf32bfae7cb084f1'),
+    ('public.fn_ca_promo_run_scheduled_leak_audit(integer)', 'e1489177ada7b57ee793e9dee0073686'),
     ('smarter_private.ca_money_second_look_after(text,jsonb)', '1e807d008cd163b47a358aaa0ececa15'),
     ('smarter_private.ca_money_finding_read(public.ca_drift_incidents)', '5c3d8457e17b05a2e3ac96275ffd008c')
   ) AS installed(signature, pre) LOOP
@@ -141,19 +141,20 @@ $o1$, $o2$    IF v_recheck_cnt = 0 AND to_regclass('public.operational_alert_eve
       p_suspected_cause => format('%s promo credit(s), %s chips, reached players with no play-through record.', v_count, round(v_total, 2)),
       p_metadata => jsonb_build_object('incident_kind', 'promo_untracked_leak', 'audit_run_id', v_run_id,
         'window_since', v_since, 'row_count', v_count, 'rows', v_sample));
-$n1$, $n2$    -- The finding closes with the alert, on the same proof. He is told nothing.
-    IF v_recheck_cnt = 0 THEN
-      BEGIN
-        PERFORM public.fn_ca_incident_action(i.id, 'resolve',
-                  'The scheduled promo audit read the flagged credits again and every one is accounted for.', NULL,
-                  'The promo credits this audit flagged have a play-through record or a bought prize behind them now.',
-                  'verified: fn_ca_promo_untracked_leak_check over ' || COALESCE(v_prev_since, v_since)::text || ' finds none of them')
-           FROM public.ca_drift_incidents i
-          WHERE i.source = 'promo_job:untracked_leak' AND i.status <> 'resolved';
-      EXCEPTION WHEN OTHERS THEN
-        PERFORM public.fn_ca_promo_step_failed('untracked_leak_close', SQLSTATE, SQLERRM);
-      END;
-    END IF;
+$n1$, $n2$    -- The finding closes when its own credits are read again and none is a leak. The
+    -- count above is only taken while the agents' alert is firing, so it proves nothing
+    -- about a finding that is still open without one. He is told nothing.
+    BEGIN
+      PERFORM public.fn_ca_incident_action(i.id, 'resolve',
+                'The scheduled promo audit read the flagged credits again and every one is accounted for.', NULL,
+                'The promo credits this audit flagged have a play-through record or a bought prize behind them now.',
+                'verified: fn_ca_promo_untracked_leak_check over ' || (i.metadata ->> 'window_since') || ' finds none of them')
+         FROM public.ca_drift_incidents i
+        WHERE i.source = 'promo_job:untracked_leak' AND i.status <> 'resolved'
+          AND smarter_private.ca_money_finding_read(i) ->> 'state' = 'gone';
+    EXCEPTION WHEN OTHERS THEN
+      PERFORM public.fn_ca_promo_step_failed('untracked_leak_close', SQLSTATE, SQLERRM);
+    END;
 
     IF v_recheck_cnt = 0 AND to_regclass('public.operational_alert_events') IS NOT NULL THEN$n2$]);
 
@@ -206,7 +207,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_promo_run_scheduled_leak_audit(integer)', 'dbc98c60cd011bf5b5a7b6cd9d46f0c6'),
+    ('public.fn_ca_promo_run_scheduled_leak_audit(integer)', '8473e6cfa02df73a99148b629daabead'),
     ('smarter_private.ca_money_second_look_after(text,jsonb)', 'bac6b9f26d77b3afda17edb3620993a1'),
     ('smarter_private.ca_money_finding_read(public.ca_drift_incidents)', 'ec25ac358538018f1544974bd0fa9049')
   ) AS installed(signature, post) LOOP

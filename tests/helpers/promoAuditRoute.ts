@@ -7,8 +7,8 @@ import {
 } from './alertWriters';
 import { functionNow } from './newestFunctionText';
 
-/** The scheduled promo audit as 20270101164500 leaves it, on the owner alert route, with a list of leaks the test writes. */
-export const PROMO_DOOR = '20270101184500';
+/** The scheduled promo audit as 20270101185000 leaves it, on the owner alert route, with a list of leaks the test writes. */
+export const PROMO_DOOR = '20270101185500';
 export const AUDIT = 'public.fn_ca_promo_run_scheduled_leak_audit(integer)';
 export function startPromoAudit(name: string, door = true): OwnerAlertRoute {
   const db = startAlertWriters(name);
