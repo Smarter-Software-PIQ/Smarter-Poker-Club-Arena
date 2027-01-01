@@ -190,7 +190,9 @@
   position: absolute;
   z-index: 3;
   inset: 0;
-  border: 0 solid transparent;
+  box-sizing: border-box;
+  /* iOS Safari paints a border-image only on a real, solid border. */
+  border: 5px solid transparent;
   border-image: var(--ag-rim) 11 / 5px stretch;
   pointer-events: none;
 }
