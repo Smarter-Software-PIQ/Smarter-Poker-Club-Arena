@@ -184,8 +184,8 @@ const STYLE_MAP: Record<PlayerStyle, Omit<PlayerStyleResult, 'style' | 'confiden
   lag: {
     label: 'LAG',
     icon: 'L',
-    color: '#FBBF24',
-    bgColor: 'rgba(251, 191, 36, 0.2)',
+    color: '#86daff',
+    bgColor: 'rgba(134, 218, 255, 0.2)',
     tooltip: 'Loose-Aggressive - Wide Range With Heavy Pressure',
     shareable: true,
   },

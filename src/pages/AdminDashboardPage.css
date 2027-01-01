@@ -364,7 +364,7 @@
 }
 
 .admin-badge-yellow {
-  color: #f5a623;
+  color: #86daff;
 }
 
 /* ── State Components ── */
@@ -848,7 +848,7 @@
 }
 
 .admin-console-page .admin-badge-yellow {
-  color: #ffd700;
+  color: #86daff;
 }
 
 /* An action is a lit word, not a filled pill. */

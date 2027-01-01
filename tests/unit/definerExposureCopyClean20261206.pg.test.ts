@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '../..');
 const MIGRATION_PATH = resolve(
@@ -25,24 +26,7 @@ const MIGRATION_PATH = resolve(
 );
 const MIGRATION_SQL = readFileSync(MIGRATION_PATH, 'utf8');
 
-function findPgBin(): string | null {
-  for (const dir of [
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/bin',
-  ]) {
-    try {
-      execFileSync(join(dir, 'initdb'), ['--version'], { stdio: 'ignore' });
-      return dir;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
-const PG_BIN = findPgBin();
+const PG_BIN = postgresBin();
 const maybeDescribe = PG_BIN ? describe : describe.skip;
 
 describe('20261206005044 static audit and manifest alignment', () => {

@@ -246,6 +246,7 @@
     "fn_cash_hourly_table_close",
     "fn_cash_hourly_table_drain_candidate",
     "fn_cash_hourly_table_range",
+    "fn_cash_hourly_table_withdraw",
     "fn_cash_seat_change_request",
     "fn_cash_seat_move_announce",
     "fn_cash_seat_move_arrivals",

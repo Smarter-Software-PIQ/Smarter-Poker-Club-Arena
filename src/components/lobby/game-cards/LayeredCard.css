@@ -255,8 +255,8 @@
 }
 
 .agc-layered__status--gold {
-  --status-glow: #ffd700;
-  --status-ink: #ffd700;
+  --status-glow: #45adff;
+  --status-ink: #45adff;
 }
 
 .agc-layered__status--neutral {

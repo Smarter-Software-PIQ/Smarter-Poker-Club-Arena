@@ -249,7 +249,7 @@ describe('a finished tournament has no bust waiting and is never paged as frozen
         .length - 1
     ).toBe(commits);
     expect(eliminations).toMatch(
-      /private noteFinishCommitted\(\): void \{\s*this\.finishCommitted = true;\s*this\.bustAwaitingSinceMs = 0;\s*\}/
+      /private noteFinishCommitted\(\): void \{\s*this\.finishCommitted = true;\s*this\.bustAwaitingSinceMs = 0;\s*this\.knockoutWaits\?\.clear\(\);\s*\}/
     );
     // The latch is never cleared: nothing assigns it false after its declaration.
     expect(eliminations.split('this.finishCommitted = ').length - 1).toBe(1);

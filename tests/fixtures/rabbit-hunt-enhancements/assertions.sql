@@ -12,6 +12,18 @@ DO $$ BEGIN
   ASSERT NOT has_function_privilege('anon','public.fn_staff_rabbit_hunt_receipts(text)','EXECUTE');
 END $$;
 
+-- ONE CLOCK READING FOR EVERYTHING BELOW (2027-01-01). The preview counts the
+-- allowance in the UTC month of now(); the correction releases it in the UTC
+-- month the charge was made in. The counted month (section 1) and the charge
+-- time (section 3) were two readings of the clock, the charge an hour behind:
+-- in the first hour of a UTC month the charge fell in last month, the release
+-- found "no_monthly_usage_to_release", and "Accounting transactions shard 2/10"
+-- was red on every pull request until 01:00 UTC. Inside one transaction now()
+-- is one instant for every statement and for the functions under test, so the
+-- month counted and the month charged are the same month by construction, at
+-- a month's first second and across a midnight alike.
+BEGIN;
+
 -- ---------- 1. price preview, in the charge order ----------
 DO $$ BEGIN ASSERT fn_rabbit_hunt_charge_preview() = '{"source":"signed_out"}'::jsonb; END $$;
 SET test.viewer = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -69,8 +81,9 @@ DO $$ BEGIN ASSERT fn_rabbit_hunt_owned_runout('22222222-2222-2222-2222-22222222
 -- ---------- 3. correction doors ----------
 INSERT INTO feature_purchases(id,user_id,feature,uses_remaining,expires_at,created_at,source) VALUES
  ('eeeeeeee-0000-0000-0000-000000000009','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','rabbit_hunt',0,now()+interval '3 days',now()-interval '3 days','daily_bonus');
--- Charged this UTC month, like the counted allowance above: an hour ago is last
--- month during a month's first hour, and the month it was charged in is released.
+-- Charged in the month counted above: an hour ago, or at the month's first
+-- instant when an hour ago is still last month. Both come from this
+-- transaction's one now(), so the two can never be in different months.
 INSERT INTO digital_purchase_receipts(user_id,request_id,purchase_kind,request_payload,result,created_at)
 SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
        extensions.uuid_generate_v5(extensions.uuid_ns_url(), format('["club-arena.rabbit-hunt.v1","%s",%s,"%s"]','22222222-2222-2222-2222-222222222222',h,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')),
@@ -110,4 +123,5 @@ DO $$ DECLARE r jsonb; BEGIN
   ASSERT r->>'ok' = 'true' AND r->>'correction' = 'monthly_usage_released', 'service door unchanged: ' || r::text;
 END $$;
 RESET test.role; RESET test.viewer;
+COMMIT;
 \echo RABBIT_HUNT_ENHANCEMENTS_ASSERTIONS_OK

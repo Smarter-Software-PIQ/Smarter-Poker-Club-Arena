@@ -1379,7 +1379,7 @@ export default function ProfilePage() {
                         value={stats.pfr}
                         label="Cash PFR"
                         sublabel="Pre-Flop Raise"
-                        accent="#d6ad52"
+                        accent="#f4f8ff"
                         size={gaugeSize}
                       />
                     </div>

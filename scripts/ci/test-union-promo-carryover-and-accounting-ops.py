@@ -25,6 +25,7 @@ CASES_SQL = ROOT / "tests" / "fixtures" / "union-promo-principal" / "cases.sql"
 PROMO_MIG = ROOT / "supabase" / "migrations" / "20261228151901_union_promo_principal_settlement.sql"
 OPS_MIG = ROOT / "supabase" / "migrations" / "20261228210500_weekly_accounting_ops_hardening.sql"
 TOTALS_MIG = ROOT / "supabase" / "migrations" / "20261229004200_weekly_accounting_owner_summary_totals.sql"
+PREVIEW_MIG = ROOT / "supabase" / "migrations" / "20270101014852_the_owner_sees_monday_before_it_happens_and_a_missed_check_s.sql"
 
 
 def find_pg_bin() -> Path:
@@ -126,8 +127,31 @@ def main() -> int:
           read boolean DEFAULT false,
           is_read boolean DEFAULT false,
           read_at timestamptz,
+          action_url text,
           created_at timestamptz DEFAULT now()
         );
+        DO $r$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
+        END $r$;
+        ALTER TABLE public.accounting_invoice_deliveries ADD COLUMN IF NOT EXISTS message_id uuid;
+        CREATE TABLE public.social_messages (id uuid PRIMARY KEY, conversation_id uuid);
+        CREATE TABLE public.invoice_reminder_club_switches (club_id uuid, invoice_kind text, reminders_on boolean);
+        CREATE TABLE IF NOT EXISTS public.union_clubs (union_id uuid, club_id uuid);
+        CREATE SCHEMA IF NOT EXISTS smarter_private;
+        CREATE FUNCTION public.fn_union_accounting_run_at(timestamptz) RETURNS timestamptz LANGUAGE sql AS $$SELECT $1 + interval '2 hours'$$;
+        CREATE TABLE smarter_private.weekly_close_checks (period_end timestamptz, union_id uuid, part text, checked_at timestamptz);
+        CREATE TABLE public.operational_alert_events (source text, event_key text, alertname text, status text, severity text, payload jsonb, PRIMARY KEY (source, event_key));
+        CREATE TABLE public.test_posts (recipient uuid, body text);
+        CREATE FUNCTION public.fn_record_operational_alert(text, text, text, text, text, jsonb) RETURNS bigint LANGUAGE sql AS $$
+          INSERT INTO public.operational_alert_events VALUES ($1, $2, $3, $4, $5, $6)
+          ON CONFLICT (source, event_key) DO UPDATE SET status = EXCLUDED.status RETURNING 1::bigint $$;
+        CREATE FUNCTION smarter_private.weekly_close_post(uuid, text, text, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$
+          INSERT INTO public.test_posts VALUES ($1, $2) RETURNING '{"sent": true}'::jsonb $$;
+        CREATE TABLE public.test_week (answer jsonb);
+        CREATE FUNCTION public.fn_invoice_running_week(p_user uuid, p_scope uuid, p_agent uuid DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+          BEGIN RETURN (SELECT answer FROM public.test_week); END $$;
         CREATE OR REPLACE FUNCTION public.fn_ca_promo_untracked_leak_check(p_since timestamptz)
         RETURNS jsonb LANGUAGE sql STABLE AS $$
           SELECT jsonb_build_object('ok', true, 'leak_count', 0, 'leaks', '[]'::jsonb, 'since', p_since)
@@ -144,6 +168,7 @@ def main() -> int:
         # 3. Load our new ops hardening migrations (20261228210500 + 20261229004200)
         psql(pg_bin, port, OPS_MIG.read_text())
         psql(pg_bin, port, TOTALS_MIG.read_text())
+        psql(pg_bin, port, PREVIEW_MIG.read_text())
 
         # 4. Run original cases.sql
         psql(pg_bin, port, CASES_SQL.read_text())
@@ -285,16 +310,56 @@ def main() -> int:
           INSERT INTO public.financial_alerts(source, resolved, context) VALUES ('union_accounting_scheduler', false, jsonb_build_object('union_id', u::text));
           res := public.fn_weekly_accounting_preflight_check(u);
           IF (res->>'ok')::boolean IS NOT FALSE OR (res->>'open_scheduler_alerts')::int <> 1 THEN RAISE EXCEPTION 'preflight missed open alert: %', res; END IF;
+          INSERT INTO public.test_week VALUES ('{"flags_ready":true,"flags":[{},{}],"clubs":[{"direction":"owes_union","estimate":1000.5},{"direction":"union_owes","estimate":-20},{"direction":"settled","estimate":0}]}');
           res := public.fn_weekly_accounting_preflight_tick();
+          IF NOT EXISTS (SELECT 1 FROM notifications WHERE type = 'accounting_preflight' AND title LIKE '% Monday Preview · Check First'
+               AND message = 'Blocked Cash Hands: 0 · Open Alerts: 1 · Promo Leaks: 0. 3 Clubs · Likely To Collect 1,000.50 · Likely To Pay 20.00 · 2 Worth A Look.'
+               AND action_url = '/hub/messenger?clubId=' || u || '&folder=invoices&view=week') THEN
+            RAISE EXCEPTION 'monday preview is wrong: %', (SELECT json_agg(n) FROM notifications n WHERE type = 'accounting_preflight'); END IF;
           IF (res->>'alerted')::int <> 1 THEN RAISE EXCEPTION 'preflight tick expected 1 alert, got %', res; END IF;
           res := public.fn_weekly_accounting_preflight_tick();
           IF (res->>'alerted')::int <> 0 THEN RAISE EXCEPTION 'preflight tick not idempotent: %', res; END IF;
+          -- A clean week is told too, and unreadable numbers are said to be unreadable.
+          DELETE FROM notifications WHERE type = 'accounting_preflight';
+          UPDATE financial_alerts SET resolved = true;
+          UPDATE public.test_week SET answer = '{"flags_ready":true,"flags":[],"clubs":[{"direction":"owes_union","estimate":"not a number"}]}';
+          PERFORM public.fn_weekly_accounting_preflight_tick();
+          IF NOT EXISTS (SELECT 1 FROM notifications WHERE type = 'accounting_preflight' AND title LIKE '% Monday Preview' AND message LIKE 'This Week''s Numbers Could Not Be Read.%') THEN
+            RAISE EXCEPTION 'a clean or unreadable week was not told'; END IF;
+
+          -- A Monday check that is not running says so once, and clears when it runs again.
+          DECLARE
+            e timestamptz := public.fn_union_week_start(now());
+            d timestamptz := public.fn_union_accounting_run_at(public.fn_union_week_start(now()));
+          BEGIN
+            INSERT INTO union_clubs(union_id, club_id) SELECT u, gen_random_uuid() WHERE NOT EXISTS (SELECT 1 FROM union_clubs c WHERE c.union_id = u);
+            DELETE FROM union_clubs WHERE union_id <> u;
+            res := public.fn_weekly_close_check_ran(d + interval '6 hours 59 minutes');
+            IF (res->>'due')::boolean THEN RAISE EXCEPTION 'asked before the check is due: %', res; END IF;
+            res := public.fn_weekly_close_check_ran(d + interval '7 hours');
+            res := public.fn_weekly_close_check_ran(d + interval '8 hours');
+            IF (res->>'silent')::int <> 1 OR (SELECT count(*) FROM test_posts) <> 1 OR (SELECT count(*) FROM operational_alert_events WHERE status = 'firing') <> 1 THEN
+              RAISE EXCEPTION 'a missing check must be told exactly once: %', res; END IF;
+            INSERT INTO smarter_private.weekly_close_checks VALUES (e, u, 'payouts', d + interval '8 hours 30 minutes');
+            res := public.fn_weekly_close_check_ran(d + interval '9 hours');
+            IF NOT (res->>'ok')::boolean OR EXISTS (SELECT 1 FROM operational_alert_events WHERE status = 'firing') THEN RAISE EXCEPTION 'a running check did not clear: %', res; END IF;
+            res := public.fn_weekly_close_check_ran(d + interval '11 hours');
+            IF (res->>'silent')::int <> 1 OR (SELECT count(*) FROM test_posts) <> 2 THEN RAISE EXCEPTION 'a check that stopped mid week was not told: %', res; END IF;
+            res := public.fn_weekly_close_check_ran(d + interval '6 days');
+            IF (res->>'due')::boolean THEN RAISE EXCEPTION 'asked after the checked week ended: %', res; END IF;
+          END;
 
           -- Checks 14-15: Overdue reminder fires ONLY for inv_overdue (skips inv_100 carried, inv_cancelled, inv_paid, not-yet-due), and is idempotent
           UPDATE accounting_invoice_deliveries SET recipient_id = owner_id WHERE invoice_id IN (inv_overdue, inv_100, inv_cancelled, inv_paid);
+          INSERT INTO invoice_reminder_club_switches SELECT club_id, k, false FROM settlement_invoices CROSS JOIN (VALUES ('union'), ('credit')) v(k) WHERE id = inv_overdue;
+          res := public.fn_accounting_overdue_invoice_reminder_tick();
+          IF (res->>'reminded')::int <> 0 THEN RAISE EXCEPTION 'a switched off club was reminded: %', res; END IF;
+          DELETE FROM invoice_reminder_club_switches;
+          INSERT INTO social_messages VALUES ('5a000000-0000-4000-8000-000000000001', '5a000000-0000-4000-8000-000000000002');
+          UPDATE accounting_invoice_deliveries SET message_id = '5a000000-0000-4000-8000-000000000001' WHERE invoice_id = inv_overdue;
           res := public.fn_accounting_overdue_invoice_reminder_tick();
           IF (res->>'reminded')::int <> 1 THEN RAISE EXCEPTION 'overdue tick expected 1 reminded, got %', res; END IF;
-          IF NOT EXISTS (SELECT 1 FROM notifications WHERE metadata->>'overdue_reminder_invoice_id' = inv_overdue::text) THEN
+          IF NOT EXISTS (SELECT 1 FROM notifications WHERE metadata->>'overdue_reminder_invoice_id' = inv_overdue::text AND action_url = '/hub/messenger?conversation=5a000000-0000-4000-8000-000000000002') THEN
             RAISE EXCEPTION 'overdue tick reminded wrong invoice';
           END IF;
           res := public.fn_accounting_overdue_invoice_reminder_tick();
@@ -302,7 +367,7 @@ def main() -> int:
         END $ext$;
         """
         psql(pg_bin, port, extended_tests)
-        print(json.dumps({"status": "passed", "checks": 15}))
+        print(json.dumps({"status": "passed", "checks": 18}))
         return 0
     finally:
         subprocess.run(

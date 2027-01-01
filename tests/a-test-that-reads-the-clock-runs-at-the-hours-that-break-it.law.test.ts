@@ -39,7 +39,14 @@ describe('the hours', () => {
       const crosses = (zone: string) =>
         list.some(({ at }) => day(at, zone) !== day(new Date(at.getTime() + 120_000), zone));
       expect(crosses('UTC')).toBe(true);
-      expect(list.some(({ at }) => day(at, 'America/Chicago').endsWith('12-31'))).toBe(true);
+      // Minutes from now it is another day in Chicago, in summer and in winter.
+      const chicago = list.find(({ name }) => name.endsWith('midnight in Chicago'))!.at;
+      const later = new Date(+chicago + 5 * 60_000);
+      expect(day(later, 'America/Chicago')).not.toBe(day(chicago, 'America/Chicago'));
+      // The first hour of the next UTC month, still the last evening of this one in Chicago, and never a year off.
+      const turn = list.find(({ at }) => /-01T00:/.test(at.toISOString()))!;
+      expect(day(turn.at, 'America/Chicago').slice(0, 7)).toBe(now.toISOString().slice(0, 7));
+      expect(+turn.at - +now).toBeLessThan(32 * 86_400_000);
       // And old enough for a fixed date to leave a window of 90 days.
       expect(Math.max(...list.map(({ at }) => +at)) - +now).toBeGreaterThan(40 * 86_400_000);
     }

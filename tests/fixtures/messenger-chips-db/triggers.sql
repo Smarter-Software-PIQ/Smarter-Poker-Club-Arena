@@ -1,0 +1,23 @@
+-- Production's own triggers on the money rows a cashier move touches, dumped 2027-01-01 (read-only).
+CREATE TRIGGER cashier_club_balance_actor_guard BEFORE UPDATE OF chip_treasury, promo_balance ON public.clubs FOR EACH ROW EXECUTE FUNCTION fn_cashier_balance_actor_guard();
+CREATE TRIGGER cashier_club_operation_mutex BEFORE UPDATE ON public.clubs FOR EACH STATEMENT EXECUTE FUNCTION fn_cashier_operation_mutex_guard();
+CREATE TRIGGER trg_ca_autoledger AFTER INSERT OR UPDATE OF chip_treasury, chip_pool, promo_balance, insurance_balance ON public.clubs FOR EACH ROW EXECUTE FUNCTION fn_ca_autoledger('chip_treasury=club_treasury', 'chip_pool=club_treasury', 'promo_balance=promo_wallet', 'insurance_balance=insurance_bank');
+CREATE TRIGGER trg_clubs_guard_lifecycle_write BEFORE DELETE OR UPDATE ON public.clubs FOR EACH ROW EXECUTE FUNCTION fn_guard_club_lifecycle_write();
+CREATE TRIGGER zz_freeze_guard BEFORE UPDATE ON public.clubs FOR EACH ROW EXECUTE FUNCTION fn_refuse_while_frozen('chip_pool', 'total_rake');
+CREATE TRIGGER cashier_member_balance_actor_guard BEFORE UPDATE OF chip_balance ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_cashier_balance_actor_guard();
+CREATE TRIGGER cashier_member_operation_mutex BEFORE UPDATE ON public.club_members FOR EACH STATEMENT EXECUTE FUNCTION fn_cashier_operation_mutex_guard();
+CREATE TRIGGER trg_admin_holds_no_player_wallet BEFORE INSERT OR UPDATE OF role, chip_balance ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_admin_holds_no_player_wallet();
+CREATE TRIGGER trg_club_members_audit_chip_movement AFTER UPDATE OF chip_balance ON public.club_members FOR EACH ROW WHEN ((old.chip_balance IS DISTINCT FROM new.chip_balance)) EXECUTE FUNCTION fn_club_members_ledger_writer();
+CREATE TRIGGER trg_club_members_guard_lifecycle_write BEFORE UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_guard_membership_lifecycle_write();
+CREATE TRIGGER trg_guard_retired_club_mutation BEFORE INSERT OR DELETE OR UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_guard_retired_club_mutation();
+CREATE TRIGGER zz_freeze_guard BEFORE INSERT OR DELETE OR UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_refuse_while_frozen('chip_balance');
+CREATE TRIGGER cashier_agent_balance_actor_guard BEFORE UPDATE OF agent_wallet_balance, promo_wallet_balance, credit_used ON public.agents FOR EACH ROW EXECUTE FUNCTION fn_cashier_balance_actor_guard();
+CREATE TRIGGER cashier_agent_operation_mutex BEFORE UPDATE ON public.agents FOR EACH STATEMENT EXECUTE FUNCTION fn_cashier_operation_mutex_guard();
+CREATE TRIGGER guard_agent_wallet_direct_update BEFORE INSERT OR UPDATE ON public.agents FOR EACH ROW EXECUTE FUNCTION guard_agent_wallet_direct_update();
+CREATE TRIGGER trg_ca_autoledger AFTER UPDATE OF agent_wallet_balance, promo_wallet_balance ON public.agents FOR EACH ROW EXECUTE FUNCTION fn_ca_autoledger('agent_wallet_balance=agent_wallet', 'promo_wallet_balance=promo_wallet');
+CREATE TRIGGER trg_guard_retired_club_mutation BEFORE INSERT OR DELETE OR UPDATE ON public.agents FOR EACH ROW EXECUTE FUNCTION fn_guard_retired_club_mutation();
+CREATE TRIGGER trg_sync_agent_wallets BEFORE UPDATE ON public.agents FOR EACH ROW EXECUTE FUNCTION sync_agent_wallet_columns();
+CREATE TRIGGER cashier_operation_intent_guard BEFORE INSERT ON public.chip_transactions FOR EACH ROW EXECUTE FUNCTION fn_cashier_operation_intent_guard();
+CREATE TRIGGER zz_freeze_guard BEFORE INSERT OR DELETE OR UPDATE ON public.chip_transactions FOR EACH ROW EXECUTE FUNCTION fn_refuse_while_frozen();
+CREATE TRIGGER zz_settlement_freeze_guard BEFORE INSERT ON public.chip_transactions FOR EACH ROW EXECUTE FUNCTION fn_refuse_operator_move_while_settling();
+CREATE TRIGGER zz_freeze_guard BEFORE INSERT OR DELETE OR UPDATE ON public.chip_ledger FOR EACH ROW EXECUTE FUNCTION fn_refuse_while_frozen();

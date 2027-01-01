@@ -10,21 +10,18 @@
  * host, and the lobby's address opens the same question.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
 import { buildPrivateMatchScene } from '../support/privateMatchWait/buildScene.mjs';
+import { openPrivateMatch } from '../support/privateMatchWait/openMatch';
+// The live proof reads and presses this page with these two (certify-private-match-wait.mjs).
+import {
+  clockMs,
+  closeOnThePage,
+  seeTheWait,
+} from '../../../scripts/ci/certify-private-match-wait.mjs';
 import type { MatchWorld } from '../support/privateMatchWait/supabaseStub';
 
 const ROOT = process.cwd();
-const ORIGIN = 'http://private-match.fixture';
 const FRIEND = 'a0000000-0000-4000-8000-000000000005';
-const TYPES: Record<string, string> = {
-  '.webp': 'image/webp',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.jpg': 'image/jpeg',
-};
-
 let scene: { js: string; css: string };
 test.beforeAll(async () => {
   scene = await buildPrivateMatchScene(ROOT);
@@ -33,46 +30,8 @@ test.beforeAll(async () => {
 test.setTimeout(120_000);
 test.use({ viewport: { width: 393, height: 852 }, storageState: undefined });
 
-async function open(page: Page, match: Partial<MatchWorld> = {}, query = '') {
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname.endsWith('/health')) return route.fulfill({ json: { privateGameHolds: 1 } });
-    if (url.origin !== ORIGIN) return route.abort();
-    if (url.pathname === '/')
-      return route.fulfill({
-        contentType: 'text/html',
-        body: '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/scene.css"><div id="root"></div>',
-      });
-    if (url.pathname === '/scene.css')
-      return route.fulfill({ contentType: 'text/css', body: scene.css });
-    const file = url.pathname.startsWith('/__repo/')
-      ? resolve(ROOT, url.pathname.slice('/__repo/'.length))
-      : resolve(ROOT, 'public', url.pathname.slice(1));
-    return existsSync(file) && TYPES[extname(file)]
-      ? route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] })
-      : route.abort();
-  });
-  await page.addInitScript(
-    ([hero, over]) => {
-      localStorage.setItem('ca-first-visit', '1');
-      window.__match = {
-        seats: [hero],
-        status: 'REGISTERING',
-        creator: hero,
-        closedByCreator: false,
-        dueInMs: 95 * 60_000,
-        refuse: null,
-        calls: [],
-        ...over,
-      };
-    },
-    ['a0000000-0000-4000-8000-000000000002', match] as const
-  );
-  await page.goto(`${ORIGIN}/${query ? `?q=${encodeURIComponent(query)}` : ''}`);
-  await page.addScriptTag({ content: scene.js });
-  // The table's own loading cover stands over everything until its art is in.
-  await expect(page.locator('.table-art-cover')).toHaveCount(0, { timeout: 30_000 });
-}
+const open = (page: Page, match: Partial<MatchWorld> = {}, query = '') =>
+  openPrivateMatch(page, scene, match, query);
 const wait = (page: Page) => page.getByTestId('private-wait-screen');
 const change = (page: Page, over: Partial<MatchWorld>) =>
   page.evaluate((next) => void Object.assign(window.__match, next), over);
@@ -157,4 +116,27 @@ test('a refund by the server and a close by the host are told apart', async ({ p
   await expect(wait(page).getByRole('button', { name: /Leave And Refund/ })).toBeVisible();
   await change(page, { status: 'CANCELLED', closedByCreator: true });
   await expect(wait(page)).toContainText('Rivera Closed This Match', { timeout: 20_000 });
+});
+
+test('the live proof reads this page and closes it', async ({ page }) => {
+  await open(page);
+  const clock = page.getByTestId('private-wait-countdown');
+  await expect(clock).toHaveText(/^1:3[45]:\d\d$/);
+  const refundAt = Date.now() + (clockMs(await clock.textContent()) ?? 0);
+  const seen = await seeTheWait({ page, seats: 3, paid: '5 Chips', refundAt });
+  expect(seen).toMatchObject({
+    heading: true,
+    seated: true,
+    buyIn: true,
+    clock: true,
+    ticks: true,
+  });
+  const late = await seeTheWait({ page, seats: 2, paid: '6 Chips', refundAt: refundAt + 600_000 });
+  expect(late).toMatchObject({ heading: false, seated: false, buyIn: false, clock: false });
+  const press = (button: { click: () => Promise<void> }) => button.click();
+  expect(await closeOnThePage({ page, paid: '5 Chips', press })).toEqual({
+    asked: true,
+    ended: true,
+  });
+  expect(await closes(page)).toBe(1);
 });

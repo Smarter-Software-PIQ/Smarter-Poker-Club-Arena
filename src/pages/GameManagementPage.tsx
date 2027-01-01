@@ -10,6 +10,7 @@ import {
   getTournamentEntryCapacity,
 } from '../utils/tournamentPresentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useUnionRouteId } from '../hooks/useUnionRouteId';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
@@ -287,6 +288,10 @@ function toLocalDateTimeInput(value: Date): string {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+/* A dialog belongs to the document and not to this page: the page is layered
+   under the header, and everything drawn inside it is too. */
+const overThePage = (dialog: React.ReactElement) => createPortal(dialog, document.body);
+
 /** The head of a Table Management dialog in #SmarterDesign (Dan 2026-11-27):
  *  an eyebrow, the title with its state beside it, and one line under it. */
 function DialogHead({
@@ -337,7 +342,7 @@ export function ScheduleCloseDialog({
   );
   useEffect(() => holdUnsavedWork(), []);
   useDialogEscape(true, onClose, busy);
-  return (
+  return overThePage(
     <div className={`${styles.dialogBackdrop} arena-workspace`} role="presentation">
       <form
         ref={dialogRef}
@@ -620,7 +625,7 @@ export function EditGameDialog({
     return patch;
   };
 
-  return (
+  return overThePage(
     <div
       className={`${styles.dialogBackdrop} arena-workspace`}
       role="presentation"
@@ -787,7 +792,7 @@ export function ContractHistoryDialog({
     };
   }, []);
 
-  return (
+  return overThePage(
     <div
       className={`${styles.dialogBackdrop} arena-workspace`}
       role="presentation"

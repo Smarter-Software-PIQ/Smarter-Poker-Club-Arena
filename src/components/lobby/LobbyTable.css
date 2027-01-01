@@ -2398,7 +2398,7 @@ abbr.lt-variant[title] {
   --tournament-row-accent: #45adff;
 }
 .lobby-table tr[data-kind]:not([data-kind='cash']).is-satellite {
-  --tournament-row-accent: #ffd700;
+  --tournament-row-accent: #86daff;
 }
 .lobby-table tr[data-kind]:not([data-kind='cash']) td {
   background: #000;

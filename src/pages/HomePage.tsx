@@ -32,6 +32,7 @@ import { COUNT_UNKNOWN } from '../lib/countFigure';
 import { clubCardActiveSource } from '../lib/clubCardActiveSource';
 import { DIAMOND_ARENA_CLUB_ID, SHARK_CLUB_ID } from '../lib/constants';
 import { supabase, getAuthUser } from '../lib/supabase';
+import { readClubsPrivateDetails } from '../services/clubPrivateDetails';
 import { ClubsService } from '../services/ClubsService';
 import { UnionService } from '../services/UnionService';
 import { ClubJoinService } from '../services/ClubJoinService';
@@ -334,6 +335,7 @@ function HomePageInner() {
     waitlistWarmupContext.active &&
     !rescueContext.autoOpenModal &&
     searchParams.get('rescue') == null &&
+    searchParams.get('rainout') == null &&
     searchParams.get('table') == null;
   const rescueDefaults = useMemo(
     () =>
@@ -1102,10 +1104,14 @@ function HomePageInner() {
         const kingsClub = displayClubs.find((club) => Number(club.club_id) === SHARK_CLUB_ID);
         const kingsDisplayPromise = kingsClub ? readKingsClubDisplayTotals() : null;
 
+        const detailsPromise = readClubsPrivateDetails(clubIds).catch((error) => {
+          reportError(error, 'HomePage.Failed_to_fetch_club_settings');
+          return null;
+        });
         const { data: clubRows, error: clubRowsError } = await supabase
           .from('clubs')
           .select(
-            'id, union_id, settings, member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
+            'id, union_id, member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
           )
           .in('id', clubIds);
         if (clubRowsError) reportError(clubRowsError, 'HomePage.Failed_to_fetch_club_stats');
@@ -1262,12 +1268,15 @@ function HomePageInner() {
            unless its settings chose 'club' (clubCardActiveSource, the same rule
            as public.fn_club_card_active_source). A club that chose its own data
            keeps its own total AND its own split. */
+        const clubDetails = await detailsPromise;
+        if (!isMounted) return;
         const memberClubUnion = new Map<string, string>();
         for (const row of clubRows as any[]) {
           const shown = displayClubs.find((c) => c.id === row.id);
           if (!row.union_id || !shown || shown.entity_type === 'union') continue;
           if (row.id === DIAMOND_ARENA_CLUB_ID || !statsMap[row.id]) continue;
-          if (clubCardActiveSource(row) !== 'union') {
+          const settings = clubDetails?.get(row.id)?.settings;
+          if (clubCardActiveSource({ ...row, settings }) !== 'union') {
             statsMap[row.id] = { ...statsMap[row.id], activeSource: 'club' };
             continue;
           }

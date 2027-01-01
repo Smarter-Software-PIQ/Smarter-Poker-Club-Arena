@@ -641,6 +641,9 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
 
     async oldestPendingPostCommit(hostTableId) {
       // The partial index idx_hand_atomic_commits_post_commit_pending.
+      // Throw on a read error so null unambiguously means the table has zero
+      // pending post-commit envelopes (never confuse an unreadable table with
+      // an empty queue, nor an empty queue with a stalled table).
       const { data, error } = await supabase
         .from('hand_atomic_commits')
         .select('hand_id,hand_number,committed_at')
@@ -650,8 +653,8 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
         .order('hand_number', { ascending: true })
         .limit(1)
         .maybeSingle();
-      if (error || !data || !isUuid(data.hand_id) || !Number.isSafeInteger(data.hand_number))
-        return null;
+      if (error) throw new Error(`oldestPendingPostCommit failed: ${error.message}`);
+      if (!data || !isUuid(data.hand_id) || !Number.isSafeInteger(data.hand_number)) return null;
       return {
         handId: data.hand_id,
         handNumber: data.hand_number,
