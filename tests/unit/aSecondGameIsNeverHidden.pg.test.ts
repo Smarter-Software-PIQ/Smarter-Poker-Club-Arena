@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { carryForward, functionsOf } from '../helpers/carryForward';
 import {
   DRILL,
   HIS_CLUB,
@@ -10,6 +9,7 @@ import {
 } from '../helpers/ownerAlertRoute';
 import {
   fixture,
+  goOnToday,
   installHandWatch,
   installResolvers,
   startAlertWriters,
@@ -263,18 +263,8 @@ it('BEFORE: the watch names one game of a shape and hides the others', () => {
 it('installs whole and sends nothing', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
-  // And what later migrations make of both files' functions, so the cases below run on that.
-  const server = { play: (text: string) => db.one(text) };
-  carryForward(server, '_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql');
-  const mine = functionsOf(
-    '_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql'
-  ).functions;
-  carryForward(
-    server,
-    '_an_alert_never_holds_up_the_write_that_raised_it.sql',
-    (name) => !mine.includes(name),
-    '_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql'
-  );
+  // And what later migrations make of it, so the cases below run on what production has.
+  goOnToday(db);
   installed = true;
   await drain();
   expect([sent(), db.one('SELECT count(*) FROM public.notifications')]).toEqual(before);

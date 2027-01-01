@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { carryForward } from './carryForward';
 import { OWNER, migration, startOwnerAlertRoute, type OwnerAlertRoute } from './ownerAlertRoute';
 
 /** What a money or game write runs when it raises or resolves an alert, as production held it on 2027-01-01. */
@@ -136,3 +137,27 @@ export function installMoneyChecks(db: OwnerAlertRoute) {
     )
   );
 }
+
+/**
+ * Goes on from 20270101062111 to the alert route production runs. The later files that bring tables and
+ * functions of their own are installed whole, in order: their bodies alone call what would not be there.
+ * Anything newer that rewrites a function of these files is then played on top.
+ */
+export function goOnToday(db: OwnerAlertRoute) {
+  const whole = [
+    '_a_money_alert_proves_itself_before_it_reaches_the_owner.sql',
+    '_one_frozen_event_is_one_message.sql',
+  ];
+  installMoneyChecks(db);
+  for (const file of whole) db.sql(migration(file));
+  for (const file of [
+    '_an_alert_never_holds_up_the_write_that_raised_it.sql',
+    '_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql',
+    whole[0],
+  ])
+    goOn(db, file, whole[1]);
+}
+
+/** Plays what migrations after `past` make of the functions of this file. */
+export const goOn = (db: OwnerAlertRoute, file: string, past = file) =>
+  carryForward({ play: (text) => db.one(text) }, file, () => true, past);

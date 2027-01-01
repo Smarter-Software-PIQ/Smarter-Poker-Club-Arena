@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HIS_CLUB, migration, type OwnerAlertRoute } from '../helpers/ownerAlertRoute';
 import {
+  goOn,
   installHandWatch,
   installMoneyChecks,
   installResolvers,
@@ -178,6 +179,9 @@ describe('with the migration', () => {
   it('installs whole and sends nothing', async () => {
     const was = [messages(), bells()];
     db.sql(MIGRATION);
+    // And what later migrations make of it, so the cases below run on what production has.
+    db.sql(migration('_one_frozen_event_is_one_message.sql'));
+    goOn(db, '_a_money_alert_proves_itself_before_it_reaches_the_owner.sql');
     await tenSecondJob();
     expect([messages(), bells()]).toEqual(was);
     expect(

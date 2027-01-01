@@ -34,6 +34,29 @@ export interface Scratch {
 }
 
 /**
+ * What the new text calls or reads and the old one did not, that the database lacks. PostgreSQL finds
+ * that out only when the line runs, and a function that catches its own errors then answers as if
+ * nothing had happened (January 1: findings that opened no incident, in the proof only).
+ */
+function missing(db: Scratch, old: string, text: string): string[] {
+  const names = (sql: string) =>
+    new Set(
+      sql
+        .replace(/\/\*[\s\S]*?\*\/|--.*$/gm, '')
+        .match(/\b(?:public|smarter_private)\.[a-z_]\w*/g) ?? []
+    );
+  const before = names(old);
+  return [...names(text)].filter(
+    (name) =>
+      !before.has(name) &&
+      db.play(
+        `select to_regclass('${name}') is null and to_regtype('${name}') is null and not exists (
+           select 1 from pg_proc p where p.pronamespace = to_regnamespace('${name.split('.')[0]}') and p.proname = '${name.split('.')[1]}');`
+      ) === 't'
+  );
+}
+
+/**
  * Plays what later migrations make of them. Returns the names of those that changed. `past` is the
  * newest migration the proof has installed itself, when that is not the one that made the fix.
  */
@@ -58,6 +81,11 @@ export function carryForward(
     if (text === now) continue;
     if (count !== 1)
       throw new Error(`${name} has ${count} versions here; name the one that changed`);
+    const gone = missing(db, now, text);
+    if (gone.length > 0)
+      throw new Error(
+        `a later migration makes ${name} use ${gone.join(', ')}, which this proof does not have; install that file whole first`
+      );
     db.play(`set check_function_bodies = off; ${text};`);
     if (Number(db.play(`select count(*) from pg_proc where pronamespace = ${where};`)) !== 1)
       throw new Error(`a later migration gives ${name} other arguments; play both`);
