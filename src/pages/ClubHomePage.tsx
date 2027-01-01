@@ -6572,15 +6572,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             )}
             {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
-            {isOwner && !isAutomaticArena && (
-              <button
-                type="button"
-                className="club-membership-design"
-                onClick={() => navigate(`/clubs/${club.id}/settings#settings-lobby`)}
-              >
-                Edit Lobby Design
-              </button>
-            )}
           </div>
 
           {clubNeedsName && (
