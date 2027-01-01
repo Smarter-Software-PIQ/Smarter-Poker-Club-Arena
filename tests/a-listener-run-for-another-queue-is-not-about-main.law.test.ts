@@ -423,6 +423,8 @@ describe('the listeners are the ones this reading assumes', () => {
       expect(workflow(path).on.workflow_run, path).toEqual({
         workflows: [requestName],
         types: ['requested'],
+        // Since 2027-01-01 a queue that is not main's starts no run of a listener at all.
+        branches: ['gh-readonly-queue/main/**'],
       });
     }
   });
@@ -444,5 +446,8 @@ describe('the listeners are the ones this reading assumes', () => {
       "github.event_name == 'workflow_run' && format('Merge group {0}', github.event.workflow_run.head_sha)"
     );
     expect(workflow(MONEY)['run-name']).toMatch(/\|\| github\.event\.workflow_run\.head_sha \}\}$/);
+    expect(workflow(MERGE_WINDOW)['run-name']).toBe(
+      'Migration merge window for merge group ${{ github.event.workflow_run.head_sha }}'
+    );
   });
 });

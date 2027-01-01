@@ -60,6 +60,16 @@ import {
 } from '../../services/horseFieldFitsTheGuarantee.js';
 import { FREE_ENTRY_FIELD_MAX, FREE_ENTRY_FIELD_MIN } from '../../services/mttHorseArrivalPlan.js';
 import {
+  COVERED_POOL_CEILINGS_COMPILED,
+  COVERED_POOL_CEILING_BOUNTY_SETTING,
+  COVERED_POOL_CEILING_COMPILED,
+  COVERED_POOL_CEILING_FREE_BUY_SETTING,
+  COVERED_POOL_CEILING_MAX_PCT,
+  COVERED_POOL_CEILING_MIN_PCT,
+  COVERED_POOL_CEILING_REBUY_MTT_SETTING,
+  coveredPoolCeilingsFrom,
+} from '../../services/horsesPassOnceTheGuaranteeIsCovered.js';
+import {
   OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED,
   OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING,
   operatorEventsDatabaseFallbackFrom,
@@ -167,6 +177,10 @@ const CODE_VALUE: Readonly<Record<string, number>> = {
   [GUARANTEE_COUNTS_REBUY_ENTRIES_SETTING]: GUARANTEE_COUNTS_REBUY_ENTRIES_COMPILED,
   [FREE_ENTRY_FIELD_MIN_SETTING]: FREE_ENTRY_FIELD_MIN,
   [FREE_ENTRY_FIELD_MAX_SETTING]: FREE_ENTRY_FIELD_MAX,
+  // horsesPassOnceTheGuaranteeIsCovered: 0 is off (a Horse decides its rebuys, add-ons and late entries as before)
+  [COVERED_POOL_CEILING_BOUNTY_SETTING]: COVERED_POOL_CEILING_COMPILED,
+  [COVERED_POOL_CEILING_REBUY_MTT_SETTING]: COVERED_POOL_CEILING_COMPILED,
+  [COVERED_POOL_CEILING_FREE_BUY_SETTING]: COVERED_POOL_CEILING_COMPILED,
   [OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING]: OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED,
   // retirementPace: 1000 ms is today's revisit delay after an adaptive retention pass
   [ADAPTIVE_RETIREMENT_PASS_GAP_SETTING]: ADAPTIVE_RETIREMENT_PASS_GAP_COMPILED_MS,
@@ -202,6 +216,9 @@ const ADDED_AFTER_THE_SEED: readonly string[] = [
   GUARANTEE_COUNTS_REBUY_ENTRIES_SETTING,
   FREE_ENTRY_FIELD_MIN_SETTING,
   FREE_ENTRY_FIELD_MAX_SETTING,
+  COVERED_POOL_CEILING_BOUNTY_SETTING,
+  COVERED_POOL_CEILING_REBUY_MTT_SETTING,
+  COVERED_POOL_CEILING_FREE_BUY_SETTING,
   OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING,
   ADAPTIVE_RETIREMENT_PASS_GAP_SETTING,
   ...GAME_SCOPE_KEYS,
@@ -323,6 +340,32 @@ describe('every runtime-tunable setting has a published default equal to its com
               .freeEntryField
           ).toEqual({ min: spec.min, max: spec.min + 1 });
         }
+      } else if (spec.consumer === 'tournament_horse_optional_buys') {
+        // coveredPoolCeilingsFrom (read from the store's current snapshot by the overlay guard each cycle)
+        const kind = (
+          {
+            [COVERED_POOL_CEILING_BOUNTY_SETTING]: 'bounty',
+            [COVERED_POOL_CEILING_REBUY_MTT_SETTING]: 'rebuyMtt',
+            [COVERED_POOL_CEILING_FREE_BUY_SETTING]: 'freeBuy',
+          } as const
+        )[spec.key];
+        expect(kind, spec.key).toBeDefined();
+        expect(spec.compiledDefault).toBe(COVERED_POOL_CEILING_COMPILED);
+        expect([spec.min, spec.max]).toEqual([0, COVERED_POOL_CEILING_MAX_PCT]);
+        expect(coveredPoolCeilingsFrom(COMPILED_RUNTIME_SETTINGS)).toEqual(
+          COVERED_POOL_CEILINGS_COMPILED
+        );
+        const at = (value: number) =>
+          coveredPoolCeilingsFrom({
+            values: { ...COMPILED_RUNTIME_SETTINGS.values, [spec.key]: value },
+          });
+        expect(at(COVERED_POOL_CEILING_MIN_PCT)).toEqual({
+          ...COVERED_POOL_CEILINGS_COMPILED,
+          [kind!]: COVERED_POOL_CEILING_MIN_PCT,
+        });
+        expect(at(spec.max)[kind!]).toBe(spec.max);
+        // Under 100 a covered guarantee would be refused its own cover: it reads as off.
+        expect(at(COVERED_POOL_CEILING_MIN_PCT - 1)).toEqual(COVERED_POOL_CEILINGS_COMPILED);
       } else if (spec.consumer === 'spin_board_retirement') {
         // retiredSpinBoardSlugs (read by TournamentRecurringService.checkAndLaunchSpins on each board tick)
         const slug = spec.key.slice(SPIN_BOARD_RETIRED_SETTING_PREFIX.length);

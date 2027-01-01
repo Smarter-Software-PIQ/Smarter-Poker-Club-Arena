@@ -1,0 +1,8 @@
+{
+  "path": "src/hooks/useCanCreateClubGames.ts",
+  "why": "Games of a union club are created on the union screens, so its own pages offer no link to create one.",
+  "standaloneGets": "More: the link, for its owner, co-owners and admins.",
+  "asks": {
+    "canUseStandaloneClubCreationRoute(access)": 1
+  }
+}
