@@ -35,6 +35,11 @@
  * step named SUPERSEDED_STEP before any proof starts, its own verdict job does
  * not run, and it neither continues nor breaks a streak.
  *
+ * The run itself is judged the same way (2027-01-01): a certificate cancelled
+ * before its first step was replaced while it waited in the queue. It certified
+ * nothing, so it is not the second failure in a row. One cancelled after it
+ * started may have hung, and still counts.
+ *
  * It also names the failed steps and the first error line of each failed
  * certificate job, for the alert's description. No timer and no watcher
  * (CLAUDE.md 10.85): it rides the run. It makes a fixed, small number of
@@ -76,13 +81,15 @@ export const UNKNOWN_STEP = 'The Certificate Could Not Run And Created Nothing';
  * standalone club certificate does (owner order 2026-12-31): once a day, two in a row left a broken
  * club unnoticed for about two days.
  */
-export function decide({ result, previous, firstFailure = false }) {
+export function decide({ result, previous, firstFailure = false, started = true }) {
   if (result === PASSED)
     return {
       record: true,
       reason: 'the certificate passed; a passing run may close an open episode',
     };
   if (result === 'skipped') return { record: false, reason: 'the certificate did not run' };
+  if (result === 'cancelled' && !started)
+    return { record: false, reason: 'the certificate was replaced before it started' };
   if (firstFailure && FAILED.has(result))
     return { record: true, reason: 'the certificate failed, and its first failure alarms' };
   if (previous === 'unknown')
@@ -123,6 +130,13 @@ export function certificateConclusion(jobsPayload, jobName) {
   if (conclusion === PASSED) return 'success';
   if (FAILED.has(conclusion)) return 'failure';
   return null;
+}
+
+/** True only when this run's own record shows the certificate job ended without one step. */
+export function neverStarted(jobsPayload, jobName) {
+  const jobs = jobsPayload && Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];
+  const job = jobs.filter((one) => one && one.name === jobName).pop();
+  return job?.conclusion === 'cancelled' && Array.isArray(job.steps) && job.steps.length === 0;
 }
 
 /** The lines a failed step wrote, by the log's own timestamps. A log with no usable time is kept whole. */
@@ -274,8 +288,20 @@ async function main() {
   let previous = { previous: 'unknown', error: 'no GitHub token' };
   if (token && result !== PASSED && result !== 'skipped')
     previous = await readPrevious({ token, repo, workflowFile, runId, jobName });
+  // Unreadable means started: doubt is recorded.
+  const started =
+    result !== 'cancelled' ||
+    !token ||
+    !neverStarted(
+      await api(
+        `/repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
+        token
+      ).catch(() => null),
+      jobName
+    );
   const outcome = decide({
     result,
+    started,
     previous: previous.previous,
     firstFailure: env.FIRST_FAILURE_ALERTS === 'yes',
   });
