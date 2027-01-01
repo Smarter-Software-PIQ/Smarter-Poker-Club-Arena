@@ -31,6 +31,10 @@ import {
   OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX,
 } from '../HorseOmahaBlanketRowsOffInPlo45Cash.js';
 import {
+  SPIN_BOARD_RETIRED_SETTING_PREFIX,
+  SPIN_BOARD_RETIREMENT_SLUGS,
+} from '../../services/spinBoardRetirement.js';
+import {
   VPIP_FLOOR_TEN_HAND_WINDOW_GAMES,
   VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX,
 } from '../HorseVpipFloorTenHandWindowGames.js';
@@ -48,6 +52,7 @@ export type RuntimeSettingConsumer =
   | 'tournament_horse_supply'
   | 'tournament_horse_field'
   | 'lightning_operator_events'
+  | 'spin_board_retirement'
   | 'horse_adaptive_journal';
 
 export interface RuntimeSettingSpec {
@@ -429,6 +434,18 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       consumer: 'horse_ten_hand_window_games',
       source: `HorseVpipFloorTenHandWindowGames.ts (opts.vpipFloorLimpOnlyTenHandWindowGames includes '${game}'; 0 is not listed)`,
       description: `Cash Tables Judged At Ten Hands: The Ten-Hand Window Switch Acts In ${game} (0 = Not Listed, 1 = Listed; None Listed = Every Game)`,
+    })),
+    // ---- House Spin boards no real player enters (services/spinBoardRetirement.ts): one key per board of the
+    // house catalogue; read by TournamentRecurringService on each Spin board tick ----
+    ...SPIN_BOARD_RETIREMENT_SLUGS.map((slug) => ({
+      key: SPIN_BOARD_RETIRED_SETTING_PREFIX + slug,
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'spin_board_retirement',
+      source: `spinBoardRetirement.ts SPIN_BOARD_RETIRED_COMPILED (retiredSpinBoardSlugs includes '${slug}'; 0 is the full catalogue of 2026-11-22)`,
+      description: `House Spin Board ${slug}: Retired, Not Posted Again And Closed Once Nobody Sits At It (0 = Open, 1 = Retired)`,
     })),
   ].map((spec) => Object.freeze(spec as RuntimeSettingSpec))
 );
