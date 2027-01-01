@@ -126,11 +126,22 @@ it.each([null, 'union'])(
     expect(screen.queryByRole('tab', { name: 'Mint' })).not.toBeInTheDocument();
   }
 );
-it('keeps an admin outside the owner-only dashboard bank entry', async () => {
+// An admin of a standalone club mints in its bank, like the owner (#15635). The
+// case here said the page never asks, and passed only while it had not asked yet.
+it('opens the bank of a standalone club to its admin', async () => {
   m.role = 'admin';
   m.readScope.mockResolvedValue('club');
   render(app);
+  expect(await screen.findByRole('tab', { name: 'Club Bank' })).toBeVisible();
+  expect(m.readScope).toHaveBeenCalledWith('solo');
+});
+it('keeps a manager outside the bank, without asking whose it is', async () => {
+  m.role = 'manager';
+  m.readScope.mockResolvedValue('club');
+  render(app);
   expect(await screen.findByRole('tab', { name: 'Audit' })).toBeVisible();
+  // Let every effect of the finished load run before saying what never happened.
+  await act(async () => {});
   expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
   expect(m.readScope).not.toHaveBeenCalled();
 });

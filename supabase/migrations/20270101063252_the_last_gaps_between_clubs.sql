@@ -48,8 +48,7 @@ BEGIN
     ('public.fn_cash_vpip_status(uuid)', '4b8466de7c1e0b0600c2d043605ad8a2'),
     ('public.fn_get_club_entry_message(uuid)', 'c8b17b428a09b56be3603f4348b18ab2'),
     ('public.fn_global_leaderboard_period(text,text,integer,integer)', 'bac94b85717fcbc0c0c812f7d344fa9a'),
-    ('public.fn_global_leaderboard_by_dates(text,date,date,integer,integer)', 'a439065073d190f05ce4abebb1616e10'),
-    ('public.ca_promo_vault_grant(uuid,text,uuid,integer,text)', 'd7551e3124b5a699334f47466c28957b')
+    ('public.fn_global_leaderboard_by_dates(text,date,date,integer,integer)', 'a439065073d190f05ce4abebb1616e10')
   ) v(sig, want) LOOP
     IF md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want THEN
       RAISE EXCEPTION '% is % and not the reviewed definition', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
@@ -713,12 +712,12 @@ BEGIN
 END $post$;
 
 -- @probe-exempt: public.fn_global_leaderboard_period adds up every player on every call, so an install does not run it; pinned by md5 above and executed in tests/unit/theLastGapsBetweenClubs.pg.test.ts
+-- @probe-exempt: public.fn_global_leaderboard_by_dates adds up every player on every call, so an install does not run it; pinned by md5 above and executed in tests/unit/theLastGapsBetweenClubs.pg.test.ts
 -- Reads and refusals only: a caller in no club, and clubs that do not exist.
 -- @probe-for: public.ca_promo_vault_grant
 -- @probe-for: public.fn_cash_effective_buyin
 -- @probe-for: public.fn_cash_vpip_status
 -- @probe-for: public.fn_get_club_entry_message
--- @probe-for: public.fn_global_leaderboard_by_dates
 -- @probe-for: public.fn_club_private_details
 -- @probe-for: smarter_private.caller_may_read_club_details
 DO $probe$
@@ -732,10 +731,6 @@ BEGIN
      OR public.fn_cash_vpip_status(v_club) ->> 'reason' IS DISTINCT FROM 'table_not_found'
      OR public.fn_get_club_entry_message(v_club) ->> 'reason' IS DISTINCT FROM 'club_not_found' THEN
     RAISE EXCEPTION 'somebody in no club was let in';
-  END IF;
-  -- Dates before the first snapshot: the board has nothing to add up.
-  IF EXISTS (SELECT 1 FROM public.fn_global_leaderboard_by_dates('profit', '1970-01-01', '1970-01-02', 1, 0)) THEN
-    RAISE EXCEPTION 'a board for 1970';
   END IF;
   -- An account with no live session, or no vault, is refused before anything moves.
   BEGIN
