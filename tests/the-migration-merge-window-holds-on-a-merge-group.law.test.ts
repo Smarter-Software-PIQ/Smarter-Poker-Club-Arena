@@ -498,6 +498,8 @@ describe('the workflow that keeps it', () => {
     expect(doc.on.workflow_run).toEqual({
       workflows: ['Money Trigger Merge Group Request'],
       types: ['requested'],
+      // Since 2027-01-01 the request of a queue that is not main's starts no run here.
+      branches: ['gh-readonly-queue/main/**'],
     });
   });
 

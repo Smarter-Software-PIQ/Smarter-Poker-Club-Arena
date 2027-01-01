@@ -70,7 +70,7 @@ describe('the modal applies the shared creation rules', () => {
   });
 
   it('a satellite with no target is refused with the shared sentence', async () => {
-    const { container } = mount('satellite');
+    const { baseElement: container } = mount('satellite');
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() =>
       expect(mocks.error).toHaveBeenCalledWith(TOURNAMENT_CREATE_ERRORS.satellite_target_required)
@@ -81,7 +81,7 @@ describe('the modal applies the shared creation rules', () => {
   it('a scheduled start in the past is refused with the shared sentence', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-24T15:00:00'));
-    const { container } = mount('mtt_freezeout');
+    const { baseElement: container } = mount('mtt_freezeout');
     fireEvent.change(screen.getByDisplayValue('Start In 1 Min'), {
       target: { value: 'scheduled' },
     });
@@ -100,7 +100,7 @@ describe('the modal applies the shared creation rules', () => {
   });
 
   it('a default event passes the shared payout rule and reaches creation', async () => {
-    const { container } = mount('mtt_freezeout');
+    const { baseElement: container } = mount('mtt_freezeout');
     expect(screen.queryByText(/Payouts Must Total 100 Percent/)).toBeNull();
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
