@@ -175,6 +175,8 @@ export async function putRolesBack({ svc, rpc, clubId, owner, players, note }) {
 /**
  * The roles, one after another. Nobody may be seated: run it after the games.
  * closeGame(token, tableId) closes a cash game through the game manager.
+ * openPages(who) opens every page of the club as that account and returns the
+ * ones with a fault.
  */
 export async function runStandaloneRoleCases({
   clubId,
@@ -185,6 +187,7 @@ export async function runStandaloneRoleCases({
   part,
   step,
   closeGame,
+  openPages,
 }) {
   const { owner, A, B, C } = players;
   const club = { svc, rpc, clubId, owner };
@@ -323,6 +326,13 @@ export async function runStandaloneRoleCases({
           /not permitted/i,
         ],
       });
+      const [coOwnerPages, agentPages] = await Promise.all([openPages(A), openPages(B)]);
+      step(
+        'roles: every page of the club answers the co-owner',
+        !coOwnerPages.length,
+        coOwnerPages
+      );
+      step('roles: every page of the club answers the agent', !agentPages.length, agentPages);
       refusals('the player runs nothing', {
         'open a game': [await openGame(C), /NOT_AUTHORIZED/],
         'read the bank': [await readBank(C), /restricted/i],

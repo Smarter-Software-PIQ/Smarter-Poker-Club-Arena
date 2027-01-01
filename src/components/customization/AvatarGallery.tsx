@@ -45,7 +45,7 @@ import { useVIPStatus } from '../../hooks/useVIP';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
-import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { AvatarHead } from './AvatarHead';
 import { reportError } from '../../utils/errorReporter';
 import { AvatarCustomizer } from './AvatarCustomizer';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
@@ -121,6 +121,11 @@ export function AvatarGallery({
   const [reloadKey, setReloadKey] = useState(0);
   const [showQuickAvatar, setShowQuickAvatar] = useState(false);
   const [search, setSearch] = useState('');
+  /* Set by the tap, not by focus: the preview folds away for it, and moving the
+     page between a finger's press and its click would hand the click to a tile.
+     It stays folded until a tab is tapped, for the same reason. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const query = search.trim().toLowerCase();
   const prevGalleryTabRef = useRef(activeTab);
   useEffect(() => {
     if (prevGalleryTabRef.current !== activeTab) {
@@ -129,6 +134,14 @@ export function AvatarGallery({
     }
   }, [activeTab]);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  // A new tab starts at its first avatar, with the tabs where they were.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const top = previewRef.current?.offsetHeight ?? 0;
+    if (scroller && scroller.scrollTop > top) scroller.scrollTop = top;
+  }, [activeTab]);
 
   // ── Style tab: frames + auras ───────────────────────────────────────────
   const [cosmetics, setCosmetics] = useState<(AvatarCosmetic & { isOwned: boolean })[]>([]);
@@ -164,6 +177,7 @@ export function AvatarGallery({
   useEffect(() => {
     if (!isOpen) {
       setSearch('');
+      setSearchOpen(false);
       setCreating(false);
       return;
     }
@@ -466,9 +480,18 @@ export function AvatarGallery({
           : activeTab === 'custom'
             ? myAvatars
             : [];
-    const query = search.trim().toLowerCase();
-    return query ? source.filter((avatar) => avatar.name.toLowerCase().includes(query)) : source;
-  }, [activeTab, freeAvatars, vipAvatars, myAvatars, search]);
+    if (!query) return source;
+    /* A search covers every avatar, the open tab's first. Searching one tab told
+       a player looking for the wolf from Presets that there was none. */
+    const words = query.split(/\s+/);
+    const everywhere = new Set([...source, ...freeAvatars, ...vipAvatars, ...myAvatars]);
+    return [...everywhere].filter((avatar) => {
+      const text = ` ${avatar.name} ${avatar.keywords ?? ''}`.toLowerCase();
+      return words.every(
+        (word) => text.includes(` ${word}`) || avatar.name.toLowerCase().includes(word)
+      );
+    });
+  }, [activeTab, freeAvatars, vipAvatars, myAvatars, query]);
 
   const saveAvatar = useCallback(
     async (newUrl: string, previousUrl: string) => {
@@ -661,6 +684,12 @@ export function AvatarGallery({
     safeClose();
   }, [safeClose]);
 
+  const openTab = (tab: GalleryTab) => {
+    setSearch('');
+    setSearchOpen(false);
+    setActiveTab(tab);
+  };
+
   const handleTabKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>, tab: GalleryTab) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -710,7 +739,7 @@ export function AvatarGallery({
   }
   const unchanged = samePortrait(selectedAvatar, currentAvatarUrl);
   /** Did the source behind the ACTIVE tab fail, as opposed to return nothing? */
-  const tabFailed = activeTab === 'custom' ? customFailed : presetsFailed;
+  const tabFailed = activeTab === 'custom' && !query ? customFailed : presetsFailed;
 
   const content = (
     <div className="avatar-gallery-overlay" onClick={safeClose}>
@@ -729,7 +758,10 @@ export function AvatarGallery({
             <h3 id="avatar-gallery-title" className="ag-title">
               Avatar Gallery
             </h3>
-            <p className="ag-subtitle">Choose From Your 97-Avatar Library And Live Styles</p>
+            <p className="ag-subtitle">
+              Choose From {freeAvatars.length + vipAvatars.length} Avatars And {cosmetics.length}{' '}
+              Live Styles
+            </p>
           </div>
           <button
             type="button"
@@ -738,153 +770,437 @@ export function AvatarGallery({
             disabled={isBusy}
             aria-label="Close"
           >
-            &times;
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 4 20 20M20 4 4 20" />
+            </svg>
           </button>
         </div>
 
-        {/* Current vs selected */}
-        <div className="ag-preview">
-          <div className="ag-preview__current">
-            <img
-              decoding="async"
-              src={getAvatarWithFallback(currentAvatarUrl, userId, 'Current')}
-              alt="Current Avatar"
-              className="ag-preview__img ag-preview__img--current"
-              onError={handleAvatarImageError}
-            />
-            {/* The equipped frame/aura is drawn on BOTH previews, not just the
+        {/* One scroller for everything between the title and Done. The preview
+            and the search used to hold still above the grid, which left a phone
+            about two hundred pixels for the avatars. Only the tabs stay. */}
+        <div
+          className={`ag-scroll${searchOpen || query ? ' ag-scroll--searching' : ''}`}
+          ref={scrollRef}
+        >
+          {/* Current vs selected */}
+          <div className="ag-preview" ref={previewRef}>
+            <div className="ag-preview__current">
+              <span className="ag-preview__box">
+                <AvatarHead
+                  url={currentAvatarUrl}
+                  seed={userId}
+                  name="Current"
+                  alt="Current Avatar"
+                  eager
+                />
+                {/* The equipped frame/aura is drawn on BOTH previews, not just the
                 pending one: a player changing only their frame leaves the two
                 images identical otherwise, and the whole point of this row is
                 showing the difference. */}
-            <AvatarCosmetics frame={equippedFrame} aura={equippedAura} />
-            <span className="ag-preview__label">Current</span>
+                <AvatarCosmetics frame={equippedFrame} aura={equippedAura} />
+              </span>
+              <span className="ag-preview__label">Current</span>
+            </div>
+            <div className="ag-preview__arrow" aria-hidden="true">
+              &rarr;
+            </div>
+            <div className="ag-preview__selected">
+              <span className="ag-preview__box ag-preview__box--selected">
+                <AvatarHead
+                  url={selectedAvatar}
+                  seed={userId}
+                  name="Selected"
+                  alt="Selected Avatar"
+                  eager
+                />
+                <AvatarCosmetics frame={equippedFrame} aura={equippedAura} />
+              </span>
+              <span className="ag-preview__label">{unchanged ? 'Unchanged' : 'New'}</span>
+            </div>
+            <div className="ag-preview__status" aria-live="polite">
+              <span className={saving || savingCosmetic ? 'is-saving' : ''} />
+              {saving || savingCosmetic ? 'Saving Live Change' : 'Changes Apply Instantly'}
+            </div>
           </div>
-          <div className="ag-preview__arrow" aria-hidden="true">
-            &rarr;
-          </div>
-          <div className="ag-preview__selected">
-            <img
-              decoding="async"
-              src={getAvatarWithFallback(selectedAvatar, userId, 'Selected')}
-              alt="Selected Avatar"
-              className="ag-preview__img ag-preview__img--selected"
-              onError={handleAvatarImageError}
-            />
-            <AvatarCosmetics frame={equippedFrame} aura={equippedAura} />
-            <span className="ag-preview__label">{unchanged ? 'Unchanged' : 'New'}</span>
-          </div>
-          <div className="ag-preview__status" aria-live="polite">
-            <span className={saving || savingCosmetic ? 'is-saving' : ''} />
-            {saving || savingCosmetic ? 'Saving Live Change' : 'Changes Apply Instantly'}
-          </div>
-        </div>
 
-        {/* Quick actions.
+          {/* Quick actions.
             "Use Profile Photo" lived here until 2026-08-21. It pulled the photo
             from the account the player signed in with (Google, via auth user
             metadata) and wrote that external URL into profiles.avatar_url —
             a profile picture by a different route than the upload tab, and
             removed for the same reason. */}
-        {CUSTOM_AVATAR_CREATION_OPEN && (
-          <div className="ag-actions">
+          {CUSTOM_AVATAR_CREATION_OPEN && (
+            <div className="ag-actions">
+              <button
+                className="ag-action ag-action--quick"
+                onClick={() => {
+                  haptic.light();
+                  setShowQuickAvatar((v) => !v);
+                }}
+                aria-expanded={showQuickAvatar}
+              >
+                {showQuickAvatar ? 'Close Quick Avatar' : 'Quick Avatar'}
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                className="ag-action ag-action--vip"
+                onClick={handleCreateVipAvatar}
+              >
+                {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
+              </button>
+            </div>
+          )}
+
+          {CUSTOM_AVATAR_CREATION_OPEN && showQuickAvatar && (
+            <div className="ag-quick">
+              <AvatarCustomizer
+                userId={userId}
+                currentAvatar={selectedAvatar}
+                onSaved={handleQuickAvatarSaved}
+              />
+            </div>
+          )}
+
+          {/* Tabs */}
+          <div className="ag-tabs" role="tablist" aria-label="Avatar Gallery Categories">
             <button
-              className="ag-action ag-action--quick"
-              onClick={() => {
-                haptic.light();
-                setShowQuickAvatar((v) => !v);
-              }}
-              aria-expanded={showQuickAvatar}
+              id="avatar-tab-free"
+              className={`ag-tab ${activeTab === 'free' ? 'ag-tab--active' : ''}`}
+              onClick={() => openTab('free')}
+              role="tab"
+              aria-selected={activeTab === 'free'}
+              aria-controls="avatar-gallery-panel"
+              tabIndex={activeTab === 'free' ? 0 : -1}
+              onKeyDown={(event) => handleTabKeyDown(event, 'free')}
             >
-              {showQuickAvatar ? 'Close Quick Avatar' : 'Quick Avatar'}
+              Presets ({freeAvatars.length})
             </button>
             <button
-              type="button"
-              disabled={isBusy}
-              className="ag-action ag-action--vip"
-              onClick={handleCreateVipAvatar}
+              id="avatar-tab-vip"
+              className={`ag-tab ${activeTab === 'vip' ? 'ag-tab--active' : ''}`}
+              onClick={() => openTab('vip')}
+              role="tab"
+              aria-selected={activeTab === 'vip'}
+              aria-controls="avatar-gallery-panel"
+              tabIndex={activeTab === 'vip' ? 0 : -1}
+              onKeyDown={(event) => handleTabKeyDown(event, 'vip')}
             >
-              {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
+              VIP ({vipAvatars.length})
+            </button>
+            <button
+              id="avatar-tab-custom"
+              className={`ag-tab ${activeTab === 'custom' ? 'ag-tab--active' : ''}`}
+              onClick={() => openTab('custom')}
+              role="tab"
+              aria-selected={activeTab === 'custom'}
+              aria-controls="avatar-gallery-panel"
+              tabIndex={activeTab === 'custom' ? 0 : -1}
+              onKeyDown={(event) => handleTabKeyDown(event, 'custom')}
+            >
+              Mine ({myAvatars.length})
+            </button>
+            <button
+              id="avatar-tab-style"
+              className={`ag-tab ${activeTab === 'style' ? 'ag-tab--active' : ''}`}
+              onClick={() => openTab('style')}
+              role="tab"
+              aria-selected={activeTab === 'style'}
+              aria-controls="avatar-gallery-panel"
+              tabIndex={activeTab === 'style' ? 0 : -1}
+              onKeyDown={(event) => handleTabKeyDown(event, 'style')}
+            >
+              Style ({frames.length + auras.length})
             </button>
           </div>
-        )}
 
-        {CUSTOM_AVATAR_CREATION_OPEN && showQuickAvatar && (
-          <div className="ag-quick">
-            <AvatarCustomizer
-              userId={userId}
-              currentAvatar={selectedAvatar}
-              onSaved={handleQuickAvatarSaved}
-            />
+          {activeTab !== 'style' && (
+            <label className="ag-search">
+              <span className="sr-only">Search Avatars</span>
+              <input
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                value={search}
+                enterKeyHint="search"
+                onChange={(event) => setSearch(event.target.value)}
+                onClick={() => setSearchOpen(true)}
+                onKeyDown={(event) => {
+                  // The phone's Search key: put the keyboard away, show the results.
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+                placeholder="Search All Avatars"
+              />
+              <span aria-hidden="true">⌕</span>
+            </label>
+          )}
+          {activeTab !== 'style' && query && !loading && filteredAvatars.length > 0 && (
+            <p className="ag-found" role="status">
+              {filteredAvatars.length} {filteredAvatars.length === 1 ? 'Avatar' : 'Avatars'} Found
+            </p>
+          )}
+
+          {/* Grid. The fourth tab here was Upload: a drop zone and a file input
+            that pushed a photo to the `avatars` storage bucket. Removed
+            2026-08-21 — players choose from the library or generate a custom
+            avatar, and AvatarService.isLibraryAvatarUrl now refuses anything
+            else at the write point, so this is the affordance going away rather
+            than the rule itself. */}
+          <div
+            id="avatar-gallery-panel"
+            className="ag-content"
+            role="tabpanel"
+            aria-labelledby={`avatar-tab-${activeTab}`}
+          >
+            {CUSTOM_AVATAR_CREATION_OPEN &&
+              knownNotVip &&
+              !!userId &&
+              activeTab !== 'style' &&
+              !search && <AvatarExamples onCreate={handleCreateVipAvatar} />}
+            {activeTab === 'style' ? (
+              cosmeticsLoading ? (
+                <div className="ag-empty">Loading Styles...</div>
+              ) : !cosmeticsOk ? (
+                /* Ownership is UNKNOWN. Not rendered as "you own nothing" — that
+                 is the empty-success-state defect, and here it would tell a
+                 paying member their VIP frames were never real. */
+                <div className="ag-empty ag-empty--error" role="alert">
+                  <p className="ag-empty__msg">Your Frames And Auras Could Not Be Loaded.</p>
+                  <button
+                    className="ag-retry"
+                    onClick={() => {
+                      haptic.light();
+                      setReloadKey((k) => k + 1);
+                    }}
+                  >
+                    Try Again
+                  </button>
+                </div>
+              ) : (
+                <div className="ag-style">
+                  <div className="ag-style__summary">
+                    <span>{frames.length + auras.length} Live Styles</span>
+                    <strong>Tap Any Owned Design To Apply It Instantly</strong>
+                  </div>
+                  {(
+                    [
+                      {
+                        kind: 'frame' as CosmeticKind,
+                        kindLabel: 'Frame',
+                        label: 'Frames',
+                        items: frames,
+                        equipped: equippedFrame,
+                      },
+                      {
+                        kind: 'aura' as CosmeticKind,
+                        kindLabel: 'Aura',
+                        label: 'Auras',
+                        items: auras,
+                        equipped: equippedAura,
+                      },
+                    ] as const
+                  ).map((group) => (
+                    <section className="ag-style__group" key={group.kind}>
+                      <h4 className="ag-style__heading">
+                        {group.label} <span>{group.items.length} Designs + None</span>
+                      </h4>
+                      <div className="ag-style__row">
+                        {/* "None" is a real choice and gets a real tile. Without
+                          it the only way to take a frame off would be to guess
+                          that tapping the equipped one toggles it. */}
+                        <button
+                          type="button"
+                          className={`ag-style__tile ${group.equipped === null ? 'ag-style__tile--selected' : ''}`}
+                          disabled={savingCosmetic}
+                          onClick={() => equipCosmetic(group.kind, null)}
+                          aria-pressed={group.equipped === null}
+                        >
+                          <span
+                            className="ag-style__swatch ag-style__swatch--none"
+                            aria-hidden="true"
+                          >
+                            <AvatarHead url={selectedAvatar} seed={userId} name="None" alt="" />
+                          </span>
+                          <span className="ag-style__name">None</span>
+                        </button>
+
+                        {group.items.map((cosmetic) => {
+                          const isSelected = group.equipped === cosmetic.id;
+                          const isLocked = !cosmetic.isOwned;
+                          return (
+                            <button
+                              type="button"
+                              key={cosmetic.id}
+                              className={[
+                                'ag-style__tile',
+                                isSelected ? 'ag-style__tile--selected' : '',
+                                isLocked ? 'ag-style__tile--locked' : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              disabled={savingCosmetic}
+                              aria-pressed={isSelected}
+                              aria-label={`${cosmetic.label} ${group.kindLabel}${
+                                isLocked
+                                  ? ', Premium; Active VIP, Club-Shop, Or Reward Unlock Required'
+                                  : ', Owned'
+                              }`}
+                              title={
+                                isLocked
+                                  ? `${cosmetic.label} (Active VIP, Club-Shop, Or Reward Unlock Required)`
+                                  : cosmetic.label
+                              }
+                              onClick={() => {
+                                /* Locked tiles still respond. A tile that does
+                                 nothing on tap is indistinguishable from a dead
+                                 one, which is the note already written against
+                                 the avatar grid above. Say why instead. */
+                                if (isLocked) {
+                                  haptic.light();
+                                  setNotice(
+                                    withVipUpgradePrice(
+                                      'Premium Frames And Auras Require Active VIP, A Club-Shop Purchase, Or A Separate Reward Unlock.',
+                                      vipPriceNote
+                                    )
+                                  );
+                                  return;
+                                }
+                                equipCosmetic(group.kind, cosmetic.id);
+                              }}
+                            >
+                              {/* The real cosmetic on the player's own head. There
+                                is no artwork file to show: these are CSS. */}
+                              <span className="ag-style__swatch" aria-hidden="true">
+                                <AvatarHead
+                                  url={selectedAvatar}
+                                  seed={userId}
+                                  name="Style"
+                                  alt=""
+                                />
+                                <AvatarCosmetics
+                                  frame={group.kind === 'frame' ? cosmetic.id : null}
+                                  aura={group.kind === 'aura' ? cosmetic.id : null}
+                                />
+                              </span>
+                              <span
+                                className={`ag-style__tier ${isLocked ? 'ag-style__tier--locked' : ''}`}
+                              >
+                                {cosmetic.tier === 'free' ? 'Free' : isLocked ? 'Premium' : 'Owned'}
+                              </span>
+                              <span className="ag-style__name">{cosmetic.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )
+            ) : loading ? (
+              <div className="ag-empty">Loading Avatars...</div>
+            ) : filteredAvatars.length === 0 && tabFailed ? (
+              /* A source that did not answer is NOT an empty source. This branch
+               exists because both used to print the same calm sentence, so a
+               dead API read to the player as "there is nothing here". */
+              <div className="ag-empty ag-empty--error" role="alert">
+                <p className="ag-empty__msg">
+                  {activeTab === 'custom'
+                    ? 'Your Avatars Could Not Be Loaded.'
+                    : 'The Avatar Library Could Not Be Loaded.'}
+                </p>
+                <button
+                  className="ag-retry"
+                  onClick={() => {
+                    haptic.light();
+                    setReloadKey((k) => k + 1);
+                  }}
+                >
+                  Try Again
+                </button>
+              </div>
+            ) : filteredAvatars.length === 0 ? (
+              <div className="ag-empty">
+                {query
+                  ? 'No Avatars Match Your Search.'
+                  : activeTab === 'custom'
+                    ? CUSTOM_AVATAR_CREATION_OPEN
+                      ? 'No Saved Avatars Yet. Create One Above.'
+                      : 'No Saved Avatars.'
+                    : activeTab === 'vip'
+                      ? 'No VIP Avatars Available.'
+                      : 'No Preset Avatars Available.'}
+              </div>
+            ) : (
+              <div className="ag-grid">
+                {filteredAvatars.map((avatar) => {
+                  const isSelected = samePortrait(selectedAvatar, avatar.imageUrl);
+                  const isLocked = avatar.category === 'vip' && !isVip && !avatar.isOwned;
+                  /* VIP art the player owns outright rather than through the
+                   badge. Worth its own mark: otherwise a purchased avatar is
+                   visually identical to one that merely happens to be
+                   unlocked because the player is currently VIP. */
+                  const isUnlockedByPurchase =
+                    avatar.category === 'vip' && !isVip && avatar.isOwned;
+
+                  return (
+                    <button
+                      type="button"
+                      key={avatar.id}
+                      className={[
+                        'ag-item',
+                        isSelected ? 'ag-item--selected' : '',
+                        isLocked ? 'ag-item--locked' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onClick={() => handleSelect(avatar)}
+                      aria-pressed={isSelected}
+                      aria-label={`${avatar.name}${
+                        isLocked
+                          ? avatar.vipOnly
+                            ? ', Active VIP Required'
+                            : ', Premium; Active VIP, Club-Shop, Or Reward Unlock Required'
+                          : isUnlockedByPurchase
+                            ? ', Owned'
+                            : ''
+                      }`}
+                      title={
+                        isLocked
+                          ? avatar.vipOnly
+                            ? `${avatar.name} (Active VIP Required)`
+                            : `${avatar.name} (Active VIP, Club-Shop, Or Reward Unlock Required)`
+                          : avatar.name
+                      }
+                    >
+                      {/* The head the table shows. imageUrl stays the canonical
+                        asset that gets saved to the profile. */}
+                      <AvatarHead
+                        url={avatar.thumbUrl || avatar.imageUrl}
+                        seed={avatar.id}
+                        name={avatar.name}
+                        alt={avatar.name}
+                      />
+                      {isLocked && (
+                        <div className="ag-item__lock">
+                          {avatar.vipOnly ? 'VIP Only' : 'Premium'}
+                        </div>
+                      )}
+                      {isUnlockedByPurchase && !isSelected && (
+                        <div className="ag-item__owned">Owned</div>
+                      )}
+                      {isSelected && !isLocked && <div className="ag-item__check">&#10003;</div>}
+                      <span className="ag-item__name">{avatar.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
-
-        {/* Tabs */}
-        <div className="ag-tabs" role="tablist" aria-label="Avatar Gallery Categories">
-          <button
-            id="avatar-tab-free"
-            className={`ag-tab ${activeTab === 'free' ? 'ag-tab--active' : ''}`}
-            onClick={() => setActiveTab('free')}
-            role="tab"
-            aria-selected={activeTab === 'free'}
-            aria-controls="avatar-gallery-panel"
-            tabIndex={activeTab === 'free' ? 0 : -1}
-            onKeyDown={(event) => handleTabKeyDown(event, 'free')}
-          >
-            Presets ({freeAvatars.length})
-          </button>
-          <button
-            id="avatar-tab-vip"
-            className={`ag-tab ${activeTab === 'vip' ? 'ag-tab--active' : ''}`}
-            onClick={() => setActiveTab('vip')}
-            role="tab"
-            aria-selected={activeTab === 'vip'}
-            aria-controls="avatar-gallery-panel"
-            tabIndex={activeTab === 'vip' ? 0 : -1}
-            onKeyDown={(event) => handleTabKeyDown(event, 'vip')}
-          >
-            VIP ({vipAvatars.length})
-          </button>
-          <button
-            id="avatar-tab-custom"
-            className={`ag-tab ${activeTab === 'custom' ? 'ag-tab--active' : ''}`}
-            onClick={() => setActiveTab('custom')}
-            role="tab"
-            aria-selected={activeTab === 'custom'}
-            aria-controls="avatar-gallery-panel"
-            tabIndex={activeTab === 'custom' ? 0 : -1}
-            onKeyDown={(event) => handleTabKeyDown(event, 'custom')}
-          >
-            Mine ({myAvatars.length})
-          </button>
-          <button
-            id="avatar-tab-style"
-            className={`ag-tab ${activeTab === 'style' ? 'ag-tab--active' : ''}`}
-            onClick={() => setActiveTab('style')}
-            role="tab"
-            aria-selected={activeTab === 'style'}
-            aria-controls="avatar-gallery-panel"
-            tabIndex={activeTab === 'style' ? 0 : -1}
-            onKeyDown={(event) => handleTabKeyDown(event, 'style')}
-          >
-            Style ({frames.length + auras.length})
-          </button>
         </div>
 
-        {activeTab !== 'style' && (
-          <label className="ag-search">
-            <span className="sr-only">Search Avatars</span>
-            <input
-              type="search"
-              autoComplete="off"
-              spellCheck={false}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search This Collection"
-            />
-            <span aria-hidden="true">⌕</span>
-          </label>
-        )}
-
+        {/* Outside the scroller: a locked avatar is usually tapped far down the
+            grid, and the reason has to be on screen when it is. */}
         {activeTab === 'custom' && customFailed && !loading && filteredAvatars.length > 0 && (
           <div className="ag-notice" role="alert">
             Some Saved Avatars Could Not Be Loaded.{' '}
@@ -898,261 +1214,6 @@ export function AvatarGallery({
             {notice}
           </div>
         )}
-
-        {/* Grid. The fourth tab here was Upload: a drop zone and a file input
-            that pushed a photo to the `avatars` storage bucket. Removed
-            2026-08-21 — players choose from the library or generate a custom
-            avatar, and AvatarService.isLibraryAvatarUrl now refuses anything
-            else at the write point, so this is the affordance going away rather
-            than the rule itself. */}
-        <div
-          id="avatar-gallery-panel"
-          className="ag-content"
-          role="tabpanel"
-          aria-labelledby={`avatar-tab-${activeTab}`}
-        >
-          {CUSTOM_AVATAR_CREATION_OPEN &&
-            knownNotVip &&
-            !!userId &&
-            activeTab !== 'style' &&
-            !search && <AvatarExamples onCreate={handleCreateVipAvatar} />}
-          {activeTab === 'style' ? (
-            cosmeticsLoading ? (
-              <div className="ag-empty">Loading Styles...</div>
-            ) : !cosmeticsOk ? (
-              /* Ownership is UNKNOWN. Not rendered as "you own nothing" — that
-                 is the empty-success-state defect, and here it would tell a
-                 paying member their VIP frames were never real. */
-              <div className="ag-empty ag-empty--error" role="alert">
-                <p className="ag-empty__msg">Your Frames And Auras Could Not Be Loaded.</p>
-                <button
-                  className="ag-retry"
-                  onClick={() => {
-                    haptic.light();
-                    setReloadKey((k) => k + 1);
-                  }}
-                >
-                  Try Again
-                </button>
-              </div>
-            ) : (
-              <div className="ag-style">
-                <div className="ag-style__summary">
-                  <span>{frames.length + auras.length} Live Styles</span>
-                  <strong>Tap Any Owned Design To Apply It Instantly</strong>
-                </div>
-                {(
-                  [
-                    {
-                      kind: 'frame' as CosmeticKind,
-                      kindLabel: 'Frame',
-                      label: 'Frames',
-                      items: frames,
-                      equipped: equippedFrame,
-                    },
-                    {
-                      kind: 'aura' as CosmeticKind,
-                      kindLabel: 'Aura',
-                      label: 'Auras',
-                      items: auras,
-                      equipped: equippedAura,
-                    },
-                  ] as const
-                ).map((group) => (
-                  <section className="ag-style__group" key={group.kind}>
-                    <h4 className="ag-style__heading">
-                      {group.label} <span>{group.items.length} Designs + None</span>
-                    </h4>
-                    <div className="ag-style__row">
-                      {/* "None" is a real choice and gets a real tile. Without
-                          it the only way to take a frame off would be to guess
-                          that tapping the equipped one toggles it. */}
-                      <button
-                        type="button"
-                        className={`ag-style__tile ${group.equipped === null ? 'ag-style__tile--selected' : ''}`}
-                        disabled={savingCosmetic}
-                        onClick={() => equipCosmetic(group.kind, null)}
-                        aria-pressed={group.equipped === null}
-                      >
-                        <span
-                          className="ag-style__swatch ag-style__swatch--none"
-                          aria-hidden="true"
-                        >
-                          &#8709;
-                        </span>
-                        <span className="ag-style__name">None</span>
-                      </button>
-
-                      {group.items.map((cosmetic) => {
-                        const isSelected = group.equipped === cosmetic.id;
-                        const isLocked = !cosmetic.isOwned;
-                        return (
-                          <button
-                            type="button"
-                            key={cosmetic.id}
-                            className={[
-                              'ag-style__tile',
-                              isSelected ? 'ag-style__tile--selected' : '',
-                              isLocked ? 'ag-style__tile--locked' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                            disabled={savingCosmetic}
-                            aria-pressed={isSelected}
-                            aria-label={`${cosmetic.label} ${group.kindLabel}${
-                              isLocked
-                                ? ', Premium; Active VIP, Club-Shop, Or Reward Unlock Required'
-                                : ', Owned'
-                            }`}
-                            title={
-                              isLocked
-                                ? `${cosmetic.label} (Active VIP, Club-Shop, Or Reward Unlock Required)`
-                                : cosmetic.label
-                            }
-                            onClick={() => {
-                              /* Locked tiles still respond. A tile that does
-                                 nothing on tap is indistinguishable from a dead
-                                 one, which is the note already written against
-                                 the avatar grid above. Say why instead. */
-                              if (isLocked) {
-                                haptic.light();
-                                setNotice(
-                                  withVipUpgradePrice(
-                                    'Premium Frames And Auras Require Active VIP, A Club-Shop Purchase, Or A Separate Reward Unlock.',
-                                    vipPriceNote
-                                  )
-                                );
-                                return;
-                              }
-                              equipCosmetic(group.kind, cosmetic.id);
-                            }}
-                          >
-                            {/* The swatch IS the cosmetic, drawn on a neutral
-                                disc. There is no artwork file to show: these
-                                are CSS, so the preview is the real thing at
-                                tile size rather than a picture of it. */}
-                            <span className="ag-style__swatch" aria-hidden="true">
-                              <AvatarCosmetics
-                                frame={group.kind === 'frame' ? cosmetic.id : null}
-                                aura={group.kind === 'aura' ? cosmetic.id : null}
-                              />
-                            </span>
-                            <span
-                              className={`ag-style__tier ${isLocked ? 'ag-style__tier--locked' : ''}`}
-                            >
-                              {cosmetic.tier === 'free' ? 'Free' : isLocked ? 'Premium' : 'Owned'}
-                            </span>
-                            <span className="ag-style__name">{cosmetic.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-                ))}
-              </div>
-            )
-          ) : loading ? (
-            <div className="ag-empty">Loading Avatars...</div>
-          ) : filteredAvatars.length === 0 && tabFailed ? (
-            /* A source that did not answer is NOT an empty source. This branch
-               exists because both used to print the same calm sentence, so a
-               dead API read to the player as "there is nothing here". */
-            <div className="ag-empty ag-empty--error" role="alert">
-              <p className="ag-empty__msg">
-                {activeTab === 'custom'
-                  ? 'Your Avatars Could Not Be Loaded.'
-                  : 'The Avatar Library Could Not Be Loaded.'}
-              </p>
-              <button
-                className="ag-retry"
-                onClick={() => {
-                  haptic.light();
-                  setReloadKey((k) => k + 1);
-                }}
-              >
-                Try Again
-              </button>
-            </div>
-          ) : filteredAvatars.length === 0 ? (
-            <div className="ag-empty">
-              {search.trim()
-                ? 'No Avatars Match Your Search.'
-                : activeTab === 'custom'
-                  ? CUSTOM_AVATAR_CREATION_OPEN
-                    ? 'No Saved Avatars Yet. Create One Above.'
-                    : 'No Saved Avatars.'
-                  : activeTab === 'vip'
-                    ? 'No VIP Avatars Available.'
-                    : 'No Preset Avatars Available.'}
-            </div>
-          ) : (
-            <div className="ag-grid">
-              {filteredAvatars.map((avatar) => {
-                const isSelected = samePortrait(selectedAvatar, avatar.imageUrl);
-                const isLocked = avatar.category === 'vip' && !isVip && !avatar.isOwned;
-                /* VIP art the player owns outright rather than through the
-                   badge. Worth its own mark: otherwise a purchased avatar is
-                   visually identical to one that merely happens to be
-                   unlocked because the player is currently VIP. */
-                const isUnlockedByPurchase = avatar.category === 'vip' && !isVip && avatar.isOwned;
-
-                return (
-                  <button
-                    type="button"
-                    key={avatar.id}
-                    className={[
-                      'ag-item',
-                      isSelected ? 'ag-item--selected' : '',
-                      isLocked ? 'ag-item--locked' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    onClick={() => handleSelect(avatar)}
-                    aria-pressed={isSelected}
-                    aria-label={`${avatar.name}${
-                      isLocked
-                        ? avatar.vipOnly
-                          ? ', Active VIP Required'
-                          : ', Premium; Active VIP, Club-Shop, Or Reward Unlock Required'
-                        : isUnlockedByPurchase
-                          ? ', Owned'
-                          : ''
-                    }`}
-                    title={
-                      isLocked
-                        ? avatar.vipOnly
-                          ? `${avatar.name} (Active VIP Required)`
-                          : `${avatar.name} (Active VIP, Club-Shop, Or Reward Unlock Required)`
-                        : avatar.name
-                    }
-                  >
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      /* Tiles render the lightweight derivative when one
-                           exists; imageUrl stays the canonical asset that gets
-                           saved to the profile. */
-                      src={getAvatarWithFallback(
-                        avatar.thumbUrl || avatar.imageUrl,
-                        avatar.id,
-                        avatar.name
-                      )}
-                      alt={avatar.name}
-                      className="ag-item__img"
-                      onError={handleAvatarImageError}
-                    />
-                    {isLocked && (
-                      <div className="ag-item__lock">{avatar.vipOnly ? 'VIP Only' : 'Premium'}</div>
-                    )}
-                    {isUnlockedByPurchase && <div className="ag-item__owned">Owned</div>}
-                    {isSelected && !isLocked && <div className="ag-item__check">&#10003;</div>}
-                    <span className="ag-item__name">{avatar.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
 
         {/* Apply */}
         <div className="ag-footer">
