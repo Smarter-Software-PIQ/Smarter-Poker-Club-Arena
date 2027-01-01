@@ -27,7 +27,11 @@ const SERVICES: Record<string, string> = {
     export const watchProfilePresence=(ids,cb)=>{const t=setTimeout(()=>cb(new Map(ids.map((id)=>[id,window.fx.onlineNow.includes(id)]))),window.fx.presenceMs);return()=>clearTimeout(t)};
     export const onlineNow=()=>false;export const useOnlineNow=()=>false;`,
   'lib/clubLiveSeats': `export const recheckClubLiveSeats=()=>{};
-    export const watchClubLiveSeats=(_c,cb)=>{const t=setTimeout(()=>cb(new Map(),[]),window.fx.presenceMs);return()=>clearTimeout(t)};`,
+    export const watchClubLiveSeats=(_c,cb)=>{const t=setTimeout(()=>cb(new Map(),[]),window.fx.presenceMs);return()=>clearTimeout(t)};
+    export const watchClubMemberLocations=()=>()=>{};
+    export const setClubLiveFastRefresh=()=>{};
+    export const LIVE_FAST_REFRESH_MS=15000;
+    export const readClubRosterLive=async()=>({seats:[],locations:new Map(),showLocations:true});`,
   'services/ClubRosterService': `
     const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
     const rows=()=>Array.from({length:727},(_,i)=>{
