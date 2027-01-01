@@ -25,7 +25,7 @@ import {
 } from './HorseHoldemTournamentAllInCall.js';
 import {
   allInCallField,
-  priceAllInCallOnPrize,
+  priceAllInCallWithReads,
   type AllInAnswerRole,
   type AllInCallPrice,
   type AllInCallReads,
@@ -169,15 +169,15 @@ const says = (p: AllInCallPrice): boolean => p.verdict === 'fold' && p.clear;
 export function priceAllInCallForBoth(s: AllInCallSpot): AllInCallBothPrice | null {
   if (!(s.heroTotal > 0)) return null;
   const field = allInCallField(s);
-  const horses = priceAllInCallOnPrize(s, ALL_IN_CALL_READS.horses, field);
+  const horses = priceAllInCallWithReads(s, ALL_IN_CALL_READS.horses, field);
   if (horses === null) return null;
   if (!says(horses)) return { horses, people: null, mixed: [], verdict: 'stands' };
-  const people = priceAllInCallOnPrize(s, ALL_IN_CALL_READS.people, field);
+  const people = priceAllInCallWithReads(s, ALL_IN_CALL_READS.people, field);
   if (people === null) return null;
   if (!says(people)) return { horses, people, mixed: [], verdict: 'stands' };
   const both: AllInCallPrice[] = [];
   for (const reads of ALL_IN_CALL_MIXED_READS) {
-    const p = priceAllInCallOnPrize(s, reads, field);
+    const p = priceAllInCallWithReads(s, reads, field);
     if (p === null) return null;
     both.push(p);
   }

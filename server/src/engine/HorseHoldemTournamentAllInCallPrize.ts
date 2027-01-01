@@ -212,10 +212,19 @@ export function allInCallField(s: AllInCallSpot): PrizeValue {
   return new PrizeValue(s.field, s.payouts, everyone.length - 1, total / live);
 }
 
-/** The price, or null where it cannot be had (more than three opponents, no measured range, a degenerate field). */
+/** The price on the predecessor's pooled tables (or the supplied reads). */
 export function priceAllInCallOnPrize(
   s: AllInCallSpot,
   reads: AllInCallReads = POOLED_READS,
+  shared: PrizeValue | null = null
+): AllInCallPrice | null {
+  return priceAllInCallWithReads(s, reads, shared);
+}
+
+/** The price under explicit population reads (never defaults to the pooled tables), or null where it cannot be had. */
+export function priceAllInCallWithReads(
+  s: AllInCallSpot,
+  reads: AllInCallReads,
   /** the field's prize value, where a caller prices the same spot more than once (allInCallField) */
   shared: PrizeValue | null = null
 ): AllInCallPrice | null {
