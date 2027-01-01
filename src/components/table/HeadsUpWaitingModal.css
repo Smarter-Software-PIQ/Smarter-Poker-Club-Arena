@@ -15,10 +15,10 @@
   overflow-y: auto;
 }
 
+/* Centred by the shell's own margins: `align-items: center` put the top of a popup
+   taller than the screen, its close key included, where no scroll could reach. */
 .hu-waiting-dialog[open] {
   display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* Mandatory scroll containment so modal gestures never chain to the felt. */
@@ -34,6 +34,7 @@
 
 .hu-waiting-dialog__shell {
   width: 100%;
+  margin: auto;
 }
 
 .hu-waiting-dialog__prompt {

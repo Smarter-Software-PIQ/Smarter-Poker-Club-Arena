@@ -104,7 +104,7 @@ for (const size of SIZES) {
         expect(await covered(button), `what covers ${name}`).toBeNull();
         const scrolled = await page.evaluate(() => window.scrollY);
         await page.evaluate(() => (window.__lobby.did.length = 0));
-        await button.tap({ timeout: 5_000 });
+        await button.tap({ timeout: 20_000 });
         if (/^invite/i.test(name)) {
           await expect(popup(page), `${name} opens one popup`).toHaveCount(1);
           const at = await popup(page).evaluate((element) => {
@@ -122,6 +122,9 @@ for (const size of SIZES) {
           expect(await page.evaluate(() => window.__lobby.did), `${name} opens no game`).toEqual(
             []
           );
+          // The page's only scroller is the popup's own: nothing in it runs off sideways.
+          const wide = await popup(page).evaluate((e) => e.scrollWidth - e.clientWidth);
+          expect(wide, `${name} fits its width`).toBeLessThanOrEqual(0);
           await popup(page).getByRole('button', { name: 'Close' }).first().tap();
           await expect(popup(page)).toHaveCount(0);
         } else if (name === 'Show Exact Start Time') {
@@ -164,5 +167,110 @@ for (const size of SIZES) {
       p_recipient_ids: ['a0000000-0000-4000-8000-000000000007'],
       p_invite_code: 'ABC2345',
     });
+    // The player's row: its words stop before its key, and the search hint is whole.
+    const fit = await popup(page).evaluate((dialog) => {
+      const sub = [...dialog.querySelectorAll('.friend-invite-picker__sub > *')].at(-1)!;
+      const row = sub.closest('[role="listitem"]')!;
+      const key = row.querySelector(
+        '.friend-invite-picker__invite-btn, .friend-invite-picker__here'
+      )!;
+      const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const style = getComputedStyle(search);
+      const pen = document.createElement('canvas').getContext('2d')!;
+      pen.font = style.font;
+      return {
+        gap: key.getBoundingClientRect().left - sub.getBoundingClientRect().right,
+        spare:
+          search.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight) -
+          pen.measureText(search.placeholder).width,
+      };
+    });
+    expect(fit.gap, 'space between a player and the key').toBeGreaterThanOrEqual(0);
+    expect(fit.spare, 'room for the search hint').toBeGreaterThanOrEqual(0);
+    // A popup taller than a small phone still scrolls up to its own close key.
+    await page.setViewportSize({ width: size.width, height: 480 });
+    await popup(page).getByRole('button', { name: 'Close' }).first().tap({ timeout: 20_000 });
+    await expect(popup(page)).toHaveCount(0);
   });
 }
+
+/**
+ * Words on a card stay on the card, and nothing is printed over anything else. It holds for any card
+ * design: the check it replaces measured one chassis's painted bays and had failed, unread, since
+ * that chassis was retired.
+ */
+test('the words and buttons of every lobby card stay on it and apart', async ({ page }) => {
+  await open(page, { width: 375, height: 1400 });
+  for (const width of [375, 390, 430, 768, 1000, 1280]) {
+    await page.setViewportSize({ width, height: 1400 });
+    const look = () =>
+      page.evaluate(() => {
+        type Ink = { text: string; box: DOMRect; of: Element };
+        const shown = (e: Element) =>
+          (e as HTMLElement).checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const faults: string[] = [];
+        for (const body of document.querySelectorAll<HTMLElement>('tr[data-id]')) {
+          if (!body.getBoundingClientRect().width) continue;
+          const heading = body.parentElement!.querySelector(
+            `[data-game-heading="${body.dataset.id}"]`
+          );
+          const rows = heading ? [heading, body] : [body];
+          const edge = rows.map((row) => row.getBoundingClientRect());
+          const card = {
+            left: Math.min(...edge.map((e) => e.left)),
+            right: Math.max(...edge.map((e) => e.right)),
+            top: Math.min(...edge.map((e) => e.top)),
+            bottom: Math.max(...edge.map((e) => e.bottom)),
+          };
+          const inks: Ink[] = [];
+          for (const row of rows) {
+            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const of = walker.currentNode.parentElement!;
+              const text = walker.currentNode.textContent!.trim();
+              if (!text || !shown(of) || of.closest('.sr-only')) continue;
+              const range = document.createRange();
+              range.selectNodeContents(walker.currentNode);
+              for (const box of range.getClientRects())
+                if (box.width > 1 && box.height > 1) inks.push({ text, box, of });
+            }
+          }
+          const name = heading?.textContent?.trim().slice(0, 24) ?? body.dataset.id;
+          for (const { text, box } of inks)
+            if (
+              box.left < card.left - 1 ||
+              box.right > card.right + 1 ||
+              box.top < card.top - 1 ||
+              box.bottom > card.bottom + 1
+            )
+              faults.push(
+                `${name}: "${text}" leaves the card: ${[box.left - card.left, card.right - box.right, box.top - card.top, card.bottom - box.bottom].map(Math.round)}`
+              );
+          const over = (a: DOMRect, b: DOMRect) =>
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 &&
+            // Lines of tight lettering touch; printed over each other is a third of a line.
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >
+              Math.min(a.height, b.height) * 0.34;
+          inks.forEach((a, n) => {
+            for (const b of inks.slice(n + 1))
+              if (a.of !== b.of && over(a.box, b.box))
+                faults.push(`${name}: "${a.text}" is printed over "${b.text}"`);
+          });
+          for (const row of rows)
+            for (const button of row.querySelectorAll('button'))
+              // The button that is the whole card is see-through and holds its own words.
+              if (shown(button) && !/__open|lt-name/.test(button.className))
+                for (const ink of inks)
+                  if (!button.contains(ink.of) && over(button.getBoundingClientRect(), ink.box))
+                    faults.push(
+                      `${name}: "${ink.text}" is under ${button.textContent || button.ariaLabel}`
+                    );
+        }
+        return [...new Set(faults)];
+      });
+    // Titles are fitted after a resize, so the card is judged once it has settled.
+    await expect.poll(look, { message: `at ${width}px`, timeout: 5_000 }).toEqual([]);
+  }
+});

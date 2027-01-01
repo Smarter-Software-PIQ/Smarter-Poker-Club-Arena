@@ -356,7 +356,7 @@ export function OnlineFriendInvitePicker({
 
   const pickerBody = (
     <div
-      className={`friend-invite-picker friend-invite-picker--${mode}`}
+      className={`friend-invite-picker${mode === 'inline' ? ' friend-invite-picker--inline' : ''}`}
       data-testid="online-friend-invite-picker"
     >
       {mode === 'inline' && (
@@ -400,6 +400,9 @@ export function OnlineFriendInvitePicker({
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
+      </div>
+
+      <div className="friend-invite-picker__line" role="group" aria-label="Show">
         <button
           type="button"
           className={`friend-invite-picker__toggle ${onlineOnly ? 'friend-invite-picker__toggle--active' : ''}`}
@@ -408,11 +411,8 @@ export function OnlineFriendInvitePicker({
         >
           Online Only
         </button>
-      </div>
-
-      {hasLine && (
-        <div className="friend-invite-picker__line" role="group" aria-label="Your Line">
-          {(['upline', 'downline'] as const).map((side) => (
+        {hasLine &&
+          (['upline', 'downline'] as const).map((side) => (
             <button
               key={side}
               type="button"
@@ -423,8 +423,7 @@ export function OnlineFriendInvitePicker({
               {side === 'upline' ? 'My Upline' : 'My Downline'}
             </button>
           ))}
-        </div>
-      )}
+      </div>
 
       {loadError && (
         <div className="friend-invite-picker__error" role="alert">
