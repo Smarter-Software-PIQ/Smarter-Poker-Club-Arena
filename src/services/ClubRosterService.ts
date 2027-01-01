@@ -524,6 +524,7 @@ export const ClubRosterService = {
       typeof data !== 'object' ||
       !('items' in data) ||
       !Array.isArray(data.items) ||
+      // server-limit-ok: the p_limit this call sent, so more rows is an answer to another question.
       data.items.length > 20 ||
       !data.items.every(
         (row: unknown) =>

@@ -731,6 +731,7 @@ export async function leaveClub(clubId: string): Promise<void> {
       !/^(0|[1-9]\d*)\.\d{2}$/.test(row.amount) ||
       !Number.isFinite(amount) ||
       amount <= 0 ||
+      // server-limit-ok: past this a chip amount is no longer exact to the cent.
       amount > 1e9 ||
       amount.toFixed(2) !== row.amount
     ) {

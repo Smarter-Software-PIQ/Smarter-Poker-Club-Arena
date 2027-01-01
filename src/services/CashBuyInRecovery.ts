@@ -52,10 +52,12 @@ function validIntent(value: unknown): value is CashBuyInIntent {
     (p.p_club_id === null || UUID.test(p.p_club_id)) &&
     Number.isInteger(p.p_seat_number) &&
     p.p_seat_number > 0 &&
+    // server-limit-ok: our own saved request, and no table has an eleventh chair.
     p.p_seat_number <= 10 &&
     typeof p.p_auto_rebuy === 'boolean' &&
     Number.isFinite(p.p_amount) &&
     p.p_amount > 0 &&
+    // server-limit-ok: our own saved request; past this a chip amount loses its cents.
     p.p_amount <= 1e9 &&
     Math.round(p.p_amount * 100) / 100 === p.p_amount
   );
