@@ -17,7 +17,7 @@
 -- non-engine migrations because `fn_spin_metrics` is on the engine DB surface.
 --
 -- @replaces-md5: public.fn_spin_metrics(integer)=c3eec000c70e31cfcc3c38b8bac998fe
--- @live-proof: position('private_seat_first_matches' in pg_get_functiondef('public.fn_spin_metrics(integer)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_spin_metrics(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_spin_metrics(integer)', 'EXECUTE')
+-- @live-proof: md5(pg_get_functiondef('public.fn_spin_metrics(integer)'::regprocedure)) = 'e67dcb4393120e0f0084c840f8247a6c' AND NOT has_function_privilege('anon', 'public.fn_spin_metrics(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_spin_metrics(integer)', 'EXECUTE')
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -55,6 +55,16 @@ BEGIN
   EXECUTE replace(v_def, v_anchor, v_new);
 END
 $patch$;
+
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_spin_metrics(integer)'::regprocedure))
+     IS DISTINCT FROM 'e67dcb4393120e0f0084c840f8247a6c' THEN
+    RAISE EXCEPTION 'SPIN_METRICS_POSTIMAGE_MISMATCH: got %',
+      md5(pg_get_functiondef('public.fn_spin_metrics(integer)'::regprocedure));
+  END IF;
+END
+$postimage$;
 
 -- @probe-for: public.fn_spin_metrics
 DO $probe$
