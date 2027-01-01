@@ -42,6 +42,7 @@ export default function MicroTasksPlayerPanel({
   const [spendStatus, setSpendStatus] = useState('loading');
   const [spendError, setSpendError] = useState('');
   const [spendNote, setSpendNote] = useState('');
+  const [spendHref, setSpendHref] = useState('');
   const [milestones, setMilestones] = useState<ChipMilestone[]>([]);
   const [mileStatus, setMileStatus] = useState('loading');
   const [mileError, setMileError] = useState('');
@@ -53,15 +54,15 @@ export default function MicroTasksPlayerPanel({
   // One purchase at a time: every press is a new request, so a second tap would pay twice.
   const [buying, setBuying] = useState(false);
   const buyingNow = useRef(false);
-  const buy = (
-    ask: () => Promise<{ ok: boolean; error: string }>,
-    done: (note: string) => void
+  const buy = <Answer extends { ok: boolean; error: string }>(
+    ask: () => Promise<Answer>,
+    done: (answer: Answer) => void
   ) => {
     if (buyingNow.current) return;
     buyingNow.current = true;
     setBuying(true);
     void ask()
-      .then((answer) => done(answer.ok ? '' : answer.error || 'Try Again.'))
+      .then(done)
       .finally(() => {
         buyingNow.current = false;
         setBuying(false);
@@ -198,7 +199,11 @@ export default function MicroTasksPlayerPanel({
           />
         )}
         {spendStatus === 'empty' && <div role="status">No Diamond Spending Options Right Now</div>}
-        {spendNote && <p role="status">{spendNote}</p>}
+        {spendNote && (
+          <p role="status">
+            {spendNote} {spendHref && <a href={spendHref}>Open That Page</a>}
+          </p>
+        )}
         {spendStatus === 'ready' && (
           <ul className="micro-spend__list">
             {spend.map((option) => (
@@ -215,9 +220,14 @@ export default function MicroTasksPlayerPanel({
                   onClick={() =>
                     buy(
                       () => spendMicroTasksDiamonds(option.id),
-                      (problem) => {
-                        setSpendNote(problem || 'Your Diamonds Were Spent.');
-                        if (!problem) void loadSpend();
+                      (answer) => {
+                        setSpendNote(
+                          answer.ok
+                            ? answer.note || 'Your Diamonds Were Spent.'
+                            : answer.error || 'Try Again.'
+                        );
+                        setSpendHref(answer.href);
+                        if (answer.ok) void loadSpend();
                       }
                     )
                   }
@@ -258,9 +268,11 @@ export default function MicroTasksPlayerPanel({
                     onClick={() =>
                       buy(
                         () => claimMicroTasksChipMilestone(level.id),
-                        (problem) => {
-                          setMileNote(problem || 'Your Milestone Was Claimed.');
-                          if (!problem) void loadMiles();
+                        (answer) => {
+                          setMileNote(
+                            answer.ok ? 'Your Milestone Was Claimed.' : answer.error || 'Try Again.'
+                          );
+                          if (answer.ok) void loadMiles();
                         }
                       )
                     }

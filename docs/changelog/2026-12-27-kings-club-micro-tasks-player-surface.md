@@ -20,4 +20,4 @@ The player-surface law imports `clearUserCaches` and runs sign-out: every `sp_mt
 
 Weekly top-earner rows render through `playerDisplayName`. World Hub still returns username only; the Club Arena screen shows the arena alias when the row carries one.
 
-January 1, 2027, rebuilt on today's main: a double tap on Spend or Claim sent two purchases, each with its own request id. One purchase runs at a time now (`tests/components/microTasksSpendOnce.test.tsx`).
+January 1, 2027, rebuilt on today's main: a double tap on Spend or Claim sent two purchases, each with its own request id. One purchase runs at a time now (`tests/components/microTasksSpendOnce.test.tsx`). A perk or a tournament entry is bought on its own page and charges nothing here, yet the panel said "Your Diamonds Were Spent". It now shows the server's words and a link to that page.

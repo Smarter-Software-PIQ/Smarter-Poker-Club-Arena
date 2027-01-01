@@ -361,9 +361,19 @@ export async function readMicroTasksSpendOptions(): Promise<SpendRead> {
 export async function spendMicroTasksDiamonds(
   optionId: string,
   requestId: string = uuid()
-): Promise<{ ok: boolean; error: string; requestId: string }> {
+): Promise<{ ok: boolean; error: string; requestId: string; href: string; note: string }> {
   const answer = await postOfferwall(OFFERWALL_SPEND_PATH, { optionId, requestId });
-  return { ok: answer.ok, error: answer.error, requestId };
+  // Perks and tournament entries are bought on their own page: nothing was charged here.
+  const { payload } = answer;
+  const elsewhere = answer.ok && payload.charged === false;
+  const href = elsewhere && /^\/hub\//.test(String(payload.href)) ? String(payload.href) : '';
+  return {
+    ok: answer.ok,
+    error: answer.error,
+    requestId,
+    href,
+    note: elsewhere ? String(payload.note || 'Buy This On Its Own Page.') : '',
+  };
 }
 
 export async function readMicroTasksChipMilestones(): Promise<ChipMilestonesRead> {
