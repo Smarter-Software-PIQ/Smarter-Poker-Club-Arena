@@ -10,8 +10,9 @@
  *
  *   an import, of any kind           a.ts -> b.ts
  *   a path in a string or in join()  a.test.ts -> the file it reads or starts
- *   a folder, where folders are listed  a.test.ts -> everything in it
+ *   a folder, where folders are listed  a.test.ts -> everything in it, its own folder (__dirname) too
  *   every tracked file, no folder named  a.test.ts -> any change at all
+ *   folders listed, and none of them known  a.test.ts -> any change at all
  *   the changed file's own name      anywhere in a test, its helpers or a tool
  *
  * WHAT IT NEVER NARROWS. Money, the database, sign-in, what every test shares, how tests are chosen, a
@@ -47,6 +48,7 @@ export const SUITES = {
 /** A file that names a folder reads what is in it only when it lists folders. */
 const LISTS =
   /readdir(?:Sync)?\(|opendir|globSync\(|\bglob\(|ls-files|import\.meta\.glob|git\(?.{0,20}grep/;
+const READS_A_FOLDER = /readdir(?:Sync)?\(|opendir|globSync\(|\bglob\(|import\.meta\.glob/;
 /**
  * `git ls-files` with no folder named, or by an ending alone ('*.ts'), reads the whole repository. Such a
  * test named nothing in the graph, so no change ever chose it: on 2027-01-01 #15645 merged against the
@@ -61,9 +63,22 @@ function sweepsEverything(text) {
   }
   return false;
 }
-/** A comment that cites a path does not read it. */
+/**
+ * A comment that cites a path does not read it. A string is kept whole: in 'src/**' + '/*.ts' the two stars
+ * and the slash are a pattern, and taking them for a comment left that test naming no folder.
+ */
 const withoutComments = (source) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+  source.replace(
+    /(['"`])(?:\\.|(?!\1)[^\\\n])*\1|\/\*[\s\S]*?\*\/|(^|[^:'"`\\])\/\/[^\n]*/gm,
+    (found, quote, before) => (quote ? found : (before ?? ' '))
+  );
+/**
+ * A file's own folder, by itself: readdirSync(__dirname), walk(HERE). Followed by a string it is the start of
+ * another path, and the strings are read below. On 2027-01-01 a law that lists its own folder named no folder
+ * here, was left out of the 3,233 tests #15706 ran, and failed on main as soon as that merged.
+ */
+const OWN_FOLDER =
+  /(?:\b__dirname\b|\bimport\.meta\.dirname\b|\bdirname\(\s*(?:fileURLToPath\(\s*import\.meta\.url\s*\)|__filename|import\.meta\.filename)\s*\))(?!\s*,\s*['"`])/;
 /** What the client and the engine are made of; everything else is a test, its helper or a tool. */
 const RUNS =
   /^(?:server\/)?src\/(?!testing\/)(?!.*(?:\.(?:test|spec|spots)\.|fixture|harness|testkit|testutil|TestKit|TestUtil|\.runtime\.))/;
@@ -118,7 +133,7 @@ export function referenceGraph(
   const back = new Map(); // file -> files that import or name it
   const lists = new Map(); // folder -> files that list it
   const texts = new Map(); // tests, helpers and tools only
-  const sweeps = new Set(); // files that read every tracked file
+  const sweeps = new Set(); // files that read every tracked file, or folders nobody could name
   const add = (map, key, from) => (map.get(key) ?? map.set(key, new Set()).get(key)).add(from);
   for (const from of files) {
     if (!CODE.test(from)) continue;
@@ -127,12 +142,21 @@ export function referenceGraph(
     const listing = testSide && LISTS.test(text);
     if (testSide) texts.set(from, text);
     if (testSide && sweepsEverything(text)) sweeps.add(from);
+    let placed = !listing;
+    if (listing && OWN_FOLDER.test(text)) {
+      add(lists, dirname(from), from);
+      placed = true;
+    }
     const strings = [...text.matchAll(STRING)].map((m) => [m[2], m.index, m.index + m[0].length]);
     const note = (value) => {
       for (const place of places(from, value)) {
         const file = resolved(place);
         if (file && file !== from) add(back, file, from);
-        else if (!file && listing && folders.has(place)) add(lists, place, from);
+        // server/src is a folder as well as server/src/index.ts: who lists folders means both.
+        if (listing && folders.has(place)) {
+          add(lists, place, from);
+          placed = true;
+        }
       }
     };
     strings.forEach(([value, at], i) => {
@@ -151,6 +175,9 @@ export function referenceGraph(
         note(whole);
       }
     });
+    // It lists a folder and nothing here says which: any change may be in it. (Git given its paths by a
+    // variable is sweepsEverything's to judge.)
+    if (!placed && READS_A_FOLDER.test(text)) sweeps.add(from);
   }
   return { files, back, lists, texts, sweeps };
 }
