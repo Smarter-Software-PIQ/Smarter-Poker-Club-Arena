@@ -9,13 +9,14 @@
 -- two Spins that end together returns it. A return that fails, or that the ledger check refuses, is
 -- undone by itself: a player's finished game is never undone for the club's own money. The owner gets
 -- a notice and the staff a critical alert, in place of a log line nobody reads.
+-- Two sessions that met (a deadlock, a lock not free) are not a failure: the finish is asked again.
 -- AND NOW. A Spin that ended after 20270101082220 and before this file had no trigger to bring its
 -- pool home. The last step returns every such pool through the same function.
 -- ORDER. After 20270101082220, and refuses without it. Until this is installed a waiting pool waits.
 -- The trigger is on tournaments, so it goes in the daily window.
 -- @standalone-clubs: a club in no union gets more here, not less. In a union the wallet is the union's.
 -- One line is added to ca_declared_money_triggers.
--- @live-proof: md5(pg_get_functiondef('smarter_private.waiting_spin_pool_comes_home(uuid)'::regprocedure)) = '05bbac6d3a05d72c48d3db3fea5df198'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.waiting_spin_pool_comes_home(uuid)'::regprocedure)) = '47f8ed0e8348b47072f660f392f88977'
 -- @live-proof: NOT has_function_privilege('anon','smarter_private.waiting_spin_pool_comes_home(uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','smarter_private.waiting_spin_pool_comes_home(uuid)','EXECUTE')
 -- @live-proof: md5(pg_get_functiondef('public.fn_spin_waiting_pool_goes_home()'::regprocedure)) = 'fdd5acccf12d3467801b22bc5ef85639'
 -- @live-proof: (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.tournaments'::regclass AND tgname = 'zz_spin_waiting_pool_goes_home' AND tgenabled = 'O' AND tgdeferrable AND tginitdeferred) = 1
@@ -43,6 +44,7 @@ DECLARE
   v_owner uuid;
   v_chips numeric;
   v_why text;
+  v_state text;
 BEGIN
   -- Spins are off in this club, which is in no union, no Spin is open and its pool still holds chips.
   SELECT c.owner_id, s.balance INTO v_owner, v_chips
@@ -62,20 +64,28 @@ BEGIN
       public.zz_ca_ledger_row_has_its_balance DEFERRED;
     RETURN NOT EXISTS (SELECT 1 FROM public.spin_bonus_pools s WHERE s.club_id = p_club AND s.balance > 0);
   EXCEPTION WHEN OTHERS THEN
-    v_why := SQLERRM;
+    GET STACKED DIAGNOSTICS v_why = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    -- A busy moment is not a failure. The finish is asked again whole, as for any lock it meets, and
+    -- the pool comes home then. Nobody is alarmed.
+    IF v_state IN ('40P01', '40001', '55P03', '57014', '53300') THEN RAISE; END IF;
   END;
-  -- A player's finished game is never undone for the club's own money. The pool keeps waiting, and the
+  -- Refused: a player's finished game is not undone for the club's own money. The pool keeps waiting, and the
   -- owner and the staff are both told. Telling them may not undo the game either.
   BEGIN
     INSERT INTO public.financial_alerts (severity, source, message, context)
     VALUES ('critical', 'spin_waiting_pool', format('The Spins pool of club %s did not come home: %s', p_club, v_why),
             jsonb_build_object('club_id', p_club, 'chips', v_chips, 'error', v_why));
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN RAISE; END IF;
+    RAISE WARNING 'spin pool of club % did not return: %, and the staff were not told: %', p_club, v_why, SQLERRM;
+  END;
+  BEGIN
     PERFORM public.fn_raise_notification(v_owner, 'cashier', 'Your Spins Wallet Has Not Come Back Yet',
       format('%s Chips Are Still In Your Spins Wallet After Your Last Spin Ended. They Are Safe, And Our Team Has Been Told.',
              to_char(v_chips, 'FM999,999,999,990.00')),
       '/hub/club-arena/clubs/' || p_club || '/settings', jsonb_build_object('club_id', p_club, 'chips', v_chips));
   EXCEPTION WHEN OTHERS THEN
-    RAISE WARNING 'spin pool of club % did not return: %, and nobody was told: %', p_club, v_why, SQLERRM;
+    RAISE WARNING 'spin pool of club % did not return: %, and its owner was not told: %', p_club, v_why, SQLERRM;
   END;
   RETURN false;
 END;
@@ -112,7 +122,7 @@ CREATE CONSTRAINT TRIGGER zz_spin_waiting_pool_goes_home
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('smarter_private.waiting_spin_pool_comes_home(uuid)'::regprocedure))
-     IS DISTINCT FROM '05bbac6d3a05d72c48d3db3fea5df198' THEN
+     IS DISTINCT FROM '47f8ed0e8348b47072f660f392f88977' THEN
     RAISE EXCEPTION 'WAITING_POOL_POSTIMAGE_MISMATCH: smarter_private.waiting_spin_pool_comes_home(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_spin_waiting_pool_goes_home()'::regprocedure))
