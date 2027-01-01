@@ -283,6 +283,78 @@ describe('the entry gate and the release agree with the anchor', () => {
     expect(engine.waitingForBB.has('u3')).toBe(false);
   });
 
+  /** Seats 3 and 4 arrive from another table after button 5 / small 6 / big 7. */
+  function movedArrivals(isHorse: boolean) {
+    const engine = cashEngine({ button: 5, smallBlind: 6, bigBlind: 7 });
+    const roster = [1, 2, 3, 4, 5, 6, 7].map((s) => ({
+      ...seatRow(s, `u${s}`, isHorse),
+      entry_hold: s === 3 || s === 4 ? 'moved' : null,
+    }));
+    engine.seatedPlayers = roster;
+    for (const p of roster) if (!p.entry_hold) engine.dealtInUserIds.add(p.user_id);
+    engine.persistEntryHold = vi.fn();
+    return { engine, roster };
+  }
+
+  it.each([true, false])(
+    'players leaving never deal a moved player in behind the button (production b3c7f66e, horse=%s)',
+    async (isHorse) => {
+      const { engine, roster } = movedArrivals(isHorse);
+      // Judged on the last hand's anchors, both arrivals are clear.
+      const picked = engine.admitMovedSeats(roster);
+      expect(picked).toEqual(roster);
+      engine.seatedPlayers = roster.filter((p) => p.seat_number !== 5 && p.seat_number !== 6);
+      const dealt = await dealRoster(engine, picked);
+      expect(dealt).toEqual({ seats: [1, 2, 7], button: 2, posts: ['bb@1', 'sb@7'] });
+      // Shown as waiting for the button, still marked moved, owing nothing.
+      expect([...engine.waitingForButton.values()]).toEqual(['u3', 'u4']);
+      for (const user of ['u3', 'u4']) {
+        expect(engine.waitingForBB.has(user)).toBe(false);
+        expect(engine.postBBWhenClear.has(user)).toBe(false);
+        expect(engine.postingBBToEnter.has(user)).toBe(false);
+      }
+      expect(engine.persistEntryHold).not.toHaveBeenCalled();
+      // The next hand follows button 2 / big 1: the moved-seat rule, unchanged,
+      // keeps them out once more. After button 7 / big 2 they are dealt in.
+      const present = engine.seatedPlayers;
+      const after = (button: number, smallBlind: number, bigBlind: number) => {
+        engine.lastButtonSeat = button;
+        engine.lastSmallBlindSeat = smallBlind;
+        engine.lastBigBlindSeat = bigBlind;
+        return engine
+          .holdMisplacedEntrants(engine.admitMovedSeats(present))
+          .map((p: any) => p.seat_number);
+      };
+      expect(after(2, 7, 1)).toEqual([1, 2, 7]);
+      expect(after(7, 1, 2)).toEqual([1, 2, 3, 4, 7]);
+    }
+  );
+
+  it('a moved player whose seat is clear is dealt in at once and posts nothing', async () => {
+    const { engine, roster } = movedArrivals(true);
+    const dealt = await dealRoster(engine, engine.admitMovedSeats(roster));
+    expect(dealt).toEqual({
+      seats: [1, 2, 3, 4, 5, 6, 7],
+      button: 6,
+      posts: ['bb@1', 'sb@7'],
+    });
+  });
+
+  it('a moved player on the big blind is dealt in and posts it', async () => {
+    const { engine, roster } = movedArrivals(true);
+    engine.seatedPlayers = roster.filter((p) => p.seat_number > 2);
+    const dealt = await dealRoster(engine, roster);
+    expect(dealt.seats).toEqual([3, 4, 5, 6, 7]);
+    expect(dealt.posts).toEqual(['bb@3', 'sb@7']);
+  });
+
+  it('a moved player is not held when that would leave too few players to deal', () => {
+    const { engine, roster } = movedArrivals(true);
+    engine.tableInfo.auto_start_players = 5;
+    const left = roster.filter((p) => p.seat_number !== 5 && p.seat_number !== 6);
+    expect(engine.holdMisplacedEntrants(left)).toEqual(left);
+  });
+
   it('a horse and a person in the same chair are treated identically', () => {
     const results = [true, false].map((isHorse) => {
       const engine = cashEngine({ button: 5, smallBlind: 6, bigBlind: 7 });

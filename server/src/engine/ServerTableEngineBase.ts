@@ -1567,19 +1567,28 @@ export abstract class ServerTableEngineBase {
    * positions, so each hold is judged afresh. Nobody is held when that would
    * leave too few players to deal: the hold only ends when a hand is dealt.
    *
+   * A MOVED PLAYER IS HELD BY THE SAME RULE, AND NEVER POSTS (2027-01-01,
+   * alerts 467063 and 467066). admitMovedSeats judges a moved cash seat on the
+   * LAST hand's button and big blind, which cannot see who has left since.
+   * Hand b3c7f66e: last hand button 5, small 6, big 7. Seats 3 and 4 had just
+   * arrived from another table, clear of those anchors. Seats 5 and 6 left.
+   * The big blind went to 1, the small blind to 7 and the button to 2, with
+   * both arrivals between it and the small blind. They sit the hand out
+   * exactly as admitMovedSeats sits one out: the move marker stays, nothing is
+   * owed, and they are dealt in once the button has passed.
+   *
    * Synchronous, and called where a roster becomes final: after the leave
    * sweep in the loop, and in dealHand once departures are locked out.
    */
   protected holdMisplacedEntrants(roster: SeatedPlayer[]): SeatedPlayer[] {
-    if (this.isTournamentTable() || this.postingBBToEnter.size === 0) return roster;
+    if (this.isTournamentTable()) return roster;
     let dealt = roster;
     for (;;) {
       const seats = dealt.length >= 3 ? this.predictBlindSeats(dealt) : null;
       if (!seats) return dealt;
       const entrant = dealt.find(
         (p) =>
-          p.entry_hold !== 'moved' &&
-          this.postingBBToEnter.has(p.user_id) &&
+          (p.entry_hold === 'moved' || this.postingBBToEnter.has(p.user_id)) &&
           !this.dealtInUserIds.has(p.user_id) &&
           (p.seat_number === seats.smallBlindSeat ||
             p.seat_number === seats.button ||
@@ -1593,10 +1602,14 @@ export abstract class ServerTableEngineBase {
         !rest.some((p) => !this.isBlindedOff(p.user_id))
       )
         return dealt;
-      this.postingBBToEnter.delete(entrant.user_id);
-      this.waitingForBB.add(entrant.user_id);
-      this.postBBWhenClear.add(entrant.user_id);
-      this.persistEntryHold(entrant.user_id, { hold: 'waiting', agreed: true });
+      if (entrant.entry_hold === 'moved') {
+        this.waitingForButton.set(entrant.seat_number, entrant.user_id);
+      } else {
+        this.postingBBToEnter.delete(entrant.user_id);
+        this.waitingForBB.add(entrant.user_id);
+        this.postBBWhenClear.add(entrant.user_id);
+        this.persistEntryHold(entrant.user_id, { hold: 'waiting', agreed: true });
+      }
       dealt = rest;
     }
   }

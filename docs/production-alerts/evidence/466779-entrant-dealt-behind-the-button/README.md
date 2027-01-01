@@ -33,3 +33,28 @@ again under the seat lock. The fix covers both.
 Test: `server/src/engine/aCashBigBlindIsPaidOncePerOrbit.law.test.ts`, 3 of its
 15 cases fail on `origin/main` engine code and all pass here. 163 engine test
 files that touch this code were run locally.
+
+## 467063, 467066: a moved player dealt in behind the button (added 2027-01-01)
+
+Hand `b3c7f66e-b785-454e-95c0-2bf6e47e00ee`, cash table `e8e08620`, 07:10:53Z.
+
+| hand     | seats dealt | button | small | big |
+| -------- | ----------- | ------ | ----- | --- |
+| 64060535 | 1 2 5 6 7   | 5      | 6     | 7   |
+| b3c7f66e | 1 2 3 4 7   | 2      | 7     | 1   |
+
+`cash_seat_moves` holds both arrivals: `must_move` from table `c0a5c841` to seat
+3 at 07:09:19Z and to seat 4 at 07:10:28Z. A moved player never posts to enter,
+so the hand shows no entry post. The board first recorded them as players who
+had been seated since before the 07:00Z restart. That was wrong: `joined_at` is
+carried over by a move, and the people in seats 3 and 4 before it were others.
+
+`admitMovedSeats` holds a moved cash seat from just after the LAST hand's button
+through its big blind, here seats 6 and 7. Seats 3 and 4 were outside that, then
+seats 5 and 6 left and the button for the new roster was seat 2.
+
+`holdMisplacedEntrants` now asks about moved seats too. They keep the move
+marker, owe nothing and are shown as waiting for the button. On the production
+seats they are dealt in on the third hand: the older rule, unchanged, keeps them
+out of the second. Two cases fail on the first version of this branch and pass
+now. 71 engine test files (2,643 cases) and the server typecheck passed locally.
