@@ -83,7 +83,7 @@ function dashboard(revision = 1): DailyChallengeDashboard {
       honoredFrozenDates: 0,
       consumedFreeze: false,
       consumedFrozenDate: null,
-      nextFreezeIn: null,
+      nextFreezeIn: 5,
     },
     diamondBalance: revision === 1 ? 10000 : 5000,
     vault: { count: 0, diamonds: 0, items: [], pageSize: 100, hasMore: false },

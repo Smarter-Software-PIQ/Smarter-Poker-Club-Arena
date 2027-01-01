@@ -1141,7 +1141,19 @@ async function main() {
     }
     if (standalone) {
       ({ unknown } = await runStandaloneClubCase({
-        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop, svc, svcRpc, rpc, engine,
+        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop,
+        // The owner of the club each run opens and closes: kept, like the others.
+        closer: async () => {
+          writeFileSync(join(scratch, 'env-closer'), '');
+          const account = await standingAccount({
+            svc,
+            role: 'Closer',
+            create: (standing) =>
+              createProductionE2EAccount({ environment: envFor('closer'), standing }),
+          });
+          return sessionFor(account.email);
+        },
+        svc, svcRpc, rpc, engine,
         sleep, step, origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
         ownerApi: ownerApi({ SUPA, ANON, fetchImpl: deadlineFetch() }), publicBase: SUPA,
       }));

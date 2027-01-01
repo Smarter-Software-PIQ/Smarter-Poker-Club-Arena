@@ -194,21 +194,22 @@ function gitSucceeds(args) {
 
 /** Is `to` a later commit than `from` on protected main? Fetches main once if `to` is new. */
 export function isForwardMainRelease(from, to) {
-  const known = () => gitSucceeds(['cat-file', '-e', `${to}^{commit}`]);
-  if (!known()) {
+  // Asked of main, not of the commit alone: a partial clone downloads a commit it is asked about,
+  // so the commit was "known" there while main was still the old one, and the answer was no.
+  const onMain = () => gitSucceeds(['merge-base', '--is-ancestor', to, 'refs/remotes/origin/main']);
+  if (!onMain()) {
+    // In a complete clone the filter would make it partial, for every worktree that shares it.
+    const partial = gitSucceeds(['config', '--get', 'remote.origin.promisor']);
     gitSucceeds([
       'fetch',
       '--no-tags',
-      '--filter=blob:none',
+      ...(partial ? ['--filter=blob:none'] : []),
       'origin',
       '+refs/heads/main:refs/remotes/origin/main',
     ]);
-    if (!known()) return false;
+    if (!onMain()) return false;
   }
-  return (
-    gitSucceeds(['merge-base', '--is-ancestor', from, to]) &&
-    gitSucceeds(['merge-base', '--is-ancestor', to, 'refs/remotes/origin/main'])
-  );
+  return gitSucceeds(['merge-base', '--is-ancestor', from, to]);
 }
 
 export async function awaitEngineGameplay(

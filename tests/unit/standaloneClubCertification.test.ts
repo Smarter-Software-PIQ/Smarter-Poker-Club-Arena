@@ -48,6 +48,7 @@ import {
   standingClub,
   standingEmail,
 } from '../../scripts/ci/standing-certification-club.mjs';
+import { closingBooks } from '../../scripts/ci/standalone-club-close-case.mjs';
 import { clearPrizes, spinBooks, spinPaid } from '../../scripts/ci/standalone-club-prize-case.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
@@ -907,5 +908,38 @@ describe('the player who cashes out never plays on promo chips', () => {
     const prizes = readFileSync('scripts/ci/standalone-club-prize-case.mjs', 'utf8');
     expect(CASHES_OUT).toBe('C');
     expect(prizes).not.toMatch(/players\.C|'C'/);
+  });
+});
+
+describe('the certificate closes a club for good', () => {
+  const closed = {
+    closed: 99999.9,
+    club: { lifecycle_status: 'retired', chip_treasury: 0 },
+    retired: [{ amount: 0.1 }, { amount: '99999.90' }],
+    tables: [] as unknown[],
+    events: [] as unknown[],
+  };
+  it('passes only when the whole opening grant is out of circulation and nothing came back', () => {
+    expect(closingBooks(closed).ok).toBe(true);
+    for (const change of [
+      { retired: [{ amount: 99999.9 }] },
+      { retired: [...closed.retired, { amount: 0.01 }] },
+      { club: { lifecycle_status: 'active', chip_treasury: 0 } },
+      { club: { lifecycle_status: 'retired', chip_treasury: 5 } },
+      { tables: [{ id: 't' }] },
+      { events: [{ id: 'e' }] },
+      // No fee was taken: the game that makes it a played club was never played.
+      { closed: 100000, retired: [{ amount: 100000 }] },
+    ])
+      expect(closingBooks({ ...closed, ...change }).ok, JSON.stringify(change)).toBe(false);
+  });
+
+  it('closes through the door the owner has, and never through a service door', () => {
+    const source = readFileSync('scripts/ci/standalone-club-close-case.mjs', 'utf8');
+    expect(source).toContain("rpc(owner.token, 'fn_close_played_club'");
+    expect(source).not.toMatch(/svcRpc|fn_ca_retire/);
+    expect(readFileSync('src/services/ClubsService.ts', 'utf8')).toContain(
+      "rpc('fn_close_played_club'"
+    );
   });
 });

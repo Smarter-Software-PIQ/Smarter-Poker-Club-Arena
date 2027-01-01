@@ -173,7 +173,7 @@ export function tournamentBooks({
 }
 
 /** Every reserved player answers its own turn, over its own connection, until stopped. */
-function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
+export function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
   const sockets = [];
   const hands = [];
   let stopped = false;
@@ -268,6 +268,7 @@ export async function runStandaloneClubCase({
   clubId,
   clubName,
   players,
+  closer,
   stop,
   svc,
   svcRpc,
@@ -589,6 +590,11 @@ export async function runStandaloneClubCase({
       );
     });
 
+  if (!unknown) {
+    const { runClosingCase } = await import('./standalone-club-close-case.mjs');
+    await runClosingCase({ closer, players, svc, rpc, engine, part, step, one, until, sleep });
+  }
+
   const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
   await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
 
@@ -596,46 +602,8 @@ export async function runStandaloneClubCase({
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
     try {
-      const { owner } = players;
-      const ctx = await browser.newContext({
-        viewport: { width: 393, height: 852 },
-        storageState: {
-          cookies: [],
-          origins: [
-            {
-              origin,
-              localStorage: [
-                { name: 'ca_device_id', value: browserId(owner.userId) },
-                {
-                  name: 'smarter-poker-auth',
-                  value: JSON.stringify({
-                    access_token: owner.token,
-                    refresh_token: owner.refresh,
-                    token_type: 'bearer',
-                    expires_in: 3600,
-                    expires_at: Math.floor(Date.now() / 1000) + 3600,
-                    user: owner.user,
-                  }),
-                },
-                { name: 'club_arena_welcome_accepted', value: 'true' },
-              ],
-            },
-          ],
-        },
-      });
-      const page = await ctx.newPage();
-      await page.addLocatorHandler(
-        page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
-        async () => {
-          await page
-            .getByRole('checkbox', {
-              name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
-              exact: true,
-            })
-            .check();
-          await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
-        }
-      );
+      const { openOwnerPages, signedInPage } = await import('./standalone-club-pages.mjs');
+      const page = await signedInPage(browser, { session: players.owner, origin, browserId });
       const opens = async (name, path, sign) => {
         await page.goto(`${origin}/hub/club-arena/clubs/${clubId}${path}`, {
           waitUntil: 'domcontentloaded',
@@ -660,7 +628,6 @@ export async function runStandaloneClubCase({
       );
       for (const [name, path, title] of OWNER_SCREENS)
         await opens(name, path, page.getByRole('heading', { name: title, exact: true }).first());
-      const { openOwnerPages } = await import('./standalone-club-pages.mjs');
       const pages = await openOwnerPages({
         page,
         origin,

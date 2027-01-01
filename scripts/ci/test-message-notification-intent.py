@@ -62,7 +62,10 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               "20261222002612_cpu_wave3_push_outbox_fillfactor.sql",
               # 20261224042900 adds idx_push_outbox_pending_delivery and idx_push_outbox_terminal_prune.
               "20261224042900_primetime_phase7_push_outbox_indexes.sql",
-              "20261229130724_first_deposit_request_delivery_and_owner_tools.sql"]
+              "20261229130724_first_deposit_request_delivery_and_owner_tools.sql",
+              # 20270101041530 keeps a club's or a game's notice inside its club. A message
+              # is the recipient's own, so every send, claim and replay here is unchanged.
+              "20270101041530_a_club_notification_stays_inside_its_club.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -450,6 +453,11 @@ try:
     for successor in SUCCESSORS:
         if successor.startswith("20261229130724_"):
             q((FIX / "deposit.sql").read_text())
+        if successor.startswith("20270101041530_"):
+            q((FIX / "club-notice.sql").read_text())
+            # Later migrations taught the guard about notices and club joins, which this
+            # chain does not install: put production's own body in front of its successor.
+            q((ROOT / "tests/unit/fixtures/notification-guard-installed-20261231.sql").read_text())
         q((MIG / successor).read_text())
     writer_coverage()
     check("a first deposit alert reaches the real mirror once with a private preview and a personal thread",
