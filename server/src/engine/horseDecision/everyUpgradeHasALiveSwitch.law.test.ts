@@ -199,7 +199,6 @@ const REFUSED_NAMES = [...new Set([...Object.keys(OPTION_SWITCH_REFUSED), ...HEL
 /** Registered under an owner hold or a measured verdict: each exists in the ledger and carries its text. */
 const PREFLOP_HOLD_NAMES = [
   'v46ShortDeck',
-  'nashPushFoldIcm',
   'huBbDefendsToPrice',
   'huOpenerDefendsToPrice',
   'huLimpDefendsToPrice',

@@ -152,12 +152,14 @@ it('shows a second balance only for wallet principal or restricted promo profits
   );
   expect(screen.queryByText(/Withdrawable Balance/)).toBeNull();
   view.rerender(<PromoPlayThroughFigure summary={{ ...active, wallet_locked: 20 }} />);
-  expect(screen.getByText('Withdrawable Balance: 30.00')).toBeTruthy();
+  expect(screen.getByText('Withdrawable Balance: 0.00')).toBeTruthy();
   view.rerender(
     <PromoPlayThroughFigure
       summary={{
         ...active,
         locked: 0,
+        fee_progress: 200,
+        fee_remaining: 0,
         wallet_locked: 0,
         wallet_profit_locked: 10,
         profit_locked: 10,
@@ -175,6 +177,8 @@ it('shows a second balance only for wallet principal or restricted promo profits
       summary={{
         ...active,
         locked: 0,
+        fee_progress: 200,
+        fee_remaining: 0,
         wallet_locked: 0,
         wallet_profit_locked: 0,
         profit_locked: 0,
@@ -191,4 +195,9 @@ it('requires actual wallet custody before adding a second balance to an aggregat
   render(<PromoPlayThroughFigure summary={active} />);
   expect(screen.getByRole('progressbar')).toBeTruthy();
   expect(screen.queryByText(/Withdrawable Balance/)).toBeNull();
+});
+it('keeps the cumulative target visible after the last chip is lost', () => {
+  render(<PromoPlayThroughFigure summary={{ ...active, locked: 0, open_grants: 0 }} />);
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50');
+  expect(screen.getByText('Pay 100.00 More In Fees To Cash Out')).toBeTruthy();
 });

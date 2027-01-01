@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
 SELF = next(MIG.glob('*_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql'))
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
-work = pathlib.Path(tempfile.mkdtemp(prefix='scf-', dir='/tmp'))
+work = pathlib.Path(tempfile.mkdtemp(prefix='scf-'))
 owner = []
 if hasattr(os, 'geteuid') and os.geteuid() == 0:
     shutil.chown(work, 'postgres')
@@ -205,6 +205,8 @@ try:
         'public.fn_review_club_referral_agent_request'))
       + latest('smarter_private.midway_referral_settle_inviter'))
 
+    q(body('smarter_private.midway_referral_closed', next(MIG.glob('*_remove_the_monthly_verified_referral_limit.sql'))))
+
     # 1. The break. drahma86, 2026-12-24 04:04:31.
     q("UPDATE knobs SET v='yes' WHERE k='frozen'")
     u = player(DEC)
@@ -282,6 +284,17 @@ try:
     q("UPDATE smarter_private.midway_referral_receipts SET paid_at=now()-interval '25 hours'")
     q(f"SELECT smarter_private.midway_referral_settle_inviter('{INVITER}')")
     check('the held rewards pay once a day has passed', receipts() == 13)
+
+    # Use a legacy cap of one to exercise the boundary even on the first day of a month.
+    check('the old monthly setting cannot hold a reward', q(f"""
+      BEGIN;
+      UPDATE smarter_private.midway_referral_campaign SET inviter_monthly_limit=1;
+      DELETE FROM smarter_private.midway_referral_receipts;
+      INSERT INTO smarter_private.midway_referral_receipts
+        VALUES(gen_random_uuid(),gen_random_uuid(),'{INVITER}',10,now());
+      SELECT smarter_private.midway_referral_closed('{INVITER}') IS NULL;
+      ROLLBACK;
+    """) == 't')
 
     # 6. Play is play.
     quality = lambda k: int(q(f"SELECT smarter_private.referral_quality('{CLUB}','{INVITER}')->>'{k}'"))

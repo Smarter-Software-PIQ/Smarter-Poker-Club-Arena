@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 import {
   CONTEXT,
   MAX_COMPANIONS,
@@ -911,7 +912,7 @@ describe('4. the workflow', () => {
     expect(wf.on.workflow_dispatch.inputs.pr.required).toBe(false);
     expect(wf.concurrency.group).toMatch(/^laws-on-current-main-/);
     expect(wf.concurrency['cancel-in-progress']).toBe(
-      "${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}"
+      "${{ (github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled') || github.event_name == 'push' }}"
     );
     // It must not listen to itself: that is the loop.
     expect(wf.on.workflow_run.workflows).not.toContain(wf.name);
@@ -937,7 +938,7 @@ describe('4. the workflow', () => {
       .map((f) => parse(readFileSync(join(WORKFLOWS, f), 'utf8')));
     for (const name of produces) {
       const from = all.filter((w) =>
-        Object.values(w?.jobs ?? {}).some((j: any) => j.name === name)
+        Object.values(w?.jobs ?? {}).some((j: any) => checkName(j.name ?? '') === name)
       );
       expect(
         from.map((w) => heard.has(w.name)),

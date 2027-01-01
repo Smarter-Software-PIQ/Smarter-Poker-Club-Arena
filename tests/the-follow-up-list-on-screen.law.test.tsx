@@ -68,6 +68,33 @@ describe('the follow-up list on screen', () => {
     expect(screen.getByText('Player6')).toBeInTheDocument();
   });
 
+  /* The list's most urgent reason, 'expiring', was added to the database and not
+     here: those players were counted in the heading and left off the list. */
+  it('shows every player the database lists, whatever the reason is called', async () => {
+    answer({
+      ok: true,
+      total: 2,
+      players: [
+        player(1, { kind: 'expiring', chips: 12.5, expires_at: '2027-01-04T18:00:00Z' }),
+        player(2, { kind: 'a_reason_added_later', chips: 3 }),
+      ],
+    });
+    render(<AgentFollowUpCase clubId={CLUB} />);
+    expect(await screen.findByText('12.50 Promo Chips End Jan 4')).toBeInTheDocument();
+    expect(screen.getByText('Could Use A Message From You')).toBeInTheDocument();
+    expect(screen.getByText('2 Players')).toBeInTheDocument();
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      const draft = new URL(
+        link.getAttribute('href') as string,
+        'https://smarter.poker'
+      ).searchParams.get('suggest') as string;
+      expect(draft.length).toBeLessThanOrEqual(200);
+      expect(draft).not.toMatch(/\d|Player/);
+    }
+  });
+
   it('opens the conversation with a suggestion and sends nothing', async () => {
     answer({ ok: true, total: 6, players: PLAYERS });
     render(<AgentFollowUpCase clubId={CLUB} />);

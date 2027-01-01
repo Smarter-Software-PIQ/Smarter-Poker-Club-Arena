@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from '../GameServer.js';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
+import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 
 /*
  * A STALLED BUST SWEEP HANDS THE EVENT TO A FRESH GENERATION (2026-10-22).
@@ -48,6 +49,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.getStalledEliminationSweep(181_000)).toEqual({
       msInFlight: 180_000,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: -1,
       step: null,
       msInStep: 0,
@@ -61,6 +63,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.getStalledEliminationSweep(181_000)).toEqual({
       msInFlight: 180_000,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: -1,
       step: 'recoverPendingBountyObligations',
       msInStep: 120_000,
@@ -121,6 +124,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.getStalledEliminationSweep(130_000)).toEqual({
       msInFlight: 0,
       msBustWaiting: 120_000,
+      msOldestKnockout: 120_000,
       stage: -1,
       step: null,
       msInStep: 0,
@@ -170,6 +174,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const activeBatch = makeServer({
       msInFlight: 131_000,
       msBustWaiting: 7_000,
+      msOldestKnockout: 7_000,
       stage: 1,
       step: 'eliminatePlayer',
       msInStep: 7_000,
@@ -181,6 +186,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const hungStep = makeServer({
       msInFlight: 131_000,
       msBustWaiting: 7_000,
+      msOldestKnockout: 7_000,
       stage: 1,
       step: 'eliminatePlayer',
       msInStep: GameServer.STALLED_ELIMINATION_SWEEP_MS,
@@ -192,6 +198,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const untrackedHang = makeServer({
       msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MS,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: -1,
       step: null,
       msInStep: 0,
@@ -203,6 +210,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const bustStarved = makeServer({
       msInFlight: 10_000,
       msBustWaiting: GameServer.STALLED_ELIMINATION_SWEEP_MS,
+      msOldestKnockout: GameServer.STALLED_ELIMINATION_SWEEP_MS,
       stage: 1,
       step: 'db:tournament_players',
       msInStep: 5_000,
@@ -214,11 +222,86 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const livelock = makeServer({
       msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: 1,
       step: 'db:tournament_players',
       msInStep: 3_000,
     });
     livelock.server.escalateStuckTournamentTables(now);
     expect(livelock.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(1);
+  });
+  it('does not hand the event on again within ten minutes while its database calls are still queued (Nightly 35K, 2026-12-30)', () => {
+    const id = '8dc7e413-0000-4000-8000-000000000001';
+    const request = vi.fn(() => true);
+    const server = Object.create(GameServer.prototype) as any;
+    server.tableEngines = new Map();
+    const t0 = 1_000_000;
+    server.tournamentEngines = new Map([
+      [
+        id,
+        {
+          getTableIds: () => [],
+          getTablesFailingAdmission: () => [],
+          // The same bust keeps waiting: at eight minutes it passes the
+          // ten-minute ceiling a rebuilt event is judged by (2026-12-31), so
+          // from there only the queue rule holds the next hand-off.
+          getStalledEliminationSweep: (now: number) => ({
+            msInFlight: 0,
+            msBustWaiting: now - t0 + GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000,
+            msOldestKnockout: now - t0 + GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000,
+            stage: 0,
+            step: null,
+            msInStep: 0,
+          }),
+          requestSuccessorForStalledEliminationSweep: request,
+        },
+      ],
+    ]);
+    const parked = vi.spyOn(eventDatabaseBulkhead, 'parkedFor');
+    // The first stall is handed on at once, queue or no queue.
+    parked.mockReturnValue(200);
+    server.escalateStuckTournamentTables(t0);
+    expect(request).toHaveBeenCalledTimes(1);
+    // Two, four and nine minutes later the bust still waits behind the
+    // event's own queue: another reload of every table would only refill it.
+    for (const minutes of [2.1, 4.2, 9.9]) {
+      server.escalateStuckTournamentTables(t0 + minutes * 60_000);
+    }
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(parked).toHaveBeenCalledWith(id);
+    // Past the spacing the event is handed on again even with a queue.
+    server.escalateStuckTournamentTables(
+      t0 + GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS + 1_000
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('still hands on, two minutes after the last hand-off, an event stalled past the ten-minute ceiling with nothing queued', () => {
+    const request = vi.fn(() => true);
+    const server = Object.create(GameServer.prototype) as any;
+    server.tableEngines = new Map();
+    server.tournamentEngines = new Map([
+      [
+        'f5a98d7e-0000-4000-8000-000000000001',
+        {
+          getTableIds: () => [],
+          getTablesFailingAdmission: () => [],
+          getStalledEliminationSweep: () => ({
+            msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
+            msBustWaiting: 0,
+            msOldestKnockout: 0,
+            stage: -1,
+            step: null,
+            msInStep: 0,
+          }),
+          requestSuccessorForStalledEliminationSweep: request,
+        },
+      ],
+    ]);
+    vi.spyOn(eventDatabaseBulkhead, 'parkedFor').mockReturnValue(0);
+    const t0 = 2_000_000;
+    server.escalateStuckTournamentTables(t0);
+    server.escalateStuckTournamentTables(t0 + GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });

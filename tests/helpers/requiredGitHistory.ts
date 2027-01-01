@@ -16,8 +16,9 @@
  * or throws ONE error naming the missing commit and the command that fixes it.
  * It never skips: a test that cannot get its history fails, out loud.
  *
- * In a full clone (CI, the Mac) every need is already satisfied and nothing is
- * fetched. Pinned by tests/a-history-test-names-the-missing-commit.law.test.ts.
+ * In a full clone (CI, the Mac) every need is normally satisfied and nothing is
+ * fetched. When a commit is missing there it is fetched whole: --depth would cut
+ * the clone at that commit, for every worktree that shares it (2026-12-31). Pinned by tests/a-history-test-names-the-missing-commit.law.test.ts.
  */
 import { spawnSync } from 'node:child_process';
 
@@ -135,13 +136,14 @@ export function requireGitHistory(root: string, needs: readonly GitHistoryNeed[]
           `requireGitHistory: '${need.commit}' is not a full 40-hex SHA (a fetch needs one)`
         );
       if (hasCommit(root, need.commit)) continue;
-      const attempt = fetch(root, ['--depth=1', need.commit]);
+      const depth = isShallow(root) ? ['--depth=1'] : [];
+      const attempt = fetch(root, [...depth, need.commit]);
       if (hasCommit(root, need.commit)) continue;
       throw missing(
         root,
         `commit ${need.commit}`,
         need.why,
-        `fetch --no-tags --depth=1 origin ${need.commit}`,
+        ['fetch --no-tags', ...depth, 'origin', need.commit].join(' '),
         attempt
       );
     } else if ('originMain' in need) {

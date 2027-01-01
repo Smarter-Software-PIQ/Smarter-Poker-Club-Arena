@@ -71,6 +71,17 @@ afterEach(() => {
 describe('automatic tournament purchases', () => {
   it('reports both switches and sends table-scoped actions', () => {
     openMenu([tab({ isTournament: true, tournamentAutoRebuy: false, tournamentAutoAddOn: true })]);
+    const settings = screen.getByRole('group', { name: 'Tournament Settings' });
+    expect(screen.getByRole('menu').querySelector('[role="group"]')).toBe(settings);
+    expect(settings.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(2);
+    expect(settings.textContent).toContain(
+      'Each Eligible Purchase Is Deducted From Your Balance Automatically'
+    );
+    expect(row('Auto Rebuy').getAttribute('aria-checked')).toBe('false');
+    expect(row('Auto Add-On').getAttribute('aria-checked')).toBe('true');
+    expect(row('Auto Rebuy').querySelector('svg')?.innerHTML).not.toBe(
+      row('Auto Add-On').querySelector('svg')?.innerHTML
+    );
     expect(badge('Auto Rebuy')).toBe('Off');
     expect(badge('Auto Add-On')).toBe('On');
     fireEvent.click(row('Auto Rebuy'));
@@ -84,6 +95,21 @@ describe('automatic tournament purchases', () => {
       action: 'TOGGLE_AUTO_TOURNAMENT_ADD_ON',
     });
     expect(screen.getByRole('menu')).toBeTruthy();
+  });
+
+  it('never offers automatic purchases without a seat or a reporting table', () => {
+    const view = openMenu([
+      tab({
+        isTournament: true,
+        heroSeated: false,
+        tournamentAutoRebuy: false,
+        tournamentAutoAddOn: false,
+      }),
+    ]);
+    expect(row('Auto Rebuy')).toBeUndefined();
+    expect(row('Auto Add-On')).toBeUndefined();
+    view.rerender(bar([tab({ isTournament: true })]));
+    expect(screen.queryByRole('group', { name: 'Tournament Settings' })).toBeNull();
   });
 
   it('offers only the cash top-up control at a cash table', () => {

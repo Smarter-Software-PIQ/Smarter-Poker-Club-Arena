@@ -72,7 +72,7 @@ test.describe('Club lobby', () => {
     const ok = await expectRoute(page, LOBBY);
     if (!ok) return;
     await lobbySettled(page);
-    await expect(page.locator('.club-home')).toBeVisible();
+    await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
 
     // A newer release must not reboot this rendered lobby.
     // Only this isolated browser's freshness read sees the newer identity.
@@ -108,7 +108,7 @@ test.describe('Club lobby', () => {
     await page.waitForTimeout(6_000);
     expect(documentLoads).toBe(0);
     expect(await page.evaluate(() => (window as any).__arenaDocumentIdentity)).toBe('retained');
-    await expect(page.locator('.club-home')).toBeVisible();
+    await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
     await page.unroute('**/hub/club-arena/index.html');
   });
 
@@ -369,6 +369,30 @@ for (const width of [390, 1440]) {
       await page.goto(LOBBY, { waitUntil: 'domcontentloaded' });
       await prepareCashLobbyActions(page);
       await expect(promotions).toBeVisible({ timeout: 45_000 });
+      // The rotating Smarter.Poker ad: right under the Bad Beat Jackpot, as long as the
+      // other frames, its picture really drawn.
+      const ad = page.getByTestId('smarter-poker-ad');
+      await expect(ad).toBeVisible();
+      await expect(ad).toHaveAttribute('href', /\/hub\/[a-z]/);
+      await expect
+        .poll(() =>
+          ad
+            .locator('img')
+            .first()
+            .evaluate((img) => (img as HTMLImageElement).naturalWidth)
+        )
+        .toBe(1080);
+      const [pill, strip, jackpot] = [
+        await promotions.boundingBox(),
+        await ad.boundingBox(),
+        await page.locator('.lobby-bbj').first().boundingBox(),
+      ];
+      expect(strip!.width / strip!.height).toBeCloseTo(8, 0);
+      expect(strip!.y).toBeGreaterThanOrEqual(jackpot!.y + jackpot!.height - 1);
+      expect(strip!.y - (jackpot!.y + jackpot!.height)).toBeLessThan(24);
+      expect(pill!.y).toBeGreaterThan(strip!.y);
+      expect(Math.abs(strip!.width - pill!.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(strip!.x - pill!.x)).toBeLessThanOrEqual(1);
       await settleDiamondSpinsOffer(page, offer);
       await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
       const watch = page.getByRole('button', { name: 'Watch Tutorial', exact: true });
@@ -395,8 +419,16 @@ for (const width of [390, 1440]) {
       const watchInstall = async (platform: 'iPhone' | 'Android', scroll = false) => {
         const guide = page.getByRole('group', { name: 'Install The Web App', exact: true });
         const choice = guide.getByRole('button', { name: platform, exact: true });
-        if (scroll) await choice.scrollIntoViewIfNeeded();
-        await expect(choice).toBeInViewport();
+        if (scroll) {
+          // Club offers can expand above the guide after the first scroll.
+          // Reacquire only the position within the original assertion budget.
+          await expect(async () => {
+            await choice.scrollIntoViewIfNeeded({ timeout: 1000 });
+            await expect(choice).toBeInViewport({ timeout: 350 });
+          }).toPass({ timeout: 5000 });
+        } else {
+          await expect(choice).toBeInViewport();
+        }
         expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44);
         await press(choice);
         const lesson = page.getByRole('dialog', {

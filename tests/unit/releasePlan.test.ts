@@ -42,6 +42,7 @@ function json(body: unknown, status = 200) {
   };
 }
 
+const underServer = (path: string) => path.startsWith('server/');
 function stubFetch(opts: {
   commits: Commit[];
   health?: unknown | 'down';
@@ -97,8 +98,15 @@ function stubFetch(opts: {
         commits: [...between]
           .reverse()
           .map((c) => ({ sha: c.sha, commit: { message: c.subject } })),
-        files,
+        // GitHub lists the first 300 in path order and does not say there are more.
+        files: files.sort((a, b) => (a.filename < b.filename ? -1 : 1)).slice(0, 300),
       });
+    }
+    m = /\/git\/trees\/([0-9a-f]{40})$/.exec(url);
+    if (m) {
+      // The folder's name in git changes with each commit that changes it.
+      const last = opts.commits.slice(index(m[1])).find((c) => c.files.some(underServer));
+      return json({ tree: [{ path: 'server', type: 'tree', sha: `tree-${last?.sha}` }] });
     }
     m = /\/commits\/([0-9a-f]{40})$/.exec(url);
     if (m) {
@@ -234,6 +242,28 @@ describe('release-plan: the first-parent walk and the certified candidate', () =
       decide({ ...enriched, backupReadiness: { state: 'UNKNOWN', reason: 'expired artifact' } })
         .verdict
     ).toBe(VERDICTS.UNKNOWN);
+  });
+
+  it('a day with more files than GitHub lists is answered, not UNKNOWN', async () => {
+    const docs = Array.from({ length: 320 }, (_, i) => `docs/${String(i).padStart(3, '0')}.md`);
+    const planOf = (engine: string[]) =>
+      assembleReleasePlan(
+        base({
+          fetch: stubFetch({
+            commits: chain([
+              [3, docs],
+              [2, engine],
+              [1, ['server/src/Old.ts']],
+            ]),
+            health: health(sha(1)),
+            certs: { [sha(3)]: 'success' },
+          }),
+        })
+      );
+    const owed = await planOf(['server/src/New.ts']);
+    expect(owed.decision.verdict).toBe(VERDICTS.READY);
+    expect(owed.decision.candidate).toBe(sha(3));
+    expect((await planOf(['src/New.ts'])).decision.verdict).toBe(VERDICTS.NOTHING_OWED);
   });
 
   it('NOTHING_OWED: production serves the newest engine code even when later docs commits exist', async () => {

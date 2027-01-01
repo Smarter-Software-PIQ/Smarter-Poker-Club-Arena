@@ -1,0 +1,3 @@
+# server/src/services/supabase/queueWaitIsNotDatabaseSlowness.law.test.ts
+
+Time a tournament's database call spends waiting in the engine's own queue is never reported as a slow database. An answered call is timed from the moment it leaves for the gateway; the engine's own 15 second deadline counts as congestion only when the database itself held the call for two seconds or more; and the bulkhead can say how many calls of one event are parked, so the stalled-bust watchdog hands a tournament to a successor at most once per ten minutes while that event's calls are still queued. On December 30 2026 the Nightly 35K (83 tables, 669 players) was restarted seven times in half an hour by this loop while the database answered in 100 ms.

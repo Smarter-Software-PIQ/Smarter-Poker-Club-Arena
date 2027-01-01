@@ -8,7 +8,6 @@ interface OwnerView {
   enabled: boolean;
   amount: number;
   weekly_budget: number;
-  inviter_monthly_limit: number;
   wallet: number | null;
   paid_this_week: number;
   referrals_paid: number;
@@ -40,10 +39,9 @@ const chips = (n: number) => Number(n).toLocaleString('en-US', { maximumFraction
 const draftOf = (v: OwnerView): ReferralSettingsDraft => ({
   amount: String(v.amount),
   weekly_budget: String(v.weekly_budget),
-  inviter_monthly_limit: String(v.inviter_monthly_limit),
 });
 
-/** The Midway Union owner's switch, amount and limits for the referral reward,
+/** The Midway Union owner's switch, amount and weekly budget for the referral reward,
  *  with what the offers on this page earned. The server decides who sees it. */
 export default function ReferralOwnerControls({
   round,
@@ -168,7 +166,6 @@ export default function ReferralOwnerControls({
             {
               amount: Number(draft.amount),
               weekly_budget: Number(draft.weekly_budget),
-              inviter_monthly_limit: Number(draft.inviter_monthly_limit),
             },
             'Referral Settings Saved'
           );
@@ -176,7 +173,6 @@ export default function ReferralOwnerControls({
       >
         {field('amount', 'Chips Per Friend')}
         {field('weekly_budget', 'Weekly Budget')}
-        {field('inviter_monthly_limit', 'Friends Per Player Each Month')}
         <div className="arena-switch">
           <button type="submit" className="club-offers-owner__save" disabled={saving}>
             Save Settings

@@ -38,8 +38,9 @@ const LIVE_20261218 = [
     integration_id: 15368,
   },
 ];
-/** Required live since 2026-12-22, in the same change as this line (#13963). */
-const LIVE = [...LIVE_20261218, { context: 'Laws pass on the merge with current main' }];
+/** Read again 2026-12-31: the same 13. "Laws pass on the merge with current main" was
+ *  written here as live on 2026-12-22 and never was (#13972). */
+const LIVE = LIVE_20261218;
 
 describe('the main ruleset file', () => {
   it('lists every check the live ruleset required, with the same integration', () => {

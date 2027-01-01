@@ -15,7 +15,7 @@ describe('local Mac push and pre-commit hardening', () => {
     expect(start).toBeGreaterThan(0);
     const snippet = PRE_COMMIT.slice(start);
 
-    const runSnippet = (linkedWorktree: boolean) => {
+    const runSnippet = (linkedWorktree: boolean, base = '') => {
       const dir = mkdtempSync(join(tmpdir(), 'ca-precommit-stash-'));
       try {
         const bin = join(dir, 'bin');
@@ -33,27 +33,36 @@ describe('local Mac push and pre-commit hardening', () => {
           `#!/usr/bin/env bash\nif [ "$1" = rev-parse ] && [ "$2" = --show-toplevel ]; then echo '${repo}'; exit 0; fi\nexit 0\n`
         );
         chmodSync(join(bin, 'git'), 0o755);
-        writeFileSync(join(bin, 'node'), '#!/usr/bin/env bash\necho ""\n');
+        writeFileSync(join(bin, 'node'), `#!/usr/bin/env bash\necho "${base}"\n`);
         chmodSync(join(bin, 'node'), 0o755);
         writeFileSync(
           join(repo, 'node_modules/.bin/lint-staged'),
-          `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > '${argsLog}'\n`
+          `#!/usr/bin/env bash\nset -e\n[ "$GIT_CONFIG_COUNT" = 2 ] && [ "$GIT_CONFIG_KEY_0" = color.ui ] && [ "$GIT_CONFIG_VALUE_0" = false ] || exit 1\n[ "$GIT_CONFIG_KEY_1" = status.showUntrackedFiles ] && [ "$GIT_CONFIG_VALUE_1" = no ] || exit 1\nprintf '%s\\n' "$*" > '${argsLog}'\n`
         );
         chmodSync(join(repo, 'node_modules/.bin/lint-staged'), 0o755);
 
         const res = spawnSync('sh', ['-e', '-c', snippet], {
           cwd: repo,
           encoding: 'utf8',
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+          env: {
+            ...process.env,
+            GIT_CONFIG_COUNT: '1',
+            GIT_CONFIG_KEY_0: 'color.ui',
+            GIT_CONFIG_VALUE_0: 'false',
+            PATH: `${bin}:${process.env.PATH}`,
+          },
         });
         expect(res.status, res.stderr).toBe(0);
-        return readFileSync(argsLog, 'utf8').trim();
+        return readFileSync(argsLog, 'utf8').trim().replace(repo, '<root>');
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     };
 
-    expect(runSnippet(true)).toBe('--no-stash');
-    expect(runSnippet(false)).toBe('');
+    const config = '--config <root>/package.json';
+    expect(runSnippet(true)).toBe(config + ' --no-stash');
+    expect(runSnippet(false)).toBe(config);
+    expect(runSnippet(true, 'abc')).toBe('--diff abc ' + config + ' --no-stash');
+    expect(runSnippet(false, 'abc')).toBe('--diff abc ' + config);
   });
 });

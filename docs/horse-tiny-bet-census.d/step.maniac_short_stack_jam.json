@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing raise before the flop only; it returns a standing call unchanged",
+  "fn": "maniacShortStackJam",
+  "guard": "if (decision.action !== 'raise' || opts.mind === false || gs.stage !== 'preflop') return decision;"
+}

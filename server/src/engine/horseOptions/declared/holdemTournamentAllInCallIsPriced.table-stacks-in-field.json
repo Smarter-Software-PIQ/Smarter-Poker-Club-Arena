@@ -1,0 +1,51 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAllInCallIsPriced",
+  "kind": "amendment",
+  "ledger": {
+    "receipts": [
+      {
+        "key": "phase6_table_stacks_already_right_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; the read field already held this table as it is now; occurrence counter, named *_seen",
+        "since": "Phase6"
+      },
+      {
+        "key": "phase6_table_stacks_corrected_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; the read field was corrected with this table's own stacks and the results of its last hands; occurrence counter, named *_seen",
+        "since": "Phase6"
+      },
+      {
+        "key": "phase6_table_stacks_player_not_in_feed_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; left as read: a dealt player is not in the read field yet; occurrence counter, named *_seen",
+        "since": "Phase6"
+      },
+      {
+        "key": "phase6_table_stacks_total_differs_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; left as read: the totals do not agree (chips bought, or a player from another table); occurrence counter, named *_seen",
+        "since": "Phase6"
+      },
+      {
+        "key": "phase6_table_stacks_bust_may_buy_back_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; left as read: a player who went out may still buy back where one seat moves the money; occurrence counter, named *_seen",
+        "since": "Phase6"
+      },
+      {
+        "key": "phase6_table_stacks_feed_not_by_name_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; left as read: the read field is not whole by name; occurrence counter, named *_seen",
+        "since": "Phase6"
+      },
+      {
+        "key": "phase6_table_stacks_hand_for_hand_line_unknown_seen",
+        "consumer": "ServerTableEngineTurns.noteTableStacksInField",
+        "note": "one per live tournament decision on a complete snapshot; left as read: a satellite's hand-for-hand line cannot be told; occurrence counter, named *_seen",
+        "since": "Phase6"
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "purpose": "Exact retained native original unchanged-stack inputs; pins prove reviewed bytes, not native execution or production admission.",
   "sourceFiles": {
-    "scripts/dev/probe-original-unchanged-stack-pg17.sh": "ec80257e67858b1782546aadd4febe4201781ff0478bae5e261af8efaf6766a9",
+    "scripts/dev/probe-original-unchanged-stack-pg17.sh": "e8286e6f31fc9edcf0db5c47ca80237cfb6ebe6b4ce2ae163751934b8ad46140",
     "supabase/migrations/20261012161442_an_original_unchanged_stack_is_proved_from_its_accepted_pred.sql": "6e3583f8860f3edeaee16b84c04f2cd15c72d0295b99e10265cf90eee12c09f1",
     "tests/fixtures/original-unchanged-stack/README.md": "574459c81f8ec8de58853d5cc35419a6320561f6ff6e336004ed2bdc1f518198",
     "tests/fixtures/original-unchanged-stack/after.sql": "37285208549f1ff03ca8524640e75968e0b1a8b52bed797ecc3fce02cea9f447",
@@ -17,5 +17,18 @@
     "tests/fixtures/original-unchanged-stack/real-cases.sql": "ced2a885ffeb21e8491f833e6b5db87cca441e442a4d70560b607ca0f29b8e3d",
     "tests/fixtures/original-unchanged-stack/schema-additions.sql": "e0311274a5580043825a8b53b6eba5bcca8429e394b038522515acaf3a71ef02",
     "tests/fixtures/original-unchanged-stack/seed-original.sql": "37863f09a6e4316b444f153711117b2dc9a112c56a528a09badf8b883126ba9f"
+  },
+  "weeklyLateCredit20261228": {
+    "reason": "Reviewed the PostgreSQL 17 probe. It now tests the exact postpaid receipt block against a late add-on, replay and a one-cent shortfall, with Mac scratch on the verified external work drive. Existing case assertions are unchanged.",
+    "changes": [
+      {
+        "path": "scripts/dev/probe-original-unchanged-stack-pg17.sh",
+        "kind": "sha256",
+        "previous": "ec80257e67858b1782546aadd4febe4201781ff0478bae5e261af8efaf6766a9",
+        "current": "e8286e6f31fc9edcf0db5c47ca80237cfb6ebe6b4ce2ae163751934b8ad46140"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
   }
 }

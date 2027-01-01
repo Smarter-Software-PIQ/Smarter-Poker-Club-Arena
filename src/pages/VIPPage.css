@@ -108,7 +108,7 @@
   padding: 8px 16px;
   border: 0;
   border-radius: 0;
-  color: #f3e6bd;
+  color: #f4f8ff;
   background-color: #0c1014;
   --rewards-control-image: linear-gradient(155deg, #103a68, #051935 70%);
   background-position: center;
@@ -270,7 +270,7 @@
    schema's brass (#d6ad52, the sanctioned warm accent for body copy). */
 .section-offer {
   margin: -4px 0 14px;
-  color: #d6ad52;
+  color: #86daff;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.45;

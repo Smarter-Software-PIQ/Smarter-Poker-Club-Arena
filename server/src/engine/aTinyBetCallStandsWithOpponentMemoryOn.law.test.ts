@@ -1,5 +1,5 @@
 /**
- * LAW: THE TINY-BET REPAIR HOLDS WITH OPPONENT MEMORY ON, AS EVERY LIVE HORSE PLAYS (PLO lane worker hetiny3 for
+ * LAW: THE TINY-BET REPAIR HOLDS WITH OPPONENT MEMORY ON AND AN EMPTY RECORD (PLO lane worker hetiny3 for
  * lead-28, 2026-12-28).
  *
  * aTinyBetCallIsNotFoldedByStackOffPremiums decides its hands with opponent memory OFF. No live Horse plays that way:

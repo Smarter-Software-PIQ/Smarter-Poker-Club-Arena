@@ -69,6 +69,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 300
+    outputs:
+      space: ${{ steps.space.outputs.reading }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -109,6 +111,7 @@ jobs:
         with:
           packages: postgresql-client-17
       - name: List every object and bucket (read-only)
+        id: list
         if: steps.recent.outputs.skip != '1'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -138,6 +141,18 @@ jobs:
             --host "$BACKUP_HOST" --ssh-key-file ~/.ssh/storage-backup \
             --known-hosts "$HOME/.ssh/storage-backup-known-hosts" --remote-root "$BACKUP_ROOT" \
             --summary "$RUNNER_TEMP/summary.json" "${only[@]}"
+      # Read even when the copy refused or failed: that is when the room matters most.
+      # A reading that cannot be taken turns this run red; it is never "enough room".
+      - name: Read the room left on the Backup host
+        id: space
+        if: ${{ !cancelled() && steps.list.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          reading=$(python3 -B scripts/dr/storage_backup.py space --listing "$RUNNER_TEMP/listing.jsonl" \
+            --host "$BACKUP_HOST" --ssh-key-file ~/.ssh/storage-backup \
+            --known-hosts "$HOME/.ssh/storage-backup-known-hosts" --remote-root "$BACKUP_ROOT")
+          echo "reading=$reading" >> "$GITHUB_OUTPUT"
+          { echo '### Room left on the Backup host'; echo '```json'; echo "$reading"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Summary
         if: always() && steps.recent.outputs.skip != '1'
         run: |
@@ -145,3 +160,26 @@ jobs:
             { echo '### Storage backup'; echo '```json'; cat "$RUNNER_TEMP/summary.json"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
           rm -f ~/.ssh/storage-backup
+
+  # THE READER (CLAUDE.md 10.83). One issue labelled backup-space, open while the
+  # room left is less than recent growth, closed by the first reading that is not.
+  # engine-01's Prometheus has no view of this host's disk, so the run that
+  # measures it is what tells somebody. Holds no secret and touches no host.
+  room:
+    name: Say when the Backup host is running out of room
+    needs: copy
+    if: ${{ !cancelled() && needs.copy.outputs.space != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: scripts/ci
+      - name: Open, update or close the one issue
+        env:
+          GH_TOKEN_ISSUES: ${{ github.token }}
+          READING: ${{ needs.copy.outputs.space }}
+        run: node scripts/ci/backup-space-alarm.mjs

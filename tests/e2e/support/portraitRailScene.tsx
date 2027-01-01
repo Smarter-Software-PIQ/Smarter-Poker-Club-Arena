@@ -74,6 +74,9 @@ export function Review({
   }, []);
   const [armed, setArmed] = useState<'fold' | 'check' | 'call' | 'callAny' | null>(null);
   const action = document.documentElement.dataset.action || 'preflop';
+  const runs = Number(document.documentElement.dataset.runs);
+  const bomb = document.documentElement.dataset.bomb;
+  const runWinner = document.documentElement.dataset.runWinner;
   const secondBoard = document.documentElement.dataset.secondBoard;
   const spectator = document.documentElement.dataset.spectator === 'true';
   const tournament = document.documentElement.dataset.tournament === 'true';
@@ -130,6 +133,7 @@ export function Review({
     seats: n,
     viewportWidth: width,
     portraitViewport,
+    canvas: size,
   });
   const markerSize = {
     ...size,
@@ -203,13 +207,14 @@ export function Review({
               tournament
                 ? 'table-page table-page--embedded table-page--tournament'
                 : 'table-page table-page--embedded'
-            }${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
+            }${document.documentElement.dataset.showdownWinner ? ' table-page--winner-flash' : ''}${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
+            data-felt-theme={document.documentElement.dataset.feltTheme}
             data-hole-card-count={heroCards}
             data-kill-enabled={
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'
             }
-            data-boards={secondBoard ? 2 : undefined}
+            data-boards={runs || (secondBoard ? 2 : undefined)}
             data-hero={spectator ? 'false' : 'true'}
             data-hero-action={
               action === 'none' ? 'none' : action === 'active' ? 'active' : 'waiting'
@@ -301,15 +306,22 @@ export function Review({
                   <img className="table-art" src={skin} />
                   <div className="table-surface">
                     <div className="community-area">
-                      {secondBoard === 'runs' ? (
-                        [0, 1].map((boardIndex) => (
+                      {(runs && !bomb) || secondBoard === 'runs' ? (
+                        Array.from({ length: runs || 2 }, (_, boardIndex) => (
                           <div key={boardIndex} className="community-area__run">
                             <div className="community-area__run-header">
                               <span className="community-area__run-badge">
                                 RUN {boardIndex + 1}
                               </span>
+                              {runWinner && (
+                                <>
+                                  <span className="community-area__run-winner">{runWinner}</span>
+                                  <span className="community-area__run-equity">50% (225)</span>
+                                </>
+                              )}
                             </div>
                             <CommunityCards
+                              winningHandName={runWinner ? 'Two Pair' : undefined}
                               cards={cards}
                               stage="river"
                               playSounds={false}
@@ -322,28 +334,43 @@ export function Review({
                           <CommunityCards
                             cards={boardless ? [] : cards}
                             winningHandDescription={
-                              document.documentElement.dataset.showdownWinner
+                              !bomb && document.documentElement.dataset.showdownWinner
                                 ? 'Aces And Kings'
                                 : undefined
                             }
-                            winningPlayerLabel={document.documentElement.dataset.showdownWinner}
+                            winningPlayerLabel={
+                              bomb ? undefined : document.documentElement.dataset.showdownWinner
+                            }
                             winningHandName={
                               document.documentElement.dataset.showdownWinner
-                                ? 'Two Pair'
+                                ? bomb
+                                  ? 'OldChad • Straight'
+                                  : 'Two Pair'
                                 : undefined
                             }
                             stage={boardless ? 'preflop' : 'river'}
                             playSounds={false}
                           />
-                          {secondBoard && (
-                            <div className="community-area__board2">
-                              <CommunityCards
-                                cards={cards}
-                                stage="river"
-                                playSounds={false}
-                                boardIndex={1}
-                              />
-                            </div>
+                          {Array.from(
+                            { length: bomb ? runs - 1 : secondBoard ? 1 : 0 },
+                            (_, index) => (
+                              <div
+                                key={index}
+                                className={
+                                  index
+                                    ? 'community-area__board2 community-area__board3'
+                                    : 'community-area__board2'
+                                }
+                              >
+                                <CommunityCards
+                                  cards={cards}
+                                  stage="river"
+                                  playSounds={false}
+                                  winningHandName={bomb ? 'OldChad • Straight' : undefined}
+                                  boardIndex={index + 1}
+                                />
+                              </div>
+                            )
                           )}
                         </>
                       )}
@@ -400,7 +427,7 @@ export function Review({
                     return (
                       <div
                         key={i}
-                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
+                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}${p.y > 50 && p.y < 100 ? ' seat-wrapper--low' : ''}`}
                         style={
                           {
                             left: `${p.x}%`,
@@ -585,7 +612,11 @@ export function Review({
                     maxRaise={398}
                     pot={26}
                     bigBlind={2}
-                    onAction={() => undefined}
+                    showStackInBB={chipDisplay?.showBB}
+                    effectiveStack={chipDisplay ? 184.5 : null}
+                    onAction={(action, amount) => {
+                      document.documentElement.dataset.sent = `${action} ${amount ?? ''}`;
+                    }}
                     isMyTurn
                   />
                 ) : (

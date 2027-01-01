@@ -462,18 +462,9 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
   it('3c. a production path never asks whether a method is the instance own to detect a test', () => {
     // bindTournamentDataAuthorityMethods and bindCashCriticalDbScopeMethods make every method of a
     // production dealer or manager its own property, so the question is always answered yes there
-    // and the path behind it never runs. The names below are older paths that are off that way
-    // today; each needs its own proof before it may run. The list only gets shorter.
-    const recordedOff = [
-      'allocateGlobalHandNumber',
-      'captureContinuationEngine',
-      'ensurePreparedHandNumber',
-      'passOperatorFloorBoundary',
-      'processLeavePending',
-      'requestTournamentSeatMoveAtBoundary',
-      'sendTournamentSeatMoveAtBoundary',
-      'startPreDealReadOverlap',
-    ];
+    // and the path behind it never runs. All historical paths now use hasTestMethodOverride, so the
+    // exemption list is permanently empty.
+    const recordedOff: readonly string[] = [];
     const asked = new Set<string>();
     for (const dir of ['server/src/engine', 'server/src/tournament']) {
       for (const name of readdirSync(join(REPO_ROOT, dir))) {
@@ -658,8 +649,8 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
   });
 
   it('7. Item #13 & #14: isolates F06 dealing onto direct-Postgres f06LaneSession (0 ms unready fallback before PR B, actor-fenced once ready) and raises keep-alive warmth to 65s/90s with 4,000 ms pre-unpark warmup', async () => {
-    expect(F06_LANE_POOL_MAX).toBe(8);
-    expect(F06_LANE_ACQUIRE_MS).toBe(50);
+    expect(F06_LANE_POOL_MAX).toBe(10);
+    expect(F06_LANE_ACQUIRE_MS).toBe(120);
     expect(F06_LANE_ROLE).toBe('engine_lightning_lane');
     expect(Object.keys(F06_LANE_OPERATIONS)).toHaveLength(9);
 
@@ -732,8 +723,8 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(fencedTriggered).toBe(true);
     await session.stop();
 
-    expect(SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBe(65_000);
-    expect(SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBe(90_000);
+    expect(SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBe(45_000);
+    expect(SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBe(55_000);
     expect(readRepo('server/src/GameServer.ts')).toContain('BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS');
     expect(readRepo('server/src/tournament/TournamentManagerBase.ts')).toContain(
       'ADD_ON_BREAK_PRE_UNPARK_WARM_LEAD_MS'

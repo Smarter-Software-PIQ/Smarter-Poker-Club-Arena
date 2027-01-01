@@ -1,7 +1,7 @@
 import { readMobileTableLayout } from './mobileLiveTableLayout';
 import { checkFixedMobileArtwork, FIXED_MOBILE_ARTWORK_CASES } from './mobileAvatarSizingCases';
 import { checkTopChairsOnTheRail, TOP_CHAIR_RAIL_CASES } from './topChairRailCases';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -70,6 +70,71 @@ function getObserverFixture(root: string): CachedObserverFixture {
   return cachedObserverFixture;
 }
 
+/** Answer everything the real table scene asks for (portraits, cards, icons and
+ * the Inter face) from the repository, and hand back its bundle and stylesheets. */
+export async function serveObserverFixture(
+  page: Page,
+  root = process.cwd()
+): Promise<{ css: string; fixtureJs: string }> {
+  await page.route('**/*', (route) => route.abort());
+  await page.routeWebSocket('**/*', (socket) => socket.close());
+  const { fixtureJs, baseCss } = getObserverFixture(root);
+  let interFaceCss = cachedInterFaceCss;
+  if (!interFaceCss) {
+    const fontSheet = await page.request.get('https://ca-static.smarter.poker/fonts/fonts.css');
+    expect(fontSheet.ok()).toBe(true);
+    const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
+      .map((m) => m[0])
+      .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
+    const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
+    const fontResponse = await page.request.get(
+      new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker').href
+    );
+    expect(fontResponse.ok()).toBe(true);
+    interFaceCss = inter
+      .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
+      .replace(
+        fontPath,
+        `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`
+      );
+    cachedInterFaceCss = interFaceCss;
+  }
+  const css = interFaceCss + '\n' + baseCss;
+  // Every character kept in the fixtures is served as itself, any other as the wolf.
+  await page.route('**/avatars/table/**', (route) => {
+    const art = resolve(root, 'tests/e2e/fixtures/table-art');
+    const named = resolve(art, new URL(route.request().url()).pathname.split('/').pop()!);
+    return route.fulfill({
+      body: readFileSync(existsSync(named) ? named : resolve(art, 'vip_wolf@2x.webp')),
+      contentType: 'image/webp',
+      headers: { 'access-control-allow-origin': '*' },
+    });
+  });
+  await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/cards/**', (route) => {
+    const card = new URL(route.request().url()).pathname.split('/cards/')[1];
+    const file = resolve(root, 'public/cards', card);
+    const source = existsSync(file) ? file : file.replace(/\.webp$/, '.png');
+    return route.fulfill({
+      body: readFileSync(source),
+      contentType: source.endsWith('.webp') ? 'image/webp' : 'image/png',
+    });
+  });
+  await page.route('**/buttons/black/icon-*.webp', (route) =>
+    route.fulfill({
+      body: readFileSync(
+        resolve(
+          root,
+          'tests/e2e/fixtures/table-art',
+          new URL(route.request().url()).pathname.split('/').pop()!
+        )
+      ),
+      contentType: 'image/webp',
+    })
+  );
+  return { css, fixtureJs };
+}
+
 /** Real seat components, decoded mixed artwork and production CSS. No player
  * is labelled Hero and no account, seating or gameplay operation is involved.
  * `family` picks the artwork-allocation cases or the top-chair rail cases;
@@ -98,12 +163,20 @@ export function registerObserverAvatarSizingCases(
       topRail
         ? `every top chair stands on the rail: ${topRail.seats}-max ${topRail.spectator === 'true' ? 'spectator' : 'seated'}${topRail.tournament === 'true' ? ' tournament' : ''} at ${topRail.width}x${topRail.height}`
         : mobileArtwork
-          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? (mobileArtwork.screenMode === 'physical' ? ' short physical phone' : ' short reference viewport') : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}${'emptyBottom' in mobileArtwork ? ' with an empty bottom chair' : ''}`
+          ? 'phone' in mobileArtwork
+            ? `caption clearance on ${mobileArtwork.phone.width}px phone`
+            : `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? (mobileArtwork.screenMode === 'physical' ? ' short physical phone' : ' short reference viewport') : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}${'emptyBottom' in mobileArtwork ? ' with an empty bottom chair' : ''}`
           : `spectators match avatar artwork and retain fixed chairs at ${width}px${emptyBottom ? ' with an empty bottom chair' : ''}`,
       async ({ page, browser }, testInfo) => {
         test.setTimeout(60_000);
         const shortPhone = mobileArtwork && 'shortPhone' in mobileArtwork;
-        if (shortPhone)
+        if (mobileArtwork && 'phone' in mobileArtwork) {
+          const { width, height, canvas } = mobileArtwork.phone;
+          page = await browser.newPage({
+            viewport: { width: 600, height: canvas },
+            screen: { width, height },
+          });
+        } else if (shortPhone)
           page = await browser.newPage({
             viewport: {
               width: 600,
@@ -118,74 +191,12 @@ export function registerObserverAvatarSizingCases(
                   },
           });
         const root = process.cwd();
-        await page.route('**/*', (route) => route.abort());
-        await page.routeWebSocket('**/*', (socket) => socket.close());
-        const { fixtureJs, baseCss } = getObserverFixture(root);
-        let interFaceCss = cachedInterFaceCss;
-        if (!interFaceCss) {
-          const fontSheet = await page.request.get(
-            'https://ca-static.smarter.poker/fonts/fonts.css'
-          );
-          expect(fontSheet.ok()).toBe(true);
-          const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
-            .map((m) => m[0])
-            .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
-          const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
-          const fontResponse = await page.request.get(
-            new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker')
-              .href
-          );
-          expect(fontResponse.ok()).toBe(true);
-          interFaceCss = inter
-            .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
-            .replace(
-              fontPath,
-              `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`
-            );
-          cachedInterFaceCss = interFaceCss;
-        }
-        const css = interFaceCss + '\n' + baseCss;
-        await page.route('**/avatars/table/**', (route) =>
-          route.fulfill({
-            body: readFileSync(
-              resolve(
-                root,
-                'tests/e2e/fixtures/table-art',
-                route.request().url().includes('vip_aztec_warrior')
-                  ? 'vip_aztec_warrior@2x.webp'
-                  : 'vip_wolf@2x.webp'
-              )
-            ),
-            contentType: 'image/webp',
-            headers: { 'access-control-allow-origin': '*' },
-          })
-        );
-        await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
-        await page.route('**/cards/**', (route) => {
-          const card = new URL(route.request().url()).pathname.split('/cards/')[1];
-          const file = resolve(root, 'public/cards', card);
-          const source = existsSync(file) ? file : file.replace(/\.webp$/, '.png');
-          return route.fulfill({
-            body: readFileSync(source),
-            contentType: source.endsWith('.webp') ? 'image/webp' : 'image/png',
-          });
-        });
-        await page.route('**/buttons/black/icon-*.webp', (route) =>
-          route.fulfill({
-            body: readFileSync(
-              resolve(
-                root,
-                'tests/e2e/fixtures/table-art',
-                new URL(route.request().url()).pathname.split('/').pop()!
-              )
-            ),
-            contentType: 'image/webp',
-          })
-        );
+        const { css, fixtureJs } = await serveObserverFixture(page, root);
         // The short-phone context already has its layout viewport and physical
         // screen. setViewportSize would replace that screen with the viewport
         // and silently disable the production max-device-width rules.
-        if (!shortPhone) await page.setViewportSize({ width, height });
+        if (!shortPhone && !(mobileArtwork && 'phone' in mobileArtwork))
+          await page.setViewportSize({ width, height });
         await page.route('http://observer.fixture/', (route) =>
           route.fulfill({
             contentType: 'text/html',
@@ -201,7 +212,7 @@ export function registerObserverAvatarSizingCases(
         if (mobileArtwork) {
           await checkFixedMobileArtwork(page, fixtureJs, mobileArtwork);
           await page.screenshot({ path: testInfo.outputPath('fixed-mobile-artwork.png') });
-          if (shortPhone) await page.context().close();
+          if (shortPhone || 'phone' in mobileArtwork) await page.context().close();
           return;
         }
         await page.addScriptTag({
@@ -247,9 +258,7 @@ export function registerObserverAvatarSizingCases(
         await page.waitForFunction((alphas) => {
           const images = [...document.querySelectorAll<HTMLImageElement>('.seat__avatar-img')];
           const heights = images.map(
-            (image) =>
-              (image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]) /
-              (innerWidth === 600 && image.closest('.seat-wrapper--hero') ? 4 / 3 : 1)
+            (image) => image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]
           );
           return heights.length > 0 && Math.max(...heights) - Math.min(...heights) < 0.05;
         }, alphaRows);
@@ -281,8 +290,7 @@ export function registerObserverAvatarSizingCases(
               artwork: images.map(rect),
               heights: images.map(
                 (image) =>
-                  (image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]) /
-                  (innerWidth === 600 && image.closest('.seat-wrapper--hero') ? 4 / 3 : 1)
+                  image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]
               ),
               panels: [...document.querySelectorAll('.seat__info')].map(rect),
               fixed: [

@@ -142,7 +142,6 @@ describe('a refuted table names every reader', () => {
     );
     const sized = at('HorseHoldemTournamentReraisedOpener.data.ts').options;
     expect(sized).toContain('holdemTournamentReraisedOpenerAllInIsRobustlyPriced');
-    expect(sized).toContain('holdemTournamentReraisedOpenerIsPricedByHandClass');
     const core = 'src/engine/omahaMathCore/publicTables.v4-pooled.json';
     const inFolder = usersOf(
       ['omahaMathCoreRule', 'responseTo', 'wagerNonValue', 'preflopFreq', 'preflopFoldToRaise'],

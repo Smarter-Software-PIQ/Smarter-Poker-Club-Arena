@@ -46,6 +46,15 @@
  * 2,000 ms (a tournament shove), and the measured decision time of the
  * slowest path is inside them (see the property test).
  *
+ * AN OBVIOUS CALL IS A SNAP (owner order 2026-12-28). Where the public spot says the final action is an obvious call
+ * (horseObviousCall.ts: the true price and the chips left behind), the time is about 0.7 to 1.8 seconds: never a tank,
+ * a Hollywood tank, a time bank or the shove floor. Every draw is still taken as before; the snap is a hash of the
+ * time those draws made (obviousCallTimeMs). A fold never takes this path and keeps its floors.
+ *
+ * THE LAST CHIPS ARE A BEAT. Where the public spot is a decision for the last chips at a price up to one third
+ * (isLastChipsDecision), every action takes an ordinary beat, up to 3.5 seconds: call, fold and all-in alike, so the
+ * time says nothing about which one is coming. The floors of a fold hold for all of them.
+ *
  * Pure apart from the dedicated random stream. No I/O.
  */
 import { randomBytes } from 'node:crypto';
@@ -62,6 +71,11 @@ export const HORSE_PUBLIC_FREE_FLOOR_MS = 350;
 export const HORSE_PUBLIC_FACING_FLOOR_MS = 1250;
 /** A tournament shove, or a deliberate tournament check/fold. */
 export const HORSE_PUBLIC_SHOVE_FLOOR_MS = 2000;
+/** An obvious call: nothing sooner than this, and nothing later than OBVIOUS_CALL_MAX_MS. */
+export const OBVIOUS_CALL_MIN_MS = 700;
+export const OBVIOUS_CALL_MAX_MS = 1800;
+/** A decision for the last chips takes no longer than this. */
+export const LAST_CHIPS_MAX_MS = 3500;
 /** Share of publicly eligible hold'em spots that take a Hollywood tank. */
 export const HORSE_PUBLIC_HOLLYWOOD_POSTFLOP_PER_MILLE = 120;
 export const HORSE_PUBLIC_HOLLYWOOD_PREFLOP_PER_MILLE = 300;
@@ -106,6 +120,10 @@ export interface HorsePublicTimingSpot {
   hollywoodRaise: boolean;
   /** Public half of the V87 hold'em Hollywood rule fits this spot. */
   hollywoodHoldem: boolean;
+  /** The final action only calls, at a price and with chips behind that make it obvious (isObviousCall). */
+  obviousCall?: boolean;
+  /** The seat decides for its last chips at a price up to one third, whatever it does (isLastChipsDecision). */
+  lastChips?: boolean;
   /** Remaining turn budget, when the caller supplied a deadline. */
   deadlineRemainingMs?: number;
 }
@@ -154,6 +172,71 @@ function hash01(key: string, salt: number): number {
   return ((h ^ (h >>> 16)) >>> 8) / 16777216;
 }
 
+/** A seat's tempo, 0 quickest to 1 slowest: FNV-1a of its id, high bits (the same number the pacing below reads). */
+function tempoOf(tempoSeed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < tempoSeed.length; i++) {
+    h ^= tempoSeed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h >>> 11) / 2097152;
+}
+
+/** 0 to 1, from two averaged hashes of a key: spread out, with nothing piled up on either end. */
+function hashedSpread(key: string, salt: number): number {
+  return (hash01(key, salt) + hash01(key, salt + 1)) / 2;
+}
+
+/**
+ * THE TIME OF A DECISION FOR THE LAST CHIPS, the same for every action. It starts at the highest floor a fold can have
+ * in the format (2 s in a tournament, 1.25 s in cash), so no fold is ever shown sooner than before.
+ */
+export function lastChipsTimeMs(
+  tempoSeed: string,
+  pacedMs: number,
+  pot: number,
+  tournament: boolean
+): number {
+  const floor = tournament ? HORSE_PUBLIC_SHOVE_FLOOR_MS : HORSE_PUBLIC_FACING_FLOOR_MS;
+  const key = `${tempoSeed}|last-chips|${pacedMs}|${Math.round(pot * 100)}`;
+  const share = 0.25 * tempoOf(tempoSeed) + 0.75 * hashedSpread(key, 28131);
+  return Math.round(floor + (LAST_CHIPS_MAX_MS - floor) * share);
+}
+
+/**
+ * THE TIME OF AN OBVIOUS CALL. `pacedMs` is the time the ordinary pacing drew for the spot; it is only the source of
+ * the spread, by a hash, so not one draw more or less is taken. The band moves with the seat's tempo (0.70 to 1.20 s
+ * for the quickest seat, 0.95 to 1.80 s for the slowest) and two hashes are averaged, so nothing piles up on a bound.
+ */
+export function obviousCallTimeMs(tempoSeed: string, pacedMs: number, pot: number): number {
+  const tempo = tempoOf(tempoSeed);
+  const key = `${tempoSeed}|obvious-call|${pacedMs}|${Math.round(pot * 100)}`;
+  const spread = hashedSpread(key, 28121);
+  return Math.round(OBVIOUS_CALL_MIN_MS + 250 * tempo + (500 + 350 * tempo) * spread);
+}
+
+/** The floor of an action that faces a wager in this public spot (the floors the pacing below applies). */
+export function publicActionFloorMs(
+  spot: Pick<HorsePublicTimingSpot, 'facingTournamentShove' | 'deliberateCheckFold'>,
+  folds: boolean
+): number {
+  return spot.facingTournamentShove || (folds && spot.deliberateCheckFold)
+    ? HORSE_PUBLIC_SHOVE_FLOOR_MS
+    : HORSE_PUBLIC_FACING_FLOOR_MS;
+}
+
+/**
+ * NEVER A SNAP FOLD (owner 2026-08-28), nor a snap raise. A call timed as a snap can still become another action (the
+ * second look, a rule that acts on the finished decision, a withdrawn policy pack). An action that arrives with a
+ * snap's time is shown just above its own floor, by the soft floor's own exponential tail, never on one number. Any
+ * other time is returned as it came.
+ */
+export function actionKeepsItsFloorMs(requestedMs: number, floorMs: number, key: string): number {
+  if (!(requestedMs >= OBVIOUS_CALL_MIN_MS && requestedMs < floorMs)) return requestedMs;
+  const u = Math.max(1e-6, 1 - hash01(`${key}|fold-floor|${requestedMs}`, 28123));
+  return Math.round(floorMs + -Math.log(u) * floorMs * 0.18);
+}
+
 /**
  * How hard the spot LOOKS from the rail: wet board, late street, a big price,
  * more than one board. The formula HorseLogic's postflop brain already uses
@@ -186,10 +269,20 @@ export function horsePublicActionTimeMs(
 ): number {
   const deadline = spot.deadlineRemainingMs;
   const hasDeadlineClamp = deadline !== undefined && Number.isFinite(deadline);
-  const clampToDeadline = (ms: number, minFloor: number): number =>
+  const withinDeadline = (ms: number, minFloor: number): number =>
     hasDeadlineClamp
       ? Math.min(ms, Math.max(minFloor, Math.round((deadline as number) - 1500)))
       : ms;
+  // Every return below passes here, after its draws: an obvious call leaves as a snap whatever mode was drawn.
+  const clampToDeadline = (ms: number, minFloor: number): number =>
+    spot.obviousCall && spot.useTiming
+      ? withinDeadline(obviousCallTimeMs(spot.tempoSeed, ms, spot.pot), OBVIOUS_CALL_MIN_MS)
+      : spot.lastChips && spot.useTiming
+        ? withinDeadline(
+            lastChipsTimeMs(spot.tempoSeed, ms, spot.pot, spot.tournament),
+            HORSE_PUBLIC_FACING_FLOOR_MS
+          )
+        : withinDeadline(ms, minFloor);
 
   if (!spot.useTiming) {
     const [lo, hi] = spot.thinkRange;

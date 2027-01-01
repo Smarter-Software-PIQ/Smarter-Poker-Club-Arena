@@ -413,19 +413,19 @@
   letter-spacing: 2.5px;
   text-transform: uppercase;
   pointer-events: none;
-  /* Gold gradient base + shimmer highlight sweep */
-  color: #f0d070; /* fallback for browsers without -webkit-text-fill-color */
+  /* Ice blue gradient base + shimmer highlight sweep */
+  color: #86daff; /* fallback for browsers without -webkit-text-fill-color */
   background: linear-gradient(
     90deg,
-    #c8a84e 0%,
-    #f0d070 20%,
-    #c8a84e 40%,
-    #f0d070 45%,
-    #fffbe6 50%,
-    #f0d070 55%,
-    #c8a84e 60%,
-    #f0d070 80%,
-    #c8a84e 100%
+    #45adff 0%,
+    #86daff 20%,
+    #45adff 40%,
+    #86daff 45%,
+    #f4fbff 50%,
+    #86daff 55%,
+    #45adff 60%,
+    #86daff 80%,
+    #45adff 100%
   );
   background-size: 250% 100%;
   -webkit-background-clip: text;
@@ -2367,4 +2367,177 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+/* #SmarterDesign Rainout Rescue Private Table Setup receiver banner */
+.rainoutRescueBanner {
+  position: relative;
+  width: 100%;
+  margin: 12px 0 4px;
+  padding: 16px 18px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-left: 3px solid #38bdf8;
+  box-shadow: 0 12px 28px rgba(6, 13, 26, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 6;
+}
+
+.rainoutRescueTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rainoutRescueBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #060d1a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.rainoutRescueDismiss {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px -8px -8px 0;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: #0b1324;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.rainoutRescueDismiss:active {
+  background: rgba(56, 189, 248, 0.14);
+  color: #f8fafc;
+}
+
+.rainoutRescueDismiss:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.rainoutRescueHeading {
+  margin: 0;
+  color: #f8fafc;
+  font-size: clamp(17px, 2.4vw, 21px);
+  font-weight: 800;
+  line-height: 1.28;
+  letter-spacing: 0.01em;
+}
+
+.rainoutRescueSubtitle {
+  margin: -4px 0 0;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.rainoutRescueSpecs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rainoutRescuePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: #0b1324;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rainoutRescuePillHorses {
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #10b981;
+}
+
+.rainoutRescueActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rainoutRescuePrimaryBtn,
+.rainoutRescueSecondaryBtn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.rainoutRescuePrimaryBtn {
+  background: #1d4ed8;
+  border: 1px solid #38bdf8;
+  color: #f8fafc;
+}
+
+.rainoutRescuePrimaryBtn:active {
+  transform: scale(0.98);
+}
+
+.rainoutRescueSecondaryBtn {
+  background: #0b1324;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+}
+
+.rainoutRescueSecondaryBtn:active {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.rainoutRescuePrimaryBtn:focus-visible,
+.rainoutRescueSecondaryBtn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .rainoutRescueBanner {
+    margin: 8px 0 2px;
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .rainoutRescueActions {
+    flex-direction: column;
+  }
+
+  .rainoutRescuePrimaryBtn,
+  .rainoutRescueSecondaryBtn {
+    width: 100%;
+  }
 }

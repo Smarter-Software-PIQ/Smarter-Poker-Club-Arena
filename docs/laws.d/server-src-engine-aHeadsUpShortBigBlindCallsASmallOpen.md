@@ -1,0 +1,3 @@
+# server/src/engine/aHeadsUpShortBigBlindCallsASmallOpen.law.test.ts
+
+With Two Players Left In A Hold'em Tournament And Under 20 Big Blinds In Play, The Big Blind's Fold To A Small Open Becomes The Call Exactly Where The Call Is Worth More Than 0.10 Big Blinds; No All-In Or Raise Is Ever Added Or Removed; It Stands Aside In Satellites, With A Third Player, At All-In-Or-Fold Tables, Against An All-In Or A Big Open And Where Another Option Owns The Node; It Reads Nobody's Identity; It Prices The Big Blind Out Of Position, Which The Hand Controller Confirms From Every Empty Button; And Off Is Exactly As Before.

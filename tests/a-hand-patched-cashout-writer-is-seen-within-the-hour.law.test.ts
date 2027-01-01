@@ -30,6 +30,18 @@ describe('a hand-patched cashout writer is seen within the hour', () => {
     expect(wf).toContain("- cron: '40 * * * *'");
   });
 
+  // Open Claw starts the hourly audit on time with a repository_dispatch (World Hub
+  // scheduled-github-check, 2026-12-28); only the once-a-day comparison may sit it out.
+  it('the hourly run Open Claw starts skips the daily comparison and nothing else', () => {
+    expect(wf).toContain('types: [audit-schema-integrity]');
+    const skips = wf.split('github.event.client_payload.hourly != true').length - 1;
+    expect(skips).toBe(1);
+    const refresh = wf.slice(wf.indexOf('\n  refresh:'), wf.indexOf('\n  anchor-ledger-days:'));
+    expect(refresh).toContain(
+      "if: github.event.schedule != '40 * * * *' && github.event.client_payload.hourly != true && !("
+    );
+  });
+
   it('the cashier contract job exists, carries no schedule filter and runs the certifier', () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);

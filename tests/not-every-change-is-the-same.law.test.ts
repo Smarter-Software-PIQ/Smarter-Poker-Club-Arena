@@ -7,17 +7,21 @@
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { load } from 'js-yaml';
-import { jobsFor, tierOf } from '../scripts/ci/change-tier.mjs';
+import { jobsFor, placesTheTable, tierOf } from '../scripts/ci/change-tier.mjs';
 import { simpleBrowserSpecs, simpleUnitTests } from '../scripts/ci/ui-test-selection.mjs';
 import { brokenFiles } from '../scripts/ci/changed-files-open.mjs';
 import { requireFixtureNativeResult } from '../scripts/ci/fixture-native-gate.mjs';
 
 const ROOT = resolve(__dirname, '..');
-type Job = { if?: string; steps: Array<{ name?: string; run?: string; if?: string }> };
+type Job = {
+  outputs?: Record<string, string>;
+  if?: string;
+  steps: Array<{ env?: Record<string, string>; name?: string; run?: string; if?: string }>;
+};
 const { jobs } = load(readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
   jobs: Record<string, Job>;
 };
@@ -83,6 +87,7 @@ describe('which changes are simple', () => {
     expect(tierOf([]).tier).toBe('full');
     expect(jobsFor({ complete: false, paths: ['public/a.webp'] }, plain)).toMatchObject({
       tier: 'full',
+      browser_tier: 'full',
       component_shards: null,
       playfield: true,
       images: true,
@@ -91,12 +96,31 @@ describe('which changes are simple', () => {
 });
 
 describe('what a simple change runs', () => {
+  /* A pull request that changed only tests/live-turn/ was green with none of its cases run (2027-01-01). */
+  it('a suite that opens the built client runs when it, or what it imports, changes', () => {
+    const dir = 'tests/live-turn';
+    const read: string[] = ['playwright.live-turn.config.ts'];
+    for (const name of readdirSync(join(ROOT, dir))) {
+      if (!name.endsWith('.ts') || name.startsWith('phone-table-layout')) continue;
+      read.push(`${dir}/${name}`);
+      for (const m of readFileSync(join(ROOT, dir, name), 'utf8').matchAll(
+        /from '(\.\.\/(?!\.\.\/)[^']+)'/g
+      ))
+        read.push(`${join(dir, m[1])}.ts`);
+    }
+    expect(read.length).toBeGreaterThan(8);
+    for (const file of read) {
+      expect(existsSync(join(ROOT, file)), file).toBe(true);
+      expect(
+        jobsFor({ complete: true, paths: [file, 'docs/a.md'] }, plain).browser_tier,
+        `${file} is read by a suite only the full browser run opens`
+      ).toBe('full');
+    }
+  });
+
   it('runs the seat matrix on the existing browser for all-in geometry changes', () => {
     for (const file of [
-      'src/hooks/useProtectedCardLayout.ts',
       'src/components/table/PotDisplay.css',
-      'src/components/table/wagerSettlement.ts',
-      'src/lib/tableSeatGeometry.ts',
       'tests/live-turn/phone-table-layout.pw.ts',
     ]) {
       expect(jobsFor({ complete: true, paths: [file] }, plain)).toMatchObject({
@@ -111,9 +135,86 @@ describe('what a simple change runs', () => {
     expect(step?.run).toContain('all-in anchors');
   });
 
-  it('one browser machine when the table can look different, none otherwise, and no 3D scenes', () => {
+  it.each([
+    'src/components/table/SeatSlot.css',
+    'src/components/table/SeatSlot.tsx',
+    'src/components/table/portraitRail.ts',
+    'src/components/table/opponentAvatarLayout.ts',
+    'src/components/table/seatPortrait.ts',
+    'src/components/table/tableGeometry.ts',
+    'src/components/table/wagerSettlement.ts',
+    'src/hooks/useProtectedCardLayout.ts',
+    'src/lib/tableSeatGeometry.ts',
+    'src/pages/TablePage.css',
+    'src/pages/TablePage.tsx',
+  ])(
+    'runs both browser matrices for shared geometry in %s without expanding unit or engine scope',
+    (file) => {
+      expect(
+        jobsFor({ complete: true, paths: [file, 'tests/seatPortrait.law.test.ts'] }, plain)
+      ).toMatchObject({
+        tier: 'simple',
+        browser_tier: 'full',
+        component_shards: null,
+        all_in: false,
+        playfield: false,
+      });
+    }
+  );
+
+  it('every file the placement of the table is computed from is in that set', () => {
+    // One hook places every seat, card, button and bet. What it imports, and what those import, is the
+    // list; a file is left out only by name, because it draws, times or sounds and places nothing.
+    const PLACES_NOTHING = [
+      'src/components/motion/mysteryChestScore',
+      'src/components/table/tableAnimationClock',
+      'src/config/spinSpec',
+      'src/lib/appBase',
+      'src/lib/audioContexts',
+      'src/lib/leavingDocument',
+      'src/services/SoundService',
+      'src/utils/',
+    ];
+    const seen = new Set<string>();
+    const open = ['src/hooks/useProtectedCardLayout.ts'];
+    while (open.length) {
+      const file = open.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      for (const [, from] of readFileSync(resolve(ROOT, file), 'utf8').matchAll(
+        /from\s+'(\.[^']+)'/g
+      )) {
+        const base = relative(ROOT, resolve(ROOT, dirname(file), from));
+        const found = [base, `${base}.ts`, `${base}.tsx`].find(
+          (path) => /\.[jt]sx?$/.test(path) && existsSync(resolve(ROOT, path))
+        );
+        if (found) open.push(found);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(25);
+    expect([...seen]).toContain('src/lib/protectedWagerPlacement.ts');
+    const missed = [...seen].filter(
+      (file) => !placesTheTable(file) && !PLACES_NOTHING.some((name) => file.startsWith(name))
+    );
+    expect(
+      missed.sort(),
+      'add each to sharedGeometry in scripts/ci/change-tier.mjs, or to PLACES_NOTHING if it moves nothing on the felt'
+    ).toEqual([]);
+  });
+
+  it('passes the browser decision to the component runner independently of unit selection', () => {
+    expect(jobs.changes.outputs?.browser_tier).toBe('${{ steps.tier.outputs.browser_tier }}');
+    expect(jobs.changes.outputs?.tier).toBe('${{ steps.tier.outputs.tier }}');
+    const component = jobs['css-beats-components'].steps.find((step) =>
+      step.run?.includes('ui-test-selection.mjs browser')
+    );
+    expect(component?.env?.CHANGE_TIER).toBe('${{ needs.changes.outputs.browser_tier }}');
+  });
+
+  it('keeps the reduced selection for a cosmetic change outside shared geometry', () => {
     const of = (file: string) => jobsFor({ complete: true, paths: [file] }, plain);
-    expect(of('src/components/table/SeatSlot.css')).toMatchObject({
+    expect(of('src/components/table/FeltGlow.tsx')).toMatchObject({
+      browser_tier: 'simple',
       component_shards: [1],
       playfield: false,
       images: false,

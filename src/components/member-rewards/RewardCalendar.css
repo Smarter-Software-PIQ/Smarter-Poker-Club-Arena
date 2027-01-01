@@ -1,0 +1,200 @@
+.arena-workspace .reward-banner,
+.arena-workspace .reward-next,
+.arena-workspace .reward-run {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block: 7px;
+  background: var(--arena-tile);
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  color: #f1f5fc;
+  padding: 8px;
+  font:
+    700 14px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace .reward-banner {
+  border-image-source: var(--arena-readout);
+  background: var(--arena-panel);
+  padding: 0;
+  overflow: hidden;
+}
+.arena-workspace .reward-banner > div {
+  padding: 12px 0 12px 10px;
+  min-width: 0;
+  flex: 1;
+}
+.arena-workspace .reward-banner strong {
+  display: block;
+  font-size: clamp(20px, 5.5vw, 30px);
+  margin-block: 5px;
+}
+.arena-workspace .reward-banner img {
+  width: 42%;
+  max-height: 164px;
+  object-fit: contain;
+}
+.arena-workspace .reward-next {
+  text-align: left;
+  font-size: 16px;
+}
+.arena-workspace .reward-next > div {
+  flex: 1;
+}
+.arena-workspace .reward-next img {
+  width: 30%;
+  height: 75px;
+  object-fit: contain;
+}
+.arena-workspace .reward-next progress,
+.arena-workspace .reward-banner progress {
+  width: 100%;
+  accent-color: #087cfa;
+}
+.arena-workspace .reward-collection .arena-section-title {
+  font-size: clamp(15px, 4.2vw, 20px);
+}
+.arena-workspace .reward-collection .arena-section-title button {
+  color: #74dfff;
+  font-size: 12px;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+}
+.arena-workspace .reward-days {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+.arena-workspace .reward-days button.arena-meter {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-height: 52px;
+  padding: 0;
+  color: #f1f5fc;
+  font:
+    800 13px/1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+/* The workspace paints every meter from vipRewards.css, which outranked this and
+   left today looking like any other day. */
+.arena-workspace.mr-arena .mr-arena__case .reward-days button.arena-meter[aria-current='date'] {
+  background: linear-gradient(#1f7de0, #06377f) !important;
+  border-color: #aee6ff !important;
+  box-shadow:
+    0 0 0 1px #aee6ff,
+    0 0 12px #1d9bff !important;
+  z-index: 1;
+}
+.arena-workspace .reward-days img {
+  width: 76%;
+  height: clamp(40px, 12vw, 74px);
+  object-fit: contain;
+}
+.arena-workspace .reward-days b,
+.arena-workspace .reward-days span {
+  position: absolute;
+  text-shadow: 0 1px 3px #040d17;
+}
+.arena-workspace .reward-days b {
+  top: 0;
+  left: 1px;
+}
+.arena-workspace .reward-days span {
+  bottom: 0;
+  right: 1px;
+  font-size: 19px;
+}
+.arena-workspace .reward-days button:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 1px;
+}
+.arena-workspace .reward-run span {
+  color: #74dfff;
+}
+.arena-workspace .reward-task {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  margin-block: 6px;
+}
+.arena-workspace .reward-task > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.arena-workspace .reward-task img {
+  width: 19%;
+  max-width: 66px;
+}
+.arena-workspace .reward-task small {
+  display: block;
+  color: #9fbacc;
+}
+.arena-workspace .reward-task .arena-switch {
+  min-width: 68px;
+}
+.arena-workspace .reward-task .arena-switch button {
+  flex: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arena-workspace .reward-banner[data-earned='true'] img {
+    animation: rewardReveal 0.42s ease-out;
+  }
+  @keyframes rewardReveal {
+    from {
+      transform: scale(0.78);
+      opacity: 0.4;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+}
+
+.arena-workspace .reward-task img {
+  height: 62px;
+  object-fit: contain;
+}
+.arena-workspace .reward-gift {
+  width: 47%;
+  aspect-ratio: 1.15;
+  background: url('../../styles/vipRewards.webp') center center/310% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, #000 24%);
+}
+.arena-workspace .arena-switch.daily-rewards-nav > a[aria-current='page']::after {
+  content: none;
+}
+.arena-workspace.mr-arena .mr-arena__case .reward-banner + .mr-cta {
+  min-height: 50px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font-size: 18px;
+}
+.arena-workspace .mr-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.arena-workspace .mr-answers > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arena-workspace .mr-brief {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.arena-workspace .mr-brief :is(th, td) {
+  padding: 8px 4px;
+  text-align: right;
+}
+.arena-workspace .mr-brief :is(th, td):first-child {
+  text-align: left;
+}

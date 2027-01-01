@@ -125,6 +125,22 @@ describe('useHeaderDataStore badge & error resilience', () => {
     vi.useRealTimers();
   });
 
+  it('forwards the active account referral reward to the invite dialog', async () => {
+    const store = await freshStore();
+    store.getState().loadOnce(USER);
+    await vi.waitFor(() => expect(state.realtimeHandler).toBeTruthy());
+    const row = {
+      user_id: USER,
+      type: 'bonus',
+      data: { source: 'midway_referral', club_id: 'club-1' },
+    };
+    state.realtimeHandler?.({ eventType: 'INSERT', new: { ...row, user_id: 'someone-else' } });
+    state.realtimeHandler?.({ eventType: 'INSERT', new: row });
+    expect(state.emitted.filter(([name]) => name === 'NOTIFICATION_RECEIVED')).toEqual([
+      ['NOTIFICATION_RECEIVED', { notification: row }],
+    ]);
+  });
+
   it('retains cached notificationCount and OS badge when initial notifications read returns an error', async () => {
     localStorage.setItem(`ca-notif-count:${USER}`, '5');
     localStorage.setItem(`ca-msg-count:${USER}`, '2');

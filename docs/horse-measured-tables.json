@@ -230,8 +230,7 @@
     "src/engine/HorseHoldemTournamentOpenerReraise.data.ts": {
       "options": [
         "holdemTournamentOpenerFacingReraiseIsPriced",
-        "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-        "holdemTournamentReraisedOpenerIsPricedBySize"
+        "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer"
       ],
       "whose": "pooled",
       "measures": "the generated measured re-raise ranges, fold to an all-in 4-bet and call realisation (server/scripts/holdem-tournament-opener-reraise-fit/fit.py: each player once, a dominated cell refused) the default-off opener-facing-a-re-raise price rea",
@@ -314,9 +313,7 @@
       "options": [
         "holdemTournamentOpenerFacingReraiseIsPriced",
         "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
-        "holdemTournamentReraisedOpenerIsPricedByHandClass",
-        "holdemTournamentReraisedOpenerIsPricedBySize"
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
       ],
       "whose": "pooled",
       "measures": "the generated size-keyed re-raise ranges (counted as the prior before card removal), fold to an all-in 4-bet, call realisation on luck-removed results and the measured 4-bet line (server/scripts/holdem-tournament-reraised-opener-fit/fit3.py",

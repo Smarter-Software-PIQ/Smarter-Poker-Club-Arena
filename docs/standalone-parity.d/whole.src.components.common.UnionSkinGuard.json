@@ -1,0 +1,5 @@
+{
+  "path": "src/components/common/UnionSkinGuard.tsx",
+  "why": "Keeps everybody but a union operator off the house club that stands for a union.",
+  "standaloneGets": "Nothing changes: it is a club, so its pages always open."
+}

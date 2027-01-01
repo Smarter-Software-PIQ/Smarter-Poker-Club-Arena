@@ -1,0 +1,28 @@
+.schedule-refusals {
+  margin: 12px 0;
+  padding: 12px;
+  color: #f3f8ff;
+  background: #08172a;
+  border: 1px solid #d9a441;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.schedule-refusals h3 {
+  margin: 0;
+  font-weight: 800;
+}
+.schedule-refusals ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.schedule-refusals li {
+  padding-top: 10px;
+}
+.schedule-refusals li span {
+  display: block;
+  color: #ff8a93;
+}
+.schedule-refusals p {
+  margin: 4px 0 0;
+}

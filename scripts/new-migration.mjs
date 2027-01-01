@@ -33,9 +33,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = join(ROOT, 'supabase', 'migrations');
 
-const sh = (args, ok = '') => {
+const sh = (args, ok = '', input = undefined) => {
   try {
-    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync('git', args, {
+      cwd: ROOT,
+      encoding: 'utf8',
+      input,
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],
+    });
   } catch {
     return ok;
   }
@@ -66,28 +72,76 @@ function takenVersions() {
 
   sh(['fetch', '-q', 'origin', 'main']);
   sh(['ls-tree', '-r', '--name-only', 'origin/main', 'supabase/migrations'])
-    .split('\n').forEach(add);
+    .split('\n')
+    .forEach(add);
 
   // The branches are the point. A version taken on an unmerged branch is
   // exactly the one a hand-picked timestamp collides with.
-  sh(['ls-remote', '--heads', 'origin']).split('\n').forEach((line) => {
-    const ref = line.split('\t')[1];
-    if (!ref) return;
-    sh(['ls-tree', '-r', '--name-only', ref.replace('refs/heads/', 'origin/'), 'supabase/migrations'])
-      .split('\n').forEach(add);
-  });
+  // Only a branch this clone has fetched can be read. Asking git about each of the
+  // others took 17 minutes in a fresh clone on 2026-12-28 (1,509 branches, 3 fetched)
+  // and answered nothing, so they are counted and said instead.
+  const fetched = new Set(
+    sh(['for-each-ref', '--format=%(refname)', 'refs/remotes/origin']).split('\n')
+  );
+  let unread = 0;
+  const branches = [];
+  sh(['ls-remote', '--heads', 'origin'])
+    .split('\n')
+    .forEach((line) => {
+      const ref = line.split('\t')[1];
+      if (!ref) return;
+      const local = ref.replace('refs/heads/', 'refs/remotes/origin/');
+      if (!fetched.has(local)) {
+        unread += 1;
+        return;
+      }
+      branches.push(local);
+    });
+  // One git process answers for every branch (2026-12-31). A process for each of
+  // 1,560 fetched branches, listing 8,400 files each, had not finished after six
+  // minutes on a busy machine. Every file main holds is read above, so a branch
+  // only has to name what it holds that main does not.
+  const [onMain, ...trees] = sh(
+    ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
+    '',
+    ['origin/main', ...branches].map((ref) => `${ref}:supabase/migrations`).join('\n') + '\n'
+  )
+    .split('\n')
+    .map((line) => (line.endsWith(' tree') ? line.split(' ')[0] : ''));
+  const main = onMain || '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // git's empty tree
+  const pairs = [...new Set(trees)].filter((tree) => tree && tree !== main);
+  if (pairs.length) {
+    sh(
+      ['diff-tree', '--stdin', '-r', '--no-renames', '--diff-filter=A', '--name-only'],
+      '',
+      pairs.map((tree) => `${main} ${tree}`).join('\n') + '\n'
+    )
+      .split('\n')
+      .forEach(add);
+  }
+  if (unread) {
+    console.error(
+      `${unread} remote branch(es) are not fetched here, so their versions were not read; ` +
+        'the version below is this second, and CI refuses a clash on the merge.'
+    );
+  }
 
   return taken;
 }
 
 function stamp(d) {
   const p = (n, w = 2) => String(n).padStart(w, '0');
-  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` +
-         `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
+  return (
+    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` +
+    `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
+  );
 }
 
 const slug = (process.argv.slice(2).join(' ') || 'migration')
-  .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '_')
+  .replace(/^_|_$/g, '')
+  .slice(0, 60);
 
 const taken = takenVersions();
 
@@ -105,7 +159,9 @@ const taken = takenVersions();
     if (m) names.add(m[2].slice(0, 55));
   };
   if (existsSync(DIR)) readdirSync(DIR).forEach(add);
-  sh(['ls-tree', '-r', '--name-only', 'origin/main', 'supabase/migrations']).split('\n').forEach(add);
+  sh(['ls-tree', '-r', '--name-only', 'origin/main', 'supabase/migrations'])
+    .split('\n')
+    .forEach(add);
   if (names.has(slug.slice(0, 55))) {
     console.error(
       `the name "${slug}" matches an existing migration's name in its first 55 characters; ` +
@@ -118,10 +174,14 @@ const taken = takenVersions();
 const now = new Date();
 let version = stamp(now);
 let bumped = 0;
-while (taken.has(version)) {           // step forward a second at a time
+while (taken.has(version)) {
+  // step forward a second at a time
   now.setUTCSeconds(now.getUTCSeconds() + 1);
   version = stamp(now);
-  if (++bumped > 86400) { console.error('could not find a free version in a day of seconds'); process.exit(1); }
+  if (++bumped > 86400) {
+    console.error('could not find a free version in a day of seconds');
+    process.exit(1);
+  }
 }
 
 // A name that agrees with a taken one in its first 55 characters ends in this
@@ -132,7 +192,9 @@ const name = takenNames.has(slug.slice(0, NAME_PREFIX))
 
 if (!existsSync(DIR)) mkdirSync(DIR, { recursive: true });
 const file = join(DIR, `${version}_${name}.sql`);
-writeFileSync(file, `-- ${version}_${name}.sql
+writeFileSync(
+  file,
+  `-- ${version}_${name}.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
@@ -151,13 +213,20 @@ writeFileSync(file, `-- ${version}_${name}.sql
 -- line "locks: public.clubs, public.tables" (same "-- @" prefix, comma
 -- separated, schema-qualified) so the installer sends files sharing a relation
 -- together. The locks line orders only; it never widens a timeout.
+--
+-- BEFORE YOU PUSH (seconds; every reason at once, the same check CI runs first):
+--   node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/${version}_${name}.sql
+-- The two it refuses most: a SECURITY DEFINER function with no probe after it
+-- (copy scripts/ci/templates/function-probe.sql), and a function pinned by its
+-- old md5 whose new md5 the file does not declare.
 
 BEGIN;
 
 -- your change here
 
 COMMIT;
-`);
+`
+);
 
 console.log(`reserved ${version}${bumped ? ` (stepped past ${bumped} taken version(s))` : ''}`);
 console.log(file);

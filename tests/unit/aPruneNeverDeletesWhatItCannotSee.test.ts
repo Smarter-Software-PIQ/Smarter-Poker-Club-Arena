@@ -363,4 +363,26 @@ describe('a keep marker', () => {
       rmSync(c.work, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('the janitor names a tree git has lost track of, and leaves it alone', () => {
+    // 2027-01-01: the sweep starts from `git worktree list`, so a tree whose registration was
+    // gone was never seen again. Dozens sat on the boot disk while every run found nothing to do.
+    const c = realClone();
+    try {
+      const lost = c.add('lost');
+      const known = c.add('known');
+      const gitDir = c.git('-C', lost, 'rev-parse', '--absolute-git-dir').stdout.trim();
+      rmSync(gitDir, { recursive: true, force: true });
+      const r = spawnSync('bash', [join(ROOT, 'scripts/agent-tree-janitor.sh')], {
+        env: { ...c.env, CA_CLONE: c.repo, LOST_ROOT: c.work },
+        encoding: 'utf8',
+      });
+      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+      expect(r.stdout).toContain(`LOST  ${lost}\n`);
+      expect(r.stdout).not.toContain(`LOST  ${known}\n`);
+      expect(existsSync(join(lost, '.git'))).toBe(true);
+    } finally {
+      rmSync(c.work, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

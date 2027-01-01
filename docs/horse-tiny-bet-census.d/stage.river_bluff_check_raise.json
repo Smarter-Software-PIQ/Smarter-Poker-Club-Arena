@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing fold only; it answers it with a raise",
+  "file": "HorseLogic.ts",
+  "fn": "riverBluffCheckRaise",
+  "quote": "decision.action !== 'fold' ||"
+}

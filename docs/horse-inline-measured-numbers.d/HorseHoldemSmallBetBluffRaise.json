@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemSmallBetBluffRaise.ts",
+  "rules": {
+    "SMALL_BET_RAISE_STACK_SHARE": "the standing commitment line of the brain's bluff raises (HorseLogic.v78CommitsWithoutJam: 40% of the stack), kept as it is; not a claim about how people play"
+  }
+}

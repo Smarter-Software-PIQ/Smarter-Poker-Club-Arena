@@ -1,0 +1,7 @@
+{
+  "class": "prices-the-call",
+  "why": "folds only when neither the call nor the jam is worth more than nothing",
+  "file": "HorseHoldemCommittedPricing.ts",
+  "fn": "holdemCommittedNoPairPrice",
+  "quote": "if (evCall > best) { best = evCall; action = 'call'; }"
+}

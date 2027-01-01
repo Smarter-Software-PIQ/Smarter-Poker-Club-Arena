@@ -144,6 +144,66 @@ it('installs the qualified retirement and refuses a changed protected unwind', (
         `SELECT count(*) FROM hand_history JOIN tournaments ON tournaments.id=tournament_id WHERE status='COMPLETED'`
       )
     ).toBe('1');
+    // 2026-12-31: the cleanup handed its club id to the event cancellation lane and so
+    // held the hand barrier, which every hand on the platform waits for.
+    const between = (file: string, from: string, to: string) => {
+      const text = readFileSync(resolve(root, 'supabase/migrations', file), 'utf8');
+      const start = text.indexOf(from);
+      if (start < 0) throw new Error(`${file} does not hold: ${from}`);
+      return text.slice(start, text.indexOf(to, start) + to.length);
+    };
+    const scoped = '20261231031328_a_fixture_cleanup_fences_only_its_own_club.sql';
+    sql('DROP FUNCTION smarter_private.cancellation_lane(uuid)');
+    sql(
+      between(
+        '20261030004352_tournament_cancellation_keeps_unrelated_hands_in_their_own_l.sql',
+        'CREATE OR REPLACE FUNCTION smarter_private.cancellation_lane(p_tournament_id uuid)',
+        '$function$;'
+      )
+    );
+    sql(
+      between(
+        '20261118171613_tournament_and_club_lanes_fence_only_their_own_tables.sql',
+        'CREATE FUNCTION public.fn_ca_lock_settlement_lane_for_club(',
+        '$function$;'
+      )
+    );
+    const movePin = (from: string, to: string) =>
+      sql(`DO $pin$ BEGIN EXECUTE replace(pg_get_functiondef(
+        'public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure),'${from}','${to}'); END $pin$`);
+    const fixturePin = '68a129330e900f837c4222b6a49ae470';
+    const livePin = '31b3749dd0afa5212ccf5ec00140e0ee';
+    const lockedOut = (key: string) => {
+      const [held] = run(
+        'psql',
+        ['-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1'],
+        `BEGIN;
+        SELECT 1 FROM (SELECT public.fn_ca_retire_heads_up_fixture('${club}','lane')) x \\g /dev/null
+        SELECT count(*) FROM pg_locks l, (SELECT hashtextextended('${key}',0) k) h
+         WHERE l.locktype='advisory' AND l.pid=pg_backend_pid() AND l.mode='ExclusiveLock'
+           AND l.classid=((h.k>>32)&4294967295)::oid AND l.objid=(h.k&4294967295)::oid;
+        COMMIT;`
+      )
+        .trim()
+        .split('\n');
+      return Number(held);
+    };
+    const everyHand = 'ca:hand-settlement-barrier:v1';
+    const thisClub = `ca:club-settlement-lane:v1:${club}`;
+    expect(lockedOut(everyHand)).toBe(1); // the defect
+    expect(lockedOut(thisClub)).toBe(0);
+    movePin(fixturePin, livePin); // the body production runs, so both md5 pins are proved here
+    sql(between(scoped, 'DO $fixture$', 'END $fixture$;'));
+    sql(between(scoped, 'DO $fixture_post$', 'END $fixture_post$;'));
+    movePin(livePin, fixturePin);
+    expect(lockedOut(everyHand)).toBe(0);
+    expect(lockedOut(thisClub)).toBe(1);
+    // A busy club lane answers the refusal the certifier retries.
+    expect(() =>
+      sql(`CREATE OR REPLACE FUNCTION public.fn_ca_lock_settlement_lane_for_club(p_club uuid)
+        RETURNS void LANGUAGE plpgsql AS $b$ BEGIN RAISE lock_not_available; END $b$;
+        SELECT public.fn_ca_retire_heads_up_fixture('${club}','lane');`)
+    ).toThrow(/CANCELLATION_BARRIER_BUSY/);
     // Reconstruct the deployed deactivation from its two protected migrations.
     const source = (file: string) =>
       readFileSync(resolve(root, 'supabase/migrations', file), 'utf8');

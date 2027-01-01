@@ -73,6 +73,9 @@ function countValue(value: unknown, label: string): number {
 }
 
 function diamondBalanceValue(value: unknown): number {
+  // A club gets its vault row with its first Diamond. No row and no error is an
+  // empty vault, the same reading the Promo Vault page shows, not a failed one.
+  if (value === null) return 0;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Diamond Vault Could Not Be Verified');
   }

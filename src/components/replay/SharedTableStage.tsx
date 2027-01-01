@@ -1,3 +1,4 @@
+import { fitWinningBoards } from '../table/boardClearance';
 import { clearSeatWagers } from '../table/wagerClearance';
 import { settleTable } from '../table/wagerSettlement';
 import { RecordedChips } from './RecordedChips';
@@ -207,8 +208,19 @@ export default function SharedTableStage({
   // A recorded chair position does not include the rendered wager width.
   useLayoutEffect(() => {
     if (!scaler.current) return;
+    const board = scaler.current.closest('[data-boards]') && fitWinningBoards(scaler.current);
     clearSeatWagers(scaler.current);
     settleTable(scaler.current);
+    return () => {
+      if (board) {
+        board
+          .closest('.table-page')
+          ?.querySelector<HTMLElement>('.pot-area')
+          ?.style.removeProperty('translate');
+        board.style.removeProperty('scale');
+        board.style.removeProperty('translate');
+      }
+    };
   });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;

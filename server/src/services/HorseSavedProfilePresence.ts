@@ -19,7 +19,7 @@ export const horseSavedProfilePresence = new SavedProfilePresenceCache(
           p_size: size,
           p_domain: deal.domain,
         })
-        .abortSignal(AbortSignal.timeout(1500));
+        .abortSignal(AbortSignal.timeout(2000));
       return error ? null : data;
     })
   )

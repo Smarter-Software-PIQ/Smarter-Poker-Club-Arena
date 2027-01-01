@@ -1,0 +1,8 @@
+{
+  "path": "src/pages/AdminDashboardPage.tsx",
+  "why": "A club in a union cannot mint chips (owner, 2026-08-21).",
+  "standaloneGets": "More: the Club Bank mint tab.",
+  "asks": {
+    "standaloneMint": 2
+  }
+}

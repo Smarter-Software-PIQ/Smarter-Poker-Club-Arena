@@ -10,6 +10,8 @@ USER root
 # every workflow uses: the sources read a multi-host mirror list, idle fetches
 # fail over, each attempt is bounded and a retry starts on a different host.
 COPY ubuntu-apt.sh ubuntu-apt-mirrors.txt /opt/ca-apt/
+# The packages an earlier build of this same base downloaded, or none (2026-12-30).
+COPY debs/ /opt/ca-apt/debs/
 RUN UBUNTU_APT_IMAGE=1 UBUNTU_APT_ATTEMPTS=2 UBUNTU_APT_ATTEMPT_SECONDS=150 \
       bash /opt/ca-apt/ubuntu-apt.sh install build-essential libssl-dev bison flex perl bzip2 pkg-config \
  && rm -rf /var/lib/apt/lists/* /opt/ca-apt

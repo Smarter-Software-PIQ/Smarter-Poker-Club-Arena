@@ -7,6 +7,7 @@ import {
   isLightningLaneFunction,
   LIGHTNING_LANE_ACQUIRE_MS,
   LIGHTNING_LANE_POOL_MAX,
+  LIGHTNING_LANE_WAITERS_MAX,
   LIGHTNING_LANE_SQL,
   LIGHTNING_LANE_STATEMENT_TIMEOUT_MS,
   LANE_CONNECTION_LIFE_MS,
@@ -370,26 +371,73 @@ describe('every failure point of a lane call', () => {
     }
   });
 
-  it('pool saturated: the seventh concurrent call is NOT SENT (no queueing)', async () => {
+  it('pool saturated: queues bounded waiters up to LIGHTNING_LANE_WAITERS_MAX and refuses overflow without sending', async () => {
     const gate: Array<() => void> = [];
-    const f = fixture(async (text) => {
-      if (text === LIGHTNING_LANE_SQL) {
-        await new Promise<void>((r) => gate.push(r));
-        return { rows: [{ result: { ok: true } }] };
-      }
-      if (text === 'COMMIT') return { rows: [], command: 'COMMIT' };
-      return { rows: [], command: 'SET' };
+    const free: LightningLaneClient[] = [];
+    const pendingConnects: Array<(c: LightningLaneClient) => void> = [];
+    let created = 0;
+    const makeClient = (): LightningLaneClient => {
+      const c: LightningLaneClient = {
+        release: () => {
+          const next = pendingConnects.shift();
+          if (next) next(c);
+          else free.push(c);
+        },
+        query: async (text) => {
+          if (text.includes('has_function_privilege')) return { rows: [{ ok: true }] };
+          if (text === LIGHTNING_LANE_SQL) {
+            await new Promise<void>((r) => gate.push(r));
+            return { rows: [{ result: { ok: true } }] };
+          }
+          if (text === 'COMMIT') return { rows: [], command: 'COMMIT' };
+          return { rows: [], command: 'SET' };
+        },
+      };
+      return c;
+    };
+    const session = createLightningLaneSession({
+      readUrl: async () => 'postgres://engine_lightning_lane:secret@db.example.test:5432/postgres',
+      openPool: () => ({
+        on: () => undefined,
+        end: async () => undefined,
+        connect: async () => {
+          if (free.length > 0) return free.pop()!;
+          if (created < LIGHTNING_LANE_POOL_MAX) {
+            created++;
+            return makeClient();
+          }
+          return new Promise<LightningLaneClient>((resolve) => pendingConnects.push(resolve));
+        },
+      }),
     });
-    await f.session.start();
+    await session.start();
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    };
     const inFlight = Array.from({ length: LIGHTNING_LANE_POOL_MAX }, () =>
-      f.session.call('fn_lightning_settle_hand', settleArgs)
+      session.call('fn_lightning_settle_hand', settleArgs)
     );
-    await new Promise((r) => setTimeout(r, 5));
-    const sent = f.queries.filter((q) => q.text === LIGHTNING_LANE_SQL).length;
-    expect(await f.session.call('fn_lightning_settle_hand', settleArgs)).toBeNull();
-    expect(f.queries.filter((q) => q.text === LIGHTNING_LANE_SQL).length).toBe(sent);
-    gate.forEach((r) => r());
-    for (const out of await Promise.all(inFlight)) expect(out?.error).toBeNull();
+    await flushMicrotasks();
+    const waiters = Array.from({ length: LIGHTNING_LANE_WAITERS_MAX }, () =>
+      session.call('fn_lightning_settle_hand', settleArgs)
+    );
+    await flushMicrotasks();
+    // Overflow past LIGHTNING_LANE_POOL_MAX + LIGHTNING_LANE_WAITERS_MAX is refused immediately.
+    expect(await session.call('fn_lightning_settle_hand', settleArgs)).toBeNull();
+    // Free active sockets cleanly so queued waiters acquire and commit without real-timer sleeps.
+    let released = 0;
+    while (released < LIGHTNING_LANE_POOL_MAX + LIGHTNING_LANE_WAITERS_MAX) {
+      while (gate.length > 0) {
+        gate.shift()!();
+        released++;
+      }
+      await flushMicrotasks();
+    }
+    for (const out of await Promise.all([...inFlight, ...waiters])) expect(out?.error).toBeNull();
+    expect(session.toPrometheus().join('\n')).toContain(
+      `poker_lightning_lane_waited_total ${LIGHTNING_LANE_WAITERS_MAX}`
+    );
+    await session.stop();
   });
 
   it('BEGIN written, then the socket is lost: UNKNOWN, never NOT SENT', async () => {
@@ -554,9 +602,10 @@ describe('a dedicated connection ends itself instead of growing for ever (2026-1
   });
 
   it('the lanes together stay inside what the database server can hold', () => {
-    // PostgREST's 40 plus these. More needs memory measured on production first.
+    // PostgREST's 40 plus these. More needs memory measured on production first:
+    // with 20, December 27's 8 to 10 PM rush never had less than 6.7 GB free.
     expect(LIGHTNING_LANE_POOL_MAX + F06_LANE_POOL_MAX + MONEY_LANE_POOL_MAX).toBeLessThanOrEqual(
-      20
+      22
     );
     expect(LANE_CONNECTION_LIFE_MS).toBeLessThanOrEqual(600_000);
   });

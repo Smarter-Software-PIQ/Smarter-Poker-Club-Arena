@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "no call",
+  "why": "it proposes only what plo4ReferenceDeviation gives, which needs a standing fold or check",
+  "reads": ["plo4/Plo4LivePolicy.ts#plo4ReferenceDeviation"],
+  "read": "667ad0e29f97"
+}

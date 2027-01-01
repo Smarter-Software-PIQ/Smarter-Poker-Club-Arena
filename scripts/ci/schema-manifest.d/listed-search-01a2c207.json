@@ -1,0 +1,22 @@
+{
+  "_owner": "codex/listed-search-01a2c207",
+  "tables": ["ca_listed_profiles"],
+  "columns": {
+    "ca_listed_profiles": [
+      "id",
+      "username",
+      "display_name",
+      "alias",
+      "display_name_preference",
+      "use_real_name",
+      "arena_avatar_url",
+      "status",
+      "created_at",
+      "avatar_url",
+      "level",
+      "is_vip",
+      "vip_tier",
+      "vip_expires_at"
+    ]
+  }
+}

@@ -119,28 +119,63 @@ describe('Horse policy registration at the actual decision boundary', () => {
       expect(horsePolicyOwnershipMatches(decision)).toBe(true);
     }
   );
-  it('retains a real depth-domain refusal instead of reporting pack execution', () => {
+  it('classifies a multiway (3+ dealt seats) Omaha depth refusal as reference while retaining heads-up (2 seats) as outside_domain', () => {
     const { hero, state } = jointPolicyFixture('plo4', 1, 'cash', 'preflop');
     state.dealerSeat = hero.seat;
-    // Button 1: the walk posts the blinds from seats 2 and 3.
+    // Button 1: the walk posts the blinds from seats 2 and 3 (4 dealt seats).
     state.blindSeats = { smallBlind: 2, bigBlind: 3 };
     hero.stack = 1000 * state.bigBlind;
     state.players.forEach((p) => {
       p.stack = hero.stack;
     });
-    const decision = HorseLogic.decide(
+    const multiwayDecision = HorseLogic.decide(
       hero,
       state,
       'balanced',
       {},
       { mind: false, telemetry: false, phase13Joint: 'off' }
     );
-    expect(decision.policyOwnership).toMatchObject({
+    expect(multiwayDecision.policyOwnership).toMatchObject({
+      outcome: 'reference',
+      reason: 'depth_or_ante_outside_pack',
+      mode: 'shadow',
+    });
+    expect(horsePolicyOwnershipMatches(multiwayDecision)).toBe(true);
+    expect(multiwayDecision.policyGraph).toBeDefined();
+
+    // Heads-up (2 dealt seats): depth refusal withholds real HU deviations, so it stays outside_domain.
+    const huPlayers = state.players.slice(0, 2).map((p) => ({
+      ...p,
+      is_folded: false,
+      is_sitting_out: false,
+      stack: 1000 * state.bigBlind,
+    }));
+    const huHero = { ...hero, stack: 1000 * state.bigBlind };
+    const huPot = huPlayers.reduce((sum, p) => sum + p.totalInvested, 0);
+    const huState = {
+      ...state,
+      players: huPlayers,
+      dealtSeatIds: [1, 2],
+      dealerSeat: 1,
+      blindSeats: { smallBlind: 1, bigBlind: 2 },
+      pot: huPot,
+      contestablePot: huPot,
+      maxRaiseTo: huPot,
+      pots: [{ amount: huPot, eligiblePlayers: huPlayers.map((p) => p.user_id) }],
+    };
+    const huDecision = HorseLogic.decide(
+      huHero,
+      huState,
+      'balanced',
+      {},
+      { mind: false, telemetry: false, phase13Joint: 'off' }
+    );
+    expect(huDecision.policyOwnership).toMatchObject({
       outcome: 'outside_domain',
       reason: 'depth_or_ante_outside_pack',
       mode: 'shadow',
     });
-    expect(decision.policyGraph).toBeDefined();
+    expect(horsePolicyOwnershipMatches(huDecision)).toBe(true);
   });
   it.each([
     'missing',

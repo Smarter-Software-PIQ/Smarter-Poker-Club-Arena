@@ -99,8 +99,8 @@ import {
 import { v81Cell, v86OmahaUnderboatOrDominatedFold } from './HorseOmahaBigBetCalls.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
 import {
-  omahaCategoricalCashOnlyExcludes,
   omahaOutOfPositionCheckCashOnlyExcludes,
+  omahaRestrainingCategoricalCashOnlyExcludes,
   omahaTournamentIcmPremium,
 } from './HorseOmahaTournamentScope.js';
 import {
@@ -109,6 +109,8 @@ import {
   omahaStrategyHoleCount,
 } from './HorseOmahaStrategyGame.js';
 import { plo6RiverM1Fold } from './HorsePlo6StrategyCalibration.js';
+import { plo6RiverTokenCallStands } from './HorsePlo6PricingPort.js';
+import { plo6RiverPricedCallStands } from './HorsePlo6SharedAggressorWidth.js';
 
 export const OMAHA_OOP_CHECK_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
 
@@ -146,10 +148,11 @@ function scopeStreet(hero: SeatPlayer, gs: HorseGameStateV2, facing: boolean): S
   // categorical (omahaTournamentsExcludeCategoricalRules on: never in a tournament).
   // First to act (a bet that becomes a check) the default-off option
   // omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine keeps the rules below the push/fold line where the
-  // stack behind is deep enough; facing a wager, and with the option off, the scope is the one before.
+  // stack behind is deep enough; facing a postflop wager (which only restrains raises or prices calls with ICM
+  // survival premium), the restraining postflop scope holds across the 14 bb line.
   if (
     facing
-      ? omahaCategoricalCashOnlyExcludes(hero, gs)
+      ? omahaRestrainingCategoricalCashOnlyExcludes(hero, gs)
       : omahaOutOfPositionCheckCashOnlyExcludes(hero, gs)
   )
     return null;
@@ -563,7 +566,21 @@ export function omahaRiverShoveFoldVerdict(
     // bar from it.
     const beaten = omahaRiverBeatProbability(hero.cards ?? [], board, 6);
     if (beaten === null) return null;
-    return plo6RiverM1Fold(beaten, paired, callPrice) ? 'plo6_river_m1' : null;
+    const river = { ...gs, players, stage: 'river', pot, currentBet: shove, toCall: shove };
+    return plo6RiverM1Fold(beaten, paired, callPrice) &&
+      !plo6RiverTokenCallStands(heroAfter, river as HorseGameStateV2) &&
+      !plo6RiverPricedCallStands({
+        player: heroAfter,
+        gs: river as HorseGameStateV2,
+        beaten,
+        paired,
+        price: callPrice,
+        toCall: shove,
+        pot,
+        mind: false,
+      })
+      ? 'plo6_river_m1'
+      : null;
   }
   const overBluffs = env.bettorOverBluffs === true;
   if (

@@ -104,7 +104,7 @@ export function loadHost(): Promise<TutorialHost> {
     };
     const timer = window.setTimeout(finish, 10000);
     script.onload = script.onerror = finish;
-    script.src = '/first-table/host.js';
+    script.src = '/first-table/host.js?v=5';
     document.head.appendChild(script);
   }).finally(() => {
     loading = undefined;

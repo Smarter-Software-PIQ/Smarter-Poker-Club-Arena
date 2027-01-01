@@ -1,0 +1,5 @@
+{
+  "path": "server/src/engine/horse*",
+  "why": "Horses play only in Midway clubs (owner).",
+  "standaloneGets": "Real players only, which is the rule."
+}

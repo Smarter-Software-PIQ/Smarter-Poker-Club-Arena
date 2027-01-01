@@ -581,6 +581,71 @@ jobs:
             echo "::warning::Atomic spectator trap wrote structured not-observed record (stage=$stage reason=$reason)."
           fi
 
+  # The ten-minute census belongs to the seal. A browser run can wait hours
+  # for the public client, so it only consumes the original observation.
+  capture-sealed-gameplay:
+    name: Observe post-thaw gameplay on the original engine
+    needs: [preflight, deploy]
+    if: needs.deploy.outputs.release_result == 'sealed' && needs.deploy.outputs.verified == 'true' && github.event.action == 'deploy-club-arena-engine' && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || (github.event_name == 'repository_dispatch' && github.event.action == 'deploy-club-arena-engine')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Observe original release through thaw and eligible hand advancement
+        env:
+          PGDATABASE: ${{ secrets.DATABASE_URL }}
+          PGOPTIONS: -c default_transaction_read_only=on
+          PGCONNECT_TIMEOUT: '5'
+          SEALED_RECEIPT: ${{ needs.deploy.outputs.gameplay_receipt }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          TARGET_SHA: ${{ needs.preflight.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          jq -cn --arg run "$RUN_KEY" --arg sha "$TARGET_SHA" '{runId:$run,targetSha:$sha,status:"original sealed receipt unavailable"}' > "$RUNNER_TEMP/gameplay.json"
+          printf '%s\n' "$SEALED_RECEIPT" | jq -ce --arg key "$RUN_KEY" --arg sha "$TARGET_SHA" \
+            'select(.result=="sealed" and .runId==$key and .sha==$sha)' > "$RUNNER_TEMP/original-seal.json"
+          node --input-type=module <<'JS'
+          import { spawnSync } from 'node:child_process';
+          import { scoreboardConnectionEnvironment } from './scripts/horse-human-scoreboard.mjs';
+          const tmp = process.env.RUNNER_TEMP;
+          let connection;
+          try { connection = scoreboardConnectionEnvironment(process.env); }
+          catch { throw new Error('Configured database connection unavailable'); }
+          const result = spawnSync('bash', ['scripts/operations/observe-release-gameplay.sh',
+            tmp + '/original-seal.json', tmp + '/gameplay.json'], {
+            env: {...connection, PGAPPNAME:'post-thaw-gameplay', PGOPTIONS:'-c default_transaction_read_only=on'},
+            stdio:'inherit', timeout:500000
+          });
+          process.exit(result.status ?? 1);
+          JS
+      - name: Retain original release gameplay observation
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ job.status == 'success' && 'post-thaw-gameplay' || 'incomplete-gameplay' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gameplay.json
+          if-no-files-found: error
+          retention-days: 30
+
   correlate-cutover-spectator:
     name: Bind spectator evidence to the original sealed release
     needs: [deploy, cutover-spectator]
@@ -1725,7 +1790,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
-          receipt="$(timeout 8s "$HSSH" "cat /var/lib/club-arena/engine-release-results/$RUN_KEY.json" | jq -ce --arg run "$RUN_KEY" --arg sha "$SHA" 'select(.runId==$run and .sha==$sha and .result=="sealed") | {runId,sha,result,instanceId,startedAt,completionRuntime:{instanceId:.completionRuntime.instanceId}}')"
+          receipt="$(timeout 8s "$HSSH" "cat /var/lib/club-arena/engine-release-results/$RUN_KEY.json" | jq -ce --arg run "$RUN_KEY" --arg sha "$SHA" 'select(.runId==$run and .sha==$sha and .result=="sealed") | {runId,sha,result,instanceId,startedAt,gameplayCapture:"receiver-v1",completionRuntime:{instanceId:.completionRuntime.instanceId}}')"
           echo "receipt=$receipt" >> "$GITHUB_OUTPUT"
 
       - name: Surface freeze-drain histogram in job summary

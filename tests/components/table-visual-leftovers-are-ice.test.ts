@@ -71,10 +71,13 @@ describe('the masthead prints names in Title Case at the source', () => {
     expect(block(PAGE_CSS, '.table-brand__line {')).toMatch(/text-transform: none;/);
   });
 
-  it('runs every club and union name through titleCaseName', () => {
+  it('prints the club and union once each on cash tables only', () => {
     expect(PAGE).not.toMatch(/table-brand__club-name">\{tableState\.clubName\}/);
-    expect(PAGE.match(/titleCaseName\(tableState\.clubName\)/g)?.length).toBe(2);
-    expect(PAGE.match(/titleCaseName\(tableState\.unionName\)/g)?.length).toBe(2);
+    const [beforeCash, cash] = PAGE.split('// Cash tables keep the two-line masthead.');
+    expect(beforeCash).not.toContain('table-brand__club-name');
+    expect(beforeCash).not.toContain('table-brand__union');
+    expect(cash.match(/titleCaseName\(tableState\.clubName\)/g)).toHaveLength(1);
+    expect(cash.match(/titleCaseName\(tableState\.unionName\)/g)).toHaveLength(1);
   });
 
   it('says the bomb pot clock in Title Case', () => {

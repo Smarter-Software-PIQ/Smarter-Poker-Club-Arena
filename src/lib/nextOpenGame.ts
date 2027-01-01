@@ -143,6 +143,35 @@ export function pickNextOpenGame(
   return open.find((candidate) => sameText(candidate.name, origin.name)) ?? open[0] ?? null;
 }
 
+/**
+ * The closest open game when no copy of the same one is open: same owner, same
+ * format and exactly the same buy-in, never another club and never another
+ * price. The same number of seats comes first, then the same game, then the
+ * one that has waited longest.
+ */
+export function pickClosestOpenGame(
+  origin: WhenFullGameRow,
+  candidates: readonly WhenFullGameRow[]
+): WhenFullGameRow | null {
+  const distance = (candidate: WhenFullGameRow) =>
+    (Number(candidate.max_players ?? 0) === Number(origin.max_players ?? 0) ? 0 : 2) +
+    (sameText(candidate.game_type, origin.game_type) ? 0 : 1);
+  return (
+    candidates
+      .filter((candidate) =>
+        isSameOpenGame(
+          { ...origin, game_type: candidate.game_type, max_players: candidate.max_players },
+          candidate
+        )
+      )
+      .sort(
+        (a, b) =>
+          distance(a) - distance(b) ||
+          String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+      )[0] ?? null
+  );
+}
+
 export interface NextOpenGame {
   tournamentId: string;
   /** Sat at, not registered for: the landing goes straight to the seats. */
@@ -162,7 +191,7 @@ export function openGamesListPath(origin: WhenFullGameRow | null | undefined): s
 
 type NextOpenGameReader = (origin: WhenFullGameRow) => Promise<WhenFullGameRow[]>;
 
-const readOpenCandidates: NextOpenGameReader = async (origin) => {
+const readOpenGames = async (origin: WhenFullGameRow, exact: boolean) => {
   const format = readTournamentFormat(origin);
   if (!format) return [];
   let query = supabase
@@ -171,7 +200,6 @@ const readOpenCandidates: NextOpenGameReader = async (origin) => {
     .eq('status', 'REGISTERING')
     .eq('format_contract', format)
     .eq('buy_in_amount', Number(origin.buy_in_amount ?? 0))
-    .eq('max_players', Number(origin.max_players ?? 0))
     .neq('id', origin.id)
     .order('created_at', { ascending: true })
     .limit(24);
@@ -180,11 +208,16 @@ const readOpenCandidates: NextOpenGameReader = async (origin) => {
   query = origin.satellite_target_id
     ? query.eq('satellite_target_id', origin.satellite_target_id)
     : query.is('satellite_target_id', null);
-  if (origin.game_type) query = query.eq('game_type', origin.game_type);
+  if (exact) {
+    query = query.eq('max_players', Number(origin.max_players ?? 0));
+    if (origin.game_type) query = query.eq('game_type', origin.game_type);
+  }
   const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as unknown as WhenFullGameRow[];
 };
+const readOpenCandidates: NextOpenGameReader = (origin) => readOpenGames(origin, true);
+const readCloseCandidates: NextOpenGameReader = (origin) => readOpenGames(origin, false);
 
 /**
  * The open game of the same board, or null when none is open (or the read
@@ -202,6 +235,22 @@ export async function findNextOpenGame(
     return { tournamentId: String(next.id), seatFirst: isSeatFirstTournamentFormat(next) };
   } catch (error) {
     reportError(error, 'nextOpenGame.read_failed', { tournamentId: origin.id });
+    return null;
+  }
+}
+
+/** The closest open game at the same buy-in in the same club, or null. Same failure rule. */
+export async function findClosestOpenGame(
+  origin: WhenFullGameRow | null | undefined,
+  read: NextOpenGameReader = readCloseCandidates
+): Promise<NextOpenGame | null> {
+  if (!origin?.id || !isWhenFullGame(origin)) return null;
+  try {
+    const next = pickClosestOpenGame(origin, await read(origin));
+    if (!next) return null;
+    return { tournamentId: String(next.id), seatFirst: isSeatFirstTournamentFormat(next) };
+  } catch (error) {
+    reportError(error, 'nextOpenGame.closest_read_failed', { tournamentId: origin.id });
     return null;
   }
 }

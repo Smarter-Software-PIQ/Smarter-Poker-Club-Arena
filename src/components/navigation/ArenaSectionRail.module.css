@@ -175,7 +175,7 @@
 }
 
 /* All Rewards destinations are visible and keyboard reachable. A wrapping
-   list replaces the clipped horizontal strip on this ten-page circuit. */
+   list replaces the clipped horizontal strip on this eight-page circuit. */
 .rail[data-arena-section='rewards'] {
   background: #000;
   overflow: visible;
@@ -199,7 +199,7 @@
 }
 .rail[data-arena-section='rewards'] .items {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   overflow: visible;
   padding: 0;
@@ -229,11 +229,11 @@
 }
 @media (min-width: 1200px) {
   .rail[data-arena-section='rewards'] .items {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 }
 @media (max-width: 600px) {
   .rail[data-arena-section='rewards'] .items {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

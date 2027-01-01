@@ -88,11 +88,48 @@ was refused or a blob is missing.
   disk floor refuses before anything is written.
 - Real objects: see the changelog `docs/changelog/2026-12-11-storage-backup-and-restore-readiness.md`.
 
+## Restore test (2026-12-28)
+
+Run on the Mac against the real copy (34,325 objects, 184 GB): 238 objects from all 27 buckets plus the two
+largest under 300 MB. All 238 were present, decrypted and had the listed size; 227 matched their sha256 and
+none differed. The other 11 had no sha256 anywhere, all in `academy-voice`: 5,103 of its recordings were
+copied by a run cut off on 2026-12-12 before fingerprints were kept in the index, and a restore refuses a
+file without one. An object now counts as held only with its fingerprint, so the next run reads those again.
+
 ## Retention and cost
 
-Every version is kept. At about 9 GB plus churn the 194 GB free on the Backup
-host lasts a long time; when the host's free space nears the 40 GiB floor the
-copy refuses (red run) rather than crowd the certification. Pruning old
-versions is then a deliberate act. A Hetzner Storage Box would give a second
-failure domain; the Backup host has no provider backup (see the restore
-readiness doc for the owner steps).
+Every version is kept and nothing is pruned. Pruning is a deliberate act, never
+a way to make room for a new bucket.
+
+**Room (read 2026-12-28).** The host held steady at 257 to 247 GiB free from
+December 13 to 26, losing about 1 GiB a day to everything on it. `academy-films`
+added 170.5 GB on December 27 and 28 and took it to 90 GiB: 50 GiB above the
+40 GiB floor.
+
+- At the floor this copy refuses (red run) and new uploads have no second copy.
+  Small buckets are copied first, so the bucket that grew is what waits.
+- The database is not affected. Its backups are Supabase's own (PITR) and are
+  not on this host; the host holds only a structure copy for certification.
+- Under 12 GiB the engine certification refuses (`backup_disk_low`), which stops
+  engine updates. The floor keeps this copy from causing that.
+
+**Room (read 2027-01-01).** 71 GiB free, 31 usable, unchanged since December 29.
+`academy-films` is 178 GiB, all of it uploaded December 27 to 29. About 132 GiB
+sits in 229 folders that no film list in the World Hub names: earlier renders of
+the same lessons. They are kept here and in Storage; nothing was deleted.
+
+**Who is told.** Every nightly run counts the days of room above the floor at the
+pace files arrive now: under a month opens one GitHub issue labelled
+`backup-space` as a warning, under a week makes it critical, and the first reading
+with enough room closes it (`scripts/ci/backup-space-alarm.mjs`). The pace is never
+taken as less than 1 GiB a day. An upload in progress is seen the same night; one
+that finished is not counted for ever; uploads that come back, such as one a week,
+are counted on the quiet days between them too.
+
+**Before a bulk upload** (films, archives), compare its size with the room in the
+latest Storage Backup run, and upload the final render only. Every version ever
+uploaded is copied here and kept.
+
+**When it fires.** More space is the answer: a larger disk or a Hetzner Storage
+Box, which would also give a second failure domain. The Backup host has no
+provider backup (see the restore readiness doc for the owner steps).

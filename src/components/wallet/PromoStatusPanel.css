@@ -1,0 +1,100 @@
+.promo-status.arena-workspace {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  font:
+    13px/1.4 Inter,
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  container-type: inline-size;
+}
+.promo-status.arena-workspace .arena-ops-readings {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.promo-status.arena-workspace .arena-meter {
+  min-width: 0;
+  white-space: normal;
+}
+.promo-status .ps-title {
+  color: #86daff;
+  font-size: 16px;
+  font-weight: 750;
+}
+.promo-status .ps-title[data-ready='true'] {
+  color: #65e6ac;
+}
+.promo-status.arena-workspace small {
+  color: #bdcedc;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.promo-status .ps-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.promo-status .ps-meter .promo-bar__track {
+  height: 14px;
+  border-width: 3px;
+}
+.promo-status .ps-meter > div:not(.promo-bar__track),
+.promo-status .ps-line,
+.promo-status .ps-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.promo-status .ps-meter b,
+.promo-status .ps-line strong {
+  font-size: 13px;
+  color: #f1f5fc;
+  letter-spacing: normal;
+  white-space: normal;
+}
+.promo-status .ps-meter span,
+.promo-status summary {
+  color: #74dfff;
+}
+.promo-status .ps-line {
+  padding: 5px 0;
+  color: #bdcedc;
+}
+.promo-status > details {
+  border-top: 1px solid #34414e;
+  min-width: 0;
+}
+.promo-status summary,
+.mm-promo > details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 12px 0 6px;
+  font-weight: 700;
+}
+.promo-status textarea {
+  background: #050d17;
+  color: #f1f5fc;
+  width: 100%;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.promo-status details button {
+  min-height: 44px;
+  white-space: normal;
+}
+@container (min-width:560px) {
+  .promo-status.arena-workspace .arena-ops-readings {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

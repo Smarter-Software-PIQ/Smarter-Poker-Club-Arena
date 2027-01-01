@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MemoryRouter } from 'react-router-dom';
@@ -63,6 +63,21 @@ describe('the check-in is a page of the arena', () => {
     expect(page.querySelector('nav.arena-switch [aria-pressed="true"]')).not.toBeNull();
     expect(page.querySelector('.arena-case .mr-cta')).not.toBeNull();
     expect(page.querySelector('.mr-panel')).toBeNull();
+  });
+
+  it('switches VIP picture keys without losing the selected view or claiming a reward', () => {
+    const page = show({ arena: true });
+    expect(page.querySelector('.vip-rewards .vip-scene')?.getAttribute('data-scene')).toBe(
+      'bonuses'
+    );
+    for (const label of ['Calendar', 'Receipts', 'Today']) {
+      const tab = screen.getByRole('button', { name: label });
+      expect(tab.querySelector('img')?.getAttribute('alt')).toBe('');
+      fireEvent.click(tab);
+      expect(tab.getAttribute('aria-pressed')).toBe('true');
+      expect(page.querySelectorAll('.vip-tile[aria-pressed=true]')).toHaveLength(1);
+    }
+    expect(page.querySelector('.mr-cta')).not.toBeNull();
   });
 
   it.each([{ modal: true }, { wallet: true }])('leaves %o in its own dress', (props) => {

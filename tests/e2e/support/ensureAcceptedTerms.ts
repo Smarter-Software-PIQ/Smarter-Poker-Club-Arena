@@ -62,16 +62,19 @@ export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
   });
   await agreement.check({ timeout: 20_000 });
 
-  const acceptanceResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === '/api/club-arena/accept-tos',
-    { timeout: 30_000 }
-  );
-  await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click({
-    timeout: 20_000,
-  });
-  const response = await acceptanceResponse;
+  // Observe both rejections immediately. A closed page can reject the click
+  // and its response listener together during multi-browser fixture teardown.
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (candidate) =>
+        candidate.request().method() === 'POST' &&
+        new URL(candidate.url()).pathname === '/api/club-arena/accept-tos',
+      { timeout: 30_000 }
+    ),
+    page.getByRole('button', { name: 'Accept & Continue', exact: true }).click({
+      timeout: 20_000,
+    }),
+  ]);
   if (!response.ok()) {
     throw new Error(`Terms Of Service acceptance failed in production (${response.status()}).`);
   }

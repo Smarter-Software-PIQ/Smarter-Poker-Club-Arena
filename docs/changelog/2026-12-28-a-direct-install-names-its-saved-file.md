@@ -25,6 +25,10 @@ steps to take. Pushed is enough; merged is not asked, so the order those reposit
 here. A pushed file whose branch never merges still has no file on main. The hourly audit finds both, and World
 Hub #5051 makes that audit start on time.
 
+**Checked on production, January 1, read only.** The World Hub rule has been in force since December 28. Of 36
+direct installs since December 31, 24 named a World Hub file; the database read all 24 from GitHub and each was the
+same text. Ten named none and two named a Club Arena file: those twelve would now be refused, with the steps.
+
 **Proof.** `scripts/ci/test-manual-ddl-is-refused-postgres.py` section 8, on PostgreSQL 16 and 17, with a
 stand-in for the one function that reads GitHub. Before this migration the unnamed install in section 3 of the
 same file goes in; after it the same shape is refused.

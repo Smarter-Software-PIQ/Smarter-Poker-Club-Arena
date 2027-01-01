@@ -113,7 +113,9 @@ it('reads only public non-satellite MTT podiums and retains joint winners withou
   expect([...result]).toEqual([['main', ['Alex', 'Lee']]]);
   expect(fixture.query.in).toHaveBeenCalledExactlyOnceWith('tournament_id', ['main']);
   expect(fixture.query.eq).toHaveBeenCalledWith('position', 1);
-  expect(fixture.query.select).toHaveBeenCalledWith('tournament_id, username');
+  expect(fixture.query.select).toHaveBeenCalledWith(
+    'tournament_id, username, listed:ca_listed_profiles!user_id!inner()'
+  );
 });
 
 it('batches many joined events and pages larger fields without a request for each game', async () => {

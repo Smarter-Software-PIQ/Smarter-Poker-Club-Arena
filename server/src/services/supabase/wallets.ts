@@ -15,6 +15,7 @@ import {
   MAXIMUM_CASH_AUTO_TOP_UP_SHARE,
   PLO5_AUTO_TOP_UP_SHARE,
   balancedHorseAutoTopUps,
+  cappedAutoTopUp,
   horseAutoTopUpWanted,
   isPlo5Variant,
 } from '../HorseTopUpStyle.js';
@@ -100,6 +101,7 @@ export async function autoRebuyHorse(
         Number.isFinite(data.new_stack) &&
         data.new_stack >= rebuyAmount
       ) {
+        invalidateCachedHorseTopUpFinancials(tableId, userId);
         return { status: 'funded', stack: data.new_stack };
       }
       const message = String(error?.message || data?.error || '');
@@ -111,6 +113,7 @@ export async function autoRebuyHorse(
         return { status: 'unknown' };
       }
       if (!error && data?.success === false && data.error === 'rebuy_already_pending') {
+        invalidateCachedHorseTopUpFinancials(tableId, userId);
         return { status: 'pending' };
       }
       if (
@@ -306,11 +309,17 @@ interface ClusterTopUpSeat {
   } | null;
 }
 
+interface CachedHorseTopUpFinancials {
+  wallet: number | undefined;
+  invested: number | undefined;
+}
+
 interface ClusterTopUpPlanCacheEntry {
   expiresAtMs: number;
   chosen: Set<string>;
   knownUserIds: Set<string>;
   tablesWithPendingWrites: Set<string>;
+  financialsByTableUser: Map<string, CachedHorseTopUpFinancials>;
 }
 
 interface ClusterTopUpScanResult {
@@ -339,6 +348,20 @@ export function invalidateHorseTopUpClusterCache(clusterId?: string | null): voi
   inFlightClusterTopUpScans.delete(`${clusterId}:max`);
 }
 
+export function invalidateCachedHorseTopUpFinancials(tableId: string, userId?: string): void {
+  if (!tableId) return;
+  const prefix = `${tableId}:`;
+  for (const entry of clusterTopUpPlanCache.values()) {
+    if (userId) {
+      entry.financialsByTableUser.delete(`${prefix}${userId}`);
+    } else {
+      for (const key of [...entry.financialsByTableUser.keys()]) {
+        if (key.startsWith(prefix)) entry.financialsByTableUser.delete(key);
+      }
+    }
+  }
+}
+
 export interface CachedHorseTopUpSkipPlayer {
   readonly user_id: string;
   readonly stack: number;
@@ -361,11 +384,13 @@ export function canSkipCachedHorseTopUpBatch(params: {
   clusterId?: string | null;
   maximumCash?: boolean;
   variant: unknown;
+  minBuyIn?: unknown;
   maxBuyIn: number;
   smallBlind?: unknown;
   bigBlind?: unknown;
   horsePlayers: readonly CachedHorseTopUpSkipPlayer[];
   horsesReloadedThisHand?: ReadonlySet<string>;
+  onCappedRefusal?: () => void;
   nowMs?: number;
 }): boolean {
   const {
@@ -373,11 +398,13 @@ export function canSkipCachedHorseTopUpBatch(params: {
     clusterId,
     maximumCash = false,
     variant,
+    minBuyIn,
     maxBuyIn,
     smallBlind,
     bigBlind,
     horsePlayers,
     horsesReloadedThisHand,
+    onCappedRefusal,
     nowMs = Date.now(),
   } = params;
   if (!tableId || !Number.isFinite(maxBuyIn) || !(maxBuyIn > 0) || isMaintenanceFrozen()) {
@@ -393,11 +420,16 @@ export function canSkipCachedHorseTopUpBatch(params: {
     return false;
   }
   const bb = Number(bigBlind);
-  const minWanted = maximumCash
+  const resolvedBb = Number.isFinite(bb) && bb > 0 ? bb : 0;
+  const resolvedMinBuyIn = Number(minBuyIn) > 0 ? Number(minBuyIn) : resolvedBb * 40;
+  // On non-maximumCash PLO5 tables, `topUpAllowance` (`HorseBankroll.ts`) refuses any reload
+  // under `Math.max(1, minBuyIn * 0.1)` regardless of wallet or session baseline. On 0.10/0.25
+  // PLO5 (`minBuyIn = 10`, `bigBlind = 0.25`), folding a single Big Blind leaves `wanted = 0.25`,
+  // which is mathematically guaranteed to yield `cappedAutoTopUp === 0` even before financials load.
+  const minEffectiveReload = maximumCash
     ? Number.EPSILON
-    : Number.isFinite(bb) && bb > 0
-      ? bb
-      : Number.EPSILON;
+    : Math.max(resolvedBb > 0 ? resolvedBb : Number.EPSILON, 1, resolvedMinBuyIn * 0.1);
+  let cappedRefusalCount = 0;
   for (const player of horsePlayers) {
     if (!cachedPlan.knownUserIds.has(player.user_id)) {
       return false;
@@ -420,9 +452,38 @@ export function canSkipCachedHorseTopUpBatch(params: {
       smallBlind,
       bigBlind,
     });
-    if (wanted >= minWanted) {
-      return false;
+    if (wanted <= 0) continue;
+    if (!maximumCash && wanted < minEffectiveReload) {
+      if (wanted >= (resolvedBb > 0 ? resolvedBb : Infinity)) {
+        cappedRefusalCount++;
+      }
+      continue;
     }
+    if (wanted >= minEffectiveReload) {
+      const cachedFinancials = cachedPlan.financialsByTableUser.get(`${tableId}:${player.user_id}`);
+      if (!cachedFinancials) {
+        return false;
+      }
+      const capped = cappedAutoTopUp({
+        userId: player.user_id,
+        wanted,
+        wallet: cachedFinancials.wallet,
+        investedThisTable: cachedFinancials.invested,
+        smallBlind,
+        bigBlind: resolvedBb,
+        minBuyIn: resolvedMinBuyIn,
+        maxBuyIn,
+      });
+      if (capped > 0) {
+        return false;
+      }
+      if (wanted >= (resolvedBb > 0 ? resolvedBb : Infinity)) {
+        cappedRefusalCount++;
+      }
+    }
+  }
+  if (cappedRefusalCount > 0 && onCappedRefusal) {
+    for (let i = 0; i < cappedRefusalCount; i++) onCappedRefusal();
   }
   return true;
 }
@@ -506,8 +567,19 @@ function scanClusterHorseTopUp(
       chosen,
       knownUserIds,
       tablesWithPendingWrites,
+      financialsByTableUser: new Map(),
     };
     if (cohort.length > 0 && clusterTopUpCacheGeneration === gen) {
+      if (clusterTopUpPlanCache.size >= 256) {
+        const nowMs = Date.now();
+        for (const [k, v] of clusterTopUpPlanCache) {
+          if (v.expiresAtMs <= nowMs) clusterTopUpPlanCache.delete(k);
+        }
+        if (clusterTopUpPlanCache.size >= 256) {
+          const oldestKey = clusterTopUpPlanCache.keys().next().value;
+          if (oldestKey !== undefined) clusterTopUpPlanCache.delete(oldestKey);
+        }
+      }
       clusterTopUpPlanCache.set(clusterKey, plan);
     }
     return { allSeats, cohort, chosen, plan };
@@ -700,6 +772,7 @@ export async function readHorseTopUpBatch(
             chosen,
             knownUserIds,
             tablesWithPendingWrites,
+            financialsByTableUser: new Map(),
           };
           if (clusterTopUpCacheGeneration === genAtStart) {
             clusterTopUpPlanCache.set(planKey, standalonePlan);
@@ -817,9 +890,20 @@ export async function readHorseTopUpBatch(
         )
           balances.set(`${row.club_id}:${row.user_id}`, Number(row.chip_balance));
       }
+      const eligibleUserIds = new Set(userIds);
       for (const [userId, seat] of out) {
         seat.invested = invested.get(userId);
         seat.wallet = balances.get(`${seat.clubId}:${userId}`);
+        if (
+          cachedPlan &&
+          clusterTopUpCacheGeneration === genAtStart &&
+          eligibleUserIds.has(userId)
+        ) {
+          cachedPlan.financialsByTableUser.set(`${tableId}:${userId}`, {
+            wallet: seat.wallet,
+            invested: seat.invested,
+          });
+        }
       }
       return out;
     } catch (error) {

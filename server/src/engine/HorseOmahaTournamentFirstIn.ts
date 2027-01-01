@@ -1,5 +1,7 @@
 /**
- * OMAHA TOURNAMENT SHORT-HANDED FIRST-IN (owner order, Dan 2026-11-12).
+ * OMAHA TOURNAMENT SHORT-HANDED FIRST-IN (owner order, Dan 2026-11-12;
+ * extended by W9A across PLO4/PLO5/PLO6 with depth-aware open sizing and
+ * HU <= 60bb / 3-max Spin BTN <= 50bb / closing BB ICM-priced defense).
  *
  * What the hands showed: in PLO4/5/6 tournaments the hand is folded to the big
  * blind in 51 to 63 percent of heads-up hands and 61 to 69 percent of
@@ -40,6 +42,13 @@
  * never acted against the declared fields, so the measured value comes from
  * 10 and 14 BB.
  */
+import type { Card } from '../types.js';
+import {
+  W9A_PLO_TOURNEY_SHORT_COMMIT_MAX_BB,
+  resolveW9aActiveTableSeats,
+  shouldW9aDefendBigBlindClosingSingleOpen,
+  shouldW9aShortHandedOpenFirstIn,
+} from './HorseOmahaTournamentPreflopDiscipline.js';
 import type { PreflopIntent, PreflopPosition } from './HorsePreflop.js';
 
 export interface OmahaTournamentFirstInParams {
@@ -153,6 +162,18 @@ export interface OmahaTournamentFirstInInput {
   handForHand?: boolean;
   /** Trusted tournament context: the event is a satellite. */
   satellite?: boolean;
+  /** W9A live tournament discipline gate & inputs (absent when W9A is inactive). */
+  w9aTourneyActive?: boolean;
+  w9aOpenRaiseTo?: number;
+  isButton?: boolean;
+  holeCards?: readonly Card[];
+  pairwiseBf?: number;
+  coveredByStackBehind?: boolean;
+  bigBlind?: number;
+  currentBet?: number;
+  pricePot?: number;
+  heroTotalChips?: number;
+  raiserPosition?: PreflopPosition | null;
 }
 
 /** True when the full-table small blind rule, and not the short-handed rule,
@@ -178,6 +199,15 @@ export function omahaTournamentFirstIn(
 ): PreflopIntent | null {
   if (!(i.toCall > 0) || !Number.isFinite(i.percentile)) return null;
   if (i.allInOrFold || i.satelliteLocked) return null;
+
+  const openIntent = (): PreflopIntent =>
+    i.w9aTourneyActive === true &&
+    typeof i.w9aOpenRaiseTo === 'number' &&
+    Number.isFinite(i.w9aOpenRaiseTo) &&
+    i.w9aOpenRaiseTo > 0
+      ? { a: 'raiseTo', to: i.w9aOpenRaiseTo }
+      : { a: 'jam' };
+
   if (omahaSmallBlindStealTable(i, p)) {
     // PLO4 and PLO5 only: PLO6 was not evaluated at these tables.
     if (i.holeCount !== 4 && i.holeCount !== 5) return null;
@@ -191,9 +221,71 @@ export function omahaTournamentFirstIn(
     if (left > paid && left <= Math.max(paid + 1, Math.ceil(paid * 1.15))) return null;
     if (!(i.effectiveStackBB > 0) || i.effectiveStackBB > p.fullTableSbStealMaxStackBB) return null;
     if (i.raises === 0 && i.limpers === 0 && i.position === 'sb' && i.liveOpponents === 1)
-      return i.percentile >= 1 - p.fullTableSbStealShare ? { a: 'jam' } : null;
+      return i.percentile >= 1 - p.fullTableSbStealShare ? openIntent() : null;
     return null;
   }
+
+  // W9A extended PLO4 / PLO5 / PLO6 short-handed & Spin / HU first-in and closing-BB defense:
+  if (i.w9aTourneyActive === true && i.effectiveStackBB > W9A_PLO_TOURNEY_SHORT_COMMIT_MAX_BB) {
+    const activeSeats = resolveW9aActiveTableSeats({
+      tableSize: i.tableSize,
+      playersLeft: i.playersLeft,
+      liveOpponents: i.liveOpponents,
+      raises: i.raises,
+      limpers: i.limpers,
+      position: i.position,
+    });
+    if (
+      i.raises === 0 &&
+      i.limpers === 0 &&
+      activeSeats <= 3 &&
+      shouldW9aShortHandedOpenFirstIn({
+        holeCards: i.holeCards,
+        holeCount: i.holeCount,
+        percentile: i.percentile,
+        effectiveStartBB: i.effectiveStackBB,
+        position: i.position,
+        isButton: i.isButton === true,
+        liveOpponents: i.liveOpponents,
+        tableSize: activeSeats,
+        playersLeft: i.playersLeft,
+        raises: i.raises,
+        limpers: i.limpers,
+        pairwiseBf: i.pairwiseBf ?? 1,
+        coveredByStackBehind: i.coveredByStackBehind,
+      })
+    ) {
+      return openIntent();
+    }
+    if (
+      i.position === 'bb' &&
+      i.raises === 1 &&
+      i.limpers === 0 &&
+      i.callers === 0 &&
+      i.liveOpponents === 1 &&
+      typeof i.bigBlind === 'number' &&
+      i.bigBlind > 0 &&
+      typeof i.currentBet === 'number' &&
+      shouldW9aDefendBigBlindClosingSingleOpen({
+        holeCards: i.holeCards,
+        holeCount: i.holeCount,
+        percentile: i.percentile,
+        toCall: i.toCall,
+        currentBet: i.currentBet,
+        bigBlind: i.bigBlind,
+        stack: i.stack,
+        heroTotalChips: i.heroTotalChips ?? i.stack + Math.max(0, i.currentBet - i.toCall),
+        effectiveStartBB: i.effectiveStackBB,
+        pricePot: i.pricePot ?? i.pot,
+        raiserPosition: i.raiserPosition ?? null,
+        activeTableSeats: activeSeats,
+        pairwiseBf: i.pairwiseBf ?? 1,
+      })
+    ) {
+      return { a: 'call' };
+    }
+  }
+
   if (!(i.tableSize >= 2) || i.tableSize > p.maxTableSize) return null;
   if (!(i.playersLeft >= 2) || i.playersLeft > i.tableSize) return null;
   const payJumps = i.tableSize > 2 && i.paidPlacesLeft !== 1;
@@ -205,13 +297,11 @@ export function omahaTournamentFirstIn(
   const narrowed = Math.min(0.5, Math.max(0, i.riskPremium) * 2);
   const plays = (share: number) => share > 0 && i.percentile >= 1 - (share - narrowed);
   if (i.raises === 0 && i.limpers === 0) {
-    // First in. The play is the pot-limit maximum raise ('jam' is legalized
-    // to the pot raise: about 3 to 3.25 BB heads-up, a sixth of a 20 BB
-    // stack). Hands the class gate folds (three or four of a rank) never
-    // reach this module.
-    // Only the small blind against the big blind alone: a wider first-in
-    // range from the button was measured and rejected (it lost to a big
-    // blind that re-shoves against it).
+    // Under W9A at <= 10bb, short-stack unopened pots were already partitioned between
+    // commit-opens, 2.0bb min-opens, and deliberate trash/high-BF folds; do not force junk opens.
+    if (i.w9aTourneyActive === true && i.effectiveStackBB <= W9A_PLO_TOURNEY_SHORT_COMMIT_MAX_BB) {
+      return null;
+    }
     if (i.position === 'sb' && i.liveOpponents === 1) {
       const share =
         i.tableSize <= 2
@@ -219,7 +309,7 @@ export function omahaTournamentFirstIn(
           : payJumps
             ? p.payJumpBlindVsBlindShare
             : p.blindVsBlindShare;
-      return plays(share) ? { a: 'jam' } : null;
+      return plays(share) ? openIntent() : null;
     }
     return null;
   }
@@ -232,6 +322,7 @@ export function omahaTournamentFirstIn(
     i.callers === 0 &&
     i.liveOpponents === 1
   ) {
+    if (i.w9aTourneyActive === true) return null;
     const call = Math.min(i.toCall, i.stack);
     const price = call / (i.pot + call);
     const share = i.tableSize <= 2 ? p.bigBlindDefendShare : p.bigBlindClosingShare;

@@ -1,0 +1,9 @@
+{
+  "_owner": "agent/agy-918e53eb/feat/todo12-ca-hardening",
+  "_comment": "Migration 20261229191500: ca-minute-watch-dispatcher multiplexer, FK-safe archived operational alert mirror pruner, and sanctioned verified-fix attribution RPC.",
+  "functions": [
+    "fn_ca_prune_archived_alert_mirrors",
+    "fn_mark_operational_alert_verified_fixed",
+    "sp_ca_minute_watch_dispatcher"
+  ]
+}

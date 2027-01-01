@@ -56,7 +56,7 @@
   top: 24.15%;
   height: 7.3%;
   --report-font: 7.3cqw;
-  color: #40f573;
+  color: #8ed0ff;
 }
 .chip-report__amount--loss {
   color: #ff697b;
@@ -95,7 +95,7 @@
   font-variant-numeric: tabular-nums;
 }
 .chip-report__row .chip-report__net {
-  color: #40f573;
+  color: #8ed0ff;
 }
 .chip-report button[class] {
   position: absolute;
@@ -166,7 +166,19 @@
   text-align: center;
 }
 .chip-report-note button {
-  margin-left: 8px;
+  /* The same key as No Thanks above the card: a full touch target, never the
+     browser's own button (2026-12-30). */
+  min-height: 44px;
+  margin-left: 10px;
+  padding: 0 14px;
+  border: 1px solid #799abe;
+  border-radius: 9px;
+  background: #0a203a;
+  color: #e7f3ff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
 }
 .chip-report__row dd,
 .chip-report__amount {

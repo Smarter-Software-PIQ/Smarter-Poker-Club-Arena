@@ -15,11 +15,11 @@
   min-height: 44px;
   margin-top: 7px;
   padding: 7px 8px 7px 12px;
-  border: 1px solid #6b5937;
-  border-left: 3px solid var(--members-gold);
+  border: 1px solid #2f5878;
+  border-left: 3px solid #86daff;
   border-radius: 4px;
-  color: #d9c79e;
-  background: #151108;
+  color: #86daff;
+  background: #08131f;
 }
 
 .members-connection-status__retry {

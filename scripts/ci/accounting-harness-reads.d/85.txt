@@ -1,3 +1,4 @@
+scripts/ci/fixtures/messenger-notification/deposit.sql
 scripts/ci/fixtures/tournament-recovery20/nov3-human-preservation.json
 scripts/ci/prepare-tournament-original-recovery.py
 scripts/dev/fixtures/lightning-readiness-rebuy-preimage.sql

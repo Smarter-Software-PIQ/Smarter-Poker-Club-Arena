@@ -1,0 +1,3 @@
+# server/src/engine/plo6OpponentRecordStartsFromHisSharedRecord.law.test.ts
+
+With plo6OpponentRecordStartsFromHisSharedRecord off (absent, false, or truthy non-boolean), 0 decisions change and neither decisionRecordOf nor decisionRecordPfOf is consumed by the PLO6 presumption disproof; with it on, OPPONENT_RECORD_SIX_CARD_CONSUMERS lists it (not OPPONENT_RECORD_CONSUMERS), PLO6 Omaha presumption disproof starts from the opponent's three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf + decisionRecordPfOf) from Hand #1 with no 15-hand floor, and non-PLO6 variants are untouched.

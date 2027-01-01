@@ -348,7 +348,13 @@ export async function decideLightningHorse(
     return startedOnTurn(turn, {
       action: String(fast.decision.action),
       amount: fast.decision.amount,
-      thinkTime: Number(fast.decision.thinkTime) || 0,
+      // Only an obvious call leaves as a snap: a fold, a raise or a call that may be withdrawn keeps its floor.
+      thinkTime: HorseLogic.releaseTimeMs(
+        snapshot.gameState,
+        snapshot.player.user_id,
+        fast.decision,
+        Number(fast.decision.thinkTime) || 0
+      ),
       workerFallback: false,
       fast,
       ...(fast.decision.valueSize !== undefined ? { valueSize: fast.decision.valueSize } : {}),
@@ -374,34 +380,15 @@ export async function decideLightningHorse(
       EngineMetrics.horseDecisionFallbacksTotal.inc(1, {
         reason: horseDecisionFallbackReason(err),
       });
-      if (!turn.earlyLook) {
+      // Only a genuine decision deadline expiry (`expired`) is a `lightning_timeout` degradation;
+      // non-timeout rejections (`result_refused`, `snapshot_unavailable`, `capacity_refused`, etc.)
+      // are already counted by reason on `poker_horse_decision_fallbacks_total` and `noteLightningHorseFallback`.
+      if (!turn.earlyLook && fallbackReason === 'expired') {
         noteHorseLegalizerDegraded(turn.variant, 'cash', 'lightning_timeout');
       }
       noteLightningHorseFallback(turn, fallbackReason);
     } catch {
       /* metrics must never affect gameplay */
-    }
-    // THE HORSE ERROR LOG (2026-11-24): a turn decision that fell back is a durable public-context row
-    // (services/HorseErrorLog.ts). An early look acts for no seat and is only counted above.
-    if (!turn.earlyLook) {
-      let street: string | null = null;
-      try {
-        street = String(turn.hc.getState().stage);
-      } catch {
-        street = null;
-      }
-      recordHorseError({
-        type: 'lightning_fallback',
-        reason: fallbackReason,
-        error: err,
-        horseId: turn.userId,
-        tableId: turn.handJournalCoordinate?.tableId ?? null,
-        handNumber: turn.handJournalCoordinate?.handNumber ?? null,
-        variant: turn.variant,
-        mode: 'cash',
-        street,
-        optionsOn: horseOptionsOn((asked as { opts?: unknown } | null)?.opts),
-      });
     }
     onWorkerFailure?.(err);
     // COREGUARD (owner 2026-11-19 8:48 PM): a PLO4/PLO5 decision the core owns
@@ -426,30 +413,52 @@ export async function decideLightningHorse(
     } catch {
       recovered = null;
     }
-    if (recovered)
-      return startedOnTurn(turn, {
-        action: String(recovered.action),
-        ...(recovered.amount !== undefined ? { amount: recovered.amount } : {}),
-        thinkTime: 0,
-        workerFallback: true,
-        fast: null,
-        omahaMathCore: recovered.omahaMathCore,
-      });
-    // 2026-11-19 (LIVEGRADE CR-1, hand 60117459): the liveness fold of a
-    // PLO4/PLO5 seat facing a wager on its own turn is priced first;
-    // a call that pays is taken. An early look keeps the liveness answer.
     const pricedCall =
-      toCall > 0 && !turn.earlyLook && asked !== null
+      !recovered && toCall > 0 && !turn.earlyLook && asked !== null
         ? omahaFallbackPricedCall(asked.player, asked.gameState)
         : null;
     if (pricedCall !== null) noteFire('horse_fallback_priced_call');
-    return startedOnTurn(turn, {
-      action: pricedCall !== null ? 'call' : toCall > 0 ? 'fold' : 'check',
-      ...(pricedCall !== null ? { amount: pricedCall } : {}),
-      thinkTime: 0,
-      workerFallback: true,
-      fast: null,
-    });
+    const fallbackDecision: LightningHorseDecision = recovered
+      ? {
+          action: String(recovered.action),
+          ...(recovered.amount !== undefined ? { amount: recovered.amount } : {}),
+          thinkTime: 0,
+          workerFallback: true,
+          fast: null,
+          omahaMathCore: recovered.omahaMathCore,
+        }
+      : {
+          action: pricedCall !== null ? 'call' : toCall > 0 ? 'fold' : 'check',
+          ...(pricedCall !== null ? { amount: pricedCall } : {}),
+          thinkTime: 0,
+          workerFallback: true,
+          fast: null,
+        };
+    // THE HORSE ERROR LOG (2026-11-24): a turn decision that fell back is a durable public-context row
+    // (services/HorseErrorLog.ts), carrying the actual fallback action the seat took (matching classic tables).
+    // An early look acts for no seat and is only counted above.
+    if (!turn.earlyLook) {
+      let street: string | null = null;
+      try {
+        street = String(turn.hc.getState().stage);
+      } catch {
+        street = null;
+      }
+      recordHorseError({
+        type: 'lightning_fallback',
+        reason: fallbackReason,
+        error: err,
+        horseId: turn.userId,
+        tableId: turn.handJournalCoordinate?.tableId ?? null,
+        handNumber: turn.handJournalCoordinate?.handNumber ?? null,
+        variant: turn.variant,
+        mode: 'cash',
+        street,
+        action: fallbackDecision.action,
+        optionsOn: horseOptionsOn((asked as { opts?: unknown } | null)?.opts),
+      });
+    }
+    return startedOnTurn(turn, fallbackDecision);
   }
 }
 

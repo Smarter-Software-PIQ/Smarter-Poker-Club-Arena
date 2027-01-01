@@ -1,0 +1,9 @@
+{
+  "path": "src/lib/bombFinish.ts",
+  "why": "A bomb pot design is chosen by the club that owns the table, and a union table has none.",
+  "standaloneGets": "More: its owner picks the design for each game.",
+  "asks": {
+    "club.union_id === null": 1,
+    "standalone(club)": 1
+  }
+}

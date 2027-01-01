@@ -73,19 +73,45 @@ export function registerCompactLobbyRowsCases() {
     page,
   }) => {
     const bundle = await lobbyRowsBundle();
-    const sheets = ['LobbyTable', 'CompactLobbyRows', 'PremiumMttRows', 'ClubLobbyDesign']
-      .map((name) => readFileSync(`src/components/lobby/${name}.css`, 'utf8'))
+    const sheets = [
+      'common/PlayerNoteMarker',
+      'lobby/LobbyTable',
+      'lobby/CompactLobbyRows',
+      'lobby/PremiumMttRows',
+      'lobby/ClubLobbyDesign',
+    ]
+      .map((name) => readFileSync(`src/components/${name}.css`, 'utf8'))
       .join('\n');
     await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
     await serveFixtureArtwork(page, bundle);
     for (const width of [1440, 393]) {
       await page.setViewportSize({ width, height: 900 });
       await page.setContent(
-        `<base href="https://fixture.invalid/"><style>*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
+        `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
       );
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
       await page.addScriptTag({ content: bundle.script });
+      await expect(page.locator('.compact-lobby, .lobby-table').first()).toBeAttached();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await Promise.all(
+          Array.from(document.images).map(async (img) => {
+            if (!img.complete) {
+              await new Promise<void>((done) => {
+                img.addEventListener('load', () => done(), { once: true });
+                img.addEventListener('error', () => done(), { once: true });
+              });
+            }
+            await img.decode().catch(() => {});
+          })
+        );
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+      });
       for (const id of ['fixture-classic', 'fixture-madness']) {
         const row = page.locator(`tr[data-board-scene] + tr[data-id="${id}"]:visible`);
+        await row.scrollIntoViewIfNeeded();
         await row.locator('.lt-fav').click({ timeout: 4000 });
         await expect(page.locator('body')).toHaveAttribute('data-favorite', id);
         await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');

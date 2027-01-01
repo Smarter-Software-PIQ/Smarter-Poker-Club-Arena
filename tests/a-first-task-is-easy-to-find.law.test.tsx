@@ -241,6 +241,31 @@ it('offers no Easy key when the server has not said how much work a task is', ()
   expect(titles()[0]).toBe('Open A Trading Account');
 });
 
+// 2026-12-27: no reviewed partner task was easy, so a phone opened on our survey alone
+// while seventeen other tasks stood under the next key.
+it('never opens on Easy when it holds nothing but our own survey', () => {
+  const survey = offer('survey', 'Player Survey', 1000, {
+    id: 'smarterpoker:player-survey',
+    provider: 'smarterpoker',
+    category: 'surveys',
+    featured: true,
+  });
+  const awayEasy = offer('away', 'Easy On Another Phone', 20, { deviceMatch: false });
+  menu(state({ offers: [survey, game, trade, awayEasy], starters: [] }));
+  expect(lit().map((key) => key.textContent)).toEqual(['Highest Pay']);
+  // The survey still leads the page that opens.
+  expect(titles()).toEqual(['Player Survey', 'Open A Trading Account', 'Harbor Merge']);
+  press('Easy');
+  expect(titles()).toEqual(['Player Survey']);
+  // Pressed, Highest Pay is by pay alone.
+  press('Highest Pay');
+  expect(titles()).toEqual(['Open A Trading Account', 'Player Survey', 'Harbor Merge']);
+  cleanup();
+  menu(state({ offers: [survey, game, easy], starters: [] }));
+  expect(lit().map((key) => key.textContent)).toEqual(['Easy']);
+  expect(titles()).toEqual(['Player Survey', 'Weather Now']);
+});
+
 it('says when a key has nothing in it, with the way on', () => {
   menu(state());
   press('Surveys');

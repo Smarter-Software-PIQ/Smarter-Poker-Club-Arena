@@ -1835,20 +1835,21 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
       rollback(db);
       throw e;
     }
-    // Reclaim catalog freelist pages in bounded chunks on retirement boundaries.
-    // Safe no-op on legacy auto_vacuum=NONE catalogs; active on all fresh/vacuumed catalogs.
+    // Reclaim catalog freelist pages in bounded 64-page (256 KiB) hysteresis chunks
+    // so steady-state 1-segment ring rotations do not truncate/regrow the SQLite file
+    // under fullfsync or evict the 16 MiB B-tree page cache on every append.
     const freePages = Number(db.prepare('PRAGMA freelist_count').get()?.freelist_count ?? 0);
-    if (freePages > 0) {
+    if (freePages >= 64) {
       try {
         db.exec('PRAGMA incremental_vacuum(64);');
       } catch {
         /* best-effort freelist reclamation must never fail journal appends */
       }
-    }
-    try {
-      db.exec('PRAGMA shrink_memory;');
-    } catch {
-      /* best-effort cache trim must never fail journal appends */
+      try {
+        db.exec('PRAGMA shrink_memory;');
+      } catch {
+        /* best-effort cache trim must never fail journal appends */
+      }
     }
   }
   /**

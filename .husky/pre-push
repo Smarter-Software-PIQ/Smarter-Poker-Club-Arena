@@ -73,6 +73,12 @@ fi
 # next checkout or `git reset --hard` takes the lot with nobody warned.
 bash "$(git rev-parse --show-toplevel)/scripts/guard-shared-clone.sh" push
 
+# ── The disk filling is the one failure on this Mac that looks like somebody else's bug ─
+# Warns, never blocks, and is cut off after ten seconds (a drive that stops answering holds df).
+# The 2026-12-27 rewrite dropped this line, and the boot disk fell from 117 to 27 GiB unseen.
+DISK_WARNING="$(git rev-parse --show-toplevel)/scripts/worktree-pressure.sh"
+[ ! -f "$DISK_WARNING" ] || perl -e 'alarm 10; exec @ARGV' bash "$DISK_WARNING" </dev/null || true
+
 REMOTE="$1"
 URL="$2"
 FAIL=0
@@ -132,11 +138,12 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
       # A push after the pull request merged lands on a closed one and exits 0 (2026-09-06).
       bash "$CA_TREE_TOP/scripts/guard-merged-branch.sh" "${REMOTE_REF#refs/heads/}" "$REMOTE" "$URL"
       # Another session's live claim, and other lanes in the same files (docs/BRANCH-CLAIMS.md).
-      # Both warn, never block; an unreadable store prints a note and moves on.
+      # Both warn; an unreadable store prints a note and moves on. One answer blocks: the first
+      # push of a branch that changes the same lines as another lane's (who-else.mjs exit 5).
       node "$CA_TREE_TOP/scripts/agents/claim-branch.mjs" check --warn-only \
         --branch "${REMOTE_REF#refs/heads/}" --remote "$REMOTE" || true
       [ ! -f "$CA_TREE_TOP/scripts/agents/who-else.mjs" ] || node "$CA_TREE_TOP/scripts/agents/who-else.mjs" \
-        --branch "${REMOTE_REF#refs/heads/}" || true
+        --branch "${REMOTE_REF#refs/heads/}" $([ -n "${REMOTE_SHA//0/}" ] || echo --first-push) || [ $? -ne 5 ] || exit 1
       ;;
   esac
 

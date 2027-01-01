@@ -63,6 +63,7 @@ import { useAppNavigate } from '../../context/InTabLobbyContext';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useEntryFreeze } from '../../hooks/useEntryFreeze';
+import { formatCardStartTime } from '../lobby/cardStartTime';
 import styles from './TournamentLobbyCard.module.css';
 import { reportError } from '../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
@@ -76,7 +77,11 @@ import {
   type MttStructureDescription,
 } from '../../../server/src/tournament/mttStructureDescription';
 import { compactChips } from '../../utils/format';
-import { displayTotalPool, guaranteeShortfall } from '../../utils/tournamentPrizeFunding';
+import {
+  displayTotalPool,
+  guaranteeShortfall,
+  wholePrizePool,
+} from '../../utils/tournamentPrizeFunding';
 import { spinCeilingMultiplier, type LobbyTournamentRow } from '../lobby/lobbyEntries';
 import { lateRegCountdown as projectLateRegCountdown } from '../lobby/lateRegCountdown';
 import type { TournamentArenaEmbed } from './details/types';
@@ -85,6 +90,7 @@ import { SpadeConsole, type ConsoleInk, type PlateButtonProps } from '../console
 import { ClubPageSection } from '../club/ClubPageSection';
 import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
 import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
+import OneLineLabels from '../common/OneLineLabels';
 
 interface Tournament extends TournamentEntryWindowRow {
   mtt_artwork?: unknown;
@@ -591,6 +597,11 @@ function TournamentLobbyCardInner({
     setLateRegCountdown(next.label);
   };
 
+  /* Evaluated on every render (the countdown re-renders the card each second),
+     so a player who changes time zone reads the new local time at once. */
+  const localStart = formatCardStartTime(tournament.startsAt, Date.now());
+  const startsLabel = localStart ? `Starts ${localStart}` : 'Starts In';
+
   const handleRegister = async () => {
     if (
       !user?.id ||
@@ -786,7 +797,7 @@ function TournamentLobbyCardInner({
     return {
       multiplier: drawn,
       moneyLabel: 'Prize Pool',
-      money: derived > 0 ? compactChips(derived) : null,
+      money: derived > 0 ? compactChips(wholePrizePool(derived)) : null,
     };
   })();
 
@@ -1082,13 +1093,11 @@ function TournamentLobbyCardInner({
             />
           )}
         {tags.length > 0 && (
-          <p className={styles.tags}>
-            {tags.map((tag) => (
-              <span key={tag} className={`${styles.tag} sc-label sc-ink--blue`}>
-                {tag}
-              </span>
-            ))}
-          </p>
+          <OneLineLabels
+            className={styles.tags}
+            ariaLabel="Tournament Rules"
+            labels={tags.map((text) => ({ text, className: 'sc-label sc-ink--blue' }))}
+          />
         )}
 
         {hasCompactBadges && (
@@ -1152,12 +1161,14 @@ function TournamentLobbyCardInner({
                 ? (spinLabels.money ?? 'Unavailable')
                 : (() => {
                     return compactChips(
-                      displayTotalPool(
-                        tournament.prizePool,
-                        tournament.guaranteedPrize,
-                        tournament.bountyPool,
-                        tournament.totalRake,
-                        tournament.prize_pool_finalized === true
+                      wholePrizePool(
+                        displayTotalPool(
+                          tournament.prizePool,
+                          tournament.guaranteedPrize,
+                          tournament.bountyPool,
+                          tournament.totalRake,
+                          tournament.prize_pool_finalized === true
+                        )
                       )
                     );
                   })()}
@@ -1303,7 +1314,9 @@ function TournamentLobbyCardInner({
             tournament.status === 'registering' &&
             countdown && (
               <div className={styles.row}>
-                <span className="sc-label sc-ink--blue">Starts In</span>
+                {/* The label says when, in the viewer's current time zone, over
+                    the countdown (owner, 2027-01-01; cardStartTime.ts). */}
+                <span className="sc-label sc-ink--blue">{startsLabel}</span>
                 <span
                   className={`${styles.value} ${isCountdownCritical ? 'sc-ink--gold' : 'sc-ink--silver'}`}
                 >

@@ -213,7 +213,9 @@ describe('Dec 26 root-cause hardening proofs (isolated PostgreSQL)', () => {
         CREATE TABLE public.tournaments (id uuid primary key, name text, club_id uuid);
         CREATE TABLE public.tables (id uuid primary key, name text, club_id uuid, tournament_id uuid);
         CREATE TABLE public.financial_alerts (id uuid primary key, source text, severity text, message text, context jsonb, created_at timestamptz);
-        CREATE TABLE smarter_private.reliability_incidents (id uuid primary key, title text, alertname text, severity text, status text, opened_at timestamptz, latest_evidence jsonb);
+        CREATE TABLE smarter_private.reliability_incidents (id uuid primary key, title text, alertname text, severity text, status text, opened_at timestamptz, latest_evidence jsonb,
+          fingerprint text, scope jsonb, last_firing_received_at timestamptz, last_resolved_at timestamptz);
+        CREATE TABLE smarter_private.reliability_alert_members (member_key text, fingerprint text, status text, last_firing_at timestamptz);
         CREATE TABLE smarter_private.reliability_incident_claims (incident_id uuid, expires_at timestamptz);
         CREATE FUNCTION smarter_private.reliability_one_line(p_text text, p_max integer) RETURNS text LANGUAGE sql IMMUTABLE AS $$
           SELECT left(btrim(regexp_replace(coalesce(p_text, ''), '[[:cntrl:]]+', ' ', 'g')), p_max) $$;

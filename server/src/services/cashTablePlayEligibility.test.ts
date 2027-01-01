@@ -226,17 +226,37 @@ describe('a closed Diamond tournament arena is skipped quietly', () => {
     expect(lines[0]).toContain('tournaments_enabled=false');
   });
 
-  it('the manager retires the table without a report, a refusal record or a retry', () => {
+  it('the manager retires the table without a report, a refusal record or a retry', async () => {
     const src = readFileSync(
       resolve(dirname(fileURLToPath(import.meta.url)), '../tournament/TournamentManagerBase.ts'),
       'utf8'
     );
-    const at = src.indexOf('if (tableId && engine.getStartupTournamentPolicyRefusal?.()) {');
-    expect(at).toBeGreaterThan(-1);
-    const branch = src.slice(at, src.indexOf('reportError(error, errorContext, metadata);', at));
+    // A separate elimination guard can legitimately record an admission refusal
+    // before reportError. Inspect only the closed-arena block, including its exit.
+    const ts = await import('typescript');
+    const file = ts.createSourceFile('TournamentManagerBase.ts', src, ts.ScriptTarget.Latest);
+    const blocks: import('typescript').Block[] = [];
+    function visit(node: import('typescript').Node) {
+      if (
+        ts.isIfStatement(node) &&
+        node.expression.getText(file) ===
+          'tableId && engine.getStartupTournamentPolicyRefusal?.()' &&
+        ts.isBlock(node.thenStatement)
+      ) {
+        blocks.push(node.thenStatement);
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(file);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].statements.at(-1)?.getText(file)).toBe('return;');
+    const branch = blocks[0].getText(file);
+    expect(branch).not.toContain('reportError(');
     expect(branch).toContain('noteDiamondTournamentTableSkipped(tableId, this.tournamentId);');
     expect(branch).toContain('await this.retireClosedDiamondTournamentTable(tableId, engine);');
-    expect(branch).not.toMatch(/scheduleManagedTableEngineRecovery|recoverManagedTableEngine|noteTableAdmissionRefusal/);
+    expect(branch).not.toMatch(
+      /scheduleManagedTableEngineRecovery|recoverManagedTableEngine|noteTableAdmissionRefusal/
+    );
     const retire = src.slice(
       src.indexOf('private async retireClosedDiamondTournamentTable('),
       src.indexOf('private holdManagedTableUntilBookedStart(')

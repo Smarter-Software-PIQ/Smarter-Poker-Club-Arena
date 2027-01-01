@@ -882,3 +882,66 @@ test('a moved origin names every differing field and is re-admitted against what
     /differs from its receipt/
   );
 });
+
+test('an obsolete browser run yields only to a proven published descendant on both endpoints', async () => {
+  const { replacedPublication } = await import('../../scripts/ci/client-runtime-retention.mjs');
+  const selected = 'a'.repeat(40);
+  const live = 'b'.repeat(40);
+  const info = Buffer.from(JSON.stringify({
+    ca_sha: live, run_id: '123', built_by: 'publish-club-arena.yml',
+  }));
+  const check = (overrides = {}) => replacedPublication(selected, '122', {
+    read: async () => [info, info],
+    descendant: (from, to) => from === selected && to === live,
+    prove: (baseline) => assert.equal(baseline.run_id, '123'),
+    ...overrides,
+  });
+  assert.equal(await check(), live);
+  assert.equal(await check({ descendant: () => false }), null);
+  assert.equal(await check({ read: async () => [info, Buffer.from('{}')] }), null);
+  assert.equal(await check({ prove: () => { throw new Error('missing job proof'); } }), null);
+  assert.equal(await check({ read: async () => { throw new Error('offline'); } }), null);
+  for (const change of [{ run_id: '122' }, { ca_sha: selected }, { ca_sha: 'short' }, { built_by: 'other' }]) {
+    const bad = Buffer.from(JSON.stringify({ ...JSON.parse(info), ...change }));
+    assert.equal(await check({ read: async () => [bad, bad], descendant: () => true }), null);
+  }
+  const workflow = readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8');
+  assert.match(workflow, /client-runtime-retention\.mjs replaced "\$SELECTED_SHA" "\$SOURCE_RUN_ID"/);
+  assert.match(workflow, /steps\.client-target\.outputs\.superseded != 'true'/);
+});
+
+test('a replacement finishing across admission needs two unchanged origins and final evidence', async () => {
+  const { replacedPublication, requireCompletedPublisher } =
+    await import('../../scripts/ci/client-runtime-retention.mjs');
+  const live = 'b'.repeat(40);
+  const info = Buffer.from(JSON.stringify({
+    ca_sha: live, run_id: '123', built_by: 'publish-club-arena.yml',
+  }));
+  for (const scenario of ['completed', 'still running', 'rollback', 'split', 'rewind', 'missing job', 'wrong repo', 'queued']) {
+    let attempts = 0, waits = 0, reads = 0, ancestry = 0;
+    const result = await replacedPublication('a'.repeat(40), '122', {
+      read: async () => {
+        if (++reads === 2 && scenario === 'rollback') return [Buffer.from('{}'), Buffer.from('{}')];
+        if (reads === 2 && scenario === 'split') return [info, Buffer.from('{}')];
+        return [info, info];
+      },
+      descendant: () => ++ancestry === 1 || scenario !== 'rewind',
+      sleep: async (ms) => { assert.equal(ms, 30_000); waits++; },
+      prove: () => {
+        attempts++;
+        requireCompletedPublisher({
+          path: '.github/workflows/publish-club-arena.yml',
+          head_branch: 'main',
+          event: 'push',
+          repository: { id: scenario === 'wrong repo' ? 8 : 7 },
+          status: scenario === 'queued' ? 'queued' :
+            attempts === 1 || scenario === 'still running' ? 'in_progress' : 'completed',
+        }, '7');
+        if (scenario === 'missing job') throw new Error('missing origin proof');
+      },
+    });
+    assert.equal(result, scenario === 'completed' ? live : null, scenario);
+    assert.equal(waits, ['wrong repo', 'queued'].includes(scenario) ? 0 : 1, scenario);
+    assert.equal(attempts, waits + 1, scenario);
+  }
+});

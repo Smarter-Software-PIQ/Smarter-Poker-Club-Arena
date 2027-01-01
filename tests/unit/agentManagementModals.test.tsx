@@ -489,7 +489,7 @@ describe('Bug 2: PlayerInviteModal finally reset, PostgREST sanitization, race g
       const chain: Record<string, any> = {};
       for (const m of ['select', 'or', 'limit', 'eq']) chain[m] = () => chain;
       chain.then = (resolve: (v: unknown) => unknown) => {
-        if (table === 'profiles') {
+        if (table === 'ca_listed_profiles') {
           return Promise.resolve({
             data: [{ id: 'p-1', username: 'alice', display_name: 'Alice' }],
             error: null,
@@ -559,7 +559,7 @@ describe('Bug 2: PlayerInviteModal finally reset, PostgREST sanitization, race g
         return chain;
       };
       chain.then = (resolve: (v: unknown) => unknown) => {
-        if (table === 'profiles') {
+        if (table === 'ca_listed_profiles') {
           profileCalls += 1;
           const p = profileCalls === 1 ? firstSearch.promise : secondSearch.promise;
           return p.then(resolve);
@@ -615,6 +615,8 @@ describe('Bug 2: PlayerInviteModal finally reset, PostgREST sanitization, race g
     });
     expect(screen.getByText('Charlie')).toBeInTheDocument();
     expect(screen.queryByText('Stale Bob')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'Deleted' } });
+    expect(screen.queryByText('Charlie')).not.toBeInTheDocument();
   });
 });
 

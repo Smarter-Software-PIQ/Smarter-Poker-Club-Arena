@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing check only",
+  "file": "HorseLogic.ts",
+  "fn": "omahaCheckedToBetIsPricedRule",
+  "quote": "if (decision.action !== 'check') return same;"
+}

@@ -360,6 +360,38 @@ class StorageBackupTest(unittest.TestCase):
         self.target = sb.LocalTarget(self.target_dir)
         self.assertEqual(self.backup()['in_manifest'], 10)
 
+    def test_the_room_left_is_judged_by_what_was_added(self):
+        now = sb.dt.datetime(2026, 12, 28, 14, tzinfo=sb.dt.timezone.utc)
+        gib = 1024 ** 3
+        row = lambda days, size, bucket='images': {  # noqa: E731
+            'bucket': bucket, 'size': size, 'updated_at': (now - sb.dt.timedelta(days=days)).isoformat()}
+        read = lambda listing, free: sb.space_reading(listing, free * gib, now=now)  # noqa: E731
+        films = row(1, 170_540_000_000, 'academy-films')
+        usual = [row(d, gib) for d in range(1, 90)]
+        # December 28 as read: 90 GiB free after the films arrived.
+        got = read([films, *usual], 90)
+        self.assertEqual((got['level'], got['room_bytes'], got['biggest_bucket']),
+                         ('critical', 50 * gib, 'academy-films'))
+        # December 26: about 1 GiB a day, 248 GiB free.
+        self.assertEqual(read(usual, 248)['level'], 'ok')
+        # At the usual pace the warning comes about a month before the floor.
+        self.assertEqual([read(usual, 40 + n)['level'] for n in (31, 29, 8, 6)],
+                         ['ok', 'warning', 'warning', 'critical'])
+        # January 1, 2027 as read: the films came three to five days ago and 71 GiB has not moved since.
+        late = [row(4, 128 * gib, 'academy-films'), row(5, 50 * gib, 'academy-films')]
+        quiet = [row(d, gib // 20) for d in range(1, 90)]
+        self.assertEqual(read([*late, *quiet], 72)['level'], 'ok')
+        # An upload every week is a pace, also on the days between two of them: 150 GiB in 23 days.
+        weekly = [row(d, 50 * gib, 'academy-films') for d in (4, 11, 18, 25)]
+        self.assertEqual([read([*weekly, *quiet], 40 + n)['level'] for n in (200, 100, 32)],
+                         ['ok', 'warning', 'critical'])
+        # Uploads that stop do not hide a host that fills for another reason.
+        self.assertEqual([read(quiet, 40 + n)['level'] for n in (29, 6)], ['warning', 'critical'])
+        # Under the floor there is no room, never a negative one.
+        self.assertEqual((read(usual, 12)['room_bytes'], read(usual, 12)['level']), (0, 'critical'))
+        with self.assertRaises(RuntimeError):
+            read([], 248)
+
     def test_the_ssh_target_is_pinned_to_its_directory_and_fails_closed(self):
         with self.assertRaises(ValueError):
             sb.SshTarget('192.0.2.1', '/k', '/kh', '/var/lib/club-arena-standby')
@@ -513,6 +545,24 @@ class StorageBackupTest(unittest.TestCase):
         allowed = self.restore(buckets={'academy-voice'}, apply=True, allow_legacy_missing_sha256=True)
         self.assertEqual((allowed['restored'], allowed['refused']), (1, 0))
         self.assertEqual(self.store.objects[('academy-voice', 'lesson/clip-1.mp3')]['data'], payload)
+
+    def test_a_copy_with_no_fingerprint_is_read_again_until_a_restore_accepts_it(self):
+        # 2026-12-28: 5,103 recordings were held without one and skipped for sixteen days.
+        self.backup()
+        index = self.target_dir / 'index.json'
+        idx = json.loads(index.read_text(encoding='utf-8'))
+        oid = self.store.objects[('club-logos', 'clubs/abc/logo.png')]['id']
+        for meta in idx['objects'][oid]['versions'].values():
+            del meta['sha256']
+        index.write_text(json.dumps(idx), encoding='utf-8')
+        for mf in (self.target_dir / 'manifests').glob('*.gpg'):
+            mf.unlink()
+        self.assertEqual(self.backup()['copied'], 1)
+        self.assertEqual(self.backup()['copied'], 0)
+        del self.store.objects[('club-logos', 'clubs/abc/logo.png')]
+        back = self.restore(buckets={'club-logos'}, apply=True)
+        self.assertEqual((back['restored'], back['refused']), (1, 0))
+        self.assertEqual(self.store.objects[('club-logos', 'clubs/abc/logo.png')]['data'], PUBLIC_LOGO)
 
     def test_cli_refuses_without_credentials_in_the_environment(self):
         env = {k: v for k, v in os.environ.items() if k not in ('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')}

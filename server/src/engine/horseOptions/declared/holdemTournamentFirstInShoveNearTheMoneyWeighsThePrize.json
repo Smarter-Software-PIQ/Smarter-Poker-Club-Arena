@@ -1,0 +1,88 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lead-28 worker nashfin28 (fix-list item 1, the shove half; owner order of Dec 27: Horses protect their stack near the money). The Nov 15 payout-aware push/fold option (nashPushFoldIcm) was replayed on 13,674 real No Limit Hold'em tournament hands of Dec 4-21 on bars hashed before the data: in the money its first-in shoves met their lines, before the money it kept 33% of today's shoves in plain events (bar 60%). The cause is the size of the factor before the money (median 1.91 against 1.34 in the money), not the table. This is the shove half alone, repaired. Default off (read === true). Where on, in a No Limit Hold'em scheduled tournament with an ante, a Horse folded to with 15 bb or less and a pay jump live (in the money, hand for hand, or left at or under the larger of paid + 1 and 1.15 x paid) reads the push/fold table at its own bubble factor in the money and at a third of that factor's premium before the money; the shove share is never above the chip table's, so it only turns a first-in shove into a fold. A call and a re-shove never read it. It stands aside in satellites, All-In-Or-Fold, sit-and-gos, Spins, with two or fewer left, in progressive and mystery knockouts, where the stage, stacks or prizes cannot be read, and where nashPushFoldIcm, the opponent-prize option, the short-stack open-jam option or a small-open option already prices the shove. Not graded: bars in the lane file nashfin28/shove/BARS-NASHSHOVE.md, hands dealt from Dec 28 2026.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_first_in_shove_near_the_money_priced_seen",
+        "consumer": "HorseLogic.firstInShoveNearTheMoneyFactor (holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize)",
+        "note": "default-off holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize: the folded-to push/fold table read the Horse's own bubble factor (in the money) or a third of its premium (before the money); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_first_in_shove_near_the_money_fold",
+        "consumer": "HorseLogic.decide CASE A open jam (holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize)",
+        "note": "the chip share was a pure shove (or the deterministic answer shoved) and the prize-aware share folded: the first-in shove became the fold; every such changed decision carries it",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_first_in_shove_near_the_money_mixed_fold_seen",
+        "consumer": "HorseLogic.decide CASE A open jam (holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize)",
+        "note": "the table folded a hand the chip table itself mixes, at a prize-aware share below the chip share: the fold may be this option's (no second draw is made to tell); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_first_in_shove_near_the_money_fold"]
+  },
+  "costLaw": "engine/aHoldemTournamentFirstInShoveNearTheMoneyWeighsThePrize.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_ft_first_in_shove_near_the_money_weighs_the_prize_12bb",
+      "seats": 6,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 6,
+          "spotsPaid": 6,
+          "entrants": 300,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": true,
+          "payoutPct": [30, 20, 14, 10, 8, 6],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "stacks": [24, 24, 24, 24, 24, 24],
+          "stackByUser": {
+            "league-1": 24,
+            "league-2": 24,
+            "league-3": 24,
+            "league-4": 24,
+            "league-5": 24,
+            "league-6": 24
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize": true
+      },
+      "b": {}
+    }
+  ]
+}

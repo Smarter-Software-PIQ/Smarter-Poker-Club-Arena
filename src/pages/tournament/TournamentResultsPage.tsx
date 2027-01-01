@@ -49,7 +49,7 @@ import {
 } from '../../services/MysteryBountyService';
 import TournamentPaymentStatus from '../../components/tournament/TournamentPaymentStatus';
 import { isRecordedSatelliteQualifier } from '../../utils/satelliteQualification';
-import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 
 interface CompletedTournament {
   id: string;
@@ -351,7 +351,7 @@ export default function TournamentResultsPage() {
         const ids = hits.map((h) => h.id);
         const { data: winners, error: winnersErr } = await supabase
           .from('tournament_players_public')
-          .select('tournament_id, username, prize')
+          .select('tournament_id, username, prize, listed:ca_listed_profiles!user_id!inner()')
           .in('tournament_id', ids)
           .eq('position', 1);
         if (winnersErr) throw winnersErr;
@@ -361,22 +361,24 @@ export default function TournamentResultsPage() {
           (winners || []).map((w) => [String(w.tournament_id), w] as const)
         );
         setBiggestHits(
-          hits.map((h) => {
-            const w = winnerByTid.get(String(h.id));
-            return {
-              tournamentId: String(h.id),
-              multiplier: Number(h.spin_multiplier) || 0,
-              buyIn: Number(h.buy_in_amount) || 0,
-              // A missing award is unknown. Pool arithmetic cannot reconstruct
-              // a winner's payout, and a recorded zero must remain zero.
-              prize:
-                w?.prize !== null && w?.prize !== undefined && Number.isFinite(Number(w.prize))
-                  ? Number(w.prize)
-                  : null,
-              winnerName: String(w?.username ?? 'Player'),
-              endedAt: String(h.ended_at ?? ''),
-            };
-          })
+          hits
+            .filter((h) => winnerByTid.has(String(h.id)))
+            .map((h) => {
+              const w = winnerByTid.get(String(h.id));
+              return {
+                tournamentId: String(h.id),
+                multiplier: Number(h.spin_multiplier) || 0,
+                buyIn: Number(h.buy_in_amount) || 0,
+                // A missing award is unknown. Pool arithmetic cannot reconstruct
+                // a winner's payout, and a recorded zero must remain zero.
+                prize:
+                  w?.prize !== null && w?.prize !== undefined && Number.isFinite(Number(w.prize))
+                    ? Number(w.prize)
+                    : null,
+                winnerName: String(w?.username ?? 'Player'),
+                endedAt: String(h.ended_at ?? ''),
+              };
+            })
         );
       } catch (err) {
         reportError(err, 'TournamentResultsPage.biggest_hits_load_failed');
@@ -502,7 +504,7 @@ export default function TournamentResultsPage() {
       // Read the complete recorded field before ranking any prizes or bounties.
       const { data, error: standingsErr } = await readTournamentStandings(
         tournamentId,
-        'id, user_id, username, position, prize, bounty_winnings, bounties_collected, status, chips',
+        'id, user_id, username, position, prize, bounty_winnings, bounties_collected, status, chips, listed:ca_listed_profiles!user_id!inner()',
         false,
         signal
       );
@@ -1010,7 +1012,10 @@ export default function TournamentResultsPage() {
                       {/* The TOTAL prize pool: places plus bounties. `prize_pool`
                           alone is the places pool net of bounty and rake, so a
                           bounty event used to show only part of what it paid. */}
-                      {formatAmount(displayTotalPool(t.prize_pool, null, t.bounty_pool))} Prize Pool
+                      {formatAmount(
+                        wholePrizePool(displayTotalPool(t.prize_pool, null, t.bounty_pool))
+                      )}{' '}
+                      Prize Pool
                     </div>
                     <div className="tr-event__sub">
                       {t.current_players} Entries · {formatDuration(t.started_at, t.ended_at)}

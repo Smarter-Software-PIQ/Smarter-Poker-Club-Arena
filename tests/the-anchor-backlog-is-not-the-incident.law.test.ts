@@ -65,6 +65,7 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { compareDays } from '../scripts/ci/ledger-day-comparison.mjs';
 import path from 'node:path';
 import { sliceBetween } from './helpers/sourceWindow';
 import {
@@ -140,12 +141,14 @@ describe('a ledger anchor that is behind is not a ledger that changed', () => {
     expect(block).toMatch(/::error title=Ledger anchor::/);
   });
 
-  it('the three verdicts are distinguishable, and the worst one is the default', () => {
-    const block = ANCHOR_STEP;
-    // Set BEFORE the script runs: under `set -e` nothing after it runs when it
-    // exits 1, so the incident verdict has to be the one already written.
+  it('an unreadable response or failed log sink never raises or closes a drift incident', () => {
+    const block = ANCHOR_STEP_CODE;
     const beforeNode = block.slice(0, block.indexOf('node scripts/ci/anchor-ledger-days.mjs'));
-    expect(beforeNode).toContain('verdict=changed');
+    expect(beforeNode).toContain('verdict=unreadable');
+    expect(beforeNode).not.toContain('verdict=changed');
+    expect(block).toContain('statuses=("${PIPESTATUS[@]}")');
+    expect(block).toContain('code="${statuses[0]}"');
+    expect(block).toMatch(/if \[ "\$code" -eq 1 \]; then\s+echo "verdict=changed"/);
     expect(block).toContain('verdict=clean');
     expect(block).toContain('verdict=behind');
   });
@@ -197,7 +200,9 @@ describe('a ledger anchor that is behind is not a ledger that changed', () => {
       /if: always\(\) && \(.*backlog_alarm == 'yes'.*verdict == 'clean'.*incident == 'yes'\)/
     );
     // "Could not read the database" (exit 2) is never recorded as a changed ledger.
-    expect(ANCHOR_STEP_CODE).toContain('[ "$code" -ne 1 ] || echo "incident=yes"');
+    expect(ANCHOR_STEP_CODE).toMatch(
+      /if \[ "\$code" -eq 1 \]; then[^]*?echo "incident=yes"[^]*?fi/
+    );
   });
 
   it('a database that cannot be reached exits 2, never 1, which means a changed day', () => {
@@ -266,5 +271,128 @@ describe('a ledger anchor that is behind is not a ledger that changed', () => {
       expect(days.has(key), `${cols[0]} appears twice as ${cols[6]}`).toBe(false);
       days.add(key);
     }
+  });
+});
+
+describe('independent journal coverage and recovery', () => {
+  const header = read('docs/attestation/chip-ledger-days.tsv').split('\n')[0] + '\n';
+  const old = {
+    day: '2026-12-27',
+    row_count: 2,
+    first_seq: 10,
+    last_seq: 13,
+    net_amount: '7.44',
+    sha256: 'a'.repeat(64),
+  };
+  const latest = { ...old, sha256: 'b'.repeat(64), row_count: 1, last_seq: 10 };
+  const next = { ...old, day: '2026-12-28', first_seq: null, last_seq: null };
+  const original = header + [...Object.values(old), 'original'].join('\t') + '\n';
+  const updated = original + [...Object.values(latest), 'restated'].join('\t') + '\n';
+  const reason = {
+    day: old.day,
+    old_sha256: old.sha256,
+    old_row_count: 2,
+    new_sha256: latest.sha256,
+    new_row_count: 1,
+    reason: 'accounted removal',
+  };
+
+  it('detects a completely missing day even when the exact count returned is correct', () => {
+    const result = compareDays(original, [next]);
+    expect(result.unexplained).toEqual([old.day + ': anchored day missing']);
+    expect(result.added).toHaveLength(1);
+  });
+
+  it('only accepts an explained transition from the latest known revision', () => {
+    expect(compareDays(original, [latest], [reason]).added).toEqual([
+      updated.slice(original.length).trim(),
+    ]);
+    expect(compareDays(updated, [old], [reason]).unexplained).toHaveLength(1);
+    for (const bad of [
+      { old_sha256: next.sha256.replaceAll('a', 'c') },
+      { old_row_count: 3 },
+      { new_row_count: 2 },
+      { reason: ' ' },
+    ]) {
+      expect(compareDays(original, [latest], [{ ...reason, ...bad }]).unexplained).toHaveLength(1);
+    }
+  });
+
+  it('checks counts, sequence bounds and cents even when the digest is unchanged', () => {
+    for (const change of [
+      { row_count: 1 },
+      { first_seq: 9 },
+      { last_seq: 11 },
+      { net_amount: 7.45 },
+    ]) {
+      expect(compareDays(original, [{ ...old, ...change }]).unexplained).toHaveLength(1);
+    }
+    expect(compareDays(original, [{ ...old, net_amount: 7.44 }])).toEqual({
+      added: [],
+      unexplained: [],
+    });
+    expect(() => compareDays(original, [{ ...old, net_amount: 7.441 }])).toThrow();
+    expect(() => compareDays(original, [old, old])).toThrow();
+    expect(() => compareDays(header, [old])).toThrow();
+    expect(() => compareDays(original, [])).toThrow();
+  });
+
+  it('distinguishes partial, malformed and exact but missing days through the audit CLI', () => {
+    const run = (range: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        globalThis.fetch = async url => {
+          const manifests = !url.includes('restatements');
+          return Response.json(manifests ? [${JSON.stringify(old)}] : [], {
+            headers: {'content-range': manifests ? ${JSON.stringify(range)} : '*/0'}
+          });
+        };
+        await import('./scripts/ci/anchor-ledger-days.mjs');
+      `,
+        ],
+        {
+          cwd: ROOT,
+          env: { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'x' },
+        }
+      ).status;
+    for (const range of ['0-0/', '0-0/-1', '0-0/2', '1-1/1', '0-1/1', '0-0/0']) {
+      expect(run(range)).toBe(2);
+    }
+    expect(run('0-0/1')).toBe(1);
+  });
+
+  it('requires exact recovery coverage through the independent cutoff', () => {
+    const archive = read('docs/attestation/chip-ledger-days.tsv').trim().split('\n').slice(1);
+    const rows = new Map<string, string>();
+    for (const line of archive) {
+      const [day, count, first, last, net_amount, sha256] = line.split('\t');
+      rows.set(
+        day,
+        JSON.stringify({
+          day,
+          row_count: Number(count),
+          first_seq: first ? Number(first) : null,
+          last_seq: last ? Number(last) : null,
+          net_amount,
+          sha256,
+        })
+      );
+    }
+    const ordered = [...rows.keys()].sort();
+    const through = ordered.at(-1)!;
+    const verify = (keys: string[], cutoff: string) =>
+      spawnSync(process.execPath, ['scripts/dr/verify-ledger-restore.mjs', cutoff], {
+        cwd: ROOT,
+        input: keys.map((key) => rows.get(key)).join('\n'),
+        encoding: 'utf8',
+      }).status;
+    expect(verify(ordered, through)).toBe(0);
+    expect(verify(ordered.slice(1), through)).toBe(1);
+    expect(verify(ordered, '1900-01-01')).toBe(1);
+    expect(verify([], through)).toBe(2);
   });
 });

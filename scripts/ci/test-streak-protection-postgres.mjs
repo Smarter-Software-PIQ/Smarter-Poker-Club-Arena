@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { testRewardEvents } from './test-reward-events-postgres.mjs';
+import { testConnectedMissions } from './test-connected-missions.mjs';
 import { Client } from 'pg';
 
 const host = process.env.PGHOST || '127.0.0.1';
@@ -797,6 +799,186 @@ try {
   console.log(
     'PASS PostgreSQL: installed switched off; VIP and the free week forgive one date in seven; the shield bought ahead, on the day, replayed, raced and refused; shield with VIP; window, month, year and clock-change edges; an unanswered question settled on the next visit or check-in; Trivia'
   );
+  {
+    await root.query(
+      await slurp(
+        'supabase/migrations/20261229135912_manual_arena_check_ins_and_verified_daily_mission_rewards.sql'
+      )
+    );
+    await terms(
+      "UPDATE smarter_private.daily_v1_reward_terms SET effective_on='2026-01-03' WHERE version=4"
+    );
+    const claim = async (m, s) =>
+      (
+        await m.c.query("select public.sp_daily_rewards_v1('arena','claim',$1,$2) s", [
+          day,
+          s.choices[0],
+        ])
+      ).rows[0].s;
+    for (const vip of [false, true]) {
+      const scale = vip ? 2 : 1;
+      const sum = await one(
+        'select sum(free)::int as f,sum(vip)::int as v,count(*)::int as slots from smarter_private.reward_calendar'
+      );
+      assert.deepEqual(sum, { f: 450, v: 900, slots: 30 });
+      for (const n of [1, 7, 14, 21, 28, 29, 30, 31, 60, 61]) {
+        const m = await person({
+          vip,
+          lane: 'arena',
+          ago: Array.from({ length: n - 1 }, (_, i) => i + 1),
+        });
+        const start = await m.balance();
+        await m.visit();
+        assert.equal(await m.balance(), start, 'Hub cannot pay on visit');
+        const s = await m.status();
+        const slot = ((n - 1) % 30) + 1;
+        assert.equal(s.calendar.slot, slot);
+        assert.equal(s.calendar.items.length, 30);
+        assert.equal(s.calendar.streak, n - 1);
+        assert.equal(
+          s.terms.offer,
+          scale * (slot === 30 ? 45 : [5, 5, 10, 10, 15, 15, 40][(slot - 1) % 7])
+        );
+        const receipt = await claim(m, s);
+        assert.equal(receipt.ok, true);
+        assert.equal(receipt.calendar.streak, n);
+        assert.equal(receipt.receipt.diamonds, s.terms.offer);
+        await claim(m, s);
+        assert.equal(await m.balance(), start + s.terms.offer);
+        if (n === 7 && !vip) assert.equal(receipt.protection.held, true);
+        await m.c.end();
+      }
+      const gap = await person({ vip, lane: 'arena', ago: [2, 3, 4] });
+      const before = await gap.status();
+      assert.equal(before.calendar.slot, 4);
+      const checked = await claim(gap, before);
+      assert.equal(checked.calendar.streak, vip ? 4 : 1);
+      assert.equal(checked.receipt.diamonds, 10 * scale);
+      const two = await person({ vip, lane: 'arena', ago: [3, 4, 5] });
+      const after = await claim(two, await two.status());
+      assert.equal(after.calendar.streak, 1);
+      assert.equal(after.calendar.slot, 4);
+    }
+    await testConnectedMissions(root, person, day);
+    const m = await person();
+    const mission = async (a = 'sync', i = null, token = null) =>
+      (
+        await m.c.query("select public.sp_daily_rewards_v1('missions',$1,$2,NULL,$3,$4) s", [
+          a,
+          day,
+          i,
+          token,
+        ])
+      ).rows[0].s;
+    let state = await mission();
+    assert.equal(state.practice.length, 3);
+    assert.equal((await mission('answer', 0, 'Old answers cannot pay')).ok, false);
+    state = await mission('swap', 0, state.practice[0].activity + ':0');
+    assert.equal(state.practice[0].swapped, true);
+    assert.equal((await mission('swap', 1, state.practice[1].activity + ':0')).ok, false);
+    const before = await m.balance();
+    for (const task of state.practice.slice(0, 2)) {
+      for (let step = 0; step < task.goal; step++) {
+        const token = task.activity + ':' + step;
+        state = await mission('step', task.index, token);
+        assert.equal(state.ok, true);
+        assert.equal((await mission('step', task.index, token)).ok, false);
+      }
+    }
+    assert.equal(state.claimed, true);
+    assert.equal(state.receipt.diamonds, 5);
+    assert.equal(state.weeklyChests, 1);
+    await mission();
+    assert.equal(await m.balance(), before + 5);
+    console.log(
+      'PASS calendar, manual payout, replay, missed dates, rollovers, protection, mission steps and swap'
+    );
+
+    const extra = state.practice[2];
+    const prizeCount = state.receipt.items.length;
+    for (let step = 0; step < extra.goal; step++)
+      state = await mission('step', extra.index, extra.activity + ':' + step);
+    assert.equal(state.receipt.items.length, prizeCount + 1);
+    assert.equal(await m.balance(), before + 5);
+    const earned = await person({ lane: 'arena', ago: [1, 2, 3, 4, 5, 6] });
+    await claim(earned, await earned.status());
+    await earned.later(2);
+    await root.query(
+      'UPDATE smarter_private.reward_freeze SET earned_on=earned_on-2 WHERE user_id=$1',
+      [earned.id]
+    );
+    const kept = await claim(earned, await earned.status());
+    assert.equal(kept.calendar.streak, 8);
+    assert.equal(kept.protection.held, false);
+    assert.equal((await earned.spent()).c, 0);
+    console.log('PASS extra item and earned freeze');
+    const racer = await person({ lane: 'arena' });
+    const otherClient = await connect();
+    await otherClient.query(
+      "SELECT set_config('request.jwt.claims',$1,false),set_config('request.jwt.claim.sub',$2,false)",
+      [JSON.stringify({ role: 'authenticated', sub: racer.id }), racer.id]
+    );
+    await otherClient.query('SET ROLE authenticated');
+    const preview = await racer.status(),
+      openingBalance = await racer.balance();
+    const pair = await Promise.all([claim(racer, preview), claim({ c: otherClient }, preview)]);
+    assert.deepEqual(pair[0].receipt, pair[1].receipt);
+    assert.equal(await racer.balance(), openingBalance + 5);
+    const stale = (
+      await racer.c.query("SELECT public.sp_daily_rewards_v1('arena','claim',$1::date-1,$2) s", [
+        day,
+        preview.choices[0],
+      ])
+    ).rows[0].s;
+    assert.equal(stale.ok, false);
+    const oldCount = await one(
+      "SELECT count(*)::int n FROM public.diamond_transactions WHERE user_id=$1 AND transaction_type='daily_v1_checkin'",
+      [racer.id]
+    );
+    assert.equal(oldCount.n, 1);
+    console.log('PASS simultaneous claim, stale date and one wallet entry');
+    const outsider = await person({ lane: 'hub', ago: [1, 2] });
+    await root.query('UPDATE public.club_members SET is_active=false WHERE user_id=$1', [
+      outsider.id,
+    ]);
+    // Historical automatic Hub payments have a funded receipt. A stamp alone cannot extend the streak.
+    await root.query(
+      "UPDATE smarter_private.daily_v1_days SET diamonds=5,funding_reason='funded' WHERE user_id=$1 AND lane='hub'",
+      [outsider.id]
+    );
+    const hub = await outsider.visit();
+    assert.equal(hub.receipt.diamonds, 10, 'Non-members keep their previous Hub entitlement');
+    await root.query('UPDATE public.club_members SET is_active=true WHERE user_id=$1', [
+      outsider.id,
+    ]);
+    const memberPreview = await outsider.status();
+    assert.equal(memberPreview.terms.checkIn.diamonds, 10);
+    const switchedBalance = await outsider.balance();
+    await claim(outsider, memberPreview);
+    assert.equal(await outsider.balance(), switchedBalance);
+    console.log('PASS Hub-only member and same-day club join');
+    await (
+      await import('./test-reward-collection-postgres.mjs')
+    ).default({ root, slurp, person, claim, day, connect });
+    await testRewardEvents({ root, slurp, person, claim, day });
+    await (
+      await import('./test-reward-center-postgres.mjs')
+    ).default({ root, slurp, person, claim, day });
+    // Every member above holds a connection. Let them go before the next group arrives.
+    for (const c of connections.splice(1)) await c.end();
+    await (
+      await import('./test-streak-make-good-postgres.mjs')
+    ).default({ root, slurp, person, claim, day });
+    // Every earlier member is finished with; the scratch cluster allows 100 connections.
+    for (const c of connections.splice(1)) await c.end().catch(() => {});
+    await (
+      await import('./test-personal-missions-postgres.mjs')
+    ).default({ root, slurp, person, day });
+    for (const c of connections.splice(1)) await c.end().catch(() => {});
+    await (
+      await import('./test-reward-return-postgres.mjs')
+    ).default({ root, slurp, person, claim, day, connections });
+  }
 } finally {
   for (const c of connections) await c.end().catch(() => {});
   await admin.query('DROP DATABASE IF EXISTS ' + db + ' WITH (FORCE)').catch(() => {});

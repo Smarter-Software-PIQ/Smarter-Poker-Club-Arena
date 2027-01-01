@@ -51,6 +51,22 @@ export function registerMobileAvatarPaintCases() {
     expect(withoutMetadata.violations).toEqual([]);
     const corrected = await page.evaluate(readMobileTableLayout, AVATAR_CROWN_TOP);
     expect(corrected.violations).toEqual([]);
+    // Reproduce the shoulder crop on a 600px WebKit stage. The raw box
+    // extends into the board. Moving the same crop inward must still fail.
+    await page.locator('img').evaluate((image: HTMLImageElement) => {
+      image.style.objectFit = 'cover';
+      image.style.clipPath = 'inset(0px max(0%, 26%) 1.36px)';
+      image.style.top = '400px';
+    });
+    expect((await page.evaluate(readMobileTableLayout, {})).violations).toEqual([]);
+    await page.locator('img').evaluate((image: HTMLImageElement) => {
+      image.style.left = '410px';
+    });
+    expect((await page.evaluate(readMobileTableLayout, {})).violations).toHaveLength(1);
+    await page.locator('img').evaluate((image: HTMLImageElement) => {
+      image.style.removeProperty('clip-path');
+      image.style.removeProperty('object-fit');
+    });
     // Move the actual opaque body into the board, not merely its rectangular
     // crown metadata: the original right-edge pose still had transparent pixels.
     await page.locator('img').evaluate((image: HTMLImageElement) => {
@@ -166,9 +182,30 @@ export function registerMobileAvatarPaintCases() {
     expect(
       await image.evaluate((node: HTMLImageElement) => [node.currentSrc, node.crossOrigin])
     ).toEqual([photo, null]);
+    // Desktop cover portraits show a commissioned vertical slice. The
+    // earlier row must not receive opaque pixels from outside the crop.
+    await image.evaluate((node: HTMLImageElement) => {
+      node.style.height = '150px';
+      node.style.objectFit = 'cover';
+      node.style.objectPosition = '50% 14.65%';
+    });
+    const movePlate = (top: number) =>
+      page.locator('.seat__info').evaluate((plate: HTMLElement, y) => {
+        plate.style.top = y + 'px';
+      }, top);
+    await movePlate(275);
+    expect(desktopLayoutViolations(await readDesktopTableLayout(page))).toEqual([]);
+    await movePlate(315);
+    expect((await readDesktopTableLayout(page)).portraitOverPlate).toEqual([
+      { portrait: '1', plate: '2' },
+    ]);
+    await image.evaluate((node: HTMLImageElement) => {
+      node.style.objectPosition = '50% 0%';
+    });
     await page.locator('.seat__info').evaluate((plate: HTMLElement) => {
       plate.style.top = '300px';
     });
+    expect(desktopLayoutViolations(await readDesktopTableLayout(page))).toEqual([]);
     await image.evaluate(async (node: HTMLImageElement) => {
       node.removeAttribute('srcset');
       await node.decode();

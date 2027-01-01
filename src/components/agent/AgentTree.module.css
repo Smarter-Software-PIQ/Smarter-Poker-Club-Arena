@@ -240,7 +240,7 @@
 }
 
 :global(.arena-workspace) .statusBadge.pending {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 :global(.arena-workspace) .statusBadge.suspended {

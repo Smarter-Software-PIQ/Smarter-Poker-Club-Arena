@@ -6,6 +6,7 @@
  * src/testing/relativeCost.ts: on costs at most RATIO times off. It runs on no other decision.
  */
 import { describe, expect, it } from 'vitest';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
   FIELD,
@@ -35,12 +36,14 @@ describe('LAW: the satellite seat price is bounded in cost where it applies', ()
     const pass = (opts: Record<string, unknown>) => {
       for (const spot of SPOTS) decideSpot(spot, opts, 1, false);
     };
-    const cost = measureRelativeCost(
-      () => pass({ [HOLDER]: true }),
-      () => pass({}),
-      { warmupRounds: 1, rounds: 5 }
+    const cost = medianCostOf(() =>
+      measureRelativeCost(
+        () => pass({ [HOLDER]: true }),
+        () => pass({}),
+        { warmupRounds: 1, rounds: 3 }
+      )
     );
-    console.info(`[satellite seat holder price] ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`);
+    console.info(medianCostLine('satellite seat holder price', cost));
     expect(cost.ratio).toBeLessThan(RATIO);
   }, 300_000);
 
@@ -49,13 +52,15 @@ describe('LAW: the satellite seat price is bounded in cost where it applies', ()
       const pass = (opts: Record<string, unknown>) => {
         for (const spot of SPOTS) decideSpot(spot, opts, 1, telemetry);
       };
-      const cost = measureRelativeCost(
-        () => pass({ [OPTION]: true }),
-        () => pass({}),
-        { warmupRounds: 1, rounds: 5 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => pass({ [OPTION]: true }),
+          () => pass({}),
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[satellite seat price, telemetry ${telemetry ? 'on' : 'off'}] ${SPOTS.length} decisions: on ${(cost.subjectMs / SPOTS.length).toFixed(2)} ms, off ${(cost.referenceMs / SPOTS.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        medianCostLine(`satellite seat price, telemetry ${telemetry ? 'on' : 'off'}`, cost)
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);

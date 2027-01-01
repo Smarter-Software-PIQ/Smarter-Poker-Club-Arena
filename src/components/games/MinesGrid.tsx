@@ -6,6 +6,7 @@ import { soundService } from '../../services/SoundService';
 import { triggerHaptic } from '../../services/HapticService';
 import { TapHaptic } from '../haptics/TapHaptic';
 import styles from './MinesGrid.module.css';
+import { cutFixed } from '../../utils/format';
 /**
  * The gem and the mine a tile turns over. The geometry is the original art; the
  * palette is the house one (2026-09-25): the gem is cut from light blue
@@ -56,14 +57,14 @@ export function minesReadouts(input: {
     const waiting = picks === 0 && phase !== 'cashed';
     const chips = waiting ? (input.floorChips ?? betChips * 1.5) : value;
     return {
-      totalLabel: `${waiting ? 'Pays At Least' : 'Prize'} (${(betChips > 0 ? chips / betChips : 0).toFixed(2)}x)`,
+      totalLabel: `${waiting ? 'Pays At Least' : 'Prize'} (${cutFixed(betChips > 0 ? chips / betChips : 0, 2)}x)`,
       totalProfit: `${gameChips(chips)} Chips`,
       nextLabel: 'Top Prize',
       nextProfit: `${gameChips(prizes[prizes.length - 1])} Chips`,
     };
   }
   return {
-    totalLabel: `Total Profit (${multiplier.toFixed(2)}x)`,
+    totalLabel: `Total Profit (${cutFixed(multiplier, 2)}x)`,
     totalProfit: signedChips(value - betChips),
     nextLabel: 'Profit On Next Tile',
     nextProfit:
@@ -100,6 +101,7 @@ export default function MinesGrid({
   mines,
   phase,
   busy,
+  notWon = false,
   onPick,
   onSettled,
   roundId,
@@ -117,6 +119,8 @@ export default function MinesGrid({
   mines: number[] | null;
   phase: 'idle' | 'open' | 'cashed' | 'lost';
   busy: boolean;
+  /** Nothing is on its way: the game has to be won on Diamond Spins first. */
+  notWon?: boolean;
   onPick: (cell: number) => void;
   onSettled?: () => void;
   roundId?: string;
@@ -315,9 +319,11 @@ export default function MinesGrid({
                   : 'Your Board Is Sealed And Ready'
                 : phase === 'open'
                   ? 'Select A Diamond'
-                  : busy
-                    ? 'Preparing Your Board'
-                    : 'Select Any Diamond To Start'}
+                  : notWon
+                    ? 'Win This Game On Diamond Spins To Open The Board'
+                    : busy
+                      ? 'Preparing Your Board'
+                      : 'Select Any Diamond To Start'}
         </p>
       </div>
       {/* Outside the keyed board, which a finished round rebuilds for its reveal:

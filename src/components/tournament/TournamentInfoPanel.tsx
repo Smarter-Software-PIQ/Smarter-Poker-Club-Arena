@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 /**
@@ -73,6 +74,7 @@ type TabId = 'ranking' | 'prizes' | 'tables' | 'blinds';
 interface Row {
   user_id: string;
   username: string | null;
+  unlisted?: boolean;
   chips: number | null;
   status: string | null;
   position: number | null;
@@ -267,7 +269,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
     const alive = rows.filter((r) => r.status === 'playing' || r.status === 'registered');
     const stacks = alive.map((r) => num(r.chips)).filter((n) => n > 0);
     const mine = heroUserId ? rows.find((r) => r.user_id === heroUserId) : undefined;
-    const ranked = [...alive].sort((a, b) => num(b.chips) - num(a.chips));
+    const ranked = alive.filter((row) => !row.unlisted).sort((a, b) => num(b.chips) - num(a.chips));
     const ranks = tournamentChipRanks(alive);
     const myRank = mine ? (ranks.get(mine.user_id) ?? 0) : 0;
     const pool = effectivePrizePool(
@@ -410,11 +412,11 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                   : 'Not Entered'
             )}
             {stat('Entries', `${stats.entriesAlive} / ${stats.entriesTotal}`)}
-            {stat('Prize Pool', compactChips(stats.prizePool))}
+            {stat('Prize Pool', compactChips(wholePrizePool(stats.prizePool)))}
             {stat(
               isBounty ? 'Bounty Pool' : 'Buy-In',
               isBounty
-                ? compactChips(stats.bountyPool)
+                ? compactChips(wholePrizePool(stats.bountyPool))
                 : /* A term of what the server charges: exact, never compacted. */
                   money(num(t?.buy_in_amount) + num(t?.buy_in_fee))
             )}

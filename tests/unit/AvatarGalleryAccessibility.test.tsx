@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock('../../src/hooks/useVIP', () => ({
+  useVIPStatus: () => ({ isMember: false, isVIP: false, known: true }),
+}));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => mocks.toast }));
 vi.mock('../../src/services/SoundService', () => ({
   haptic: { light: vi.fn(), medium: vi.fn() },
@@ -21,6 +24,8 @@ vi.mock('../../src/core/MasterBus', () => ({
   masterBus: { emit: vi.fn(), subscribe: vi.fn(() => () => undefined) },
 }));
 vi.mock('../../src/services/AvatarService', () => ({
+  normalizeAvatarUrl: (url: string) =>
+    url.replace(/^\/avatars\/(vip|free)\/([^/.]+)\.webp$/, '/avatars/table/$1_$2@2x.webp'),
   avatarService: {
     getAvatarLibraryResult: vi.fn().mockResolvedValue({
       avatars: [
@@ -54,7 +59,6 @@ vi.mock('../../src/services/AvatarService', () => ({
     getCosmetics: mocks.getCosmetics,
     setUserAvatar: mocks.setUserAvatar,
     setCosmetics: mocks.setCosmetics,
-    openAvatarSelector: vi.fn(),
   },
 }));
 
@@ -200,5 +204,36 @@ describe('Avatar Gallery mobile interaction contract', () => {
       )
     ).toBeVisible();
     expect(mocks.setCosmetics).not.toHaveBeenCalled();
+  });
+
+  it('searches every tab, and the Search key puts the keyboard away', async () => {
+    renderGallery();
+    await screen.findByRole('button', { name: 'Club Captain' });
+    const field = screen.getByRole('searchbox', { name: 'Search Avatars' });
+
+    // The wolf is a VIP avatar; the open tab is Presets.
+    fireEvent.change(field, { target: { value: 'wolf' } });
+    expect(screen.getByRole('button', { name: /^Wolf Enforcer/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Club Captain' })).toBeNull();
+    expect(screen.getByText('1 Avatar Found')).toBeTruthy();
+
+    field.focus();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(document.activeElement).not.toBe(field);
+
+    // Tapping the tab already open leaves the search.
+    fireEvent.click(screen.getByRole('tab', { name: /Presets/ }));
+    expect(screen.getByRole('button', { name: 'Club Captain' })).toBeTruthy();
+  });
+
+  it('folds the preview away when the search is tapped, so a phone keyboard leaves room', async () => {
+    renderGallery();
+    await screen.findByRole('button', { name: 'Club Captain' });
+    const field = screen.getByRole('searchbox', { name: 'Search Avatars' });
+    fireEvent.click(field);
+    expect(document.querySelector('.ag-scroll--searching')).toBeTruthy();
+    // A blur comes before the click of a tap on a tile: nothing may move then.
+    fireEvent.blur(field);
+    expect(document.querySelector('.ag-scroll--searching')).toBeTruthy();
   });
 });

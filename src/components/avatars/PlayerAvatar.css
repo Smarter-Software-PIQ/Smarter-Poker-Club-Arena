@@ -105,7 +105,7 @@
   height: calc(100% - 6px);
   border-radius: 50%;
   overflow: hidden;
-  background: linear-gradient(135deg, #1a1a2e, #16213e);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;

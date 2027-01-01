@@ -8,7 +8,12 @@
  * only when it changes something on THIS list.
  *
  * The list is read from the code: every table, view and function of the database that
- * `server/src` names, and every function a trigger runs on a table of play it writes.
+ * `server/src` names, and every function a trigger runs while a hand or a seat is saved.
+ *
+ * 2026-12-28: it used to add the triggers of every table of play, club_members and the chip
+ * ledger too: 269 names the engine never calls. A welcome-chips change (#14916) waited for
+ * 1:10 PM because fn_ca_signup_bonus_on_member runs when a player joins a club. Such a function
+ * changes for everyone the moment it is installed, whichever engine is serving.
  *
  *   node scripts/ci/engine-database-surface.mjs --write   after the engine starts using a new name
  *   node scripts/ci/engine-database-surface.mjs           exit 1 and the missing names, if any
@@ -24,6 +29,10 @@ const NAME = '(?:"?(?:public|smarter_private)"?\\.)?"?([a-z_][a-z0-9_]*)"?';
 /** Tables a hand, a seat or an event lives in. What a trigger does there is the engine's business. */
 export const TABLE_OF_PLAY =
   /^(?:hands?|hand_.+|tables|table_.+|tournaments?|tournament_.+|cash_.+|lightning_.+|f06_.+|engine_.+|chip_ledger|club_members)$/;
+
+/** Written while a hand is dealt or a player sits. Only their triggers count as the engine's. */
+export const HAND_OR_SEAT =
+  /^(?:hands?|hand_.+|table_seats|table_hole_cards|lightning_.+|f06_.+|engine_.+)$/;
 
 function sources(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -73,7 +82,7 @@ export function readSurface(root) {
   const surface = new Set(called);
   for (const name of objects) if (name.length > 3 && words.has(name)) surface.add(name);
   for (const [table, runs] of triggers)
-    if (surface.has(table) && TABLE_OF_PLAY.test(table)) for (const name of runs) surface.add(name);
+    if (surface.has(table) && HAND_OR_SEAT.test(table)) for (const name of runs) surface.add(name);
   // The functions an engine release compares between its certified copy and production.
   const evidence = readFileSync(join(root, 'server/standby/schema-evidence.py'), 'utf8');
   for (const [, name] of /SIGNATURES\s*=\s*\(([\s\S]*?)\n\)/

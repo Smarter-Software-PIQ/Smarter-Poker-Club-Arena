@@ -30,13 +30,12 @@
 
 import { useEffect, useState } from 'react';
 import { useHeaderDataStore, resolveActiveVip } from '../stores/useHeaderDataStore';
-import type { VipMenuOffer } from '../lib/vipMenuOffer';
+import { VIP_SYNC_CHANNEL, type VipMenuOffer } from '../lib/vipMenuOffer';
 
 /** How old a held answer may be when the drawer opens. */
 export const VIP_MENU_OFFER_MAX_AGE_MS = 60_000;
 
-/** The World Hub's cross-tab VIP channel (AvatarContext listens on it too). */
-export const VIP_SYNC_CHANNEL = 'smarter_poker_vip_sync';
+export { VIP_SYNC_CHANNEL };
 
 interface Held {
   offer: VipMenuOffer | null;
@@ -197,6 +196,7 @@ export function useVipMenuOffer(
   const loaded = useHeaderDataStore((s) => s._loaded && s._userId === (userId ?? null));
   const vipFlag = useHeaderDataStore((s) => s._vipFlag);
   const vipExpiresAt = useHeaderDataStore((s) => s._vipExpiresAt);
+  const vipKnown = useHeaderDataStore((s) => s._vipKnown);
 
   useEffect(() => {
     const listener = () => setTick((n) => n + 1);
@@ -238,6 +238,6 @@ export function useVipMenuOffer(
     offer: peekVipMenuOffer(userId),
     // Evaluated against the clock now: a term that ended while the app was
     // open no longer counts.
-    localVip: userId && loaded ? resolveActiveVip(vipFlag, vipExpiresAt) : null,
+    localVip: userId && loaded && vipKnown ? resolveActiveVip(vipFlag, vipExpiresAt) : null,
   };
 }

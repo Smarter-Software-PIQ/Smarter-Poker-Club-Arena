@@ -1,0 +1,8 @@
+{
+  "path": "src/lib/seo.ts",
+  "why": "The public web preview of Kings Club.",
+  "standaloneGets": "The ordinary club preview.",
+  "asks": {
+    "id: KINGS CLUB": 1
+  }
+}

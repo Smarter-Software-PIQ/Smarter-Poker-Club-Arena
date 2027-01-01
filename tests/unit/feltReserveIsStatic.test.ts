@@ -325,18 +325,35 @@ describe('the felt reserves stay fixed through hand and action states', () => {
     expect(
       declarationsOf('--sp-table-top').filter((d) => d.selector === desktopRingSelector)
     ).toEqual([{ selector: desktopRingSelector, value: crownReserve }]);
-    // Heads-up SNG capacity is fixed on entry. Only these two static
-    // reserves may use that selector, never a hand or action state.
+    // Heads-up SNG and 3-max Spin capacities are fixed on entry. Only these
+    // static reserves may use those selectors, never a hand or action state.
     const headsUpSelector = ".table-page.table-page--short-match[data-seats='2'] .table-container";
     const headsUpReserves = new Map([
       ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(124px, 36vw, 250px))'],
-      ['--sp-hero-clear', 'clamp(56px, 12vw, 72px)'],
+      ['--sp-hero-clear', 'clamp(64px, 15vw, 90px)'],
     ]);
     for (const [prop, value] of headsUpReserves) {
       expect(declarationsOf(prop).filter((d) => d.selector === headsUpSelector)).toEqual([
         { selector: headsUpSelector, value },
       ]);
     }
+    const spinSelector = ".table-page.table-page--short-match[data-seats='3'] .table-container";
+    const spinReserves = new Map([
+      ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(148px, 45vw, 275px))'],
+      ['--sp-hero-clear', 'clamp(64px, 16vw, 96px)'],
+    ]);
+    for (const [prop, value] of spinReserves) {
+      expect(declarationsOf(prop).filter((d) => d.selector === spinSelector)).toEqual([
+        { selector: spinSelector, value },
+      ]);
+    }
+    // The six-max tournament reserves the same top lane while a player
+    // joins, watches, folds, wins or changes seats. Only capacity is fixed.
+    const tournamentSix = ".table-page--tournament[data-seats='6'] .table-container";
+    const tournamentTop = 'calc(var(--sp-page-inset-top) + 96px)';
+    expect(declarationsOf('--sp-table-top').filter((d) => d.selector === tournamentSix)).toEqual([
+      { selector: tournamentSix, value: tournamentTop },
+    ]);
     const sixSeatSelector = ".table-page[data-seats='6'] .table-container";
     const sixSeatReserves = [
       '64px',
@@ -360,8 +377,15 @@ describe('the felt reserves stay fixed through hand and action states', () => {
           prop === '--sp-table-top' &&
           d.selector === desktopRingSelector &&
           d.value === crownReserve;
+        const fixedSpin = d.selector === spinSelector && spinReserves.get(prop) === d.value;
         if (
           !(d.selector === headsUpSelector && headsUpReserves.get(prop) === d.value) &&
+          !fixedSpin &&
+          !(
+            prop === '--sp-table-top' &&
+            d.selector === tournamentSix &&
+            d.value === tournamentTop
+          ) &&
           !fixedDesktopRing &&
           !fixedShortRing &&
           !observerUsesSeatedRow &&

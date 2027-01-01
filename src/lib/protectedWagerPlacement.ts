@@ -11,6 +11,25 @@ export function insideClassicGreen(box: CardBox, canvas: CardBox, air: number): 
   return dx * dx + dy * dy <= 1;
 }
 
+/** The initial and final phone passes must keep the same rail clearance. */
+export function insideWagerRail(
+  candidate: CardBox,
+  canvas: CardBox,
+  felt: CardBox,
+  air: number,
+  gold: boolean
+): boolean {
+  const radius = felt.width / 2,
+    cx = felt.left + radius;
+  const x = Math.max(cx - candidate.left, candidate.left + candidate.width - cx);
+  const y = Math.max(
+    felt.top + radius - candidate.top,
+    candidate.top + candidate.height - (felt.top + felt.height - radius),
+    0
+  );
+  return Math.hypot(x, y) <= radius - air && (!gold || insideClassicGreen(candidate, canvas, air));
+}
+
 /** Nearest inward rest position before the decoded portrait/card pass takes
  * ownership. Keep the whole actual stack and its amount inside the rail. */
 export function firstWagerOnFelt(
@@ -24,19 +43,9 @@ export function firstWagerOnFelt(
   const radius = felt.width / 2,
     cx = felt.left + radius,
     cy = felt.top + felt.height / 2;
-  const clear = (candidate: CardBox) => {
-    const x = Math.max(cx - candidate.left, candidate.left + candidate.width - cx);
-    const y = Math.max(
-      felt.top + radius - candidate.top,
-      candidate.top + candidate.height - (felt.top + felt.height - radius),
-      0
-    );
-    return (
-      Math.hypot(x, y) <= radius - air &&
-      (!gold || insideClassicGreen(candidate, canvas, air)) &&
-      (!board || !wagerBoxesOverlap(candidate, board))
-    );
-  };
+  const clear = (candidate: CardBox) =>
+    insideWagerRail(candidate, canvas, felt, air, gold) &&
+    (!board || !wagerBoxesOverlap(candidate, board));
   if (clear(box)) return box;
   // Fixed-height and fixed-width paths protect side and cap ownership. A
   // diagonal path also covers rounded corners. Slide above/below the board

@@ -43,6 +43,7 @@ import { PromoPlayThroughProgress } from './PromoPlayThroughProgress';
 import * as PromoPlayThroughService from '../../services/PromoPlayThroughService';
 import type {
   CashoutTimelineItem,
+  PlayerCashoutDiagnostic,
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
@@ -263,6 +264,9 @@ function CashoutRequestContent({
   const [promoRead, setPromoRead] = useState<CheckState>('loading');
   const [timeline, setTimeline] = useState<PlayerCashoutTimeline | null>(null);
   const [timelineRead, setTimelineRead] = useState<CheckState>('loading');
+  const [myDiagnostic, setMyDiagnostic] = useState<PlayerCashoutDiagnostic | null>(null);
+  const [forfeitingDust, setForfeitingDust] = useState(false);
+  const prevBlockedRef = useRef<boolean | null>(null);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const copyResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -271,6 +275,27 @@ function CashoutRequestContent({
   const [loadingPending, setLoadingPending] = useState(true);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+
+  const loadMyDiagnostic = useCallback(async () => {
+    if (!playerId || !clubId || !isCurrent()) return;
+    try {
+      const readDiag = PromoPlayThroughService.readMyCashoutDiagnostic;
+      if (typeof readDiag !== 'function') return;
+      const diag = await readDiag(clubId);
+      if (!isCurrent()) return;
+      if (prevBlockedRef.current === true && diag.blocked === false) {
+        toast?.success('Your Cashout Is Now Ready For This Club.');
+      }
+      prevBlockedRef.current = diag.blocked;
+      setMyDiagnostic(diag);
+    } catch {
+      // Optional enrichment; core balance & timeline checks stay authoritative.
+    }
+  }, [clubId, playerId, isCurrent, toast]);
+
+  useEffect(() => {
+    void loadMyDiagnostic();
+  }, [loadMyDiagnostic, currentBalance]);
 
   /**
    * DOUBLE SUBMIT. `disabled={isSubmitting}` only takes effect after React has
@@ -637,7 +662,9 @@ function CashoutRequestContent({
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
     Number.isFinite(promoSummary.cashable)
-      ? promoSummary.cashable
+      ? promoFeesFirst
+        ? 0
+        : promoSummary.cashable
       : null;
   const unreadWord = promoRead === 'loading' ? 'Checking' : 'Unavailable';
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
@@ -808,6 +835,33 @@ function CashoutRequestContent({
     promoSummary !== null &&
     (hasPromoLocked || (promoSummary.open_grants ?? 0) > 0 || promoFeesRemaining > 0);
 
+  const handleForfeitPromoDust = async () => {
+    if (
+      forfeitingDust ||
+      !clubId ||
+      typeof PromoPlayThroughService.forfeitPromoDust !== 'function'
+    ) {
+      return;
+    }
+    setForfeitingDust(true);
+    try {
+      const res = await PromoPlayThroughService.forfeitPromoDust(clubId);
+      if (!isCurrent()) return;
+      setMyDiagnostic(res.diagnostic);
+      toast?.success(
+        `Cleared ${formatWalletChips(res.forfeited_amount)} Promo Dust Back To The Club Promo Fund.`
+      );
+      onComplete?.();
+    } catch (err) {
+      reportError(err, 'CashoutRequestModal.forfeitPromoDust');
+      toast?.error(safeErrorMessage(err, 'Promo Dust Could Not Be Cleared'));
+    } finally {
+      if (isCurrent()) setForfeitingDust(false);
+    }
+  };
+
+  const formatGrantSource = (kind: string) => titleCase(kind.replace(/_/g, ' '));
+
   return (
     <div
       className="arena-workspace arena-cashier cashout-page"
@@ -826,7 +880,7 @@ function CashoutRequestContent({
         area="cashier"
         title="Request Cashout"
         id="cashout-page-title"
-        context="Cashier"
+        context={myDiagnostic?.club_name ? `Cashier - ${myDiagnostic.club_name}` : 'Cashier'}
         summary="Ask Your Agent To Cash Out Your Chips, See What You Can Cash Out Now, And Follow Every Request."
       />
 
@@ -843,7 +897,11 @@ function CashoutRequestContent({
               </dd>
             </div>
             <div className="arena-meter" data-testid="cashout-available-row">
-              <dt>Available To Cash Out</dt>
+              <dt>
+                {hasPromoLocked
+                  ? 'Cashable Now (Deposits & Real Profits)'
+                  : 'Available To Cash Out'}
+              </dt>
               <dd
                 data-tone={
                   availableCashable !== null ? 'live' : promoRead === 'loading' ? undefined : 'red'
@@ -856,8 +914,14 @@ function CashoutRequestContent({
             </div>
             {hasPromoLocked && (
               <div className="arena-meter" data-testid="cashout-promo-locked-row">
-                <dt>Not Cashable Yet</dt>
+                <dt>Promo Locked (4x Play-Through)</dt>
                 <dd>{formatWalletChips(promoLocked)} Chips</dd>
+              </div>
+            )}
+            {myDiagnostic && myDiagnostic.in_play_chips > 0 && (
+              <div className="arena-meter" data-testid="cashout-in-play-row">
+                <dt>In Play At Tables</dt>
+                <dd>{formatWalletChips(myDiagnostic.in_play_chips)} Chips</dd>
               </div>
             )}
             {effectiveMinCashout !== null && (
@@ -875,6 +939,63 @@ function CashoutRequestContent({
                 `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'From The Payout Date'}. `}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
+          )}
+          {myDiagnostic?.deposit_unlock_eligible && (
+            <p className="cro-note cashout-page__rules" data-testid="cashout-deposit-ready-hint">
+              Deposit Over 25 Real Chips (
+              {formatWalletChips(myDiagnostic.deposit_needed_to_unblock)} More) To Cash Out Your
+              Deposits And Real Profits Immediately.
+            </p>
+          )}
+          {myDiagnostic?.can_forfeit_dust && (
+            <div className="cro-note cashout-page__rules">
+              <button
+                type="button"
+                className="cro-promo-link"
+                data-testid="cashout-forfeit-dust-btn"
+                disabled={forfeitingDust}
+                onClick={() => void handleForfeitPromoDust()}
+              >
+                {forfeitingDust
+                  ? 'Clearing Promo Dust...'
+                  : `Clear ${formatWalletChips(myDiagnostic.open_promo_chips)} Promo Dust`}
+              </button>
+            </div>
+          )}
+          {myDiagnostic && (myDiagnostic.open_promo_chips > 0 || myDiagnostic.blocked) && (
+            <details
+              className="cro-note cashout-page__rules"
+              data-testid="player-cashout-breakdown"
+            >
+              <summary>Cashout Eligibility Breakdown</summary>
+              <p>
+                Club: {myDiagnostic.club_name || clubId} · Status:{' '}
+                {myDiagnostic.blocked
+                  ? `Blocked (${myDiagnostic.block_detail || myDiagnostic.block_reason || 'Restricted'})`
+                  : `Ready - Routes To ${myDiagnostic.routes_to === 'owner_15th' ? 'Club Owner (15th)' : 'Agent Immediately'}`}
+              </p>
+              <p>
+                Open Promo: {formatWalletChips(myDiagnostic.open_promo_chips)} · Net Deposits:{' '}
+                {formatWalletChips(myDiagnostic.net_deposits)} · Fees Paid:{' '}
+                {formatWalletChips(myDiagnostic.fees_paid)} /{' '}
+                {formatWalletChips(myDiagnostic.fees_required)}
+                {myDiagnostic.is_promo_only && myDiagnostic.account_age_unlocks_at
+                  ? ` · 14-Day Cashout Date: ${new Date(myDiagnostic.account_age_unlocks_at).toLocaleDateString()}`
+                  : ''}
+              </p>
+              {myDiagnostic.active_grants.length > 0 && (
+                <ul data-testid="player-active-promo-grants">
+                  {myDiagnostic.active_grants.map((grant) => (
+                    <li key={grant.grant_id}>
+                      {formatGrantSource(grant.source_kind)} ·{' '}
+                      {grant.granted_at ? new Date(grant.granted_at).toLocaleDateString() : ''} ·{' '}
+                      {formatWalletChips(grant.remaining_amount)} Of{' '}
+                      {formatWalletChips(grant.original_amount)} Chips Remaining
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </details>
           )}
         </div>
       ) : (

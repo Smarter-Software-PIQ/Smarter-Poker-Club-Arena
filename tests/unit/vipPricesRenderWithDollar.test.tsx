@@ -27,7 +27,7 @@ function rendered(text: string): string {
 describe('converted VIP prices render with a dollar sign', () => {
   it('the membership offer lines show $1 and $20', () => {
     expect(rendered(VIP_INTRO_PRICE_LINE)).toContain(
-      'First Month $1 With 500 Diamonds And 25 Chips, Then $20 Per Month With 20 Promo Chips, 500 Diamonds And VIP.'
+      'First Month $1 With 500 Diamonds And 25 Chips, Then $20 Per Month With 25 Promo Chips, 500 Diamonds And VIP.'
     );
     expect(rendered(VIP_REGULAR_PRICE_LINE)).toContain('$20 Per Month.');
     expect(rendered(VIP_INTRO_VERIFY_CONTACT_LINE)).toContain('The $1 First Month');

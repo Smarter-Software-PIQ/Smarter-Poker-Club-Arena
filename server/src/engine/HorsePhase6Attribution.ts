@@ -37,7 +37,12 @@ import {
 } from './HorseTournamentPreflop.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
 import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
-import { holeCardCount, isOmahaVariant, isShortDeckVariant } from './VariantRules.js';
+import {
+  holeCardCount,
+  isHiLoVariant,
+  isOmahaVariant,
+  isShortDeckVariant,
+} from './VariantRules.js';
 import { isFixedLimitVariant, isPotLimitVariant } from './BettingStructure.js';
 import { NASH_V2_CALL_MAX_BB } from './HorseNashPushFoldV2.js';
 import {
@@ -105,6 +110,9 @@ type Phase6Snapshot = {
     nashCallVsJam?: boolean;
     mind?: boolean;
     vpipFloorLimpOnly?: boolean;
+    vpipFloorLimpOnlyTenHandWindow?: boolean;
+    vpipFloorLimpOnlyTenHandWindowGames?: readonly string[];
+    omahaOpponentLifetimeHud?: boolean;
     lightningVpipFloorLimpOnly?: boolean;
   };
 };
@@ -446,13 +454,16 @@ function publicReferencePosition(heroSeat: number, snapshot: Phase6Snapshot) {
  * and successful equity work remain worker observations, never replayed here. */
 export function necessaryReferenceRouteGates(
   route: Phase6ReferenceRoute,
-  snapshot: Phase6Snapshot
+  snapshot: Phase6Snapshot,
+  /** false: as if no option could have moved a line (referenceRouteOnlyByOption asks the difference) */
+  anOptionCouldMoveIt = true
 ): boolean {
   if (route === 'legacy_preflop' || route === 'intent_engine') return true;
   const s = snapshot.gameState,
     p = snapshot.player,
     o = snapshot.opts ?? {};
   const { omaha, short, holes, fixed } = sourceVariantFacts(s);
+  const movedStack = anOptionCouldMoveIt ? headsUpTournamentStackInPlay(p, s) : null;
   const bb = s.bigBlind > 0 ? s.bigBlind : 2,
     toCall = Math.max(0, s.currentBet - p.bet);
   const history = (s.actionHistory || []).filter((a) => a.stage === 'preflop');
@@ -489,9 +500,19 @@ export function necessaryReferenceRouteGates(
       call = Math.min(toCall, p.stack);
     if (!raiser) return false;
     // The solverless variants price a shove or a 40%-of-stack wager here.
+    // HEADS-UP OMAHA THE 40% IS OF THE STACK IN PLAY TOO (2026-12-28; omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay).
+    // The switch reaches the worker after this request was built, so the request cannot say whether the option was on: the
+    // question is whether this price COULD have answered, at the Horse's own stack or, in an Omaha high tournament hand
+    // with two dealt in, at what is left of the stack in play. The one definition of that stack is the option's own.
+    const hiLo = s.variantRules
+      ? s.variantRules.splitLow8OrBetter === true
+      : isHiLoVariant(s.gameVariant);
+    const inPlay =
+      omaha && !hiLo && holes >= 4 && holes <= 6 && s.bombPot !== true ? movedStack : null;
+    const shareStack = inPlay === null ? p.stack : Math.max(0, Math.min(p.stack, inPlay - p.bet));
     const variantShape =
       (omaha || short || holes !== 2 || fixed) &&
-      (raiser.is_all_in === true || call >= p.stack * 0.4);
+      (raiser.is_all_in === true || call >= shareStack * 0.4);
     // MANIAC PRESSURE (#7683, 2026-10-22): every variant, hold'em included,
     // prices a maniac's shove, re-raise or quarter-stack raise on this route
     // (HorseLogic maniacPrice38). The maniac read itself is private to
@@ -532,7 +553,7 @@ export function necessaryReferenceRouteGates(
     // The switch reaches the worker after this request was built, so the request cannot say whether the option was on: the
     // question is whether the chart COULD have been asked, at the Horse's own stack or, with two dealt in to a
     // tournament hand, at the stack in play. The one definition of that stack is the option's own.
-    const inPlay = headsUpTournamentStackInPlay(p, s);
+    const inPlay = movedStack;
     const askedAt = inPlay === null ? depth : Math.min(depth, inPlay / bb);
     return (
       raises === 0 &&
@@ -604,16 +625,14 @@ export function referenceRouteOnlyByOption(
   route: Phase6ReferenceRoute,
   snapshot: Phase6Snapshot
 ): string | null {
-  const s = snapshot.gameState,
-    p = snapshot.player;
-  const bb = s.bigBlind > 0 ? s.bigBlind : 2;
   if (
-    route === 'chart_open_jam' &&
-    (p.stack + p.bet) / bb > 15 &&
-    necessaryReferenceRouteGates(route, snapshot)
+    !necessaryReferenceRouteGates(route, snapshot) ||
+    necessaryReferenceRouteGates(route, snapshot, false)
   )
-    return 'holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay';
-  return null;
+    return null;
+  return route === 'chart_open_jam'
+    ? 'holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay'
+    : 'omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay';
 }
 /**
  * A STRAY ROUTE: the decision's route is admitted only through an option its own per-hand receipts do not name. Null for
@@ -762,6 +781,7 @@ function vpipFloorLimpOnlyShape(amount: number | null, snapshot: Phase6Snapshot)
     ...o,
     vpipFloorLimpOnly: true,
     vpipFloorLimpOnlyTenHandWindow: true,
+    omahaOpponentLifetimeHud: true,
   };
   if (vpipFloorLimpOnlyApplies(s, possible, tournament)) {
     limp = vpipFloorLimpOnlyStep(fold, p, s, () => 0, 'every').decision;

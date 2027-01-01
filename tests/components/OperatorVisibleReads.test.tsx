@@ -141,6 +141,10 @@ describe('operator views observe only their visible scope', () => {
 });
 
 describe('promo float observation does not rewrite money', () => {
+  const listedPlayers = [
+    { id: 'player-one', username: 'player-one' },
+    { id: 'player-two', username: 'player-two' },
+  ];
   it('Cashier promo manual mode ignores background updates and refreshes explicitly', async () => {
     render(<AgentPromoPanel clubId="club-a" userId="agent-a" role="agent" manualOnly />);
     await flush();
@@ -163,9 +167,11 @@ describe('promo float observation does not rewrite money', () => {
       data:
         name === 'agents'
           ? { id: 'agent', promo_wallet_balance: 500 }
-          : name === 'club_members'
-            ? [{ user_id: 'player-one', chip_balance: 20 }]
-            : [],
+          : name === 'ca_listed_profiles'
+            ? listedPlayers
+            : name === 'club_members'
+              ? [{ user_id: 'player-one', chip_balance: 20 }]
+              : [],
       error: null,
     }));
     render(<AgentPromoPanel clubId="club-a" userId="agent-a" role="agent" />);
@@ -202,12 +208,14 @@ describe('promo float observation does not rewrite money', () => {
       data:
         name === 'agents'
           ? { id: 'agent', promo_wallet_balance: 500 }
-          : name === 'club_members'
-            ? [
-                { user_id: 'player-one', chip_balance: 20 },
-                { user_id: 'player-two', chip_balance: 30 },
-              ]
-            : [],
+          : name === 'ca_listed_profiles'
+            ? listedPlayers
+            : name === 'club_members'
+              ? [
+                  { user_id: 'player-one', chip_balance: 20 },
+                  { user_id: 'player-two', chip_balance: 30 },
+                ]
+              : [],
       error: null,
     }));
     render(<AgentPromoPanel clubId="club-a" userId="agent-a" role="agent" />);
@@ -231,7 +239,12 @@ describe('promo float observation does not rewrite money', () => {
             finish = resolve;
           })
         : Promise.resolve({
-            data: name === 'agents' ? { id: 'agent', promo_wallet_balance: 500 } : [],
+            data:
+              name === 'agents'
+                ? { id: 'agent', promo_wallet_balance: 500 }
+                : name === 'ca_listed_profiles'
+                  ? listedPlayers
+                  : [],
             error: null,
           })
     );
@@ -264,9 +277,11 @@ describe('promo float observation does not rewrite money', () => {
       data:
         name === 'agents'
           ? { id: 'agent', promo_wallet_balance: 500 }
-          : name === 'club_members'
-            ? [{ user_id: 'player-one', chip_balance: 20 }]
-            : [],
+          : name === 'ca_listed_profiles'
+            ? listedPlayers
+            : name === 'club_members'
+              ? [{ user_id: 'player-one', chip_balance: 20 }]
+              : [],
       error: null,
     }));
     const view = render(<AgentPromoPanel clubId="club-a" userId="agent-a" role="agent" />);
@@ -329,9 +344,11 @@ describe('promo float observation does not rewrite money', () => {
       data:
         name === 'agents'
           ? { id: 'agent', promo_wallet_balance: 500 }
-          : name === 'club_members'
-            ? players
-            : [],
+          : name === 'ca_listed_profiles'
+            ? listedPlayers
+            : name === 'club_members'
+              ? players
+              : [],
       error: null,
     }));
     render(<AgentPromoPanel clubId="club-a" userId="agent-a" role="agent" />);
@@ -416,9 +433,11 @@ describe('promo float observation does not rewrite money', () => {
       data:
         name === 'agents'
           ? { id: 'agent', promo_wallet_balance: 500 }
-          : name === 'club_members'
-            ? [{ user_id: 'player-one', chip_balance: 0 }]
-            : [],
+          : name === 'ca_listed_profiles'
+            ? listedPlayers
+            : name === 'club_members'
+              ? [{ user_id: 'player-one', chip_balance: 0 }]
+              : [],
       error: null,
     }));
     const onOldDistribute = vi.fn();

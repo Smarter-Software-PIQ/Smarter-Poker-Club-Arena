@@ -28,6 +28,7 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import styles from './DailyChallengesPage.module.css';
+import '../styles/vipRewards.css';
 import { useClubWorkspace } from '../contexts/ClubWorkspaceContext';
 import {
   TIER_LABELS,
@@ -255,7 +256,7 @@ export default function DailyChallengesPage({
   return (
     <StandardContentLayout className={styles.container}>
       <div
-        className={`arena-workspace ${styles.page}`}
+        className={`arena-workspace vip-rewards ${styles.page}`}
         id="daily-missions"
         data-arena-surface="missions"
         data-casino-realism="smarter-casino-realism"

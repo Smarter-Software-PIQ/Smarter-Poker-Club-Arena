@@ -984,6 +984,12 @@ export function buildHorseDecisionRecordCore(
           pushLabel(rt, `node:${t.node}`);
           lastNode = `node:${t.node}`;
         }
+    // an option that answered after the graph was sealed: the last thing that changed the action
+    let lastLate: string | null = null;
+    for (const row of d.lateAnswers ?? []) {
+      pushLabel(rt, `late:${row.option}:${kindWord(row.before)}>${kindWord(row.after)}`);
+      lastLate = `late:${row.option}`;
+    }
     if (d.continuationGuard) pushLabel(rt, `guard:${d.continuationGuard}`);
     const own = d.policyOwnership;
     if (own && own.outcome === 'computed') pushLabel(rt, `owner:${own.owner}:${own.mode}`);
@@ -994,6 +1000,7 @@ export function buildHorseDecisionRecordCore(
 
     const r =
       (d.policyFallback ? horseDecisionRecordLabel(`fallback:${d.policyFallback}`) : null) ??
+      (lastLate !== null ? horseDecisionRecordLabel(lastLate) : null) ??
       (lastRule !== null ? horseDecisionRecordLabel(lastRule) : null) ??
       (lastStep !== null ? horseDecisionRecordLabel(lastStep) : null) ??
       (lastNode !== null && lastNode !== 'node:reference'
