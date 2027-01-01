@@ -587,7 +587,10 @@ BEGIN
       json_build_object('sub', v_member, 'role', 'authenticated')::text, true);
     PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
     PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
-    PERFORM public.ca_club_roster_live(v_club);
+    -- As a member, with the club's switch off: the member's own audience
+    -- branch runs and no location may come back. (The whole-club read above
+    -- already ran every location line once; a second one would only make the
+    -- install read a large club twice.)
     INSERT INTO public.ca_club_presence_settings (club_id, show_locations)
     VALUES (v_club, false)
     ON CONFLICT (club_id) DO UPDATE SET show_locations = false;
