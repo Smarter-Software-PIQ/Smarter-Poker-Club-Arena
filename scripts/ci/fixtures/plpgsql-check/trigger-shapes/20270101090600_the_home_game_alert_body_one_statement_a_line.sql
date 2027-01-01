@@ -1,5 +1,5 @@
--- Production's body, word for word (md5 of prosrc b57f0940a8f74332cca47f98016f5f8a,
--- 2027-01-01): it serves four tables and asks for one of them on one line.
+-- Production's smarter_private.hg_event_alert on 2027-01-01, with the one line that held
+-- two branches written one statement a line. It serves four tables.
 CREATE SCHEMA IF NOT EXISTS smarter_private;
 CREATE TABLE public.commander_home_games (id uuid, group_id uuid, host_id uuid, scheduled_date date, start_time time, timezone text, status text);
 CREATE TABLE public.commander_home_game_tables (id uuid, game_id uuid, max_seats integer, status text);
@@ -34,7 +34,11 @@ BEGIN
    END IF;
    RETURN NEW;
  END IF;
- IF TG_TABLE_NAME='commander_home_seat_reservations' THEN e:=NEW.seat_event_id; ELSE e:=NEW.game_id; END IF;
+ IF TG_TABLE_NAME='commander_home_seat_reservations' THEN
+   e:=NEW.seat_event_id;
+ ELSE
+   e:=NEW.game_id;
+ END IF;
  SELECT * INTO game_ FROM public.commander_home_games WHERE id=e AND status IN ('scheduled','confirmed','in_progress');
  IF NOT FOUND THEN RETURN NEW; END IF;
  g:=game_.group_id;

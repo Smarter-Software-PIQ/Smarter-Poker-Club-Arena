@@ -237,8 +237,12 @@ jobs:
           judge plc_branch 20270101090200_asks_and_is_wrong_in_one_branch.sql 1 'ERROR.*ca_fixture_changed_rows().*42703.*amuont'
           judge plc_onetable 20270101090300_reads_a_column_one_table_lacks.sql 1 'ERROR.*ca_fixture_row_written().*42703.*amount'
           judge plc_tables 20270101090400_asks_which_table_it_is.sql 0 'note .*ca_fixture_row_written().*42703'
-          # Two live bodies with both branches of the question on one line were refused.
-          judge plc_custody 20270101090500_the_live_promo_custody_body.sql 0 'note .*fn_ca_promo_custody_is_conserved().*42703.*grant_id'
-          judge plc_homegame 20270101090600_the_live_home_game_alert_body.sql 0 'note .*hg_event_alert().*42703.*seat_event_id'
+          # A line is judged as one statement. Two right branches on one line are refused
+          # with the remedy, and pass one statement a line: both live bodies written so.
+          judge plc_custody 20270101090500_the_live_promo_custody_body.sql 1 'put each statement on its own line'
+          judge plc_split 20270101090510_the_promo_custody_body_one_statement_a_line.sql 0 'note .*fn_ca_promo_custody_is_conserved().*42703.*grant_id'
+          judge plc_homegame 20270101090600_the_home_game_alert_body_one_statement_a_line.sql 0 'note .*hg_event_alert().*42703.*seat_event_id'
           judge plc_oneline 20270101090700_one_line_is_wrong_in_one_branch.sql 1 'ERROR.*ca_fixture_row_written().*42703.*amuont'
           judge plc_both 20270101090800_one_statement_reads_both_tables_columns.sql 1 'ERROR.*ca_fixture_row_written().*42703'
+          judge plc_case 20270101090900_one_case_reads_both_tables_columns.sql 1 'ERROR.*ca_fixture_row_written().*42703.*amount'
+          judge plc_always 20270101091000_a_question_that_is_always_yes.sql 1 'ERROR.*ca_fixture_row_written().*42703.*amount'

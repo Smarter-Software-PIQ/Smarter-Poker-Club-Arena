@@ -1,5 +1,6 @@
 -- Production's body, word for word (md5 of prosrc 5e45629215c702a1ba11d9d8ca7346ed,
--- 2027-01-01): both branches of its question are on one line.
+-- 2027-01-01): both branches of its question are on one line,
+-- and the checker names a line. Refused, with the reason and the remedy.
 CREATE TABLE public.ca_promo_play_through_grants (id uuid, remaining numeric);
 CREATE TABLE public.ca_promo_principal_custody (grant_id uuid, kind text, entity_id uuid, amount numeric);
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_custody_is_conserved()
