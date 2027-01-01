@@ -123,7 +123,8 @@ pace files arrive now: under a month opens one GitHub issue labelled
 `backup-space` as a warning, under a week makes it critical, and the first reading
 with enough room closes it (`scripts/ci/backup-space-alarm.mjs`). The pace is never
 taken as less than 1 GiB a day. An upload in progress is seen the same night; one
-that finished is not counted for ever.
+that finished is not counted for ever; uploads that come back, such as one a week,
+are counted on the quiet days between them too.
 
 **Before a bulk upload** (films, archives), compare its size with the room in the
 latest Storage Backup run, and upload the final render only. Every version ever

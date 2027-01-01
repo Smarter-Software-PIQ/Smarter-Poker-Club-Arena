@@ -611,10 +611,12 @@ def space_reading(listing: Iterable[dict], free: int, floor_bytes: int = DEFAULT
     the last 7 and 30 days. One upload of films on December 27 to 29 then read as
     "less than a week of room left" for a week, and would have read as less than a
     month until January 28, while free space had not moved for four days. The pace is
-    the largest of three: the last three days (a bulk upload in progress is seen the
+    the largest of four: the last three days (a bulk upload in progress is seen the
     same night), the middle day of the last thirty (the usual pace, which one upload
-    cannot move), and USUAL_HOST_BYTES_A_DAY (what everything on this host took in
-    December, uploads or not)."""
+    cannot move), the thirty days without their fullest seven (uploads that come back,
+    such as one a week: the middle day of those is empty, and between two of them the
+    last three days are too), and USUAL_HOST_BYTES_A_DAY (what everything on this host
+    took in December, uploads or not)."""
     now = now or dt.datetime.now(dt.timezone.utc)
     rows = [(dt.datetime.fromisoformat(o['updated_at']), int(o.get('size') or 0), o['bucket']) for o in listing]
     if not rows:
@@ -624,8 +626,11 @@ def space_reading(listing: Iterable[dict], free: int, floor_bytes: int = DEFAULT
         return sum(size for at, size, _ in rows if at >= now - dt.timedelta(days=days))
 
     room, week, month = max(0, free - floor_bytes), added(7), added(30)
-    each_day = sorted(added(d + 1) - added(d) for d in range(30))
-    pace = max(added(3) // 3, (each_day[14] + each_day[15]) // 2, USUAL_HOST_BYTES_A_DAY)
+    each_day = [added(d + 1) - added(d) for d in range(30)]
+    middle = sorted(each_day)
+    fullest_week = max(sum(each_day[d:d + 7]) for d in range(24))
+    pace = max(added(3) // 3, (middle[14] + middle[15]) // 2, (sum(each_day) - fullest_week) // 23,
+               USUAL_HOST_BYTES_A_DAY)
     by_bucket: dict[str, int] = {}
     for at, size, bucket in rows:
         if at >= now - dt.timedelta(days=30):

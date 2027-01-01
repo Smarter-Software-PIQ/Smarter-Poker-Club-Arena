@@ -234,7 +234,7 @@ export async function emptyStandingClub({
   await putRolesBack(note);
   const members = rowsOf(
     await svc(
-      // A Horse the club once borrowed keeps an ended, empty record here (20270101163949). It is nobody's member.
+      // A Horse the club once borrowed keeps an ended, empty record here (20270101202711). It is nobody's member.
       `club_members?club_id=eq.${clubId}&user_id=neq.${owner.userId}` +
         '&membership_lifecycle_status=eq.active&select=user_id,chip_balance'
     ),

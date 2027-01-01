@@ -100,10 +100,13 @@ describe('a horse plays inside its own club', () => {
     expect(read).toMatch(/return;/);
   });
 
-  it('a union table is paid from the union MEMBER clubs, a standalone table from itself', () => {
+  // A club outside every union is paid for by nobody here: its own door lends and seats (owner order, 2027-01-01).
+  it("a union table is paid from the union MEMBER clubs, the arena's and a union club's own table from itself", () => {
     const fn = SRC.slice(SRC.indexOf('const eligibleClubsFor'), SRC.indexOf('const bankrolls ='));
     expect(fn).toMatch(/if \(t\.union_id\) return unionClubs\.get\(t\.union_id\) \?\? \[\];/);
-    expect(fn).toMatch(/return t\.club_id \? \[t\.club_id\] : \[\];/);
+    expect(fn).toMatch(
+      /return fleetSeatsIn\(t\.club_id, unionClubs, diamondArenaId\) \? \[String\(t\.club_id\)\] : \[\];/
+    );
   });
 
   it('loads the wallets of the member clubs, which own no tables of their own', () => {

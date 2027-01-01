@@ -6,6 +6,7 @@ ALTER TABLE club_members ADD COLUMN updated_at timestamptz;
 CREATE UNIQUE INDEX member_scope ON club_members(club_id,user_id);
 -- The shared base fixture owns table_seats.id and table_seats.club_id.
 CREATE TABLE transaction_idempotency_keys(key uuid PRIMARY KEY,user_id uuid NOT NULL,action text NOT NULL,amount numeric,created_at timestamptz DEFAULT now());
+DROP TABLE IF EXISTS table_pending_addons;
 CREATE TABLE table_pending_addons(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),table_id uuid,user_id uuid,amount numeric,kind text);
 -- The original cash funding fixture owns wallet_transactions and its receipt IDs.
 CREATE TABLE blacklists(id uuid,user_id uuid,club_id uuid,union_id uuid,expires_at timestamptz);

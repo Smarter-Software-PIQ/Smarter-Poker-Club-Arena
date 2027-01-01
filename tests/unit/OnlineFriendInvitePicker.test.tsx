@@ -92,6 +92,31 @@ describe('OnlineFriendInvitePicker', () => {
     expect(container.textContent).not.toMatch(/\u2014/);
   });
 
+  it('Share With Player filters to the upline or the downline', async () => {
+    mockFetchInvitableContacts.mockResolvedValue([
+      { ...CONTACTS[0], userId: 'u-up', displayName: 'Agent Ace', source: 'upline' },
+      { ...CONTACTS[0], userId: 'u-down', displayName: 'River Rita', source: 'downline' },
+      ...CONTACTS,
+    ]);
+    render(
+      <OnlineFriendInvitePicker
+        mode="inline"
+        kind="tournament"
+        tournamentId="event-1"
+        clubId="club-1"
+        tableName="5 Chip Spin"
+      />
+    );
+    expect(await screen.findByText('Share With Player')).toBeTruthy();
+    expect(mockFetchInvitableContacts).toHaveBeenCalledWith('hero-1', 'club-1', 'event-1');
+    const shown = () =>
+      screen.getAllByRole('listitem').map((row) => row.getAttribute('data-user-id'));
+    fireEvent.click(await screen.findByRole('button', { name: 'My Upline' }));
+    expect(shown()).toEqual(['u-up']);
+    fireEvent.click(screen.getByRole('button', { name: 'My Downline' }));
+    expect(shown()).toEqual(['u-down']);
+  });
+
   it('filters by search query and Online Only toggle', async () => {
     render(
       <OnlineFriendInvitePicker mode="inline" kind="cash" tableId="tbl-1" tableName="Diamond 1/2" />

@@ -7,7 +7,7 @@
 // Horses off, the Horse goes home, and every chip is back in the club's bank
 // or retired as rake. It is the proof that must pass on production before the
 // stage moves from the certificate's own clubs to every club
-// (smarter_private.club_horse_stage, migration 20270101163949).
+// (smarter_private.club_horse_stage, migration 20270101202711).
 //
 // The player only ever checks or folds, so a run costs a few blinds.
 import { randomUUID } from 'node:crypto';

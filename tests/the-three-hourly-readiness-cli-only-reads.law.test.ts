@@ -75,7 +75,8 @@ describe('the three-hourly readiness CLI only reads', () => {
     });
     expect(result.error).toBeUndefined();
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stderr).toMatch(/Ran 62 tests/);
+    // A floor, not an exact number: a dropped test is red, an added one is not (#15733).
+    expect(Number(/Ran (\d+) tests/.exec(result.stderr)?.[1] ?? 0)).toBeGreaterThanOrEqual(63);
     expect(result.stderr).not.toMatch(/skipped=/);
   }, 95_000);
 
