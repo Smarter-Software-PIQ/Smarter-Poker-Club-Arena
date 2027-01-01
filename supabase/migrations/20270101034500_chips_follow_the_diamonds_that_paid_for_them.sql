@@ -805,14 +805,16 @@ BEGIN$o$, $n$  v_settle_ref text;
   v_returned bigint := 0;
 BEGIN$n$,
 $o$  UPDATE public.profiles
-     SET diamonds = v_new_balance - v_settled,$o$, $n$  -- Ruling 27: a credit never lands on a wallet whose lots count more Diamonds than it holds. The arena takes its
+     SET diamonds = v_new_balance - v_settled, diamond_balance = v_new_balance - v_settled, updated_at = now()
+   WHERE id = p_user_id;$o$, $n$  -- Ruling 27: a credit never lands on a wallet whose lots count more Diamonds than it holds. The arena takes its
   -- hold off a lot before it credits the wallet, so for an arena credit that is asked after the credit, below.
   IF v_actual_amount > 0 AND v_issuance_class <> 'arena' THEN
     PERFORM public.fn_ca_clip_purchase_lots(p_user_id);
   END IF;
 
   UPDATE public.profiles
-     SET diamonds = v_new_balance - v_settled,$n$,
+     SET diamonds = v_new_balance - v_settled, diamond_balance = v_new_balance - v_settled, updated_at = now()
+   WHERE id = p_user_id;$n$,
 $o$    PERFORM public.fn_ca_consume_purchase_lots(p_user_id, -v_actual_amount);
   END IF;$o$, $n$    PERFORM public.fn_ca_record_lot_uses(v_txn_id, p_user_id,
               public.fn_ca_take_purchase_lots(p_user_id, -v_actual_amount));
