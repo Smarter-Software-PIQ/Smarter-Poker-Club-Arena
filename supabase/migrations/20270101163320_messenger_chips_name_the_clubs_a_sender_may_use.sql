@@ -14,6 +14,8 @@
 --
 -- It is a read. No row is changed, no chip moves, and no money door is touched: each
 -- one still checks everything again when the chips move.
+--
+-- @live-proof: to_regprocedure('public.fn_messenger_chip_clubs(uuid)') IS NOT NULL AND has_function_privilege('authenticated','public.fn_messenger_chip_clubs(uuid)','EXECUTE') AND NOT has_function_privilege('anon','public.fn_messenger_chip_clubs(uuid)','EXECUTE')
 
 BEGIN;
 
