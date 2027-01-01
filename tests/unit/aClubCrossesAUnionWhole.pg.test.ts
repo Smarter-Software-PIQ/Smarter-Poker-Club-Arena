@@ -1,0 +1,481 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  SCRATCH_POSTGRES_PORT,
+  scratchPostgresListenOptions,
+  scratchPostgresSocket,
+  showServerLogWhenStartFails,
+} from '../helpers/scratchPostgres';
+
+/**
+ * A CLUB CROSSES A UNION WHOLE (2026-12-31), on real isolated PostgreSQL over
+ * production's own tables, functions and triggers
+ * (tests/fixtures/union-crossing-db). Never live: a second union cannot exist in
+ * production, and no club has ever left Midway.
+ *
+ * `before` runs production's bodies as they were, and shows each defect.
+ * `after` runs the same crossings over the migration.
+ */
+const ROOT = resolve(__dirname, '../..');
+const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
+const FIXTURE = ['before', 'schema', 'functions', 'triggers']
+  .map((name) => read(`tests/fixtures/union-crossing-db/${name}.sql`))
+  .join('\n');
+const MIGRATION = read(
+  'supabase/migrations/20270101042049_a_club_crosses_a_union_with_its_week_whole.sql'
+);
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const [OWNER, HOST, PLAYER, HORSE, AGENT, OTHER] = [1, 2, 3, 4, 5, 6].map(id);
+const [UNION, CLUB, SIBLING] = [11, 21, 22].map(id);
+const [GAME, TABLE, SCHEDULE, EVENT, FINISHED] = [31, 32, 33, 34, 35].map(id);
+const [UNION_TABLE, UNION_EVENT, OWN_TABLE] = [41, 42, 43].map(id);
+
+const WEEK = `public.fn_union_week_start(now())`;
+const LAST_WEEK = `public.fn_union_prev_week_start(now())`;
+
+const bin = [
+  '/opt/homebrew/opt/postgresql@17/bin',
+  '/opt/homebrew/bin',
+  '/usr/lib/postgresql/18/bin',
+  '/usr/lib/postgresql/17/bin',
+  '/usr/lib/postgresql/16/bin',
+  '/usr/bin',
+].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`)));
+const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+let scratch = '';
+let socket = '';
+let started = false;
+
+const run = (db: string, cmd: string, args: string[], input?: string) => {
+  const drop = asRoot && cmd !== 'psql';
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    LC_ALL: 'C',
+    PGHOST: socket,
+    PGPORT: SCRATCH_POSTGRES_PORT,
+    PGDATABASE: db,
+    PGUSER: asRoot ? 'nobody' : process.env.USER || 'runner',
+    PGSSLMODE: 'disable',
+  };
+  delete env.PGSERVICE;
+  delete env.PGSERVICEFILE;
+  return execFileSync(
+    drop ? 'runuser' : `${bin}/${cmd}`,
+    drop ? ['-u', 'nobody', '--', `${bin}/${cmd}`, ...args] : args,
+    { cwd: scratch, env, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+};
+const on = (db: string) => ({
+  sql: (text: string) => run(db, 'psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q'], text),
+  one: (text: string) => run(db, 'psql', ['-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1'], text).trim(),
+});
+type Db = ReturnType<typeof on>;
+
+/** Every chip there is, to the cent, wherever it stands. */
+const chips = (db: Db) =>
+  db.one(`SELECT
+      (SELECT COALESCE(sum(COALESCE(chip_treasury,0)+COALESCE(promo_balance,0)+COALESCE(insurance_balance,0)),0) FROM public.clubs)
+    + (SELECT COALESCE(sum(COALESCE(chip_balance,0)+COALESCE(promo_balance,0)+COALESCE(held_chips,0)+COALESCE(locked_chips,0)),0) FROM public.club_members)
+    + (SELECT COALESCE(sum(COALESCE(agent_wallet_balance,0)+COALESCE(promo_wallet_balance,0)),0) FROM public.agents)
+    + (SELECT COALESCE(sum(balance),0) FROM public.spin_bonus_pools)
+    + (SELECT COALESCE(sum(main_balance+backup_balance+promo_balance),0) FROM public.bbj_pools)
+    + (SELECT COALESCE(sum(s.stack),0) FROM public.table_seats s WHERE s.left_at IS NULL)
+    + (SELECT COALESCE(sum(chip_balance+COALESCE(rake_wallet,0)+COALESCE(promo_wallet,0)),0) FROM public.union_wallets)`);
+
+/** A standalone club running one of everything, with every wallet that must be empty to join at zero. */
+const seed = (db: Db) =>
+  db.sql(`
+    INSERT INTO public.profiles(id, username, is_horse) VALUES
+      ('${OWNER}','owner',false),('${HOST}','host',false),('${PLAYER}','player',false),
+      ('${HORSE}','horse',true),('${AGENT}','agent',false),('${OTHER}','other',false);
+    INSERT INTO public.clubs(id, name, owner_id, is_union, asset, chip_treasury, promo_balance, union_id) VALUES
+      ('${UNION}','Union House','${OWNER}',true,'chips',0,0,NULL),
+      ('${SIBLING}','Sibling','${OTHER}',false,'chips',0,0,NULL),
+      ('${CLUB}','Crossing','${HOST}',false,'chips',0,0,NULL);
+    INSERT INTO public.unions(id, name, owner_id) VALUES ('${UNION}','Union','${OWNER}');
+    INSERT INTO public.union_wallets(union_id, chip_balance) VALUES ('${UNION}', 9000.25);
+    INSERT INTO public.bbj_pools(union_id, main_balance, backup_balance, promo_balance, status)
+      VALUES ('${UNION}', 300.10, 0, 0, 'active');
+    INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${SIBLING}');
+    UPDATE public.clubs SET chip_treasury = 700 WHERE id = '${SIBLING}';
+    INSERT INTO public.club_members(club_id, user_id, role, chip_balance, is_bot) VALUES
+      ('${CLUB}','${HOST}','owner',0,false),('${CLUB}','${PLAYER}','player',0,false),
+      ('${CLUB}','${AGENT}','agent',0,false),('${CLUB}','${HORSE}','player',412.35,true);
+    INSERT INTO public.agents(id, club_id, user_id, role, status, commission_rate)
+      VALUES ('${id(51)}','${CLUB}','${AGENT}','agent','active',0.5);
+    INSERT INTO public.bbj_pools(club_id, main_balance, backup_balance, promo_balance, status)
+      VALUES ('${CLUB}', 0, 0, 0, 'active');
+    INSERT INTO public.spin_bonus_pools(club_id, owner_kind, balance, is_active, activated_at)
+      VALUES ('${CLUB}','club',40.20,true,now());
+    UPDATE public.clubs SET spins_enabled = true, spins_preseed_amount = 40 WHERE id = '${CLUB}';
+    INSERT INTO public.cash_games(id, club_id, variant, sb, bb, template_name, enabled, state)
+      VALUES ('${GAME}','${CLUB}','nlh',1,2,'classic',true,'live');
+    INSERT INTO public.tables(id, club_id, name, status, cluster_id, big_blind) VALUES ('${TABLE}','${CLUB}','NLH 1/2','running','${GAME}',2);
+    INSERT INTO public.table_seats(table_id, user_id, club_id, seat_number, stack)
+      VALUES ('${TABLE}','${HORSE}','${CLUB}',1,87.65);
+    INSERT INTO public.tournament_schedules(id, club_id, name, active) VALUES ('${SCHEDULE}','${CLUB}','Daily',true);
+    INSERT INTO public.tournaments(id, club_id, name, status, schedule_id)
+      VALUES ('${EVENT}','${CLUB}','Tonight','REGISTERING','${SCHEDULE}');
+    INSERT INTO public.union_accounting_runs(union_id, period_start, period_end, status)
+      VALUES ('${UNION}', ${LAST_WEEK}, ${WEEK}, 'complete');`);
+
+const join = (db: Db, at = 'now()') =>
+  db.sql(
+    `INSERT INTO public.union_clubs(union_id, club_id, joined_at) VALUES ('${UNION}','${CLUB}',${at})`
+  );
+const asOwner = (sql: string) =>
+  `SELECT set_config('request.jwt.claims', '{"sub":"${OWNER}","role":"authenticated"}', false) IS NULL;\n${sql}`;
+const last = (text: string) => text.split('\n').at(-1) ?? '';
+const expel = (db: Db, force = false) =>
+  JSON.parse(
+    last(
+      db.one(asOwner(`SELECT public.fn_union_expel_club('${UNION}','${CLUB}','test',${force});`))
+    )
+  ) as { success: boolean; error?: string; blockers?: Record<string, unknown> };
+const rake = (db: Db, union: string | null, at: string) =>
+  db.sql(`INSERT INTO public.accounting_cash_rake_sources
+      (rake_record_id, player_id, club_id, union_id, coordinator_union_id, earned_at, rake_credit, contract)
+    VALUES (gen_random_uuid(),'${PLAYER}','${CLUB}',${union ? `'${union}'` : 'NULL'},${union ? `'${union}'` : 'NULL'},${at},3.25,'{}')`);
+/** What is left behind that neither side can run: open games, live schedules, seats. */
+const stranded = (db: Db) =>
+  db.one(`SELECT (SELECT count(*) FROM public.tables WHERE club_id='${CLUB}' AND status NOT IN ('closed','deleted') AND NOT COALESCE(is_deleted,false))
+    || '|' || (SELECT count(*) FROM public.tournaments WHERE club_id='${CLUB}' AND status NOT IN ('COMPLETED','CANCELLED'))
+    || '|' || (SELECT count(*) FROM public.tournament_schedules WHERE club_id='${CLUB}' AND active)
+    || '|' || (SELECT count(*) FROM public.cash_games WHERE club_id='${CLUB}' AND (enabled OR state <> 'dormant'))
+    || '|' || (SELECT count(*) FROM public.table_seats WHERE club_id='${CLUB}' AND left_at IS NULL)`);
+const standing = (db: Db, user = OWNER) =>
+  db.one(
+    `SELECT COALESCE((SELECT membership_lifecycle_status FROM public.club_members WHERE club_id='${CLUB}' AND user_id='${user}'),'none')`
+  );
+/** An event the club ran under the union's name long ago, with an entrant. */
+const oldUnionEvent = (db: Db) =>
+  db.sql(`SET session_replication_role = replica;
+    INSERT INTO public.tournaments(id, club_id, union_id, name, status) VALUES ('${FINISHED}','${CLUB}','${UNION}','Last Spring','COMPLETED');
+    INSERT INTO public.tournament_players(tournament_id, user_id, club_id, status) VALUES ('${FINISHED}','${PLAYER}','${CLUB}','eliminated');`);
+
+beforeAll(() => {
+  if (!bin) throw new Error('PostgreSQL binaries are required for the union crossing regression');
+  const cache = asRoot ? tmpdir() : resolve(ROOT, 'node_modules/.cache');
+  mkdirSync(cache, { recursive: true });
+  scratch = mkdtempSync(resolve(cache, 'union-crossing-'));
+  if (asRoot) chmodSync(scratch, 0o777);
+  socket = scratchPostgresSocket();
+  const data = resolve(scratch, 'data');
+  run('postgres', 'initdb', ['-D', data, '-A', 'trust']);
+  showServerLogWhenStartFails(resolve(scratch, 'postgres.log'), () =>
+    run('postgres', 'pg_ctl', [
+      '-D',
+      data,
+      '-l',
+      resolve(scratch, 'postgres.log'),
+      '-o',
+      `${scratchPostgresListenOptions(socket)} -c fsync=off`,
+      '-w',
+      'start',
+    ])
+  );
+  started = true;
+  const admin = on('postgres');
+  admin.sql('CREATE DATABASE was');
+  on('was').sql(FIXTURE);
+  admin.sql('CREATE DATABASE now TEMPLATE was');
+  // Installed as production installs it.
+  on('now').sql(`SET SESSION AUTHORIZATION postgres;\n${MIGRATION}`);
+}, 120_000);
+
+afterAll(() => {
+  if (started)
+    run('postgres', 'pg_ctl', ['-D', resolve(scratch, 'data'), '-m', 'immediate', 'stop']);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+  if (socket) rmSync(socket, { recursive: true, force: true });
+});
+
+let made = 0;
+/** One case, one database, so no case leans on another. */
+const world = (from: 'was' | 'now') => {
+  const name = `case_${(made += 1)}`;
+  on('postgres').sql(`CREATE DATABASE ${name} TEMPLATE ${from}`);
+  const db = on(name);
+  seed(db);
+  return db;
+};
+/** A club already inside: its own game is off, as the join leaves it. */
+const inside = (from: 'was' | 'now', joined = `${WEEK} - interval '20 days'`) => {
+  const db = world(from);
+  db.sql(`UPDATE public.cash_games SET enabled = false, state = 'dormant' WHERE id = '${GAME}'`);
+  join(db, joined);
+  db.sql(`UPDATE public.accounting_agreement_history SET observed_at = ${joined}
+    WHERE entity_type = 'union_clubs' AND club_id = '${CLUB}'`);
+  return db;
+};
+
+describe('before: production as it was', () => {
+  it('refused a club for its own must-move game, which the join is meant to stop', () => {
+    const db = world('was');
+    expect(() => join(db)).toThrow(/Close club cash games and schedules/);
+  });
+
+  it('let a club in and out in the middle of a week it had raked, which no book can close', () => {
+    const joining = world('was');
+    joining.sql(`UPDATE public.cash_games SET enabled = false, state = 'dormant'`);
+    rake(joining, null, WEEK);
+    join(joining);
+    expect(joining.one(`SELECT count(*) FROM public.union_clubs WHERE club_id='${CLUB}'`)).toBe(
+      '1'
+    );
+
+    const leaving = inside('was');
+    rake(leaving, UNION, WEEK);
+    // It never said so: it read the union's wallet, which names the union's own club.
+    expect(expel(leaving).success).toBe(true);
+  });
+
+  it('forced a club out from under its seated player, whose every later hand is then refused', () => {
+    const db = inside('was');
+    db.sql(`INSERT INTO public.tables(id, club_id, union_id, name, status) VALUES ('${UNION_TABLE}','${UNION}','${UNION}','Union 1/2','running');
+      INSERT INTO public.table_seats(table_id, user_id, club_id, seat_number, stack) VALUES ('${UNION_TABLE}','${PLAYER}','${CLUB}',1,50);`);
+    const contract = `SELECT public.fn_accounting_earning_contract('${CLUB}','${PLAYER}',1,'${UNION}',now())->>'coordinator_union_id'`;
+    expect(db.one(contract)).toBe(UNION);
+    expect(expel(db, true).success).toBe(true);
+    expect(() => db.one(contract)).toThrow(/cash_commission_earning_club_not_observed/);
+  });
+
+  it('could not remove a club that once ran an event under the union', () => {
+    const db = inside('was');
+    oldUnionEvent(db);
+    expect(() => expel(db)).toThrow(/cannot be modified after a player has registered/);
+  });
+
+  it('left the club without its jackpot, with Spins on and no pool, and the union one club short', () => {
+    const db = inside('was');
+    expect(expel(db).success).toBe(true);
+    expect(db.one(`SELECT count(*) FROM public.fn_bbj_pool_for_club('${CLUB}')`)).toBe('0');
+    expect(db.one(`SELECT spins_enabled FROM public.clubs WHERE id='${CLUB}'`)).toBe('t');
+    expect(db.one(`SELECT club_count FROM public.unions`)).toBe('0');
+    expect(() =>
+      db.one(`SELECT set_config('request.jwt.claims','{"sub":"${HOST}","role":"authenticated"}',false);
+        SELECT public.fn_bbj_set_club_mini_enabled('${CLUB}', false)`)
+    ).toThrow(/bbj_pools_club_id_key/);
+  });
+});
+
+describe('after: the migration', () => {
+  it('joins with everything running: every chip kept, nothing left behind', () => {
+    const db = world('now');
+    const total = chips(db);
+    join(db);
+    expect(chips(db)).toBe(total);
+    expect(stranded(db)).toBe('0|0|0|0|0');
+    // The horse's stack is back in his wallet, and the Spins pool in the club bank.
+    expect(
+      db.one(
+        `SELECT chip_balance FROM public.club_members WHERE club_id='${CLUB}' AND user_id='${HORSE}'`
+      )
+    ).toBe('500.00');
+    expect(db.one(`SELECT chip_treasury FROM public.clubs WHERE id='${CLUB}'`)).toBe('40.20');
+    expect(
+      db.one(`SELECT count(*) || '|' || sum(amount) FROM public.chip_ledger
+        WHERE from_type='spin_reserve' AND to_type='club_treasury' AND to_entity_id='${CLUB}'`)
+    ).toBe('1|40.20');
+    expect(db.one(`SELECT union_id FROM public.clubs WHERE id='${CLUB}'`)).toBe(UNION);
+    expect(db.one(`SELECT club_count FROM public.unions`)).toBe('2');
+    expect(standing(db)).toBe('active');
+    // A member club has exactly what a member has: the union's jackpot, no game of its own.
+    expect(db.one(`SELECT is_union_pool FROM public.fn_bbj_pool_for_club('${CLUB}')`)).toBe('t');
+    for (const statement of [
+      `UPDATE public.cash_games SET enabled = true WHERE id='${GAME}'`,
+      `UPDATE public.tournament_schedules SET active = true WHERE id='${SCHEDULE}'`,
+      `INSERT INTO public.tournaments(club_id, name, status, schedule_id) VALUES ('${CLUB}','Again','REGISTERING','${SCHEDULE}')`,
+    ])
+      expect(() => db.sql(statement)).toThrow();
+    db.sql(
+      `INSERT INTO public.tables(id, club_id, name, status) VALUES ('${OWN_TABLE}','${CLUB}','Mine','waiting')`
+    );
+    expect(
+      db.one(`SELECT club_id || '|' || union_id FROM public.tables WHERE id='${OWN_TABLE}'`)
+    ).toBe(`${UNION}|${UNION}`);
+  });
+
+  it('refuses a join that would move players money or split a week, and changes nothing', () => {
+    for (const [change, reason] of [
+      [
+        `UPDATE public.club_members SET chip_balance = 5 WHERE user_id='${PLAYER}'`,
+        /still holds chips/,
+      ],
+      [`UPDATE public.clubs SET chip_treasury = 5 WHERE id='${CLUB}'`, /still holds chips/],
+      [
+        `INSERT INTO public.tournament_players(tournament_id, user_id, club_id, status) VALUES ('${EVENT}','${PLAYER}','${CLUB}','registered')`,
+        /tournaments with players/,
+      ],
+      [
+        `INSERT INTO public.lightning_pool_session(cluster_id, player_id) VALUES ('${GAME}','${PLAYER}')`,
+        /players in a Lightning game/,
+      ],
+    ] as const) {
+      const db = world('now');
+      db.sql(change);
+      const was = `${chips(db)}|${stranded(db)}`;
+      expect(() => join(db)).toThrow(reason);
+      expect(`${chips(db)}|${stranded(db)}`).toBe(was);
+      expect(db.one(`SELECT union_id IS NULL FROM public.clubs WHERE id='${CLUB}'`)).toBe('t');
+    }
+    const cash = world('now');
+    rake(cash, null, WEEK);
+    expect(() => join(cash)).toThrow(/taken rake of its own this week/);
+    const fee = world('now');
+    fee.sql(`INSERT INTO public.accounting_tournament_fee_sources(id, club_id, tournament_id, player_id, rake_credit)
+        VALUES ('${id(61)}','${CLUB}','${EVENT}','${PLAYER}',2);
+      INSERT INTO public.accounting_tournament_recognized_sources(source_id, tournament_id, recognized_at, disposition, rake_credit)
+        VALUES ('${id(61)}','${EVENT}',${WEEK},'earned',2);`);
+    expect(() => join(fee)).toThrow(/taken rake of its own this week/);
+    // Last week's rake is last week's book, and never holds a club back.
+    const turned = world('now');
+    rake(turned, null, `${WEEK} - interval '1 second'`);
+    join(turned);
+    expect(turned.one(`SELECT union_id FROM public.clubs WHERE id='${CLUB}'`)).toBe(UNION);
+  });
+
+  it('leaves cleanly, and is a whole standalone club again', () => {
+    const db = inside('now');
+    oldUnionEvent(db);
+    const total = chips(db);
+    expect(expel(db)).toMatchObject({ success: true });
+    expect(chips(db)).toBe(total);
+    expect(stranded(db)).toBe('0|0|0|0|0');
+    expect(db.one(`SELECT union_id IS NULL FROM public.clubs WHERE id='${CLUB}'`)).toBe('t');
+    expect(db.one(`SELECT club_count FROM public.unions`)).toBe('1');
+    // Finished games keep the union they were played in.
+    expect(db.one(`SELECT union_id FROM public.tournaments WHERE id='${FINISHED}'`)).toBe(UNION);
+    // Nobody is left who should not be, and nobody else is touched.
+    expect(standing(db)).toBe('departed');
+    for (const user of [HOST, PLAYER, AGENT, HORSE]) expect(standing(db, user)).toBe('active');
+    // Its own jackpot, its own switch, Spins off until it turns them on with its own chips.
+    expect(db.one(`SELECT is_union_pool FROM public.fn_bbj_pool_for_club('${CLUB}')`)).toBe('f');
+    const host = (sql: string) =>
+      last(
+        db.one(
+          `SELECT set_config('request.jwt.claims','{"sub":"${HOST}","role":"authenticated"}',false);\n${sql}`
+        )
+      );
+    expect(host(`SELECT public.fn_bbj_set_club_mini_enabled('${CLUB}', false)->>'ok'`)).toBe(
+      'true'
+    );
+    expect(db.one(`SELECT spins_enabled FROM public.clubs WHERE id='${CLUB}'`)).toBe('f');
+    expect(
+      db.one(`SELECT r->>'ok' || '|' || (r->>'owner_id') FROM public.fn_spin_activate('${CLUB}',
+        public.fn_spin_required_seed(0.05), 0.05, 'chip_treasury') r`)
+    ).toBe(`true|${CLUB}`);
+    expect(chips(db)).toBe(total);
+    // It can run everything it had, and its games are its own.
+    db.sql(`UPDATE public.cash_games SET enabled = true, state = 'live' WHERE id='${GAME}';
+      UPDATE public.tournament_schedules SET active = true WHERE id='${SCHEDULE}';
+      INSERT INTO public.tournaments(club_id, name, status, schedule_id) VALUES ('${CLUB}','Again','REGISTERING','${SCHEDULE}');
+      INSERT INTO public.tables(id, club_id, name, status) VALUES ('${OWN_TABLE}','${CLUB}','Mine','waiting');`);
+    expect(
+      db.one(
+        `SELECT (SELECT club_id || '|' || COALESCE(union_id::text,'own') FROM public.tables WHERE id='${OWN_TABLE}')`
+      )
+    ).toBe(`${CLUB}|own`);
+    expect(db.one(`SELECT table_count FROM public.clubs WHERE id='${SIBLING}'`)).toBe('0');
+  });
+
+  it('is never forced out of a union game or an open week, and is forced past agent credit', () => {
+    const seated = inside('now');
+    seated.sql(`INSERT INTO public.tables(id, club_id, union_id, name, status) VALUES ('${UNION_TABLE}','${UNION}','${UNION}','Union 1/2','running');
+      INSERT INTO public.table_seats(table_id, user_id, club_id, seat_number, stack) VALUES ('${UNION_TABLE}','${PLAYER}','${CLUB}',1,50);`);
+    const entered = inside('now');
+    entered.sql(`INSERT INTO public.tournaments(id, club_id, union_id, name, status) VALUES ('${UNION_EVENT}','${UNION}','${UNION}','Main','PAUSED');
+      INSERT INTO public.tournament_players(tournament_id, user_id, club_id, status) VALUES ('${UNION_EVENT}','${PLAYER}','${CLUB}','playing');`);
+    const raked = inside('now');
+    rake(raked, UNION, WEEK);
+    const unclosed = inside('now');
+    unclosed.sql(
+      `UPDATE public.union_accounting_runs SET status = 'running' WHERE union_id='${UNION}'`
+    );
+    for (const [db, key, value] of [
+      [seated, 'players_seated_in_union_games', 1],
+      [entered, 'live_tournament_entries', 1],
+      [raked, 'unsettled_rake_this_period', 3.25],
+      [unclosed, 'last_week_not_closed', true],
+    ] as const) {
+      const was = chips(db);
+      expect(expel(db)).toMatchObject({ success: false, error: 'club_not_quiet' });
+      const forced = expel(db, true);
+      expect(forced, key).toMatchObject({ success: false, error: 'club_week_open' });
+      expect(forced.blockers?.[key], key).toBe(value);
+      expect(db.one(`SELECT union_id FROM public.clubs WHERE id='${CLUB}'`)).toBe(UNION);
+      expect(chips(db)).toBe(was);
+      expect(standing(db)).toBe('active');
+    }
+    const credit = inside('now');
+    credit.sql(`UPDATE public.agents SET credit_used = 75 WHERE club_id='${CLUB}'`);
+    expect(expel(credit)).toMatchObject({ success: false, error: 'club_not_quiet' });
+    expect(expel(credit, true)).toMatchObject({ success: true });
+    expect(credit.one(`SELECT credit_used FROM public.agents WHERE club_id='${CLUB}'`)).toBe(
+      '75.00'
+    );
+    expect(
+      credit.one(`SELECT count(*) FROM public.financial_alerts WHERE severity='critical'`)
+    ).toBe('1');
+  });
+
+  it('has each week closed once: its own weeks by it, its union weeks by the union', () => {
+    const ownsFrom = (db: Db) =>
+      db.one(
+        `SELECT COALESCE((SELECT (public.fn_club_settlement_floor_week('${CLUB}') = ${WEEK})::text),'unset')`
+      );
+    // A standalone week long ago, closed by the club. The union closed the rest.
+    const ownWeek = `INSERT INTO public.union_accounting_runs(standalone_club_id, period_start, period_end, status)
+      SELECT '${CLUB}', s, public.fn_union_week_start(s + interval '8 days'), 'STATUS'
+        FROM public.fn_union_week_start(now() - interval '28 days') s`;
+    const closed = inside('now');
+    closed.sql(ownWeek.replace('STATUS', 'complete'));
+    // The union's list for its last week has the club, even though it then left.
+    const unionClubs = (db: Db, from: string, to: string) =>
+      db.one(
+        `SELECT count(*) FROM public.fn_accounting_week_clubs('${UNION}', NULL, ${from}, ${to}) c WHERE c.club_id='${CLUB}'`
+      );
+    expect(expel(closed).success).toBe(true);
+    expect(unionClubs(closed, LAST_WEEK, WEEK)).toBe('1');
+    expect(ownsFrom(closed)).toBe('true');
+    // Its own first week is the one it left in.
+    expect(
+      closed.one(`SELECT smarter_private.standalone_week_belongs_to_union('${CLUB}', ${WEEK})`)
+    ).toBe('f');
+
+    // A week of its own that is still open is never skipped.
+    const open = inside('now');
+    open.sql(ownWeek.replace('STATUS', 'failed'));
+    expect(expel(open).success).toBe(true);
+    expect(ownsFrom(open)).toBe('unset');
+    const unrun = inside('now');
+    rake(unrun, null, `now() - interval '28 days'`);
+    expect(expel(unrun).success).toBe(true);
+    expect(ownsFrom(unrun)).toBe('unset');
+  });
+
+  it('leaves and joins again, with one membership and no chip moved twice', () => {
+    const db = inside('now');
+    db.sql(`UPDATE public.clubs SET chip_treasury = 0 WHERE id='${CLUB}'`);
+    const total = chips(db);
+    expect(expel(db).success).toBe(true);
+    db.sql(`UPDATE public.tournament_schedules SET active = true WHERE id='${SCHEDULE}'`);
+    join(db);
+    expect(chips(db)).toBe(total);
+    expect(stranded(db)).toBe('0|0|0|0|0');
+    expect(standing(db)).toBe('active');
+    expect(db.one(`SELECT club_count FROM public.unions`)).toBe('2');
+    expect(db.one(`SELECT is_union_pool FROM public.fn_bbj_pool_for_club('${CLUB}')`)).toBe('t');
+    expect(
+      db.one(
+        `SELECT public.fn_accounting_earning_contract('${CLUB}','${PLAYER}',1,'${UNION}',now())->>'coordinator_union_id'`
+      )
+    ).toBe(UNION);
+    expect(expel(db).success).toBe(true);
+    expect(standing(db)).toBe('departed');
+    expect(chips(db)).toBe(total);
+  });
+});

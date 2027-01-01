@@ -12,7 +12,7 @@ describe('the $1 VIP offer in the Messenger dock', () => {
   it('links its button to the sign-up page and names every reward and the next charge', () => {
     const { container } = render(<VipOfferCard />);
     expect(screen.getByRole('link', { name: /Join VIP For \u2060?\$1/ }).getAttribute('href')).toBe(
-      'https://smarter.poker/hub/vip-membership/monthly?entry=vip_nudge_message'
+      'https://smarter.poker/hub/vip-membership/monthly?entry=vip_nudge_message&next=%2Fhub%2Fclub-arena'
     );
     for (const words of ['25', 'Chips', '500', 'Diamonds', 'Month Of VIP'])
       expect(container.textContent).toContain(words);

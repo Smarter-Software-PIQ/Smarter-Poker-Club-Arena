@@ -70,6 +70,7 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure)) = '534fbaaff235a2319810aeb31693aa71'
 -- @live-proof: md5(pg_get_functiondef('public.fn_poker_diamond_release(uuid,uuid)'::regprocedure)) = '94fbf9bb4a4467123e8aac02271183e9'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)'::regprocedure)) = 'f619c1dd9d2528b6b36ef5cd3bb276ad'
+-- @nullable: diamond_chip_prize_splits.award_id
 
 BEGIN;
 
