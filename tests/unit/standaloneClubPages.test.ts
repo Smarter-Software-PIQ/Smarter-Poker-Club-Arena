@@ -196,6 +196,22 @@ describe('every app update opens every club page', () => {
     expect(wrong.map((page: { name: string }) => page.name)).toEqual(['/b']);
   });
 
+  it('opens it the second time only once the break of an engine update is over', async () => {
+    const did: string[] = [];
+    await visit({
+      pages: [{ path: '/a' }],
+      ready: async () => void did.push('the platform is open'),
+      open: async () => {
+        did.push('look');
+        return [{ name: '/a', problems: ['a request failed: 503 GET /health'], headings: [] }];
+      },
+    } as never);
+    expect(did).toEqual(['look', 'the platform is open', 'look']);
+    expect(readFileSync('scripts/ci/check-club-pages.mjs', 'utf8')).toContain(
+      'ready: platformIsOpen,'
+    );
+  });
+
   it('does not blame a page for a table its own player was sitting at', async () => {
     const since = Date.parse('2027-01-01T12:18:00Z');
     const asked: string[] = [];
