@@ -31,6 +31,8 @@ Pull requests and hand dispatches behave as before: every new clause is false fo
 
 Each was run against the workflow files of main at `b1fb3a85c42` with the new scripts in place: 14 of 57 collected tests failed and the window law could not load its workflow at all (`migration-merge-window-merge-group.yml` did not exist); against this change all 99 pass. The guard alone, run against that main, names exactly the four checks above and passes the other nine.
 
+Read paths tried once against GitHub itself, read-only, on 2026-12-31 (main `889a46a5e1f` and the head of the pull request it merged): the commit and its parent were read, both migration trees listed whole (8,517 files, not cut short), the queue answered "no queue", and the "other required checks have passed" reading came out true for that merged head with the real required list, both app pins and three skipped jobs. No write path has run against GitHub.
+
 Pins moved in the same commit, each for the new trigger only: the list of the rehearsal workflow's triggers in `tests/a-migration-passes-productions-ddl-guards-before-merge.law.test.ts`, `tests/a-window-migration-installs-against-production-before-it-merges.law.test.ts`, `tests/a-draft-migration-has-somewhere-to-run.law.test.ts` and `tests/a-backup-refusal-and-the-afternoon-rehearsal-reach-the-alerts.law.test.ts`.
 
 ## Not done, on purpose

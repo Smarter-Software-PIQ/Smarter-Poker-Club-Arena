@@ -74,7 +74,7 @@ const QUEUE_QUERY = `query($owner:String!,$name:String!){
  */
 export function liveQueueEntry(gh, repo, head) {
   const [owner, name] = String(repo).split('/');
-  const answer = JSON.parse(gh(['api', 'graphql', '-f', `query=${QUEUE_QUERY}`, '-F', `owner=${owner}`, '-F', `name=${name}`]));
+  const answer = JSON.parse(gh(['api', 'graphql', '-f', `query=${QUEUE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`]));
   const nodes = answer?.data?.repository?.mergeQueue?.entries?.nodes;
   if (!Array.isArray(nodes)) return null;
   const entry = nodes.find((n) => n?.headCommit?.oid === head);
@@ -95,6 +95,7 @@ const CHANGE = { added: 'ADDED', removed: 'DELETED', modified: 'MODIFIED', renam
  */
 export function readQueuedCommit(gh, repo, head) {
   const files = [];
+  const seen = new Set(); // a path is listed once, whatever page size GitHub answers with
   let parent = null;
   for (let page = 1; ; page += 1) {
     if (page > COMMIT_FILE_PAGES) throw new Error('the merge group changes 3,000 files or more; they cannot be listed completely');
@@ -107,6 +108,8 @@ export function readQueuedCommit(gh, repo, head) {
     if (!Array.isArray(commit.files)) throw new Error('the files of the merge group head could not be listed');
     for (const f of commit.files) {
       if (typeof f?.filename !== 'string' || !CHANGE[f.status]) throw new Error('a file of the merge group head could not be read');
+      if (seen.has(f.filename)) continue;
+      seen.add(f.filename);
       files.push({
         path: f.filename,
         changeType: CHANGE[f.status],

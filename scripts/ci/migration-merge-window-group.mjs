@@ -164,7 +164,7 @@ export function othersHavePassed(commit, required = REQUIRED_CHECKS) {
 
 function readOthers(repo, head) {
   const [owner, name] = repo.split('/');
-  const answer = JSON.parse(gh(['api', 'graphql', '-f', `query=${HEAD_QUERY}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `oid=${head}`]));
+  const answer = JSON.parse(gh(['api', 'graphql', '-f', `query=${HEAD_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `oid=${head}`]));
   return othersHavePassed(answer?.data?.repository?.object);
 }
 
