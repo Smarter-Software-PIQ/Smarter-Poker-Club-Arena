@@ -35,7 +35,7 @@ describe('the cheap way in is on the event page', () => {
     state.cards = [card({ buyIn: 15, startsAt: at(1, 18, 15) }), card({ startsAt: at(1, 22, 45) })];
     show();
     const line = screen.getByTestId('satellite-way-in');
-    expect(line.textContent).toMatch(/^Win A Seat For 5 Chips · Next Satellite 6:15\sPM$/);
+    expect(line.textContent).toMatch(/^Win A Seat For 5 ChipsNext Satellite 6:15\sPM$/);
     fireEvent.click(line);
     expect(open).toHaveBeenCalledWith('satellites');
   });

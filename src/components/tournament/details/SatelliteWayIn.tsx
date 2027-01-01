@@ -62,11 +62,12 @@ export default function SatelliteWayIn({
   return (
     <button
       type="button"
-      className="dov-ladder-link"
+      className="dov-ladder-link dov-way-in"
       data-testid="satellite-way-in"
       onClick={() => onOpenTab('satellites')}
     >
-      Win A Seat {price} · Next Satellite {when}
+      <strong>Win A Seat {price}</strong>
+      <span>Next Satellite {when}</span>
     </button>
   );
 }
