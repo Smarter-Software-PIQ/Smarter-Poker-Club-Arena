@@ -1,9 +1,0 @@
-{
-  "branch": "agent/claude-lightpr/ci/light-pull-requests-heavy-merge-groups",
-  "feature": "Light pull requests, heavy merge groups (MERGE-QUEUE-READINESS section 6)",
-  "holder": "claude-lightpr-20261231",
-  "claimedAt": "2027-01-01T01:20:46.521Z",
-  "renewedAt": "2027-01-01T02:04:51.935Z",
-  "expiresAt": "2027-01-01T10:04:51.935Z",
-  "pr": "15584"
-}
