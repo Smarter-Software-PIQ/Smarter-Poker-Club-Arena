@@ -54,8 +54,8 @@ describe('the git maintenance guard', () => {
   describe('the clone every worktree shares is whole', () => {
     const git = (cwd: string, ...args: string[]) =>
       execFileSync('git', args, { cwd, env: gitFixtureEnvironment(), stdio: 'pipe' });
-    /** A real clone of a two-commit repository, made with `options`, then `after`. */
-    const judge = (options: string[], after: (dir: string) => void = () => {}) => {
+    /** A real clone of a two-commit repository, made by the git command `make`, then `after`. */
+    const judge = (make: string[], after: (dir: string) => void = () => {}) => {
       const root = tmp();
       const from = path.join(root, 'from');
       fs.mkdirSync(from);
@@ -68,7 +68,7 @@ describe('the git maintenance guard', () => {
           ...['commit', '-q', '--allow-empty', '-m', message]
         );
       const repo = path.join(root, 'repo');
-      git(root, 'clone', '-q', ...options, `file://${from}`, repo);
+      git(root, ...make, '-q', `file://${from}`, repo);
       after(repo);
       const log = path.join(root, 'guard.log');
       execFileSync('bash', [`${dir}/git-maintenance-guard.sh`], {
@@ -84,33 +84,38 @@ describe('the git maintenance guard', () => {
     };
 
     it('a complete clone resolves the warning', () => {
-      expect(judge([])).toEqual({ resolved: true, cut: null });
+      expect(judge(['clone'])).toEqual({ resolved: true, cut: null });
     });
 
     it('a shallow clone is named, and resolves once it is complete', () => {
-      expect(judge(['--depth', '1'])).toEqual({ resolved: false, cut: 'shallow (.git/shallow)' });
-      expect(judge(['--depth', '1'], (repo) => git(repo, 'fetch', '-q', '--unshallow'))).toEqual({
+      expect(judge(['clone', '--depth', '1'])).toEqual({
+        resolved: false,
+        cut: 'shallow (.git/shallow)',
+      });
+      expect(
+        judge(['clone', '--depth', '1'], (repo) => git(repo, 'fetch', '-q', '--unshallow'))
+      ).toEqual({
         resolved: true,
         cut: null,
       });
     });
 
     it('a partial clone is named with the setting that keeps it so', () => {
-      const { resolved, cut } = judge(['--filter=blob:none']);
+      const { resolved, cut } = judge(['clone', '--filter=blob:none']);
       expect(resolved).toBe(false);
       expect(cut).toMatch(/^partial \(.*partialclonefilter blob:none/);
     });
 
     it('a remote that is an address is named too, as the shared clone had on January 1', () => {
       const name = 'remote.git@example.invalid:club/arena.git.promisor';
-      expect(judge([], (repo) => git(repo, 'config', name, 'true')).cut).toBe(
+      expect(judge(['clone'], (repo) => git(repo, 'config', name, 'true')).cut).toBe(
         `partial (${name} true)`
       );
-      expect(judge([], (repo) => git(repo, 'config', name, 'false')).resolved).toBe(true);
+      expect(judge(['clone'], (repo) => git(repo, 'config', name, 'false')).resolved).toBe(true);
     });
 
     it('the filter left behind alone is enough: every fetch would use it', () => {
-      const { resolved, cut } = judge([], (repo) =>
+      const { resolved, cut } = judge(['clone'], (repo) =>
         git(repo, 'config', 'remote.origin.partialclonefilter', 'blob:none')
       );
       expect({ resolved, cut }).toEqual({
