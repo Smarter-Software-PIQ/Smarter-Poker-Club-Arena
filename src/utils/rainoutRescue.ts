@@ -82,6 +82,7 @@ export const EXPLICIT_ARRIVAL_INTENT_KEYS = [
   'clubId',
   'rescue',
   'warmup',
+  'return_clock',
   'create',
   'invite',
 ] as const;
@@ -97,6 +98,9 @@ export function hasExplicitArrivalIntent(rawSearch: string): boolean {
     if (key === 'rescue' || key === 'warmup') {
       const normalized = trimmed.toLowerCase();
       return normalized === '1' || normalized === 'true';
+    }
+    if (key === 'return_clock') {
+      return /^[A-Z0-9_-]{3,16}$/i.test(trimmed);
     }
     return true;
   });

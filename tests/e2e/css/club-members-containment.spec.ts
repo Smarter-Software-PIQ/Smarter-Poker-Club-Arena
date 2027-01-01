@@ -800,3 +800,67 @@ test('Player Management keeps Message and Watch Table independently clickable ab
     await expect(page).toHaveTitle('Watch');
   }
 });
+
+// Dan, 2026-12-31: on a phone the name was squeezed between the portrait and
+// the action buttons and broke mid-word. It owns the card's top line there;
+// the portrait sits under it. Desktop keeps the portrait beside the name.
+test('a phone player card prints the name on one line above the portrait', async ({ page }) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}
+      *, *::before, *::after { box-sizing: border-box; } body { margin: 0; }</style>
+    <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+      <div class="member-row member-row--seated" data-player-card>
+        <div class="member-row__open">
+          <button class="member-row__record"></button>
+          <button class="player-message">Message</button>
+          <span class="member-avatar"></span>
+          <span class="member-main">
+            <span class="member-identity">
+              <span class="player-name-line"><span class="member-alias" data-long-name="true">Christopher0175</span></span>
+              <span class="member-upline">Upline: KingFish</span>
+              <span class="member-number">Player ID 1045880</span>
+            </span>
+            <span class="member-subline">
+              <button class="member-seated member-seated--table">
+                <span class="player-watch">Watch Table</span><strong class="player-game">Afternoon Free Buy (NLH) - Table 5</strong>
+              </button>
+            </span>
+          </span>
+          <span class="member-chevron">&rsaquo;</span>
+        </div>
+      </div>
+    </main>`);
+  const measure = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const alias = document.querySelector('.member-alias')!;
+      const text = document.createRange();
+      text.selectNodeContents(alias);
+      const lines = new Set([...text.getClientRects()].map((line) => Math.round(line.top)));
+      return {
+        lines: lines.size,
+        name: box('.member-alias').toJSON(),
+        avatar: box('.member-avatar').toJSON(),
+        upline: box('.member-upline').toJSON(),
+        message: box('.player-message').toJSON(),
+        watch: box('.player-watch').toJSON(),
+        strip: box('.member-seated').toJSON(),
+      };
+    });
+  for (const width of [375, 393, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const m = await measure();
+    expect(m.lines, `name lines at ${width}px`).toBe(1);
+    expect(m.name.bottom).toBeLessThanOrEqual(m.avatar.top);
+    expect(m.name.left).toBeLessThan(m.avatar.right);
+    expect(m.name.right).toBeLessThanOrEqual(m.message.left);
+    expect(m.upline.left).toBeGreaterThanOrEqual(m.avatar.right);
+    expect(m.upline.right).toBeLessThanOrEqual(m.watch.left);
+    expect(m.avatar.bottom).toBeLessThanOrEqual(m.strip.top);
+    expect(m.watch.bottom).toBeLessThanOrEqual(m.strip.top);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const desktop = await measure();
+  expect(desktop.name.left).toBeGreaterThanOrEqual(desktop.avatar.right);
+  expect(desktop.name.top).toBeLessThan(desktop.avatar.bottom);
+});

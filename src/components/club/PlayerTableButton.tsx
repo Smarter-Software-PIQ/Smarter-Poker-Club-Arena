@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
+import { observeSeatedCard } from '../../lib/seatedCardVisibility';
 import { useSharedMinuteTick } from '../../hooks/useSharedMinuteTick';
 import { withStakes } from '../../utils/tableEyebrow';
 import { titleCase } from '../../utils/titleCase';
@@ -30,6 +32,9 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
   const tournament = Boolean(table.tournament_id || table.is_tournament);
   const now = useSharedMinuteTick(!tournament && table.seatedAt !== undefined);
   const count = (value: number | undefined) => value?.toLocaleString('en-US');
+  /* On screen, this strip asks for a fresher read (seatedCardVisibility.ts). */
+  const strip = useRef<HTMLButtonElement>(null);
+  useEffect(() => observeSeatedCard(strip.current), []);
   /* A cash seat prints its own four figures in the same strip a tournament
      seat prints its field in (Dan, 2026-12-31). */
   const stats: readonly Stat[] = tournament
@@ -49,6 +54,7 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
       ];
   return (
     <button
+      ref={strip}
       type="button"
       className="member-seated member-seated--table"
       data-table-scene={table.scene ?? (tournament ? 'mtt' : 'cash')}

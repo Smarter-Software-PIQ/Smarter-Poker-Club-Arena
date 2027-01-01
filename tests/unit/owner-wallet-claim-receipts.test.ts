@@ -6,7 +6,7 @@ import {
   memberClaimRpc,
   ownerClaimAmount,
   ownerClaimExactInput,
-  ownerClaimOpenWalletMessage,
+  ownerClaimReplacesMessage,
   ownerClaimPendingNote,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
@@ -208,8 +208,10 @@ describe('Owner wallet claim receipts', () => {
         source: 'player_wallet',
       })
     ).toBeNull();
-    expect(ownerClaimOpenWalletMessage(claims[0])).toBe(
-      'An Active Claim For 25.58 Is Already Open On This Wallet. Wait For It To Collect Or Release It Below Before Starting Another.'
+    // An earlier waiting claim is replaced by the newer one; it never asks the
+    // owner to release it first (Dan 2026-12-31).
+    expect(ownerClaimReplacesMessage(claims[0])).toBe(
+      'Your Waiting Claim For 25.58 On This Wallet Is Replaced By This One.'
     );
     expect(isOpenClaimExistsRefusal({ success: false, code: 'open_claim_exists' })).toBe(true);
     expect(isOpenClaimExistsRefusal({ success: false, code: 'other' })).toBe(false);

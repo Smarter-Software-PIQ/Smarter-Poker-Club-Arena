@@ -100,6 +100,13 @@ import {
   playerHudIntegrityPublishFrom,
 } from '../../integrity/PublicCountEventSink.js';
 
+import {
+  SPIN_BOARD_RETIRED_COMPILED,
+  SPIN_BOARD_RETIRED_SETTING_PREFIX,
+  SPIN_BOARD_RETIREMENT_SLUGS,
+  retiredSpinBoardSlugs,
+} from '../../services/spinBoardRetirement.js';
+
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const read = (p: string) => readFileSync(join(REPO, p), 'utf8');
 const MIGRATION =
@@ -118,6 +125,11 @@ const BLANKET_ROW_OFF_KEYS: readonly string[] = OMAHA_BLANKET_ROWS_OFF_REGISTRY.
 /** The game keys of vpipFloorLimpOnlyTenHandWindow (HorseVpipFloorTenHandWindowGames.ts), one per variant. */
 const TEN_HAND_WINDOW_GAME_KEYS: readonly string[] = VPIP_FLOOR_TEN_HAND_WINDOW_GAMES.map(
   (game) => VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX + game
+);
+
+/** The retirement keys of the house Spin boards (spinBoardRetirement.ts), one per board. */
+const SPIN_BOARD_RETIRED_KEYS: readonly string[] = SPIN_BOARD_RETIREMENT_SLUGS.map(
+  (slug) => SPIN_BOARD_RETIRED_SETTING_PREFIX + slug
 );
 
 /** The constant the code reads for each key. */
@@ -164,6 +176,8 @@ const CODE_VALUE: Readonly<Record<string, number>> = {
   ...Object.fromEntries(BLANKET_ROW_OFF_KEYS.map((key) => [key, 0])),
   // HorseVpipFloorTenHandWindowGames: 0 is "not listed" (no game listed = the switch as published)
   ...Object.fromEntries(TEN_HAND_WINDOW_GAME_KEYS.map((key) => [key, 0])),
+  // spinBoardRetirement: 0 is "open" (no house Spin board is retired until its key is published as 1)
+  ...Object.fromEntries(SPIN_BOARD_RETIRED_KEYS.map((key) => [key, SPIN_BOARD_RETIRED_COMPILED])),
 };
 
 /**
@@ -193,6 +207,7 @@ const ADDED_AFTER_THE_SEED: readonly string[] = [
   ...GAME_SCOPE_KEYS,
   ...BLANKET_ROW_OFF_KEYS,
   ...TEN_HAND_WINDOW_GAME_KEYS,
+  ...SPIN_BOARD_RETIRED_KEYS,
 ];
 
 function seed(): Record<string, unknown> {
@@ -308,6 +323,13 @@ describe('every runtime-tunable setting has a published default equal to its com
               .freeEntryField
           ).toEqual({ min: spec.min, max: spec.min + 1 });
         }
+      } else if (spec.consumer === 'spin_board_retirement') {
+        // retiredSpinBoardSlugs (read by TournamentRecurringService.checkAndLaunchSpins on each board tick)
+        const slug = spec.key.slice(SPIN_BOARD_RETIRED_SETTING_PREFIX.length);
+        expect(spec.compiledDefault).toBe(SPIN_BOARD_RETIRED_COMPILED);
+        expect([...retiredSpinBoardSlugs({ values: { [spec.key]: 1 } })]).toEqual([slug]);
+        expect(retiredSpinBoardSlugs({ values: { [spec.key]: 0 } }).size).toBe(0);
+        expect(retiredSpinBoardSlugs(COMPILED_RUNTIME_SETTINGS).size).toBe(0);
       } else if (spec.consumer === 'lightning_operator_events') {
         // operatorEventsDatabaseFallbackFrom (read by GameServer when the change feed's grace ends)
         expect(spec.key, spec.key).toBe(OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING);

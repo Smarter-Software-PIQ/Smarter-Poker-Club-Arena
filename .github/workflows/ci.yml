@@ -785,6 +785,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PROMO_PATHS: |
             supabase/migrations/**
+            scripts/ci/newest_function_text.py
+            scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+            scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
             supabase/migrations/*_promo_play_through_*.sql
             supabase/migrations/*_signup_promo_*.sql
             supabase/migrations/*_promo_winnings_retain_*.sql
@@ -929,6 +932,13 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-tournament-earning-generation.py --output artifacts/promo-tournament-earning-generation
+      # 2026-12-31: both run the newest text of each function, whichever migration writes it.
+      - name: An event's add-on batches sell side by side and a finished event takes nothing
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+      - name: A purchase proves its promo balance once
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
       - name: Promo principal follows wallet and table custody
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -8331,11 +8341,15 @@ jobs:
         # uppercase transform, AA contrast. Self-contained in this gate's sense:
         # no login, no deployed site, no network. It runs in Chromium and in
         # WebKit (webkit-footer), the Safari proxy.
+        #
+        # css/a-private-match-waits-on-its-own-page.spec.ts (2026-12-31) mounts
+        # the real TablePage offline and closes, leaves and refunds a private
+        # match through it: two exits used to take the result page away.
         run: |
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/css/the-chips-hold-still-on-the-felt.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/roster-return-position.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts tests/e2e/css/an-action-caption-covers-no-seat.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/css/the-chips-hold-still-on-the-felt.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/roster-return-position.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts tests/e2e/css/an-action-caption-covers-no-seat.spec.ts tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.

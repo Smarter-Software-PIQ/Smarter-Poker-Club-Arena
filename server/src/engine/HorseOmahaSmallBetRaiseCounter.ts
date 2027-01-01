@@ -1,15 +1,14 @@
 /**
- * PLO4/PLO5 SMALL-BET RAISE-EXPLOIT COUNTER (2026-12-30, PLO5 Hard-Code Fix).
+ * PLO4/PLO5/PLO6 SMALL-BET RAISE-EXPLOIT COUNTER (2026-12-30, extended 2026-12-31 for tournaments).
  *
  * Pure module reading ONLY the shared opponent knowledge read
- * (`decisionOpponentKnowledge` for `'omaha.cash.raiseVsSmallBet'` and
- * `'omaha.cash.foldToBet'`) with zero direct `HorseMind.*` calls, zero
- * `hands >= N` floors, zero player-identity branching, and zero RNG/clock calls.
+ * (`decisionOpponentKnowledge` for `'omaha.cash.raiseVsSmallBet'` / `'omaha.tournament.raiseVsSmallBet'`
+ * and `'omaha.cash.foldToBet'` / `'omaha.tournament.foldToBet'`) with zero direct local memory calls,
+ * zero sample-count cliffs, zero identity branching, and zero RNG/clock calls.
  *
- * When `tier === 'prior'` (no HUD packet installed, as in all synthetic unit
- * tests without an installed HUD packet), `omahaSmallBetRaiserRead` returns
- * `{ active: false, smallRaiseRate: 0.12, excessRaise: 0, z: 0, foldToBet: 0.38, foldActive: false }`
- * so decisions without an installed HUD packet are 100% unchanged.
+ * When `tier === 'prior'` (no HUD/record packet installed, as in all synthetic unit
+ * tests without an installed packet), `omahaSmallBetRaiserRead` returns inactive
+ * so decisions without an installed packet are 100% unchanged.
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
@@ -20,18 +19,30 @@ import {
   type OmahaDrawInfo,
   type OmahaMadeInfo,
 } from './HorseEval.js';
-import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
+import { omahaIsTournamentMode, omahaTournamentScopeNow } from './HorseOmahaTournamentScope.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 import { RANK_VALUES } from './PokerEngine.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import {
+  decisionRecordContext,
+  decisionRecordInstalled,
+} from './opponentRecord/OpponentRecordDecision.js';
 
 export const OMAHA_SMALL_BET_RAISE_PRIOR = 0.12;
 export const OMAHA_FOLD_TO_BET_PRIOR = 0.38;
+export const OMAHA_TOURNAMENT_SMALL_BET_RAISE_PRIOR = 0.11;
+export const OMAHA_TOURNAMENT_FOLD_TO_BET_PRIOR = 0.45;
 export const OMAHA_SMALL_BET_RAISE_Z_MIN = 1.75;
 export const OMAHA_SMALL_BET_RAISE_P_MIN = 0.2;
 export const OMAHA_SMALL_BET_RAISE_FILTER_P_MIN = 0.22;
 export const OMAHA_SMALL_BET_FRAC_MAX = 0.45;
 export const OMAHA_SMALL_BET_UPSIZE_FRAC = 0.68;
 export const OMAHA_RAISED_SMALL_BET_FRAC_MAX = 0.48;
+
+export interface OmahaSmallBetReadOptions {
+  readonly mode?: 'cash' | 'tournament';
+  readonly icmDamp?: number;
+}
 
 export interface OmahaSmallBetRaiserRead {
   readonly active: boolean;
@@ -51,46 +62,84 @@ const INACTIVE_READ: OmahaSmallBetRaiserRead = Object.freeze({
   foldActive: false,
 });
 
+const INACTIVE_TOURNAMENT_READ: OmahaSmallBetRaiserRead = Object.freeze({
+  active: false,
+  smallRaiseRate: OMAHA_TOURNAMENT_SMALL_BET_RAISE_PRIOR,
+  excessRaise: 0,
+  z: 0,
+  foldToBet: OMAHA_TOURNAMENT_FOLD_TO_BET_PRIOR,
+  foldActive: false,
+});
+
 const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
 const round2 = (x: number): number => Math.round(x * 100) / 100;
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 
 /**
- * Shared opponent read for raising small bets (`omaha.cash.raiseVsSmallBet`)
- * paired with `omaha.cash.foldToBet`. Never calls `HorseMind` directly.
+ * Shared opponent read for raising small bets (`omaha.cash.raiseVsSmallBet` in cash,
+ * `omaha.tournament.raiseVsSmallBet` in tournaments) paired with `foldToBet`.
  */
-export function omahaSmallBetRaiserRead(opponentId: string, atMs: number): OmahaSmallBetRaiserRead {
-  if (typeof opponentId !== 'string' || opponentId.length === 0) return INACTIVE_READ;
-  const r = decisionOpponentKnowledge(opponentId, 'omaha.cash.raiseVsSmallBet', {
-    prior: OMAHA_SMALL_BET_RAISE_PRIOR,
+export function omahaSmallBetRaiserRead(
+  opponentId: string,
+  atMs: number,
+  opts?: OmahaSmallBetReadOptions
+): OmahaSmallBetRaiserRead {
+  const resolvedMode: 'cash' | 'tournament' =
+    opts?.mode ??
+    (decisionRecordContext()?.mode === 'tournament' || omahaTournamentScopeNow().extension
+      ? 'tournament'
+      : 'cash');
+  const inactive = resolvedMode === 'tournament' ? INACTIVE_TOURNAMENT_READ : INACTIVE_READ;
+  if (typeof opponentId !== 'string' || opponentId.length === 0) return inactive;
+  if (resolvedMode === 'tournament' && !decisionRecordInstalled()) {
+    return inactive;
+  }
+  const raiseStat =
+    resolvedMode === 'tournament'
+      ? 'omaha.tournament.raiseVsSmallBet'
+      : 'omaha.cash.raiseVsSmallBet';
+  const foldStat =
+    resolvedMode === 'tournament' ? 'omaha.tournament.foldToBet' : 'omaha.cash.foldToBet';
+  const raisePrior =
+    resolvedMode === 'tournament'
+      ? OMAHA_TOURNAMENT_SMALL_BET_RAISE_PRIOR
+      : OMAHA_SMALL_BET_RAISE_PRIOR;
+  const foldPrior =
+    resolvedMode === 'tournament' ? OMAHA_TOURNAMENT_FOLD_TO_BET_PRIOR : OMAHA_FOLD_TO_BET_PRIOR;
+
+  const r = decisionOpponentKnowledge(opponentId, raiseStat, {
+    prior: raisePrior,
     atMs,
   });
-  if (!r || r.tier === 'prior') return INACTIVE_READ;
-  const z = (r.p - OMAHA_SMALL_BET_RAISE_PRIOR) / Math.max(0.01, r.se);
-  const active = z >= OMAHA_SMALL_BET_RAISE_Z_MIN && r.p >= OMAHA_SMALL_BET_RAISE_P_MIN;
-  const excessRaise = active ? Math.max(0, r.p - OMAHA_SMALL_BET_RAISE_PRIOR) : 0;
-  const f = decisionOpponentKnowledge(opponentId, 'omaha.cash.foldToBet', {
-    prior: OMAHA_FOLD_TO_BET_PRIOR,
+  if (!r || r.tier === 'prior') return inactive;
+  const z = (r.p - raisePrior) / Math.max(0.01, r.se);
+  const damp = fin(opts?.icmDamp) ? clamp(opts.icmDamp, 0, 1) : 1;
+  const effectiveZ = resolvedMode === 'tournament' ? z * damp : z;
+  const rawExcess = Math.max(0, r.p - raisePrior);
+  const excessRaise = resolvedMode === 'tournament' ? rawExcess * damp : rawExcess;
+  const effectiveRate = raisePrior + excessRaise;
+  const active =
+    effectiveZ >= OMAHA_SMALL_BET_RAISE_Z_MIN && effectiveRate >= OMAHA_SMALL_BET_RAISE_P_MIN;
+  const f = decisionOpponentKnowledge(opponentId, foldStat, {
+    prior: foldPrior,
     atMs,
   });
   const foldActive = !!f && f.tier !== 'prior';
-  const foldToBet = foldActive ? f.p : OMAHA_FOLD_TO_BET_PRIOR;
+  const foldToBet = foldActive ? f.p : foldPrior;
   return Object.freeze({
     active,
     smallRaiseRate: r.p,
-    excessRaise,
+    excessRaise: active ? excessRaise : 0,
     z,
     foldToBet,
     foldActive,
   });
 }
 
-function inOmahaCashHighSingleBoardScope(gs: HorseGameStateV2): boolean {
+function inOmahaHighSingleBoardScope(gs: HorseGameStateV2): boolean {
   const vi = variantInfo(gs.gameVariant);
   if (!vi.isOmaha || vi.isFixedLimit || gs.bettingStructure === 'fixed_limit') return false;
   if (gs.variantRules ? gs.variantRules.splitLow8OrBetter : vi.isHiLo) return false;
-  if (omahaIsTournamentMode(gs)) return false;
-  if (gs.gameMode !== undefined && gs.gameMode !== 'cash') return false;
   if (gs.bombPot === true || gs.allInOrFold === true || gs.wagersCapped === true) return false;
   if (
     (gs.boardCount ?? 1) > 1 ||
@@ -98,6 +147,10 @@ function inOmahaCashHighSingleBoardScope(gs: HorseGameStateV2): boolean {
     (gs.communityCards3?.length ?? 0) > 0
   )
     return false;
+  if (omahaIsTournamentMode(gs)) {
+    return isW4cLifetimeHudActive() && decisionRecordInstalled();
+  }
+  if (gs.gameMode !== undefined && gs.gameMode !== 'cash') return false;
   return true;
 }
 
@@ -148,7 +201,7 @@ export function omahaSmallBetPostflopFilter(
   legalize: (d: HorseDecision) => HorseDecision
 ): HorseDecision {
   if (decision.action !== 'bet' || !fin(decision.amount) || !(decision.amount > 0)) return decision;
-  if (!inOmahaCashHighSingleBoardScope(gs)) return decision;
+  if (!inOmahaHighSingleBoardScope(gs)) return decision;
   const stage = String(gs.stage ?? '');
   if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') return decision;
   const board = gs.communityCards ?? [];
@@ -176,8 +229,9 @@ export function omahaSmallBetPostflopFilter(
       p.stack > 0
   );
   if (liveOpps.length === 0) return decision;
+  const mode: 'cash' | 'tournament' = omahaIsTournamentMode(gs) ? 'tournament' : 'cash';
   const exploiter = liveOpps.some((opp) => {
-    const read = omahaSmallBetRaiserRead(opp.user_id, atMs);
+    const read = omahaSmallBetRaiserRead(opp.user_id, atMs, { mode });
     return read.active && read.smallRaiseRate >= OMAHA_SMALL_BET_RAISE_FILTER_P_MIN;
   });
   if (!exploiter) return decision;
@@ -246,7 +300,7 @@ export function omahaRaisedSmallBetContextOf(
   player: SeatPlayer,
   gs: HorseGameStateV2
 ): OmahaRaisedSmallBetContext | null {
-  if (!inOmahaCashHighSingleBoardScope(gs)) return null;
+  if (!inOmahaHighSingleBoardScope(gs)) return null;
   const stage = String(gs.stage ?? '');
   if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') return null;
   const vi = variantInfo(gs.gameVariant);
@@ -353,8 +407,9 @@ export function omahaSmallBetRaiseReplyPricedShare(
   priorBluff: number,
   counter: OmahaSmallBetRaiserRead
 ): number | null {
-  if (!counter.active || !(counter.smallRaiseRate > OMAHA_SMALL_BET_RAISE_PRIOR)) return null;
+  if (!counter.active || !(counter.excessRaise > 0)) return null;
   const base = clamp(priorBluff, 0.01, 0.95);
-  const q = 1 - ((1 - base) * OMAHA_SMALL_BET_RAISE_PRIOR) / counter.smallRaiseRate;
+  const effectiveRate = OMAHA_SMALL_BET_RAISE_PRIOR + counter.excessRaise;
+  const q = 1 - ((1 - base) * OMAHA_SMALL_BET_RAISE_PRIOR) / effectiveRate;
   return clamp(q, base, 0.85);
 }

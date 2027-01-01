@@ -58,7 +58,7 @@
 }
 
 .node-content.tier-super {
-  border-left: 3px solid #ffd700;
+  border-left: 3px solid #86daff;
 }
 
 .node-content.tier-master {
@@ -66,7 +66,7 @@
 }
 
 .node-content.tier-sub {
-  border-left: 3px solid #cd7f32;
+  border-left: 3px solid #5aa9ff;
 }
 
 .expand-btn {
@@ -95,7 +95,7 @@
   height: 40px;
   border-radius: 50%;
   overflow: hidden;
-  background: linear-gradient(135deg, #ffd700, #ff8c00);
+  background: linear-gradient(135deg, #86daff, #1981ec);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -142,8 +142,8 @@
 }
 
 .tier-super .tier-badge {
-  background: rgba(255, 215, 0, 0.2);
-  color: #ffd700;
+  background: rgba(134, 218, 255, 0.2);
+  color: #86daff;
 }
 
 .tier-master .tier-badge {
@@ -152,8 +152,8 @@
 }
 
 .tier-sub .tier-badge {
-  background: rgba(205, 127, 50, 0.2);
-  color: #cd7f32;
+  background: rgba(90, 169, 255, 0.2);
+  color: #5aa9ff;
 }
 
 .player-count {
@@ -177,7 +177,7 @@
 .volume-value {
   font-size: 1rem;
   font-weight: 600;
-  color: #ffd700;
+  color: #86daff;
 }
 
 .node-children {
