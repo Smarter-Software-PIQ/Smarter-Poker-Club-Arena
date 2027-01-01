@@ -235,7 +235,7 @@ function BoardsBlock({ model, isBomb }: { model: ReplayModel; isBomb: boolean })
               <CardImage
                 key={ci}
                 card={c}
-                size="xs"
+                size="sm"
                 className={boards.length > 1 && ci < shared ? 'hdm-card--shared' : undefined}
               />
             ))}
@@ -436,7 +436,7 @@ function RabbitHuntReplayBlock({
                    image rather than throw, so this narrows rather than
                    validates. */
                 card={c as unknown as Parameters<typeof CardImage>[0]['card']}
-                size="xs"
+                size="sm"
                 className="hdm-card--rabbit"
               />
             ))}
@@ -529,14 +529,14 @@ function SummaryRow({
               <CardImage
                 key={i}
                 card={c}
-                size="sm"
+                size="md"
                 className={`${row.playing.includes(cardKey(c)) ? 'hdm-plays' : 'hdm-idle'}${
                   row.holePrivate ? ' hdm-private' : ''
                 }`}
               />
             ))
           : Array.from({ length: muckCount }).map((_, i) => (
-              <CardBack key={i} size="sm" style={cardBack} />
+              <CardBack key={i} size="md" style={cardBack} />
             ))}
         <span className="hdm-sd__handname">{row.hole ? row.handName : 'Mucked'}</span>
       </div>
@@ -1177,7 +1177,7 @@ export function HandDetailModal({
                         <CardImage
                           key={i}
                           card={card}
-                          size="sm"
+                          size="md"
                           className={me.hole?.length ? undefined : 'hdm-private'}
                         />
                       ))}

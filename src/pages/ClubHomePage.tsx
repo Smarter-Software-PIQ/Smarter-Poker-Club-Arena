@@ -228,6 +228,7 @@ import {
 const activeClubHomeTableChannelKeys = new Set<string>();
 let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
@@ -3034,12 +3035,25 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
       // Load club info — smart resolve: clubId may be UUID or integer club_id
       const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
-      const { data: clubData, error: clubError } = await retryFetch(
+      // The message and the settings are for the club's own people and come from
+      // their own door. Asked at the same time whenever the id is already known.
+      const readDetails = (id: string) =>
+        retryFetch(
+          () =>
+            readClubPrivateDetails(id).then(
+              (data) => ({ data, error: null }),
+              (error: unknown) => ({ data: null, error })
+            ),
+          { maxRetries: 4, baseDelayMs: 500, isMountedRef }
+        );
+      const knownClubUUID = resolveClubUUIDSync(clubId);
+      const earlyDetails = knownClubUUID ? readDetails(knownClubUUID) : null;
+      const { data: clubRow, error: clubError } = await retryFetch(
         () =>
           supabase
             .from('clubs')
             .select(
-              'id, club_id, name, slug, description, tagline, lobby_message, avatar_url, logo_url, banner_url, settings, member_count, online_count, owner_id, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next, spins_enabled, created_at, is_union, union_id, opening_checklist_started_at'
+              'id, club_id, name, slug, description, tagline, avatar_url, logo_url, banner_url, member_count, online_count, owner_id, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next, spins_enabled, created_at, is_union, union_id, opening_checklist_started_at'
             )
             .eq(clubCol, clubVal)
             .maybeSingle()
@@ -3048,7 +3062,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       );
 
       if (!getIsMounted()) return;
-      if (clubError || !clubData) {
+      if (clubError || !clubRow) {
         /* reportError only for an ACTUAL error - "no row matched" arrives as
            `clubError === null` and was being reported as a fault every time.
            And the toast only when there is nothing on screen: this same path
@@ -3078,7 +3092,18 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         return;
       }
 
+      const details = await (earlyDetails && knownClubUUID === clubRow.id
+        ? earlyDetails
+        : readDetails(clubRow.id));
       if (getIsMounted && !getIsMounted()) return;
+      // A read that failed is not a club with no message: keep the last answer.
+      if (details?.error) reportError(details.error, 'ClubHomePage.club_details');
+      const known = details?.error ? getClubHomeCache(clubId)?.club : details?.data;
+      const clubData = {
+        ...clubRow,
+        lobby_message: (known?.lobby_message ?? null) as string | null,
+        settings: (known?.settings ?? null) as Record<string, unknown> | null,
+      };
       setClub(clubData);
 
       // Pre-warm the single shared club_members lookup as soon as clubData.id is
