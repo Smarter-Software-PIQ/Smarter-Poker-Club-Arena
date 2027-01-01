@@ -81,7 +81,6 @@ import './HandDetailModal.css';
 import {
   blindLabel,
   gameTypeLabel,
-  money,
   moneyForHand,
   potShareLabels,
   stamp,
@@ -1133,19 +1132,22 @@ export function HandDetailModal({
    * record, so it opens this hand for anyone. If the record cannot be encoded
    * the copy is refused rather than quietly handing out the archive link.
    */
-  const sendableHandLink = (h: HandRecord): string | null => {
-    if (h.id === hand?.id && shortLink.url) return shortLink.url;
-    try {
-      const encoded =
-        h.id === hand?.id && shareSource
-          ? shareSource.encoded
-          : encodeHand(panelHandToShareable(h, h.tableName || 'Club Arena'));
-      return handShareLink(encoded, undefined, senderInvite);
-    } catch (error) {
-      reportError(error, 'HandDetailModal.sendableHandLink');
-      return null;
-    }
-  };
+  const sendableHandLink = useCallback(
+    (h: HandRecord): string | null => {
+      if (h.id === hand?.id && shortLink.url) return shortLink.url;
+      try {
+        const encoded =
+          h.id === hand?.id && shareSource
+            ? shareSource.encoded
+            : encodeHand(panelHandToShareable(h, h.tableName || 'Club Arena'));
+        return handShareLink(encoded, undefined, senderInvite);
+      } catch (error) {
+        reportError(error, 'HandDetailModal.sendableHandLink');
+        return null;
+      }
+    },
+    [hand?.id, senderInvite, shareSource, shortLink.url]
+  );
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyText = useCallback(
     async (kind: 'number' | 'link' | 'text', text: string): Promise<boolean> => {
@@ -1237,7 +1239,7 @@ export function HandDetailModal({
       const sent = await sendLink(hand, link);
       if (sent && made) shortLink.markSent();
     })();
-  }, [hand, sendLink, shortLink]);
+  }, [hand, sendLink, sendableHandLink, shortLink]);
 
   // Desktop keyboard shortcuts: Left/Right page hands, 1/2 switch tabs, R/S/L actions.
   const shortcutsRef = useRef({
