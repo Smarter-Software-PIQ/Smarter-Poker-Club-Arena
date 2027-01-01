@@ -1,0 +1,4 @@
+{
+  "_owner": "tickets/retired-100-chip-tickets-become-chips",
+  "functions": ["fn_ca_pay_retired_value_ticket_in_chips", "fn_ca_value_ticket_price_is_retired"]
+}
