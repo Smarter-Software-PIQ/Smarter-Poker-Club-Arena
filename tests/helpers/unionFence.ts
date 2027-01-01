@@ -39,7 +39,7 @@ const TABLES = `
   create table bbj_pools(id uuid default gen_random_uuid(), club_id uuid, union_id uuid, main_balance numeric default 0, backup_balance numeric default 0,
     promo_balance numeric default 0, status text, merged_into_pool_id uuid, updated_at timestamptz);
   create table bbj_payouts(id uuid, kind text); create table bbj_unclaimed_shares(pool_id uuid, payout_id uuid, amount numeric, paid_at timestamptz);
-  create table spin_bonus_pools(id uuid default gen_random_uuid(), club_id uuid unique, owner_kind text, balance numeric default 0, seeded_amount numeric default 0,
+  create table spin_bonus_pools(id uuid default gen_random_uuid(), club_id uuid not null unique, owner_kind text, balance numeric default 0, seeded_amount numeric default 0,
     required_seed_at_activation numeric default 0, seed_source_wallet text, offered_max_stake numeric default 0, is_active boolean default false, deactivated_at timestamptz,
     seed_returned_amount numeric default 0, seed_returned_at timestamptz, surplus_returned numeric default 0, updated_at timestamptz);
   create table spin_reserve_ledger(club_id uuid, kind text, amount numeric, balance_after numeric, note text);

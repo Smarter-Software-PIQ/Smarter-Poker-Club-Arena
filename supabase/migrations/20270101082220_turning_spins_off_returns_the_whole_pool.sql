@@ -271,6 +271,9 @@ BEGIN
   IF NOT v_stopped THEN
     RAISE EXCEPTION 'SPINS_OFF_PROBE_TOOK_NO_CLUB';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 COMMIT;
