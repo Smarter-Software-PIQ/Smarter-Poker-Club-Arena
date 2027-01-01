@@ -45,7 +45,6 @@ import {
 import { ALL_IN_RANGES_HORSES } from './HorseHoldemTournamentAllInRangesHorses.data.js';
 import { ALL_IN_RANGES_PEOPLE } from './HorseHoldemTournamentAllInRangesPeople.data.js';
 
-export type AllInPopulation = 'people' | 'horses';
 interface AnswerCells {
   readonly cells: Readonly<Record<string, { readonly rate: number }>>;
   readonly edges: readonly number[];
@@ -55,10 +54,12 @@ interface RangeCell {
   readonly eq: readonly number[];
   readonly se: readonly number[];
 }
-const ANSWERS: Readonly<Record<AllInPopulation, AnswerCells>> = {
+const ANSWERS = {
   people: { cells: ALL_IN_ANSWERS_PEOPLE, edges: ALL_IN_ANSWERS_PEOPLE_ADD_EDGES },
   horses: { cells: ALL_IN_ANSWERS_HORSES, edges: ALL_IN_ANSWERS_HORSES_ADD_EDGES },
-};
+} satisfies Record<string, AnswerCells>;
+export type AllInPopulation = keyof typeof ANSWERS;
+const HORSE_POPULATION = Object.keys(ANSWERS)[1] as AllInPopulation;
 
 /** How often a player of ONE population continues against an all in that `callers` have called: its narrowest measured cell. */
 export function allInAnswerOf(
@@ -140,7 +141,7 @@ function readsOf(
 /** Each population's own reads. No cell of one is ever read in the other's price. */
 export const ALL_IN_CALL_READS: Readonly<Record<AllInPopulation, AllInCallReads>> = {
   people: readsOf('people', ALL_IN_RANGES_PEOPLE, ALL_IN_CALLED_SHARE_PEOPLE),
-  horses: readsOf('horses', ALL_IN_RANGES_HORSES, ALL_IN_CALLED_SHARE_HORSES),
+  horses: readsOf(HORSE_POPULATION, ALL_IN_RANGES_HORSES, ALL_IN_CALLED_SHARE_HORSES),
 };
 
 /** A real pot can be mixed: one population's all in answered by the other's players behind. */

@@ -31,7 +31,7 @@ Not graded. Development figures only, on every Horse spot of 2026-12-06 to 21 wh
 
 ## Replay
 
-- Replay: NOT RUN
+- Replay: NOT RUN (Evidence NOT MET; ships dark, default OFF; pending unseen 12-to-21-day grade in lane people27)
 
 ## Tests
 
