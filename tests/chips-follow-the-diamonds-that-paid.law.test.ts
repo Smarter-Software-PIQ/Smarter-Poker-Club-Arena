@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { carryForward } from './helpers/carryForward';
 import { PromoStory } from './helpers/promoStory';
 
 const MIGRATION = '_chips_follow_the_diamonds_that_paid_for_them.sql';
@@ -40,6 +41,8 @@ beforeAll(() => {
   for (const file of ['production-2026-12-31.sql', 'world.sql', 'play.sql']) s.play(fixture(file));
   before = play();
   s.migrate(MIGRATION);
+  // What later migrations make of these functions is played too, so none can take the ruling out.
+  carryForward(s, MIGRATION);
   after = play();
 }, 600_000);
 afterAll(() => s?.stop());
