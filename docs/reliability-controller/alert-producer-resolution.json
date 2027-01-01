@@ -197,7 +197,7 @@
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
-      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files"
+      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files; its clone is neither shallow nor partial"
     },
     "meta-oauth-canary": {
       "kind": "twin-event",

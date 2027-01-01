@@ -93,6 +93,9 @@ export function pageProblems({
   drawn = false,
 }) {
   const problems = [];
+  // The player's first run (2027-01-01) read the terms window 56 times and called
+  // every page behind it fine.
+  if (headings.includes(TERMS)) problems.push('the terms window is in front of it');
   if (leads !== null && landed !== (leads ?? path))
     problems.push(`it led to ${landed || 'the club'}`);
   if (loading) problems.push(`it never finished loading: ${loading}`);
@@ -144,19 +147,22 @@ export async function signedInPage(browser, { session, origin, browserId, viewpo
     },
   });
   const page = await context.newPage();
-  await page.addLocatorHandler(
-    page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
-    async () => {
-      await page
-        .getByRole('checkbox', {
-          name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
-          exact: true,
-        })
-        .check();
-      await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
-    }
-  );
+  await page.addLocatorHandler(termsWindow(page), () => acceptTerms(page));
   return page;
+}
+
+const TERMS = 'Terms Of Service';
+const termsWindow = (page) => page.getByRole('heading', { name: TERMS, exact: true });
+
+/** New terms are read and agreed to when they are shown, as the person would. */
+async function acceptTerms(page) {
+  await page
+    .getByRole('checkbox', {
+      name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
+      exact: true,
+    })
+    .check();
+  await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
 }
 
 /** How a page says, properly, that it is not this person's. */
@@ -204,7 +210,11 @@ export async function openOwnerPages({
   const names = [clubId];
   const withinClub = (at) => {
     const [, name, rest] = at.match(/\/hub\/club-arena\/clubs\/([^/]+)(.*)$/) ?? [];
-    if (!name) return at;
+    // Another page of the app that names this club, such as its invitation.
+    if (!name)
+      return at.startsWith(`${base}/`) && at.split('/').some((part) => names.includes(part))
+        ? at.slice(base.length)
+        : at;
     if (names.length === 1 && name !== clubId) names.push(name);
     return names.includes(name) ? rest.replace(/\/$/, '') : at;
   };
@@ -227,6 +237,14 @@ export async function openOwnerPages({
         await page.waitForTimeout(1000);
         const text = await page.locator('body').innerText();
         loading = stillLoading(text);
+        // Reading a page does not set off signedInPage's handler: only an action
+        // does, and a click that is only tried is one. Agreeing here as well asked
+        // twice, and the second one waited for a window the first had closed.
+        if (await termsWindow(page).isVisible()) {
+          await page.locator('body').click({ trial: true, position: { x: 1, y: 1 } });
+          last = null;
+          continue;
+        }
         if (!loading && text === last) break;
         last = text;
       }
