@@ -369,11 +369,8 @@ describe('Rewards page account ownership', () => {
       </MemoryRouter>
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Send' }));
-    await waitFor(() =>
-      expect((screen.getByLabelText('Recipient') as HTMLInputElement).disabled).toBe(false)
-    );
     fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: 'pl' } });
-    fireEvent.click(screen.getByRole('option', { name: 'Player' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Player' }));
     fireEvent.change(screen.getByLabelText('Amount (Diamonds)'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' }));
     expect(fixtures.confirm).toHaveBeenCalledTimes(1);
@@ -399,11 +396,8 @@ describe('Rewards page account ownership', () => {
     );
     const send = async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Send' }));
-      await waitFor(() =>
-        expect((screen.getByLabelText('Recipient') as HTMLInputElement).disabled).toBe(false)
-      );
       fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: 'pl' } });
-      fireEvent.click(screen.getByRole('option', { name: 'Player' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Player' }));
       fireEvent.change(screen.getByLabelText('Amount (Diamonds)'), { target: { value: '5' } });
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' })));
     };

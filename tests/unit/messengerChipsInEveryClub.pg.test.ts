@@ -290,6 +290,30 @@ describe('which clubs the chat offers', () => {
     expect(clubs(db, AGENT, PLAYER)).toEqual([]);
   });
 
+  it('names a club exactly when that person’s record opens there for this viewer', () => {
+    const db = world();
+    suspend(db, CO_OWNER, SIBLING);
+    suspend(db, PLAYER, SIBLING);
+    const open = [KINGS, ALONE, SIBLING];
+    for (const viewer of people)
+      for (const peer of people.filter((one) => one !== viewer)) {
+        const access = db.one(
+          signedIn(
+            viewer,
+            `string_agg(public.ca_club_roster_access(c::uuid, '${peer}'), ',' ORDER BY n)
+             FROM unnest(ARRAY['${open.join("','")}']) WITH ORDINALITY x(c, n)`
+          )
+        );
+        const named = JSON.parse(
+          db.one(signedIn(viewer, `public.fn_messenger_chip_clubs('${peer}')`))
+        ) as Array<{ club_id: string }>;
+        const records = open.filter((_, i) => /staff|downline/.test(access.split(',')[i]));
+        expect(named.map((one) => one.club_id).sort(), `${viewer} about ${peer}`).toEqual(
+          records.sort()
+        );
+      }
+  }, 60_000);
+
   it('answers nobody who is signed out', () => {
     const db = world();
     const call = `public.fn_messenger_chip_clubs('${PLAYER}')`;

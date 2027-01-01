@@ -545,6 +545,25 @@ describe('which club the chips belong to', () => {
     expect(clubInPath(undefined)).toBeNull();
   });
 
+  it('tells the chat which club its player record opens in, and takes it back', async () => {
+    both();
+    const onClub = vi.fn();
+    const at = (conversation: object) => (
+      <MessengerChips db={db} viewer={viewer} conversation={conversation} onClub={onClub} />
+    );
+    const said = () => onClub.mock.calls.at(-1)?.[0];
+    const view = render(at(peer()));
+    const select = await chooser();
+    expect(said()).toBeNull();
+    fireEvent.change(select, { target: { value: ALONE } });
+    expect(said()).toEqual({ viewerId: viewer, playerId: recipient, clubId: ALONE });
+    fireEvent.change(select, { target: { value: KINGS_CLUB_UUID } });
+    expect(said()).toMatchObject({ clubId: KINGS_CLUB_UUID });
+    view.rerender(at({ ...peer(), is_group: true }));
+    expect(said()).toBeNull();
+    await act(async () => {});
+  });
+
   it('shows nothing with no club, and says so when the clubs could not be read', async () => {
     clubs = [];
     const view = render(chat());

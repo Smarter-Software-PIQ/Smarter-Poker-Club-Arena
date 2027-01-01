@@ -6,38 +6,61 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SmarterPokerAd from '../src/components/lobby/SmarterPokerAd';
 import { InTabLobbyContext } from '../src/context/InTabLobbyContext';
+import { masterBus } from '../src/core/MasterBus';
+import { AdService } from '../src/services/AdService';
 import {
+  forgetSmarterPokerAdsForTests,
+  LOBBY_ADS_KEY,
   nextSmarterPokerAd,
   SMARTER_POKER_AD_KEY,
   SMARTER_POKER_ADS,
+  smarterPokerAdsFor,
 } from '../src/lib/smarterPokerAds';
 
-const magazine = vi.hoisted(() => ({ answer: vi.fn() }));
-vi.mock('../src/lib/supabase', () => {
-  const query: Record<string, unknown> = {};
-  for (const step of ['select', 'eq', 'order', 'limit']) query[step] = () => query;
-  query.maybeSingle = () => magazine.answer();
-  return { supabase: { from: () => query } };
+const db = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
+vi.mock('../src/lib/supabase', () => ({
+  supabase: {
+    rpc: db.rpc,
+    from: db.from,
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'me' } } }, error: null }) },
+  },
+}));
+const native = vi.hoisted(() => ({ leaveForHub: vi.fn(), on: false }));
+vi.mock('../src/lib/openExternal', () => ({ leaveForHub: native.leaveForHub }));
+vi.mock('../src/lib/appBase', async (original) => {
+  const real = await original<typeof import('../src/lib/appBase')>();
+  return {
+    ...real,
+    get IS_NATIVE_BUILD() {
+      return native.on;
+    },
+    isNativePlatform: () => native.on,
+  };
 });
 
 const ROOT = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 const ART = 'src/assets/smarter-poker-ads';
-/** Dan's own pictures, sent 2027-01-01 11:00 Chicago, at the size he asked for at 11:18. */
+/** Dan's own nine pictures (2027-01-01 11:00 Chicago, at the size he asked for), the five drawn to match, and the December cover. The line under each title is printed by the lobby. */
 const APPROVED: Record<string, string> = {
-  'bankroll-manager.webp': '9a3804aefc06010552eb8348c624146a3a05b75a048d9e9052ab6c0499e36a94',
-  'breaking-news.webp': '765b6f2fa7ce4a9c21571576b2b9955b3198396d21bf354dd9f3c3b628373dbc',
-  'daily-trivia.webp': 'd533617d39f2103517336763ebbb5dec55c99439750401e01715cf2654d9eaf5',
-  'magazine-later.webp': '0fe263458a6451ba7d8cd5347c22b064ab66534508ec4d14a9f58c818a409c4f',
-  'magazine.webp': '0612d341ad003355bae87724517238b418d8c60564d663968cfaf1b989155d9c',
-  'personal-assistant.webp': '9bc3fdc63cfad09ae18ba83d5d40d31e35e99130deca2e27ea1cdfed94d905c7',
-  'poker-near-me.webp': '4e37f60f6cb395f59ffa4c819983f70d65f93a86c894551dd8ce5b02c9d591b1',
-  'social-media.webp': '88dae3e5cf127bb3c4550a50b95991816e5c1ab0a5101eb904ed0ff99f387aa5',
-  'training-games.webp': 'f6f5afdbaed4c673830467cba7e8973d892580f45d93e65c916ce688975f3b8b',
-  'video-library.webp': '140ac891c7a35a8a3bef9156b4d8554e7a50d795d6546059aeb343f7b8279ae4',
+  'bankroll-manager.webp': 'b66268e6f95a2a4ed8b952a92d565e2a8eb33737c30a3c0a580a3d4ed2a18fb3',
+  'breaking-news.webp': 'fd2308c55f25515878bbfef076c03b98b33f9d363a5dcb8f20fd3a25a4cb3948',
+  'club-commander.webp': '512008ed339a04c5d0274e759d5e1ea45714f72f1cb680c590a3f5f3d30e79b9',
+  'daily-trivia.webp': 'a36d1eb85ae02f1c59a13ab034b9fb903adeebf53173839513c3cebabbaa864a',
+  'diamond-store.webp': 'e843c99ae7aa1428aeac3aeb37c26bdf8de031d7b7eb131d72a9fd8766fb80d7',
+  'home-games.webp': 'ce18df26dc965f1f3dfb3d21f56fdf087652f86649da07fa87a541425bb04fe2',
+  'magazine-cover.webp': 'ac89bd526f8757406c2e17ed2309677ff293f01a5d75ce560d1e4a46b86bc805',
+  'magazine.webp': 'f5f42004a9e41a5ae691e806ee4ee329b30c8fed7ed6d5eb804c923939b410ba',
+  'personal-assistant.webp': '5d6a2cd686c495a5956ea455c3d35431627151c584ed6e0b958d9a06d4a1554a',
+  'poker-academy.webp': '2a6f87704e5e24ae81b2cbd919cdb32c733ea97ce92a2bca23858e07b0ced9f2',
+  'poker-near-me.webp': 'db4b81d61a90e04d5dd6129224c70acef51161f581ed86815f830df6651159c0',
+  'preflop-charts.webp': 'bc7b0e00ad5f33683195d7adad7fa176025bb3d7ef54fd3d1ec2247c6ba063d3',
+  'social-media.webp': '94a615afc5a3aa33da39b6c17468d0ec69dfd3a8b4ca3d453129580a5b039dc9',
+  'training-games.webp': '02a93d37a115ad6774e97df8a5f65d9ac69dcaee5ca3122ccb036d4c44eeeb20',
+  'video-library.webp': 'ec74da3b7ccf49ee078e9893c6b36430d20fb268146e9845493df6900748bbd8',
 };
 const PAGES = [
   ['daily-trivia', '/hub/trivia/daily'],
@@ -49,23 +72,61 @@ const PAGES = [
   ['breaking-news', '/hub/news'],
   ['social-media', '/hub/social-media'],
   ['video-library', '/hub/video-library'],
+  ['poker-academy', '/hub/training/academy'],
+  ['preflop-charts', '/hub/preflop-charts'],
+  ['home-games', '/hub/home-games'],
+  ['club-commander', '/hub/commander'],
+  ['diamond-store', '/hub/diamond-store'],
 ];
+const LAST = PAGES[PAGES.length - 1][0];
 
 const ad = () => screen.getByTestId('smarter-poker-ad');
-const after = (id: string) => window.localStorage.setItem(SMARTER_POKER_AD_KEY, id);
+const after = (id: string) => {
+  window.sessionStorage.clear();
+  window.localStorage.setItem(SMARTER_POKER_AD_KEY, id);
+};
 const restore = (persisted: boolean) =>
   act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted })));
 
+/** A row as fn_lobby_ads returns it. */
+const row = (id: string, extra = {}) => ({
+  id: `ad-${id}`,
+  key: `feature_${id.replace(/-/g, '_')}`,
+  title: id,
+  words: null,
+  line: null,
+  path: PAGES.find(([page]) => page === id)?.[1] ?? '/hub/news',
+  image: null,
+  issue: null,
+  cover: null,
+  used: false,
+  ...extra,
+});
+const keep = (rows: unknown[], at = Date.now(), userId = 'me') => {
+  window.localStorage.setItem(LOBBY_ADS_KEY, JSON.stringify({ userId, at, rows }));
+  forgetSmarterPokerAdsForTests();
+};
+
+beforeEach(() => {
+  forgetSmarterPokerAdsForTests();
+  db.rpc.mockResolvedValue({ data: [], error: null });
+  db.from.mockReturnValue({ insert: async () => ({ error: null }) });
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  magazine.answer.mockReset();
+  native.on = false;
+  native.leaveForHub.mockReset();
+  delete document.body.dataset.caLiveTables;
+  db.rpc.mockReset();
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 
 describe('what the ad shows', () => {
-  it('carries the nine features, Trivia first, each opening its own page', () => {
+  it('carries every feature, Trivia first, each opening its own page', () => {
     expect(SMARTER_POKER_ADS.map((entry) => [entry.id, entry.path])).toEqual(PAGES);
   });
 
@@ -78,17 +139,19 @@ describe('what the ad shows', () => {
     }
   });
 
-  it('sits right under Club Promotions as a slim strip that nothing sweeps across', () => {
+  it('sits right under the Bad Beat Jackpot, as long as the other frames, and nothing sweeps across it', () => {
     expect(read('src/pages/ClubHomePage.tsx')).toMatch(
-      /<ClubPromotionsPill [^>]*\/>\}\s*<SmarterPokerAd userId=\{currentUserId\} \/>/
+      /<ClubJackpotAmount [^>]*\/>\s*\)\}\s*<\/button>\s*\)\}\s*<SmarterPokerAd userId=\{currentUserId\} clubId=\{resolvedClubId\} \/>/
     );
     const css = read('src/components/lobby/SmarterPokerAd.css');
     expect(css.match(/aspect-ratio: [^;]+/g)).toEqual(['aspect-ratio: 8 / 1']);
+    expect(css.slice(0, css.indexOf('}'))).toMatch(/\bwidth: 100%/);
+    expect(css.slice(0, css.indexOf('}'))).not.toMatch(/max-width|margin|justify-self/);
     expect(css).not.toMatch(/animation|@keyframes|::after|::before|object-fit: cover/);
   });
 
   it('is there when Trivia cannot be read, and has nothing that closes it', async () => {
-    after('video-library');
+    after(LAST);
     const fetched = vi.fn().mockRejectedValue(new Error('offline'));
     vi.stubGlobal('fetch', fetched);
     render(<SmarterPokerAd userId={null} />);
@@ -100,7 +163,7 @@ describe('what the ad shows', () => {
 
 describe('when it changes', () => {
   it('shows every feature once before any repeats, one per visit', () => {
-    after('video-library');
+    after(LAST);
     const ids = PAGES.map(([id]) => id);
     expect([...ids, ids[0]].map(() => nextSmarterPokerAd().id)).toEqual([...ids, ids[0]]);
   });
@@ -110,8 +173,24 @@ describe('when it changes', () => {
       throw new Error('refused');
     };
     vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse });
+    vi.stubGlobal('sessionStorage', { getItem: refuse, setItem: refuse });
     const first = nextSmarterPokerAd().id;
     expect(nextSmarterPokerAd().id).not.toBe(first);
+  });
+
+  it('stays on the same ad when the app restarts itself, and moves on at a real reload', () => {
+    after('poker-near-me');
+    forgetSmarterPokerAdsForTests();
+    expect(nextSmarterPokerAd().id).toBe('training-games');
+    // Seen on a real iPhone: the shared memory was old, and the restart changed the ad mid-tap.
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'daily-trivia');
+    window.history.replaceState(null, '', `/?_cb=${Date.now()}`);
+    forgetSmarterPokerAdsForTests();
+    expect(nextSmarterPokerAd().id).toBe('training-games');
+    expect(nextSmarterPokerAd().id).toBe('bankroll-manager');
+    window.history.replaceState(null, '', `/?_cb=${Date.now() - 60_000}`);
+    forgetSmarterPokerAdsForTests();
+    expect(nextSmarterPokerAd().id).toBe('personal-assistant');
   });
 
   it('moves on when the lobby opens again and when Back restores it, never while looking', () => {
@@ -129,60 +208,156 @@ describe('when it changes', () => {
     expect(ad().getAttribute('data-ad')).toBe('bankroll-manager');
   });
 
-  it('opens its own browser tab beside live tables, and moves on at the return', () => {
-    after('breaking-news');
-    render(
-      <InTabLobbyContext.Provider value={{ openTournament: () => false }}>
-        <SmarterPokerAd userId={null} />
-      </InTabLobbyContext.Provider>
-    );
-    expect(ad().getAttribute('target')).toBe('_blank');
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(ad().getAttribute('data-ad')).toBe('social-media');
-    ad().addEventListener('click', (event) => event.preventDefault());
-    fireEvent.click(ad());
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(ad().getAttribute('data-ad')).toBe('video-library');
+  it('shows what this player has not tried first, then the rest', () => {
+    keep([row('daily-trivia', { used: true }), row('magazine'), row('home-games')]);
+    expect(smarterPokerAdsFor('me').map((entry) => entry.id)).toEqual([
+      'magazine',
+      'home-games',
+      'daily-trivia',
+    ]);
+    // Somebody else on this device gets their own list, never this one.
+    expect(smarterPokerAdsFor('another')).toBe(SMARTER_POKER_ADS);
   });
 });
 
-describe('the magazine ad follows the newest published issue', () => {
-  const issue = (issue_period: string, extra = {}) => ({
-    data: {
-      slug: issue_period,
-      issue_period,
-      cover_image_url: 'https://smarter.poker/january.jpg',
-      ...extra,
-    },
-    error: null,
-  });
-  async function open(answer: unknown) {
-    magazine.answer.mockResolvedValue(answer);
-    after('daily-trivia');
-    render(<SmarterPokerAd userId={null} />);
-    await act(async () => undefined);
-  }
+describe('a tap never closes what is running', () => {
+  const tap = () => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    // jsdom cannot change page: stop it after the ad has decided.
+    window.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    let kept = false;
+    const stop = event.preventDefault.bind(event);
+    event.preventDefault = () => {
+      kept = true;
+      stop();
+    };
+    act(() => void ad().querySelector('img')!.dispatchEvent(event));
+    return kept;
+  };
 
-  it('shows and opens a later issue without a release', async () => {
-    await open(issue('2027-01'));
-    expect(ad().getAttribute('href')).toBe(location.origin + '/hub/magazine/2027-01');
-    expect(ad().getAttribute('aria-label')).toBe('Poker Magazine: Read The January Issue');
-    expect(ad().textContent).toBe('Read The January Issue');
-    expect(ad().querySelector('.smarter-poker-ad__cover')?.getAttribute('src')).toBe(
-      'https://smarter.poker/january.jpg'
+  it('opens in the lobby tab on screen, and names the club to come back to', () => {
+    after('breaking-news');
+    const openHub = vi.fn(() => true);
+    render(
+      <InTabLobbyContext.Provider value={{ openHub, openTournament: () => false, goBack: vi.fn() }}>
+        <SmarterPokerAd userId={null} clubId="club-1" />
+      </InTabLobbyContext.Provider>
     );
+    tap();
+    expect(openHub).toHaveBeenCalledWith('/hub/social-media?backToClub=club-1');
+  });
+
+  it('opens beside live tables when it is not in a lobby tab', () => {
+    after('breaking-news');
+    document.body.dataset.caLiveTables = '2';
+    const emit = vi.spyOn(masterBus, 'emit').mockImplementation(() => undefined as never);
+    const onOpen = vi.fn();
+    render(<SmarterPokerAd userId={null} onOpen={onOpen} />);
+    tap();
+    expect(emit).toHaveBeenCalledWith('OPEN_HUB_TAB', { path: '/hub/social-media' });
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it('opens over the phone app, which stays where it was', () => {
+    native.on = true;
+    after('breaking-news');
+    render(<SmarterPokerAd userId={null} />);
+    tap();
+    expect(native.leaveForHub).toHaveBeenCalledWith('/hub/social-media');
+  });
+});
+
+describe('every view and tap is counted', () => {
+  it('counts the ad on screen once it knows its row, and a tap before the page leaves', async () => {
+    after('breaking-news');
+    db.rpc.mockResolvedValue({ data: [row('social-media')], error: null });
+    const seen = vi.spyOn(AdService, 'logImpression').mockImplementation(() => undefined);
+    const tapped = vi.spyOn(AdService, 'logLeavingClick').mockImplementation(() => undefined);
+    render(<SmarterPokerAd userId="me" clubId="club-1" />);
+    await vi.waitFor(() =>
+      expect(seen).toHaveBeenCalledWith({ adId: 'ad-social-media' }, 'lobby_feature', 'club-1')
+    );
+    ad().addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(ad());
+    expect(tapped).toHaveBeenCalledWith(
+      { adId: 'ad-social-media' },
+      'lobby_feature',
+      'me',
+      'club-1'
+    );
+  });
+
+  it('sends the tap in a request the page change cannot cancel', () => {
+    expect(read('src/services/AdService.ts')).toMatch(
+      /logLeavingClick[\s\S]*?rest\/v1\/ad_event[\s\S]*?keepalive: true/
+    );
+  });
+});
+
+describe('what each ad says is current', () => {
+  const only = (id: string, extra: object, at?: number) => {
+    keep([row(id, extra)], at);
+    return smarterPokerAdsFor('me')[0];
+  };
+
+  it('prints a live line while it is fresh and its usual one afterwards', () => {
+    const line = { line: 'big news \u2014 a winner' };
+    expect(only('breaking-news', line).line).toBe('Big News - A Winner');
+    expect(only('breaking-news', line, Date.now() - 4 * 3600_000).line).toBe(
+      'Follow The Poker World'
+    );
+  });
+
+  it('follows the newest magazine issue, and drops a cover that will not load', () => {
+    const january = {
+      issue: '2027-01',
+      path: '/hub/magazine/2027-01',
+      cover: 'https://smarter.poker/january.jpg',
+    };
+    keep([row('magazine', january)]);
+    render(<SmarterPokerAd userId="me" />);
+    expect(ad().getAttribute('href')).toBe(location.origin + '/hub/magazine/2027-01');
+    expect(ad().getAttribute('aria-label')).toBe('Magazine: Read The January Issue');
     fireEvent.error(ad().querySelector('.smarter-poker-ad__cover')!);
     expect(ad().querySelector('.smarter-poker-ad__cover')).toBeNull();
     expect(ad().textContent).toBe('Read The January Issue');
   });
 
-  it.each([
-    ['the painted issue is the newest', issue('2026-12')],
-    ['nothing could be read', { data: null, error: { message: 'down' } }],
-    ['the month is not one', issue('2027-13')],
-  ])('keeps the painted issue when %s', async (_, answer) => {
-    await open(answer);
-    expect(ad().getAttribute('href')).toBe(location.origin + '/hub/magazine/2026-12');
+  it.each([null, '2027-13'])('keeps the built-in December ad when the issue is %s', (issue) => {
+    const entry = only('magazine', { issue, path: '/hub/magazine' });
+    expect([entry.path, entry.line]).toEqual(['/hub/magazine/2026-12', 'Read The December Issue']);
+  });
+
+  it('shows a picture staff uploaded without printing over it, and never one from elsewhere', () => {
+    keep([row('winter', { image: '/ad-creatives/house/winter.webp', words: 'Winter Series' })]);
+    render(<SmarterPokerAd userId="me" />);
+    expect(ad().querySelector('img')!.getAttribute('src')).toBe(
+      location.origin + '/ad-creatives/house/winter.webp'
+    );
     expect(ad().textContent).toBe('');
+    keep([row('winter', { image: 'https://elsewhere.example/x.webp' })]);
+    expect(smarterPokerAdsFor('me')).toBe(SMARTER_POKER_ADS);
+  });
+
+  it('never opens a page outside the World Hub', () => {
+    expect(only('home-games', { path: '//elsewhere.example' }).path).toBe('/hub/home-games');
+  });
+
+  it('keeps the ad on screen when the list cannot be read', async () => {
+    after(LAST);
+    db.rpc.mockResolvedValue({ data: null, error: { message: 'down' } });
+    render(<SmarterPokerAd userId="me" />);
+    await vi.waitFor(() => expect(db.rpc).toHaveBeenCalledWith('fn_lobby_ads'));
+    expect(ad().getAttribute('data-ad')).toBe('daily-trivia');
+  });
+});
+
+describe('where else it shows', () => {
+  it('is on the session result and on the card of a knocked-out player', () => {
+    expect(read('src/components/session/SessionSummaryHost.tsx')).toMatch(
+      /<SmarterPokerAd [^>]*onOpen=\{close\}/
+    );
+    const card = read('src/components/tournament/TournamentRankingCard.tsx');
+    expect(card.match(/knockedOut && \(\s*<SmarterPokerAd/g)).toHaveLength(2);
   });
 });
