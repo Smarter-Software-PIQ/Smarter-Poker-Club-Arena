@@ -137,12 +137,16 @@ BEGIN
     RAISE EXCEPTION 'cover alert probe: the CLASS 5B UPDATE still names a resolver variable';
   END IF;
 
+  -- At most fifty settled events, each looked up by key: never a scan.
   SELECT s.tournament_id INTO v_settled
-    FROM public.tournament_terminal_settlements s
-    JOIN public.tournaments t ON t.id = s.tournament_id AND t.status = 'COMPLETED'
-    JOIN public.tournament_escrow e ON e.tournament_id = s.tournament_id
-   WHERE e.terminal_closed_at IS NOT NULL
-     AND COALESCE(e.prize_balance, 0) = 0 AND COALESCE(e.bounty_balance, 0) = 0
+    FROM (SELECT x.tournament_id FROM public.tournament_terminal_settlements x LIMIT 50) s
+   CROSS JOIN LATERAL (
+     SELECT 1 FROM public.tournaments t
+      WHERE t.id = s.tournament_id AND t.status = 'COMPLETED' LIMIT 1) done
+   CROSS JOIN LATERAL (
+     SELECT 1 FROM public.tournament_escrow e
+      WHERE e.tournament_id = s.tournament_id AND e.terminal_closed_at IS NOT NULL
+        AND COALESCE(e.prize_balance, 0) = 0 AND COALESCE(e.bounty_balance, 0) = 0 LIMIT 1) paid
    LIMIT 1;
   SELECT t.id INTO v_active FROM public.tournaments t
    WHERE t.status IN ('RUNNING', 'REGISTERING') LIMIT 1;
