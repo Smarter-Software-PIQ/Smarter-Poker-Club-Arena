@@ -33,6 +33,10 @@ import { allInFourBetRangeCells } from './holdem-tournament-all-in-four-bet-rang
 import { raiseDefencePeopleCells } from './holdem-tournament-raise-defence-people-fit.mjs';
 import { satOutFoldShareCells, satOutFoldShareRecent } from './sat-out-seat-fold-share-fit.mjs';
 import { openAnswerCells } from './holdem-tournament-people-open-answer-fit.mjs';
+import {
+  twoPopulationCells,
+  twoPopulationRecent,
+} from './holdem-tournament-all-in-two-populations-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -757,6 +761,45 @@ const ppFile = (live) => live.replace(/\.data\.ts$/, '.perPlayer.data.ts');
  * cells(table): { cell: { value, n } }; recent(ctx, refit, cells): { cell: { n, players, value, se, topShare,
  * dominated, unit } }; rowAdapter: a drift-lib adapter whose answers give the per-person error directly.
  */
+/** One of the four tables of holdem-tournament-all-in-two-populations-fit.mjs. */
+const twoPopulationFit = (part, population, originalWindow) => {
+  const Who = population === 'people' ? 'People' : 'Horses';
+  const file = `HorseHoldemTournamentAllIn${part === 'answers' ? 'Answers' : 'Ranges'}${Who}.data.ts`;
+  return {
+    table: `src/engine/${file}`,
+    kind:
+      part === 'answers'
+        ? 'nlh-tournament-all-in-answers'
+        : population === 'people'
+          ? 'nlh-shown'
+          : 'nlh-tournament-first-in',
+    unit: 'person (nobody over a fifth of a cell of answers; each player once in a range)',
+    generator: 'scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs',
+    originalWindow,
+    steps: (ctx) => [
+      tsx([
+        '../scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs',
+        part,
+        '--population',
+        population,
+        '--horses',
+        ctx.horses,
+        '--pages',
+        ctx.pages,
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+        '--out',
+        join(ctx.work, file),
+      ]),
+    ],
+    output: file,
+    cells: (m) => twoPopulationCells(m, part),
+    recent: (ctx, refit, cells) => twoPopulationRecent(cells, refit, part),
+  };
+};
+
 export const MEASURED_TABLE_FITS = Object.freeze({
   'all-in-or-fold-ranges': {
     table: 'src/engine/HorseAllInOrFoldRanges.data.ts',
@@ -1879,6 +1922,27 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => allInAnswerCells(m),
     recent: (ctx, refit, cells) => allInAnswerRecent(cells, refit),
   },
+  // people27 (2026-12-27): the all-in call priced for people and for Horses apart: four tables, one population each.
+  'holdem-tournament-all-in-answers-people': twoPopulationFit('answers', 'people', {
+    from: '2026-10-01T06:00:00Z',
+    to: '2026-12-25T06:00:00Z',
+    how: 'declared before a cell was read (lane people27 DEFS-C): Oct 1 to Dec 24 end, Chicago; hands with a person seated, all before the grade window',
+  }),
+  'holdem-tournament-all-in-answers-horses': twoPopulationFit('answers', 'horses', {
+    from: '2026-12-04T06:00:00Z',
+    to: '2026-12-21T17:40:00Z',
+    how: "declared at the fit (lane people27 DEFS-C): the predecessor's own window and pages, Horses' answers only",
+  }),
+  'holdem-tournament-all-in-ranges-people': twoPopulationFit('ranges', 'people', {
+    from: '2026-11-07T06:00:00Z',
+    to: '2026-12-25T06:00:00Z',
+    how: 'declared before a cell was read (lane people27 DEFS-C): Nov 7 to Dec 24 end, Chicago, the 192 pages of lane nlh32 (kind nlh-shown)',
+  }),
+  'holdem-tournament-all-in-ranges-horses': twoPopulationFit('ranges', 'horses', {
+    from: '2026-12-01T06:00:00Z',
+    to: '2026-12-25T06:00:00Z',
+    how: 'declared at the fit (lane people27 DEFS-C, DEFS-D): re-jams Dec 1 to 24 (lane nlh31), first-in all ins of the event hands of Dec 4 to 21',
+  }),
   'holdem-tournament-cold-call-behind': {
     table: 'src/engine/HorseHoldemTournamentColdCallBehind.data.ts',
     kind: 'nlh-tournament-first-in-all-in',
