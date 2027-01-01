@@ -29,7 +29,10 @@ describe('the World Hub strip opens on the club you play in', () => {
     expect(body).toMatch(
       /SELECT s\.club_id, statement_timestamp\(\) FROM public\.table_seats s\s+WHERE s\.user_id = p_user_id AND s\.left_at IS NULL/
     );
-    expect(body).toMatch(/ORDER BY tp\.registered_at DESC NULLS LAST LIMIT 1/);
+    // Per club still joined: one newest entry overall may be from a club since left.
+    expect(body).toMatch(
+      /SELECT tp\.club_id, max\(tp\.registered_at\)[\s\S]*?tp\.club_id IN \(SELECT m\.club_id FROM public\.club_members m\s+WHERE m\.user_id = p_user_id AND m\.membership_lifecycle_status = 'active'\)\s+GROUP BY tp\.club_id/
+    );
   });
   it('counts a game that names both its club and its union once', () => {
     const games = /games AS MATERIALIZED \(([\s\S]*?)\), open_tables/.exec(body)![1];
@@ -61,6 +64,12 @@ describe('the World Hub strip opens on the club you play in', () => {
       /c\.role IN \('owner','co_owner','admin'\) OR \(\s+public\.fn_club_cashier_can_transact\(cr\.club_id, p_user_id, cr\.player_id\)\s+AND NOT EXISTS \(SELECT 1 FROM public\.club_cashout_escalations x WHERE x\.cashout_id = cr\.id\)\s+AND NOT public\.fn_ca_is_promo_only_player/
     );
     expect(body).toContain('cr.player_id <> p_user_id');
+  });
+  it('counts the cash outs of the one club the box opens', () => {
+    expect(body).toMatch(
+      /SELECT club_id, count\(\*\) FILTER \(WHERE mine\) AS to_me, count\(\*\) AS waiting\s+FROM pending GROUP BY club_id/
+    );
+    expect(body).toMatch(/FROM requests_club c LEFT JOIN requests r ON r\.club_id = c\.id/);
   });
   it('says who manages, and the agent screen opens on the queue the Hub links to', () => {
     expect(body).toContain("'staff', c.staff");
