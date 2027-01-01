@@ -692,6 +692,14 @@ describe('a club is never stuck with Horses in it', () => {
     expect(
       c.refusal(`INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${CLUB}');`)
     ).toContain("This Club's Horses Are Still Out With Its Chips");
+    // Its chair is empty, its visit is over, and a credit came before its membership had ended.
+    c.leave(c.seated()[0]);
+    c.engine(`BEGIN; SELECT public.fn_ca_declare_ledger('refund','table_stack','${TABLE}');
+      UPDATE public.club_members SET chip_balance = chip_balance + 3 WHERE is_bot; COMMIT;`);
+    expect(c.state()).toMatchObject({ playing: 0 });
+    expect(
+      c.refusal(`INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${CLUB}');`)
+    ).toContain("This Club's Horses Are Still Out With Its Chips");
   });
 
   it('a club that may no longer have Horses loses them without being asked', () => {

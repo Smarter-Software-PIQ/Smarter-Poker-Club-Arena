@@ -45,7 +45,7 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_late_credit()'::regprocedure)) = 'a09a797890c5d1e654dd2c11256794bc'
 -- @live-proof: md5(pg_get_functiondef('public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)'::regprocedure)) = '858bd81598d4d274a464e7559a8b4309'
 -- @live-proof: md5(pg_get_functiondef('public.fn_seed_horses_to_floor(uuid,numeric)'::regprocedure)) = '0e711045098dcca9ad15e56c05c463d8'
--- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '626cd5267ab3fcf5509ee14e04448696'
+-- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '2e3d417f8f203400a1d70686a6f7d82d'
 -- @live-proof: md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) = '827e43fc7cc35053e98ac3fe80f3c982'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.played_club_close_reason(uuid)'::regprocedure)) = 'ce9c628ace7cb704e2deaffc2f25bc3b'
 -- @live-proof: md5(pg_get_functiondef('public.fn_require_explicit_club_membership_source()'::regprocedure)) = '06eb487b1f2315506f39633e511597dd'
@@ -1602,7 +1602,9 @@ BEGIN
 
   -- CHIPS OUT WITH THE CLUB'S HORSES ARE THE CLUB'S OWN (owner order, 2027-01-01). Asking to join sent them home; the
   -- join waits for the last of them to bring its chips back to the bank.
-  IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = NEW.club_id AND v.status = 'open') THEN
+  IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v
+               LEFT JOIN public.club_members m ON m.club_id = v.club_id AND m.user_id = v.horse_id
+              WHERE v.club_id = NEW.club_id AND (v.status = 'open' OR m.chip_balance > 0 OR m.promo_balance > 0)) THEN
     RAISE EXCEPTION USING
       ERRCODE = 'check_violation',
       MESSAGE = 'This Club''s Horses Are Still Out With Its Chips.',
