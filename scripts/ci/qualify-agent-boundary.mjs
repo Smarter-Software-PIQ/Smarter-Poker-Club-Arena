@@ -23,7 +23,20 @@ async function request(path,{method='GET',body,key=service,jwt=service,allowFail
   : jwt===anon && key===anon ? {...common,apikey:key}
   : {...common,apikey:key,Authorization:`Bearer ${jwt}`};
  const r=await fetch(base+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
- const text=await r.text();const data=text?JSON.parse(text):null;
+ const text=await r.text();
+ let data=null;
+ if(text) {
+  if(/^\s*<(?:!doctype|html)\b/i.test(text)) {
+   const err=new Error(`Boundary qualification ${method} ${path.split('?')[0]} received upstream HTML error page`);
+   err.status=r.status>=500?r.status:502;
+   throw err;
+  }
+  try { data=JSON.parse(text); } catch {
+   const err=new Error(`Boundary qualification ${method} ${path.split('?')[0]} received non-JSON response`);
+   err.status=r.status>=500?r.status:502;
+   throw err;
+  }
+ }
  if(!allowFailure && !r.ok) {
   const error=new Error(`Boundary qualification ${method} ${path.split('?')[0]} refused: HTTP ${r.status}, code ${data?.code || 'unknown'}`);
   error.status=r.status;error.code=data?.code;error.body=data;
@@ -45,7 +58,7 @@ assert.equal(existing.data.length,0);
 const profile=await request(`/rest/v1/profiles?id=eq.${account.id}&select=email,role,is_admin,is_horse`);
 assert.equal(profile.data.length,1);assert.equal(profile.data[0].email,account.email);
 assert.equal(profile.data[0].role,'user');assert.ok(!profile.data[0].is_admin && !profile.data[0].is_horse);
-const auth=await request('/auth/v1/token?grant_type=password',{method:'POST',key:anon,jwt:anon,body:{email:account.email,password:account.password}});
+const auth=await retryTransient(()=>request('/auth/v1/token?grant_type=password',{method:'POST',key:anon,jwt:anon,body:{email:account.email,password:account.password}}),{label:'agent boundary password grant'});
 token=auth.data.access_token;assert.ok(token);assert.equal(auth.data.user.id,account.id);
 const caller={key:anon,jwt:token};
 async function rpc(name,args) {return (await request('/rest/v1/rpc/'+name,{...caller,method:'POST',body:args})).data;}

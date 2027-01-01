@@ -190,12 +190,26 @@ describe('a web page is not an answer from the login service', () => {
     return { error, saved: storage.has(key), events };
   }
 
-  it.each([403, 429, 520])('keeps the player signed in on a %i page', async (status) => {
+  it.each([200, 403, 429, 520])('keeps the player signed in on a %i HTML page', async (status) => {
     const { error, saved, events } = await refreshAgainst(status, PAGE);
     expect(error?.name).toBe('AuthRetryableFetchError');
     expect(saved).toBe(true);
     expect(events).not.toContain('SIGNED_OUT');
   });
+
+  it.each([408, 429])(
+    'keeps the player signed in when refresh_token receives a transient JSON %i response',
+    async (status) => {
+      const rateLimitBody = JSON.stringify({
+        code: 'over_request_rate_limit',
+        message: 'Request rate limit reached',
+      });
+      const { error, saved, events } = await refreshAgainst(status, rateLimitBody);
+      expect(error?.name).toBe('AuthRetryableFetchError');
+      expect(saved).toBe(true);
+      expect(events).not.toContain('SIGNED_OUT');
+    }
+  );
 
   it('still ends a session the login service itself refuses', async () => {
     const refusal = JSON.stringify({ code: 'refresh_token_not_found', message: 'Not Found' });
