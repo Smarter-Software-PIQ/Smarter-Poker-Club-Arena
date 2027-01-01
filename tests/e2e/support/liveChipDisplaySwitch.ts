@@ -53,6 +53,12 @@ export async function switchByClickingAStack(page: Page, to: ChipDisplay, where:
       /user_table_setting/.test(response.url()),
     { timeout: 30_000 }
   );
+  // A click that fails (e.g. a tournament table entering its hourly break so
+  // the break overlay covers the stacks, alert 371597) leaves this wait behind;
+  // without a handler, its 30 s rejection ends the test before the caller can
+  // check whether the table stopped dealing. Awaited below, it still fails when
+  // the click landed and the account did not save the choice.
+  saved.catch(() => {});
   // Playwright refuses the click when anything else is on top of the stack.
   await page.locator(STACKS).filter({ hasText: /\d/ }).first().click({ timeout: 30_000 });
   await everyStackAgrees(page, where, to);

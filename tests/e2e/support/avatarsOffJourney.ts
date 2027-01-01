@@ -17,13 +17,17 @@ const WAIT = 30_000;
 const TABLE = '.table-page:visible';
 
 /** The write a control made reached the account. */
-const saved = (page: Page, table: string) =>
-  page.waitForResponse(
+const saved = (page: Page, table: string) => {
+  const pending = page.waitForResponse(
     (response) =>
       !['GET', 'HEAD', 'OPTIONS'].includes(response.request().method()) &&
       response.url().includes(table),
     { timeout: WAIT }
   );
+  // Prevent an unhandled rejection if the subsequent tap fails before awaiting `pending`.
+  pending.catch(() => {});
+  return pending;
+};
 
 export async function proveAvatarsOffNotes(page: Page, open: () => Promise<void>) {
   await open();
