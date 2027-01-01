@@ -37,8 +37,8 @@ export function nextSpinPaysLabel(spin: DiamondSpinFundingPreview): string | nul
     const kind = spinPaysLabel(spin);
     return kind && `Chip Prizes Pay ${kind}`;
   }
-  const regular = Math.floor((purchased * 1000) / (purchased + reward)) / 10;
-  return `Chip Prizes Pay ${regular}% Regular Chips, ${Math.round((100 - regular) * 10) / 10}% Promo Chips`;
+  const tenths = Math.floor((purchased * 1000) / (purchased + reward));
+  return `Chip Prizes Pay ${tenths / 10}% Regular Chips, ${(1000 - tenths) / 10}% Promo Chips`;
 }
 
 /** The split of the next spin. Welcome spins and daily bonus tickets use no purchased Diamonds. */

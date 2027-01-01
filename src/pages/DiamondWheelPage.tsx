@@ -1767,14 +1767,14 @@ export default function DiamondWheelPage() {
   const nextSpinPays =
     effectiveFunding.entryDiamonds > 0 ? nextSpinPaysLabel(effectiveFunding) : null;
   // The server's own split when the receipt has one, and its one word when it does not.
+  const { purchased_diamonds_used: bought = 0, free_diamonds_used: reward = 0 } = lastResult ?? {};
+  const allRegular = lastResult?.payout_unrestricted;
   const paidAs =
-    lastResult?.payout_unrestricted === undefined
+    allRegular === undefined
       ? null
-      : payoutKindLabel(
-          lastResult.payout_unrestricted ? 1 : (lastResult.purchased_diamonds_used ?? 0),
-          lastResult.payout_unrestricted ? 0 : (lastResult.free_diamonds_used ?? 0),
-          splitsByShare
-        );
+      : allRegular
+        ? 'Regular Chips'
+        : payoutKindLabel(bought, reward, splitsByShare);
   const splitPaid = paidSplitLabel(lastResult?.prize_split);
   const readoutSubCopy = !lastResult
     ? ''
