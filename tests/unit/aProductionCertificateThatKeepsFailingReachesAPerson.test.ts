@@ -19,6 +19,7 @@ import {
   decide,
   certificateConclusion,
   firstErrorLine,
+  neverStarted,
   readPrevious,
   SUPERSEDED_STEP,
   // @ts-expect-error untyped CI module
@@ -95,7 +96,45 @@ describe('every production certification admits a failure streak to the operatio
   }
 });
 
+describe('the streak reads its own history (2027-01-01)', () => {
+  // Club Pages After Publish asked for a job called "pages". GitHub lists it by its display name, so the history
+  // was never found, and an unread history alerts: its first failure and two replaced runs all did (467074).
+  const asked = readdirSync(DIR)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .flatMap((file) => {
+      const { jobs = {} } = parse(readFileSync(join(DIR, file), 'utf8')) as {
+        jobs?: Record<string, Job & { name?: string }>;
+      };
+      return Object.values(jobs)
+        .flatMap((job) => job.steps || [])
+        .filter((step) => /certification-failure-streak\.mjs/.test(step.run || ''))
+        .map((step) => ({ file, jobs, env: step.env || {} }));
+    });
+
+  it('finds every workflow that uses it', () => {
+    expect(asked.map(({ file }) => file)).toContain('club-pages-after-publish.yml');
+  });
+
+  for (const { file, jobs, env } of asked)
+    it(`${file} names the job as GitHub lists it`, () => {
+      const key = /needs\.([\w-]+)\.result/.exec(env.CERT_RESULT)![1];
+      expect(env.CERT_JOB).toBe(jobs[key].name ?? key);
+    });
+});
+
 describe('the streak rules', () => {
+  it('a certificate replaced while it waited is not a second failure, and one stopped midway is', () => {
+    expect(decide({ result: 'cancelled', previous: 'failure', started: false }).record).toBe(false);
+    expect(decide({ result: 'cancelled', previous: 'unknown', started: false }).record).toBe(false);
+    expect(decide({ result: 'failure', previous: 'failure', started: false }).record).toBe(true);
+    const run = (steps: unknown) => ({
+      jobs: [{ name: 'certify', conclusion: 'cancelled', steps }],
+    });
+    expect(neverStarted(run([]), 'certify')).toBe(true);
+    expect(neverStarted(run([{ name: 'Set up job' }]), 'certify')).toBe(false);
+    for (const unread of [null, {}, run(undefined), { jobs: [] }])
+      expect(neverStarted(unread, 'certify')).toBe(false);
+  });
   it('a pass is always admitted, so it can close an open episode', () => {
     expect(decide({ result: 'success', previous: 'failure' }).record).toBe(true);
     expect(decide({ result: 'success', previous: 'none' }).record).toBe(true);

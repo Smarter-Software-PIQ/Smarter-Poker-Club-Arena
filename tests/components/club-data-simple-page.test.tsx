@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Current Data reports count Pacific calendar dates for every club.
-const pacificToday = (): string =>
+const pacificToday = (at = new Date()): string =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Los_Angeles',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date());
+  }).format(at);
 
 const CLUB_ID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 
@@ -88,7 +88,10 @@ import ClubDataSimplePage, {
   refreshIntervalMs,
 } from '../../src/pages/club/ClubDataSimplePage';
 
-const today = pacificToday();
+/* Noon Pacific for the whole file. On 2027-01-01 a publication ran this file across midnight Pacific: `today`
+   was the old day, the page opened on the new one, and six cases failed (alert 467097). */
+const NOON = new Date(`${pacificToday()}T20:00:00Z`);
+const today = pacificToday(NOON);
 const calendarName = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', {
     timeZone: 'UTC',
@@ -145,6 +148,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOON });
   routeState.search = new URLSearchParams();
   rpcMock.mockReset();
   rosterMock.mockReset().mockResolvedValue({ items: [] });
@@ -479,7 +483,7 @@ describe('ClubDataSimplePage', () => {
   });
 
   it('keeps the last good figures when a refresh fails, and never paints zeros', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON });
     rpcMock.mockResolvedValueOnce({ data: live, error: null });
     rpcMock.mockResolvedValue({ data: null, error: { code: '57014', message: 'timeout' } });
     render(<ClubDataSimplePage />);
@@ -1277,7 +1281,7 @@ describe('standalone Pacific report answers', () => {
     expect(screen.queryByText(/Union Invoice Basis\./)).toBeNull();
   });
   it('clears held figures when the source refuses incomplete Pacific history', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON });
     rpcMock.mockResolvedValueOnce({ data: live, error: null });
     rpcMock.mockResolvedValue({
       data: null,

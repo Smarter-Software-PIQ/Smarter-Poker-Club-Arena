@@ -17,7 +17,8 @@ const SCRIPT = resolve(repoRoot, 'scripts/worktree-pressure.sh');
 function runWith(
   worktrees: string[],
   freeByRoot: Record<string, number>,
-  homeDir = '/nonexistent-home'
+  homeDir = '/nonexistent-home',
+  mounts: Record<string, string> = {}
 ): string {
   const bin = mkdtempSync(join(tmpdir(), 'wt-pressure-'));
   made.push(bin);
@@ -33,14 +34,17 @@ function runWith(
   );
   chmodSync(join(bin, 'git'), 0o755);
 
-  // `df -g <path>` -> header, then "fs size used AVAIL cap ... MOUNT"
+  // `df -Pk <path>...` -> header, then "fs 1024-blocks used AVAIL cap MOUNT" per path
   const cases = Object.entries(freeByRoot)
-    .map(([root, free]) => `  ${JSON.stringify(root)}) echo "fs 1 1 ${free} 1% 1 1 1% ${root}";;`)
+    .map(
+      ([root, free]) =>
+        `  ${JSON.stringify(root)}) echo "fs 1 1 $((${free}*1048576)) 1% ${mounts[root] ?? root}";;`
+    )
     .join('\n');
   writeFileSync(
     join(bin, 'df'),
-    `#!/usr/bin/env bash\ntarget="\${!#}"\necho "Filesystem 1G-blocks Used Avail Capacity iused ifree %iused Mounted"\n` +
-      `case "$target" in\n${cases}\n  *) echo "fs 1 1 999 1% 1 1 1% /";;\nesac\n`,
+    `#!/usr/bin/env bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\n` +
+      `for target in "$@"; do case "$target" in\n  -*) ;;\n${cases}\n  *) echo "fs 1 1 $((999*1048576)) 1% /";;\nesac; done\n`,
     { mode: 0o755 }
   );
   chmodSync(join(bin, 'df'), 0o755);
@@ -91,6 +95,29 @@ describe('worktree pressure measures the disk the worktrees are on', () => {
     mkdirSync(tree, { recursive: true });
     const out = runWith([tree], { [tree]: 3, [home]: 3 }, home);
     expect(out).toMatch(/3 GiB free on /);
+  });
+
+  it('is quiet when every disk has room, however many trees are registered', () => {
+    // It spoke above 150 trees; the Mac had 643, so it always spoke (2027-01-01).
+    const vol = realDir('vol-');
+    const home = realDir('home-');
+    const trees = Array.from({ length: 200 }, (_, i) => join(vol, `t${i}`));
+    trees.forEach((t) => mkdirSync(t));
+    const free = Object.fromEntries([...trees.map((t) => [t, 400]), [home, 400]]);
+    const mounts = Object.fromEntries(trees.map((t) => [t, vol]));
+    expect(runWith(trees, free, home, mounts)).toBe('');
+  });
+
+  it('warns about the boot disk while there is still a day to act, and names a mount with a space', () => {
+    const vol = realDir('vol-');
+    const home = realDir('home-');
+    const mounts = { [vol]: '/Volumes/SmarterWork 1', [home]: '/System/Volumes/Data' };
+    expect(runWith([vol], { [vol]: 60, [home]: 99 }, home, mounts)).toMatch(
+      /^\[worktree-pressure\] 99 GiB free on \/System\/Volumes\/Data \(floor 100\), 0 worktrees/
+    );
+    expect(runWith([vol], { [vol]: 24, [home]: 100 }, home, mounts)).toMatch(
+      /^\[worktree-pressure\] 24 GiB free on \/Volumes\/SmarterWork 1 \(floor 25\), 1 worktrees/
+    );
   });
 
   it('warns and never blocks: a full disk must not stop someone saving work', () => {
