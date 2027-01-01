@@ -20,6 +20,8 @@ const answer = (name: string, args: Record<string, unknown>) => {
         { id: DOWNLINE, source: 'downline', depth: 1, online: true, username: 'RiverRita' },
       ],
     };
+  if (name === 'fn_profile_presence')
+    return (args.p_user_ids as string[]).map((user_id) => ({ user_id, is_online: true }));
   if (name === 'fn_send_game_invites') {
     const ids = args.p_recipient_ids as string[];
     return {

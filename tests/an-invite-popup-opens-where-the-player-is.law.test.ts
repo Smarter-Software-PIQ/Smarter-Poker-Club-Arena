@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { shareOutcomeLine, type ShareOutcome } from '../src/lib/share';
+
 const read = (path: string) => readFileSync(resolve(__dirname, '..', path), 'utf8');
 
 /**
@@ -35,8 +37,45 @@ describe('an invite popup opens where the player is', () => {
 
   it('the invite popup is mounted on the body, outside the card it was opened from', () => {
     const launcher = read('src/hooks/usePrivateGameInviteLauncher.tsx').replace(/\s+/g, ' ');
-    expect(launcher).toMatch(/const element = target \? ?createPortal\(/);
+    // Both popups: the one that holds a seat and Invite To Game.
+    expect(launcher.match(/createPortal\(/g)).toHaveLength(2);
     expect(launcher).toContain('document.body');
+  });
+
+  it('every Invite button opens the one popup, and none opens a bare share sheet', () => {
+    for (const file of [
+      'src/components/lobby/LobbyTable.tsx',
+      'src/components/lobby/GameLobbyPanel.tsx',
+      'src/components/tournament/TournamentLobbyCard.tsx',
+      'src/pages/TournamentPage.tsx',
+      'src/pages/tournament/TournamentDetails.tsx',
+    ]) {
+      const code = read(file);
+      expect(code, file).toMatch(/usePrivateGameInviteLauncher\(/);
+      expect(code, file).toMatch(/\binvite\(\{\s*target:/);
+      expect(code, file).not.toMatch(/gameInviteUrl\(/);
+    }
+    // A closed or refused sheet is answered: one sentence for every outcome there is.
+    const share = read('src/lib/share.ts');
+    const outcomes = [...share.match(/type ShareOutcome = ([^;]+);/)![1].matchAll(/'(\w+)'/g)];
+    for (const [, outcome] of outcomes)
+      expect(shareOutcomeLine(outcome as ShareOutcome).length, outcome).toBeGreaterThan(10);
+  });
+
+  it('the popup says what happened itself: a toast would sit behind it', () => {
+    for (const file of [
+      'PrivateGameInviteModal.tsx',
+      'OnlineFriendInvitePicker.tsx',
+      'HeadsUpWaitingModal.tsx',
+    ])
+      expect(read(`src/components/table/${file}`), file).toContain('shareOutcomeLine(');
+    expect(read('src/components/table/PrivateGameInviteModal.tsx')).not.toContain('onNotify');
+  });
+
+  it('the real tap test of every lobby card runs on every pull request, in both engines', () => {
+    const spec = 'every-button-on-a-lobby-card-takes-a-tap';
+    expect(read('.github/workflows/ci.yml')).toContain(`tests/e2e/css/${spec}.spec.ts`);
+    expect(read('playwright.config.ts')).toMatch(new RegExp(`testMatch:\\s*/[^\\n]*${spec}`));
   });
 
   it('the page behind it is dimmed, never blurred', () => {
