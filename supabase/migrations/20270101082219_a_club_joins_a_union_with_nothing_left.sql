@@ -19,7 +19,7 @@
 -- Horses keep their chips (Dan, 2026-08-26): their wallets, cashouts and tickets never block.
 -- @replaces-md5: public.fn_club_union_join_blockers(uuid)=1231e7223d37d07fa5f50d4501418acc
 -- @replaces-md5: public.fn_enforce_club_enters_union_empty()=e9364155aefe5105d8e2ac9bcfecdd9b
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = 'e18a5bb56997a81d3a44b7ea909a1182'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '2ea958802502756430d752d4815c4c4a'
 -- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '4496b9f54ead125efac47c77e1035644'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_union_needs_its_membership()'::regprocedure)) = 'e113d8fdfe430ebda03f11cef58a1c94'
 -- @live-proof: (SELECT count(*) FROM pg_trigger WHERE tgenabled = 'O' AND ((tgrelid = 'public.union_clubs'::regclass AND tgname = 'trg_club_enters_a_union_empty' AND tgtype = 23) OR (tgrelid = 'public.clubs'::regclass AND tgname = 'trg_club_union_needs_its_membership' AND tgtype = 23))) = 2
@@ -169,7 +169,7 @@ BEGIN
     v_steps := v_steps || format('%s Chips Are In The Spins Wallet. Turn Spins Off When No Spin Is Running.', to_char(v_spins, 'FM999,999,999,990.00'));
   END IF;
   IF v_treasury + v_club_promo + v_bbj + v_insurance + v_other <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are The Club''s Own: Bank %s, Promo %s, Jackpot %s, Insurance %s. Empty The Club Bank Last.',
+    v_steps := v_steps || format('%s Chips Are The Club''s Own: Bank %s, Promo %s, Jackpot %s, Insurance %s. The Club Cannot Join While It Holds Them.',
       to_char(v_treasury + v_club_promo + v_bbj + v_insurance + v_other, 'FM999,999,999,990.00'),
       to_char(v_treasury + v_other, 'FM999,999,999,990.00'), to_char(v_club_promo, 'FM999,999,999,990.00'),
       to_char(v_bbj, 'FM999,999,999,990.00'), to_char(v_insurance, 'FM999,999,999,990.00'));
@@ -296,7 +296,7 @@ GRANT EXECUTE ON FUNCTION public.fn_club_union_needs_its_membership() TO service
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM 'e18a5bb56997a81d3a44b7ea909a1182' THEN
+     IS DISTINCT FROM '2ea958802502756430d752d4815c4c4a' THEN
     RAISE EXCEPTION 'FENCE_POSTIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure))

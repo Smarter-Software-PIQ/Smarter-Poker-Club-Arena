@@ -150,7 +150,6 @@ const WORLD = `
 const MIGRATIONS = [
   '_a_club_joins_a_union_with_nothing_left.sql',
   '_turning_spins_off_returns_the_whole_pool.sql',
-  '_an_owner_empties_the_club_bank_before_a_union.sql',
 ];
 /** What a later migration could rewrite: it is played last, so dropping the fence fails here. */
 const NEWEST = [
@@ -158,7 +157,6 @@ const NEWEST = [
   'fn_enforce_club_enters_union_empty',
   'fn_club_union_needs_its_membership',
   'fn_spin_deactivate',
-  'fn_club_empties_its_bank',
 ];
 
 /** A server with the world in it, as it was, or with today's migrations. */

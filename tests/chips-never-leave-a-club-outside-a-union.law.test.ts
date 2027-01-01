@@ -141,7 +141,7 @@ describe('a club that holds chips cannot join a union', () => {
     ).toEqual([
       '12.50 Chips Are In Player Wallets, Yours Included. Claim Them Back To The Club Bank.',
       '198.80 Chips Are In The Spins Wallet. Turn Spins Off When No Spin Is Running.',
-      "99,800.00 Chips Are The Club's Own: Bank 99,700.00, Promo 0.00, Jackpot 100.00, Insurance 0.00. Empty The Club Bank Last.",
+      "99,800.00 Chips Are The Club's Own: Bank 99,700.00, Promo 0.00, Jackpot 100.00, Insurance 0.00. The Club Cannot Join While It Holds Them.",
     ]);
   });
 });
