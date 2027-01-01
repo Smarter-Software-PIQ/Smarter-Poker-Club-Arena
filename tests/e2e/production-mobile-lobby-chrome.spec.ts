@@ -1811,7 +1811,10 @@ test.describe('the mobile lobby chrome on production', () => {
         })
         .toEqual([]);
       appearance.push({ mode, geometry, ...paint });
+      // The heading is its own table row above the game. A game already fully on
+      // screen does not scroll, which can leave its heading above the top edge.
       await sampleRow.scrollIntoViewIfNeeded();
+      await heading.scrollIntoViewIfNeeded();
       await expect(sampleRow).toBeInViewport();
       await expect(heading).toBeInViewport();
       await testInfo.attach(`chrome-arena-${mode}-phone.png`, {
