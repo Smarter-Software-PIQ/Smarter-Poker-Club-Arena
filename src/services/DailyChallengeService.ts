@@ -784,11 +784,6 @@ const DAILY_MISSION_PERIOD_PATTERNS: Record<Tier, RegExp> = {
   monthly: /^M\d{4}-\d{2}$/,
 };
 
-const DAILY_MISSION_TIER_COUNTS: Record<Tier, number> = {
-  daily: 5,
-  weekly: 3,
-  monthly: 2,
-};
 const DAILY_MISSION_CLAIM_BATCH_LIMIT = 100;
 
 function parseUtcDateKey(value: string): number | null {
@@ -1075,6 +1070,7 @@ class DailyChallengeServiceClass {
     const count = readReceiptInteger(value.count, context, 'reward vault count');
     const diamonds = readReceiptInteger(value.diamonds, context, 'reward vault total');
     const pageSize = readReceiptInteger(value.pageSize, context, 'reward vault page size', 1);
+    // server-limit-ok: a page of the vault is claimed in one request, and this app sends at most this many.
     if (pageSize > DAILY_MISSION_CLAIM_BATCH_LIMIT) {
       return invalidDailyMissionReceipt(context, 'reward vault page size');
     }
@@ -1169,11 +1165,9 @@ class DailyChallengeServiceClass {
       }
       catalogContracts.add(catalogContract);
     }
-    for (const tier of Object.keys(DAILY_MISSION_TIER_COUNTS) as Tier[]) {
-      if (
-        missions.filter((mission) => mission.tier === tier).length !==
-        DAILY_MISSION_TIER_COUNTS[tier]
-      ) {
+    // How many missions each period deals is the server's choice; a period with none is a lost list.
+    for (const tier of Object.keys(expectedPeriodKeys) as Tier[]) {
+      if (!missions.some((mission) => mission.tier === tier)) {
         return invalidDailyMissionReceipt(context, `${tier} challenge count`);
       }
     }
@@ -1245,7 +1239,6 @@ class DailyChallengeServiceClass {
         ? Math.max(1, reportedHonoredFrozenDates)
         : reportedHonoredFrozenDates;
     if (
-      freezesAvailable > 3 ||
       (frozenDate !== null && typeof frozenDate !== 'string') ||
       (lastFrozenDate !== null && typeof lastFrozenDate !== 'string') ||
       (consumedFrozenDate !== null && typeof consumedFrozenDate !== 'string')
@@ -1270,12 +1263,6 @@ class DailyChallengeServiceClass {
       streak.nextFreezeIn === null
         ? null
         : readReceiptInteger(streak.nextFreezeIn, context, 'next freeze distance', 1);
-    if (
-      (nextFreezeIn !== null && nextFreezeIn > 7) ||
-      freezesAvailable >= 3 !== (nextFreezeIn === null)
-    ) {
-      return invalidDailyMissionReceipt(context, 'next freeze distance');
-    }
     const syncedAt = readReceiptString(payload.syncedAt, context, 'synchronization time');
     const syncedTimestamp = Date.parse(syncedAt);
     if (
@@ -1429,14 +1416,12 @@ class DailyChallengeServiceClass {
         'buyStreakFreeze',
         'freeze inventory'
       );
-      if (freezesAvailable > 3) {
-        return invalidDailyMissionReceipt('buyStreakFreeze', 'freeze inventory');
-      }
       const diamondsSpent = readReceiptInteger(
         result.diamondsSpent,
         'buyStreakFreeze',
         'freeze purchase total'
       );
+      // server-limit-ok: the p_cost this purchase was sent with, which is the price the player saw.
       if (diamondsSpent !== (alreadyPurchased ? 0 : 5000)) {
         return invalidDailyMissionReceipt('buyStreakFreeze', 'freeze purchase total');
       }

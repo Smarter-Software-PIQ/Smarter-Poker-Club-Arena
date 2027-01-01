@@ -23,10 +23,18 @@ name: Migration merge window (merge group)
 # NOTHING HERE RUNS UNTIL A MERGE QUEUE EXISTS: a merge group is the only thing
 # that starts it. It is a file of its own so that migration-merge-window.yml,
 # which every pull request depends on today, is not changed by it.
+# The title ends in the queued commit, as the other two listeners' titles do: the
+# silent-red reader ties a run to the request that started it by that commit.
+run-name: Migration merge window for merge group ${{ github.event.workflow_run.head_sha }}
 on:
   workflow_run:
     workflows: [Money Trigger Merge Group Request]
     types: [requested]
+    # Only main's queue (2027-01-01). GitHub runs a workflow_run listener on the
+    # default branch whichever branch's queue made the request; this filter is on
+    # the REQUEST's branch, so a queue that is not main's starts no run here at
+    # all. The job conditions below refuse such a request as well.
+    branches: ['gh-readonly-queue/main/**']
 
 permissions:
   checks: read # whether the group's other required checks have passed
