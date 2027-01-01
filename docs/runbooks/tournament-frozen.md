@@ -123,8 +123,10 @@ Prometheus on engine-01 evaluates the rule, Alertmanager posts it to World
 Hub's `/api/internal/alertmanager-page` (receiver `codex-inbox`, the
 `component="tournament"` route), World Hub writes one row to
 `public.operational_alert_events`, and the trigger
-`zz_a_real_alert_reaches_the_owner` pages the owner's bell and Messenger when
-`public.fn_ca_owner_page_kind` maps the alert name to a kind. That mapping is a
+`zz_a_real_alert_reaches_the_owner` queues the page when
+`public.fn_ca_owner_page_kind` maps the alert name to a kind. The job
+`ca-bulk-read-gives-way-10s` sends it to the owner's bell and Messenger within about ten
+seconds (`docs/runbooks/alert-route-drill.md`). That mapping is a
 database migration (kind `tournament_frozen`), separate from this rule file.
 
 ## An Event On A Knockout Recovery Pause
