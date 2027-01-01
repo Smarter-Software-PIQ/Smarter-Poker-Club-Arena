@@ -5802,6 +5802,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       notedSeatColours: notedSeatColours,
       taggedSeatHere,
       inviteCode: clubInviteCode,
+      clubId: resolvedClubId || club?.id || null,
       onToggleFavorite: currentUserId ? handleToggleFavorite : undefined,
       /* The card's buttons run the SAME flows the game-lobby panel
                runs — registerMtt for a tournament, the table navigation for
@@ -5895,6 +5896,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       notedSeatColours,
       taggedSeatHere,
       clubInviteCode,
+      resolvedClubId,
+      club?.id,
       currentUserId,
       handleToggleFavorite,
       handleRegister,

@@ -16,9 +16,10 @@ import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayNa
 import { resolveVipStatus, type VipColumns } from '../utils/vipStatus';
 import type { VipTier } from '../components/avatars/PlayerAvatar';
 import { normalizeInviteCode, normalizeInviteToken, normalizeUuid } from '../lib/inviteCode';
+import { resolveClubUUIDStrict } from '../utils/clubIdResolver';
 
 export type TableInviteKind = 'cash' | 'tournament' | 'lightning';
-export type InvitableContactSource = 'friend' | 'clubmate';
+export type InvitableContactSource = 'upline' | 'downline' | 'friend' | 'clubmate';
 
 export interface InvitableContact {
   userId: string;
@@ -69,6 +70,8 @@ export interface ActiveTableInviteTarget {
 
 export const TABLE_INVITE_COOLDOWN_MS = 60_000;
 const CLUBMATE_FETCH_LIMIT = 60;
+/** Ids per profile read: an owner's downline is a whole club, and the ids ride in the URL. */
+const PROFILE_READ_CHUNK = 100;
 const INACTIVE_MEMBER_STATUSES = new Set(['banned', 'suspended', 'pending', 'rejected', 'left']);
 const TERMINAL_TABLE_STATUSES = new Set(['closed', 'completed', 'cancelled', 'canceled']);
 
@@ -147,6 +150,77 @@ function pruneExpiredCooldowns(now: number): void {
   }
 }
 
+/** Upline first, then downline, friends and the rest of the club. */
+const SOURCE_RANK: Record<InvitableContactSource, number> = {
+  upline: 0,
+  downline: 1,
+  friend: 2,
+  clubmate: 3,
+};
+
+export function compareInvitableSource(
+  a: Pick<InvitableContact, 'source'>,
+  b: Pick<InvitableContact, 'source'>
+): number {
+  return SOURCE_RANK[a.source] - SOURCE_RANK[b.source];
+}
+
+/**
+ * SHARE WITH PLAYER (Dan 2027-01-01): "IT SHOULD ALSO BE A 'SHARE WITH PLAYER'
+ * WHERE YOU CAN SHARE WITH A UPLINE OR DOWNLINE."
+ *
+ * The viewer's own line in the club they are inside, and only that club. The
+ * upline is the agent on their own membership row, or the club owner when they
+ * have none. The downline is ca_tournament_my_downline_ids, the reader the
+ * tournament Ranking's "Mine Only" already uses: it checks the club belongs to
+ * the game and answers nothing for a plain player. A failed read throws, so the
+ * picker says it could not load instead of showing an empty line.
+ */
+async function fetchMyLine(
+  userId: string,
+  clubId: string,
+  tournamentId: string
+): Promise<Map<string, InvitableContactSource>> {
+  const [downlineRes, membershipRes, clubRes] = await Promise.all([
+    supabase.rpc('ca_tournament_my_downline_ids', {
+      p_tournament_id: tournamentId,
+      p_club_id: clubId,
+    }),
+    supabase
+      .from('club_members')
+      .select('agent_id, status')
+      .eq('club_id', clubId)
+      .eq('user_id', userId)
+      .limit(5),
+    supabase.from('clubs').select('owner_id').eq('id', clubId).maybeSingle(),
+  ]);
+  for (const [name, res] of [
+    ['downline', downlineRes],
+    ['upline', membershipRes],
+    ['owner', clubRes],
+  ] as const) {
+    if (res.error) {
+      reportError(res.error, `TableInviteService.fetchMyLine.${name}`);
+      throw res.error;
+    }
+  }
+
+  const line = new Map<string, InvitableContactSource>();
+  for (const raw of Array.isArray(downlineRes.data) ? downlineRes.data : []) {
+    const id = cleanText(raw);
+    if (id && id !== userId) line.set(id, 'downline');
+  }
+  const memberships = (membershipRes.data || []).filter(
+    (row) => !INACTIVE_MEMBER_STATUSES.has(cleanText(row.status).toLowerCase())
+  );
+  if (memberships.length > 0) {
+    const agentId = memberships.map((row) => cleanText(row.agent_id)).find(Boolean);
+    const uplineId = agentId || cleanText(clubRes.data?.owner_id);
+    if (uplineId && uplineId !== userId) line.set(uplineId, 'upline');
+  }
+  return line;
+}
+
 /**
  * A GAME INVITE STAYS INSIDE ITS CLUB (2026-12-31): with a club named, a friend
  * is offered only when the server says that club's games may be brought to him.
@@ -157,14 +231,22 @@ function pruneExpiredCooldowns(now: number): void {
  */
 export async function fetchInvitableContacts(
   userId: string,
-  clubId?: string | null
+  clubId?: string | null,
+  /** With a club named, also offers the viewer's upline and downline in it. */
+  tournamentId?: string | null
 ): Promise<InvitableContact[]> {
   const cleanUserId = cleanText(userId);
   if (!cleanUserId) return [];
 
-  const cleanClubId = cleanText(clubId);
+  const cleanTournamentId = normalizeUuid(tournamentId);
+  // A lobby names its club by slug or number; the line is read by the club's id.
+  const givenClubId = cleanText(clubId);
+  const cleanClubId =
+    givenClubId && cleanTournamentId && !normalizeUuid(givenClubId)
+      ? await resolveClubUUIDStrict(givenClubId)
+      : givenClubId;
 
-  const [outboundRes, inboundRes, clubRes, reachRes] = await Promise.all([
+  const [outboundRes, inboundRes, clubRes, reachRes, line] = await Promise.all([
     supabase
       .from('friendships')
       .select('friend_id')
@@ -186,6 +268,9 @@ export async function fetchInvitableContacts(
     cleanClubId
       ? supabase.rpc('fn_game_invite_friends', { p_club_id: cleanClubId })
       : Promise.resolve({ data: null, error: null }),
+    cleanClubId && cleanTournamentId
+      ? fetchMyLine(cleanUserId, cleanClubId, cleanTournamentId)
+      : Promise.resolve(new Map<string, InvitableContactSource>()),
   ]);
 
   if (outboundRes.error) {
@@ -229,24 +314,35 @@ export async function fetchInvitableContacts(
     }
   }
 
+  // An upline or a downline who is also a friend is shown as the line.
+  for (const [id, source] of line) sourceByUserId.set(id, source);
+
   const allIds = [...sourceByUserId.keys()];
   if (allIds.length === 0) return [];
 
   const profileMap = new Map<string, Record<string, unknown>>();
-  const { data: profiles, error: profileErr } = await supabase
-    .from('ca_listed_profiles')
-    .select(
-      `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
+  const chunks: string[][] = [];
+  for (let i = 0; i < allIds.length; i += PROFILE_READ_CHUNK) {
+    chunks.push(allIds.slice(i, i + PROFILE_READ_CHUNK));
+  }
+  const profileReads = await Promise.all(
+    chunks.map((ids) =>
+      supabase
+        .from('ca_listed_profiles')
+        .select(
+          `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
+        )
+        .in('id', ids)
     )
-    .in('id', allIds);
-
-  if (profileErr) {
-    reportError(profileErr, 'TableInviteService.fetchInvitableContacts.profiles');
-    throw profileErr;
-  } else if (Array.isArray(profiles)) {
-    for (const row of profiles) {
+  );
+  for (const { data: profiles, error: profileErr } of profileReads) {
+    if (profileErr) {
+      reportError(profileErr, 'TableInviteService.fetchInvitableContacts.profiles');
+      throw profileErr;
+    }
+    for (const row of Array.isArray(profiles) ? profiles : []) {
       const id = cleanText((row as { id?: unknown }).id);
-      if (id) profileMap.set(id, row as Record<string, unknown>);
+      if (id) profileMap.set(id, row as unknown as Record<string, unknown>);
     }
   }
 
@@ -266,7 +362,7 @@ export async function fetchInvitableContacts(
     });
 
   contacts.sort((a, b) => {
-    if (a.source !== b.source) return a.source === 'friend' ? -1 : 1;
+    if (a.source !== b.source) return compareInvitableSource(a, b);
     return a.displayName.localeCompare(b.displayName);
   });
 
