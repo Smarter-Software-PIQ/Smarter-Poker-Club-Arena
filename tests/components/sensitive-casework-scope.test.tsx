@@ -359,13 +359,13 @@ describe('Club Hand Review scope identity', () => {
 describe('Hand Review access recovery', () => {
   it('retries the failed authorization read before reading the queue again', async () => {
     testState.access.error = 'Authorization Read Failed';
-    testState.access.isClubStaff = false;
+    testState.access.canControlClub = false;
     const view = render(<ClubHandReviewPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Retry Queue' }));
     expect(testState.reloadAccess).toHaveBeenCalledTimes(1);
     expect(testState.queue).not.toHaveBeenCalled();
     testState.access.error = null;
-    testState.access.isClubStaff = true;
+    testState.access.canControlClub = true;
     view.rerender(<ClubHandReviewPage />);
     await waitFor(() => expect(testState.queue).toHaveBeenCalledWith('club-alpha', 'open'));
   });
