@@ -409,8 +409,9 @@ describe('agents reclaim from their own wallets at any time', () => {
       expect(within(returns).getByRole('option', { name: 'My Promo Wallet' })).toBeTruthy();
       expect(within(returns).queryByRole('option', { name: 'My Player Wallet' })).toBeNull();
       fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '50' } });
+      // One tap (Dan 2026-12-31): the claim is sent without a second question.
       fireEvent.click(screen.getByRole('button', { name: 'Claim Chips', exact: true }));
-      fireEvent.click(screen.getByRole('button', { name: 'Yes, Claim It', exact: true }));
+      expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
       await waitFor(() =>
         expect(fx.rpc).toHaveBeenCalledWith(
           'fn_club_wallet_claim_back',
@@ -455,11 +456,11 @@ it.each(
   fireEvent.change(input, { target: { value: amount } });
   const submit = screen.getByRole('button', { name: 'Claim Chips', exact: true });
   expect(submit).toBeEnabled();
+  // One tap (Dan 2026-12-31): no confirm box, no "Yes, Claim It".
   fireEvent.click(submit);
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    `Claim ${amount} Chips From My Account Into My Agent Wallet?`
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Yes, Claim It', exact: true }));
+  expect(screen.queryByText(/Chips From My Account Into My Agent Wallet\?/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
   await waitFor(() =>
     expect(fx.rpc).toHaveBeenCalledWith(
       'fn_club_wallet_claim_back',
@@ -529,9 +530,9 @@ describe('D-04: the holder figure follows the wallet after a claim', () => {
 
     fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '500' } });
     await settle();
+    // One tap (Dan 2026-12-31): Confirm sends the claim.
     fireEvent.click(screen.getByText('Confirm', { selector: '.sc-plate__text' }));
-    await settle();
-    fireEvent.click(screen.getByText('Yes, Claim It', { selector: '.sc-plate__text' }));
+    expect(screen.queryByText('Yes, Claim It')).toBeNull();
     await waitFor(() => expect(claimed).toBe(true));
     await waitFor(() =>
       expect(

@@ -34,7 +34,7 @@ button.av-examples {
 }
 .av-examples__row > span[aria-hidden] {
   align-content: center;
-  color: #f0d38a;
+  color: #86daff;
 }
 .av-examples__row img {
   display: block;
@@ -49,7 +49,7 @@ button.av-examples {
   line-height: 1.2;
 }
 .av-examples__go {
-  color: #f0d38a;
+  color: #86daff;
   font-weight: 700;
 }
 .av-examples--slim {

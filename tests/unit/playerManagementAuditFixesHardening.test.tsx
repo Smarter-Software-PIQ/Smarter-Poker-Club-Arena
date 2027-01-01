@@ -303,26 +303,29 @@ describe('useRosterLiveOrder: club switch reset and Load More presence retention
   it('resets known: false when switching directly from Club A to Club B', async () => {
     let resolveB!: (v: unknown) => void;
     h.rpc
+      // Club A's seats and their cash figures are one answer
+      // (ca_club_roster_live, 2026-12-31); Club B is the next request.
       .mockResolvedValueOnce({
-        data: [
-          {
-            user_id: 'u1',
-            table_id: 't1',
-            tournament_id: null,
-            name: 'Table A',
-            stakes: '1/2',
-            is_tournament: false,
-            alias: 'U1',
-            username: 'u1',
-            avatar_url: null,
-            joined_at: null,
-          },
-        ],
+        data: {
+          seats: [
+            {
+              user_id: 'u1',
+              table_id: 't1',
+              tournament_id: null,
+              name: 'Table A',
+              stakes: '1/2',
+              is_tournament: false,
+              alias: 'U1',
+              username: 'u1',
+              avatar_url: null,
+              joined_at: null,
+            },
+          ],
+          locations: [],
+          show_locations: true,
+        },
         error: null,
       })
-      // Club A's one seat is a cash seat, so its cash figures are read next
-      // (ca_club_live_cash_seats, 2026-12-31) before Club B is asked.
-      .mockResolvedValueOnce({ data: [], error: null })
       .mockImplementationOnce(() => new Promise((r) => (resolveB = r)));
 
     const { result, rerender } = renderHook(({ clubId }) => useClubLiveSeats(clubId, true), {

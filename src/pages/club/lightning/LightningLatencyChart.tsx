@@ -22,7 +22,7 @@ import {
 import type { LatencyLeg, LightningLatencyWindow } from '../../../lightning/lightningOperatorApi';
 import styles from '../ClubLightningOperationsPage.module.css';
 
-const INK = { p50: '#ffd700', p95: '#45adff', p99: '#ff5a6a' } as const;
+const INK = { p50: '#f4f8ff', p95: '#45adff', p99: '#ff5a6a' } as const;
 
 function clock(iso: string | null): string {
   if (!iso) return '';

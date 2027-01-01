@@ -62,48 +62,6 @@
   }
 }
 
-/* ── The confirm dialog: positions the painted console, draws nothing ── */
-
-.modalOverlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  background: rgb(0 0 0 / 90%);
-  animation: fadeIn 0.2s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-.consoleDialog {
-  width: min(94vw, 560px);
-  max-height: 94dvh;
-  overflow: auto;
-  border: 0;
-  border-radius: 0;
-  outline: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-/* The dialog element itself takes focus when it opens (P-05); show it only
-   to keyboard users, as the Trade page does. */
-.consoleDialog:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 2px;
-}
-
 /* ── Legacy flattening inside the console ─────────────────────────────
    The Cashier Club Switcher and the Agent Promo Panel print inside this
    glass and bring their own stylesheets, which still manufacture cards,
@@ -303,8 +261,7 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%) !important;
 }
 
-.panelTitle,
-.subTitle {
+.panelTitle {
   margin: 0;
   font-weight: 800;
   line-height: 1.1;
@@ -314,10 +271,6 @@
 
 .panelTitle {
   font-size: min(4.8cqw, 24px);
-}
-
-.subTitle {
-  font-size: min(3.8cqw, 19px);
 }
 
 .loading {
@@ -432,19 +385,13 @@
   width: 100%;
 }
 
-/* A long action ("Confirm Secure Cashout" in a half-width cell) wraps inside
+/* A long action label in a half-width cell wraps inside
    its own box rather than running past the rail. */
 .wordAction {
   font-size: min(3.6cqw, 18px);
   letter-spacing: 0.14em;
   text-align: center;
   overflow-wrap: anywhere;
-}
-
-.wordRow {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: min(2cqw, 10px);
 }
 
 .wordInline {
@@ -533,7 +480,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .modalOverlay,
   .loading,
   .console .txRow {
     animation: none;

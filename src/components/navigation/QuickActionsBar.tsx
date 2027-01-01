@@ -76,7 +76,7 @@ export default function QuickActionsBar({
       icon: '',
       label: 'Tournaments',
       action: () => navigate(clubId ? `/clubs/${clubId}/tournaments` : '/tournaments'),
-      color: '#fbbf24',
+      color: '#86daff',
     });
   }
 
@@ -95,7 +95,7 @@ export default function QuickActionsBar({
     icon: '',
     label: 'Leaderboard',
     action: () => go('/leaderboard'),
-    color: '#f59e0b',
+    color: '#f4f8ff',
   });
 
   return (

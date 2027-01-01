@@ -17,7 +17,7 @@
   --paf-muted: #8fa2af;
   --paf-dim: #738692;
   --paf-blue: #3aa8ff;
-  --paf-brass: #d6ad52;
+  --paf-brass: #86daff;
   padding: 1rem;
   margin-top: 0.75rem;
   border: 1px solid var(--paf-line);
@@ -149,7 +149,7 @@
   --paf-muted: #55697a;
   --paf-dim: #6b7d8b;
   --paf-blue: #1878c8;
-  --paf-brass: #a07a1e;
+  --paf-brass: #0b5c93;
 }
 
 [data-theme='light'] .paf-item,

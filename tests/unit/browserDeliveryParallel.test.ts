@@ -187,14 +187,15 @@ describe('browser qualification parallel delivery', () => {
     expect(dealt.run.trim()).toMatch(
       /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/
     );
-    expect(specs).toHaveLength(37);
-    expect(new Set(specs).size).toBe(37);
+    expect(specs).toHaveLength(38);
+    expect(new Set(specs).size).toBe(38);
     for (const spec of [
       'tests/e2e/table-proportions.spec.ts',
       'tests/e2e/css/club-data-report.spec.ts',
       'tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts',
       'tests/e2e/live-hand-and-high-dpi-hardening.spec.ts',
       'tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts',
+      'tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts',
     ])
       expect(specs).toContain(spec);
   });

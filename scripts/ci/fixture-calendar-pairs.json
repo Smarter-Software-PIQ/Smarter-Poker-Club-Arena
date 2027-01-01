@@ -1,0 +1,45 @@
+{
+  "$comment": [
+    "Read by tests/a-fixture-reads-one-clock-for-a-calendar-bucket.law.test.ts through scripts/ci/fixture-calendar-pairs.mjs (2027-01-01).",
+    "Every fixture or database test that holds a week, month, quarter or year bucket of the clock beside a relative time that is not clamped to the bucket is listed here by a person who read it, with why the two cannot disagree at a boundary.",
+    "relative is the exact list of unclamped relative times in the file, so a new one beside the bucket fails until it is read. relative \"any\" is for a file whose bucket only steps around its own boundary.",
+    "An entry is not a way to silence the law. If the relative time and the bucket must agree, fix the fixture: clamp the time to the bucket and read the clock once."
+  ],
+  "reviewed": {
+    "scripts/ci/probes/f06-shared-hand-lane/historical_bank_qualification.py": {
+      "buckets": ["month"],
+      "relative": ["+{seconds} seconds"],
+      "why": "The month keys a time-bank usage row that is only counted back (usage_count = 1620), never looked up by month. The relative time is the end of a maintenance break. Nothing compares the two."
+    },
+    "tests/fixtures/rabbit-hunt-authority/assertions.sql": {
+      "buckets": ["month"],
+      "relative": ["+2 days", "-1 hour", "-1 minute", "-2 hours", "-3 days"],
+      "why": "Fixed 2027-01-01: the whole file runs in one transaction and the allowance charges (hands 21 and 24) are placed from the UTC month start of that one now(). The relative times left are credit lifetimes, an offer's age and the purchased charge of the credit door, which reads no month."
+    },
+    "tests/fixtures/rabbit-hunt-enhancements/assertions.sql": {
+      "buckets": ["month"],
+      "relative": ["+3 days", "-1 day", "-2 day", "-3 days"],
+      "why": "Fixed 2026-12-31 and 2027-01-01: the charge time is clamped to the UTC month start and the file runs in one transaction. The relative times left are credit lifetimes and creation times, which the month count never reads."
+    },
+    "tests/sql/non-vip-prices/assertions.sql": {
+      "buckets": ["month"],
+      "relative": ["+20 days", "+20 hours", "-1 day", "-4 hours"],
+      "why": "The month keys the counted allowance and the throws are written at the UTC month start itself. The relative times are when a VIP membership or a day pass ends and when the pass was bought; no month is read from them."
+    },
+    "tests/sql/promo-engine.sql": {
+      "buckets": ["week"],
+      "relative": "any",
+      "why": "The week is read only inside two IF guards that skip one assertion when the deposits of 80 and 90 minutes ago fall in last Chicago week (Monday before 1:20 AM). The bucket is the repair for the boundary, not data that a relative time must match."
+    },
+    "tests/sql/vip-entitlement/assertions.sql": {
+      "buckets": ["month"],
+      "relative": "any",
+      "why": "The month appears once, in an assertion that NO monthly row was written: a trial counts on its own week (month = 'trial'), by design across a month end. No relative time in the file is compared with a month."
+    },
+    "tests/sql/vip-monthly-allowances/assertions.sql": {
+      "buckets": ["month"],
+      "relative": ["+20 days", "-1 day"],
+      "why": "The month keys the counted allowance and the throws are written at the UTC month start itself. The two relative times are when a VIP membership ends; no month is read from them."
+    }
+  }
+}

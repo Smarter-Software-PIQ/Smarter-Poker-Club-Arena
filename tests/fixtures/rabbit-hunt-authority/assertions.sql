@@ -2,6 +2,16 @@
 -- hand, and a charge correction is bound, audited and applied at most once.
 \set ON_ERROR_STOP 1
 
+-- ONE CLOCK READING FOR THE WHOLE FILE (2027-01-01). The charges of hands 21
+-- and 24 are placed in "this month" and "last month", the counted allowance in
+-- the UTC month of now(), and the correction releases the UTC month a charge
+-- was made in. Those were separate readings of the clock, and the two charge
+-- times were cut to a month in the session's time zone, not in UTC. Inside one
+-- transaction now() is one instant for every statement and for the functions
+-- under test, and every month below is the UTC month of that instant. Same
+-- cause as tests/fixtures/rabbit-hunt-enhancements/assertions.sql.
+BEGIN;
+
 -- ---------- 1. Availability ----------
 SET test.viewer = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 DO $$
@@ -70,10 +80,10 @@ INSERT INTO digital_purchase_receipts(user_id,request_id,purchase_kind,request_p
 SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
        extensions.uuid_generate_v5(extensions.uuid_ns_url(), format('["club-arena.rabbit-hunt.v1","%s",%s,"%s"]','11111111-1111-1111-1111-111111111111',h,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')),
        'rabbit_hunt','{}', r::jsonb, at
-  FROM (VALUES (21,'{"success":true,"source":"lifetime_vip","consumed":true}', date_trunc('month', now()) + interval '1 hour'),
+  FROM (VALUES (21,'{"success":true,"source":"lifetime_vip","consumed":true}', date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' + interval '1 hour'),
                (22,'{"success":true,"source":"diamonds","diamonds_spent":5,"consumed":true}', now()),
                (23,'{"success":true,"source":"vip_monthly","consumed":false,"idempotent":true}', now()),
-               (24,'{"success":true,"source":"vip_monthly","consumed":true}', date_trunc('month', now()) - interval '1 day')) v(h,r,at);
+               (24,'{"success":true,"source":"vip_monthly","consumed":true}', date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 day')) v(h,r,at);
 INSERT INTO rabbit_hunt_reveals(user_id,table_id,hand_number)
 SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','11111111-1111-1111-1111-111111111111',h FROM generate_series(21,24) h;
 INSERT INTO vip_feature_usage_monthly(user_id,feature,month,usage_count) VALUES
@@ -166,4 +176,5 @@ DO $$ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL; END;
 END $$;
 RESET test.role;
+COMMIT;
 \echo RABBIT_HUNT_AUTHORITY_ASSERTIONS_OK

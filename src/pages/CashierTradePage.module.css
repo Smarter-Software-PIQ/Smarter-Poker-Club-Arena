@@ -3240,7 +3240,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
 }
 
 .actionForm .repeatNotice {
-  color: #ffdf99;
+  color: #86daff;
   padding: 12px 4px;
   overflow-wrap: anywhere;
   font-size: 14px;
@@ -3594,7 +3594,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   font-size: clamp(11px, 3.2vw, 15px);
 }
 .page.simple .walletKeys button strong {
-  color: #ffe57a;
+  color: #86daff;
   overflow-wrap: anywhere;
 }
 .page.simple .walletKeys .ticketKey :is(.ticketKeyLabel, .ticketKeyCount) {
@@ -3623,7 +3623,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   font: 700 13px/1.2 var(--transfer-font);
 }
 .page.simple .glass > .recoveryAlert :is(svg, strong) {
-  color: #ffe57a;
+  color: #86daff;
   font: 800 16px/1.1 var(--transfer-font);
   text-transform: none;
   letter-spacing: 0;
@@ -4041,6 +4041,10 @@ summary.ticketGroupTitle::-webkit-details-marker {
       & :global(button.member-seated.member-seated--table) > :global(.player-watch) {
         top: 56px;
       }
+    }
+    /* Where an online member is takes the table strip's own row. */
+    & :global(.member-location) {
+      grid-area: 2/1/3/-1;
     }
     & :global(.member-seated--table) {
       grid-area: 2/1/3/-1;

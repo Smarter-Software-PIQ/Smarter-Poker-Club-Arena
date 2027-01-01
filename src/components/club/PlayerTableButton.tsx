@@ -1,5 +1,8 @@
+import { useEffect, useRef } from 'react';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
+import { observeSeatedCard } from '../../lib/seatedCardVisibility';
 import { useSharedMinuteTick } from '../../hooks/useSharedMinuteTick';
+import { bigBlindResult, bigBlindResultText, resultTone } from '../../lib/rosterLiveView';
 import { withStakes } from '../../utils/tableEyebrow';
 import { titleCase } from '../../utils/titleCase';
 
@@ -25,11 +28,23 @@ function timeSeated(seatedAt: number | undefined, now: number): string | undefin
   return `${Math.floor(minutes / 60).toLocaleString('en-US')}h ${String(minutes % 60).padStart(2, '0')}m`;
 }
 
-export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch: () => void }) {
+export function PlayerTableButton({
+  table,
+  onWatch,
+  watchKey = true,
+}: {
+  table: LiveSeat;
+  onWatch: () => void;
+  /** The card's lit Watch Table key; a second strip on one card leaves it out. */
+  watchKey?: boolean;
+}) {
   const name = titleCase(table.name);
   const tournament = Boolean(table.tournament_id || table.is_tournament);
   const now = useSharedMinuteTick(!tournament && table.seatedAt !== undefined);
   const count = (value: number | undefined) => value?.toLocaleString('en-US');
+  /* On screen, this strip asks for a fresher read (seatedCardVisibility.ts). */
+  const strip = useRef<HTMLButtonElement>(null);
+  useEffect(() => observeSeatedCard(strip.current), []);
   /* A cash seat prints its own four figures in the same strip a tournament
      seat prints its field in (Dan, 2026-12-31). */
   const stats: readonly Stat[] = tournament
@@ -47,14 +62,31 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
         sessionResult(table),
         ['Time Seated', timeSeated(table.seatedAt, now)],
       ];
+  /* A cash seat's second, compact row: hands dealt this session and the
+     result in big blinds, in the same win and loss inks. */
+  const blinds = tournament ? undefined : bigBlindResult(table);
+  const extras: readonly Stat[] = tournament
+    ? []
+    : [
+        ['Hands', count(table.handsPlayed)],
+        [
+          'BB Result',
+          blinds === undefined ? undefined : bigBlindResultText(blinds),
+          resultTone(blinds),
+        ],
+      ];
+  const sittingOut = !tournament && table.sittingOut === true;
   return (
     <button
+      ref={strip}
       type="button"
       className="member-seated member-seated--table"
       data-table-scene={table.scene ?? (tournament ? 'mtt' : 'cash')}
       aria-label={`Watch At Table, ${name}`}
-      aria-description={stats
-        .map(([key, value]) => key + ' ' + (value ?? 'unavailable'))
+      aria-description={[...(sittingOut ? ['Sitting Out'] : []), ...stats, ...extras]
+        .map((stat) =>
+          typeof stat === 'string' ? stat : stat[0] + ' ' + (stat[1] ?? 'unavailable')
+        )
         .join(', ')}
       title="Watch At Table"
       onClick={(event) => {
@@ -62,10 +94,15 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
         onWatch();
       }}
     >
-      <span className="player-watch" aria-hidden="true">
-        Watch Table
-      </span>
-      <strong className="player-game">{withStakes(name, titleCase(table.stakes))}</strong>
+      {watchKey && (
+        <span className="player-watch" aria-hidden="true">
+          Watch Table
+        </span>
+      )}
+      <strong className="player-game">
+        {withStakes(name, titleCase(table.stakes))}
+        {sittingOut && <i className="player-tag">Sitting Out</i>}
+      </strong>
       <b className="player-field">
         {stats.map(([label, value, tone]) => (
           <b key={label} data-tone={tone}>
@@ -74,6 +111,16 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
           </b>
         ))}
       </b>
+      {extras.length > 0 && (
+        <span className="player-extra">
+          {extras.map(([label, value, tone]) => (
+            <span key={label} data-tone={tone}>
+              <small>{label}</small>
+              {value ?? '-'}
+            </span>
+          ))}
+        </span>
+      )}
     </button>
   );
 }

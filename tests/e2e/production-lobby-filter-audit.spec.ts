@@ -10,6 +10,7 @@ import {
 import { readLobbyPreferenceOwner } from './support/lobbyPreferenceProof';
 import { accountAccepted, preferenceCall, requestOwner } from './support/preferenceSaveProof';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import {
   tournamentBoardScope,
@@ -1582,6 +1583,7 @@ async function setup(page: Page) {
     throw new Error('Configured public client and isolated account authentication are required');
   const client = createClient(supabaseUrl, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createPasswordGrantFetch() },
   });
   const login = await client.auth.signInWithPassword({
     email: process.env.SP_EMAIL!,

@@ -5,10 +5,10 @@
  * Native PostgreSQL proof: scripts/ci/test-union-growth-boards.py
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
+import { postgresBin } from './helpers/postgresBin';
 
 const SQL = readFileSync(
   'supabase/migrations/20261231035032_union_points_and_new_player_boards_and_the_weekly_play_measu.sql',
@@ -21,12 +21,7 @@ const SOLO = readFileSync(
 const PANEL = readFileSync('src/components/leaderboard/MoreBoards.tsx', 'utf8');
 const PAGE = readFileSync('src/pages/LeaderboardPage.tsx', 'utf8');
 const HARNESS = 'scripts/ci/test-union-growth-boards.py';
-const pgBin = [
-  process.env.PG_BIN,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-].find((dir) => dir && existsSync(join(dir, 'initdb')));
+const pgBin = postgresBin();
 
 describe('the union points and new player boards pay nothing', () => {
   it('only reads: no table, no write, no prize or payout function', () => {

@@ -36,7 +36,8 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261222002612_cpu_wave3_push_outbox_fillfactor.sql',
                            '20261224042900_primetime_phase7_push_outbox_indexes.sql',
                            '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql',
-                           '20261231210611_the_bell_knows_the_invoice_payment_notices.sql']
+                           '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
+                           '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -80,6 +81,10 @@ REVIEWED_CALLERS = {
     # The app open asks fn_ca_signup_bonus again after an engine break; executed by
     # scripts/ci/test-signup-chips-survive-a-freeze.py.
     '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
+    # Reconciles phone-verified signup bonuses via fn_ca_signup_bonus without changing
+    # its body or any join-notification function; proven by
+    # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
+    '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',

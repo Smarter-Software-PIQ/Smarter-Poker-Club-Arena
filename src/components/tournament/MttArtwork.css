@@ -98,8 +98,8 @@
 }
 .mtt-scene .mtt-scene-gtd {
   font-size: clamp(14px, 5.2cqi, 29px);
-  background-image: linear-gradient(#fff9d0 15%, #ffd25b 55%, #f9a520 83%);
-  color: #ffd25b;
+  background-image: linear-gradient(#f4fbff 15%, #86daff 55%, #45adff 83%);
+  color: #86daff;
   letter-spacing: 0.01em;
 }
 .mtt-scene .mtt-scene-meta {
