@@ -159,7 +159,9 @@ $t$;
    WHERE resolved_at IS NULL AND severity = 'info' AND occurred_at < now() - interval '7 days';
 $t$;
 BEGIN
-  IF md5(v_def) IS DISTINCT FROM 'd7cf1014e8c135a676272e2f4e759715' THEN
+  -- 20261004224309 left the second text. 20261121154220 then gave every watch its time limits,
+  -- which made the first, the one installed. The second would fail the check after the edit.
+  IF md5(v_def) NOT IN ('d7cf1014e8c135a676272e2f4e759715', 'cc6abde0e69ff67e28147a113aa86575') THEN
     RAISE EXCEPTION 'DIAMOND_TRIAL_BALANCE_WATCH_PREIMAGE_MISMATCH';
   END IF;
   v_def := replace(v_def, c_old, c_new);
