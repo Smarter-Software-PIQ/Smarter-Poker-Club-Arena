@@ -26,9 +26,7 @@ the tests. Many stayed green. This closes what it found.
   are played on purpose, one game for each store that can pay, because the random play wins them by luck.
 - **The page's promo part (#15629)** could be rounded to the nearest cent; a third of a cent now tells.
 
-**A law that turned red by chance.** The random play of the Ruling 27 law compared the server with a
-model that was wrong in one case: a spin that a disputed pack's Diamonds helped to pay for, where the
-prize brings Diamonds back. The server takes the spent Diamonds off the pack when they leave the wallet,
-which is right, and the model did it after the prize. Eight of ten long runs stopped there. With the
-model put right, 32 runs of 2,400 steps agreed on every pack at every step. The fixture also lacked the
-house wallet that pays when a host runs short.
+**The law that turned red by chance.** This audit came to the same cause as
+`2027-01-01-the-purchased-diamond-model-agrees-after-a-dispute.md` on its own: the model was wrong about a
+disputed pack and the server was right (32 runs of 2,400 steps agreed on every pack). That change is on main
+and is the one kept.
