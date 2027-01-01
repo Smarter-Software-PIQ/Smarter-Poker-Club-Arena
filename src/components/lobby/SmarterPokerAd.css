@@ -7,7 +7,7 @@
   width: 100%;
   max-width: 760px;
   margin-inline: auto;
-  aspect-ratio: 4 / 1;
+  aspect-ratio: 8 / 1;
   overflow: hidden;
   container-type: inline-size;
   background: #04152c;
@@ -25,18 +25,20 @@
   outline: 2px solid #45adff;
   outline-offset: 2px;
 }
-/* Beside the painted Play Now key. */
+/* Between the painted words and the picture. */
 .smarter-poker-ad__live {
   position: absolute;
-  left: 21.5%;
-  top: 65%;
-  height: 24%;
+  left: 43%;
+  top: 0;
+  height: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.35em;
+  justify-content: center;
+  gap: 0.2em;
   color: #fff;
   font:
-    700 max(12px, 3cqw) / 1 'Roboto Condensed',
+    700 max(12px, 3cqw) / 1.1 'Roboto Condensed',
     sans-serif;
   text-shadow:
     0 1px 2px #000,
