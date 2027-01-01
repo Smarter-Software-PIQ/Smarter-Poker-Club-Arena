@@ -9,6 +9,9 @@
 -- WHAT. The function is dropped, and so is its line in ca_money_rpc_registry. A player turns
 -- Diamonds into chips through fn_micro_task_convert_diamonds, and an owner through
 -- fn_mint_chips_from_diamonds.
+-- NO BODY PIN. A pinned body must declare what it leaves installed, and a dropped function leaves
+-- nothing (the same as 20261223021748). The file refuses on what makes the drop safe instead: one
+-- overload, no caller, closed to browsers and no payment in 30 days.
 -- @live-proof: to_regprocedure('public.fn_atomic_buyin(uuid,uuid,integer,integer)') IS NULL
 -- @live-proof: NOT EXISTS (SELECT 1 FROM public.ca_money_rpc_registry WHERE proname = 'fn_atomic_buyin')
 BEGIN;
@@ -16,10 +19,24 @@ SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
 DO $before$
+DECLARE
+  v_named text;
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_atomic_buyin(uuid,uuid,integer,integer)'::regprocedure))
-     IS DISTINCT FROM '9b17d27327848cbc06fe8cf073df29ed' THEN
-    RAISE EXCEPTION 'BUY_IN_PREIMAGE_MISMATCH';
+  IF to_regprocedure('public.fn_atomic_buyin(uuid,uuid,integer,integer)') IS NULL
+     OR (SELECT count(*) FROM pg_proc WHERE proname = 'fn_atomic_buyin') <> 1 THEN
+    RAISE EXCEPTION 'BUY_IN_IS_NOT_THE_ONE_THAT_WAS_READ';
+  END IF;
+  -- The two that were read name it in a comment and in an error text. Anything else is a caller.
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_named
+    FROM pg_proc p
+   WHERE p.prosrc ~* 'fn_atomic_buyin'
+     AND p.proname NOT IN ('fn_atomic_buyin', 'fn_refuse_operator_move_while_settling', 'orb1_buyin_transaction');
+  IF v_named IS NOT NULL THEN
+    RAISE EXCEPTION 'BUY_IN_HAS_A_CALLER: %', v_named;
+  END IF;
+  IF has_function_privilege('anon', 'public.fn_atomic_buyin(uuid,uuid,integer,integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.fn_atomic_buyin(uuid,uuid,integer,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'BUY_IN_IS_OPEN_TO_BROWSERS';
   END IF;
   IF EXISTS (SELECT 1 FROM public.diamond_transactions WHERE source = 'fn_atomic_buyin' AND created_at > now() - interval '30 days') THEN
     RAISE EXCEPTION 'BUY_IN_IS_STILL_USED';

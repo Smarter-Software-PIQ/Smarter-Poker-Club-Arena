@@ -32,6 +32,18 @@ it('the function is dropped, and no later migration creates it', () => {
   ).toEqual([]);
 });
 
+it('the drop refuses a caller, a browser grant or a payment that was not there when it was read', () => {
+  const sql = migrationCorpus().find((m) => m.name === DROP)!.sql;
+  for (const refusal of [
+    'BUY_IN_IS_NOT_THE_ONE_THAT_WAS_READ',
+    'BUY_IN_HAS_A_CALLER',
+    'BUY_IN_IS_OPEN_TO_BROWSERS',
+    'BUY_IN_IS_STILL_USED',
+  ])
+    expect(sql.indexOf(`RAISE EXCEPTION '${refusal}`)).toBeGreaterThan(-1);
+  expect(sql.indexOf('BUY_IN_IS_STILL_USED')).toBeLessThan(sql.indexOf('DROP FUNCTION public.'));
+});
+
 it('no page and no engine file calls it', () => {
   expect(
     ['src', 'server/src', 'supabase/functions']
