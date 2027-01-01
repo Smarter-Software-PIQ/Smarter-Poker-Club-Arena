@@ -205,6 +205,14 @@ BEGIN
     RAISE EXCEPTION 'MIDWAY_CATALOG_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%', v_active, v_starts, v_gtd;
   END IF;
 
+  -- The Nightly 35K satellite feeders stay on, every day, six starts between them.
+  IF (SELECT count(*) FROM jsonb_array_elements(v_cat) e
+       WHERE e->>'id' IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa', 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4')
+         AND (e->>'active')::boolean AND jsonb_array_length(e->'days_of_week') = 7
+         AND jsonb_array_length(e->'start_times_utc') >= 2) <> 2 THEN
+    RAISE EXCEPTION 'NIGHTLY_35K_FEEDERS_CHANGED';
+  END IF;
+
   -- Tournaments never start at the same time (owner 2026-10-16).
   IF EXISTS (
     SELECT 1 FROM jsonb_array_elements(v_cat) e,
