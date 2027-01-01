@@ -2380,8 +2380,8 @@ export default function ClubSettingsPage() {
                 )}
                 {retirementImpact.played?.clubChips != null && (
                   <li>
-                    The Club&apos;s Own {retirementImpact.played.clubChips.toLocaleString()} Chips
-                    (Bank, Jackpot And Spins) Leave With It And Cannot Come Back
+                    Its Own {retirementImpact.played.clubChips.toLocaleString()} Chips (Bank,
+                    Jackpot And Spins) Leave With It And Cannot Come Back
                   </li>
                 )}
                 <li>{retirementImpact.members.toLocaleString()} Membership Records Retained</li>
