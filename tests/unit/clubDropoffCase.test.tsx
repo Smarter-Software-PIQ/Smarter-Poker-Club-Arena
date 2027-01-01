@@ -133,3 +133,14 @@ it('is asked only in the whole-club view, and dressed only inside the arena work
   const component = read('src/components/club/ClubDropoffCase.tsx');
   expect(component).not.toMatch(/is_horse|isHorse|SpadeConsole/);
 });
+
+describe('sharePercent', () => {
+  it('prints the share the database answered, never one tenth lower', async () => {
+    const { sharePercent } = await import('../../src/lib/clubDropoffView');
+    expect(sharePercent(0.306)).toBe('30.6%');
+    expect(sharePercent(0.429)).toBe('42.9%');
+    expect(sharePercent(0.07)).toBe('7.0%');
+    expect(sharePercent(1)).toBe('100.0%');
+    expect(sharePercent(0)).toBe('0.0%');
+  });
+});
