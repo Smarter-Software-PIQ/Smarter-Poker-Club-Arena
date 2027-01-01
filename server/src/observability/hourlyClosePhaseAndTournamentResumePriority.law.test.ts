@@ -192,7 +192,9 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
       "name === 'fn_f06_discover_breaks' ? call() : runWithEventDbPriority('high', call)"
     );
     expect(breakRpc).toContain('async () => await supabase.rpc(name, parameters)');
-    expect(eliminations).toContain("await runWithEventDbPriority('high', async () => {");
+    expect(eliminations).toContain(
+      "const bustBatchOutcome = await runWithEventDbPriority('high', async () => {"
+    );
     expect(eliminations).toContain(
       'const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);'
     );

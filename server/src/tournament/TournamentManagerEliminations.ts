@@ -2007,26 +2007,19 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               'Tournament.bust_batch_recorded_past_budget'
             );
           }
-          this.openEliminationMutationBatch();
-          this.openBustPresentation();
-          let exitedSweepInBustBatch = false;
-          try {
-            await runWithEventDbPriority('high', async () => {
+          const bustBatchOutcome = await runWithEventDbPriority('high', async () => {
+            this.openEliminationMutationBatch();
+            this.openBustPresentation();
+            try {
               for (let i = 0; i < bustedOrdered.length; i++) {
-                if (!this.running || signal.aborted) {
-                  exitedSweepInBustBatch = true;
-                  return;
-                }
+                if (!this.running || signal.aborted) return;
                 // A source that parked while the previous bust was recorded is
                 // moved now. On a 60-table field this batch is up to 20 busts at
                 // ~1.4 s each, and the parked table used to sit through all of
                 // them (incident 5dce66d5, 2026-12-01).
                 if (i > 0) {
                   await this.serveParkedBoundaryBalanceWithinSweep();
-                  if (sweepStopped()) {
-                    exitedSweepInBustBatch = true;
-                    return;
-                  }
+                  if (sweepStopped()) return;
                 }
 
                 // Place 1 belongs to the winner and is never handed out here.
@@ -2088,10 +2081,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 let recorded = false;
                 for (let attempt = 0; attempt < 2; attempt++) {
                   const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);
-                  if (sweepStopped()) {
-                    exitedSweepInBustBatch = true;
-                    return;
-                  }
+                  if (sweepStopped()) return;
                   recorded = eliminated;
                   if (eliminated || prefetched?.used !== true) break;
                 }
@@ -2186,15 +2176,16 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 takenPositions.add(place);
                 nextPosition = Math.min(nextPosition, place) - 1;
               }
-            });
-            if (exitedSweepInBustBatch) return;
-          } finally {
-            this.closeEliminationMutationBatch();
-            this.bustEvidencePrefetch.clear();
-            this.bustGuardPrefetch.clear();
-            this.nextBustUserId = undefined;
-            await this.drainBustPresentation();
-          }
+            } finally {
+              this.closeEliminationMutationBatch();
+              this.bustEvidencePrefetch.clear();
+              this.bustGuardPrefetch.clear();
+              this.nextBustUserId = undefined;
+              await this.drainBustPresentation();
+            }
+            return 'completed' as const;
+          });
+          if (bustBatchOutcome !== 'completed') return;
           // The bust that decided the field - one player left, or TWO in a
           // bounty only PKO, which ends there (Dan 2026-11-05). The finish
           // stage, and with it the close at two, is reached in this admission
