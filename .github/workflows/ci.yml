@@ -785,6 +785,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PROMO_PATHS: |
             supabase/migrations/**
+            scripts/ci/newest_function_text.py
+            scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+            scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
             supabase/migrations/*_promo_play_through_*.sql
             supabase/migrations/*_signup_promo_*.sql
             supabase/migrations/*_promo_winnings_retain_*.sql
@@ -929,6 +932,13 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-tournament-earning-generation.py --output artifacts/promo-tournament-earning-generation
+      # 2026-12-31: both run the newest text of each function, whichever migration writes it.
+      - name: An event's add-on batches sell side by side and a finished event takes nothing
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+      - name: A purchase proves its promo balance once
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
       - name: Promo principal follows wallet and table custody
         if: steps.relevant.outputs.run == 'true'
         env:
