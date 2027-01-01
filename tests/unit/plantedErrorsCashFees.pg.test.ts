@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { installNewest } from '../helpers/newestFunctionText';
 import { MoneyBook } from '../helpers/plantedMoneyErrors';
 
 /** Three settled 40-chip hands: 4.00 rake and a 0.50 drop, split over what each player put in. */
@@ -44,6 +45,8 @@ describe('planted errors in the cash fee books', () => {
       '_the_cash_fee_audit_checks_whose_fee_it_was.sql',
       '_a_banked_drop_on_a_hand_with_no_rake_is_banked.sql',
     ]);
+    // And the audit a later migration leaves: it must find, and leave alone, the same things.
+    book.play(installNewest('fn_rake_bbj_invariants'));
   }, 90_000);
   afterAll(() => book?.close());
 

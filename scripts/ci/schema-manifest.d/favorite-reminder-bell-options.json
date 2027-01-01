@@ -1,0 +1,15 @@
+{
+  "_owner": "feat/favorite-reminder-bell-options",
+  "_comment": "Migrations 20261231213144 and 20261231222015 (the type map). A favorite reminder reaches the bell and obeys the player's options.",
+  "functions": [
+    "fn_favorite_reminder_lead",
+    "fn_my_favorite_reminder_options",
+    "fn_set_my_favorite_reminder_options",
+    "fn_set_my_favorite_reminder_skip",
+    "fn_tournament_awaits_start",
+    "fn_tournament_favorite_reminder_report"
+  ],
+  "columns": {
+    "tournament_favorite_reminder_receipts": ["changed_notice_at"]
+  }
+}

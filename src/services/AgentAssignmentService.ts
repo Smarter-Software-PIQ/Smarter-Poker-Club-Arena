@@ -99,8 +99,8 @@ export const AgentAssignmentService = {
     if (
       !data ||
       !Array.isArray(data.rows) ||
-      data.rows.length > 26 ||
-      data.page_size !== 25 ||
+      !Number.isSafeInteger(data.page_size) ||
+      data.page_size < 1 ||
       !data.rows.every(
         (row: AssignmentHistoryRow) =>
           !!row &&
@@ -116,8 +116,8 @@ export const AgentAssignmentService = {
     )
       throw new Error('Assignment History Could Not Be Verified');
     return {
-      rows: data.rows.slice(0, 25) as AssignmentHistoryRow[],
-      hasMore: data.rows.length > 25,
+      rows: data.rows.slice(0, data.page_size) as AssignmentHistoryRow[],
+      hasMore: data.rows.length > data.page_size,
     };
   },
 };

@@ -10,7 +10,7 @@
  * series, no two events on one start, and the Nightly 35K feeders still on.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,6 +20,7 @@ import {
   scratchPostgresSocket,
   showServerLogWhenStartFails,
 } from '../helpers/scratchPostgres';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = join(__dirname, '..', '..');
 const MIG_PATH = join(
@@ -38,22 +39,7 @@ const NEW_BOUNTY = 'e173571f-7b5e-46f7-9634-a5094f8cd45b';
 const NEW_NIGHT_OWL = '08d30c4a-b287-430c-8635-c7465682c734';
 const NEW_THREE_CHIP = '6cfe1d6a-0b6a-4ab9-b6f0-02a197b407c1';
 
-function pgBin(): string | null {
-  for (const dir of [
-    '/opt/homebrew/opt/postgresql@17/bin',
-    '/opt/homebrew/opt/postgresql@16/bin',
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/lib/postgresql/15/bin',
-    '/usr/bin',
-  ]) {
-    if (existsSync(join(dir, 'initdb')) && existsSync(join(dir, 'pg_ctl'))) return dir;
-  }
-  return null;
-}
-
-const PG = pgBin();
+const PG = postgresBin();
 const suite = PG ? describe : describe.skip;
 
 suite('the Midway schedule follows where real players play (native PostgreSQL)', () => {
@@ -90,19 +76,19 @@ suite('the Midway schedule follows where real players play (native PostgreSQL)',
       active boolean, days_of_week integer[], start_times_utc text[], interval_minutes integer,
       config jsonb, time_zone text, updated_at timestamptz DEFAULT now());
     CREATE FUNCTION public.fn_ca_midway_weekly_catalog() RETURNS jsonb LANGUAGE sql STABLE
-      SET search_path TO 'pg_catalog', 'public' AS \$f\$ SELECT \$cat\$__CATALOG__\$cat\$::jsonb \$f\$;
-    CREATE FUNCTION public.trg_copy_catalog() RETURNS trigger LANGUAGE plpgsql AS \$\$
+      SET search_path TO 'pg_catalog', 'public' AS $f$ SELECT $cat$__CATALOG__$cat$::jsonb $f$;
+    CREATE FUNCTION public.trg_copy_catalog() RETURNS trigger LANGUAGE plpgsql AS $$
     DECLARE owned jsonb;
     BEGIN
       SELECT value INTO owned FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog())
        WHERE value->>'id' = NEW.id::text;
       IF owned IS NOT NULL THEN NEW := jsonb_populate_record(NEW, owned); END IF;
       RETURN NEW;
-    END \$\$;
+    END $$;
     CREATE TRIGGER a01_board BEFORE INSERT OR UPDATE ON public.tournament_schedules
       FOR EACH ROW EXECUTE FUNCTION public.trg_copy_catalog();
     CREATE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on() RETURNS trigger
-      LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'public' AS \$\$
+      LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'public' AS $$
     DECLARE v_order text := btrim(coalesce(current_setting('ca.nightly_35k_satellites_owner_order', true), ''));
     BEGIN
       IF NEW.active IS TRUE AND NEW.days_of_week @> ARRAY[0,1,2,3,4,5,6]
@@ -110,7 +96,7 @@ suite('the Midway schedule follows where real players play (native PostgreSQL)',
          AND NEW.config->>'satelliteTargetName' = 'Nightly 35K (NLH)' THEN RETURN NEW; END IF;
       IF length(v_order) >= 20 THEN RETURN NEW; END IF;
       RAISE EXCEPTION 'NIGHTLY_35K_SATELLITES_STAY_ON' USING ERRCODE = 'check_violation';
-    END \$\$;
+    END $$;
     CREATE TRIGGER zz_nightly_35k_satellites_stay_on BEFORE UPDATE ON public.tournament_schedules
       FOR EACH ROW WHEN (OLD.id IN ('${FEEDER_1}'::uuid, '${FEEDER_2}'::uuid))
       EXECUTE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on();

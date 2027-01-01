@@ -1,0 +1,8 @@
+{
+  "path": "server/src/services/horseUnionCashPlan.json",
+  "why": "The cash games Horses start. Horses play only in Midway clubs (owner).",
+  "standaloneGets": "Real players only, which is the rule.",
+  "asks": {
+    "id: Midway Union": 1
+  }
+}

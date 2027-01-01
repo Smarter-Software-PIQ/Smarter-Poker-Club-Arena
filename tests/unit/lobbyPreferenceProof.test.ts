@@ -161,7 +161,12 @@ describe('cold-return preference proof', () => {
   it('acknowledges only the exact owner, club and tab, once the account holds it', async () => {
     expect(await isLobbySelectionSave(exchange().response, club, 'PLO', owner)).toBe(true);
     expect(
-      await isLobbySelectionSave(exchange({ ownerId: 'another-owner' }).response, club, 'PLO', owner)
+      await isLobbySelectionSave(
+        exchange({ ownerId: 'another-owner' }).response,
+        club,
+        'PLO',
+        owner
+      )
     ).toBe(false);
     // The account kept another tab: that is not this tab's acknowledgement.
     expect(
@@ -201,9 +206,9 @@ describe('cold-return preference proof', () => {
       { saveBody: { p_club_id: club, p_changes: [{ field: 'filters.OMAHA', value: {} }] } },
     ])
       expect(isLobbySelectionRequest(exchange(options).request, club, 'PLO', owner)).toBe(false);
-    expect(
-      await isLobbySelectionSave(exchange({ status: 500 }).response, club, 'PLO', owner)
-    ).toBe(false);
+    expect(await isLobbySelectionSave(exchange({ status: 500 }).response, club, 'PLO', owner)).toBe(
+      false
+    );
     expect(() => isLobbySelectionRequest(exchange().request, club, 'unknown', owner)).toThrow(
       'Unknown lobby tab'
     );
@@ -473,7 +478,7 @@ describe('cold-return preference proof', () => {
     expect(source).toContain(".getByRole('tab', { name: original, exact: true })");
     expect(source).toContain('failures.push(error)');
     expect(source).toContain('failures.push(cleanupError)');
-    expect(source).toContain('new AggregateError(failures,');
+    expect(source).toMatch(/new AggregateError\(\s*failures,/);
     expect(source).toContain('if (failures.length === 1) throw failures[0]');
     expect(source).toContain('timeout: 120_000');
     const coldReturnStart = source.indexOf("  test('the selected game list survives a cold return");

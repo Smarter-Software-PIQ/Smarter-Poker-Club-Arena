@@ -44,9 +44,9 @@
 
 .entry-maint-banner__timer {
   padding: 2px 8px;
-  background: rgb(246 213 122 / 14%);
-  border: 1px solid rgb(246 213 122 / 40%);
-  color: #f6d57a;
+  background: rgb(134 218 255 / 14%);
+  border: 1px solid rgb(134 218 255 / 40%);
+  color: #86daff;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

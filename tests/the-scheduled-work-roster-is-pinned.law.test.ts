@@ -211,6 +211,8 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261231064117 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
 // 2026-12-31: 208 -> 209 active: close-abandoned-clubs, scheduled by migration 20261231085204,
 // listed in the roster header and body.
+// 2027-01-01: +1 active: ca-club-attention-alerts (19 minutes of each hour), scheduled by migration 20270101040854
+// on the owner's order of 2026-12-31 (member attention alerts, off for every club by default).
 const RETAINED_INACTIVE = 2;
 
 const validSchedule = (schedule: string): boolean =>

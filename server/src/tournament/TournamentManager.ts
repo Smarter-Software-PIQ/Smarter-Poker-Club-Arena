@@ -963,9 +963,13 @@ export class TournamentManager extends TournamentManagerEliminations {
     });
   }
 
-  /** The database committed a seat or a stack in this field (a manager wake). */
-  showCommittedSeats(): void {
-    void this.committedSeatShow.request();
+  /**
+   * The database committed a seat or a stack in this field (a manager wake).
+   * `wakeKey` names the wake, so a wake delivered again while it is still
+   * pending is not read again once it has been shown (committedSeatShow.ts).
+   */
+  showCommittedSeats(wakeKey?: string): void {
+    void this.committedSeatShow.request(wakeKey);
   }
 
   /** Direct and reconciled receipts name the same committed arrival. */
@@ -1153,8 +1157,16 @@ export class TournamentManager extends TournamentManagerEliminations {
       // Every destination is told now, not when its own request is sent: the
       // requests go one after another and the last can be a second behind.
       for (const member of waitingToMove)
-        if (member.active_request_id)
+        if (member.active_request_id) {
           announceSeatArrival(member.destination_table_id, member.active_request_id);
+          try {
+            this.tableEngines
+              .get(member.destination_table_id)
+              ?.prewarmTimeBankReadsForArrivals?.([member.user_id]);
+          } catch {
+            /* pre-warm is best-effort and never blocks table-break moves */
+          }
+        }
       const settleUnsent = (): void => {
         for (const member of waitingToMove)
           if (member.active_request_id)
@@ -4013,6 +4025,13 @@ export class TournamentManager extends TournamentManagerEliminations {
     outcomeWasAlreadyUnknown = false
   ): Promise<VerifiedTournamentSeatMoveReceipt> {
     announceSeatArrival(input.destinationTableId, input.requestId);
+    try {
+      this.tableEngines
+        .get(input.destinationTableId)
+        ?.prewarmTimeBankReadsForArrivals?.([input.userId]);
+    } catch {
+      /* pre-warm is best-effort and never blocks seat moves */
+    }
     return this.sendTournamentSeatMoveAtBoundary(input, boundary, outcomeWasAlreadyUnknown).then(
       (receipt) => {
         noteTournamentPlayerMoved(receipt.destinationTableId, input.userId);
@@ -6784,6 +6803,13 @@ export class TournamentManager extends TournamentManagerEliminations {
                       sourceMode: activeBoundary.sourceMode,
                     };
                     announceSeatArrival(input.destinationTableId, input.requestId);
+                    try {
+                      this.tableEngines
+                        .get(input.destinationTableId)
+                        ?.prewarmTimeBankReadsForArrivals?.([input.userId]);
+                    } catch {
+                      /* pre-warm is best-effort and never blocks batch seat moves */
+                    }
                     if (activeBoundary.engine) {
                       try {
                         const presence = activeBoundary.engine.presenceForTournamentMove?.(

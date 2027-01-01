@@ -32,7 +32,7 @@ export default function HealthCheckPage() {
   }
 
   const color =
-    health.status === 'ok' ? '#31A24C' : health.status === 'degraded' ? '#F5A623' : '#FA383E';
+    health.status === 'ok' ? '#31A24C' : health.status === 'degraded' ? '#86daff' : '#FA383E';
 
   return (
     <div

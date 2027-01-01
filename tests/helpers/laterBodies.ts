@@ -1,0 +1,41 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { applyEdit, definitionIn, editsIn } from './newestFunctionText';
+
+/**
+ * WHAT LATER MIGRATIONS MAKE OF A FUNCTION A PROOF HAS INSTALLED (2027-01-01).
+ *
+ * A proof that installs one migration and stops there stays green after a later one rewrites the
+ * function: the words a law looks for can all still be there while the behaviour is gone. This takes
+ * the text the proof has installed and carries every later definition and edit onto it, so the same
+ * assertions run on what the migrations really leave. A change it cannot read throws.
+ */
+const DIR = resolve(__dirname, '../../supabase/migrations');
+let all: Array<{ file: string; sql: string }> | null = null;
+const migrations = () =>
+  (all ??= readdirSync(DIR)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .map((file) => ({ file, sql: readFileSync(resolve(DIR, file), 'utf8') })));
+
+/** `text`, as the migrations after `version` leave it. `name` has no schema; a body ends with no semicolon. */
+export function carriedPast(version: string, name: string, text: string): string {
+  let now = text;
+  for (const later of migrations()) {
+    if (later.file.slice(0, 14) <= version || !later.sql.includes(name)) continue;
+    const definition = definitionIn(later.sql, name);
+    const rest = definition
+      ? later.sql.slice(later.sql.lastIndexOf(definition) + definition.length)
+      : later.sql;
+    now = definition?.replace(/^CREATE FUNCTION/i, 'CREATE OR REPLACE FUNCTION') ?? now;
+    // A file that rewrites it through a function of its own cannot be read here.
+    if (new RegExp(`pg_temp\\.\\w+\\(\\s*'(?:[a-z_]+\\.)?${name}\\(`).test(rest))
+      throw new Error(`${later.file} rewrites ${name} in a way this proof cannot read`);
+    try {
+      for (const edit of editsIn(rest, name)) now = applyEdit(now, edit, name);
+    } catch (e) {
+      throw new Error(`${later.file}: ${(e as Error).message}`);
+    }
+  }
+  return now;
+}

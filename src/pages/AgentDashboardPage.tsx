@@ -39,7 +39,6 @@ import {
   usePreparedCashoutOperations,
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
-import { confirmDialog } from '../components/common/confirmDialog';
 import {
   appendDuplicateConfirmedReason,
   confirmDuplicateCashierSend,
@@ -1152,15 +1151,8 @@ function AgentDashboardContent() {
       checkingOutcome = false;
       assertCashoutStartCurrent(start);
       if (!recovery.found) {
-        const confirmed = await confirmDialog({
-          message:
-            action === 'approve'
-              ? `Approve ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips?`
-              : `Decline ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips And Return Them?`,
-          variant: 'danger',
-        });
-        if (!confirmed) return;
-        assertCashoutStartCurrent(start);
+        // One tap, no confirmation (Dan 2026-12-31, CLAUDE.md 10.91), as
+        // AgentCashoutPanel already decides a request.
         checkingOutcome = true;
         await runCashoutOperation(start);
         checkingOutcome = false;

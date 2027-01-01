@@ -47,6 +47,7 @@ import {
   omahaStreetPlanThreeWayAdmitsCheck,
 } from '../HorseOmahaStreetPlan.js';
 import { omahaPricedSitesFlopBetSpot } from '../HorseOmahaPricedSites.js';
+import { omahaSmallBetFilterAdmitsCheck } from '../HorseOmahaSmallBetRaiseCounter.js';
 import { omahaOnePairDiscipline } from '../HorseOmahaOnePair.js';
 import { huBalanceSpot } from '../HorseHeadsUpPostflopBalance.js';
 import {
@@ -2314,9 +2315,23 @@ function policyGraphIsValidInScope(
       previous !== null &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaMwTourneyAdmits(context.player, context.gameState, previous, transition.after.action);
+    // HorseOmahaSmallBetRaiseCounter (omahaSmallBetPostflopFilter, 2026-12-30 / W9E 2026-12-31):
+    // in single-board high-only Omaha (PLO4/5/6, cash and tournament) facing no wager, a vulnerable
+    // small bet (<= 0.45 * pot, cat <= 2 or non-overpair board two-pair without a nut draw) against
+    // a shared-memory small-bet raiser becomes a check (`wager_rules.omaha_own_bet_rules`).
+    const omahaSmallBetFilterBetToCheck =
+      transition.node === 'wager_rules' &&
+      (variant === 'plo4' || variant === 'plo5' || variant === 'plo6') &&
+      transition.after.action === 'check' &&
+      previous !== null &&
+      previous.action === 'bet' &&
+      (context === undefined ||
+        (String(context.gameState.gameVariant).toLowerCase() === variant &&
+          omahaSmallBetFilterAdmitsCheck(context.player, context.gameState, previous.amount)));
     if (
       transition.node === 'wager_rules' &&
       changed &&
+      !omahaSmallBetFilterBetToCheck &&
       !omahaMwTourneyPriced &&
       !omahaDisciplineBetToCheck &&
       !omahaDrawRaiseToCall &&

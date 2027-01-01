@@ -867,6 +867,35 @@ it('a refused batch is asked again in halves while the other goes on, and nobody
   expect(f.receipts.size).toBe(60);
 });
 
+// 2026-12-31: batches of one event sell side by side, each at its own tables, so a half can also come back without a
+// horse whose table the other batch holds. It is asked for next, not written off until a later pass.
+it('a half of a refused batch that leaves horses out has them asked for again', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const f = field(24);
+  laneDatabase(f.receipts, 100, 100);
+  const good = supabase.rpc as any;
+  const answer = good.getMockImplementation();
+  let refused = false;
+  let short = 0;
+  good.mockImplementation(async (name: string, args: any) => {
+    if (args.p_horse_ids?.length === 12 && !refused) {
+      refused = true;
+      return { data: null, error: { code: '55P03', message: 'lock timeout' } };
+    }
+    if (args.p_horse_ids?.length === 6 && short++ < 2) {
+      return answer(name, { ...args, p_horse_ids: args.p_horse_ids.slice(0, 4) });
+    }
+    return answer(name, args);
+  });
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  expect(await pass).toEqual({ offered: 24, more: false });
+  expect(short).toBeGreaterThanOrEqual(2);
+  expect(f.receipts.size).toBe(24);
+});
+
 it('a database without the batch door sells every add-on one at a time', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));

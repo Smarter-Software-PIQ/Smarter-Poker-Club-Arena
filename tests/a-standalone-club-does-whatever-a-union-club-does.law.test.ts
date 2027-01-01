@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -16,6 +17,8 @@ import {
 type Tree = ReturnType<typeof read>;
 const tree: Tree = read(process.cwd());
 const MIDWAY = 'fade0000-0000-0000-0000-000000000001';
+/** Two real migrations from before the check, the older one first. */
+const merged = tree.migrations.map(([name]) => name).filter((n) => /^2026(?:04|11)\d{8}_/.test(n));
 const NEXT = '20991231000000_a_new_rule.sql';
 const migration = (part: string) =>
   readFileSync(
@@ -23,9 +26,10 @@ const migration = (part: string) =>
     'utf8'
   );
 /** Only what the change adds: the tree as it stands is judged once, in the first test. */
+let before: Set<string> | undefined;
 const refusedWith = (change: Partial<Tree>) => {
-  const before = new Set(judge(tree));
-  return judge({ ...tree, ...change }).filter((line) => !before.has(line));
+  before ??= new Set(judge(tree));
+  return judge({ ...tree, ...change }).filter((line) => !before!.has(line));
 };
 const edited = (path: string, edit: (text: string) => string) => ({
   files: tree.files.map(([p, text]) => [p, p === path ? edit(text) : text]) as Tree['files'],
@@ -144,7 +148,7 @@ describe('a standalone club does whatever a club in the Midway Union does', () =
     const asks = fn(`BEGIN IF v_union IS NULL THEN RAISE EXCEPTION 'No'; END IF; END`);
     expect(
       newSqlQuestions([
-        ['20260101000000_first.sql', asks],
+        [merged[0], asks],
         [NEXT, asks.replace("'No'", "'Not Yet'")],
       ])
     ).toEqual([]);
@@ -188,6 +192,110 @@ describe('a standalone club does whatever a club in the Midway Union does', () =
       ])
     );
   });
+
+  it('judges a migration by when it was merged, not by the number it carries', () => {
+    const LATE = '20261001000000_numbered_in_october_merged_in_january.sql';
+    const inOrder = (extra: [string, string]) => ({
+      migrations: [...tree.migrations, extra].sort(([a], [b]) => (a < b ? -1 : 1)),
+    });
+    const names = fn(`BEGIN RETURN p_club = '${MIDWAY}'; END`);
+    expect(refusedWith(inOrder([LATE, names]))).toEqual([
+      `supabase/migrations/${LATE}: fn_new_rule now names Midway Union by its id`,
+    ]);
+    // Even one with no date in its name, which the first version never opened.
+    expect(refusedWith(inOrder(['009_undated.sql', names]))).toHaveLength(1);
+    // It runs last, so a rule that a newer migration had already taken out is new again.
+    const old: [string, string] = [merged[0], names];
+    const cleaned: [string, string] = [merged.at(-1)!, fn('BEGIN RETURN true; END')];
+    expect(newSqlQuestions([old, cleaned])).toEqual([]);
+    expect(newSqlQuestions([old, [LATE, names], cleaned])).toHaveLength(1);
+    expect(newSqlQuestions([old, [LATE, names]])).toEqual([]);
+  }, 60_000);
+
+  it('keeps the list of migrations merged by 2026-12-31 closed', () => {
+    // Adding a name here would excuse it. Answer the check in the migration's header instead.
+    const list = readFileSync('scripts/ci/standalone-parity.merged', 'utf8').replace(/\s/g, '');
+    expect(createHash('sha256').update(list).digest('hex')).toBe(
+      'fb2db9664d62e1c2b3333d345de1851974f6107f9c021b87c6121b7fdef7aa39'
+    );
+  });
+
+  it('reads the settings files and plain JavaScript that ship, and no fixture', () => {
+    const paths = tree.files.map(([path]) => path);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'src/components/messenger/dock/MessengerChips.jsx',
+        'src/components/messenger/dock/messengerChipTransfer.mjs',
+        'server/src/services/horseUnionCashPlan.json',
+        'public/manifest.json',
+        'supabase/functions/lead-capture/index.ts',
+      ])
+    );
+    expect(paths.filter((path) => /fixture|\.test\./i.test(path) && /\.json$/.test(path))).toEqual(
+      []
+    );
+    const added = (path: string, value: string) =>
+      refusedWith({ files: [...tree.files, [path, value]] as Tree['files'] });
+    expect(
+      added('src/config/skins.json', `{"skins":[{"id":"gold","clubs":["${MIDWAY}"]}]}`)
+    ).toEqual(['src/config/skins.json: names Midway Union by its id']);
+    for (const [key, value] of [
+      ['unionOnly', '{"gold":{"unionOnly":true}}'],
+      ['union_only', '{"gold":{"audience":"union_only"}}'],
+      ['requiresUnion', '{"gold":{"requiresUnion":true}}'],
+      ['inUnion', '{"gold":{"inUnion":true}}'],
+    ])
+      expect(added('server/src/config/skins.json', value)).toEqual([
+        `server/src/config/skins.json: \`${key}\` asks whether a club is in a union`,
+      ]);
+    expect(
+      added('src/a.jsx', 'export const A = ({ inUnion }) => <>{inUnion && <b />}</>;')
+    ).toEqual(['src/a.jsx: `inUnion` asks whether a club is in a union']);
+    // Words about a union, an installed app and somebody's row id limit nobody.
+    const quiet =
+      '{"display":"standalone","label":"Union Fee","unionId":"x","note":"Union Only Text"}';
+    expect(added('src/config/a.json', quiet)).toEqual([]);
+  }, 60_000);
+
+  it('refuses a file that works for one Midway club by using its id, without comparing it', () => {
+    const uses = `import { KINGS_CLUB_UUID as clubId } from '../lib/constants';\nexport const go = (db) => db.rpc('fn_x', { p_club_id: clubId });`;
+    expect([...branchesIn('src/lib/go.mjs', uses).keys()]).toEqual(['uses: KINGS_CLUB_UUID']);
+  });
+
+  it('refuses a part or a direct read that only union screens have, with no service call', () => {
+    const page = 'src/pages/UnionDetailPage.tsx';
+    const part = 'src/components/common/FlyerMaker.tsx';
+    const withPart = (extra: [string, string][] = [], onPage = '') =>
+      refusedWith({
+        files: [
+          ...tree.files.map(([p, text]) => [
+            p,
+            p === page
+              ? `import { FlyerMaker } from '../components/common/FlyerMaker';\n${text}\n${onPage}`
+              : text,
+          ]),
+          [part, 'export const FlyerMaker = () => <button onClick={() => window.print()} />;'],
+          ...extra,
+        ] as Tree['files'],
+      });
+    const refused = [`part ${part}: only a union's screens show this`];
+    expect(withPart()).toEqual(refused);
+    // Its type on a club page is not the part on a club page.
+    const club = 'src/pages/ClubFlyerPage.tsx';
+    const from = `from '../components/common/FlyerMaker';`;
+    expect(withPart([[club, `import type { FlyerMaker } ${from}`]])).toEqual(refused);
+    expect(withPart([[club, `import { FlyerMaker } ${from}`]])).toEqual([]);
+    expect(
+      withPart(
+        [[club, `import { FlyerMaker } ${from}`]],
+        `supabase.from('club_flyers').insert(row); fetch('/api/club-arena/flyer'); supabase.functions.invoke('print-flyer');`
+      )
+    ).toEqual(
+      ['api /api/club-arena/flyer', 'function print-flyer', 'table club_flyers'].map(
+        (what) => `${what}: only a union's screens can do this`
+      )
+    );
+  }, 60_000);
 
   it('runs on every pull request, whatever it changes', () => {
     const ci = readFileSync('.github/workflows/ci.yml', 'utf8');

@@ -349,7 +349,7 @@ function normalizeGatePanel(value: unknown): GatePanelData {
     };
   }
 
-  if (!Array.isArray(row.supply_series) || row.supply_series.length > 48) {
+  if (!Array.isArray(row.supply_series)) {
     throw new Error('Burn-in chip supply series could not be verified');
   }
   const supplySeries = row.supply_series.map((value, index) => {
@@ -373,7 +373,7 @@ function normalizeGatePanel(value: unknown): GatePanelData {
     };
   });
 
-  if (!Array.isArray(row.diamond_series) || row.diamond_series.length > 48) {
+  if (!Array.isArray(row.diamond_series)) {
     throw new Error('Burn-in diamond supply series could not be verified');
   }
   const diamondSeries = row.diamond_series.map((value, index) => {
