@@ -179,6 +179,17 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_stopped_game_keys() FROM PUBLIC, anon, authenticated;
 
+-- Both are run on the tables as they stand, and undone. They only read.
+-- @probe-for: smarter_private.ca_owner_settlement_blocked_subject
+DO $probe$
+BEGIN
+  PERFORM smarter_private.ca_owner_settlement_blocked_subject();
+  PERFORM smarter_private.ca_owner_stopped_game_keys();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DO $post$
 BEGIN
   IF md5(pg_get_functiondef('smarter_private.ca_owner_settlement_blocked_subject()'::regprocedure)) IS DISTINCT FROM 'e93d96942a8f86aa93df43c74e512601'
