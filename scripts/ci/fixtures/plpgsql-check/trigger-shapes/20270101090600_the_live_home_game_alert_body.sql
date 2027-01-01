@@ -8,7 +8,7 @@ CREATE TABLE public.hg_seat_queue (id uuid, game_id uuid, user_id uuid, state te
 CREATE TABLE public.hg_exchange (id uuid, game_id uuid, state text);
 CREATE FUNCTION smarter_private.hg_deliver_alert(g uuid, event_id uuid, kind text, audience text, title_ text, body_ text, operation_ text,
   target_user uuid DEFAULT NULL, target_table uuid DEFAULT NULL, sender_ uuid DEFAULT NULL, push_ boolean DEFAULT true, expiry_ timestamptz DEFAULT NULL)
-  RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{}'::jsonb $f$;
+  RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN RETURN '{}'::jsonb; END $f$;
 CREATE OR REPLACE FUNCTION smarter_private.hg_event_alert()
  RETURNS trigger
  LANGUAGE plpgsql
