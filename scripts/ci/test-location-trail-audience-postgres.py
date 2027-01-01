@@ -1,7 +1,7 @@
 """Execute the location trail and drop-off report readers on disposable PostgreSQL.
 
 Proves, against the real function bodies (20261231191743, 20261231232220, then
-20270101040442, with public.ca_club_live_seats and public.fn_club_is_in_downline
+20270101040442 and 20270101154819, with public.ca_club_live_seats and public.fn_club_is_in_downline
 taken from their own migration and production text):
 
   a. the owner of record reads a member's trail: newest first, the last 24
@@ -14,7 +14,10 @@ taken from their own migration and production text):
   e. the drop-off report is refused to an agent and to a member, and its
      session arithmetic is exact on a fixed fixture, with days clamped;
   f. a trail is 50 rows at most;
-  g. a club that turned locations off answers neither.
+  g. a club that turned locations off answers neither;
+  h. an end is counted from the last report heard, once, on the page it was
+     heard on: an hour at one table is not an end, and a closed account's
+     counters leave with it.
 """
 import json
 import os
@@ -30,6 +33,7 @@ MIGRATIONS = ROOT / 'supabase/migrations'
 PREDECESSOR = next(MIGRATIONS.glob('20261231191743_*.sql')).read_text()
 MIGRATION = next(MIGRATIONS.glob('20261231232220_*.sql')).read_text()
 READERS = next(MIGRATIONS.glob('20270101040442_*.sql')).read_text()
+COUNTERS = next(MIGRATIONS.glob('20270101154819_*.sql')).read_text()
 LIVE_SEATS = re.search(
     r'CREATE OR REPLACE FUNCTION public\.ca_club_live_seats\(.*?\$function\$;',
     next(MIGRATIONS.glob('20261121153607_*.sql')).read_text(), re.S).group(0)
@@ -180,6 +184,14 @@ INSERT INTO public.ca_hand_facts(user_id, table_id, tournament_id, played_at) VA
     q(PREDECESSOR)
     q(MIGRATION)
     q(READERS)
+    # Two moves the trail held before the counters existed, and one too old.
+    q(f"""INSERT INTO public.ca_presence_location_history(user_id, area, page, at) VALUES
+      ('{LONER}', 'Club Arena', 'Help', now() - interval '2 hours'),
+      ('{LONER}', 'Club Arena', 'Help', now() - interval '2 hours'),
+      ('{LONER}', 'Club Arena', 'Old', now() - interval '25 hours')""")
+    q(COUNTERS)
+    assert q("SELECT page, visits, ended FROM public.ca_presence_page_hours") == 'Help|2|0'
+    q("DELETE FROM public.ca_presence_page_hours; DELETE FROM public.ca_presence_location_history;")
     q("GRANT SELECT ON public.profiles TO authenticated;")  # nothing else is granted
 
     def trail(who, member, club=CLUB):
@@ -187,10 +199,12 @@ INSERT INTO public.ca_hand_facts(user_id, table_id, tournament_id, played_at) VA
 
     def report(who, days=None, club=CLUB):
         arg = '' if days is None else f', {days}'
-        return json.loads(as_user(who, f"SELECT public.ca_club_dropoff_report('{club}'{arg});").stdout)
+        answer = json.loads(as_user(who, f"SELECT public.ca_club_dropoff_report('{club}'{arg});").stdout)
+        assert answer.pop('since'), 'the report says when counting began'
+        return answer
 
     EMPTY = {'show_locations': True, 'rows': []}
-    REFUSED = {'show_locations': True, 'days': 7, 'history_hours': 24, 'sessions': 0, 'pages': []}
+    REFUSED = {'show_locations': True, 'days': 7, 'history_hours': 720, 'sessions': 0, 'pages': []}
     KEYS = {'area', 'page', 'detail', 'table_id', 'table_name', 'at', 'seconds'}
     PAGES = {'Lobby', 'Tournament Lobby', 'Cashier', 'Leaderboard', 'Promotions', 'Rewards', 'Stats', 'Hand History'}
 
@@ -238,7 +252,7 @@ INSERT INTO public.ca_hand_facts(user_id, table_id, tournament_id, played_at) VA
     assert refused.returncode != 0 and 'permission denied' in refused.stderr
     nobody = json.loads(q(f"SET request.jwt.claim.role = 'anon'; SELECT public.ca_member_location_trail('{CLUB}', '{P1}')"))
     assert nobody == {'show_locations': False, 'rows': []}, nobody
-    nobody = json.loads(q(f"SET request.jwt.claim.role = 'anon'; SELECT public.ca_club_dropoff_report('{CLUB}')"))
+    nobody = json.loads(q(f"SET request.jwt.claim.role = 'anon'; SELECT public.ca_club_dropoff_report('{CLUB}') - 'since'"))
     assert nobody == {**REFUSED, 'show_locations': False}, nobody
     # Nothing is granted on the table itself.
     refused = as_user(OWNER, "SELECT 1 FROM public.ca_presence_location_history;", False)
@@ -276,27 +290,38 @@ INSERT INTO public.ca_hand_facts(user_id, table_id, tournament_id, played_at) VA
     for who in (AGENT, P1, LONER, OUTSIDER):
         assert report(who) == REFUSED, who
         assert report(who, 30) == {**REFUSED, 'days': 30}, who
-    # The session arithmetic, seven days. Rewards (25 hours ago, next page 22
-    # hours later), Cashier twice (P1: next page 110 minutes later; P3: no next
-    # page, five hours old), P1's last Lobby (58 minutes old) and P2's Stats
-    # ended a session. P1's first Lobby (next page in 10 minutes), the Poker
-    # Table (2 minutes) and P2's Lobby (10 minutes old) did not.
+    # The arithmetic on a fixed fixture, seven days. Counted hours: P1 began two
+    # Lobby visits and a Cashier one and ended at the Cashier; P2 ended at Stats
+    # three days ago. Gone now and not back: P3, last heard at the Cashier five
+    # hours ago. Heard four minutes ago, so still here: P1 in the Lobby.
     # The closed account, the unlisted player and the other club's member are not counted.
+    q(f"""INSERT INTO public.ca_presence_page_hours(user_id, hour, area, page, visits, ended) VALUES
+      ('{P1}', date_trunc('hour', now() - interval '3 hours'), 'Club Arena', 'Lobby', 2, 0),
+      ('{P1}', date_trunc('hour', now() - interval '3 hours'), 'Club Arena', 'Cashier', 1, 1),
+      ('{P2}', date_trunc('hour', now() - interval '3 days'), 'World Hub', 'Stats', 1, 1),
+      ('{P3}', date_trunc('hour', now() - interval '5 hours'), 'Club Arena', 'Cashier', 1, 0),
+      ('{P2}', date_trunc('hour', now() - interval '20 days'), 'Club Arena', 'Help', 1, 1),
+      ('{GONE}', date_trunc('hour', now() - interval '2 hours'), 'Club Arena', 'Lobby', 9, 9),
+      ('{HIDDEN}', date_trunc('hour', now() - interval '2 hours'), 'Club Arena', 'Lobby', 9, 9),
+      ('{OUTSIDER}', date_trunc('hour', now() - interval '2 hours'), 'Club Arena', 'Lobby', 9, 9);
+    INSERT INTO public.ca_presence_location(user_id, area, page, reported_at, active_at) VALUES
+      ('{P1}', 'Club Arena', 'Lobby', now() - interval '4 minutes', now() - interval '4 minutes'),
+      ('{P3}', 'Club Arena', 'Cashier', now() - interval '5 hours', now() - interval '5 hours'),
+      ('{GONE}', 'Club Arena', 'Lobby', now() - interval '5 hours', now() - interval '5 hours')""")
     answer = report(OWNER)
-    assert (answer['show_locations'], answer['days'], answer['history_hours'], answer['sessions']) == (True, 7, 24, 5), answer
+    assert (answer['show_locations'], answer['days'], answer['history_hours'], answer['sessions']) == (True, 7, 720, 3), answer
     assert answer['pages'] == [
-        {'area': 'Club Arena', 'page': 'Cashier', 'visits': 2, 'ended_here': 2, 'share': 0.4},
-        {'area': 'Club Arena', 'page': 'Lobby', 'visits': 3, 'ended_here': 1, 'share': 0.2},
-        {'area': 'Club Arena', 'page': 'Rewards', 'visits': 1, 'ended_here': 1, 'share': 0.2},
-        {'area': 'World Hub', 'page': 'Stats', 'visits': 1, 'ended_here': 1, 'share': 0.2},
-        {'area': 'Club Arena', 'page': 'Poker Table', 'visits': 1, 'ended_here': 0, 'share': 0},
+        {'area': 'Club Arena', 'page': 'Cashier', 'visits': 2, 'ended_here': 2, 'share': 0.667},
+        {'area': 'World Hub', 'page': 'Stats', 'visits': 1, 'ended_here': 1, 'share': 0.333},
+        {'area': 'Club Arena', 'page': 'Lobby', 'visits': 2, 'ended_here': 0, 'share': 0},
     ], answer['pages']
-    assert json.loads(q(f"SELECT public.ca_club_dropoff_report('{CLUB}')")) == answer
-    # One day: the two older rows are outside the window.
+    assert json.loads(q(f"SELECT public.ca_club_dropoff_report('{CLUB}') - 'since'")) == answer
+    # One day leaves out Stats; thirty days brings in the twenty day old end.
     answer = report(OWNER, 1)
-    assert (answer['days'], answer['sessions']) == (1, 3), answer
+    assert (answer['days'], answer['sessions']) == (1, 2), answer
     assert [(p['page'], p['visits'], p['ended_here'], p['share']) for p in answer['pages']] == [
-        ('Cashier', 2, 2, 0.667), ('Lobby', 3, 1, 0.333), ('Poker Table', 1, 0, 0)], answer['pages']
+        ('Cashier', 2, 2, 1), ('Lobby', 2, 0, 0)], answer['pages']
+    assert report(OWNER, 30)['sessions'] == 4
     assert report(OWNER, 0)['days'] == 1 and report(OWNER, 99)['days'] == 30
     assert report(OWNER, 'NULL')['days'] == 7
     # A club's owner does not read another club.
@@ -319,8 +344,53 @@ INSERT INTO public.ca_hand_facts(user_id, table_id, tournament_id, played_at) VA
     assert json.loads(q(f"SELECT public.ca_member_location_trail('{CLUB}', '{HORSE}')")) == {'show_locations': False, 'rows': []}
     as_user(OWNER, f"SELECT public.fn_ca_set_club_show_locations('{CLUB}', true);")
     assert len(trail(OWNER, P1)['rows']) == 4
+    # h. The writer. LONER opens a table and is heard once a minute for an hour.
+    q("DELETE FROM public.ca_presence_page_hours; DELETE FROM public.ca_presence_location;")
+
+    def says(who, page):
+        as_user(who, f"SELECT public.fn_report_presence_location('Club Arena', '{page}');")
+
+    def ago(who, minutes):
+        q(f"UPDATE public.ca_presence_location SET reported_at = now() - interval '{minutes} minutes' WHERE user_id = '{who}'")
+
+    def counted(who):
+        return q(f"""SELECT string_agg(page || ':' || v || ':' || e, ',' ORDER BY page) FROM (
+                     SELECT page, sum(visits) v, sum(ended) e FROM public.ca_presence_page_hours
+                      WHERE user_id = '{who}' GROUP BY page) x""")
+
+    says(LONER, 'Poker Table')
+    for _ in range(3):
+        ago(LONER, 20)
+        says(LONER, 'Poker Table')
+    says(LONER, 'Lobby')
+    assert counted(LONER) == 'Lobby:1:0,Poker Table:1:0', counted(LONER)
+    assert report(OWNER, 1)['sessions'] == 0, 'an hour at one table is not a session that ended there'
+    # Gone for forty minutes: the report has the end at once, before any return.
+    ago(LONER, 40)
+    gone = report(OWNER, 1)
+    assert (gone['sessions'], gone['pages'][0]['page'], gone['pages'][0]['ended_here']) == (1, 'Lobby', 1), gone
+    # Back on the same page: one end, a second visit, and nothing counted twice.
+    says(LONER, 'Lobby')
+    assert counted(LONER) == 'Lobby:2:1,Poker Table:1:0', counted(LONER)
+    assert report(OWNER, 1)['sessions'] == 1
+    says(LONER, 'Lobby')
+    assert counted(LONER) == 'Lobby:2:1,Poker Table:1:0', 'the same place said again counts nothing'
+    # Back on another page: the end stays on the page they were last heard on.
+    ago(LONER, 90)
+    says(LONER, 'Cashier')
+    assert counted(LONER) == 'Cashier:1:0,Lobby:2:2,Poker Table:1:0', counted(LONER)
+    # The account's own hours past 31 days leave in its own call; nobody else's do.
+    q(f"""INSERT INTO public.ca_presence_page_hours(user_id, hour, area, page, visits) VALUES
+          ('{LONER}', now() - interval '32 days', 'Club Arena', 'Help', 1), ('{P2}', now() - interval '32 days', 'Club Arena', 'Help', 1)""")
+    says(LONER, 'Lobby')
+    assert 'Help' not in counted(LONER) and counted(P2) == 'Help:1:0'
+    # Nobody reads or writes the counters directly, and a closed account keeps none.
+    refused = as_user(OWNER, "SELECT 1 FROM public.ca_presence_page_hours;", False)
+    assert refused.returncode != 0 and 'permission denied' in refused.stderr
+    q(f"DELETE FROM public.ca_presence_location WHERE user_id = '{LONER}'")
+    assert counted(LONER) == '' and counted(P2) == 'Help:1:0'
     # The file's own probes pass again over a database that holds trails.
-    q(READERS)
+    q(COUNTERS)
     print('PASS: the location trail and the drop-off report keep the live roster audience')
 finally:
     if started:
