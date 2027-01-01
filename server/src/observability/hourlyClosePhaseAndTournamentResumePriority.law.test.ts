@@ -192,7 +192,10 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
       "name === 'fn_f06_discover_breaks' ? call() : runWithEventDbPriority('high', call)"
     );
     expect(breakRpc).toContain('async () => await supabase.rpc(name, parameters)');
-    expect(eliminations).toContain("const eliminated = await runWithEventDbPriority('high', () =>");
+    expect(eliminations).toContain("await runWithEventDbPriority('high', async () => {");
+    expect(eliminations).toContain(
+      'const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);'
+    );
   });
 
   it('6. prevents post-break bust progress from rewinding wait.since backward and clears freeze clocks on satellite, deal, and cancellation endings', () => {
@@ -259,7 +262,6 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
     const instruments = readRepo('server/src/observability/engineInstruments.ts');
 
     expect(instruments).toContain("'adopt_moved_presence'");
-    expect(instruments).toContain("'adopt_moved_presence_backoff'");
     expect(dealing).toMatch(
       /this\.setLoopPhase\('adopt_moved_presence'\);\s*if \(!\(await this\.adoptMovedPresence\(\)\)\) \{[\s\S]{0,180}?this\.setLoopPhase\('adopt_moved_presence_backoff'\);\s*await this\.sleep\(5000\);/
     );

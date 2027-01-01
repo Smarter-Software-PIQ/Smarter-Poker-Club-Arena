@@ -1715,7 +1715,6 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'tournament_move_pause',
   'terminal_closeout_pause',
   'adopt_moved_presence',
-  'adopt_moved_presence_backoff',
   'apply_arrival_sitout_intents',
   'rebuy_pause',
   'mystery_bounty_hold',
