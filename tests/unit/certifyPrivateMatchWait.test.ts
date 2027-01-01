@@ -1,4 +1,8 @@
 import { readFileSync } from 'node:fs';
+// @ts-expect-error untyped CI module
+import { simpleBrowserSpecs } from '../../scripts/ci/ui-test-selection.mjs';
+// @ts-expect-error untyped CI module
+import { cssBeatJobInputs } from '../../scripts/ci/classify-ci-changes.mjs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import {
@@ -164,5 +168,30 @@ describe('the live proof of the private match waiting page', () => {
     ])
       expect(script).toContain(needed);
     expect(script).not.toContain('fn_ca_mint');
+  });
+
+  it('taps as a finger does, and a change to the page or to the tap runs the browser cases', () => {
+    const script = readFileSync('scripts/ci/certify-private-match-wait.mjs', 'utf8');
+    expect(script).toContain('press: pressAs(device)');
+    // Playwright's own tap misses on a page that WebKit draws smaller (finger-tap.mjs).
+    expect(script).not.toMatch(/\.tap\(/);
+    const spec = 'tests/e2e/css/every-button-of-the-waiting-page-takes-a-tap.spec.ts';
+    const job = parse(readFileSync('.github/workflows/ci.yml', 'utf8')).jobs[
+      'css-beats-components'
+    ];
+    const line = job.steps.find((step: { id?: string }) => step.id === 'css-beats').run;
+    expect(line).toContain(spec);
+    expect(readFileSync('playwright.config.ts', 'utf8')).toMatch(
+      /testMatch:\s*\/[^\n]*every-button-of-the-waiting-page-takes-a-tap/
+    );
+    for (const page of [
+      'src/components/table/PrivateMatchWaitScreen.tsx',
+      'src/components/table/PrivateMatchWaitScreen.css',
+      'src/hooks/useTableEnvironment.ts',
+    ])
+      expect(simpleBrowserSpecs(process.cwd(), [page], [spec]), page).toEqual([spec]);
+    const admits = cssBeatJobInputs(process.cwd());
+    for (const tool of ['scripts/ci/finger-tap.mjs', 'scripts/ci/certify-private-match-wait.mjs'])
+      expect(admits?.(tool), tool).toBe(true);
   });
 });
