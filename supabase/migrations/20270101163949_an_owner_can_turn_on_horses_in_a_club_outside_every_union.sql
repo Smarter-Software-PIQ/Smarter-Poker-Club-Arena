@@ -23,6 +23,7 @@
 -- THE STAGE. The last statement opens the first stage, 'certification': clubs owned by a reserved certification account.
 -- The lead's own migration moves it to 'every_club' after the club certificate passes its Horse case on production.
 -- SUPERSEDES the older record: a Horse belongs to one assigned club (20261102141229) still holds in every union club.
+-- @standalone-clubs: this is the standalone club's own feature. Every union_id test here lets a club outside a union have a borrowed Horse, or keeps the new checks away from union tables; none refuses it anything a union club gets.
 -- @replaces-md5: public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)=77463789e69d8ee4e323e950f7c924f2
 -- @replaces-md5: public.fn_ca_reject_automated_user_club_row()=d2d3dfb50e8cdf6bfce78c16526da539
 -- @replaces-md5: public.fn_ca_horse_split_return_now(uuid,uuid)=c036e9780e2e68ff0f3ff61c82eb4f29
