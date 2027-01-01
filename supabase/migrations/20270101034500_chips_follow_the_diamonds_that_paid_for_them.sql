@@ -44,28 +44,32 @@
 -- @replaces-md5: public.fn_ca_consume_purchase_lots(uuid,bigint)=3d7bf952e4402bc92ec12e999d3403c9
 -- @replaces-md5: public.fn_ca_promo_add_daily_prize(uuid)=ea88800e00b2e9f22222c8edca3a2829
 -- @replaces-md5: public.fn_ca_promo_play_through_on_ledger()=76132a1886bc95506f3b14a4cba6ea0c
--- @live-proof: md5(pg_get_functiondef('public.deduct_diamonds(uuid,bigint,text,text,text,jsonb,text,integer)'::regprocedure)) = '6c390e7f7552abccf1271f85cb217829'
--- @live-proof: md5(pg_get_functiondef('public.add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)'::regprocedure)) = '4c4669202be4acbf2eea76ef01c7cbfa'
--- @live-proof: md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure)) = '5f8f5423aace04002614ea3e2c6298f2'
--- @live-proof: md5(pg_get_functiondef('public.fn_diamond_purchase_refund(uuid,integer,integer)'::regprocedure)) = '7b820aefbf7def04bc0adf632183fcfb'
+-- @replaces-md5: public.fn_poker_diamond_release(uuid,uuid)=f52d63d2163f3f85dfe1e72a1ef267e7
+-- @replaces-md5: public.fn_ca_commerce_refund(uuid,integer,integer,text,text)=6321c124c7112a22ae0552bfa144d5ef
+-- @live-proof: md5(pg_get_functiondef('public.deduct_diamonds(uuid,bigint,text,text,text,jsonb,text,integer)'::regprocedure)) = '0d94ecb429f1e5599099758998df684c'
+-- @live-proof: md5(pg_get_functiondef('public.add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)'::regprocedure)) = '496fbd71f517618c72d3a92f963b2cb3'
+-- @live-proof: md5(pg_get_functiondef('public.settle_diamond_card_purchase_atomic(uuid,text,text)'::regprocedure)) = '51b7c1910b6319b4b755e8ffcd574890'
+-- @live-proof: md5(pg_get_functiondef('public.fn_diamond_purchase_refund(uuid,integer,integer)'::regprocedure)) = '667c25f559959b8eee122b3974a4df12'
 -- @live-proof: md5(pg_get_functiondef('public.fn_micro_task_convert_diamonds(uuid,text,uuid)'::regprocedure)) = 'c51d2be64aa7018a34248e8af439eeee'
 -- @live-proof: md5(pg_get_functiondef('public.fn_diamond_game_take_bet(uuid,bigint,boolean,text,text,text,jsonb,uuid,text)'::regprocedure)) = '4b4318f08b995860276741d24d6a1d68'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure)) = '94ad4b537f066f7c02e959713d84335b'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure)) = 'a8e4835ea3d9f15f2a848d36f8ef3f92'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)'::regprocedure)) = '2719560f35396a0422d0640434c4f87b'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_award_receipt(uuid)'::regprocedure)) = '170f32cff87126022cbfc1d7c67a7f0c'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_bonus_public_award(wheel_bonus_awards,boolean)'::regprocedure)) = '13df62f9bc463cc18c5447736852f947'
 -- @live-proof: md5(pg_get_functiondef('public.fn_diamond_game_pay_chips(text,uuid,text,uuid,uuid,numeric,text,text,jsonb)'::regprocedure)) = '63eed7ee0051f4908d23c82b1670076a'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)'::regprocedure)) = '690f5c1953434c13ee58b6a2ddeb8acd'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_plinko_grants(uuid)'::regprocedure)) = 'b509cb711732170abcae3a9cd56c0cba'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_plinko_notice(uuid,text)'::regprocedure)) = '3af3d0a3cb6f00bad6ccb4b5158cf2a5'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_plinko_notice(uuid,text)'::regprocedure)) = 'b4f4fef8eaa21b34c0abb870af19487d'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_diamond_lot_refund_unrestricted_guard()'::regprocedure)) = '8c4f94efdcb4084387b6f42694642146'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_cashout_requests_trigger()'::regprocedure)) = '54849bf4a13dd7b0c362ee7f2bad7c9b'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_purchased_available(uuid)'::regprocedure)) = 'f57cf9dc79c56a11c6fd75b38c57bdad'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_purchased_balance(uuid)'::regprocedure)) = 'de9005913e53d29449c94bf3183b780d'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_giftable_balance(uuid)'::regprocedure)) = 'e9e95f04f5983c0f8153130601e32b04'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_consume_purchase_lots(uuid,bigint)'::regprocedure)) = 'b08368b3a62981191de35524fd403d0d'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_consume_purchase_lots(uuid,bigint)'::regprocedure)) = 'fafff56cd63f8d21afde6fe4038cef70'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_add_daily_prize(uuid)'::regprocedure)) = 'bec107c1ce7036d90a96e88fbea0d738'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure)) = '534fbaaff235a2319810aeb31693aa71'
+-- @live-proof: md5(pg_get_functiondef('public.fn_poker_diamond_release(uuid,uuid)'::regprocedure)) = '94fbf9bb4a4467123e8aac02271183e9'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)'::regprocedure)) = 'f619c1dd9d2528b6b36ef5cd3bb276ad'
 
 BEGIN;
 
@@ -76,28 +80,30 @@ DO $pre$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.deduct_diamonds(uuid,bigint,text,text,text,jsonb,text,integer)', '8ecde5af3ca5864ebc619c68aad3fab0', '6c390e7f7552abccf1271f85cb217829'),
-    ('public.add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)', '8e95f702986fb4f5cf0784b51f301ea3', '4c4669202be4acbf2eea76ef01c7cbfa'),
-    ('public.settle_diamond_card_purchase_atomic(uuid,text,text)', '720a8c066a998864bca8de4fa7b3f4fc', '5f8f5423aace04002614ea3e2c6298f2'),
-    ('public.fn_diamond_purchase_refund(uuid,integer,integer)', '6479190df115aca3e095a71efb6d64d5', '7b820aefbf7def04bc0adf632183fcfb'),
+    ('public.deduct_diamonds(uuid,bigint,text,text,text,jsonb,text,integer)', '8ecde5af3ca5864ebc619c68aad3fab0', '0d94ecb429f1e5599099758998df684c'),
+    ('public.add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)', '8e95f702986fb4f5cf0784b51f301ea3', '496fbd71f517618c72d3a92f963b2cb3'),
+    ('public.settle_diamond_card_purchase_atomic(uuid,text,text)', '720a8c066a998864bca8de4fa7b3f4fc', '51b7c1910b6319b4b755e8ffcd574890'),
+    ('public.fn_diamond_purchase_refund(uuid,integer,integer)', '6479190df115aca3e095a71efb6d64d5', '667c25f559959b8eee122b3974a4df12'),
     ('public.fn_micro_task_convert_diamonds(uuid,text,uuid)', '42e9aa22cb5334cfea508e9c5688e50b', 'c51d2be64aa7018a34248e8af439eeee'),
     ('public.fn_diamond_game_take_bet(uuid,bigint,boolean,text,text,text,jsonb,uuid,text)', 'd3eec69e251d148a7de19d05d7ecf9ed', '4b4318f08b995860276741d24d6a1d68'),
-    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', '94ad4b537f066f7c02e959713d84335b'),
+    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', 'a8e4835ea3d9f15f2a848d36f8ef3f92'),
     ('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)', '87f9feca9f87a7f520e9f85e1ce255a1', '2719560f35396a0422d0640434c4f87b'),
     ('public.fn_wheel_award_receipt(uuid)', 'f7b9c56ea697db603424cb74b5a32684', '170f32cff87126022cbfc1d7c67a7f0c'),
     ('public.fn_wheel_bonus_public_award(wheel_bonus_awards,boolean)', '72c72ffc140425323d5d5a8fb2861f48', '13df62f9bc463cc18c5447736852f947'),
     ('public.fn_diamond_game_pay_chips(text,uuid,text,uuid,uuid,numeric,text,text,jsonb)', '7537021cc3a2920469c3067a6ae87cf1', '63eed7ee0051f4908d23c82b1670076a'),
     ('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)', '6192abb8202cb358778bac3817fa1246', '690f5c1953434c13ee58b6a2ddeb8acd'),
     ('public.fn_ca_promo_plinko_grants(uuid)', '4aeb8c2d111957d9e3c01a6ee133460d', 'b509cb711732170abcae3a9cd56c0cba'),
-    ('public.fn_ca_promo_plinko_notice(uuid,text)', '7079c181994bfeaa8d02b4da1b35f8b3', '3af3d0a3cb6f00bad6ccb4b5158cf2a5'),
+    ('public.fn_ca_promo_plinko_notice(uuid,text)', '7079c181994bfeaa8d02b4da1b35f8b3', 'b4f4fef8eaa21b34c0abb870af19487d'),
     ('public.fn_ca_diamond_lot_refund_unrestricted_guard()', '349b1db8c33ff0378772e9669c1b8449', '8c4f94efdcb4084387b6f42694642146'),
     ('public.fn_ca_promo_cashout_requests_trigger()', 'ff59ab4a804fb70d6ecac10d091ba4bc', '54849bf4a13dd7b0c362ee7f2bad7c9b'),
     ('public.fn_wheel_purchased_available(uuid)', 'ba0ea16a410249018d2c89dde665bfdb', 'f57cf9dc79c56a11c6fd75b38c57bdad'),
     ('public.fn_wheel_purchased_balance(uuid)', 'ad83796089cef1d360a396499c9824dc', 'de9005913e53d29449c94bf3183b780d'),
     ('public.fn_ca_giftable_balance(uuid)', '40eb114558999e2fb7a382af78248d0c', 'e9e95f04f5983c0f8153130601e32b04'),
-    ('public.fn_ca_consume_purchase_lots(uuid,bigint)', '3d7bf952e4402bc92ec12e999d3403c9', 'b08368b3a62981191de35524fd403d0d'),
+    ('public.fn_ca_consume_purchase_lots(uuid,bigint)', '3d7bf952e4402bc92ec12e999d3403c9', 'fafff56cd63f8d21afde6fe4038cef70'),
     ('public.fn_ca_promo_add_daily_prize(uuid)', 'ea88800e00b2e9f22222c8edca3a2829', 'bec107c1ce7036d90a96e88fbea0d738'),
-    ('public.fn_ca_promo_play_through_on_ledger()', '76132a1886bc95506f3b14a4cba6ea0c', '534fbaaff235a2319810aeb31693aa71')
+    ('public.fn_ca_promo_play_through_on_ledger()', '76132a1886bc95506f3b14a4cba6ea0c', '534fbaaff235a2319810aeb31693aa71'),
+    ('public.fn_poker_diamond_release(uuid,uuid)', 'f52d63d2163f3f85dfe1e72a1ef267e7', '94fbf9bb4a4467123e8aac02271183e9'),
+    ('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)', '6321c124c7112a22ae0552bfa144d5ef', 'f619c1dd9d2528b6b36ef5cd3bb276ad')
   ) v(sig, pre, post) LOOP
     IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.pre THEN
       RAISE EXCEPTION '% is not the definition this was proved against: %', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
@@ -130,6 +136,8 @@ CREATE TABLE public.diamond_purchase_lot_uses (
   user_id uuid NOT NULL,
   amount bigint NOT NULL CHECK (amount > 0),
   returned bigint NOT NULL DEFAULT 0 CHECK (returned >= 0),
+  -- Spent while a card dispute held the purchase: it paid as a reward Diamond, and still comes home to its purchase.
+  disputed boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (debit_id, lot_id),
   CONSTRAINT diamond_purchase_lot_uses_never_over_returned CHECK (returned <= amount)
@@ -146,11 +154,41 @@ CREATE TABLE public.diamond_entry_returns (
 );
 CREATE INDEX diamond_entry_returns_entry ON public.diamond_entry_returns (entry_id);
 
+-- A card refund takes the purchase's whole amount from the wallet, also when some of its Diamonds are spent or at a
+-- table. Something else paid for those: another purchase (by_lot), reward Diamonds, or a debt. When they come home,
+-- they belong to whoever paid.
+CREATE TABLE public.diamond_lot_covers (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid NOT NULL,
+  lot_id uuid NOT NULL,
+  by_lot uuid,
+  paid_by text NOT NULL CHECK (paid_by IN ('lot', 'reward', 'debt')),
+  amount bigint NOT NULL CHECK (amount > 0),
+  returned bigint NOT NULL DEFAULT 0 CHECK (returned >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT diamond_lot_covers_never_over_returned CHECK (returned <= amount),
+  CONSTRAINT diamond_lot_covers_names_its_lot CHECK ((by_lot IS NOT NULL) = (paid_by = 'lot'))
+);
+CREATE INDEX diamond_lot_covers_open ON public.diamond_lot_covers (lot_id, id) WHERE returned < amount;
+CREATE INDEX diamond_lot_covers_user ON public.diamond_lot_covers (user_id) WHERE returned < amount;
+
+-- From when every chip prize has a split. A game prize paid later without one is a leak. The minute lets a payment
+-- that was already running finish under the functions it began with.
+CREATE TABLE public.diamond_chip_prize_split_start (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  started_at timestamptz NOT NULL
+);
+INSERT INTO public.diamond_chip_prize_split_start (started_at) VALUES (clock_timestamp() + interval '1 minute');
+
 ALTER TABLE public.diamond_chip_prize_splits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.diamond_purchase_lot_uses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.diamond_entry_returns ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.diamond_chip_prize_splits, public.diamond_purchase_lot_uses, public.diamond_entry_returns FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.diamond_chip_prize_splits, public.diamond_purchase_lot_uses, public.diamond_entry_returns TO service_role;
+ALTER TABLE public.diamond_lot_covers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.diamond_chip_prize_split_start ENABLE ROW LEVEL SECURITY;
+-- Only the functions below write these. The server role may read them.
+REVOKE ALL ON public.diamond_chip_prize_splits, public.diamond_purchase_lot_uses, public.diamond_entry_returns, public.diamond_lot_covers, public.diamond_chip_prize_split_start
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.diamond_chip_prize_splits, public.diamond_purchase_lot_uses, public.diamond_entry_returns, public.diamond_lot_covers, public.diamond_chip_prize_split_start TO service_role;
 
 -- ── One answer to "how many purchased Diamonds does this player hold" ─────────
 CREATE FUNCTION public.fn_ca_purchased_diamonds(p_user uuid, p_with_frozen boolean DEFAULT false)
@@ -209,6 +247,7 @@ DECLARE
   v_lot record;
   v_take bigint;
   v_taken jsonb := '[]'::jsonb;
+  v_held jsonb;
   v_state text;
   v_inner_state text;
 BEGIN
@@ -231,8 +270,10 @@ BEGIN
       v_taken := v_taken || jsonb_build_object('lot_id', v_lot.id, 'amount', v_take);
     END LOOP;
     -- A disputed purchase is never spent as purchased. Once its Diamonds are gone its lot says so, or winning the
-    -- dispute would turn later reward Diamonds into purchased ones.
-    PERFORM public.fn_ca_clip_purchase_lots(p_user_id);
+    -- dispute would turn later reward Diamonds into purchased ones. The debit keeps them, marked, for its return.
+    v_held := public.fn_ca_clip_purchase_lots(p_user_id);
+    SELECT v_taken || COALESCE(jsonb_agg(h || '{"disputed":true}'::jsonb), '[]'::jsonb) INTO v_taken
+      FROM jsonb_array_elements(v_held) h;
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
     IF v_state IN ('40P01', '40001', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN
@@ -261,7 +302,8 @@ CREATE OR REPLACE FUNCTION public.fn_ca_consume_purchase_lots(p_user_id uuid, p_
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   SELECT COALESCE(sum((t ->> 'amount')::bigint), 0)::bigint
-    FROM jsonb_array_elements(public.fn_ca_take_purchase_lots(p_user_id, p_amount)) t;
+    FROM jsonb_array_elements(public.fn_ca_take_purchase_lots(p_user_id, p_amount)) t
+   WHERE NOT COALESCE((t ->> 'disputed')::boolean, false);
 $function$;
 
 -- One debit's purchased Diamonds, purchase by purchase. Returns how many there were.
@@ -272,27 +314,27 @@ CREATE FUNCTION public.fn_ca_record_lot_uses(p_debit uuid, p_user uuid, p_taken 
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   WITH used AS (
-    INSERT INTO public.diamond_purchase_lot_uses (debit_id, lot_id, user_id, amount)
-    SELECT p_debit, (t ->> 'lot_id')::uuid, p_user, (t ->> 'amount')::bigint
+    INSERT INTO public.diamond_purchase_lot_uses (debit_id, lot_id, user_id, amount, disputed)
+    SELECT p_debit, (t ->> 'lot_id')::uuid, p_user, (t ->> 'amount')::bigint, COALESCE((t ->> 'disputed')::boolean, false)
       FROM jsonb_array_elements(COALESCE(p_taken, '[]'::jsonb)) t
     RETURNING amount)
   SELECT COALESCE(sum(amount), 0)::bigint FROM used;
 $function$;
 
--- A reversed purchase or a debt can take Diamonds the lots still count. Those lots are spent, so that the
--- next reward Diamonds the player receives are never read as purchased ones.
+-- Lots that count Diamonds the wallet no longer holds are spent for the difference, so the next reward Diamonds the
+-- player receives are never read as purchased ones. Returns what each lot gave up.
 CREATE FUNCTION public.fn_ca_clip_purchase_lots(p_user uuid)
- RETURNS bigint
+ RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_over bigint; v_lot record; v_take bigint; v_cut bigint := 0;
+DECLARE v_over bigint; v_lot record; v_take bigint; v_cut jsonb := '[]'::jsonb;
 BEGIN
   SELECT COALESCE(sum(GREATEST(l.issued - l.consumed - l.refunded - l.arena_reserved, 0)), 0)
          - COALESCE((SELECT GREATEST(p.diamonds, 0) FROM public.profiles p WHERE p.id = p_user), 0)
     INTO v_over FROM public.diamond_purchase_lots l WHERE l.user_id = p_user;
-  IF COALESCE(v_over, 0) <= 0 THEN RETURN 0; END IF;
+  IF COALESCE(v_over, 0) <= 0 THEN RETURN v_cut; END IF;
   FOR v_lot IN
     SELECT l.id, (l.issued - l.consumed - l.refunded - l.arena_reserved) AS avail
       FROM public.diamond_purchase_lots l
@@ -304,9 +346,112 @@ BEGIN
     v_take := LEAST(v_lot.avail, v_over);
     UPDATE public.diamond_purchase_lots SET consumed = consumed + v_take WHERE id = v_lot.id;
     v_over := v_over - v_take;
-    v_cut := v_cut + v_take;
+    v_cut := v_cut || jsonb_build_object('lot_id', v_lot.id, 'amount', v_take);
   END LOOP;
   RETURN v_cut;
+END
+$function$;
+
+-- After a credit: a debt that was paid is no longer a debt. When purchased Diamonds paid it, the cover names their lot.
+CREATE FUNCTION public.fn_ca_settle_lot_covers(p_user uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_cut jsonb := public.fn_ca_clip_purchase_lots(p_user); c record; v_paid bigint; v_part bigint; v_lot record;
+BEGIN
+  FOR v_lot IN
+    SELECT k.lot_id, sum(k.amount - k.returned) - COALESCE((
+             SELECT sum(d.amount) FROM public.diamond_debts d
+              WHERE d.purchase_id = l.purchase_id AND d.user_id = p_user AND d.settled_at IS NULL), 0) AS paid
+      FROM public.diamond_lot_covers k JOIN public.diamond_purchase_lots l ON l.id = k.lot_id
+     WHERE k.user_id = p_user AND k.paid_by = 'debt' AND k.returned < k.amount
+     GROUP BY k.lot_id, l.purchase_id ORDER BY min(k.id)
+  LOOP
+    v_paid := v_lot.paid;
+    FOR c IN SELECT k.id, k.amount - k.returned AS open FROM public.diamond_lot_covers k
+              WHERE k.lot_id = v_lot.lot_id AND k.paid_by = 'debt' AND k.returned < k.amount ORDER BY k.id FOR UPDATE
+    LOOP
+      WHILE v_paid > 0 AND c.open > 0 LOOP
+        v_part := LEAST(v_paid, c.open, COALESCE((v_cut -> 0 ->> 'amount')::bigint, v_paid));
+        INSERT INTO public.diamond_lot_covers (user_id, lot_id, by_lot, paid_by, amount)
+        VALUES (p_user, v_lot.lot_id, (v_cut -> 0 ->> 'lot_id')::uuid,
+                CASE WHEN jsonb_array_length(v_cut) > 0 THEN 'lot' ELSE 'reward' END, v_part);
+        IF jsonb_array_length(v_cut) > 0 THEN
+          v_cut := CASE WHEN (v_cut -> 0 ->> 'amount')::bigint > v_part
+                        THEN jsonb_set(v_cut, '{0,amount}', to_jsonb((v_cut -> 0 ->> 'amount')::bigint - v_part))
+                        ELSE v_cut - 0 END;
+        END IF;
+        UPDATE public.diamond_lot_covers SET returned = returned + v_part WHERE id = c.id;
+        v_paid := v_paid - v_part; c.open := c.open - v_part;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+END
+$function$;
+
+-- A card refund of one purchase: what it takes back from its own lot, and who paid for the part that was out.
+CREATE FUNCTION public.fn_ca_refund_lot(p_purchase uuid, p_target bigint, p_applied bigint, p_debt bigint)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE l public.diamond_purchase_lots%ROWTYPE; v_out bigint; v_debt bigint; v_cut record; v_part bigint;
+BEGIN
+  SELECT * INTO l FROM public.diamond_purchase_lots WHERE purchase_id = p_purchase FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+  v_out := GREATEST(p_applied + p_debt - GREATEST(l.issued - l.consumed - l.refunded - l.arena_reserved, 0), 0);
+  v_debt := LEAST(p_debt, v_out);
+  v_out := v_out - v_debt;
+  UPDATE public.diamond_purchase_lots SET refunded = LEAST(issued - consumed, GREATEST(refunded, p_target))
+   WHERE id = l.id;
+  FOR v_cut IN SELECT (x ->> 'lot_id')::uuid AS lot, (x ->> 'amount')::bigint AS amount
+                 FROM jsonb_array_elements(public.fn_ca_clip_purchase_lots(l.user_id)) x
+  LOOP
+    v_part := LEAST(v_cut.amount, v_out);
+    EXIT WHEN v_part <= 0;
+    INSERT INTO public.diamond_lot_covers (user_id, lot_id, by_lot, paid_by, amount)
+    VALUES (l.user_id, l.id, v_cut.lot, 'lot', v_part);
+    v_out := v_out - v_part;
+  END LOOP;
+  INSERT INTO public.diamond_lot_covers (user_id, lot_id, paid_by, amount)
+  SELECT l.user_id, l.id, x.paid_by, x.amount FROM (VALUES ('reward', v_out), ('debt', v_debt)) x(paid_by, amount)
+   WHERE x.amount > 0;
+END
+$function$;
+
+-- Diamonds of one purchase are back in the wallet, from an entry that was returned or from the arena.
+CREATE FUNCTION public.fn_ca_lot_came_home(p_lot uuid, p_amount bigint, p_from_arena boolean DEFAULT false)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE c record; v_left bigint; v_part bigint; v_covered bigint;
+BEGIN
+  IF COALESCE(p_amount, 0) <= 0 THEN RETURN; END IF;
+  SELECT LEAST(p_amount, COALESCE(sum(k.amount - k.returned), 0)) INTO v_covered
+    FROM public.diamond_lot_covers k WHERE k.lot_id = p_lot AND k.returned < k.amount;
+  IF NOT p_from_arena THEN
+    UPDATE public.diamond_purchase_lots l
+       SET consumed = GREATEST(l.consumed - p_amount, 0),
+           refunded = GREATEST(l.refunded, LEAST(l.issued - GREATEST(l.consumed - p_amount, 0), l.refunded + v_covered,
+             COALESCE((SELECT p.refunded_diamonds FROM public.diamond_purchases p WHERE p.id = l.purchase_id), 0)))
+     WHERE l.id = p_lot;
+  END IF;
+  v_left := v_covered;
+  FOR c IN SELECT k.id, k.by_lot, k.amount - k.returned AS open FROM public.diamond_lot_covers k
+            WHERE k.lot_id = p_lot AND k.returned < k.amount
+            ORDER BY (k.paid_by <> 'lot'), k.id FOR UPDATE
+  LOOP
+    EXIT WHEN v_left <= 0;
+    v_part := LEAST(c.open, v_left);
+    UPDATE public.diamond_lot_covers SET returned = returned + v_part WHERE id = c.id;
+    PERFORM public.fn_ca_lot_came_home(c.by_lot, v_part) WHERE c.by_lot IS NOT NULL;
+    v_left := v_left - v_part;
+  END LOOP;
 END
 $function$;
 
@@ -366,10 +511,9 @@ BEGIN
   VALUES (p_refund, v_entry, p_user, v_counted, v_due);
   v_left := v_due;
   FOR v_use IN
-    SELECT u.lot_id, u.amount - u.returned AS owed, p.refunded_diamonds
+    SELECT u.lot_id, u.amount - u.returned AS owed
       FROM public.diamond_purchase_lot_uses u
       JOIN public.diamond_purchase_lots l ON l.id = u.lot_id
-      LEFT JOIN public.diamond_purchases p ON p.id = l.purchase_id
      WHERE u.debit_id = v_entry AND u.user_id = p_user AND u.amount > u.returned
      ORDER BY l.created_at DESC, l.id DESC
      FOR UPDATE OF u, l
@@ -378,11 +522,7 @@ BEGIN
     v_take := LEAST(v_use.owed, v_left);
     UPDATE public.diamond_purchase_lot_uses SET returned = returned + v_take
      WHERE debit_id = v_entry AND lot_id = v_use.lot_id;
-    -- A purchase whose money already went back to the card keeps nothing: the refund takes its Diamonds first.
-    UPDATE public.diamond_purchase_lots
-       SET consumed = GREATEST(consumed - v_take, 0),
-           refunded = LEAST(issued - GREATEST(consumed - v_take, 0), GREATEST(refunded, COALESCE(v_use.refunded_diamonds, 0)))
-     WHERE id = v_use.lot_id;
+    PERFORM public.fn_ca_lot_came_home(v_use.lot_id, v_take);
     v_left := v_left - v_take;
   END LOOP;
   RETURN v_due;
@@ -427,6 +567,9 @@ BEGIN
   IF FOUND THEN
     IF s.user_id = p_user AND NOT COALESCE(s.is_welcome, false) AND s.bonus_ticket_id IS NULL THEN
       purchased := COALESCE(s.purchased_diamonds_used, 0); reward := COALESCE(s.free_diamonds_used, 0);
+      -- A spin won before this ruling was told its prizes are regular chips. What it still pays keeps that promise.
+      -- A spin won since is marked so only when purchased Diamonds paid all of it.
+      IF s.payout_unrestricted THEN purchased := GREATEST(purchased + reward, 1); reward := 0; END IF;
     ELSE
       reward := COALESCE(NULLIF(s.free_diamonds_used, 0), 100);
     END IF;
@@ -470,13 +613,18 @@ CREATE FUNCTION public.fn_diamond_award_split(p_award uuid)
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT jsonb_build_object('purchased_used', e.purchased, 'reward_used', e.reward,
-           'prize', x.prize, 'regular', x.regular, 'restricted', x.restricted)
+  SELECT jsonb_build_object('purchased_used', e.purchased, 'reward_used', e.reward, 'prize', COALESCE(x.prize, 0) + o.chips,
+           'regular', COALESCE(x.regular, 0) + CASE WHEN o.regular THEN o.chips ELSE 0 END,
+           'restricted', COALESCE(x.restricted, 0) + CASE WHEN o.regular THEN 0 ELSE o.chips END)
     FROM public.wheel_bonus_awards a
     CROSS JOIN LATERAL public.fn_diamond_prize_entry(a.user_id, '', jsonb_build_object('award_id', a.id)) e
-    LEFT JOIN LATERAL (SELECT sum(s.prize) AS prize, sum(s.regular) AS regular, sum(s.restricted) AS restricted
-                         FROM public.diamond_chip_prize_splits s WHERE s.award_id = a.id) x ON true
-   WHERE a.id = p_award;
+    CROSS JOIN LATERAL (SELECT sum(s.prize) AS prize, sum(s.regular) AS regular, sum(s.restricted) AS restricted
+                          FROM public.diamond_chip_prize_splits s WHERE s.award_id = a.id) x
+    -- Plinko drops paid before the split was written were all one kind, the kind their spin was told.
+    CROSS JOIN LATERAL (SELECT GREATEST(COALESCE((SELECT p.released_chips FROM public.wheel_plinko_sessions p
+                                                   WHERE p.award_id = a.id), 0) - COALESCE(x.prize, 0), 0) AS chips,
+                               COALESCE((SELECT w.payout_unrestricted FROM public.wheel_spins w WHERE w.id = a.spin_id), false) AS regular) o
+   WHERE a.id = p_award AND COALESCE(x.prize, 0) + o.chips > 0;
 $function$;
 
 -- ── Promo chips for the restricted part, whichever bank paid it ───────────────
@@ -644,7 +792,8 @@ $o$    IF p_cooldown_seconds > 0 THEN$o$, $n$    -- Ruling 27: an Earn Diamonds 
 $o$    IF NOT COALESCE((pg_trigger_depth()>0$o$, $n$    IF NOT v_reward_only AND NOT COALESCE((pg_trigger_depth()>0$n$,
 $o$      v_purchased_consumed := COALESCE(public.fn_ca_consume_purchase_lots(p_user_id, p_wide_amount), 0);$o$,
 $n$      v_taken := public.fn_ca_take_purchase_lots(p_user_id, p_wide_amount);
-      SELECT COALESCE(sum((t->>'amount')::bigint), 0) INTO v_purchased_consumed FROM jsonb_array_elements(v_taken) t;$n$,
+      SELECT COALESCE(sum((t->>'amount')::bigint), 0) INTO v_purchased_consumed FROM jsonb_array_elements(v_taken) t
+       WHERE NOT COALESCE((t->>'disputed')::boolean, false);$n$,
 $o$v_meta_out, p_reference_id, now(), v_counterparty, v_issuance_class);$o$,
 $n$v_meta_out, p_reference_id, now(), v_counterparty, v_issuance_class)
     RETURNING id INTO v_debit_id;
@@ -656,8 +805,9 @@ BEGIN$o$, $n$  v_settle_ref text;
   v_returned bigint := 0;
 BEGIN$n$,
 $o$  UPDATE public.profiles
-     SET diamonds = v_new_balance - v_settled,$o$, $n$  -- Ruling 27: a credit never lands on a wallet whose lots count more Diamonds than it holds.
-  IF v_actual_amount > 0 THEN
+     SET diamonds = v_new_balance - v_settled,$o$, $n$  -- Ruling 27: a credit never lands on a wallet whose lots count more Diamonds than it holds. The arena takes its
+  -- hold off a lot before it credits the wallet, so for an arena credit that is asked after the credit, below.
+  IF v_actual_amount > 0 AND v_issuance_class <> 'arena' THEN
     PERFORM public.fn_ca_clip_purchase_lots(p_user_id);
   END IF;
 
@@ -669,7 +819,9 @@ $o$    PERFORM public.fn_ca_consume_purchase_lots(p_user_id, -v_actual_amount);
   ELSIF v_actual_amount > 0 AND v_issuance_class = 'refund' THEN
     -- Ruling 27: a returned entry goes back as what it was.
     v_returned := public.fn_ca_return_entry_lots(p_user_id, v_txn_id, v_actual_amount, p_reference_id);
-    IF v_returned > 0 THEN PERFORM public.fn_ca_clip_purchase_lots(p_user_id); END IF;
+  END IF;
+  IF v_actual_amount > 0 AND v_type_key <> 'purchase' THEN
+    PERFORM public.fn_ca_settle_lot_covers(p_user_id);
   END IF;$n$,
 $o$                            'debt_settled', v_settled);$o$, $n$                            'debt_settled', v_settled, 'purchased_returned', v_returned);$n$);
 
@@ -677,15 +829,42 @@ SELECT pg_temp.edit('public.settle_diamond_card_purchase_atomic(uuid,text,text)'
 $o$    ON CONFLICT (purchase_id) DO NOTHING;
 $o$, $n$    ON CONFLICT (purchase_id) DO NOTHING;
     -- Diamonds that paid an older debt are not in the wallet, so they are not in a lot either.
-    PERFORM public.fn_ca_clip_purchase_lots(v_purchase.user_id);
+    PERFORM public.fn_ca_settle_lot_covers(v_purchase.user_id);
 $n$);
 
 SELECT pg_temp.edit('public.fn_diamond_purchase_refund(uuid,integer,integer)'::regprocedure,
-$o$       WHERE purchase_id = v_purchase.id;
-    EXCEPTION$o$, $n$       WHERE purchase_id = v_purchase.id;
-      -- The reversal may have taken Diamonds that another purchase still counts.
-      PERFORM public.fn_ca_clip_purchase_lots(v_purchase.user_id);
-    EXCEPTION$n$);
+$o$      UPDATE public.diamond_purchase_lots
+         SET refunded = LEAST(issued - consumed, GREATEST(refunded, v_target))
+       WHERE purchase_id = v_purchase.id;$o$, $n$      PERFORM public.fn_ca_refund_lot(v_purchase.id, v_target, v_applied, v_shortfall);$n$);
+
+SELECT pg_temp.edit('public.fn_poker_diamond_release(uuid,uuid)'::regprocedure,
+$o$       SET arena_reserved = arena_reserved - v_lot.amount
+     WHERE id = v_lot.id;$o$, $n$       SET arena_reserved = arena_reserved - v_lot.amount
+     WHERE id = v_lot.id;
+    -- Ruling 27: each purchase counts its own again, or whoever paid its card refund does. The wallet receives them
+    -- below, and only then is anything measured against it.
+    PERFORM public.fn_ca_lot_came_home(v_lot.id, v_lot.amount, true);$n$,
+$o$  IF COALESCE((v_credit->>'debt_settled')::bigint, 0) > 0 THEN$o$, $n$  PERFORM public.fn_ca_settle_lot_covers(v_owner);
+
+  IF COALESCE((v_credit->>'debt_settled')::bigint, 0) > 0 THEN$n$);
+
+SELECT pg_temp.edit('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)'::regprocedure,
+$o$    UPDATE public.diamond_purchase_lots SET consumed = consumed - v_take WHERE id = v_lot.lot_id;$o$,
+$n$    PERFORM public.fn_ca_lot_came_home(v_lot.lot_id, v_take);$n$,
+$o$    v_left := v_left - v_take;
+  END LOOP;$o$, $n$    v_left := v_left - v_take;
+  END LOOP;
+  -- Ruling 27: Diamonds of a purchase in dispute were not counted as purchased when they paid. They go home too.
+  FOR v_lot IN SELECT u.lot_id, u.amount - u.returned AS delta FROM public.diamond_purchase_lot_uses u
+    WHERE u.debit_id = v_p.diamond_tx_id AND u.disputed AND u.amount > u.returned ORDER BY u.lot_id FOR UPDATE LOOP
+    EXIT WHEN v_left <= 0;
+    v_take := LEAST(v_left, v_lot.delta);
+    UPDATE public.diamond_purchase_lot_uses SET returned = returned + v_take
+     WHERE debit_id = v_p.diamond_tx_id AND lot_id = v_lot.lot_id;
+    PERFORM public.fn_ca_lot_came_home(v_lot.lot_id, v_take);
+    v_left := v_left - v_take;
+  END LOOP;
+  PERFORM public.fn_ca_settle_lot_covers(v_p.payer_id);$n$);
 
 SELECT pg_temp.edit('public.fn_micro_task_convert_diamonds(uuid,text,uuid)'::regprocedure,
 $o$'rate', v_rate, 'request_id', p_request_id),$o$, $n$'rate', v_rate, 'request_id', p_request_id,
@@ -726,9 +905,11 @@ $o$  SELECT COALESCE(sum(GREATEST(l.issued - l.consumed - l.refunded - l.arena_r
   v_purchased := LEAST(COALESCE(v_purchased, 0), v_total);$o$, $n$  v_purchased := public.fn_ca_purchased_diamonds(v_uid);$n$,
 $o$    'purchased_diamonds', v_purchased,$o$,
 $n$    'purchased_available', v_purchased,
-    -- An older page prints "Spin N Or Less For Regular Unrestricted Chips" on a mixed spin, with N twice this figure
-    -- less one. Half the true figure makes that sentence true. Newer pages read purchased_available.
-    'purchased_diamonds', CASE WHEN v_purchased_used > 0 AND v_free_used > 0 THEN div(v_purchased + 1, 2)::bigint ELSE v_purchased END,$n$,
+    -- A BRIDGE FOR PAGES THAT WERE OPEN AT THE CHANGE, AND IT ENDS BY ITSELF. Such a page prints "Spin N Or Less For
+    -- Regular Unrestricted Chips" on a mixed spin, with N twice this figure less one. Half the true figure makes that
+    -- sentence true. Newer pages read purchased_available. From the date below this is the true figure again. The
+    -- follow-up "remove the old page figure from fn_ca_my_diamond_spin_funding_preview" then takes the words out.
+    'purchased_diamonds', CASE WHEN v_purchased_used > 0 AND v_free_used > 0 AND now() < '2027-01-15 00:00:00-06'::timestamptz THEN div(v_purchased + 1, 2)::bigint ELSE v_purchased END,$n$,
 $o$    'payout_unrestricted', (v_entry > 0 AND v_purchased_used > v_free_used)$o$,
 $n$    -- True only when every chip is regular. An older page reads this one word, and it must never promise more.
     'payout_unrestricted', (v_entry > 0 AND v_free_used = 0),
@@ -795,7 +976,8 @@ $o$            'payout_unrestricted', v_unrestricted$o$, $n$            'payout_
 
 -- ── The readers ───────────────────────────────────────────────────────────────
 -- NULL when the row is no split prize. Otherwise how many chips its promo record differs from what is owed,
--- told once for each prize, on its first ledger row. A short record and a record on a purchased share both show.
+-- told once for each prize, on its first ledger row. A short record and a record on a purchased share both show,
+-- and a game prize paid since the split began that has none differs by all of it.
 CREATE FUNCTION public.fn_ca_prize_split_gap(p_ledger uuid)
  RETURNS numeric
  LANGUAGE sql
@@ -822,13 +1004,16 @@ AS $function$
       FROM prize p JOIN public.diamond_chip_prize_splits s
         ON s.prize_key = p.prize_key OR (p.award_id IS NOT NULL AND s.award_id = p.award_id)
   )
-  SELECT CASE
+  SELECT COALESCE((SELECT CASE
     WHEN p.ledger_key <> legs.first_key THEN 0
     WHEN legs.paid <> p.prize THEN legs.paid - p.prize
     WHEN whole.restricted <> public.fn_diamond_restricted_chips(whole.prize, p.purchased_used, p.reward_used)
       THEN whole.restricted - public.fn_diamond_restricted_chips(whole.prize, p.purchased_used, p.reward_used)
     ELSE legs.recorded - p.restricted END
-    FROM prize p, legs, whole;
+    FROM prize p, legs, whole),
+    (SELECT -l.amount FROM public.chip_ledger l JOIN own ON own.ledger_key IS NOT DISTINCT FROM l.idempotency_key
+      JOIN public.diamond_chip_prize_split_start b ON l.created_at >= b.started_at
+      WHERE l.id = p_ledger AND NOT EXISTS (SELECT 1 FROM prize)));
 $function$;
 
 SELECT pg_temp.edit('public.fn_ca_promo_untracked_leak_check(timestamptz)'::regprocedure,
@@ -865,7 +1050,14 @@ $o$  SELECT COALESCE(sum(l.amount),0),COALESCE(sum(l.amount),0)*(SELECT multipli
    JOIN public.chip_ledger l ON l.idempotency_key='plinko-drop:'||p_award::text||':'||n::text;$o$,
 $n$  -- Ruling 27: only the restricted part of the game is promo chips. Its regular part needs no notice.
   SELECT COALESCE(sum(x.restricted),0),COALESCE(sum(x.restricted),0)*(SELECT multiplier FROM public.ca_promo_play_through_settings WHERE id)
-   INTO amount,fees FROM public.diamond_chip_prize_splits x WHERE x.award_id=p_award;$n$,
+   INTO amount,fees FROM (
+    SELECT p.restricted FROM public.diamond_chip_prize_splits p WHERE p.award_id=p_award
+    -- A drop paid before the split was written was promo whole, unless its spin was promised regular chips.
+    UNION ALL SELECT l.amount FROM generate_series(1,100) n
+      JOIN public.chip_ledger l ON l.idempotency_key='plinko-drop:'||p_award::text||':'||n::text
+     WHERE NOT EXISTS(SELECT 1 FROM public.diamond_chip_prize_splits p WHERE p.prize_key=l.idempotency_key)
+       AND NOT EXISTS(SELECT 1 FROM public.wheel_bonus_awards a JOIN public.wheel_spins w ON w.id=a.spin_id
+                       WHERE a.id=p_award AND w.payout_unrestricted)) x;$n$,
 $o$   UNION SELECT d.grant_id FROM generate_series(1,100) n
     JOIN public.chip_ledger l ON l.idempotency_key='plinko-drop:'||p_award::text||':'||n::text$o$,
 $n$   UNION SELECT d.grant_id FROM generate_series(1,100) n CROSS JOIN unnest(ARRAY['',':bank',':union',':platform']) b
@@ -901,6 +1093,9 @@ SELECT pg_temp.edit('public.fn_ca_promo_cashout_requests_trigger()'::regprocedur
 $o$         AND ws.payout_unrestricted = true;$o$, $n$         AND (ws.payout_unrestricted OR ws.purchased_diamonds_used > 0);$n$);
 
 -- Nothing here is a door for a browser.
+REVOKE ALL ON FUNCTION public.fn_ca_settle_lot_covers(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_refund_lot(uuid,bigint,bigint,bigint) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_lot_came_home(uuid,bigint,boolean) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_purchased_diamonds(uuid,boolean) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_take_purchase_lots(uuid,bigint) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_record_lot_uses(uuid,uuid,jsonb) FROM PUBLIC, anon, authenticated;
@@ -917,33 +1112,37 @@ REVOKE ALL ON FUNCTION public.fn_ca_prize_split_gap(uuid) FROM PUBLIC, anon, aut
 REVOKE ALL ON FUNCTION public.fn_wheel_purchased_available(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_giftable_balance(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_consume_purchase_lots(uuid,bigint) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_poker_diamond_release(uuid,uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_commerce_refund(uuid,integer,integer,text,text) FROM PUBLIC, anon, authenticated;
 
 DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.deduct_diamonds(uuid,bigint,text,text,text,jsonb,text,integer)', '8ecde5af3ca5864ebc619c68aad3fab0', '6c390e7f7552abccf1271f85cb217829'),
-    ('public.add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)', '8e95f702986fb4f5cf0784b51f301ea3', '4c4669202be4acbf2eea76ef01c7cbfa'),
-    ('public.settle_diamond_card_purchase_atomic(uuid,text,text)', '720a8c066a998864bca8de4fa7b3f4fc', '5f8f5423aace04002614ea3e2c6298f2'),
-    ('public.fn_diamond_purchase_refund(uuid,integer,integer)', '6479190df115aca3e095a71efb6d64d5', '7b820aefbf7def04bc0adf632183fcfb'),
+    ('public.deduct_diamonds(uuid,bigint,text,text,text,jsonb,text,integer)', '8ecde5af3ca5864ebc619c68aad3fab0', '0d94ecb429f1e5599099758998df684c'),
+    ('public.add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)', '8e95f702986fb4f5cf0784b51f301ea3', '496fbd71f517618c72d3a92f963b2cb3'),
+    ('public.settle_diamond_card_purchase_atomic(uuid,text,text)', '720a8c066a998864bca8de4fa7b3f4fc', '51b7c1910b6319b4b755e8ffcd574890'),
+    ('public.fn_diamond_purchase_refund(uuid,integer,integer)', '6479190df115aca3e095a71efb6d64d5', '667c25f559959b8eee122b3974a4df12'),
     ('public.fn_micro_task_convert_diamonds(uuid,text,uuid)', '42e9aa22cb5334cfea508e9c5688e50b', 'c51d2be64aa7018a34248e8af439eeee'),
     ('public.fn_diamond_game_take_bet(uuid,bigint,boolean,text,text,text,jsonb,uuid,text)', 'd3eec69e251d148a7de19d05d7ecf9ed', '4b4318f08b995860276741d24d6a1d68'),
-    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', '94ad4b537f066f7c02e959713d84335b'),
+    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', 'a8e4835ea3d9f15f2a848d36f8ef3f92'),
     ('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)', '87f9feca9f87a7f520e9f85e1ce255a1', '2719560f35396a0422d0640434c4f87b'),
     ('public.fn_wheel_award_receipt(uuid)', 'f7b9c56ea697db603424cb74b5a32684', '170f32cff87126022cbfc1d7c67a7f0c'),
     ('public.fn_wheel_bonus_public_award(wheel_bonus_awards,boolean)', '72c72ffc140425323d5d5a8fb2861f48', '13df62f9bc463cc18c5447736852f947'),
     ('public.fn_diamond_game_pay_chips(text,uuid,text,uuid,uuid,numeric,text,text,jsonb)', '7537021cc3a2920469c3067a6ae87cf1', '63eed7ee0051f4908d23c82b1670076a'),
     ('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)', '6192abb8202cb358778bac3817fa1246', '690f5c1953434c13ee58b6a2ddeb8acd'),
     ('public.fn_ca_promo_plinko_grants(uuid)', '4aeb8c2d111957d9e3c01a6ee133460d', 'b509cb711732170abcae3a9cd56c0cba'),
-    ('public.fn_ca_promo_plinko_notice(uuid,text)', '7079c181994bfeaa8d02b4da1b35f8b3', '3af3d0a3cb6f00bad6ccb4b5158cf2a5'),
+    ('public.fn_ca_promo_plinko_notice(uuid,text)', '7079c181994bfeaa8d02b4da1b35f8b3', 'b4f4fef8eaa21b34c0abb870af19487d'),
     ('public.fn_ca_diamond_lot_refund_unrestricted_guard()', '349b1db8c33ff0378772e9669c1b8449', '8c4f94efdcb4084387b6f42694642146'),
     ('public.fn_ca_promo_cashout_requests_trigger()', 'ff59ab4a804fb70d6ecac10d091ba4bc', '54849bf4a13dd7b0c362ee7f2bad7c9b'),
     ('public.fn_wheel_purchased_available(uuid)', 'ba0ea16a410249018d2c89dde665bfdb', 'f57cf9dc79c56a11c6fd75b38c57bdad'),
     ('public.fn_wheel_purchased_balance(uuid)', 'ad83796089cef1d360a396499c9824dc', 'de9005913e53d29449c94bf3183b780d'),
     ('public.fn_ca_giftable_balance(uuid)', '40eb114558999e2fb7a382af78248d0c', 'e9e95f04f5983c0f8153130601e32b04'),
-    ('public.fn_ca_consume_purchase_lots(uuid,bigint)', '3d7bf952e4402bc92ec12e999d3403c9', 'b08368b3a62981191de35524fd403d0d'),
+    ('public.fn_ca_consume_purchase_lots(uuid,bigint)', '3d7bf952e4402bc92ec12e999d3403c9', 'fafff56cd63f8d21afde6fe4038cef70'),
     ('public.fn_ca_promo_add_daily_prize(uuid)', 'ea88800e00b2e9f22222c8edca3a2829', 'bec107c1ce7036d90a96e88fbea0d738'),
-    ('public.fn_ca_promo_play_through_on_ledger()', '76132a1886bc95506f3b14a4cba6ea0c', '534fbaaff235a2319810aeb31693aa71')
+    ('public.fn_ca_promo_play_through_on_ledger()', '76132a1886bc95506f3b14a4cba6ea0c', '534fbaaff235a2319810aeb31693aa71'),
+    ('public.fn_poker_diamond_release(uuid,uuid)', 'f52d63d2163f3f85dfe1e72a1ef267e7', '94fbf9bb4a4467123e8aac02271183e9'),
+    ('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)', '6321c124c7112a22ae0552bfa144d5ef', 'f619c1dd9d2528b6b36ef5cd3bb276ad')
   ) v(sig, pre, post) LOOP
     IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION '% was not left as it was proved: %', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
@@ -970,6 +1169,11 @@ END $post$;
 -- @probe-for: public.fn_ca_take_purchase_lots
 -- @probe-for: public.fn_ca_clip_purchase_lots
 -- @probe-for: public.fn_ca_return_entry_lots
+-- @probe-for: public.fn_ca_settle_lot_covers
+-- @probe-for: public.fn_ca_refund_lot
+-- @probe-for: public.fn_ca_lot_came_home
+-- @probe-for: public.fn_poker_diamond_release
+-- @probe-for: public.fn_ca_commerce_refund
 -- @probe-for: public.fn_diamond_prize_entry
 -- @probe-for: public.fn_diamond_split_prize
 DO $probe$
@@ -995,9 +1199,24 @@ BEGIN
   IF e.purchased <> 0 THEN RAISE EXCEPTION 'a welcome spin read as purchased' USING ERRCODE = '55000'; END IF;
 
   -- A player who does not exist moves nothing through any door.
-  IF public.fn_ca_take_purchase_lots(nobody, 5) <> '[]'::jsonb OR public.fn_ca_clip_purchase_lots(nobody) <> 0
+  IF public.fn_ca_take_purchase_lots(nobody, 5) <> '[]'::jsonb OR public.fn_ca_clip_purchase_lots(nobody) <> '[]'::jsonb
      OR public.fn_ca_return_entry_lots(nobody, spin, 5, 'pvp_refund_nobody') <> 0 THEN
     RAISE EXCEPTION 'a player with no purchase has lots' USING ERRCODE = '55000';
+  END IF;
+  PERFORM public.fn_ca_settle_lot_covers(nobody);
+  PERFORM public.fn_ca_refund_lot(nobody, 5, 5, 0);
+  PERFORM public.fn_ca_lot_came_home(nobody, 5);
+  IF EXISTS (SELECT 1 FROM public.diamond_lot_covers WHERE user_id = nobody) THEN
+    RAISE EXCEPTION 'a player with no purchase has covers' USING ERRCODE = '55000';
+  END IF;
+  BEGIN
+    PERFORM public.fn_poker_diamond_release(nobody, spin);
+    RAISE EXCEPTION 'a seat that does not exist was released' USING ERRCODE = '55000';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'diamond_custody_not_found' THEN RAISE; END IF;
+  END;
+  IF (public.fn_ca_commerce_refund(nobody, 0, 5, 'probe', 'probe:' || spin) ->> 'success')::boolean THEN
+    RAISE EXCEPTION 'a purchase that does not exist was refunded' USING ERRCODE = '55000';
   END IF;
   IF (public.deduct_diamonds(nobody, 5::bigint, 'probe', 'probe', NULL, '{"reward_only":true}'::jsonb, NULL, 0) ->> 'success')::boolean
      OR (public.add_diamonds_to_balance(nobody, 5::bigint, 'refund', 'probe', 'probe:' || nobody) ->> 'success')::boolean
