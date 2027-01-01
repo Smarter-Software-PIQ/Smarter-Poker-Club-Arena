@@ -40,8 +40,9 @@ describe('the player directory owns only list items', () => {
     const alerts = body.match(/role="alert"/g) ?? [];
     expect(alerts.length).toBe(3);
     const items = body.match(/<div role="listitem">/g) ?? [];
-    // loading, not found, access denied, load error, empty
-    expect(items.length).toBe(5);
+    // loading, not found, access denied, load error, empty, and a live key
+    // that kept none of the listed players (2026-12-31)
+    expect(items.length).toBe(6);
     for (const state of [
       '<PageSkeleton variant="list" />',
       'We Could Not Find That Club.',

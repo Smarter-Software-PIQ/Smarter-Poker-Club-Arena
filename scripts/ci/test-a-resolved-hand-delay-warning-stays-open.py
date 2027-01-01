@@ -139,6 +139,8 @@ def resolved(source, resolution, severity='warning'):
 
 
 CLEAR = 'unintended p95 back within the 250 ms budget for cash fold'
+INTENDED = ('reliability runbook hand_gap_classification: every slow hand (3) in the 15-minute window ending'
+            ' 2026-12-31 12:15:00+00 was an intended wait {"rebuy": 3}')
 REPLACED = 'replaced by a critical alert: 14 slow hands of 119 in 15 minutes for cash fold'
 try:
     if owner:
@@ -165,6 +167,20 @@ try:
     run(f"UPDATE operational_alert_events SET investigation_status = 'verified_fixed' WHERE event_key = '{alert}'")
     run(f"UPDATE financial_alerts SET resolution = resolution || '.' WHERE id = '{alert}'")
     check("an agent's review closes it, and it stays closed", inbox(alert), 'resolved/verified_fixed')
+
+    # A runbook looked at every slow hand and found only waits the rules owe: nothing is left to read.
+    check('BEFORE: a warning classified as an intended wait stays unread', resolved('fn_ca_hand_gap_watch', INTENDED)[1], 'resolved/new')
+    run('TRUNCATE operational_alert_events, financial_alerts, operational_source_intake.snapshots CASCADE')
+    run(migration('*_an_intended_wait_is_not_left_unread'))
+    check('the second probe leaves nothing', run('SELECT count(*) FROM operational_alert_events'), '0')
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        run(Path(os.environ['PLAY_BODY']).read_text())
+    check('AFTER: it closes', resolved('fn_ca_hand_gap_watch', INTENDED)[1], 'resolved/informational')
+    check('a critical one still waits for an agent', resolved('fn_ca_hand_gap_watch', INTENDED, 'critical')[1], 'resolved/new')
+    check('a real delay still waits for an agent', resolved('fn_ca_hand_gap_watch', CLEAR)[1], 'resolved/new')
+    check('a replaced warning still closes', resolved('fn_ca_hand_gap_watch', REPLACED)[1], 'resolved/informational')
+    check('two rows wait for an agent, no more', len(unread().split()), 2)
     print(f'PASS: {checks} checks')
 finally:
     subprocess.run([str(a) for a in owner + [PG / 'pg_ctl', '-D', base / 'data', '-m', 'immediate', 'stop']], capture_output=True)

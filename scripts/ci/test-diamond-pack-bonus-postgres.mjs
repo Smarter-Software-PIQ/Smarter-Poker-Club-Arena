@@ -232,7 +232,23 @@ try {
   const later=await person(),q=await open(later,{large:1},{bonus:200});assert.equal((await freeze(q,later)).bonus,200,'a double set to zero is no double');
   assert.equal((await offers(later)).packages.large.first_purchase,false,'and is not offered');
  }
- console.log('PASS PostgreSQL: every pack for four kinds of buyer, carts, replay, VIP frozen both ways, eight settlements at once, one double per person, refund whole, partial, spent and before settlement, dispute, app store, tampered rows, versioned rules');
+ // ── A VIP checkout never settles as a Diamond purchase (owner, 2026-12-31: VIP Diamonds are restricted) ──
+ {
+  const id=await person({bought:true,vip:true}),lots=async()=>(await one('SELECT count(*)::int n FROM public.diamond_purchase_lots WHERE user_id=$1',[id])).n;
+  assert.equal((await settle(randomUUID())).error,'purchase_not_found','a VIP checkout has no Diamond purchase');
+  const vipRow=async(name,diamonds,price,metadata={})=>(await one('INSERT INTO public.diamond_purchases(user_id,package_name,diamonds_amount,price_usd,metadata) VALUES($1,$2,$3,$4,$5) RETURNING id',[id,name,diamonds,price,metadata])).id;
+  for(const purchase of [await vipRow('VIP Monthly',500,1),await vipRow('VIP Monthly',500,20),await vipRow('vip-monthly',0,20),
+   await vipRow('VIP Monthly',500,20,{cart_snapshot:[{kind:'vip',id:'vip-monthly',quantity:1}]})])
+   assert.equal((await settle(purchase)).refused_by,'DR8:purchase_price_disagrees_with_package','VIP is not a Diamond pack');
+  await root.query('ALTER TABLE public.vip_subscriptions ADD COLUMN plan text,ADD COLUMN tier text,ADD COLUMN price_usd numeric,ADD COLUMN current_period_start timestamptz,ADD COLUMN current_period_end timestamptz,ADD COLUMN cancel_at_period_end boolean,ADD COLUMN canceled_at timestamptz,ADD COLUMN updated_at timestamptz');
+  await root.query("INSERT INTO public.iap_products(product_id,kind,vip_tier,price_usd) VALUES('test.vip.monthly','vip','monthly',19.99)");
+  for(const type of ['INITIAL_PURCHASE','RENEWAL']) {
+   const r=(await one('SELECT public.fn_iap_settle_event($1) r',[{id:'evt_vip_'+type,type,app_user_id:id,product_id:'test.vip.monthly',transaction_id:'vip_'+type,original_transaction_id:'vip_first',store:'APP_STORE',environment:'PRODUCTION',price:19.99}])).r;
+   assert.deepEqual([r.success,r.kind],[true,'vip'],type);
+  }
+  assert.deepEqual([await lots(),await balance(id)],[0,0],'and no VIP payment leaves a purchase lot');
+ }
+ console.log('PASS PostgreSQL: every pack for four kinds of buyer, carts, replay, VIP frozen both ways, eight settlements at once, one double per person, refund whole, partial, spent and before settlement, dispute, app store, tampered rows, VIP payments never a purchase, versioned rules');
 } finally {
  for(const c of connections) await c.end().catch(()=>{});
  await admin.query('DROP DATABASE IF EXISTS '+db+' WITH (FORCE)');await admin.end();

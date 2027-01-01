@@ -1,10 +1,12 @@
 import InvoiceReceiptDetails from './InvoiceReceiptDetails';
+import PaymentReport from './PaymentReport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RECEIVABLES_PATH,
   awaitingIssuer,
   confirmLabel,
   canMarkPaid,
+  clubSideRow,
   fallbackFromMetadata,
   formatChicago,
   formatChips,
@@ -114,7 +116,7 @@ export default function DockInvoiceCard({
         setPhase('failed');
         return null;
       }
-      setRow(invoice);
+      setRow(clubSideRow(invoice));
       setPhase('ready');
       return invoice;
     } catch {
@@ -320,6 +322,12 @@ export default function DockInvoiceCard({
           ))}
         </div>
       )}
+      <PaymentReport
+        key={`report-${row.id}`}
+        row={row}
+        request={post}
+        onChanged={busy ? null : loadStatus}
+      />
       <InvoiceReceiptDetails
         key={row.id}
         row={row}
@@ -329,7 +337,9 @@ export default function DockInvoiceCard({
       {notice && <div className="dock-invoice-note">{notice}</div>}
       {showAwaiting && (
         <div className="dock-invoice-note">
-          Awaiting {row.issuer_name || row.payee_name || 'The Issuer'} To Mark This Paid
+          {row.decide_in_issuer_folder
+            ? `Mark This Paid In The ${row.issuer_name || 'Union'} Invoices Folder`
+            : `Awaiting ${row.issuer_name || row.payee_name || 'The Issuer'} To Mark This Paid`}
         </div>
       )}
       {/* Carrying a small balance is the club's own choice, not a payment. It

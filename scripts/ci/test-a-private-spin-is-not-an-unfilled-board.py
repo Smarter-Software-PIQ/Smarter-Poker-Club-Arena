@@ -104,6 +104,9 @@ INSERT INTO public.profiles VALUES ('{PERSON}', false), ('{HORSE}', true);""")
     check('the body it replaces pages on a private Spin', waits(), (1, 145, 1, 145))
 
     psql(MIGRATION)
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        psql(Path(os.environ['PLAY_BODY']).read_text())
     check('a private Spin waiting for friends is silent', waits(), (0, 0, 0, 0))
     board(12, PERSON, 9)
     check('a person at a public board counts beside it', waits(), (1, 9, 0, 9))

@@ -9,6 +9,7 @@
  * PostgreSQL.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { installNewest } from './helpers/newestFunctionText';
 import { newestFunction, promoRulesToday } from './helpers/promoRulesToday';
 import type { PromoStory } from './helpers/promoStory';
 
@@ -34,6 +35,8 @@ beforeAll(() => {
       p_status text, p_severity text, p_payload jsonb) returns bigint language sql as $$
       insert into heard(status,payload) values(p_status,p_payload) returning id $$;`);
   s.migrate(FIX);
+  // And the body a later migration leaves, so a rewrite that charges a spent fee again is refused.
+  s.play(installNewest('fn_ca_promo_shared_fee_state_live'));
 }, 240_000);
 afterAll(() => s?.stop());
 

@@ -98,7 +98,7 @@ export default function OfflineQueueBadge() {
         padding: '8px 14px',
         background: !isOnline
           ? 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)'
-          : 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+          : 'linear-gradient(135deg, #087cfa 0%, #0044ac 100%)',
         color: '#fff',
         borderRadius: '20px',
         fontSize: '0.8125rem',

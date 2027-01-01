@@ -35,6 +35,7 @@ const LABELS: Record<string, string> = {
   table_invite: 'Table Invites',
   seat_open: 'Seat Available',
   tournament_starting: 'Tournament Starting',
+  tournament_favorite: 'Favorite Tournament Reminders',
   nightly_invites: 'Nightly Invites',
   trivia_challenges: 'Trivia Challenges',
   late_reg_closing: 'Late Reg Closing',
@@ -51,6 +52,7 @@ const LABELS: Record<string, string> = {
   venue_claim: 'Venue Claims',
   system: 'System And Security',
   cashier: 'Cashier And Credit',
+  member_attention: 'Member Attention Alerts',
 };
 
 const ALIASES: Record<string, string> = {
@@ -130,6 +132,9 @@ const ALIASES: Record<string, string> = {
   weekly_rakeback_credit: 'cashier',
   agent_weekly_statement: 'cashier',
   invoice_reminder: 'cashier',
+  invoice_payment_reported: 'cashier',
+  invoice_payment_corrected: 'cashier',
+  invoice_payment_not_received: 'cashier',
   diamond_spin_settlement: 'cashier',
   diamond_spin_owner_credit: 'cashier',
   chip_request: 'cashier',
@@ -146,6 +151,9 @@ const ALIASES: Record<string, string> = {
   tournament_cash: 'tournament_starting',
   tournament_reminder_15m: 'tournament_starting',
   tournament_reminder_2m: 'tournament_starting',
+  tournament_favorite_3m: 'tournament_favorite',
+  tournament_favorite_changed: 'tournament_favorite',
+  tournament_favorite_registered_3m: 'tournament_starting',
   trivia_nightly_reminder: 'tournament_starting',
   trivia_round_open: 'tournament_starting',
   trivia_nightly_invite: 'nightly_invites',

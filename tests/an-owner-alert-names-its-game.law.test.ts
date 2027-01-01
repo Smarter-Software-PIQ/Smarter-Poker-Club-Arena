@@ -82,9 +82,11 @@ describe('an owner alert says which table or tournament it is about', () => {
   });
 
   it('one stuck event is one message, until the 12 hour reminder', () => {
+    // Since 20261231203636 the reminder is counted for each event on its own.
     expect(flat(route)).toMatch(
-      /IF v_same_subject THEN v_page := v_page AND \(v_state\.last_paged_at IS NULL OR v_now - v_state\.last_paged_at >= c_reminder\);/
+      /ca_owner_games_may_page\(v_kind, v_keys, v_now, c_reminder, CASE WHEN NEW\.alertname = 'TournamentNeverStarted' THEN NULL ELSE c_new_episode END\)/
     );
+    expect(route).toContain("c_reminder CONSTANT interval := interval '12 hours';");
   });
 
   it('a held repeat never silences the next outage, and a new event is news at once', () => {
@@ -92,8 +94,13 @@ describe('an owner alert says which table or tournament it is about', () => {
     expect(f).toMatch(
       /last_firing_at = CASE WHEN v_same_subject THEN last_firing_at ELSE v_now END/
     );
+    // Any one game he has not been told about is enough, whatever the kind's
+    // own count says.
     expect(f).toMatch(
-      /ELSIF v_subject_key IS NOT NULL AND v_state\.last_subject_key IS NOT NULL AND NOT v_dampened THEN v_page := true;/
+      /IF v_kind IN \('dealing', 'stage_held'\) THEN v_subject_key := .*? v_page := v_may_page; v_same_subject := v_told_before;/
+    );
+    expect(flat(newest('smarter_private.ca_owner_games_may_page').body)).toMatch(
+      /SELECT bool_or\(g\.last_paged_at IS NULL OR/
     );
     expect(f).toMatch(/last_subject_key = COALESCE\(v_subject_key, v_state\.last_subject_key\)/);
   });

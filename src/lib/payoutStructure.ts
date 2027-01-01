@@ -99,6 +99,7 @@ export function parsePayoutStructure(raw: unknown): PayoutPlace[] | null {
     const place = numericJsonScalar(row.place);
     const percentage = numericJsonScalar(row.percentage);
     const basisPoints = Math.round(percentage * 100);
+    // server-limit-ok: the largest whole number the database column can hold.
     if (!Number.isInteger(place) || place < 1 || place > 2_147_483_647) return null;
     if (
       !Number.isFinite(percentage) ||

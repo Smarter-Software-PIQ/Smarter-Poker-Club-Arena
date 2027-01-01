@@ -20,6 +20,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { sliceCall } from '../helpers/sourceWindow';
+import { getClubNavigationCapabilities } from '../../src/config/clubArenaNavigation';
+import { getClubIntegrityNavigation } from '../../src/config/clubIntegrityNavigation';
+import { getClubOperationGroups } from '../../src/config/clubOperationsNavigation';
 
 const ROOT = resolve(__dirname, '../..');
 // Read each migration once. Keep the newest match for each independent contract.
@@ -78,21 +81,32 @@ describe('a flag is filed by the player and answered by the club', () => {
     expect(resolveFn).toMatch(/'hand_flag_' \|\| p_status/);
   });
 
-  it('triage is staff and the cards are control, and the two sets differ', () => {
-    const staff = flagsSql.slice(
-      flagsSql.indexOf('FUNCTION public.fn_ca_is_club_staff'),
-      flagsSql.indexOf('FUNCTION public.fn_ca_is_club_control')
-    );
+  it('the queue, its table and the cards answer the same three roles, and the app offers it to them', () => {
+    const dir = join(ROOT, 'supabase/migrations');
+    const newest = (said: RegExp) => {
+      for (const file of readdirSync(dir).sort().reverse()) {
+        if (!file.endsWith('.sql')) continue;
+        const at = readFileSync(join(dir, file), 'utf8').match(said);
+        if (at) return at[0].match(/role IN \(([^)]*)\)/)?.[1];
+      }
+      return undefined;
+    };
+    const three = "'owner', 'co_owner', 'admin'";
+    // Agents were taken out of the queue on October 20 and left in the other two
+    // places: the table answered them, and the menu sent them to a refusal.
+    expect(newest(/FUNCTION public\.fn_ca_is_club_staff\(p_club_id[\s\S]*?\$\w*\$;/)).toBe(three);
+    expect(newest(/POLICY ca_hand_flags_select_staff\s+ON[\s\S]*?;/)).toBe(three);
     const control = flagsSql.slice(flagsSql.indexOf('FUNCTION public.fn_ca_is_club_control'));
-    expect(staff).toMatch(/'manager'/);
-    expect(staff).toMatch(/'super_agent'/);
-    expect(staff).toMatch(/'agent'/);
-    /* The control set is owner/co_owner/admin ONLY. An agent seeing every
-       hole card at the club is the failure this separation exists to stop. */
-    const controlRoles = control.slice(0, control.indexOf('$$;'));
-    expect(controlRoles).toMatch(/'owner', 'co_owner', 'admin'/);
-    expect(controlRoles).not.toMatch(/'manager'/);
-    expect(controlRoles).not.toMatch(/'super_agent'/);
+    expect(control.slice(0, control.indexOf('$$;'))).toContain(three);
+    const offered = (role: string) => {
+      const may = getClubNavigationCapabilities(role);
+      return [
+        ...getClubIntegrityNavigation('c', may),
+        ...getClubOperationGroups('c', may).flatMap(({ items }) => items),
+      ].filter(({ id }) => id === 'hand-review').length;
+    };
+    for (const role of ['owner', 'co_owner', 'admin']) expect(offered(role)).toBe(2);
+    for (const role of ['super_agent', 'agent', 'player']) expect(offered(role)).toBe(0);
   });
 
   it('both card stores are read, so a disputed hand is not empty', () => {

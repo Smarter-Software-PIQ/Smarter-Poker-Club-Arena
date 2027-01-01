@@ -5,12 +5,13 @@
  *   P-01  a failed role read is a failure, never a plain member
  *   P-02  a stale club load cannot clear the next club's loading state
  *   P-04  chip amounts take a decimal keypad; Mint takes whole chips
- *   P-05  the high-value Send confirm is a real dialog
+ *   P-05  a Send of any size is one tap: the high-value confirm dialog is gone
+ *         (owner ruling 2026-12-31, CLAUDE.md 10.91)
  *   P-06  Buy-In is only a tab when the URL names a table
  *   P-07  the viewer is never a Send recipient (and still a Distribute one)
  *   P-13/14/15/19/20  console law, dead code, Title Case, a11y, parsing
  *   S-03  the Mint tab holds one p_op_id across a failed attempt
- *   G-01  the Send confirm and its previews read the spelling, not a float
+ *   G-01  the Send and its previews read the spelling, not a float
  *   G-03  the Mint field reads grouped thousands like every other amount
  *   G-04  a failed club read says the club, not the role
  */
@@ -687,37 +688,47 @@ describe('Cashier Classic launch audit', () => {
   });
 
   // ── P-05 ─────────────────────────────────────────────────────────────────
-  it('P-05: the high-value Send confirm takes focus, closes on Escape and returns focus', async () => {
-    start();
-    await screen.findByRole('tab', { name: 'Send', selected: true });
-    const sendSelect = (await screen.findByLabelText('Send To Recipient')) as HTMLSelectElement;
-    await waitFor(() => expect(sendSelect.options.length).toBe(3));
-    fireEvent.change(sendSelect, { target: { value: PLAYER_ONE } });
-    fireEvent.change(document.getElementById('cashier-send-amount')!, {
-      target: { value: '10000' },
-    });
-    const trigger = screen.getByRole('button', { name: /Send 10000 Chips To Selected Recipient/ });
-    trigger.focus();
-    fireEvent.click(trigger);
+  /* ONE TAP (Dan 2026-12-31, CLAUDE.md 10.91): "TRANSACTIONS SHOULD BE INSTANT
+     AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY NEED TO AUTO
+     SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT". P-05 used to pin the
+     focus trap of the "Protected Transfer" dialog a Send of 10,000 or more
+     opened first. The dialog is removed; these pin that it stays removed. */
+  it.each(['10000', '25,000.50'])(
+    'P-05: a Send of %s reaches its RPC after one tap, with no Protected Transfer dialog',
+    async (typed) => {
+      await sendTabWith(typed);
+      const trigger = screen.getByRole('button', { name: /Chips To Selected Recipient/ });
+      fireEvent.click(trigger);
+      await waitFor(() => expect(sendCalls()).toHaveLength(1));
+      expect(sendCalls()[0][1]).toMatchObject({
+        p_club_id: CLUB,
+        p_to_user_id: PLAYER_ONE,
+        p_amount: Number(typed.replace(/,/g, '')),
+        p_destination: 'player_wallet',
+        p_reason: 'Cashier Send',
+        p_op_id: expect.any(String),
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText('Protected Transfer')).toBeNull();
+      expect(screen.queryByText('Confirm Transfer')).toBeNull();
+      expect(document.body.style.overflow).toBe('');
+    }
+  );
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(dialog).toHaveAttribute('aria-labelledby', 'send-confirm-title');
-    expect(dialog.className).toContain('consoleDialog');
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-    expect(document.body.style.overflow).toBe('hidden');
-
-    // Tab from the last focusable wraps to the first, never behind the dialog.
-    const focusable = dialog.querySelectorAll<HTMLElement>('button:not(:disabled)');
-    focusable[focusable.length - 1].focus();
-    fireEvent.keyDown(document, { key: 'Tab' });
-    expect(document.activeElement).toBe(focusable[0]);
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-    expect(document.body.style.overflow).toBe('');
-    expect(supabase.rpc).not.toHaveBeenCalledWith('fn_agent_wallet_send', expect.anything());
+  it('P-05: the classic cashier source carries no high-value confirm step', () => {
+    for (const gone of [
+      'Protected Transfer',
+      'sendConfirm',
+      'cashoutConfirm',
+      'processHighValueCashout',
+      'Confirm Secure Cashout',
+      'Escrow Verification',
+      'value >= 10000',
+    ])
+      expect(CLASSIC).not.toContain(gone);
+    // The duplicate-send failsafe (owner order 2026-12-29) is a separate rule and stays.
+    expect(CLASSIC).toContain('const allowDuplicate = await confirmDuplicateCashierSend({');
+    expect(CLASSIC).toContain("'fn_agent_wallet_send',");
   });
 
   it('Phase 2: an Advanced Send keeps its original operation after edits and remount', async () => {
@@ -741,18 +752,19 @@ describe('Cashier Classic launch audit', () => {
     await waitFor(() => expect(sendCalls()).toHaveLength(2));
     expect(sendCalls()[1][1]).toEqual(original);
   });
-  it('Phase 2: a membership event closes the open Advanced confirmation before it can send', async () => {
+  it('Phase 2: a membership event that takes the role away removes Send before a tap can send', async () => {
     await sendTabWith('10000');
-    fireEvent.click(screen.getByRole('button', { name: /Send 10000 Chips To Selected Recipient/ }));
-    await screen.findByRole('dialog');
+    const trigger = screen.getByRole('button', { name: /Send 10000 Chips To Selected Recipient/ });
     roleReads[CLUB] = playerRead;
     const bindings = vi.mocked(useMasterBusChannel).mock.calls.map(([options]) => options);
     const authority = bindings.find((options) => options.table === 'club_members')!;
     await act(async () =>
       authority.onPayload({ eventType: 'UPDATE', new: { club_id: CLUB, role: 'player' } })
     );
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByRole('tab', { name: 'Send' })).toBeNull();
+    // A tap that lands while the role is being re-read moves nothing.
+    if (trigger.isConnected) fireEvent.click(trigger);
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Send' })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(sendCalls()).toHaveLength(0);
   });
 
@@ -769,7 +781,7 @@ describe('Cashier Classic launch audit', () => {
   }
   const sendCalls = () => rpcCalls.filter(([name]) => name === 'fn_agent_wallet_send');
 
-  it('G-01: "1e9" never reaches the high-value confirm, and nothing is sent', async () => {
+  it('G-01: "1e9" is refused on its spelling, and nothing is sent', async () => {
     const field = await sendTabWith('1e9');
     expect(field.value).toBe('1e9');
     fireEvent.click(screen.getByRole('button', { name: /Send 1e9 Chips To Selected Recipient/ }));
@@ -778,26 +790,23 @@ describe('Cashier Classic launch audit', () => {
     expect(sendCalls()).toHaveLength(0);
   });
 
-  it('G-01: the confirm re-reads the typed spelling, so a changed field cannot ride the override', async () => {
+  /* This case used to open the high-value confirm, change the field behind it
+     and press Confirm Send. With one tap (Dan 2026-12-31, CLAUDE.md 10.91) there
+     is no moment between showing a figure and sending it: what is typed at the
+     tap is what is parsed and sent. */
+  it('G-01: the tap sends the figure typed at the tap, read on its spelling', async () => {
     const field = await sendTabWith('10000');
-    fireEvent.click(screen.getByRole('button', { name: /Send 10000 Chips To Selected Recipient/ }));
-    const dialog = await screen.findByRole('dialog');
     fireEvent.change(field, { target: { value: '1e9' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Send' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /Send 1e9 Chips To Selected Recipient/ }));
     expect(await screen.findByText('Please Enter A Valid Amount')).toBeInTheDocument();
     expect(sendCalls()).toHaveLength(0);
 
-    // A different well-spelled figure than the one confirmed is refused too.
-    fireEvent.change(field, { target: { value: '10000' } });
-    fireEvent.click(screen.getByRole('button', { name: /Send 10000 Chips To Selected Recipient/ }));
-    const again = await screen.findByRole('dialog');
     fireEvent.change(field, { target: { value: '20000' } });
-    fireEvent.click(within(again).getByRole('button', { name: 'Confirm Send' }));
-    expect(
-      await screen.findByText('The Amount Changed. Confirm The Send Again')
-    ).toBeInTheDocument();
-    expect(sendCalls()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /Send 20000 Chips To Selected Recipient/ }));
+    await waitFor(() => expect(sendCalls()).toHaveLength(1));
+    expect(sendCalls()[0][1]).toMatchObject({ p_to_user_id: PLAYER_ONE, p_amount: 20000 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(CLASSIC).not.toContain('override');
   });
 
   it('G-01: the After-balance preview and the Distribute label read parseChipAmount', async () => {

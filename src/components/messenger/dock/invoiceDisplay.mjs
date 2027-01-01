@@ -286,6 +286,33 @@ export function canMarkPaid(row) {
   return Boolean(row?.can_mark_paid) && !row?.nothing_owed && remainingOf(row) > 0;
 }
 
+/**
+ * A union invoice is delivered to the club, so a chat reads it as the club. Mark
+ * As Paid and corrections live in the union's own Invoices folder, even for a
+ * person who also runs the union (owner, 2026-12-31). World Hub's clubSideRow.
+ */
+export function clubSideRow(row) {
+  if (row?.kind !== 'union') return row;
+  const receipts = Array.isArray(row.receipts)
+    ? row.receipts.map((receipt) =>
+        receipt?.can_correct ? { ...receipt, can_correct: false } : receipt
+      )
+    : row.receipts;
+  return {
+    ...row,
+    receipts,
+    can_mark_paid: false,
+    decide_in_issuer_folder: row.can_mark_paid === true,
+  };
+}
+
+/** What the billed side says it sent. It changes no balance. */
+export function paymentReportLine(report) {
+  if (!report || !Number.isFinite(Number(report.amount))) return null;
+  const when = formatChicago(report.reported_at);
+  return `${receiptActorName(report)} Reported ${formatChips(report.amount)} Sent${when ? ` · ${when}` : ''}`;
+}
+
 /** Anyone else who can read an open invoice waits for its issuer. */
 export function awaitingIssuer(row) {
   const status = String(row?.status || '').toLowerCase();

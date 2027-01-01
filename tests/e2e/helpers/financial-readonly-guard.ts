@@ -54,6 +54,10 @@ export const FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS = Object.freeze([
   '/rest/v1/client_shell_telemetry',
   '/rest/v1/bus_event_log',
   '/rest/v1/rpc/fn_update_presence',
+  // The presence heartbeat also says which page is open (#15509). Unlisted, it
+  // refused the Financial Admin certificate on the first release that had it
+  // (post-deploy run 53038209608).
+  '/rest/v1/rpc/fn_report_presence_location',
   '/rest/v1/rpc/fn_report_client_errors',
   // IdentityDNA's signed-in shell records the server-owned login streak and
   // may award achievement diamonds. Abort it during read-only certification;
@@ -109,6 +113,11 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   KINGS_DISPLAY_TOTALS_PATH,
   '/rest/v1/rpc/fn_get_club_entry_flags',
   '/rest/v1/rpc/get_club_players_playing',
+  // The same lobby reads each of the player's clubs' message and settings
+  // through its own door (#15648). SQL STABLE, one SELECT, and its permission
+  // checks are STABLE too (pg_proc, 2027-01-01). Unlisted, it refused the
+  // certificate on the first release that had it (post-deploy run 53123178513).
+  '/rest/v1/rpc/fn_club_private_details',
 ] as const);
 
 export type FinancialReadOnlyAction = 'allow' | 'ignore' | 'quarantine' | 'block';

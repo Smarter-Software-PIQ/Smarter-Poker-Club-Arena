@@ -46,7 +46,7 @@
   color: #9fbacc;
 }
 .ink_gold {
-  color: #ffd700;
+  color: #f4f8ff;
 }
 .ink_red {
   color: #ff5a6a;
@@ -181,13 +181,13 @@
 }
 
 .safetyNotice strong {
-  color: #ffd700;
+  color: #86daff;
   font:
     800 3cqw/1.2 'Roboto Condensed',
     sans-serif;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  text-shadow: 0 0 1cqw rgb(255 215 0 / 45%);
+  text-shadow: 0 0 1cqw rgb(134 218 255 / 45%);
 }
 
 .safetyNotice span {

@@ -56,5 +56,8 @@ describe('an invoice badge counts only open balances', () => {
       'utf8'
     );
     expect(panel).not.toMatch(/processPayment|Pay Now/);
+    // The browser code behind Pay Now is gone too, so nothing can bring it back quietly.
+    const service = readFileSync(resolve(process.cwd(), 'src/services/CreditService.ts'), 'utf8');
+    expect(service).not.toMatch(/processPayment|fn_process_credit_invoice_payment/);
   });
 });
