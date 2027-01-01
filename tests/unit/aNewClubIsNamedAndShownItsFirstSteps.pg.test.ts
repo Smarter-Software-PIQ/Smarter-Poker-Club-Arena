@@ -107,7 +107,10 @@ it('refuses a made-up club name, and ticks a first step only for what happened',
       CREATE FUNCTION public.fn_club_membership_cap() RETURNS int LANGUAGE sql AS $$ SELECT 10 $$;
       CREATE FUNCTION public.fn_club_creation_open(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;`);
     sql(NAMES);
+    // Each migration proves its function before it commits: here with a club to ask about.
+    sql(`INSERT INTO public.clubs(id,name,owner_id) VALUES('${id(70)}','Probe','${STRANGER}')`);
     sql(STEPS);
+    sql(`DELETE FROM public.clubs WHERE id='${id(70)}'`);
     const as = (user: string, query: string) =>
       one(`SELECT set_config('request.jwt.claim.sub','${user}',false); ${query}`)
         .split('\n')

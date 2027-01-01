@@ -151,4 +151,30 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_create_club_atomic_membership_impl(uuid, text, text, text, boolean, boolean, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_create_club_atomic_membership_impl(uuid, text, text, text, boolean, boolean, text) TO service_role;
 
+-- @probe-for: public.fn_create_club_atomic_membership_impl
+DO $probe$
+DECLARE
+  v_sub text := gen_random_uuid()::text;
+  v_name text;
+BEGIN
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_sub, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_sub, true);
+  FOREACH v_name IN ARRAY ARRAY['Poker Club 00000000', ''] LOOP
+    BEGIN
+      PERFORM public.fn_create_club_atomic_membership_impl(gen_random_uuid(), v_name);
+      RAISE EXCEPTION 'a club was created with the name "%"', v_name;
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM IS DISTINCT FROM CASE v_name WHEN ''
+           THEN 'Club name must be between 3 and 30 characters'
+           ELSE 'Give Your Club Its Own Unique Name. A Generated Name Is Not Accepted.' END THEN
+        RAISE;
+      END IF;
+    END;
+  END LOOP;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  -- Creation switched off for everybody is the installed rule answering first.
+  IF SQLERRM NOT IN ('probe-unwind', 'Club creation is temporarily unavailable.') THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
