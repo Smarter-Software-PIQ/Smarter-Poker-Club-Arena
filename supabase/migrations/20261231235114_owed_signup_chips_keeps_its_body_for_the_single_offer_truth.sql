@@ -11,6 +11,8 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
+-- Deliberate: it undoes the one line 20261231234220 added, minutes after it went in.
+SET LOCAL ca.allow_function_rollback = 'smarter_private.owed_signup_chips';
 
 DO $pre$
 BEGIN
