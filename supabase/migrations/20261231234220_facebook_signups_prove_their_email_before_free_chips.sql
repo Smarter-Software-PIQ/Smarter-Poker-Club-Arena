@@ -1,3 +1,4 @@
+-- @file: club-arena 780bcca3734566a143b8d54808e15505a5c16256 supabase/migrations/20261231232759_facebook_signups_prove_their_email_before_free_chips.sql
 -- A FACEBOOK SIGNUP THAT SKIPPED ITS EMAIL PROVES THE EMAIL AND THE PHONE BEFORE THE FREE 25 CHIPS
 --
 -- Dan, 2026-12-31: "if they signed up with facebook and there email is skipped, they

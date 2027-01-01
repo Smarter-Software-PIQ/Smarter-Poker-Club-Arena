@@ -1,3 +1,4 @@
+-- @file: club-arena afca2dfac938ef1741ecb3d2c5b5dccbee7cf5c8 supabase/migrations/20261231235114_owed_signup_chips_keeps_its_body_for_the_single_offer_truth.sql
 -- OWED_SIGNUP_CHIPS KEEPS ITS BODY FOR THE SINGLE OFFER TRUTH (2026-12-31)
 --
 -- 20261231234220 added one line to smarter_private.owed_signup_chips. Pull request #15512

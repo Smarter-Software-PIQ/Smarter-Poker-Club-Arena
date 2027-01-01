@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const sql = readFileSync(
-  'supabase/migrations/20261231232759_facebook_signups_prove_their_email_before_free_chips.sql',
+  'supabase/migrations/20261231234220_facebook_signups_prove_their_email_before_free_chips.sql',
   'utf8'
 );
 
@@ -34,5 +34,4 @@ it('lists who to tell, once each, and never somebody paid or denied', () => {
     'fn_caller_is_engine() IS NOT TRUE',
   ])
     expect(list).toContain(rule);
-  expect(sql).toContain('AND NOT smarter_private.facebook_email_unproven(p.id)');
 });
