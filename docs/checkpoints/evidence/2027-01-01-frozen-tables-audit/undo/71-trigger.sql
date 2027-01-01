@@ -1,0 +1,1 @@
+DROP TRIGGER aaa_ca_refuse_replica_money_write ON public.ca_mint_ledger;

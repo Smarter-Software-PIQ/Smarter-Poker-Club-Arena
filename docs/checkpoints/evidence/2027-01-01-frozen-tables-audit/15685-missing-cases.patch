@@ -1,0 +1,86 @@
+diff --git a/tests/a-club-can-always-become-empty.law.test.ts b/tests/a-club-can-always-become-empty.law.test.ts
+index 9f6ba8e6673..ceb21b07ab5 100644
+--- a/tests/a-club-can-always-become-empty.law.test.ts
++++ b/tests/a-club-can-always-become-empty.law.test.ts
+@@ -211,6 +211,81 @@ describe('a fresh club goes into a union', () => {
+     );
+   });
+ 
++  /** Committed for real, because the other session must see what the first one did. */
++  const atOnce = (first: string, second: string, rest = 'select 1;') => {
++    const world = (bank: number, spins: number, jackpot: number) =>
++      s.play(
++        `begin; ${given(`delete from chip_ledger; delete from ca_mint_ledger; delete from chip_transactions;
++          delete from smarter_private.club_bank_emptying_receipts; update club_members set chip_balance = 0 where club_id = ${OWN};
++          update clubs set chip_treasury = ${bank}, promo_balance = 0, insurance_balance = 0 where id = ${OWN}; ${pool(spins, spins)}
++          update bbj_pools set main_balance = ${jackpot} where club_id = ${OWN};`)} commit;`
++      );
++    world(99700, 200, 100);
++    try {
++      const said = s.crossing(first, `begin; ${second} commit;`, rest);
++      const left = `select trim_scale(chip_treasury) || ' left, ' || (select coalesce(trim_scale(sum(amount)), 0) from ca_mint_ledger where action = 'burn') || ' retired' from clubs where id = ${OWN}`;
++      return { ...said, left: s.play(left) };
++    } finally {
++      world(0, 0, 0);
++    }
++  };
++  const press = (request = REQUEST) => `${as(OWNER)} select ${empty('Own Club', 100000, request)};`;
++  /** The bank hands a player 50 chips, as the cashier does. */
++  const send = `select fn_ca_declare_ledger('transfer', 'player_wallet', ${PLAYER}) is null;
++    update clubs set chip_treasury = chip_treasury - 50 where id = ${OWN};
++    update club_members set chip_balance = chip_balance + 50 where club_id = ${OWN} and user_id = ${PLAYER};`.replace(
++    /\s*\n\s*/g,
++    ' '
++  );
++
++  it('two presses at the same moment retire the chips once, and both are told the same', () => {
++    const twice = atOnce(press(), press());
++    expect(twice.first).toBe('done');
++    expect(twice.second).toMatch(/"replayed": true, "chips_retired": 100000/);
++    expect(twice.left).toBe('0 left, 100000 retired');
++  });
++
++  it('two requests at the same moment: the second finds another total and retires nothing', () => {
++    const two = atOnce(press(), press("'c0000000-0000-4000-8000-000000000002'"));
++    expect(two.second).toMatch(/The Total Is Now 0\.00 Chips/);
++    expect(two.left).toBe('0 left, 100000 retired');
++  });
++
++  it('chips on their way to a player are waited for, and then stop it', () => {
++    const paid = atOnce(send, press());
++    expect(paid.first).toBe('done');
++    expect(paid.second).toMatch(/Somebody Still Holds Chips Here/);
++    expect(paid.left).toBe('99650 left, 0 retired');
++  });
++
++  it("it takes the club's lane before the club, as every club-wide money door does", () => {
++    const lane = atOnce(
++      `select fn_ca_lock_settlement_lane_for_club(${OWN});`,
++      press(),
++      `select 1 from clubs where id = ${OWN} for update;`
++    );
++    expect(lane.first).toBe('done');
++    expect(lane.second).toMatch(/"chips_retired": 100000/);
++  });
++
++  it('a break, a session that was signed out and a missing second factor each stop it', () => {
++    const answer = (name: string, returns: string, body: string) =>
++      `create or replace function ${name}() returns ${returns} language plpgsql as $x$begin ${body} end$x$;`;
++    const said = `select (${empty()}->>'error') || '|' || (select count(*) from chip_ledger)`;
++    const frozen = answer('fn_platform_frozen', 'boolean', 'return true;');
++    expect(ask(s, `${FRESH} ${frozen} ${as(OWNER)}`, said)).toBe(
++      'The Platform Is On A Short Break. Try Again In A Few Minutes.|0'
++    );
++    const gone = answer('fn_caller_session_is_live', 'boolean', 'return false;');
++    expect(() => ask(s, `${FRESH} ${gone} ${as(OWNER)}`, said)).toThrow(/SESSION_REVOKED/);
++    const factor = answer(
++      'fn_ca_require_second_factor',
++      'void',
++      "raise exception 'SECOND_FACTOR';"
++    );
++    expect(() => ask(s, `${FRESH} ${factor} ${as(OWNER)}`, said)).toThrow(/SECOND_FACTOR/);
++  });
++
+   it('the club stays open and can be filled again if it does not join', () => {
+     const after = `${FRESH} ${as(OWNER)} select ${empty()}; ${given(`update clubs set chip_treasury = 500 where id = ${OWN};`)}`;
+     expect(route(s, after)).toBe(REFUSED);

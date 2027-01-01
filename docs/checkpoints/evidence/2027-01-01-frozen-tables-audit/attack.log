@@ -1,0 +1,32 @@
+
+ RUN  v4.1.11 /Volumes/SmarterWork/agent-work/shared-capacity/frozen-lead2/audit/wt
+
+stdout | tests/zz-attack.law.test.ts > splits
+CASE one spin request twice at once => first done | second true 5.00 done || chips 15.00 promo 5.00 wallet 0 packs 0 | split 15.00/10.00/5.00 | ledger 15.00
+CASE two stakes of 80 from 100 => first done | second falseinsufficient_diamonds || chips 0.00 promo 0 wallet 20 packs 0 | split // | ledger
+CASE one refund twice at once => first done | second  ERROR: duplicate key value violates unique constraint "diamond_transactions_user_reference_uidx" DETAIL: Key (user_id, reference_id)=(d0000000-0000-4000-8000-000000000006, pvp_refund_a_6) already exists. CONTEXT: SQL statement "INSERT INTO public.diamond_tran || chips 0.00 promo 0 wallet 100 packs 50 | split // | ledger
+CASE two refund names for one stake at once => first done | second  true ret 0 done || chips 0.00 promo 0 wallet 200 packs 100 | split // | ledger
+CASE card refund while a stake is paid => first done | second falseinsufficient_diamonds || chips 0.00 promo 0 wallet 50 packs 0 | split // | ledger
+CASE rounding => 0 wrong of 1116000
+CASE odd prizes => 0.005: 0.01, 0.015: 0.02, 1.005: 0.68, 0.001: 0.00, 99999999.999: 66666666.67
+CASE leaks => 0
+
+stdout | tests/zz-attack.law.test.ts > spins pool
+CASE two last Spins end at once => first done | second done || pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+   then the sweep 0 pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+CASE the last Spin ends while Spins are turned off => first done | second 1250 done || pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+   then the sweep 0 pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+CASE Spins are turned off while the last Spin ends => first done | second done || pool 1250 bank 0 promo 0 out of pool 0 alerts 0
+   then the sweep 1 pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+CASE the sweep and the last Spin at once => first done | second 0 done || pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+   then the sweep 0 pool 0 bank 1250 promo 0 out of pool 1250 alerts 0
+
+ ✓ |page| tests/zz-attack.law.test.ts (2 tests) 252370ms
+   ✓ splits  40838ms
+   ✓ spins pool  211531ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  11:14:25
+   Duration  255.36s (transform 2.11s, setup 855ms, import 1.62s, tests 252.37s, environment 315ms)
+

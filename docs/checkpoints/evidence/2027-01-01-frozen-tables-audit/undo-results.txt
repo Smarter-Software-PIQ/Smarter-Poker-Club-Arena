@@ -1,0 +1,233 @@
+#base-split exit 0       Tests  103 passed (103)
+#base-union exit 0       Tests  59 passed (59)
+#base-dw exit 0       Tests  18 passed (18)
+#base-rest exit 0       Tests  93 passed (93)
+#20270101082219-fn_club_union_join_blockers exit 1       Tests  24 failed | 35 passed (59)
+#20270101082219-fn_enforce_club_enters_union_empty exit 1       Tests  23 failed | 36 passed (59)
+#20270101082220-fn_spin_deactivate exit 1       Tests  8 failed | 51 passed (59)
+#20270101082220-fn_spin_owner_command exit 0       Tests  59 passed (59)
+#20270101101659-fn_spin_expire_unfilled exit 1       Tests  4 failed | 55 passed (59)
+#20270101113055-guard_member_club_standalone_game exit 1       Tests  2 failed (2)
+#20270101062952-fn_diamond_spin_book exit 0       Tests  18 passed (18)
+#20270101062952-fn_diamond_spin_settle_day exit 1       Tests  1 failed | 17 passed (18)
+#20270101062952-fn_ca_diamond_sweep_cash_rake exit 1       Tests  1 failed | 17 passed (18)
+#20270101062952-fn_ca_journal_profile_deletion exit 1       Tests  1 failed | 17 passed (18)
+#20270101063514-fn_poker_diamond_tournament_drain exit 1       Tests  1 failed | 17 passed (18)
+#20270101063514-fn_poker_diamond_spin_draw exit 1       Tests  1 failed | 17 passed (18)
+#20270101063924-fn_tournament_record_conclusion exit 0       Tests  11 passed (11)
+#20270101052335-fn_ca_retire_heads_up_fixture exit 0       Tests  3 passed (3)
+#20270101050752-fn_sp_vip_signup_promo_award exit 0       Tests  28 passed (28)
+#20270101050752-fn_sp_vip_renewal_promo_award exit 0       Tests  28 passed (28)
+#20270101050752-fn_iap_settle_event exit 0       Tests  28 passed (28)
+#20270101051111-fn_ca_raise_drift_incident exit 1       Tests  1 failed | 29 passed (30)
+#20270101051111-fn_ca_alert_route_drill exit 0       Tests  30 passed (30)
+#20270101051111-ca_owner_alert_trial_watch exit 0       Tests  30 passed (30)
+#20270101051111-reliability_trg_operational_alert_intake exit 1       Tests  1 failed | 29 passed (30)
+#20270101051111-ca_promo_sweep_error_is_heard exit 0       Tests  30 passed (30)
+#20270101034500-fn_diamond_game_pay_chips exit 0       Tests  103 passed (103)
+#20270101034500-deduct_diamonds exit 1       Tests  89 passed | 14 skipped (103)
+#20270101034500-add_diamonds_to_balance exit 0       Tests  103 passed (103)
+#20270101034500-fn_micro_task_convert_diamonds exit 0       Tests  103 passed (103)
+#20270101034500-fn_diamond_game_take_bet exit 0       Tests  103 passed (103)
+#20270101034500-fn_ca_promo_play_through_on_ledger exit 0       Tests  103 passed (103)
+#20270101034500-fn_ca_promo_untracked_leak_check exit 0       Tests  103 passed (103)
+#20270101034500-fn_ca_commerce_refund exit 0       Tests  103 passed (103)
+#20270101034500-fn_poker_diamond_release exit 0       Tests  103 passed (103)
+#20270101034500-fn_diamond_purchase_refund exit 0       Tests  103 passed (103)
+#20270101034500-fn_ca_giftable_balance exit 0       Tests  103 passed (103)
+#20270101034500-fn_wheel_purchased_available exit 0       Tests  103 passed (103)
+#20270101034500-X_return_entry_lots exit 0       Tests  103 passed (103)
+#20270101034500-X_restricted_rounds_down exit 0       Tests  103 passed (103)
+DONE
+## base: 
+#base exit 0       Tests  156 passed (156)
+## 15490-a-never-withdraws:  1 file changed, 1 insertion(+), 3 deletions(-)
+#15490-a-never-withdraws exit 1       Tests  13 failed | 74 passed (87)
+## 15490-b-pause-deals-past:  1 file changed, 2 insertions(+), 2 deletions(-)
+#15490-b-pause-deals-past exit 1       Tests  12 failed | 75 passed (87)
+## 15490-c-failed-withdraw-frees:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15490-c-failed-withdraw-frees exit 1       Tests  3 failed | 84 passed (87)
+## 15490-d-any-receipt:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15490-d-any-receipt exit 1       Tests  3 failed | 84 passed (87)
+## 15490-e-no-rest:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15490-e-no-rest exit 1       Tests  2 failed | 85 passed (87)
+## 15490-f-doubt-alive:  1 file changed, 1 insertion(+), 5 deletions(-)
+#15490-f-doubt-alive exit 1       Tests  1 failed | 86 passed (87)
+## 15620-a-no-note:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15620-a-no-note exit 1       Tests  6 failed | 4 passed (10)
+## 15620-b-no-count:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15620-b-no-count exit 1       Tests  1 failed | 9 passed (10)
+## 15620-c-every-error-is-answer:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15620-c-every-error-is-answer exit 1       Tests  2 failed | 8 passed (10)
+## 15471-a-no-limit:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15471-a-no-limit exit 1       Tests  10 failed | 30 passed (40)
+## 15471-b-never-asked:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15471-b-never-asked exit 1       Tests  3 failed | 37 passed (40)
+## 15471-c-handed-on-under-pause:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15471-c-handed-on-under-pause exit 1       Tests  1 failed | 39 passed (40)
+## 15471-d-alert-silenced:  1 file changed, 1 insertion(+), 1 deletion(-)
+#15471-d-alert-silenced exit 1       Tests  1 failed | 39 passed (40)
+## 15691:  3 files changed, 53 insertions(+), 92 deletions(-)
+#15691 exit 1       Tests  4 failed | 2 passed (6)
+## 15690:  3 files changed, 16 insertions(+), 80 deletions(-)
+#15690 exit 1       Tests  4 failed | 9 passed (13)
+DONE
+#fn_tournament_record_conclusion 1       Tests  5 failed | 6 passed (11)
+#fn_ca_retire_heads_up_fixture 1       Tests  2 failed | 1 passed (3)
+#fn_sp_vip_signup_promo_award 1       Tests  14 failed | 14 passed (28)
+#fn_sp_vip_renewal_promo_award 1       Tests  16 failed | 12 passed (28)
+#fn_iap_settle_event 1       Tests  22 failed | 6 passed (28)
+#fn_spin_owner_command 1       Tests  2 failed | 17 passed (19)
+#book_bigint 1       Tests  1 failed | 17 passed (18)
+#fn_diamond_game_pay_chips 1       Tests  26 failed | 55 passed (81)
+#add_diamonds_to_balance 1       Tests  9 failed | 72 passed (81)
+#deduct_diamonds 1       Tests  81 skipped (81)
+ATTACKDONE
+#fn_micro_task_convert_diamonds 1       Tests  3 failed | 78 passed (81)
+#fn_diamond_game_take_bet 1       Tests  1 failed | 80 passed (81)
+#fn_ca_promo_play_through_on_ledger 1       Tests  23 failed | 58 passed (81)
+#fn_ca_promo_untracked_leak_check 1       Tests  3 failed | 78 passed (81)
+#fn_ca_commerce_refund 1       Tests  1 failed | 80 passed (81)
+#fn_poker_diamond_release 1       Tests  2 failed | 79 passed (81)
+#fn_diamond_purchase_refund 1       Tests  2 failed | 79 passed (81)
+#fn_ca_giftable_balance 1       Tests  1 failed | 80 passed (81)
+#fn_wheel_purchased_available 1       Tests  1 failed | 80 passed (81)
+#X_return_entry_lots 1       Tests  9 failed | 72 passed (81)
+#X_restricted_rounds_down 1       Tests  5 failed | 76 passed (81)
+#settle_diamond_card_purchase_atomic 0       Tests  81 passed (81)
+#fn_wheel_award_receipt 1       Tests  1 failed | 80 passed (81)
+#fn_wheel_bonus_public_award 0       Tests  81 passed (81)
+#71-watch 1       Tests  11 skipped (11)
+#71-trigger 0       Tests  11 passed (11)
+#71-check 1       Tests  8 failed | 3 passed (11)
+#83-back 1       Tests  1 failed | 2 passed (3)
+#60-base 0       Tests  5 passed (5)
+#60-burn 1       Tests  1 failed | 4 passed (5)
+#96-base 0       Tests  1 passed (1)
+#96-old 1       Tests  1 failed (1)
+#56-base 0       Tests  56 passed (56)
+#56-20270101062111-ca_incident_raise_file 0       Tests  26 passed (26)
+#56-20270101062111-ca_owner_storm_text 0       Tests  26 passed (26)
+#56-20270101062111-ca_owner_summary_adds 0       Tests  26 passed (26)
+#56-20270101062111-ca_tournament_day_held_trigger 1       Tests  1 failed | 25 passed (26)
+#base85 0       Tests  92 passed (92)
+#85-no-receipt exit 1       Tests  1 failed | 83 passed (84)
+#85-no-total exit 1       Tests  1 failed | 83 passed (84)
+#85-no-owner exit 1       Tests  1 failed | 83 passed (84)
+#85-no-reason exit 1       Tests  10 failed | 74 passed (84)
+#85-no-lock exit 0       Tests  84 passed (84)
+#85-no-club-lock exit 0       Tests  84 passed (84)
+#85-no-lane exit 0       Tests  84 passed (84)
+#85-no-freeze exit 0       Tests  84 passed (84)
+#85-no-session exit 0       Tests  84 passed (84)
+#85-no-factor exit 0       Tests  84 passed (84)
+#85-owes exit 1       Tests  2 failed | 82 passed (84)
+DONE
+#85new 0       Tests  30 passed (30)
+#new-85-no-lock 1       Tests  1 failed | 29 passed (30)
+#new-85-no-club-lock 1       Tests  1 failed | 29 passed (30)
+#new-85-no-lane 1       Tests  1 failed | 29 passed (30)
+#new-85-no-freeze 1       Tests  1 failed | 29 passed (30)
+#new-85-no-session 1       Tests  1 failed | 29 passed (30)
+#new-85-no-factor 1       Tests  1 failed | 29 passed (30)
+DONE
+
+== step3: later-migration undo against the new audit tests (n-<function>)
+#n-split 1       Tests  82 skipped (82)
+#n-alerts 0       Tests  46 passed (46)
+#n-spins 0       Tests  19 passed (19)
+#n-settle_diamond_card_purchase_atomic 1       Tests  2 failed | 80 passed (82)
+#n-fn_wheel_bonus_public_award 1       Tests  1 failed | 81 passed (82)
+#n-fn_ca_promo_plinko_grants 1       Tests  1 failed | 81 passed (82)
+#n-fn_ca_consume_purchase_lots 0       Tests  82 passed (82)
+#n-20270101062111-ca_incident_raise_file 1       Tests  3 failed | 43 passed (46)
+#n-20270101062111-ca_owner_storm_text 1       Tests  5 failed | 41 passed (46)
+#n-20270101062111-ca_owner_summary_adds 1       Tests  1 failed | 45 passed (46)
+#n-20270101062111-ca_tournament_day_held_trigger 1       Tests  1 failed | 45 passed (46)
+#n-20270101062111-fn_ca_a_real_alert_reaches_the_owner 1       Tests  11 failed | 35 passed (46)
+#n-20270101062111-fn_ca_alert_resolution_reaches_the_incident 1       Tests  3 failed | 43 passed (46)
+#n-20270101062111-fn_ca_alert_route_drill 1       Tests  1 failed | 45 passed (46)
+#n-fn_ca_raise_drift_incident 1       Tests  5 failed | 41 passed (46)
+#n-ca_owner_alert_trial_watch 1       Tests  2 failed | 44 passed (46)
+#n-reliability_trg_operational_alert_intake 1       Tests  8 failed | 38 passed (46)
+#n-ca_promo_sweep_error_is_heard 1       Tests  1 failed | 45 passed (46)
+
+== step5: #15671 triggers taken off or switched by a later migration
+#sup-now 0       Tests  11 passed (11)
+#sup-1 1 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+#sup-2 1 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+#sup-3 1 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+#sup-4 1 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+== step6: Ruling 27 law, repaired model, repeated; split-long is 3000 spins
+#split-1 0       Tests  82 passed (82)
+#split-2 0       Tests  82 passed (82)
+#split-3 0       Tests  82 passed (82)
+#split-4 0       Tests  82 passed (82)
+#split-5 0       Tests  82 passed (82)
+#split-6 0       Tests  82 passed (82)
+#split-long 0       Tests  82 passed (82)
+
+== hunt, model as on main (e,f)
+SEED 1 batch 10 ERROR:  DIFF after spin 102138: 1a38F model 115 server 93 || 1a38: S i1105 c0 r0 a0 > M left 1105 > == buy 102042 > == reward 102047 > == arena release 102071 > S i1105 c0 r0 a0F > M left 1105 > == dispute 102074 > == spin 102075 > == buy 102083 > == buy 102087 > == spin 102099 > S i
+SEED 1 clean batches 10 689
+SEED 2 batch 4 ERROR:  DIFF after spin 200870: 1dedF model 970 server 928 || 1ded: S i1052 c0 r0 a0 > M left 1052 > == buy 200829 > == card refund 200835 > S i1052 c0 r0 a0F > M left 1052 > == dispute 200848 > S i1052 c82 r0 a0F > M left 970 > == spin 200851 > == arena seat 200854 > S i1052 c124 r0 
+SEED 2 clean batches 4 973
+SEED 3 clean batches 12 1806
+SEED 4 batch 3 ERROR:  DIFF after spin 400793: 62c2F model 223 server 86 || 62c2: S i383 c0 r0 a0 > M left 383 > == buy 400559 > == arena release 400576 > S i383 c0 r0 a0F > M left 383 > == dispute 400581 > S i383 c160 r0 a0F > M left 223 > == spin 400583 > == reward 400590 > == return 400611 > == a
+SEED 4 clean batches 3 2060
+SEED 5 batch 4 ERROR:  DIFF after spin 500964: c7f5F model 913 server 800 || c7f5: S i913 c0 r0 a0 > M left 913 > == buy 500935 > S i913 c0 r0 a0F > M left 913 > == dispute 500937 > == arena seat 500963 > S i913 c113 r0 a0F > == spin 500964
+SEED 5 clean batches 4 2364
+SEED 6 batch 0 ERROR:  function public.fn_ca_diamond_house_available() does not exist
+SEED 6 clean batches 0 1
+SEED 7 batch 0 ERROR:  DIFF after spin 700160: 25beF model 6 server 2 || 25be: S i884 c0 r0 a0 > M left 884 > == buy 700061 > == convert 700067 > == spin 700091 > M left 322 > S i884 c562 r0 a0 > == spin 700099 > M left 6 > S i884 c878 r0 a0 > == spin 700105 > == reward 700109 > S i884 c878 r0 a0F >
+SEED 7 clean batches 0 47
+SEED 8 batch 4 ERROR:  DIFF after spin 800961: a098F model 45 server 0; c175F model 770 server 683 || a098: S i1094 c0 r0 a0 > M left 1094 > == buy 800860 > M left 792 > S i1094 c302 r0 a0 > == spin 800867 > == return 800868 > == arena seat 800871 > M left 176 > S i1094 c918 r0 a0 > == spin 800892 >
+SEED 8 clean batches 4 349
+SEED 61 clean batches 12 1098
+SEED 71 batch 7 ERROR:  DIFF after spin 7101424: f81aF model 905 server 730 || f81a: S i905 c0 r0 a0 > M left 905 > == buy 7101405 > S i905 c0 r0 a0F > M left 905 > == dispute 7101411 > S i905 c175 r0 a0F > == spin 7101424
+SEED 71 clean batches 7 1550
+
+== hunt, repaired model, every pack compared after every step (a-d,g,h)
+SEED 61 clean batches 12 793
+SEED 62 clean batches 12 1536
+SEED 63 clean batches 12 2313
+SEED 64 clean batches 12 3091
+SEED 65 clean batches 12 3861
+SEED 71 clean batches 12 825
+SEED 72 clean batches 12 1662
+SEED 73 clean batches 12 2444
+SEED 74 clean batches 12 3218
+SEED 75 clean batches 12 3972
+SEED 81 clean batches 12 794
+SEED 82 clean batches 12 1529
+SEED 83 clean batches 12 2290
+SEED 84 clean batches 12 3055
+SEED 85 clean batches 12 3847
+SEED 91 clean batches 12 757
+SEED 92 clean batches 12 1548
+SEED 93 clean batches 12 2343
+SEED 94 clean batches 12 3172
+SEED 95 clean batches 12 3972
+SEED 1 clean batches 12 766
+SEED 2 clean batches 12 1533
+SEED 3 clean batches 12 2321
+SEED 4 clean batches 12 3130
+SEED 5 clean batches 12 3897
+SEED 6 clean batches 12 4619
+SEED 21 clean batches 12 753
+SEED 22 clean batches 12 1543
+SEED 23 clean batches 12 2365
+SEED 24 clean batches 12 3137
+SEED 25 clean batches 12 3926
+SEED 26 clean batches 12 4700
+
+== step8: #15629 and #15701
+#same 0  Test Files  1 passed (1)       Tests  6 passed (6) 
+#round 1 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯  Test Files  1 failed (1)       Tests  1 failed | 5 passed (6) 
+#e-same 0   8 passed (19.5s) 
+#e-service 1     test-results/css-diamond-spins-split-de-bae82-before-it-and-on-its-result-chromium-retry2/test-failed-1.png   6 failed   2 passed (3.8m) 
+#e-share 1     test-results/css-diamond-spins-split-de-8eac2-before-it-and-on-its-result-chromium-retry2/test-failed-1.png   2 failed   6 passed (2.7m) 
+#t-same 0   10 passed (22.5s) 
+#t-undone 1     test-results/css-every-button-of-the-wa-9ec38-nd-the-live-proof-closes-it-webkit-footer-retry1/test-failed-1.png     test-results/css-every-button-of-the-wa-9ec38-nd-the-live-proof-closes-it-webkit-footer-retry2/test-failed-1.png   10 failed 
+#t-press 1       await page.screenshot({ path: join(evidenceDir, `${device.name}-failed.png`), timeout: 15_000 }).catch(() => {});  Test Files  1 failed (1)       Tests  1 failed | 19 passed (20) 

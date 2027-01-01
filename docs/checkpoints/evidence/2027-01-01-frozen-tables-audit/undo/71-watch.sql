@@ -1,0 +1,1 @@
+DO $e$ DECLARE d text := pg_get_functiondef('public.fn_ca_diamond_trial_balance_watch()'::regprocedure); BEGIN EXECUTE replace(d, 'PERFORM smarter_private.fn_ca_diamond_running_supply_check();', 'NULL;'); END $e$;
