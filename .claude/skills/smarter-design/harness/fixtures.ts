@@ -906,7 +906,7 @@ export const rpcFixtures: Record<string, unknown> = {
     };
   },
   /* Where Sessions End (ca_club_dropoff_report): the pages members were on
-     when their session ended, last 24 hours; `share` is ended_here / sessions. */
+     when their session ended; `share` is ended_here / sessions. */
   ca_club_dropoff_report: (args: unknown) => {
     const pages = (
       [
@@ -926,7 +926,8 @@ export const rpcFixtures: Record<string, unknown> = {
     return {
       show_locations: true,
       days: (args as { p_days?: number } | undefined)?.p_days ?? 1,
-      history_hours: 24,
+      history_hours: 720,
+      since: '2027-01-01T16:00:00+00:00',
       sessions,
       pages: pages.map((page) => ({
         ...page,
