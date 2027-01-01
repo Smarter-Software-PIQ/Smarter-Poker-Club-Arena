@@ -91,6 +91,15 @@ function tableChecks(stage, { at, releasedAt, recoveredAt }, check) {
   check('the stopped table is noticed within 90 seconds', told <= 90, told);
   check('dealt again within three minutes of being able to', recoveredAt - releasedAt <= 3 * MINUTE, seconds(recoveredAt - releasedAt));
 }
+/** One stopped table is one stopped table: what each of the others waited between two hands while it stood. */
+async function othersKeptDealing(stage, { table, at, releasedAt }, check) {
+  const gaps = await stage.rows(
+    `SELECT left(x.table_id::text, 8) AS table, round(extract(epoch FROM max(x.next - x.ended)))::int AS longest FROM (
+       SELECT h.table_id, COALESCE(h.ended_at, h.created_at) AS ended, lead(h.started_at) OVER (PARTITION BY h.table_id ORDER BY h.started_at) AS next
+         FROM public.hand_history h WHERE h.tournament_id = $1 AND h.table_id <> $2) x
+      WHERE x.next > to_timestamp($3 / 1000.0) AND x.ended < to_timestamp($4 / 1000.0) GROUP BY 1`, [TOURNAMENT, table, at, releasedAt]);
+  check('the other tables kept dealing', gaps.length >= 2 && gaps.every((g) => g.longest < 60), gaps);
+}
 /** The engine's own number, read by the rule: four minutes waiting, held for one more. */
 function bustAlertCheck(stage, { at }, check) {
   const alert = after(stage, 'TournamentBustsNotRecorded', at);
@@ -137,9 +146,10 @@ const CASES = {
   },
   'hand-stopped': {
     chips: 3000,
-    expect(stage, report, check) {
+    async expect(stage, report, check) {
       const [fault] = report.faults;
       tableChecks(stage, fault, check);
+      await othersKeptDealing(stage, fault, check);
       messageCheck(stage, fault, check, [new RegExp(`${STOPPED.source}|${UNSAVED.source}`)]);
     },
     async play(stage, report) {
@@ -238,7 +248,7 @@ for (const name of options.case ?? Object.keys(CASES)) {
     // What is said about an event that is over would be said in the next minutes.
     await stage.watch(until(stage, stage.now() + 15 * MINUTE), 16 * MINUTE, 'the quarter hour after');
     const { checks, check } = await stage.judge(before, report);
-    CASES[name].expect(stage, report, check);
+    await CASES[name].expect(stage, report, check);
     report.checks = checks;
   } catch (error) {
     report.broke = error.message;

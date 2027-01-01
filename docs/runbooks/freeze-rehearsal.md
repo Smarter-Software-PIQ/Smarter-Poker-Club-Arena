@@ -9,7 +9,7 @@ A 30 player freezeout (29 made-up Horses and one person with no screen open) on 
 | Case                | What is done to it                                                                   | What must happen                                                                                                                                                |
 | ------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `knockout-blocked`  | Another transaction holds the busted player's row for seven minutes                  | The watchdog hands the event on once after two minutes, `TournamentBustsNotRecorded` fires, the knockout records as soon as it can                              |
-| `hand-stopped`      | Another transaction holds the chairs of one table for seven minutes                  | The stopped table or its stuck settlement is counted, the owner is told once, the table deals again                                                             |
+| `hand-stopped`      | Another transaction holds the chairs of one table for seven minutes                  | The stopped table or its stuck settlement is counted, the owner is told once, no other table pauses for a minute, the table deals again                         |
 | `engine-restart`    | Both, and the engine is killed without a goodbye in the middle                       | One message about the freeze and one about the restart. The next engine takes the event back and both recover                                                   |
 | `past-the-restarts` | The knockout stays blocked until the three restarts and the announced pause are over | Three hand-offs and no more, one announced pause that ends by itself within seven and a half minutes, play goes on, and the knockout records when the lock goes |
 
@@ -36,7 +36,6 @@ The last lines name each check that failed and what it saw. `<out>/<case>/timeli
 
 ## What It Does Not Prove
 
-- That the owner is told which table it is. The held row stops a hand either while it is being saved or right after. In the first case the message is "Tables Are Stuck After A Hand", which names the open events and not the table.
 - Prometheus and Alertmanager themselves: the rules are evaluated by the pinned `promtool` over what `/metrics` said, and what fires is recorded the way World Hub's intake records it. The weekly drill (`alert-route-drill.md`) covers the route on production.
 - The database stall watch's own HTTP read of the engine: the same page is handed to `fn_ca_table_stall_watch_ingest` every ten seconds.
 - A field of a real evening's size (`tournament-load-check.md`), and anything a phone shows.
