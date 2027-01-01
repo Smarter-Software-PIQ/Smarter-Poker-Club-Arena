@@ -48,10 +48,7 @@ export function nextThreeHourlyStart(afterMs) {
   let start = Math.floor(afterMs / 3_600_000) * 3_600_000 + 3_600_000;
   for (let i = 0; i < 12; i++, start += 3_600_000) {
     const hour = Number(chicagoHourOf.format(start));
-    if (
-      THREE_HOURLY_START_HOURS.includes(hour) &&
-      Number(chicagoHourOf.format(start - 3_600_000)) !== hour
-    )
+    if (THREE_HOURLY_START_HOURS.includes(hour) && Number(chicagoHourOf.format(start - 3_600_000)) !== hour)
       return start;
   }
   throw new Error('three_hourly_maintenance_schedule_unresolvable');
@@ -60,51 +57,32 @@ export function nextThreeHourlyStart(afterMs) {
 /** Milliseconds from `wallMs` (UTC epoch) to the next strictly future announcement. */
 export function msUntilNextAnnouncement(wallMs, schedule) {
   if (schedule?.frequency === 'phase1-hourly') {
-    if (
-      schedule.timeZone !== 'America/Chicago' ||
-      schedule.policyId !== 'phase1-hourly-01a1944f' ||
-      schedule.startHour !== null ||
-      schedule.startMinute !== 0 ||
-      schedule.durationMs !== 300000 ||
-      schedule.hourlyCashFreeze !== true
-    )
+    if (schedule.timeZone !== 'America/Chicago' || schedule.policyId !== 'phase1-hourly-01a1944f' ||
+        schedule.startHour !== null || schedule.startMinute !== 0 || schedule.durationMs !== 300000 || schedule.hourlyCashFreeze !== true)
       throw new Error('Observed hourly maintenance schedule is unproved.');
     if (Number.isFinite(schedule.nextAnnouncementAt) && schedule.nextAnnouncementAt > 0)
-      return Math.max(0, schedule.nextAnnouncementAt - wallMs);
+      return Math.max(0, schedule.nextAnnouncementAt-wallMs);
     const hour = Math.floor(wallMs / 3_600_000) * 3_600_000;
     let announcement = hour + 3_600_000 - LAST_HAND_LEAD_MINUTES * 60_000;
     if (announcement <= wallMs) announcement += 3_600_000;
-    return announcement - wallMs;
+    return announcement-wallMs;
   }
   if (schedule?.frequency === 'three-hourly') {
     // Owner order 2026-11-21: a dedicated cutover at 01,04,07,10,13,16,19,22
     // America/Chicago. Real epoch hours; the repeated fall-back 01:00 is ONE
     // cycle (the first), and no spring-forward hour is invented.
-    if (
-      schedule.timeZone !== 'America/Chicago' ||
-      schedule.policyId !== 'three-hourly-01Gw7aDs' ||
-      schedule.startHour !== 4 ||
-      schedule.startMinute !== 0 ||
-      schedule.durationMs !== 300000 ||
-      schedule.hourlyCashFreeze !== false ||
-      !Array.isArray(schedule.startHours) ||
-      schedule.startHours.join(',') !== THREE_HOURLY_START_HOURS.join(',')
-    )
+    if (schedule.timeZone !== 'America/Chicago' || schedule.policyId !== 'three-hourly-01Gw7aDs' ||
+        schedule.startHour !== 4 || schedule.startMinute !== 0 || schedule.durationMs !== 300000 ||
+        schedule.hourlyCashFreeze !== false || !Array.isArray(schedule.startHours) ||
+        schedule.startHours.join(',') !== THREE_HOURLY_START_HOURS.join(','))
       throw new Error('Observed three-hourly maintenance schedule is unproved.');
-    const announcement =
-      nextThreeHourlyStart(wallMs + LAST_HAND_LEAD_MINUTES * 60_000) -
+    const announcement = nextThreeHourlyStart(wallMs + LAST_HAND_LEAD_MINUTES * 60_000) -
       LAST_HAND_LEAD_MINUTES * 60_000;
     return announcement - wallMs;
   }
-  if (
-    schedule &&
-    (schedule.timeZone !== 'America/Chicago' ||
-      schedule.startHour !== 4 ||
-      schedule.startMinute !== 0 ||
-      schedule.durationMs !== 300000 ||
-      schedule.hourlyCashFreeze !== false ||
-      (schedule.frequency !== undefined && schedule.frequency !== 'daily'))
-  )
+  if (schedule && (schedule.timeZone !== 'America/Chicago' || schedule.startHour !== 4 ||
+      schedule.startMinute !== 0 || schedule.durationMs !== 300000 || schedule.hourlyCashFreeze !== false ||
+      (schedule.frequency !== undefined && schedule.frequency !== 'daily')))
     throw new Error('Observed maintenance schedule is unknown.');
   const day = 24 * 60 * 60_000;
   const chicago = new Intl.DateTimeFormat('en-US', {
@@ -286,9 +264,7 @@ export async function awaitEngineGameplay(
           );
         }
         if (!selectServing) return { verdict: 'superseded', sha: health.releaseSha };
-        report(
-          `Before client selection, protected engine ${health.releaseSha} replaced ${expected}.`
-        );
+        report(`Before client selection, protected engine ${health.releaseSha} replaced ${expected}.`);
         // Advance the ancestry floor, never the deadline. The same read must
         // still prove liveness, schedule, maintenance phase and resume waves.
         expected = health.releaseSha;
@@ -299,14 +275,12 @@ export async function awaitEngineGameplay(
         const untilBreak = msOfNormalPlayLeft(wallClock(), health.maintenance?.schedule);
         scheduleChecked = true;
         if (untilBreak < CERTIFICATE_LEAD_MS) {
-          report(
-            `Waiting ${Math.ceil((untilBreak + BREAK_ANNOUNCED_SETTLE_MS) / 1000)}s: the next observed scheduled break is announced before certification could finish; certification starts after that break.`
-          );
+          report(`Waiting ${Math.ceil((untilBreak + BREAK_ANNOUNCED_SETTLE_MS) / 1000)}s: the next observed scheduled break is announced before certification could finish; certification starts after that break.`);
           const before = now();
           await pause(untilBreak + BREAK_ANNOUNCED_SETTLE_MS);
           // This is the existing pre-certificate wait, outside the unchanged
           // twelve-minute resumed-gameplay allowance. Re-read after sleeping.
-          deadline += Math.max(0, now() - before);
+          deadline += Math.max(0, now()-before);
           continue;
         }
       }
@@ -314,10 +288,8 @@ export async function awaitEngineGameplay(
         wait('the exact engine is up but not yet running with healthy liveness');
       } else {
         silence = null;
-        if (
-          gameplayHasResumed(raw, expected) &&
-          (!wallClock || msOfNormalPlayLeft(wallClock(), health.maintenance.schedule) > 0)
-        )
+        if (gameplayHasResumed(raw, expected) &&
+            (!wallClock || msOfNormalPlayLeft(wallClock(), health.maintenance.schedule) > 0))
           return { verdict: 'resumed', sha: expected };
         if (!announced) {
           report('Waiting for this exact engine to finish maintenance and resume its tables.');
@@ -339,10 +311,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const selectServing = args.length === 2 && args[1] === '--select-serving';
     if (args.length !== 1 && !selectServing)
       throw new Error('Usage: await-engine-gameplay.mjs <engine-sha> [--select-serving]');
-    const result = await awaitEngineGameplay(args[0], {
-      wallClock: () => Date.now(),
-      selectServing,
-    });
+    const result = await awaitEngineGameplay(args[0], { wallClock: () => Date.now(), selectServing });
     if (result.verdict === 'resumed') {
       console.log(result.sha);
       return;
