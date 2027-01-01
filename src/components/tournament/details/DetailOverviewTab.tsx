@@ -90,6 +90,7 @@ import {
 import { tournamentService } from '../../../services/TournamentService';
 import { useMaintenanceBreak } from '../../../hooks/useMaintenanceBreak';
 import { serverNow } from '../../../utils/serverClock';
+import SatelliteWayIn from './SatelliteWayIn';
 import { reportError } from '../../../utils/errorReporter';
 import { formatBuyIn, money, totalBuyIn } from '../../../utils/buyIn';
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../../../utils/format';
@@ -1516,6 +1517,20 @@ export default function DetailOverviewTab({
           isSatellite={isSatellite}
         />
       )}
+
+      {onOpenTab &&
+        !isSatellite &&
+        !isRunning &&
+        !isBagged &&
+        !closingStatus &&
+        !startsWhenFull &&
+        !isRegistered && (
+          <SatelliteWayIn
+            tournamentId={tournament.id}
+            currentUserId={currentUserId}
+            onOpenTab={onOpenTab}
+          />
+        )}
 
       {/* ── BAND 2 — the figures that move ── */}
       <div className="tl-stat-grid dov-stats">
