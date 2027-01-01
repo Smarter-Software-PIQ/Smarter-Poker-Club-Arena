@@ -187,6 +187,8 @@ BEGIN
  RETURN NEW;
 END $function$;
 
+REVOKE EXECUTE ON FUNCTION public.fn_notification_delivery_guard() FROM PUBLIC, anon, authenticated;
+
 DO $post$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_notification_delivery_guard()'::regprocedure)) <> 'ab30fbe073a6b8f9a9cad6d1d57a5d38' THEN
