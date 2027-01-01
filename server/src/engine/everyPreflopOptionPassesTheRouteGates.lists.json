@@ -61,6 +61,7 @@
     "opponentRaiseReferenceCountsEverySeat": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
     "opponentReadIsNotWithheldOnAHandCount": "landed on main 2026-12-28: it acts only where the Horse holds a record of the opponent; the grid decides with an empty memory",
     "opponentPreflopReadsStartFromHisSharedRecord": "landed 2026-12-29: it acts only where an installed opponentRecord packet holds shared preflop evidence for the opponent; the grid decides with an empty memory",
+    "opponentRecordSoftTendencyPriorShiftsRareSpots": "landed 2027-01-01: it acts only where fast-stat public observations exist for the opponent in opponentRecord or session counters; the grid decides with an empty memory",
     "opponentSampleGatesStartFromHisSharedRecord": "landed on main 2026-12-28: it acts only where the Horse holds a record of the opponent or an installed opponentRecord packet; the grid decides with an empty memory",
     "ownPublicHistoryIsAsOfItsRead": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
     "plo6NonNutRaiseBecomesTheCall": "landed on main 2026-12-28: it acts in six-card Omaha after the flop, but its declaration does not name its streets",
