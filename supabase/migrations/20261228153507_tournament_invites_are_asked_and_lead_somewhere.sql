@@ -31,6 +31,7 @@
 -- UNCHANGED: one promotional message a day, bell and phone. No chips move.
 -- COST: each message once a day; under 1 s each on production, December 28. LOCKS: no existing table is altered.
 --
+-- @replaces-md5: smarter_private.invite_past_mystery_bounty_players(timestamp with time zone)=aabc87d6a7059ad51ff822a00550cd1c
 -- @live-proof: SELECT to_regprocedure('public.fn_set_tournament_invites(boolean)') IS NOT NULL AND (SELECT count(*) FROM cron.job WHERE jobname IN ('mystery-bounty-invite-330pm','mystery-bounty-first-timer-noon') AND active) = 2
 
 BEGIN;
