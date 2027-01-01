@@ -73,6 +73,9 @@ beforeAll(() => {
   const upstream = join(base, 'upstream.git');
   run(base, ['init', '-q', '--bare', '-b', 'main', upstream]);
   url = pathToFileURL(upstream).href;
+  // As GitHub does; without it a filter is ignored and a partial clone is whole.
+  run(upstream, ['config', 'uploadpack.allowFilter', 'true']);
+  run(upstream, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
   work = join(base, 'work');
   run(base, ['clone', '-q', url, work]);
   run(work, ['checkout', '-q', '-B', 'main']);
@@ -248,5 +251,78 @@ describe('no new unguarded depth fetch', () => {
       found,
       'A depth fetch in a complete clone cuts every worktree. Ask `git rev-parse --is-shallow-repository` first and pass the flag only when it says true.'
     ).toEqual(Object.fromEntries(Object.entries(EXEMPT).map(([f, [n]]) => [f, n])));
+  });
+});
+
+/**
+ * A CLONE IS NOT MADE PARTIAL EITHER (2026-12-31). `--filter` on a fetch writes
+ * remote.origin.promisor into the config every worktree shares. #15502 stopped one script doing it;
+ * four more did.
+ */
+describe('no script makes a complete clone partial', () => {
+  const FILTER = /(?<![\w-])--filter=(?:blob|tree):/;
+  const ASKS_PARTIAL =
+    /is-shallow-repository|\bisShallow\(|remote\.origin\.promisor|--missing=print/;
+  /** The lines that fetch with a filter without asking what the clone is. */
+  const filtersBlindly = (source: string): number[] => {
+    const lines = source.split('\n');
+    return lines.flatMap((line, i) => {
+      if (COMMENT.test(line) || !FILTER.test(line) || /['" ]clone['" ]/.test(line)) return [];
+      const above = lines.slice(Math.max(0, i - REACH), i + 1).filter((l) => !COMMENT.test(l));
+      return above.some((l) => ASKS_PARTIAL.test(l)) ? [] : [i + 1];
+    });
+  };
+  /** Looked at one by one; a line of its own says why each may stay. */
+  const LOOKED_AT = [
+    'scripts/ci/check-owner-window-notice-after-merge.mjs', // asks for the promisor, further up
+    'scripts/ci/selected-revision-is-on-main.sh', // fetches into a repository it makes itself
+    'server/src/services/horseCorrectiveReview/kernelIssuerControl.ts', // by address, never origin
+  ];
+
+  it('the two that ask for a newer main leave a complete clone whole and a partial one partial', () => {
+    const settings = (dir: string) =>
+      spawnSync('git', ['config', '--get-regexp', 'promisor|partialclone'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: gitFixtureEnvironment(),
+      }).stdout.trim();
+    for (const call of [
+      `import('${pathToFileURL(join(ROOT, 'scripts/ci/await-engine-gameplay.mjs'))}').then((m) => m.isForwardMainRelease('FROM', 'TO'))`,
+      `import('${pathToFileURL(join(ROOT, 'scripts/ci/check-live-seo-contract.mjs'))}').then((m) => m.gitForwardRelease('FROM', 'TO'))`,
+    ])
+      for (const partial of [false, true]) {
+        const dir = clone(`whole-${made}-${partial}`, ...(partial ? ['--filter=blob:none'] : []));
+        const from = run(dir, ['rev-parse', 'HEAD']);
+        const to = commit(0);
+        const before = settings(dir);
+        const said = spawnSync(
+          process.execPath,
+          ['-e', `${call.replace('FROM', from).replace('TO', to)}.then((ok) => console.log(ok))`],
+          { cwd: dir, encoding: 'utf8', env: gitFixtureEnvironment() }
+        );
+        expect(said.stdout.trim().split('\n').at(-1), `${call} ${partial} ${said.stderr}`).toBe(
+          'true'
+        );
+        expect(settings(dir)).toBe(before);
+        expect(before === '').toBe(!partial);
+      }
+  });
+
+  it('every script and hook asks before it filters', () => {
+    expect(filtersBlindly("git('fetch', '--no-tags', '--filter=blob:none', 'origin');")).toEqual([
+      1,
+    ]);
+    const files = execFileSync(
+      'git',
+      ['ls-files', '-z', '--', 'scripts', 'server', 'operations', '.husky', '.github/scripts'],
+      { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    )
+      .split('\0')
+      .filter((f) => /\.(?:[cm]?[jt]sx?|py|sh)$/.test(f) || f.startsWith('.husky/'));
+    expect(files.length).toBeGreaterThan(500);
+    const offenders = files.filter(
+      (f) => existsSync(join(ROOT, f)) && filtersBlindly(readFileSync(join(ROOT, f), 'utf8')).length
+    );
+    expect(offenders.sort()).toEqual(LOOKED_AT);
   });
 });

@@ -148,6 +148,12 @@ export interface ClubRetirementImpact {
   unionAffiliated: boolean;
   alreadyRetired: boolean;
   pristineWelcomeRetireAvailable: boolean;
+  /**
+   * A club outside every union that has been played in: what still stands in the
+   * way of closing it, in the server's own words, and the club's own chips that
+   * leave with it. Null when the club is not one.
+   */
+  played?: { reason: string | null; clubChips: number | null } | null;
 }
 
 /**
@@ -167,6 +173,9 @@ export function blockingRetirementReason(impact: ClubRetirementImpact): string |
   // will unwind those resources atomically before applying the ordinary
   // zero-impact lifecycle gate.
   if (impact.pristineWelcomeRetireAvailable) return null;
+  // Its own bank, jackpot and Spins money are not in the way: the server stops
+  // every game and retires them as it closes. Only other people's money is.
+  if (impact.played) return impact.played.reason;
   // Spin and Heads Up boards are posted again within a minute of being closed
   // while Spins are on, so closing them one by one never finishes (2026-12-31).
   const spinsFirst =
