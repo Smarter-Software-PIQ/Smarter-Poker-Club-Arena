@@ -114,6 +114,15 @@ try:
 
     psql(MIGRATION)
     need(psql("SELECT count(*) FROM ca_mint_ledger WHERE op_id LIKE 'probe%'").stdout == '0\n', 'the install proof stayed')
+    proofs = [line.split('@live-proof:', 1)[1] for line in MIGRATION.splitlines() if '@live-proof:' in line]
+    # The new body, the supply capture it relies on and leaves alone, and who may call it.
+    need(len(proofs) == 3, 'live proofs missing')
+    for proof in proofs:
+        need(psql(f'SELECT {proof}').stdout == 't\n',
+             'live proof failed: ' + psql(f"SELECT md5(pg_get_functiondef('{SIGNATURE}'::regprocedure))").stdout)
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        psql(Path(os.environ['PLAY_BODY']).read_text())
     after_rows = register_rows_read()
     need(after_rows <= 2, f'a Diamond burn still read {after_rows} register rows')
     need(observe() == before, 'an answer, balance or recorded row changed')
@@ -125,12 +134,6 @@ try:
     psql("BEGIN; DELETE FROM smarter_private.diamond_supply_parts WHERE writer_pid = 0;"
          f"SELECT {burn(1, 'early')}; DO $$ BEGIN IF (SELECT supply_after FROM ca_mint_ledger WHERE op_id='early')"
          " IS DISTINCT FROM fn_ca_mint_supply('diamonds') THEN RAISE EXCEPTION 'fallback'; END IF; END $$; ROLLBACK;")
-    proofs = [line.split('@live-proof:', 1)[1] for line in MIGRATION.splitlines() if '@live-proof:' in line]
-    # The new body, the supply capture it relies on and leaves alone, and who may call it.
-    need(len(proofs) == 3, 'live proofs missing')
-    for proof in proofs:
-        need(psql(f'SELECT {proof}').stdout == 't\n',
-             'live proof failed: ' + psql(f"SELECT md5(pg_get_functiondef('{SIGNATURE}'::regprocedure))").stdout)
     print(f'PASS: a Diamond burn read {before_rows} register rows before and {after_rows} after; every answer is the same')
 finally:
     if started:
