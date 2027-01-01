@@ -34,6 +34,7 @@
 -- @replaces-md5: public.ca_roll_hand_stats_forward()=177492b3a75f5660742ff8e9bf24ac73
 -- @probe-exempt: public.ca_roll_hand_stats_forward zero-arg background stats rollup mutating live ca_hand_player_stat_state cursor across committed hand_history
 -- @live-proof: position('v_written' in pg_get_functiondef('public.ca_roll_hand_stats_forward()'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.ca_roll_hand_stats_forward()'::regprocedure)) = '1989f34c823b55bf179f6bd643699f13'
 
 BEGIN;
 
@@ -142,6 +143,9 @@ $new$)
 $trim$ || substr(v_def, v_to);
 
   EXECUTE v_def;
+  IF md5(pg_get_functiondef(v_fn)) IS DISTINCT FROM '1989f34c823b55bf179f6bd643699f13' THEN
+    RAISE EXCEPTION 'ca_roll_hand_stats_forward is not the definition this expected to leave' USING ERRCODE = '55000';
+  END IF;
 
   IF (SELECT proacl::text FROM pg_proc WHERE oid = v_fn) IS DISTINCT FROM v_acl THEN
     RAISE EXCEPTION 'ca_roll_hand_stats_forward acl changed' USING ERRCODE = '55000';
