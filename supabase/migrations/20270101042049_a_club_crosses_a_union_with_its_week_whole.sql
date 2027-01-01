@@ -117,6 +117,10 @@ DECLARE
   v_floor timestamptz;
   v_owed_from timestamptz;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.clubs c WHERE c.id = p_club) THEN
+    RETURN;
+  END IF;
+
   -- Its jackpot pool was retired when it joined. A club keeps one pool row for
   -- life, and every screen and switch reads the active one, so the same row is
   -- opened again at the balance it has. merged_into_pool_id is history the
@@ -581,10 +585,13 @@ GRANT EXECUTE ON FUNCTION public.fn_union_owner_holds_membership(uuid,uuid) TO s
 REVOKE ALL ON FUNCTION smarter_private.club_rake_recorded(uuid,uuid,timestamptz,timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.club_stands_alone_again(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
--- Reads only: a stranger is refused, and a club nobody has heard of has no rake.
+-- Reads only: a stranger is refused, and a club nobody has heard of has no rake,
+-- no membership to make and nothing to open again.
 -- @probe-for: public.fn_union_expel_club
 -- @probe-for: public.fn_union_club_exit_blockers
+-- @probe-for: public.fn_union_owner_holds_membership
 -- @probe-for: smarter_private.club_rake_recorded
+-- @probe-for: smarter_private.club_stands_alone_again
 DO $probe$
 DECLARE v_refused integer := 0;
 BEGIN
@@ -598,7 +605,9 @@ BEGIN
     PERFORM public.fn_union_expel_club(gen_random_uuid(), gen_random_uuid(), NULL, true);
   EXCEPTION WHEN OTHERS THEN v_refused := v_refused + 1;
   END;
+  PERFORM smarter_private.club_stands_alone_again(gen_random_uuid());
   IF v_refused <> 2
+     OR public.fn_union_owner_holds_membership(gen_random_uuid(), gen_random_uuid()) <> 'no_owner'
      OR smarter_private.club_rake_recorded(gen_random_uuid(), NULL, now(), 'infinity')
      OR smarter_private.club_rake_recorded(gen_random_uuid(), gen_random_uuid(), now(), 'infinity') THEN
     RAISE EXCEPTION 'a union crossing is judged wrongly';
