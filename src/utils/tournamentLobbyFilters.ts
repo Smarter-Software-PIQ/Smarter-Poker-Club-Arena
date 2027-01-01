@@ -531,6 +531,7 @@ export function groupMultiFlightSeries<T extends TournamentFilterInput>(
     }
 
     const bucket = buckets.get(meta.key);
+    // server-limit-ok: our own grouping of the lobby, not an answer.
     if (!bucket || bucket.items.length < 2) {
       result.push({ kind: 'standalone', tournament: t });
       return;

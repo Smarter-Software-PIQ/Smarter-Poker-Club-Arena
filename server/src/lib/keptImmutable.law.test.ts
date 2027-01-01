@@ -10,7 +10,9 @@
  * decision key, the size allowance and the posted copy are what they were for the same values, and the live
  * profiles the packets are built from stay writable.
  */
-import { describe, expect, it } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
 import {
   horseRequestAllowanceMetrics,
   HorseRequestCapacityError,
@@ -26,6 +28,7 @@ import {
 import { OpponentHudStore } from '../services/OpponentHudStore.js';
 import { detachPlain } from './detachPlain.js';
 import { keepImmutable, keptImmutable } from './keptImmutable.js';
+import { RecentlyUsed } from './recentlyUsed.js';
 
 let seed = 20261231;
 const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -75,6 +78,32 @@ function twins(depth: number): [unknown, unknown] {
 }
 
 describe('a kept value answers exactly what it answered before it was kept', () => {
+  it('a getter, a named property on a list and a mostly empty list are never kept (2027-01-01)', () => {
+    let ran = 0;
+    const getter = {
+      get x() {
+        ran += 1;
+        return 1;
+      },
+    };
+    const named = Object.assign([1, 2], { extra: 3 });
+    const holeAndName = Object.assign([1, , 3], { extra: 3 }); // eslint-disable-line no-sparse-arrays
+    const empty: number[] = [];
+    empty[70_000] = 1;
+    for (const odd of [getter, named, holeAndName, empty])
+      for (const value of [odd, { inside: odd }, [odd]]) {
+        expect(keptImmutable(keepImmutable(value) as object)).toBeUndefined();
+      }
+    expect(ran).toBe(0);
+    // so each meets the walk that refuses it, or counts it, as it always did
+    for (const refused of [getter, empty])
+      expect(() => horseRequestAllowanceMetrics({ refused })).toThrow(HorseRequestCapacityError);
+    expect(ran).toBe(0);
+    expect(horseRequestAllowanceMetrics({ named }).nodes).toBe(5);
+    // a full list is kept whatever it holds
+    for (const list of [[], [undefined], [null, 'a', [1]]])
+      expect(keptImmutable(keepImmutable(list))).toBeDefined();
+  });
   it('2,000 random records: same key, same allowance, same copy, first time and again', () => {
     for (let i = 0; i < 2000; i++) {
       const [plain, kept] = twins(5);
@@ -150,9 +179,9 @@ interface Entry {
   profile: ReturnType<typeof emptyHudProfile>;
   seq: number;
 }
-function seededStore() {
+function seededStore(now: () => number = () => T0) {
   setOpponentRecordSections(true);
-  const store = new OpponentHudStore({ now: () => T0 } as never) as unknown as {
+  const store = new OpponentHudStore({ now } as never) as unknown as {
     cache: Map<string, Entry>;
     recordPacketFor(i: unknown): object;
     packetFor(i: unknown): object;
@@ -184,7 +213,7 @@ function seededStore() {
       heroId: U(hero),
       opponentIds: USERS.map(U),
       street: 'preflop',
-      atMs: T0,
+      atMs: now(),
       bigBlind: 2,
     }),
   });
@@ -206,6 +235,20 @@ describe('the opponent packets of a real store', () => {
     // eight thin records here; a busy player's holds about ten times as much under the same few kept values
     expect(all).toBeGreaterThan(1000);
     expect(values(p, true)).toBeLessThanOrEqual(8 * 7 + 20);
+  });
+  it('are measured the first time without an object per value they hold (2027-01-01)', () => {
+    const { packets } = seededStore();
+    const p = packets(1);
+    const held = values(p, false);
+    const descriptor = vi.spyOn(Object, 'getOwnPropertyDescriptor');
+    try {
+      horseRequestAllowanceMetrics(p);
+      expect(held).toBeGreaterThan(1000);
+      // what is not kept is still checked a property at a time, and it is a few values per opponent
+      expect(descriptor.mock.calls.length).toBeLessThanOrEqual(8 * 7 + 20);
+    } finally {
+      descriptor.mockRestore();
+    }
   });
   it('are the same objects for every opponent who decides, until that player plays another hand', () => {
     const { store, packets } = seededStore();
@@ -231,5 +274,81 @@ describe('the opponent packets of a real store', () => {
     const f = fresh.store.cache.get(`nlh|${U(3)}`)!;
     applyHudHand(f.profile, hand(USERS, 61));
     expect(fresh.packets(1)).toEqual(after);
+  });
+});
+
+/**
+ * WHAT IS KEPT COSTS WHAT IT WEIGHS (2026-12-31, the same evening). The first release of the kept values remembered
+ * each one's text as the chain of pieces it was appended from: 700 KB of small live objects for a 50 KB text. Heap the
+ * engine could not free went from 1.0 to 1.8 GB, and every full collection stopped every table for over half a second.
+ */
+describe('what is kept stays small', () => {
+  it('a remembered text is one flat block, not the pieces it was written from', () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const live = () => {
+      gc();
+      gc();
+      const m = process.memoryUsage();
+      return m.heapUsed + m.external;
+    };
+    const held = Array.from({ length: 400 }, (_, n) =>
+      keepImmutable(
+        Object.fromEntries(Array.from({ length: 300 }, (_x, i) => [`f${i}`, i * 1.5 + n]))
+      )
+    );
+    const before = live();
+    for (const value of held) keyOf(value);
+    const grew = live() - before;
+    let text = 0;
+    for (const value of held) text += keptImmutable(value)!.canonical!.length;
+    expect(text).toBeGreaterThan(400 * 3_000);
+    // (each text is under the writer's 16 KB chunk, as an opponent's parts are: that is where the chain survived)
+    // the chain of pieces measures about fourteen times its text; a flat block is the text and little else
+    expect(grew).toBeLessThan(text * 3);
+  });
+
+  it('a store keeps one record per opponent however many hands he plays, and drops who has left', () => {
+    let now = T0;
+    const { store, packets } = seededStore(() => now);
+    for (let n = 0; n < 40; n++) {
+      for (const u of USERS) {
+        const e = store.cache.get(`nlh|${U(u)}`)!;
+        applyHudHand(e.profile, hand(USERS, 100 + n));
+        e.seq += 1;
+      }
+      now += 1_000;
+      packets(1);
+      packets(2);
+    }
+    const kept = store as unknown as Record<'recordPartCache' | 'packetCache', { size: number }>;
+    expect(kept.recordPartCache.size).toBe(USERS.length);
+    expect(kept.packetCache.size).toBe(USERS.length);
+    // everybody but two leaves: three minutes later only those two are held
+    for (const u of USERS.slice(2)) store.cache.delete(`nlh|${U(u)}`);
+    now += 3 * 60_000;
+    for (const u of USERS.slice(0, 2)) store.cache.get(`nlh|${U(u)}`)!.seq += 1;
+    packets(1);
+    packets(2);
+    expect(kept.recordPartCache.size).toBe(2);
+    expect(kept.packetCache.size).toBe(2);
+  });
+
+  it('a cache of what is in use drops the idle and the oldest, never what was just used', () => {
+    const c = new RecentlyUsed<number>(1_000_000, 3);
+    for (const [i, k] of ['a', 'b', 'c'].entries()) c.set(k, i, i);
+    expect(c.get('a', 2_000)).toBe(0);
+    c.set('d', 3, 2_001);
+    expect([c.get('a', 2_002), c.get('b', 2_002), c.size]).toEqual([0, undefined, 3]);
+    const idle = new RecentlyUsed<number>(60_000, 100);
+    idle.set('left', 1, 0);
+    idle.set('plays', 2, 0);
+    idle.get('plays', 59_000);
+    idle.set('new', 3, 61_000);
+    expect([idle.get('left', 61_000), idle.get('plays', 61_000), idle.size]).toEqual([
+      undefined,
+      2,
+      2,
+    ]);
   });
 });

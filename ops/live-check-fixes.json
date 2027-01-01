@@ -3,5 +3,16 @@
     "FIXES FOR A FAILING LIVE ENTRY CHECK (2026-12-24). While Post-Deploy E2E finds sign-in, registration or the cashier broken for players, the next client publication is held. A pull request that fixes it adds an entry here, and that entry is what lets its publication through: scripts/ci/hold-publish-while-entry-is-failing.mjs admits a target whose list names a fix for the lane that the failing release did not have. How to use it, and the other two ways a hold ends: PUBLISHING.md, 'When a live entry check fails'.",
     "Add, never edit or remove. lane is sign-in, registration, cashier, or client-undo (a client that was taken away from players with scripts/ops/undo-client.sh); id is unique; fixes says in one sentence what was broken and what this changes."
   ],
-  "fixes": []
+  "fixes": [
+    {
+      "lane": "cashier",
+      "id": "cashier-check-follows-the-chips",
+      "fixes": "The live cashier check demanded that Send Out open on the Agent Wallet; since #15552 the form opens on a wallet that holds chips, so the check failed on an account whose Agent Wallet is not the one holding chips. The check now requires one chosen wallet with its balance row printed, and picks a wallet by hand where it needs a named one. No product code changes."
+    },
+    {
+      "lane": "cashier",
+      "id": "cashier-check-names-every-send-source",
+      "fixes": "The corrected live cashier check still required the chosen Send From row to be a Your ... Wallet; an owner's form opens on The Main Bank or The Club Promo Wallet when those hold the chips, so the row was not found (Post-Deploy E2E on e17be8f5). The check now accepts any From ... source row. No product code changes."
+    }
+  ]
 }

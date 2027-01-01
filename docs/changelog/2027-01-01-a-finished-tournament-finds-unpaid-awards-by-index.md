@@ -1,0 +1,3 @@
+# A finished tournament finds unpaid satellite awards by index
+
+When a tournament finishes, the promo chips its players lost there are retired one lot at a time. For each lot the database read every prize slice on the platform (about 30 ms), while the finish held the rows of its players and its club. Prime Time Free Buy spent over five seconds on 143 grants on January 1, and a bounty pick and a reveal in it failed at their 8 second limit. Two indexes answer the same question without reading the whole table. No amount or rule changes. The rest of a large finish, about ten seconds or more, is measured in the evidence file and still open.

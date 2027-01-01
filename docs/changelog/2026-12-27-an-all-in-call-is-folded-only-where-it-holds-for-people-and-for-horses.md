@@ -1,0 +1,3 @@
+# 2026-12-27: an all-in call is folded only where the fold holds for people and for Horses (default OFF)
+
+New dark option `holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses` (PLO lead-27 worker people27), the successor of `holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls`, whose tables pooled people and Horses and could never act. The same prize price is read on tables measured on Horses alone and on people alone; a call of an all in, or a re-raise over one, becomes a fold only where both say so. Four new measured tables, one population each, with one fit script. Bounty events are priced where no head can be won. Nothing changes with the switch off. The record of two refuted tables is corrected.

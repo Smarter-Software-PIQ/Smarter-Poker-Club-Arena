@@ -53,6 +53,14 @@ export function spinBooks({ before, after, entry, chips, diamonds }) {
   };
 }
 
+/** What a bonus game paid. Crash says it in its outcome, the others beside it. */
+export function bonusPaid(body) {
+  const paid = body?.outcome?.payout_chips ?? body?.payout_chips;
+  // Taken for 0, a Crash win of 0.03 looked like chips that had gone missing.
+  if (paid == null) throw Error('the bonus game did not say what it paid');
+  return cents(paid);
+}
+
 /** Play a won bonus game through the player's own doors. The prize is sealed and paid as it opens. */
 export async function playBonus({ rpc, token, award }) {
   const ticket = await rpc(token, 'fn_diamond_game_commit', { p_game: award.game });
@@ -79,6 +87,10 @@ export async function clearPrizes({ svc, rpc, clubId, players, note }) {
   };
   for (const { userId, token } of players) {
     const mine = `club_id=eq.${clubId}&user_id=eq.${userId}`;
+    // A player who is not in the club yet holds nothing in it: the first run
+    // empties the club before anybody has joined.
+    const [member] = await read(`club_members?${mine}&select=membership_lifecycle_status`);
+    if (member?.membership_lifecycle_status !== 'active') continue;
     for (const card of await read(`wheel_card_awards?${mine}&status=eq.pending&select=id`)) {
       const { body } = await rpc(token, 'fn_wheel_diamond_cards_pick', {
         p_award_id: card.id,
@@ -230,7 +242,7 @@ export async function runStandalonePrizeCases({
         body?.ok === true,
         body?.error
       );
-      paid.chips += cents(body?.payout_chips ?? 0);
+      if (body?.ok === true) paid.chips += bonusPaid(body);
     }
     const books = spinBooks({
       before,

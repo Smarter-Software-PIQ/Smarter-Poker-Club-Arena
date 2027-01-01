@@ -1,0 +1,3 @@
+# tests/up-next-and-start-here-wear-chrome.law.test.tsx
+
+2027-01-01: Up Next under the tournament result card is a chrome case of chrome ledger rows (each event one button row with a chrome key at its end, on the existing chrome-case, chrome-row, chrome-stat and chrome-active art), never an anchor, underlined link text or a bare transparent line; the tournament lobby's Start Here strip has no stacked button boxes: each event row carries at most one Register key beside its link, one key in the strip is lit, and the strip is dismissed by one square close key in its header ("Dismiss Start Here"), never by a Not Now box under the rows.

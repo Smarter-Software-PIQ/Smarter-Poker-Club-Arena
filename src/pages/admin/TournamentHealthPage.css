@@ -27,7 +27,7 @@
   color: #ff5b6e;
 }
 .arena-workspace .tournament-health__verdict[data-health='slow'] strong {
-  color: #ffe98a;
+  color: #ff8a93;
 }
 .arena-workspace
   .tournament-health__verdict:is([data-health='break'], [data-health='starting'])

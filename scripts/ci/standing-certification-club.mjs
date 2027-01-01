@@ -74,6 +74,23 @@ export async function standingClub({ svc, ownerId, description }) {
   return club;
 }
 
+/**
+ * The Spin and Heads Up boards the engine keeps open in every club whose owner
+ * has Spins on, which a new club does. One nobody has sat at is the club being
+ * open, not something a run left behind: closed, it is posted again within the
+ * minute. Its owner turns Spins off to close the club. What this run made is
+ * named for the certificate and is never one of them.
+ */
+export async function waitingBoards({ svc, clubId }) {
+  return rowsOf(
+    await svc(
+      `tournaments?club_id=eq.${clubId}&status=eq.REGISTERING&current_players=eq.0` +
+        '&schedule_id=is.null&tournament_type=in.(SPIN,SNG)&name=not.like.Cert*&select=id'
+    ),
+    'the waiting boards'
+  );
+}
+
 /** Everything the club holds, read by its owner, and the last ledger row it covers. */
 export async function clubReading({ svc, rpc, clubId, ownerToken }) {
   const last = rowsOf(
@@ -83,11 +100,14 @@ export async function clubReading({ svc, rpc, clubId, ownerToken }) {
   const { body } = await rpc(ownerToken, 'fn_club_retirement_impact', { p_club_id: clubId });
   if (body?.wallet_chips == null)
     throw Error(`could not read what the club holds: ${JSON.stringify(body)}`);
-  return { at: last[0]?.created_at ?? null, chips: body.wallet_chips, open: body };
+  const boards = (await waitingBoards({ svc, clubId })).length;
+  return { at: last[0]?.created_at ?? null, chips: body.wallet_chips, open: body, boards };
 }
 
 /** Rake and entry fees of a club outside every union are retired as they are taken. */
 export function standingBooks({ before, after, retired }) {
+  const boards = after.boards ?? 0;
+  const waiting = { running_tables: boards, active_tournaments: boards };
   const gone = retired.reduce((sum, row) => sum + cents(row.amount), 0);
   const left = [
     'running_tables',
@@ -95,11 +115,12 @@ export function standingBooks({ before, after, retired }) {
     'active_cash_games',
     'active_tournament_schedules',
     'pending_managed_commands',
-  ].filter((key) => Number(after.open[key]) !== 0);
+  ].filter((key) => Number(after.open[key]) !== (waiting[key] ?? 0));
   // What would keep the owner from closing this club for good. Diamond Spins is
   // on in every new club, and its owner turns it off to close; nothing else a
   // run does may leave a debt, as an approved cash out did until 20261231173108.
-  const owed = Number(after.open.open_obligations) - Number(after.open.active_diamond_games);
+  const owed =
+    Number(after.open.open_obligations) - Number(after.open.active_diamond_games) - boards;
   if (owed !== 0) left.push(`open_obligations ${owed}`);
   return {
     before: cents(before.chips),
@@ -154,6 +175,7 @@ export async function emptyStandingClub({
   endTournament,
   settleCashOuts,
   clearPrizes,
+  putRolesBack,
   note: report,
   sleep,
 }) {
@@ -179,7 +201,8 @@ export async function emptyStandingClub({
     ),
     'the unfinished tournaments'
   );
-  for (const event of events) await endTournament(event.id, note);
+  const boards = new Set((await waitingBoards({ svc, clubId })).map(({ id }) => id));
+  for (const event of events) if (!boards.has(event.id)) await endTournament(event.id, note);
 
   const seats = async () =>
     rowsOf(
@@ -204,9 +227,13 @@ export async function emptyStandingClub({
 
   await settleCashOuts(note);
   await clearPrizes(note);
+  // An agent's chips and players go back before the players' own wallets are emptied.
+  await putRolesBack(note);
   const members = rowsOf(
     await svc(
-      `club_members?club_id=eq.${clubId}&user_id=neq.${owner.userId}&select=user_id,chip_balance`
+      // A Horse the club once borrowed keeps an ended, empty record here (20270101163949). It is nobody's member.
+      `club_members?club_id=eq.${clubId}&user_id=neq.${owner.userId}` +
+        '&membership_lifecycle_status=eq.active&select=user_id,chip_balance'
     ),
     'the members'
   );

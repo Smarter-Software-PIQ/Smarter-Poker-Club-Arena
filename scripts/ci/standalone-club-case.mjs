@@ -173,7 +173,7 @@ export function tournamentBooks({
 }
 
 /** Every reserved player answers its own turn, over its own connection, until stopped. */
-function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
+export function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
   const sockets = [];
   const hands = [];
   let stopped = false;
@@ -215,13 +215,22 @@ function play({ tableId, players, engine, patch, actions, beforeAct = async () =
         if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
         if (!(await beforeAct(hands))) return;
         for (const action of actions) {
-          if (stopped) return;
-          const answer = await engine(who.token, '/action', {
-            tableId,
-            action,
-            actionContext: context,
-            idempotencyKey: randomUUID(),
-          });
+          // The engine takes one action from a player each quarter second, and answers
+          // 429 for "not processed, ask again". The app does, with the same key. Until
+          // 2027-01-01 this player fell silent instead: whoever closed one street and
+          // opened the next lost a whole turn, and the 11:04 run of that day its game.
+          const idempotencyKey = randomUUID();
+          let answer;
+          do {
+            if (stopped || state.action_context !== context) return;
+            answer = await engine(who.token, '/action', {
+              tableId,
+              action,
+              actionContext: context,
+              idempotencyKey,
+            });
+            if (answer.status === 429) await new Promise((done) => setTimeout(done, 300));
+          } while (answer.status === 429);
           if (answer.body?.success) return;
         }
       } catch (error) {
@@ -263,14 +272,12 @@ export const OWNER_SCREENS = Object.freeze([
   ['Diamond Spins', '/diamond-games', 'Diamond Spins'],
 ]);
 
-/** False only for the first live run, which shows what a healthy club's pages really answer. */
-export const PAGES_ARE_JUDGED = false;
-
 export async function runStandaloneClubCase({
   tableId,
   clubId,
   clubName,
   players,
+  closer,
   stop,
   svc,
   svcRpc,
@@ -283,6 +290,8 @@ export async function runStandaloneClubCase({
   buyIn,
   ownerApi,
   publicBase,
+  request,
+  removePictures,
 }) {
   const { default: patch } = await import('fast-json-patch');
   const seated = ['A', 'B'];
@@ -317,6 +326,16 @@ export async function runStandaloneClubCase({
       await run();
     } catch (error) {
       step(name, false, String(error?.message || error).slice(0, 400));
+    }
+  };
+
+  const inABrowser = async (run) => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch();
+    try {
+      return await run(browser);
+    } finally {
+      await browser.close();
     }
   };
 
@@ -431,6 +450,13 @@ export async function runStandaloneClubCase({
     ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
     step(`${name}: it paid the whole pool to one winner`, books.ok, books);
   };
+
+  // First, while a table is open: somebody signed in who is in no club of this run.
+  await part('another club', async () => {
+    const { runIsolationCase } = await import('./standalone-club-isolation-case.mjs');
+    const outsider = await closer();
+    await runIsolationCase({ clubId, outsider, owner: players.owner, svc, rpc, request, step });
+  });
 
   await part('cash game', async () => {
     const table = await one(
@@ -592,53 +618,89 @@ export async function runStandaloneClubCase({
       );
     });
 
+  if (!unknown) {
+    const { runClosingCase } = await import('./standalone-club-close-case.mjs');
+    const openClub = ({ owner, name, description }) =>
+      inABrowser(async (browser) => {
+        const { signedInPage } = await import('./standalone-club-pages.mjs');
+        const { createClubThroughTheScreens, takePicturesOff } =
+          await import('./standalone-club-create-case.mjs');
+        const page = await signedInPage(browser, { session: owner, origin, browserId });
+        try {
+          return await createClubThroughTheScreens({
+            page,
+            origin,
+            svc,
+            ownerId: owner.userId,
+            name,
+            description,
+          });
+        } finally {
+          // The pictures go as soon as they have been seen, so none is kept per run.
+          const mine = await svc(
+            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=id,logo_url,card_image_url`
+          );
+          if (Array.isArray(mine))
+            for (const club of mine)
+              await takePicturesOff({ club, owner: ownerApi(owner.token), remove: removePictures });
+        }
+      });
+    await runClosingCase({
+      closer,
+      players,
+      svc,
+      rpc,
+      engine,
+      part,
+      step,
+      one,
+      until,
+      sleep,
+      openClub,
+    });
+  }
+
+  await part('roles', async () => {
+    const { runStandaloneRoleCases } = await import('./standalone-club-roles-case.mjs');
+    await runStandaloneRoleCases({
+      clubId,
+      clubName,
+      players,
+      svc,
+      rpc,
+      part,
+      step,
+      closeGame: (ownerToken, id) => closeEvent({ svc, rpc, ownerToken, id, kind: 'table' }),
+      openPages: (session) =>
+        inABrowser(async (browser) => {
+          const { openOwnerPages, playerPageProblems, signedInPage } =
+            await import('./standalone-club-pages.mjs');
+          const opened = await openOwnerPages({
+            page: await signedInPage(browser, { session, origin, browserId }),
+            origin,
+            clubId,
+            ids: { clubId, userId: players.C.userId, tableId, gameType: 'nlh' },
+            judge: playerPageProblems,
+          });
+          return opened
+            .filter(({ problems }) => problems.length)
+            .map(({ name, problems }) => ({ name: name || '/', problems }));
+        }),
+    });
+  });
+
   const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
   await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
 
+  await part('messenger chips', async () => {
+    const { runMessengerChipsCase } = await import('./standalone-club-messenger-case.mjs');
+    await runMessengerChipsCase({ clubId, players, svc, rpc, step });
+  });
+
   await part('owner screens', async () => {
-    const { chromium } = await import('playwright');
-    const browser = await chromium.launch();
-    try {
-      const { owner } = players;
-      const ctx = await browser.newContext({
-        viewport: { width: 393, height: 852 },
-        storageState: {
-          cookies: [],
-          origins: [
-            {
-              origin,
-              localStorage: [
-                { name: 'ca_device_id', value: browserId(owner.userId) },
-                {
-                  name: 'smarter-poker-auth',
-                  value: JSON.stringify({
-                    access_token: owner.token,
-                    refresh_token: owner.refresh,
-                    token_type: 'bearer',
-                    expires_in: 3600,
-                    expires_at: Math.floor(Date.now() / 1000) + 3600,
-                    user: owner.user,
-                  }),
-                },
-                { name: 'club_arena_welcome_accepted', value: 'true' },
-              ],
-            },
-          ],
-        },
-      });
-      const page = await ctx.newPage();
-      await page.addLocatorHandler(
-        page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
-        async () => {
-          await page
-            .getByRole('checkbox', {
-              name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
-              exact: true,
-            })
-            .check();
-          await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
-        }
-      );
+    await inABrowser(async (browser) => {
+      const { openOwnerPages, signedInPage } = await import('./standalone-club-pages.mjs');
+      const page = await signedInPage(browser, { session: players.owner, origin, browserId });
       const opens = async (name, path, sign) => {
         await page.goto(`${origin}/hub/club-arena/clubs/${clubId}${path}`, {
           waitUntil: 'domcontentloaded',
@@ -663,7 +725,6 @@ export async function runStandaloneClubCase({
       );
       for (const [name, path, title] of OWNER_SCREENS)
         await opens(name, path, page.getByRole('heading', { name: title, exact: true }).first());
-      const { openOwnerPages } = await import('./standalone-club-pages.mjs');
       const pages = await openOwnerPages({
         page,
         origin,
@@ -672,18 +733,23 @@ export async function runStandaloneClubCase({
         log: (name, seen) => console.log('[club-page]', name, JSON.stringify(seen)),
       });
       const wrong = pages.filter((opened) => opened.problems.length);
-      // Until the first live answers have been read, what it finds is reported
-      // on the run and does not fail it (PAGES_ARE_JUDGED).
-      if (wrong.length)
-        console.log(`::warning title=Club pages::${wrong.length} of ${pages.length} pages`);
       step(
-        `owner screens: all ${pages.length} pages of the club were opened`,
-        !PAGES_ARE_JUDGED || !wrong.length,
+        `owner screens: all ${pages.length} pages of the club opened without a fault`,
+        !wrong.length,
         wrong.map(({ name, problems }) => ({ name, problems }))
       );
-    } finally {
-      await browser.close();
-    }
+
+      const { createGamesThroughTheScreens } = await import('./standalone-club-create-case.mjs');
+      await createGamesThroughTheScreens({
+        page: await signedInPage(browser, { session: players.owner, origin, browserId }),
+        origin,
+        clubId,
+        svc,
+        part,
+        step,
+        close: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+      });
+    });
   });
   return { unknown };
 }

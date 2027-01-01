@@ -52,6 +52,7 @@ const LABELS: Record<string, string> = {
   venue_claim: 'Venue Claims',
   system: 'System And Security',
   cashier: 'Cashier And Credit',
+  member_attention: 'Member Attention Alerts',
 };
 
 const ALIASES: Record<string, string> = {
@@ -142,6 +143,7 @@ const ALIASES: Record<string, string> = {
   club_invite_joined: 'club_announcement',
   club_join_request: 'club_announcement',
   club_member_left: 'club_announcement',
+  club_empty_nudge: 'club_announcement',
   club_role_changed: 'club_announcement',
   member_joined: 'club_announcement',
   club_security: 'system',

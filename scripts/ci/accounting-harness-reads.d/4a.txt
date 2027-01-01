@@ -1,5 +1,6 @@
 scripts/ci/fixtures/final-two-unsettled-bounty-preimage.sql
 scripts/ci/fixtures/lightning-original-funding-owner-native.py
+scripts/ci/fixtures/messenger-notification/empty-club.sql
 scripts/ci/fixtures/roster-tournament-fee-window/authority.json
 scripts/ci/fixtures/tournament-abort/original-refund-before-owner-deletion.sql
 scripts/ci/mtt_isolation_results.py

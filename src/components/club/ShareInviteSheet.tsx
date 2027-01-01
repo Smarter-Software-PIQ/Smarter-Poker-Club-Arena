@@ -379,7 +379,8 @@ export function ShareInviteSheet({
           {!quickStart && (
             <HostClockBountyCard
               variant="compact"
-              userIdOrHandle={inviterAlias || accountId || null}
+              userId={accountId ?? null}
+              playerHandle={inviterAlias || null}
             />
           )}
 

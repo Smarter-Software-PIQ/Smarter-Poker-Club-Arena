@@ -1,5 +1,5 @@
 import '../lobby/LobbyIcon.css';
-import '../lobby/TriviaLiveBanner.css';
+import '../lobby/ClubPromotionsPill.css';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInTabLobby } from '../../context/InTabLobbyContext';

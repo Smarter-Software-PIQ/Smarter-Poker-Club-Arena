@@ -9,6 +9,7 @@ import {
   createProductionE2EAccount,
   cleanupProductionE2EAccount,
 } from './production-e2e-account.mjs';
+import { fetchPasswordGrantWithRetry } from './password-grant-retry.mjs';
 
 const CLUB = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const ORIGIN = 'https://smarter.poker';
@@ -86,11 +87,16 @@ export async function qualifyGatewayLive({
     account = await createAccount({ environment, fetchImpl: boundedFetch, wait });
     assert.match(account.email, /^ca-customization-cert-postdeploy-.*@example\.invalid$/);
     assert.match(account.id, /^[0-9a-f-]{36}$/);
-    const session = await json(`${PRODUCTION}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { apikey: KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: account.email, password: account.password }),
+    const authGrant = await fetchPasswordGrantWithRetry({
+      url: `${PRODUCTION}/auth/v1/token?grant_type=password`,
+      apikey: KEY,
+      email: account.email,
+      password: account.password,
+      fetchImpl: boundedFetch,
+      wait,
     });
+    assert.ok(authGrant.ok, 'gateway proof request refused');
+    const session = authGrant.session;
     assert.equal(session.user?.id, account.id);
     assert.ok(typeof session.access_token === 'string');
     const claims = JSON.parse(Buffer.from(session.access_token.split('.')[1], 'base64url'));

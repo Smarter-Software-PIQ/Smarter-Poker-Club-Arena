@@ -125,18 +125,40 @@ import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import {
+  type LiveFilter,
+  cashRollup,
+  filterByLiveBy,
+  liveFilterCountsBy,
+  pageNotReported,
+  readsWholeClubLocations,
+} from '../lib/rosterLiveView';
+import { attentionFromKey } from '../lib/rosterAttention';
+import { deskAttention, deskLiveStates, deskRowId } from '../lib/deskLiveView';
+import { useJustSatClock } from '../hooks/useJustSatClock';
+import {
+  PlayerAttentionTags,
+  PlayerCashRollup,
+  PlayerLiveKeys,
+} from '../components/club/PlayerLiveExtras';
+import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
 import '../components/club/PlayerCards.css';
 import { useClubLiveSeats, useLoadedPresence } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import {
+  WATCH_CLOSED_MESSAGE,
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
   watchMemberTable,
 } from '../components/club/watchMemberTable';
+const NO_CARD_LOCATIONS: OnlineLocations = new Map();
+const NO_CARD_SEATS: readonly LiveSeat[] = [];
 import { clubLevel, roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
@@ -3276,7 +3298,30 @@ function CashierTradeWorkspace() {
   );
   const activeRoleFilter = roleFilterHeld ? roleFilter : 'all';
 
-  const list = useMemo(() => {
+  // Only subscribe to the visible, authorized cashier page. Observer actions
+  // stay independent of the recipient selection and the transaction dock.
+  const cardClub =
+    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
+      ? clubUuid
+      : null;
+  const cardSeats = useClubLiveSeats(cardClub);
+  /* Where each listed member is (2026-12-31): it rides in the live answer
+     this page already watches for its table strips, so it costs no request.
+     A club that hides locations answers none. */
+  const [cardLocations, setCardLocations] = useState<OnlineLocations>(NO_CARD_LOCATIONS);
+  /* True once the live answer says this club shows locations. */
+  const [cardLocationsShown, setCardLocationsShown] = useState(false);
+  useEffect(() => {
+    setCardLocations(NO_CARD_LOCATIONS);
+    setCardLocationsShown(false);
+    if (!cardClub) return;
+    return watchClubOnlineLocations(cardClub, (answer, showLocations) => {
+      setCardLocations(showLocations ? answer : NO_CARD_LOCATIONS);
+      setCardLocationsShown(showLocations);
+    });
+  }, [cardClub]);
+
+  const rosterList = useMemo(() => {
     let rows = downline;
     // "the players assigned to me" - the question an agent actually asks, and
     // one an owner could not ask at all before, because an owner sees the whole
@@ -3300,6 +3345,38 @@ function CashierTradeWorkspace() {
     }
     return rows;
   }, [downline, search, rosterSort, rosterSortKeys, groupByRole, mineOnly, activeRoleFilter]);
+
+  /* THE DESK'S LIVE KEYS AND TAGS (2027-01-01). Player Management's own
+     readings (src/lib/deskLiveView.ts), from the live answer this page already
+     watches: nothing is requested, sent or saved. No key is pressed until the
+     cashier presses one, so the list is the roster's own until then; a pressed
+     key narrows `list` itself, so a selection it hides is caught by the same
+     hidden-selection guard as a search or a role filter. */
+  const deskStates = useMemo(
+    () => deskLiveStates(rosterList, cardSeats.byUser, cardLocations),
+    [rosterList, cardSeats.byUser, cardLocations]
+  );
+  const deskNow = useJustSatClock(cardSeats.seats);
+  const deskFlags = useMemo(
+    () =>
+      deskAttention(rosterList, deskStates, cardLocations, deskNow, (row) =>
+        holdsPlayerWallet(row.role)
+      ),
+    [rosterList, deskStates, cardLocations, deskNow]
+  );
+  const [deskLiveFilter, setDeskLiveFilter] = useState<LiveFilter | null>(null);
+  useEffect(() => {
+    setDeskLiveFilter(null);
+  }, [clubUuid]);
+  const activeLiveFilter = cardClub ? deskLiveFilter : null;
+  const deskLiveCounts = useMemo(
+    () => liveFilterCountsBy(rosterList, deskRowId, deskStates),
+    [rosterList, deskStates]
+  );
+  const list = useMemo(
+    () => filterByLiveBy(rosterList, deskRowId, activeLiveFilter, deskStates),
+    [rosterList, activeLiveFilter, deskStates]
+  );
 
   /* Sort keys for the WHOLE roster (fn_cashier_roster_sort_keys): the agent
   wallet, player wallet and last cashier transaction of every member in the
@@ -3346,14 +3423,7 @@ function CashierTradeWorkspace() {
     [list, visibleCount]
   );
   const visibleWalletIds = JSON.stringify(visibleIds);
-  // Only subscribe to the visible, authorized cashier page. Observer actions
-  // stay independent of the recipient selection and the transaction dock.
-  const cardClub =
-    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
-      ? clubUuid
-      : null;
   const { openMessage, composer } = usePlayerMessage(user?.id, clubUuid);
-  const cardSeats = useClubLiveSeats(cardClub);
   const cardPresence = useLoadedPresence(cardClub ? visibleIds : []);
   const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
   const cardWeek = useScopedRosterWinLoss(
@@ -3380,7 +3450,11 @@ function CashierTradeWorkspace() {
       watching.current = null;
     };
   }, [user?.id, clubParam, cardClub, tab]);
-  const watchRecipient = async (table: LiveSeat, row: Pick<DownlineRow, 'userId' | 'name'>) => {
+  const watchRecipient = async (
+    table: Pick<LiveSeat, 'table_id' | 'tournament_id'>,
+    row: Pick<DownlineRow, 'userId' | 'name'>,
+    leftMessage: string = WATCH_LEFT_MESSAGE
+  ) => {
     if (!cardClub || !user?.id) {
       toast.error(WATCH_ERROR_MESSAGE);
       return;
@@ -3402,7 +3476,7 @@ function CashierTradeWorkspace() {
       );
       if (!watchCurrent()) return;
       if (result.status === 'left') {
-        toast.error(WATCH_LEFT_MESSAGE);
+        toast.error(leftMessage);
         recheckClubLiveSeats(cardClub);
       } else if (result.status === 'refused') toast.error(result.message);
       else if (result.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
@@ -3505,7 +3579,7 @@ function CashierTradeWorkspace() {
 
   useEffect(() => {
     setVisibleCount(25);
-  }, [clubUuid, search, mineOnly, groupByRole, rosterSort, activeRoleFilter]);
+  }, [clubUuid, search, mineOnly, groupByRole, rosterSort, activeRoleFilter, activeLiveFilter]);
 
   // Search and filters can hide a selection. Track those IDs separately and
   // require the cashier to reveal or remove them before opening a form.
@@ -6490,9 +6564,7 @@ function CashierTradeWorkspace() {
             aria-controls={clubPickerListboxId}
             aria-label={`Open Another Club Cashier. Current Club: ${currentClubLabel}`}
           >
-            {currentClub?.logoUrl ? (
-              <img src={currentClub.logoUrl} alt="" className={styles.entityLogo} />
-            ) : null}
+            <ClubLogoImage src={currentClub?.logoUrl} className={styles.entityLogo} />
             <span className={styles.entityText}>
               <span className={styles.entityName}>{currentClubLabel}</span>
               <span
@@ -6914,9 +6986,7 @@ function CashierTradeWorkspace() {
                         }
                       }}
                     >
-                      {m.logoUrl ? (
-                        <img src={m.logoUrl} alt="" className={styles.entityLogo} />
-                      ) : null}
+                      <ClubLogoImage src={m.logoUrl} className={styles.entityLogo} />
                       <span className={styles.pickerName}>{titleCase(m.name)}</span>
                       <span className={styles.pickerBalance}>
                         {m.entityType === 'union'
@@ -7405,6 +7475,13 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
+              {cardClub && (
+                <PlayerLiveKeys
+                  counts={deskLiveCounts}
+                  active={activeLiveFilter}
+                  onToggle={setDeskLiveFilter}
+                />
+              )}
               {cardClub && cardSeats.seats.length > 0 && (
                 <LiveNowStrip
                   key={cardClub}
@@ -7442,7 +7519,7 @@ function CashierTradeWorkspace() {
                   !clubResolveFailed &&
                   list.length === 0 && (
                     <div className={styles.empty}>
-                      {activeRoleFilter !== 'all'
+                      {activeLiveFilter || activeRoleFilter !== 'all'
                         ? 'No Members Match These Filters.'
                         : mineOnly
                           ? 'No Players Are Assigned To You In This Club.'
@@ -7488,6 +7565,49 @@ function CashierTradeWorkspace() {
                     const hasResults =
                       playerValue !== null && !!week && !!today && week.fees !== undefined;
                     const table = cardClub && cardSeats.byUser.get(r.userId)?.[0];
+                    const reported = cardClub ? cardLocations.get(r.userId) : undefined;
+                    const where =
+                      !table && reported?.online && cardPresence.get(r.userId)
+                        ? reported
+                        : undefined;
+                    /* Online with no page on record: the strip says so. */
+                    const unreported = pageNotReported({
+                      locationsShown: !!cardClub && cardLocationsShown,
+                      wholeClub: readsWholeClubLocations(myRole),
+                      seated: !!table,
+                      online: cardPresence.get(r.userId) === true,
+                      location: reported,
+                    });
+                    /* Player Management's tags and multi-table roll-up, above
+                       the strip (src/components/club/PlayerLiveExtras.tsx). */
+                    const flags = attentionFromKey(deskFlags.get(r.userId));
+                    const rollup = cardClub
+                      ? cashRollup(cardSeats.byUser.get(r.userId) ?? NO_CARD_SEATS)
+                      : null;
+                    const liveStrip = table ? (
+                      <PlayerTableButton
+                        table={table}
+                        onWatch={() => void watchRecipient(table, r)}
+                      />
+                    ) : where ? (
+                      /* A watcher is not seated at the table, so the door
+                             is asked about the table alone. */
+                      <PlayerLocationStrip
+                        location={where}
+                        onWatch={
+                          where.tableId
+                            ? () =>
+                                void watchRecipient(
+                                  { table_id: where.tableId as string, tournament_id: null },
+                                  { userId: '', name: '' },
+                                  WATCH_CLOSED_MESSAGE
+                                )
+                            : undefined
+                        }
+                      />
+                    ) : unreported ? (
+                      <PlayerLocationStrip />
+                    ) : null;
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -7580,12 +7700,15 @@ function CashierTradeWorkspace() {
                             <span className={styles.rowSub}>@{r.username}</span>
                           )}
                         </Link>
-                        {table ? (
-                          <PlayerTableButton
-                            table={table}
-                            onWatch={() => void watchRecipient(table, r)}
-                          />
-                        ) : null}
+                        {flags.length > 0 || rollup ? (
+                          <span className="member-live-stack">
+                            <PlayerAttentionTags flags={flags} />
+                            {rollup && <PlayerCashRollup rollup={rollup} />}
+                            {liveStrip}
+                          </span>
+                        ) : (
+                          liveStrip
+                        )}
                         {cardClub && !r.isSelf ? (
                           <PlayerMessageButton
                             onMessage={openMessage}

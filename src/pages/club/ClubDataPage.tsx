@@ -690,8 +690,7 @@ function isValidRange(value: unknown): value is Snapshot['range'] {
     typeof value.start !== 'string' ||
     typeof value.end !== 'string' ||
     !isNonNegativeInteger(value.days) ||
-    value.days < 1 ||
-    value.days > 93
+    value.days < 1
   ) {
     return false;
   }

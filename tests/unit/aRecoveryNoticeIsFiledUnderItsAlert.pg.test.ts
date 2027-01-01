@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { installNewest } from '../helpers/newestFunctionText';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -115,6 +116,8 @@ it('files a recovery by the alert it names, and nothing else', () => {
 
     expect(arrive('jobs', { resolves_event_ids: [1] }), 'the defect').toBe('new -');
     sql(MIG);
+    // And on the body a later migration leaves, so a rewrite that drops the rule is refused here.
+    sql(installNewest('fn_operational_alert_named_receipt'));
     expect(arrive('jobs', { resolves_event_ids: [1] })).toBe('informational [1]');
     expect(arrive('ci', { resolves: 'ci:51' })).toBe('informational [2]');
     // It names nothing we hold, or an alert of another sender: still to be read.

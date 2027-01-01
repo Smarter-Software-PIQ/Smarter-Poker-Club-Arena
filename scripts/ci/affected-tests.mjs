@@ -10,7 +10,9 @@
  *
  *   an import, of any kind           a.ts -> b.ts
  *   a path in a string or in join()  a.test.ts -> the file it reads or starts
- *   a folder, where folders are listed  a.test.ts -> everything in it
+ *   a folder, where folders are listed  a.test.ts -> everything in it, its own folder (__dirname) too
+ *   every tracked file, no folder named  a.test.ts -> any change at all
+ *   folders listed, and none of them known  a.test.ts -> any change at all
  *   the changed file's own name      anywhere in a test, its helpers or a tool
  *
  * WHAT IT NEVER NARROWS. Money, the database, sign-in, what every test shares, how tests are chosen, a
@@ -30,6 +32,7 @@ import { MONEY, SIGN_IN } from './change-tier.mjs';
 import { accountingPlan, accountingSteps, sources } from './accounting-suites.mjs';
 import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
+import { runsEveryClockTest } from './clock-tests.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
 
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -45,9 +48,37 @@ export const SUITES = {
 /** A file that names a folder reads what is in it only when it lists folders. */
 const LISTS =
   /readdir(?:Sync)?\(|opendir|globSync\(|\bglob\(|ls-files|import\.meta\.glob|git\(?.{0,20}grep/;
-/** A comment that cites a path does not read it. */
+const READS_A_FOLDER = /readdir(?:Sync)?\(|opendir|globSync\(|\bglob\(|import\.meta\.glob/;
+/**
+ * `git ls-files` with no folder named, or by an ending alone ('*.ts'), reads the whole repository. Such a
+ * test named nothing in the graph, so no change ever chose it: on 2027-01-01 #15645 merged against the
+ * file-URL law and every client pull request went red (alert 467097).
+ */
+function sweepsEverything(text) {
+  for (const [, args] of text.matchAll(/ls-files['"`]?([^\])]*)/g)) {
+    const named = [...args.matchAll(/(['"`])([^'"`]*)\1/g)].map((m) => m[2]);
+    const paths = named.filter((arg) => arg && !arg.startsWith('-'));
+    if (paths.some((arg) => /^(?::\([^)]*\))?\*/.test(arg))) return true;
+    if (!paths.length && !/\.\.\.|\$\{|,\s*[A-Za-z_]/.test(args)) return true;
+  }
+  return false;
+}
+/**
+ * A comment that cites a path does not read it. A string is kept whole: in 'src/**' + '/*.ts' the two stars
+ * and the slash are a pattern, and taking them for a comment left that test naming no folder.
+ */
 const withoutComments = (source) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+  source.replace(
+    /(['"`])(?:\\.|(?!\1)[^\\\n])*\1|\/\*[\s\S]*?\*\/|(^|[^:'"`\\])\/\/[^\n]*/gm,
+    (found, quote, before) => (quote ? found : (before ?? ' '))
+  );
+/**
+ * A file's own folder, by itself: readdirSync(__dirname), walk(HERE). Followed by a string it is the start of
+ * another path, and the strings are read below. On 2027-01-01 a law that lists its own folder named no folder
+ * here, was left out of the 3,233 tests #15706 ran, and failed on main as soon as that merged.
+ */
+const OWN_FOLDER =
+  /(?:\b__dirname\b|\bimport\.meta\.dirname\b|\bdirname\(\s*(?:fileURLToPath\(\s*import\.meta\.url\s*\)|__filename|import\.meta\.filename)\s*\))(?!\s*,\s*['"`])/;
 /** What the client and the engine are made of; everything else is a test, its helper or a tool. */
 const RUNS =
   /^(?:server\/)?src\/(?!testing\/)(?!.*(?:\.(?:test|spec|spots)\.|fixture|harness|testkit|testutil|TestKit|TestUtil|\.runtime\.))/;
@@ -102,6 +133,7 @@ export function referenceGraph(
   const back = new Map(); // file -> files that import or name it
   const lists = new Map(); // folder -> files that list it
   const texts = new Map(); // tests, helpers and tools only
+  const sweeps = new Set(); // files that read every tracked file, or folders nobody could name
   const add = (map, key, from) => (map.get(key) ?? map.set(key, new Set()).get(key)).add(from);
   for (const from of files) {
     if (!CODE.test(from)) continue;
@@ -109,12 +141,22 @@ export function referenceGraph(
     const testSide = !RUNS.test(from);
     const listing = testSide && LISTS.test(text);
     if (testSide) texts.set(from, text);
+    if (testSide && sweepsEverything(text)) sweeps.add(from);
+    let placed = !listing;
+    if (listing && OWN_FOLDER.test(text)) {
+      add(lists, dirname(from), from);
+      placed = true;
+    }
     const strings = [...text.matchAll(STRING)].map((m) => [m[2], m.index, m.index + m[0].length]);
     const note = (value) => {
       for (const place of places(from, value)) {
         const file = resolved(place);
         if (file && file !== from) add(back, file, from);
-        else if (!file && listing && folders.has(place)) add(lists, place, from);
+        // server/src is a folder as well as server/src/index.ts: who lists folders means both.
+        if (listing && folders.has(place)) {
+          add(lists, place, from);
+          placed = true;
+        }
       }
     };
     strings.forEach(([value, at], i) => {
@@ -123,6 +165,8 @@ export function referenceGraph(
       if (!testSide && !imported && !value.endsWith('.json')) return;
       note(value);
       if (!testSide) return;
+      // 'src/*.ts' lists src.
+      if (listing && value.includes('*')) note(value.slice(0, value.indexOf('*')));
       // join(ROOT, 'server', 'src', 'x.ts')
       let whole = value;
       for (let j = i + 1; j < Math.min(strings.length, i + 6); j += 1) {
@@ -131,8 +175,11 @@ export function referenceGraph(
         note(whole);
       }
     });
+    // It lists a folder and nothing here says which: any change may be in it. (Git given its paths by a
+    // variable is sweepsEverything's to judge.)
+    if (!placed && READS_A_FOLDER.test(text)) sweeps.add(from);
   }
-  return { files, back, lists, texts };
+  return { files, back, lists, texts, sweeps };
 }
 
 /** `{ tests, all }`: the tests of `suite` that can notice `changed`, among all of them. */
@@ -150,13 +197,19 @@ export function affectedTests(graph, suite, changed) {
   for (const path of changed)
     for (let dir = dirname(path); dir !== '.'; dir = dirname(dir))
       queue.push(...(graph.lists.get(dir) ?? []));
-  while (queue.length) {
-    const path = queue.pop();
-    if (seen.has(path)) continue;
-    seen.add(path);
-    queue.push(...(graph.back.get(path) ?? []));
-  }
-  return { tests: all.filter((path) => seen.has(path)), all };
+  const walk = () => {
+    while (queue.length) {
+      const path = queue.pop();
+      if (seen.has(path)) continue;
+      seen.add(path);
+      queue.push(...(graph.back.get(path) ?? []));
+    }
+    return all.filter((path) => seen.has(path));
+  };
+  // A change that only the sweeps can see is still one no test names, and that runs everything.
+  if (!walk().length) return { tests: [], all };
+  queue.push(...graph.sweeps);
+  return { tests: walk(), all };
 }
 
 /** Read by people. It breaks a test only by its words, and that test names it or lists its folder. */
@@ -328,7 +381,8 @@ export function plan(root, files) {
     why: `client: ${client.why}; engine: ${server.why}`,
     unit_shards: machines(
       client.tests.reduce((sum, path) => sum + secondsOf(path), 0),
-      8
+      8,
+      runsEveryClockTest(files.map((file) => file.path)) ? 8 : 1
     ),
     // Two at least: the second machine also compiles the engine and proves the named regressions.
     engine_shards: machines(engine + cost.fixed('SERVER_TEST_SHARD'), 14, 2),

@@ -4,15 +4,22 @@ import {
   type StartHere,
   type StartHerePick,
   type StartHereRow,
-} from './tournamentStartHere';
+} from './startHereSelection';
+import './TournamentStartHere.css';
 
 /**
  * The tournament lobby's "Start Here" strip (2026-12-31): for a player who has
  * never entered a paid tournament, the next Free Buy and the cheapest scheduled
- * paid event, each opening its own event page, with the lobby's own Register
- * action underneath. Built only from the #SmarterDesign kit (an `arena-case`,
- * an `arena-section-title`, `ArenaRow` chrome rows and an `arena-switch` with
- * one lit primary); it owns no state and no stylesheet.
+ * paid event. Built from the #SmarterDesign kit (an `arena-case`, an
+ * `arena-section-title`, `ArenaRow` chrome rows and `arena-switch` keys); it
+ * owns no state.
+ *
+ * NO STACKED BUTTON BOXES (owner, 2026-12-31; rebuilt 2027-01-01). The first
+ * version put its Register keys and a full-width Not Now box in a block under
+ * the rows. Each row now carries its own single Register key at its right end,
+ * the rest of the row opens the event page, and the strip is dismissed by a
+ * close key in its header corner.
+ * Law: tests/up-next-and-start-here-wear-chrome.law.test.tsx.
  */
 interface Props<Row extends StartHereRow> {
   picks: StartHere<Row>;
@@ -28,6 +35,25 @@ interface Props<Row extends StartHereRow> {
   onDismiss: () => void;
 }
 
+/**
+ * "Free Entry · Starts 8:54 PM" as two unbreakable parts: one line where the
+ * row has room, price over time on a phone, never a clock split from its AM.
+ */
+function StartHereLine({ text }: { text: string }) {
+  const [price, ...rest] = text.split(' \u00b7 ');
+  return (
+    <>
+      <span className="tl-start-here__part">{price}</span>
+      {rest.length > 0 && (
+        <>
+          <span className="tl-start-here__dot">{' \u00b7 '}</span>
+          <span className="tl-start-here__part">{rest.join(' \u00b7 ')}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 export default function TournamentStartHere<Row extends StartHereRow>({
   picks,
   canRegister,
@@ -37,57 +63,67 @@ export default function TournamentStartHere<Row extends StartHereRow>({
   onRegister,
   onDismiss,
 }: Props<Row>) {
-  const shown: Array<{ kind: 'Free' | 'Paid'; pick: StartHerePick<Row> }> = [];
-  if (picks.free) shown.push({ kind: 'Free', pick: picks.free });
-  if (picks.paid) shown.push({ kind: 'Paid', pick: picks.paid });
+  const shown: Array<{ kind: 'free' | 'paid'; pick: StartHerePick<Row> }> = [];
+  if (picks.free) shown.push({ kind: 'free', pick: picks.free });
+  if (picks.paid) shown.push({ kind: 'paid', pick: picks.paid });
 
   // A key is offered only where the lobby knows the viewer is not entered yet.
-  const open = canRegister ? shown.filter(({ pick }) => pick.row.isRegistered === false) : [];
+  const keyed = (pick: StartHerePick<Row>) => canRegister && pick.row.isRegistered === false;
+  // One lit key in the strip: the first one offered (the free row when it has one).
+  const lit = shown.find(({ pick }) => keyed(pick))?.pick.row.id;
 
   return (
     <section
-      className="arena-case arena-ops-case"
+      className="arena-case arena-ops-case tl-start-here"
       aria-labelledby="tl-start-here"
       data-lobby-start-here=""
     >
-      <h2 className="arena-section-title" id="tl-start-here">
-        Start Here<small>Your First Games</small>
-      </h2>
+      <div className="tl-start-here__head">
+        <h2 className="arena-section-title" id="tl-start-here">
+          Start Here<small>Your First Games</small>
+        </h2>
+        <div className="arena-switch tl-start-here__close">
+          <button type="button" aria-label="Dismiss Start Here" onClick={onDismiss}>
+            <span className="tl-start-here__x" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
       <ul className={shown.length > 1 ? 'arena-ops-rows' : 'arena-ops-rows arena-ops-rows--single'}>
         {shown.map(({ kind, pick }, index) => (
-          <li key={pick.row.id}>
+          <li
+            key={pick.row.id}
+            className={
+              keyed(pick) ? 'tl-start-here__row tl-start-here__row--keyed' : 'tl-start-here__row'
+            }
+          >
             <ArenaRow
               to={`/tournaments/${pick.row.id}`}
               index={index + 1}
               title={titleOf(pick.row)}
-              line={startHereLine(pick, priceOf(pick.row), clockOf)}
+              line={<StartHereLine text={startHereLine(pick, priceOf(pick.row), clockOf)} />}
               signal={pick.row.isRegistered === true ? 'Registered' : undefined}
-              data-start-here={kind.toLowerCase()}
+              data-start-here={kind}
             />
+            {keyed(pick) && (
+              <div
+                className={
+                  pick.row.id === lit
+                    ? 'arena-switch arena-ops-keys arena-ops-primary tl-start-here__key'
+                    : 'arena-switch arena-ops-keys tl-start-here__key'
+                }
+              >
+                <button
+                  type="button"
+                  aria-label={`Register For ${titleOf(pick.row)}`}
+                  onClick={() => onRegister(pick.row.id)}
+                >
+                  Register
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
-      <div
-        className={
-          open.length
-            ? 'arena-switch arena-ops-keys arena-ops-primary'
-            : 'arena-switch arena-ops-keys'
-        }
-      >
-        {open.map(({ kind, pick }) => (
-          <button
-            key={pick.row.id}
-            type="button"
-            aria-label={`Register For ${titleOf(pick.row)}`}
-            onClick={() => onRegister(pick.row.id)}
-          >
-            Register {kind}
-          </button>
-        ))}
-        <button type="button" onClick={onDismiss}>
-          Not Now
-        </button>
-      </div>
     </section>
   );
 }
