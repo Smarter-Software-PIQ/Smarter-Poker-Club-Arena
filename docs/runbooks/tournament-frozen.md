@@ -81,6 +81,18 @@ full twelve. A tournament's tables are one game, so ten stopped tables of one
 tournament are one message with the count. Alerts about the whole floor
 (`EngineDown` and the like, and `MttFleetNotDealing`) share one subject.
 
+Slow hands are limited per game (20270101062111). `fn_ca_hand_gap_watch` is sent
+once per tournament or cash table in three hours, whatever its hands are, and
+never holds another game. He gets at most two such messages in any hour. The next
+slow game makes one summary that names every slow game of the last three hours.
+For three hours no other message about slow hands goes out: the ten second job
+adds the later games to that same message, at most once an hour, without a new
+notification. A frozen or stopped table never counts there. The watch opens an alert for the game of the slowest
+hand, and for every other game that holds two of the five slowest hands over the
+budget. Slow tables that are not his are sent without a name and share one limit.
+A money alert is limited per problem: the tournament or table it names, else its
+finding. The same problem is said again after three quiet hours or twelve hours.
+
 **A storm is one summary.** After five messages of one kind in ten minutes the
 next one is a summary with the count and the names. For the ten minutes after it
 no new message of that kind goes out: another game is added to the summary he
