@@ -23,6 +23,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  holdemAllInCallBothReference,
   holdemAllInCallPrizeReference,
   type HorseDecideOpts,
   type HorseGameStateV2,
@@ -224,6 +225,12 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
     wrapper: 'holdemAllInCallPrizeFinal',
     option: 'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
     reference: (d, p, gs, o) => holdemAllInCallPrizeReference(d, p, withClosedField(gs), o),
+    spots: [...ALL_IN_SPOTS, ...RESHOVE_SPOTS.slice(0, 20), ...OPENER_SPOTS.slice(0, 20)],
+  },
+  {
+    wrapper: 'holdemAllInCallBothFinal',
+    option: 'holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses',
+    reference: (d, p, gs, o) => holdemAllInCallBothReference(d, p, withClosedField(gs), o),
     spots: [...ALL_IN_SPOTS, ...RESHOVE_SPOTS.slice(0, 20), ...OPENER_SPOTS.slice(0, 20)],
   },
   {
