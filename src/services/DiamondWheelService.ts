@@ -1536,6 +1536,7 @@ const DiamondWheelService = {
       purchasedWillUse: num(raw.purchased_used ?? raw.purchased_will_use),
       freeWillUse: num(raw.free_used ?? raw.free_will_use),
       payoutUnrestricted: raw.payout_unrestricted === true,
+      splitsByShare: raw.splits_by_share === true,
     };
   },
 

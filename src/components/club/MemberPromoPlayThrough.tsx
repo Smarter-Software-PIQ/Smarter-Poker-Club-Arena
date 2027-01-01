@@ -281,8 +281,9 @@ export function MemberPromoPlayThrough({
                 When A New Unrestricted Deposit Over 25 Chips Arrives.
               </li>
               <li>
-                Diamond Spin Chips Follow The Diamonds That Paid: Purchased Diamonds Win Regular
-                Chips And Every Other Diamond Wins Promo Chips, Each In Its Own Share.
+                Diamond Spins Paid With Purchased Diamonds Win Regular Chips. Spins Paid With Any
+                Other Diamonds Win Promo Chips. A Spin That Uses Both Shows Its Split Before It Is
+                Played.
               </li>
               <li>
                 Own Cashable Funds Route To The Agent Immediately; Promo-Only Cashouts Route To The

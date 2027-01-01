@@ -19,7 +19,7 @@ const TYPES: Record<string, string> = {
 };
 const SCREENS = process.env.SPLIT_SCREENS;
 
-async function open(page: Page, split: [number, number]) {
+async function open(page: Page, split: [number, number], before27 = false) {
   const { contract7Fixture } = await import('../helpers/diamond-spins-contract-7-fixture.mjs');
   const bundle = await contract7Fixture();
   await page.route('**/*', (route) => {
@@ -42,7 +42,7 @@ async function open(page: Page, split: [number, number]) {
       });
     return route.fulfill({ status: 404, body: '' });
   });
-  const cfg = encodeURIComponent(JSON.stringify({ spin: 'spin_chips', split }));
+  const cfg = encodeURIComponent(JSON.stringify({ spin: 'spin_chips', split, before27 }));
   await page.goto(`https://spins.local/app.html?path=/clubs/fixture/wheel&cfg=${cfg}`);
 }
 
@@ -95,3 +95,27 @@ for (const [size, width, height] of [
       await page.waitForTimeout(400);
       await shot('4-after');
     });
+
+// The page and the server are released on their own clocks. A server that has not taken the
+// ruling up yet pays a mixed spin in one kind, and then the page names that kind and no share.
+for (const [split, kind, paid] of [
+  [[1000, 500], 'Regular Chips', 'Paid Into Regular Chips'],
+  [[500, 1000], 'Promo Chips (4x Play-Through)', 'Paid Into Promo Chips (4x Play-Through)'],
+] as const)
+  test(`on a server from before the ruling, ${split.join(' and ')} pays one kind`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, [...split] as [number, number], true);
+    await expect(page.locator('[data-spin-pays]')).toHaveText(`Chip Prizes Pay ${kind}`, {
+      timeout: 40_000,
+    });
+    await page.getByRole('button', { name: 'Spin 1,500', exact: true }).click();
+    await expect(
+      page.locator('[role="dialog"]').getByText('Paid To Your Club Balance.')
+    ).toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-prize-split]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Prizes & More' }).click();
+    await expect(page.getByText(paid).first()).toBeAttached();
+  });

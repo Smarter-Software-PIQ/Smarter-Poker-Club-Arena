@@ -5,6 +5,7 @@ import {
   paidSplitLabel,
   payoutKindLabel,
   restrictedChips,
+  spinPaysLabel,
   splitChipsLabel,
 } from '../../src/utils/diamondSpinFunding';
 
@@ -17,6 +18,7 @@ describe('the page says what the server will do (Ruling 27)', () => {
       purchasedWillUse: 100,
       freeWillUse: 0,
       payoutUnrestricted: true,
+      splitsByShare: null,
     });
     expect(computeDiamondSpinFundingPreview(0, 200, 100, false).payoutUnrestricted).toBe(false);
     // 99 of 100 was regular chips under the December 30 rule.
@@ -48,11 +50,38 @@ describe('the page says what the server will do (Ruling 27)', () => {
     expect(splitChipsLabel(0.12, 0.13)).toBe('0.12 Regular Chips And 0.13 Promo Chips');
     expect(splitChipsLabel(15, 0)).toBe('15 Regular Chips');
     expect(splitChipsLabel(0, 15)).toBe('15 Promo Chips');
-    expect(payoutKindLabel(1000, 500)).toBe('Regular And Promo Chips');
-    expect(nextSpinPaysLabel(1000, 500)).toBe(
+    expect(payoutKindLabel(1000, 500, true)).toBe('Regular And Promo Chips');
+  });
+
+  it('names a share only when the server has said that it splits', () => {
+    const spin = (
+      purchased: number,
+      reward: number,
+      splitsByShare: boolean | null,
+      all = false
+    ) => ({
+      ...computeDiamondSpinFundingPreview(purchased, 5000, purchased + reward, false),
+      payoutUnrestricted: all,
+      splitsByShare,
+    });
+    expect(nextSpinPaysLabel(spin(1000, 500, true))).toBe(
       'Chip Prizes Pay 66.6% Regular Chips, 33.4% Promo Chips'
     );
-    expect(nextSpinPaysLabel(0, 100)).toBe('Chip Prizes Pay Promo Chips (4x Play-Through)');
+    // No answer yet: nothing is promised.
+    expect(nextSpinPaysLabel(spin(1000, 500, null))).toBeNull();
+    expect(spinPaysLabel(spin(1000, 500, null))).toBeNull();
+    // A server from before Ruling 27 pays a mixed spin in one kind, and says which.
+    expect(nextSpinPaysLabel(spin(1000, 500, false, true))).toBe('Chip Prizes Pay Regular Chips');
+    expect(nextSpinPaysLabel(spin(500, 1000, false, false))).toBe(
+      'Chip Prizes Pay Promo Chips (4x Play-Through)'
+    );
+    // One kind of Diamonds wins one kind of chips under either.
+    for (const splits of [true, false, null]) {
+      expect(nextSpinPaysLabel(spin(1500, 0, splits, true))).toBe('Chip Prizes Pay Regular Chips');
+      expect(nextSpinPaysLabel(spin(0, 1500, splits))).toBe(
+        'Chip Prizes Pay Promo Chips (4x Play-Through)'
+      );
+    }
   });
 
   it('reads the split from a receipt, and says nothing for one that has none', () => {

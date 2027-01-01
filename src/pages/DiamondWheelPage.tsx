@@ -73,6 +73,7 @@ import {
   nextSpinPaysLabel,
   paidSplitLabel,
   payoutKindLabel,
+  spinPaysLabel,
   restrictedChips,
   splitChipsLabel,
   type DiamondSpinFundingPreview,
@@ -1762,13 +1763,17 @@ export default function DiamondWheelPage() {
     effectiveFunding.purchasedWillUse,
     effectiveFunding.freeWillUse
   );
+  const splitsByShare = fundingPreview?.splitsByShare ?? null;
+  const nextSpinPays =
+    effectiveFunding.entryDiamonds > 0 ? nextSpinPaysLabel(effectiveFunding) : null;
   // The server's own split when the receipt has one, and its one word when it does not.
   const paidAs =
     lastResult?.payout_unrestricted === undefined
       ? null
       : payoutKindLabel(
           lastResult.payout_unrestricted ? 1 : (lastResult.purchased_diamonds_used ?? 0),
-          lastResult.payout_unrestricted ? 0 : (lastResult.free_diamonds_used ?? 0)
+          lastResult.payout_unrestricted ? 0 : (lastResult.free_diamonds_used ?? 0),
+          splitsByShare
         );
   const splitPaid = paidSplitLabel(lastResult?.prize_split);
   const readoutSubCopy = !lastResult
@@ -1836,14 +1841,7 @@ export default function DiamondWheelPage() {
                 // Printed only while the server would seal every game at it right now.
                 <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
               ) : null}
-              {effectiveFunding.entryDiamonds > 0 && (
-                <p data-spin-pays="">
-                  {nextSpinPaysLabel(
-                    effectiveFunding.purchasedWillUse,
-                    effectiveFunding.freeWillUse
-                  )}
-                </p>
-              )}
+              {nextSpinPays && <p data-spin-pays="">{nextSpinPays}</p>}
             </>
           ) : null
         }
@@ -2126,7 +2124,7 @@ export default function DiamondWheelPage() {
           <div className={styles.row}>
             <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Pays</span>
             <span className={`${styles.rowValue} sc-ink--white`}>
-              {payoutKindLabel(effectiveFunding.purchasedWillUse, effectiveFunding.freeWillUse)}
+              {spinPaysLabel(effectiveFunding) ?? 'Checking'}
             </span>
           </div>
           <div className={styles.row}>
@@ -2140,12 +2138,16 @@ export default function DiamondWheelPage() {
             </span>
           </div>
           <p className="sc-copy sc-copy--center sc-ink--muted" data-testid="diamond-spin-split">
-            {effectiveFunding.purchasedWillUse > 0 && effectiveFunding.freeWillUse > 0
-              ? `A ${evenPrize.toLocaleString()} Chip Prize On This Spin Pays ${splitChipsLabel(
-                  Math.round((evenPrize - evenPromo) * 100) / 100,
-                  evenPromo
-                )}.`
-              : 'Purchased Diamonds Win Regular Chips. Reward Diamonds Win Promo Chips With A 4x Play-Through.'}
+            {!(effectiveFunding.purchasedWillUse > 0 && effectiveFunding.freeWillUse > 0)
+              ? 'Purchased Diamonds Win Regular Chips. Reward Diamonds Win Promo Chips With A 4x Play-Through.'
+              : effectiveFunding.splitsByShare
+                ? `A ${evenPrize.toLocaleString()} Chip Prize On This Spin Pays ${splitChipsLabel(
+                    Math.round((evenPrize - evenPromo) * 100) / 100,
+                    evenPromo
+                  )}.`
+                : spinPaysLabel(effectiveFunding)
+                  ? `This Spin Pays ${spinPaysLabel(effectiveFunding)}.`
+                  : 'Checking What This Spin Pays.'}
           </p>
         </div>
 
@@ -2276,9 +2278,11 @@ export default function DiamondWheelPage() {
                         ? ''
                         : h.payout_unrestricted
                           ? ', Regular Chips'
-                          : (h.purchased_diamonds_used ?? 0) > 0
-                            ? ', Regular And Promo Chips'
-                            : ', Promo Chips'}
+                          : (h.purchased_diamonds_used ?? 0) <= 0 || splitsByShare === false
+                            ? ', Promo Chips'
+                            : splitsByShare
+                              ? ', Regular And Promo Chips'
+                              : ''}
                     </span>
                   </span>
                   <span
