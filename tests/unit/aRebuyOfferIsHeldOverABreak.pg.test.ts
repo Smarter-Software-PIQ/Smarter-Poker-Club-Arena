@@ -31,6 +31,18 @@ const NEW_OBJECTS = MIGRATION.slice(
   MIGRATION.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_rebuy_offer_held_until'),
   MIGRATION.indexOf('DO $bodies$')
 );
+/** The field depth as it stands now: 20261227192737 counts a satellite in seats. */
+const SEATS = readFileSync(
+  resolve(
+    ROOT,
+    'supabase/migrations/20261227192737_satellite_rebuy_field_depth_counts_the_seats_its_pool_funds.sql'
+  ),
+  'utf8'
+);
+const FIELD_DEPTH = SEATS.slice(
+  SEATS.indexOf('DO $preimage$'),
+  SEATS.indexOf('-- Run the new body, reading only')
+);
 const EVENT = 'aaaaaaaa-0000-4000-8000-000000000001';
 const STUB = `
 DO $r$ BEGIN
@@ -39,7 +51,8 @@ DO $r$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
 END $r$;
 CREATE TABLE public.clubs (id uuid PRIMARY KEY, lifecycle_status text);
-CREATE TABLE public.tournaments (id uuid PRIMARY KEY, club_id uuid, status text, payout_depth_percent numeric(5,2), payout_percent smallint);
+CREATE TABLE public.tournaments (id uuid PRIMARY KEY, club_id uuid, status text, payout_depth_percent numeric(5,2), payout_percent smallint, prize_pool numeric);
+CREATE TABLE public.tournament_satellite_economic_snapshots (tournament_id uuid PRIMARY KEY, configured_seats integer, ticket_value numeric);
 CREATE TABLE public.tournament_players (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid, user_id uuid, status text, chips numeric, rebuys integer, rebuy_prompt_until timestamptz);
 CREATE TABLE public.tournament_knockout_candidates (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid, eliminated_user_id uuid, state text DEFAULT 'pending', rebuy_prompt_until timestamptz, created_at timestamptz);
 CREATE TABLE public.engine_maintenance_break (id boolean PRIMARY KEY, announced_at timestamptz, break_ends_at timestamptz, enforce_freeze boolean);
@@ -118,6 +131,7 @@ beforeAll(() => {
   started = true;
   sql(STUB);
   sql(NEW_OBJECTS);
+  sql(FIELD_DEPTH);
   sql(`INSERT INTO tournaments VALUES ('${EVENT}', NULL, 'RUNNING', NULL, 15)`);
 }, 60_000);
 afterAll(() => {
@@ -175,5 +189,30 @@ describe('a rebuy offer is held over a break', () => {
       paid_places: 28,
     });
     expect(sql(`SELECT fn_ca_rebuy_field_depth(gen_random_uuid()) IS NULL`)).toBe('t');
+  });
+
+  it('measures a satellite in the seats its pool funds, as the payer books them', () => {
+    // December 27, 12:15 PM: 28 players, 29 rebuys, a 1,039.50 pool of 100-chip seats.
+    sql(`DELETE FROM tournament_players;
+      INSERT INTO tournament_players (tournament_id, user_id, status, chips, rebuys)
+      SELECT '${EVENT}', gen_random_uuid(), CASE WHEN g <= 13 THEN 'eliminated' ELSE 'playing' END,
+             CASE WHEN g <= 13 THEN 0 ELSE 1000 END, CASE WHEN g = 1 THEN 2 ELSE 1 END
+        FROM generate_series(1, 28) g;
+      UPDATE tournaments SET payout_percent = 10, prize_pool = 1039.50`);
+    const depth = () => JSON.parse(sql(`SELECT fn_ca_rebuy_field_depth('${EVENT}')`));
+    expect(depth()).toEqual({ players_left: 15, entries: 57, paid_places: 5 });
+    sql(`INSERT INTO tournament_satellite_economic_snapshots VALUES ('${EVENT}', 1, 100)`);
+    const places = (pool: string, configured = 1) => {
+      sql(`UPDATE tournaments SET prize_pool = ${pool};
+           UPDATE tournament_satellite_economic_snapshots SET configured_seats = ${configured}`);
+      return depth().paid_places;
+    };
+    expect(depth()).toEqual({ players_left: 15, entries: 57, paid_places: 11 });
+    expect(places('1000')).toBe(10); // nothing left over, no cash place
+    expect(places('99.99')).toBe(1); // the promised seat, nothing over
+    expect(places('99.99', 0)).toBe(1); // no seat funded, the pool is one cash place
+    expect(places('NULL', 3)).toBe(3);
+    expect(places('NULL', 0)).toBe(1);
+    expect(places('9000')).toBe(28); // never more places than players
   });
 });

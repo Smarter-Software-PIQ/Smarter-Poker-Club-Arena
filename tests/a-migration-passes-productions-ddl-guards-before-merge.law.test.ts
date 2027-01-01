@@ -415,7 +415,12 @@ COMMIT;`;
     const wf = parse(
       read('.github/workflows/window-migrations-install-before-merge.yml')
     ) as Record<string, any>;
-    expect(Object.keys(wf.on)).toEqual(['pull_request_target', 'workflow_dispatch']);
+    // workflow_run (2026-12-31): a queued merge group, answered by main's copy (a-merge-group-is-rehearsed-by-mains-code).
+    expect(Object.keys(wf.on)).toEqual([
+      'pull_request_target',
+      'workflow_dispatch',
+      'workflow_run',
+    ]);
     const { capture, 'capture-guards': cg, rehearse, guards: pins } = wf.jobs;
     // What the guards read is captured in its own job: its failure makes only
     // `guards` UNKNOWN and never fails `rehearse`.

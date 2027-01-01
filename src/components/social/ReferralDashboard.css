@@ -133,7 +133,7 @@
 
 .refd-ms-reward {
   font-size: 0.7rem;
-  color: #d6ad52;
+  color: #86daff;
   font-weight: 700;
 }
 
@@ -196,5 +196,5 @@
 }
 
 [data-theme='light'] .refd-ms-reward {
-  color: #a07a1e;
+  color: #0b5c93;
 }

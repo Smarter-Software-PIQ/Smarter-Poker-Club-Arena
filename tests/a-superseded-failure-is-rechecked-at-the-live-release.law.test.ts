@@ -276,16 +276,17 @@ touch tests/e2e/recheck-scratch.ts
           ],
         })
       );
-      const run = (extra: Record<string, string>) =>
+      const run = (extra: Record<string, string>, first = false, flags: string[] = []) =>
         spawnSync(
           process.execPath,
           [
             'scripts/ci/recheck-superseded-failures.mjs',
-            '--report',
+            first ? '--start' : '--report',
             'report.json',
             '--expected',
             expected,
             '--',
+            ...flags,
           ],
           {
             cwd: dir,
@@ -311,10 +312,21 @@ touch tests/e2e/recheck-scratch.ts
       // Retention keeps newer verification source even though --expected names
       // the older runtime. A mixed ancestor can retain just its newer harness.
       align(retained, ...paths);
+      // Run 52193462141 began the late suites after production had moved.
+      // Select the live inputs before opening a fixture, and retain a real
+      // failure at that revision without retrying against the same revision.
+      const staged = git('write-tree');
+      expect(run({}, true)).toBe(0);
+      expect(readFileSync(join(dir, 'report.json.runtime'), 'utf8').trim()).toBe(live);
+      expect(git('write-tree')).toBe(staged);
+      expect(run({ REAL_DEFECT: '1' }, true)).toBe(1);
+      expect(git('write-tree')).toBe(staged);
+      expect(readFileSync(session, 'utf8')).toBe('fixture');
       expect(runAligned({})).toBe(NON_VERDICT_EXIT);
       const outstanding = join(dir, 'tests/e2e/already-present.ts');
       writeFileSync(outstanding, 'untracked');
       expect(run({})).toBe(1);
+      expect(run({}, true)).toBe(1);
       expect(readFileSync(outstanding, 'utf8')).toBe('untracked');
       rmSync(outstanding);
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'unstaged');
@@ -405,9 +417,77 @@ echo '{"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}'
       mixed.suites[0].specs[0].tests[0].results[0].errors.push({ message: 'cleanup failed' });
       writeFileSync(join(dir, 'skew.json'), JSON.stringify(mixed));
       expect(runAligned({})).toBe(REPRODUCED_EXIT);
+      // A Terms change after global setup blocked 95 routes in run 52221626345.
+      // The successor must run every route, including ones never reached.
+      const attempts = join(dir, 'attempts');
+      writeFileSync(
+        join(dir, 'scripts/ci/classify-superseded-failure.mjs'),
+        `import { existsSync } from 'node:fs';
+         const advanced = existsSync('attempts') && !process.env.STABLE;
+         console.log(JSON.stringify({actual: advanced ? '${newer}' : '${expected}'}));
+         process.exit(advanced ? 3 : 1);`
+      );
+      writeFileSync(
+        npx,
+        `#!/bin/sh
+echo "$LIVE_SHA $*" >> attempts
+echo '{"stats":{"expected":22,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}' > "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+if [ -n "$SKIPPED" ]; then echo '{"stats":{"expected":0,"skipped":22}}' > "$PLAYWRIGHT_JSON_OUTPUT_NAME"; fi
+[ "$LIVE_SHA" = "${newer}" ] && [ -z "$REAL_DEFECT" ]
+`
+      );
+      const routes = ['tests/e2e/routes', '--output=test-results/sweep'];
+      for (const [env, exit, count] of [
+        [{ STABLE: '1' }, 1, 1],
+        [{ REAL_DEFECT: '1' }, 1, 2],
+        [{ SKIPPED: '1' }, 1, 2],
+        [{}, 0, 2],
+      ] as const) {
+        rmSync(attempts, { force: true });
+        expect(run(env, true, routes)).toBe(exit);
+        const lines = readFileSync(attempts, 'utf8').trim().split('\n');
+        expect(lines).toHaveLength(count);
+        expect(lines[0]).toContain('--max-failures=3');
+        if (count === 2) {
+          expect(lines[1]).toBe(
+            `${newer} playwright test tests/e2e/routes --output=test-results/sweep-successor --max-failures=3`
+          );
+          expect(readFileSync(join(dir, 'report.json.runtime'), 'utf8').trim()).toBe(newer);
+        }
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('pins the late journeys and sweep and rechecks against the runtime each tested', () => {
+    const run = WORKFLOW.slice(
+      WORKFLOW.indexOf('run_suite () {'),
+      WORKFLOW.indexOf('run_suite customization-realtime.json')
+    );
+    expect(run).toContain(
+      'gameplay-hero-celebration.json|table-management.json|daily-missions.json|sweep.json)'
+    );
+    expect(run).toContain('recheck-superseded-failures.mjs --start "e2e-report/$json"');
+    expect(run).toContain('read -r suite_sha < "$receipt" || return 1');
+    expect(run).toContain('--expected "$suite_sha" -- $flags');
+    expect(run).toContain('started at $suite_sha');
+    expect(run).toMatch(/tests\/e2e\/routes .*then\s+return "\$suite_rc"/);
+  });
+
+  it('aligns the single-use iPhone journey before acceptance and propagates its exit', () => {
+    const step = WORKFLOW.slice(
+      WORKFLOW.indexOf('id: first_run\n'),
+      WORKFLOW.indexOf('Hard-delete the isolated first-run')
+    );
+    expect(step).toContain('LIVE_SHA: ${{ steps.live.outputs.sha }}');
+    expect(step).toContain('recheck-superseded-failures.mjs --start "$report"');
+    expect(step).toContain('-- tests/e2e/production-first-run-iphone.spec.ts');
+    expect(step).toContain(
+      '--project=webkit-first-run --reporter=line,json --workers=1 --retries=0 || status=$?'
+    );
+    expect(step).toContain('first-run-iphone.json (started at $runtime)');
+    expect(step).toContain('exit "$status"');
   });
 
   it('every superseded classification in post-deploy-e2e.yml goes through the re-check', () => {

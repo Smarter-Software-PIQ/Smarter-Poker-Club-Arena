@@ -69,13 +69,13 @@ export default function EntriesTab({
   const noteColorFor = useNoteMarkerLookup();
 
   /**
-   * Registration order, strictly ascending.
+   * Registration order, newest-first (owner December 27, 2026).
    *
-   * Rows that carry a timestamp sort by it. Rows that do not, such as legacy rows,
-   * sort AFTER them, holding the
-   * order the page gave us (which is itself `.order('registered_at')`) and
-   * falling back to id only to break a genuine tie. The list therefore never
-   * jumbles: it either knows the times or it trusts the order it was handed.
+   * Showing the most recent registrations at the top keeps newly-arriving
+   * direct buy-ins and satellite qualifiers naturally interleaved at first
+   * glance instead of clustering hours-old satellite winners across the top
+   * screen. Rows without a timestamp sort after timestamped rows with
+   * deterministic tie-breaking.
    */
   const ordered = useMemo(() => {
     const withIndex = entries.map((entry, index) => {
@@ -86,7 +86,7 @@ export default function EntriesTab({
 
     withIndex.sort((a, b) => {
       if (a.ms !== null && b.ms !== null) {
-        if (a.ms !== b.ms) return a.ms - b.ms;
+        if (a.ms !== b.ms) return b.ms - a.ms;
         return a.index - b.index;
       }
       if (a.ms !== null) return -1;
@@ -99,16 +99,15 @@ export default function EntriesTab({
   }, [entries]);
 
   /**
-   * Re-entries. `tournament_players` carries
-   * UNIQUE(tournament_id, user_id), so a second row for the same player cannot
-   * exist today — this marks the later rows the moment that constraint is
-   * relaxed for a genuine re-entry event, so the list is never misread as
-   * showing the same person twice by mistake.
+   * Re-entries. Evaluated in chronological ascending order so the player's
+   * later re-entry row (not their opening entry) carries the re-entry mark
+   * even though the register renders newest-first.
    */
   const reentryIds = useMemo(() => {
     const seen = new Set<string>();
     const later = new Set<string>();
-    for (const entry of ordered) {
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const entry = ordered[i];
       if (!entry.user_id) continue;
       if (seen.has(entry.user_id)) later.add(entry.id);
       else seen.add(entry.user_id);

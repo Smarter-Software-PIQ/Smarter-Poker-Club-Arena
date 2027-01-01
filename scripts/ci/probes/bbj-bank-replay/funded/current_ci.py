@@ -202,9 +202,15 @@ def checkout_identity(git):
     return head, parents
 
 
-def timing_url(current):
+# GitHub answers 502, every time, to a hundred jobs of some restarted runs, and never to thirty (January 1, 2027).
+# This step then failed on every restart, so a failed accounting run could not be repaired by running it again.
+JOBS_A_PAGE = 30
+
+
+def timing_url(current, page=1):
     return ('https://api.github.com/repos/' + current['repository'] + '/actions/runs/' +
-            current['run_id'] + '/attempts/' + current['run_attempt'] + '/jobs?per_page=100')
+            current['run_id'] + '/attempts/' + current['run_attempt'] + '/jobs?per_page=' + str(JOBS_A_PAGE) +
+            ('' if page == 1 else '&page=' + str(page)))
 
 
 def timing_observation(current, response, now):
@@ -274,15 +280,31 @@ def produce_job_timing(repository, output):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *arguments, **keywords):
             raise RuntimeError('Timing metadata redirect refused')
-    request = urllib.request.Request(timing_url(current),headers={
-        'Accept':'application/vnd.github+json','Authorization':'Bearer ' + token,
-        'X-GitHub-Api-Version':'2022-11-28'})
-    try:
+    def read_page(page):
+        request = urllib.request.Request(timing_url(current,page),headers={
+            'Accept':'application/vnd.github+json','Authorization':'Bearer ' + token,
+            'X-GitHub-Api-Version':'2022-11-28'})
         with urllib.request.build_opener(NoRedirect()).open(request,timeout=30) as response:
             require(response.status == 200, 'Timing metadata response refused')
-            raw = response.read(2 * 1024 * 1024 + 1)
-            require(len(raw) <= 2 * 1024 * 1024, 'Timing metadata response exceeds bound')
-        selected, timing = timing_observation(current,json.loads(raw),time.time())
+            body = response.read(2 * 1024 * 1024 + 1)
+            require(len(body) <= 2 * 1024 * 1024, 'Timing metadata response exceeds bound')
+        return body
+    try:
+        raw = read_page(1)
+        observed = json.loads(raw)
+        # Each page is asked once. A count that changes between pages is an incomplete answer, refused below.
+        for page in range(2, 5):
+            if not (type(observed) is dict and type(observed.get('jobs')) is list and
+                    type(observed.get('total_count')) is int and
+                    len(observed['jobs']) == (page - 1) * JOBS_A_PAGE < observed['total_count'] <= 100):
+                break
+            body = read_page(page)
+            more = json.loads(body)
+            require(type(more) is dict and type(more.get('jobs')) is list and
+                    more.get('total_count') == observed['total_count'], 'Incomplete current-attempt job response')
+            observed['jobs'] += more['jobs']
+            raw += body
+        selected, timing = timing_observation(current,observed,time.time())
     except BaseException as error:
         # Never put HTTP headers, token, response body or server error details in logs.
         reason = timing_refusal_reason(error)

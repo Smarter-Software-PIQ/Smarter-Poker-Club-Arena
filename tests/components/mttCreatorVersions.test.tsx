@@ -34,7 +34,7 @@ it('imports only versioned, scoped, structurally valid copies', () => {
     mttArtwork: { theme: 'nightly' },
     format: 'mtt_freezeout',
     levels: [{ level: 1, smallBlind: 5, bigBlind: 10, ante: 0, durationMinutes: 10 }],
-    payoutPercent: 15,
+    payoutPercent: 10,
     lateRegLevels: '0',
   };
   const raw = JSON.stringify({ version: 1, scope: 'test', draft });

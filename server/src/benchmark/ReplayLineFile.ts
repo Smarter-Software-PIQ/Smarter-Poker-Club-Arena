@@ -26,7 +26,11 @@ export class ReplayLineFile {
   private size = 0;
   private count = 0;
 
-  constructor(private readonly out: string) {
+  /** `seen` looks at each line as it passes; it keeps none. */
+  constructor(
+    private readonly out: string,
+    private readonly seen?: (line: unknown) => void
+  ) {
     this.body = `${out}.body`;
     this.fd = openSync(this.body, 'w');
   }
@@ -37,6 +41,7 @@ export class ReplayLineFile {
   }
 
   add(line: unknown): void {
+    this.seen?.(line);
     const text = `${JSON.stringify(line)}\n`;
     this.piece.push(text);
     this.size += text.length;

@@ -79,6 +79,43 @@ import { sharedPopupFixture } from './helpers/shared-popup-fixture.mjs';
 import { stackedLobbyDoorsFixture } from './helpers/stacked-lobby-doors-fixture.mjs';
 import { dismissClubEntryMessage } from './global-setup';
 
+import { blockLobbyAdmissions } from './support/blockLobbyAdmissions';
+
+test('read-only lobby checks stop admission before it reaches the server and keep reads', async ({
+  page,
+}) => {
+  const delivered: string[] = [];
+  await page.route('https://lobby.invalid/**', async (route) => {
+    delivered.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ body: 'ok', contentType: 'text/html' });
+  });
+  await page.goto('https://lobby.invalid/');
+  const attempts = await blockLobbyAdmissions(page);
+  for (const method of [
+    'fn_cash_game_join',
+    'atomic_table_buyin',
+    'fn_lightning_join',
+    'fn_lightning_buy_in',
+    'fn_cash_effective_buyin',
+  ]) {
+    const path = '/rest/v1/rpc/' + method;
+    const result = await page.evaluate(async (path) => {
+      try {
+        return await (await fetch(path + '?select=*', { method: 'POST' })).text();
+      } catch {
+        return 'blocked';
+      }
+    }, path);
+    if (method === 'fn_cash_effective_buyin') expect(result).toBe('ok');
+    else {
+      expect(result).toBe('blocked');
+      expect(attempts.at(-1)).toBe(path);
+    }
+  }
+  expect(delivered).toEqual(['/', '/rest/v1/rpc/fn_cash_effective_buyin']);
+  expect(attempts).toHaveLength(4);
+});
+
 const css = (p: string) => readFileSync(p, 'utf8');
 
 test('Every tournament tab has a complete tappable chrome face', async ({ page }) => {
@@ -1304,6 +1341,12 @@ for (const width of [375, 390]) {
 // The Messenger producer can offer a room taller than the space remaining
 // above the footer. The toast consumer must honor both bounds at 200% text.
 test.describe('notification reflow above Messenger and navigation', () => {
+  // Use the deployed Latin 600 face without a third-party request competing
+  // with the scroll and click budget (run 52225819255).
+  // https://ca-static.smarter.poker/fonts/rajdhani-v17-LDI2apCSOBg7S-QT7pbYF_Oreec.woff2
+  const rajdhani = readFileSync(
+    'tests/e2e/fixtures/notification-font/rajdhani-600-latin.woff2'
+  ).toString('base64');
   for (const [width, height] of [
     [320, 568],
     [393, 852],
@@ -1321,14 +1364,25 @@ test.describe('notification reflow above Messenger and navigation', () => {
           'Streak Freeze Protection Is Ready And The Protected Date Remains Visible After Reload Across Every Open Club Arena Challenge Window',
         ];
         await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
-          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600&family=Roboto+Condensed:wght@600&display=swap"><style>${css('src/components/common/Toast.css')}</style>
+          <style>@font-face{font-family:Rajdhani;font-weight:600;src:url(data:font/woff2;base64,${rajdhani}) format('woff2')}
+          ${css('src/components/common/Toast.css')}</style>
           <body data-toast-theme="daily-missions-casino" style="--bottom-nav-clearance:72px;--sp-messenger-toast-clearance:${messengerActive ? bottom : 0}px;--sp-messenger-toast-room:${room}px">
           <div class="toast-container">${messages.map((message) => `<div class="toast toast--success"><span class="toast__icon"></span><span class="toast__message">${message}</span><button class="toast__close" aria-label="Dismiss Notification">X</button></div>`).join('')}</div></body>`);
         await page.evaluate(() => {
           document.documentElement.style.fontSize = '200%';
         });
-        await documentFontsReady(page);
         const stack = page.locator('.toast-container');
+        const loaded = await stack.evaluate(async (node) => {
+          const faces = await document.fonts.load('600 28px Rajdhani', 'Daily Mission');
+          await document.fonts.ready;
+          await Promise.all(
+            Array.from(node.querySelectorAll('.toast')).flatMap((toast) =>
+              toast.getAnimations().map((animation) => animation.finished)
+            )
+          );
+          return faces.map((face) => face.status);
+        });
+        expect(loaded).toEqual(['loaded']);
         const geometry = await stack.evaluate((node) => {
           const box = node.getBoundingClientRect();
           return {
@@ -1350,10 +1404,6 @@ test.describe('notification reflow above Messenger and navigation', () => {
     }
   }
 });
-
-async function documentFontsReady(page: Page) {
-  await page.evaluate(() => document.fonts.ready);
-}
 
 import { registerMobileActionStripCases } from './support/mobileActionStripCases';
 registerMobileActionStripCases();
@@ -1394,4 +1444,129 @@ test('arena and live-table drawers keep the same phone scale and reachable Close
   expect((await close.boundingBox())!.height / scale).toBeGreaterThanOrEqual(43.9);
   await close.click();
   await expect(page.locator('.table-menu__dropdown')).toHaveCount(0);
+});
+
+test('Phone rankings clear the close control and the ordinary share buttons', async ({ page }) => {
+  const styles = [
+    'src/components/lobby/ArenaWorkspace.css',
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/styles/tournament-lobby-3d.css',
+    'src/components/tournament/details/RankingTab.css',
+    'src/pages/tournament/TournamentLobbySmarterDesign.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 375, 430]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}${styles}</style>
+ <section class="tournament-details arena-workspace console-lobby" style="--details-h:600px">
+ <button class="details-close">X</button><header class="details-header"><h1 class="tournament-name">Satellite Winner</h1></header>
+ <div class="details-content"><div class="tl-panel rk-panel"><div class="tl-stat-grid rk-stats">${['280', '79.9K', '2.38M'].map((v) => '<div class="tl-stat"><span class="tl-stat__value">' + v + '</span></div>').join('')}</div></div></div>
+ <div class="details-footer"><button class="btn btn-share">Share</button><button aria-label="Export Tournament Graphic">Graphic</button></div></section>`);
+    const box = (s: string) => page.locator(s).boundingBox();
+    const close = await box('.details-close'),
+      header = await box('.details-header'),
+      title = await box('.tournament-name'),
+      footer = await box('.details-footer'),
+      content = await box('.details-content');
+    expect(close!.y).toBeGreaterThanOrEqual(header!.y);
+    expect(close!.y + close!.height).toBeLessThanOrEqual(header!.y + header!.height);
+    expect(title!.x + title!.width).toBeLessThanOrEqual(close!.x);
+    expect(content!.y + content!.height).toBeLessThanOrEqual(footer!.y + 1);
+    await expect(page.locator('.details-footer')).toHaveCSS('outline-style', 'none');
+    await expect(page.locator('.details-footer')).toHaveCSS('border-top-width', '0px');
+    const buttons = await page
+      .locator('.details-footer button')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().width));
+    expect(buttons[0]).toBeGreaterThan(44);
+    expect(buttons[1]).toBeCloseTo(buttons[0], 0);
+    for (const value of await page.locator('.tl-stat__value').all()) {
+      expect(
+        await value.evaluate((el) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          const t = r.getBoundingClientRect(),
+            p = el.parentElement!.getBoundingClientRect();
+          return t.left >= p.left - 1 && t.right <= p.right + 1;
+        })
+      ).toBe(true);
+    }
+  }
+});
+
+test('Phone membership offers fit on one line and player groups have one frame', async ({
+  page,
+}) => {
+  const styles = [
+    'src/components/lobby/ClubPromotionsPill.css',
+    'src/components/lobby/ClubMembershipCard.css',
+    'src/pages/ClubMembersPage.css',
+    'src/components/lobby/ArenaWorkspace.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;padding:10px;--sd-body-outline:2px solid silver}.arena-workspace :is(.members-console,.members-list,.arena-case){outline:var(--sd-body-outline)}${styles}</style>
+<main class="club-home" data-membership><a class="lobby-club-promotions-pill"><span class="lobby-icon lobby-icon--gift" style="width:32px"></span><span class="lobby-club-promotions-pill__copy"><span class="lobby-club-promotions-pill__label">Club Promotions</span><span class="lobby-club-promotions-pill__sub">View Offers And Bonuses</span></span><span class="lobby-club-promotions-pill__cta">Open</span></a></main>
+<main class="arena-workspace club-members-page members-simple"><section class="members-console"><label class="members-search">Find A Player</label></section><section class="members-list"><div class="member-row">Player</div></section>
+<section class="arena-case"><div class="arena-case">Club</div></section></main>`);
+    const sub = await page.locator('.lobby-club-promotions-pill__sub').evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return { lines: r.getClientRects().length, right: r.getBoundingClientRect().right };
+    });
+    await expect(page.locator('.lobby-club-promotions-pill__sub')).toHaveCSS(
+      'white-space',
+      'nowrap'
+    );
+    expect(sub.lines).toBe(1);
+    expect(sub.right).toBeLessThanOrEqual(
+      (await page.locator('.lobby-club-promotions-pill__cta').boundingBox())!.x
+    );
+    for (const s of ['.members-console', '.members-list', '.arena-case:has(> .arena-case)']) {
+      await expect(page.locator(s)).toHaveCSS('outline-style', 'none');
+      await expect(page.locator(s)).toHaveCSS('border-top-width', '0px');
+    }
+    await expect(page.locator('.members-search')).toHaveCSS('outline-style', 'solid');
+  }
+});
+
+test('Tournament lobby notices leave the pinned exit clear', async ({ page }) => {
+  const styles = [
+    'src/components/lobby/ArenaWorkspace.css',
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/styles/tournament-lobby-3d.css',
+    'src/pages/tournament/TournamentDetailsArena.css',
+    'src/pages/tournament/TournamentLobbySmarterDesign.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 390, 600, 1280]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const action of ['Play New Game', 'Browse Open Games', 'Try Again']) {
+      const retry = action === 'Try Again';
+      const close = '<button class="details-close">X</button>';
+      await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}${styles}</style>
+      <section class="tournament-details arena-workspace console-lobby">
+        ${retry ? '' : close}
+        <div class="tournament-recovery-notice arena-ledger-row ${retry ? '' : 'tournament-recovery-notice--next-game'}">
+          <p>${retry ? 'Could not load the tournament.' : 'This Game Is Full And Already Started. A New One Is Open Now.'}</p>
+          <div class="arena-switch arena-ops-primary tournament-recovery-notice__keys"><button>${action}</button></div>
+        </div>${retry ? close : ''}
+      </section>`);
+      const exit = await page.locator('.details-close').boundingBox();
+      const button = await page.getByRole('button', { name: action }).boundingBox();
+      // WebKit can project a 44px CSS box as 43.999939 viewport pixels.
+      // Measure the layout width before projection, and separation after it.
+      const layoutWidth = await page
+        .locator('.details-close')
+        .evaluate((el) => parseFloat(getComputedStyle(el).width));
+      expect(layoutWidth).toBeGreaterThanOrEqual(44);
+      expect(button!.x + button!.width, action + ' at ' + width).toBeLessThanOrEqual(exit!.x - 4);
+      await page.getByRole('button', { name: action }).click({ trial: true, timeout: 2000 });
+    }
+  }
 });

@@ -61,7 +61,7 @@ export async function loadTable(tableId: string, closureOperationId?: string) {
       // RAKE-AUDIT 2026-07-24: bbj_percent added — the FIX-A2 BBJ gate reads
       // tableInfo.bbj_percent, but this select never fetched it, so the gate
       // saw `undefined ?? 0` and disabled the BBJ fee on every table.
-      'id, club_id, union_id, status, is_deleted, is_template, arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id, default_rake_percent, rake_cap), small_blind, big_blind, game_variant, max_players, ante, game_type, tournament_id, action_time_seconds, rake_percent, rake_cap_bb, big_blind_ante_enabled, straddle_enabled, straddle_type, max_straddles, auto_utg_straddle, voluntary_straddle, run_it_twice_enabled, run_it_twice, allow_run_it_twice, insurance_enabled, auto_muck_enabled, show_hand_enabled, allow_rabbit_hunt, disconnect_timeout_seconds, max_consecutive_timeouts, prefer_check_over_fold, time_bank_max_uses, time_bank_enabled, ante_enabled, bomb_pot_enabled, bomb_pot_frequency, bomb_pot_ante_multiplier, bomb_pot_double_board, bomb_pot_board_count, bomb_pot_trigger_mode, bomb_pot_interval_seconds, bomb_pot_min_players, bomb_pot_ante_fixed, bomb_pot_variant, bomb_pot_next_due_at, bomb_pot_sched_state, bomb_pot_button_policy, bomb_pot_announce_seconds, wait_for_big_blind, seven_deuce_enabled, seven_deuce_amount, name, min_buy_in, max_buy_in, bbj_percent, all_in_or_fold, auto_start_players, run_it_mode, is_anonymous, ban_chat, restrict_observers, cap_enabled, cap_bb, pineapple_holdem, nit_game, maintain_percent_min, maintain_hands, career_percent_min, cluster_id, role, main_index, lifecycle, dealing_halted_at, dealing_halted_reason'
+      'id, club_id, union_id, status, is_deleted, is_template, arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id, default_rake_percent, rake_cap, bbj_rake_enabled), small_blind, big_blind, game_variant, max_players, ante, game_type, tournament_id, action_time_seconds, rake_percent, rake_cap_bb, big_blind_ante_enabled, straddle_enabled, straddle_type, max_straddles, auto_utg_straddle, voluntary_straddle, run_it_twice_enabled, run_it_twice, allow_run_it_twice, insurance_enabled, auto_muck_enabled, show_hand_enabled, allow_rabbit_hunt, disconnect_timeout_seconds, max_consecutive_timeouts, prefer_check_over_fold, time_bank_max_uses, time_bank_enabled, ante_enabled, bomb_pot_enabled, bomb_pot_frequency, bomb_pot_ante_multiplier, bomb_pot_double_board, bomb_pot_board_count, bomb_pot_trigger_mode, bomb_pot_interval_seconds, bomb_pot_min_players, bomb_pot_ante_fixed, bomb_pot_variant, bomb_pot_next_due_at, bomb_pot_sched_state, bomb_pot_button_policy, bomb_pot_announce_seconds, wait_for_big_blind, seven_deuce_enabled, seven_deuce_amount, name, min_buy_in, max_buy_in, bbj_percent, all_in_or_fold, auto_start_players, run_it_mode, is_anonymous, ban_chat, restrict_observers, cap_enabled, cap_bb, pineapple_holdem, nit_game, maintain_percent_min, maintain_hands, career_percent_min, cluster_id, role, main_index, lifecycle, dealing_halted_at, dealing_halted_reason'
     )
     .eq('id', tableId)
     .maybeSingle();
@@ -111,11 +111,12 @@ export async function loadTable(tableId: string, closureOperationId?: string) {
   return { ...data, arena, club_rake_defaults: clubRakeDefaultsFromArena(data.arena), ...kill };
 }
 
-/** The club's rake defaults (clubs.default_rake_percent / rake_cap / union_id), as one row says them. */
+/** The club's rake defaults (clubs.default_rake_percent / rake_cap / union_id / bbj_rake_enabled), as one row says them. */
 export interface ClubRakeDefaults {
   rakePercent: number | null;
   rakeCapBB: number | null;
   unionId?: string | null;
+  bbjRakeEnabled?: boolean | null;
 }
 
 /**
@@ -135,6 +136,7 @@ export function clubRakeDefaultsFromArena(raw: unknown): ClubRakeDefaults | null
     rakePercent: num(club.default_rake_percent),
     rakeCapBB: num(club.rake_cap),
     unionId: (club.union_id as string | null | undefined) ?? null,
+    bbjRakeEnabled: typeof club.bbj_rake_enabled === 'boolean' ? club.bbj_rake_enabled : null,
   };
 }
 
@@ -315,6 +317,21 @@ export async function loadSeatedPlayers(tableId: string) {
     warmReconnectFor(out);
     return out;
   }
+  /* THE FALLBACK IS FOR AN EMBED THAT CANNOT BE RESOLVED, NOT FOR A READ THAT
+     DID NOT ANSWER (Nightly 35K, 2026-12-30). This branch used to take every
+     error: on the night an event's database lane was full, the embedded read
+     ran out its deadline (`supabase_timeout`) and the answer was two MORE
+     reads into the same full lane, 711 times in 25 minutes. Three calls where
+     there had been one, exactly when the lane had no room for one. The
+     two-step read exists for a PostgREST that cannot resolve the embedding
+     (PGRST20x, a schema-cache reload mid-flight), and that is now the only
+     thing that reaches it. A deadline, a dropped connection or a gateway
+     error fails this one read; every caller already holds its previous roster
+     and comes back on its own clock (the deal's step budget, the wait loop's
+     five-second sweep), which is one read later, not two reads now. */
+  if (!rosterEmbedUnavailable(embedded.error)) {
+    throw new Error('loadSeatedPlayers failed for ' + tableId + ': ' + embedded.error.message);
+  }
   reportError(
     new Error(
       `loadSeatedPlayers: embedded roster read failed for ${tableId} (${embedded.error.message}); using the two-step read`
@@ -347,6 +364,17 @@ export async function loadSeatedPlayers(tableId: string) {
     .map((seat) => seatedPlayerFrom(seat, profileMap.get(seat.user_id)!));
   warmReconnectFor(out);
   return out;
+}
+
+/**
+ * True only when PostgREST says it cannot resolve the embedded relation: the
+ * PGRST20x family (PGRST200 no relationship in the schema cache, PGRST201
+ * ambiguous, PGRST202/204 a cache that has not caught up). Everything else,
+ * a deadline and a network failure included, is a read that did not answer.
+ */
+export function rosterEmbedUnavailable(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? '');
+  return code.startsWith('PGRST20');
 }
 
 /**
@@ -623,6 +651,17 @@ export async function updateTableStatus(
   }
 }
 
+const TABLE_UNLOCK_LANE_RETRY_MS = [150, 450, 1_000] as const;
+
+function isRetryableTableUnlockLaneError(
+  error: { code?: unknown; message?: unknown } | null | undefined
+): boolean {
+  if (!error) return false;
+  const code = typeof error.code === 'string' ? error.code : '';
+  const msg = typeof error.message === 'string' ? error.message : '';
+  return code === '55P03' || code === '40001' || msg.includes('F06_RETRY_CANONICAL_LANE');
+}
+
 /**
  * Read the active seats and stored summary in one database snapshot. A stable
  * table needs no second HTTP request. Changed summaries still use the database
@@ -649,19 +688,59 @@ export async function reconcileTableSeatCount(
   }
   const count = data.seats.length;
   const status = count >= 2 ? 'running' : 'waiting';
-  if (data.current_players !== count || data.status !== status) {
+  const countChanged = data.current_players !== count;
+  const statusChanged = data.status !== status;
+  if (countChanged || statusChanged) {
     if (!canMutate()) return null;
-    const { error: updateError } = await supabase
-      .from('tables')
-      .update({ current_players: count, status })
-      .eq('id', tableId)
-      .neq('status', 'closed')
-      .or(tableCountChangedFilter({ current_players: count, status }));
+    // When only `current_players` drifted (`status` already matches), send a
+    // counter-only patch so trigger `a00_f06_lifecycle` (`f06_table_guard`)
+    // never invokes `f06_try_lane` against active tournament hand/sweep locks.
+    const patch: { current_players: number; status?: string } = statusChanged
+      ? { current_players: count, status }
+      : { current_players: count };
+    let updateError: { code?: string; message: string } | null = null;
+    for (let attempt = 0; ; attempt++) {
+      if (!canMutate()) return null;
+      const res = await supabase
+        .from('tables')
+        .update(patch)
+        .eq('id', tableId)
+        .neq('status', 'closed')
+        .or(tableCountChangedFilter(patch));
+      updateError = res.error;
+      if (
+        !updateError ||
+        !isRetryableTableUnlockLaneError(updateError) ||
+        attempt >= TABLE_UNLOCK_LANE_RETRY_MS.length
+      ) {
+        break;
+      }
+      const delayMs = TABLE_UNLOCK_LANE_RETRY_MS[attempt]! + Math.floor(Math.random() * 60);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
     if (updateError) {
-      reportError(
-        new Error(`table_unlock: summary update failed (${updateError.message})`),
-        'ServerTableEngine.table_unlock_update_failed'
-      );
+      if (isRetryableTableUnlockLaneError(updateError)) {
+        // An exclusive tournament break/elimination lock outlasted the retry
+        // window: keep `current_players` accurate without `status` (which skips
+        // `f06_try_lane`), and honor `aRequestedRetryIsNotAFailure` rather than
+        // paging `table_unlock_update_failed` for a requested lane retry.
+        if (countChanged && statusChanged && canMutate()) {
+          await supabase
+            .from('tables')
+            .update({ current_players: count })
+            .eq('id', tableId)
+            .neq('status', 'closed')
+            .or(tableCountChangedFilter({ current_players: count }));
+        }
+        console.warn(
+          `[ServerTableEngine:${tableId}] table_unlock status update deferred by tournament lane lock (${updateError.message})`
+        );
+      } else {
+        reportError(
+          new Error(`table_unlock: summary update failed (${updateError.message})`),
+          'ServerTableEngine.table_unlock_update_failed'
+        );
+      }
     }
   }
   return count;

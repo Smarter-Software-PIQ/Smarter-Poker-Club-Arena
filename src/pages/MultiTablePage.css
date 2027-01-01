@@ -1169,7 +1169,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   text-align: center;
   font-size: 0.8rem;
   font-weight: 800;
-  color: #facc15;
+  color: #86daff;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1347,7 +1347,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   text-align: right;
   font-size: 0.78rem;
   font-weight: 800;
-  color: #facc15;
+  color: #86daff;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1559,9 +1559,9 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   padding: 5px 10px;
   border-radius: 999px;
   background: rgba(12, 18, 30, 0.94);
-  border: 1px solid rgba(251, 191, 36, 0.55);
+  border: 1px solid rgba(134, 218, 255, 0.55);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-  color: #fef3c7;
+  color: #86daff;
   font-size: 12px;
   font-weight: 700;
 }

@@ -37,10 +37,11 @@
  *      step summary name the tests and both SHAs.
  *
  * usage: recheck-superseded-failures.mjs --report <playwright.json> --expected <sha>
+ *   recheck-superseded-failures.mjs --start <report> --expected <sha> -- <specs and flags>
  *        [--build-info <file>] -- <playwright flags (project, reporter, workers)>
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const NON_VERDICT_EXIT = 3;
@@ -75,6 +76,9 @@ export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED
 export function recheckEnv(env, live) {
   const out = { ...env };
   for (const name of CLIENT_RELEASE_ENV) if (out[name]) out[name] = live;
+  // The question here is the release production serves NOW, so the browsers
+  // must follow the public address, not the release the first run was kept on.
+  delete out.CA_PINNED_CLIENT_RELEASE;
   return out;
 }
 
@@ -199,23 +203,113 @@ function classify(expected, buildInfo) {
   return { status: cls.status, live };
 }
 
+function preserveInputs(expected) {
+  // --expected is the runtime, not necessarily the previously aligned
+  // assertions. Run 50854685609 restored an older Players spec after an
+  // unrelated recheck. The workflow stages each selected path, including
+  // mixed older assertions and newer support, so preserve that exact index.
+  execFileSync('git', ['diff', '--quiet', '--', ...RESTORED_PATHS]);
+  const untracked = execFileSync('git', [
+    'ls-files', '--others', '--exclude-standard', '--', ...RESTORED_PATHS,
+  ]);
+  if (untracked.length) {
+    throw new Error('Untracked verification inputs would be overwritten by the release recheck.');
+  }
+  const aligned = execFileSync('git', ['write-tree'], { encoding: 'utf8' }).trim();
+  function selectInputs(tree) {
+    // Restore removes tracked paths absent in the target. Overlay checkout
+    // could leak a successor-only helper into every remaining suite.
+    execFileSync(
+      'git',
+      ['restore', '--staged', '--worktree', '--source', tree, '--', ...RESTORED_PATHS],
+      { stdio: 'inherit' }
+    );
+  }
+  function restore() {
+    selectInputs(aligned);
+    execFileSync('git', ['clean', '-fdq', '--', 'tests/e2e'], { stdio: 'inherit' });
+    execFileSync('git', ['diff', '--quiet', aligned, '--', ...RESTORED_PATHS]);
+    console.log(`Restored verification inputs from aligned tree ${aligned} (runtime ${expected}).`);
+  }
+  return { selectInputs, restore };
+}
+
+// The broad sweep lasts longer than a publication. Start late journeys
+// with the same qualified inputs a recheck would select, before opening
+// a reserved account. Never change the job's original release bracket.
+function startSuite(report, expected, cls, flags, buildInfo, successor = false) {
+  const advanced = cls.status === NON_VERDICT_EXIT;
+  const runtime = advanced ? cls.live : expected;
+  const inputs = advanced ? preserveInputs(expected) : null;
+  // Run 52221626345 lost the entire shard to 95 copies of the same
+  // blocking Terms dialog. Bound the cascade. Only a proven forward
+  // publication can start a second, complete directory with fresh setup.
+  const routes = flags.includes('tests/e2e/routes');
+  let status;
+  try {
+    inputs?.selectInputs(runtime);
+    if (routes && !successor) flags = [...flags, '--max-failures=3'];
+    const run = spawnSync('npx', ['playwright', 'test', ...flags], {
+      stdio: 'inherit',
+      env: {
+        ...(advanced ? recheckEnv(process.env, runtime) : process.env),
+        PLAYWRIGHT_JSON_OUTPUT_NAME: report,
+      },
+    });
+    status = run.status ?? 1;
+  } finally {
+    inputs?.restore();
+  }
+  if (routes && !successor && status === 1 && existsSync(report)) {
+    const next = classify(runtime, buildInfo);
+    if (next.status === NON_VERDICT_EXIT && next.live !== runtime && /^[0-9a-f]{40}$/.test(next.live)) {
+      renameSync(report, report + '.interrupted');
+      summary(`Routes interrupted on \`${runtime}\`. Checking the entire directory on \`${next.live}\`.`);
+      const full = flags.map((flag) =>
+        flag.startsWith('--output=') ? flag + '-successor' : flag
+      );
+      return startSuite(report, runtime, next, full, buildInfo, true);
+    }
+  }
+  if (successor && status === 0) {
+    const { stats, errors } = JSON.parse(readFileSync(report, 'utf8'));
+    if (!(stats?.expected > 0) || stats.skipped !== 0 || stats.unexpected !== 0 ||
+        stats.flaky !== 0 || errors?.length !== 0) {
+      console.error('The successor did not prove a clean route sweep.');
+      status = 1;
+    }
+  }
+  // Publish only after restoration. A failed suite can be rechecked only
+  // against a successor of the version it actually tested.
+  writeFileSync(report + '.runtime', runtime + '\n');
+  if (advanced) summary(`Started \`${report}\` on \`${runtime}\` after \`${expected}\` was superseded. This cannot certify the earlier release.`);
+  return status;
+}
+
 function main() {
-  const { report, expected, 'build-info': buildInfo, flags } = parseArgs(process.argv.slice(2));
+  const { start, report = start, expected, 'build-info': buildInfo, flags } = parseArgs(process.argv.slice(2));
   if (!report || !/^[0-9a-f]{40}$/.test(expected || '')) {
     console.log(JSON.stringify({ verdict: 'invalid', reason: '--report and a 40-char --expected SHA are required' }));
     return 1;
   }
   const cls = classify(expected, buildInfo);
   let live = cls.live;
+  if (cls.status === NON_VERDICT_EXIT && !/^[0-9a-f]{40}$/.test(live || '')) {
+    console.log(JSON.stringify({ verdict: 'unreadable-live-sha' }));
+    return 1;
+  }
+  if (start) {
+    if (cls.status !== NON_VERDICT_EXIT && (cls.status !== 1 || live !== expected)) {
+      console.error('Unable to verify the serving release before ' + report);
+      return 1;
+    }
+    return startSuite(report, expected, cls, flags, buildInfo);
+  }
   let failed = [];
   try {
     failed = existsSync(report) ? failedTests(JSON.parse(readFileSync(report, 'utf8'))) : [];
   } catch {
     failed = [];
-  }
-  if (cls.status === NON_VERDICT_EXIT && !/^[0-9a-f]{40}$/.test(live || '')) {
-    console.log(JSON.stringify({ verdict: 'unreadable-live-sha' }));
-    return 1;
   }
   const presentAtLive = [];
   if (cls.status === NON_VERDICT_EXIT) {
@@ -238,27 +332,7 @@ function main() {
   const files = [...new Set(decision.runnable.map((t) => repoSpecPath(t.file)))];
   const grep = grepFor(decision.runnable.map((t) => t.title));
   const recheckReport = report.replace(/\.json$/, '') + '.superseded-recheck.json';
-  // --expected is the runtime, not necessarily the previously aligned
-  // assertions. Run 50854685609 restored an older Players spec after an
-  // unrelated recheck. The workflow stages each selected path, including
-  // mixed older assertions and newer support, so preserve that exact index.
-  execFileSync('git', ['diff', '--quiet', '--', ...RESTORED_PATHS]);
-  const untracked = execFileSync('git', [
-    'ls-files', '--others', '--exclude-standard', '--', ...RESTORED_PATHS,
-  ]);
-  if (untracked.length) {
-    throw new Error('Untracked verification inputs would be overwritten by the release recheck.');
-  }
-  const aligned = execFileSync('git', ['write-tree'], { encoding: 'utf8' }).trim();
-  function selectInputs(tree) {
-    // Restore removes tracked paths absent in the target. Overlay checkout
-    // could leak a successor-only helper into every remaining suite.
-    execFileSync(
-      'git',
-      ['restore', '--staged', '--worktree', '--source', tree, '--', ...RESTORED_PATHS],
-      { stdio: 'inherit' }
-    );
-  }
+  const { selectInputs, restore } = preserveInputs(expected);
   function checkRelease(release, output, requireTest = false) {
     selectInputs(release);
     const run = spawnSync(
@@ -297,10 +371,7 @@ function main() {
       }
     }
   } finally {
-    selectInputs(aligned);
-    execFileSync('git', ['clean', '-fdq', '--', 'tests/e2e'], { stdio: 'inherit' });
-    execFileSync('git', ['diff', '--quiet', aligned, '--', ...RESTORED_PATHS]);
-    console.log(`Restored verification inputs from aligned tree ${aligned} (runtime ${expected}).`);
+    restore();
   }
   if (rerunExit !== 0 && releaseChange(lastReport, live)) {
     const reason = `The release changed during verification of ${live}. No stable result for ${report}.`;

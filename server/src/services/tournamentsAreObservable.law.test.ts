@@ -23,7 +23,7 @@ vi.mock('./supabase.js', () => ({
   },
 }));
 import { supabase } from './supabase.js';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import {
   OVERDUE_START_MINUTES,
@@ -32,6 +32,8 @@ import {
   UNPAID_LOOKBACK_HOURS,
 } from './TournamentMetrics.js';
 import { HorseFleetMetrics } from './HorseFleetMetrics.js';
+import { ReplicationMetrics } from './ReplicationMetrics.js';
+import { SpinMetrics } from './SpinMetrics.js';
 
 const read = (p: string) => readFileSync(join(__dirname, p), 'utf8');
 
@@ -197,6 +199,171 @@ describe('the alert rules are wired and reference only real gauges', () => {
     ]) {
       expect(src, `${alert} exists`).toContain(`alert: ${alert}`);
     }
+  });
+
+  /**
+   * A STALE GAUGE NEVER PAGES (2026-12-31). Both collectors keep their last
+   * good snapshot when a refresh fails, so a count read before the failure
+   * stays on the scrape after the event has started, finished or been paid.
+   * The audit after a finished tournament, PLO4 Heads-Up 2, was paged as
+   * frozen found six owner-facing rules reading such a count with no
+   * freshness guard: TournamentNeverStarted, TournamentStuckCompleting,
+   * TournamentSeatlessPhantoms, TournamentCompletedUnpaid,
+   * SettlementLaneConvoy, and HorseTournamentsOverdue in alert-rules.yml.
+   *
+   * The gauges are not listed here. They are whatever each collector emits
+   * only once it holds a snapshot, so a new gauge is covered the day it is
+   * added, and every rule file in infra/monitoring is read, not only
+   * tournament-rules.yml.
+   */
+  describe('a rule that reads a kept snapshot refuses a stale one', () => {
+    const sampleNames = (lines: string[]): Set<string> =>
+      new Set(lines.filter((l) => !l.startsWith('#')).map((l) => l.split(/[ {]/)[0]));
+
+    /** Gauges a collector emits only once it holds a snapshot. */
+    const snapshotGauges = (collector: { toPrometheus(): string[] }): string[] => {
+      const cold = sampleNames(collector.toPrometheus());
+      // Any non-zero instant marks the snapshot as held; a fixed one keeps the test deterministic.
+      // A reading that was never taken is null and is not emitted, so every one of them is given.
+      const held = (collector as unknown as { snapshot: Record<string, unknown> }).snapshot;
+      for (const [key, value] of Object.entries(held)) if (value === null) held[key] = 1;
+      if (Array.isArray(held.slots))
+        held.slots = [
+          {
+            slotName: 's',
+            slotType: 'logical',
+            active: true,
+            restartLagBytes: 1,
+            flushLagBytes: 1,
+          },
+        ];
+      held.collectedAt = 1;
+      const warmLines = collector.toPrometheus();
+      const text = warmLines.join('\n');
+      return [...sampleNames(warmLines)].filter(
+        (name) => !cold.has(name) && text.includes(`# TYPE ${name} gauge`)
+      );
+    };
+
+    const monitoringDir = join(__dirname, '../../../infra/monitoring');
+    const alertRules = (): { file: string; alert: string; expr: string }[] => {
+      const out: { file: string; alert: string; expr: string }[] = [];
+      for (const file of readdirSync(monitoringDir)) {
+        if (!file.endsWith('.yml') || file.endsWith('.test.yml')) continue;
+        const src = readFileSync(join(monitoringDir, file), 'utf8');
+        for (const block of src.split(/^\s*- alert: /m).slice(1)) {
+          const expr = /^\s*expr:([\s\S]*?)^\s*(?:for|labels|annotations|keep_firing_for):/m.exec(
+            block
+          );
+          if (expr) out.push({ file, alert: block.split(/\s/)[0], expr: expr[1] });
+        }
+      }
+      return out;
+    };
+
+    const collectors = [
+      {
+        name: 'TournamentMetrics',
+        gauges: snapshotGauges(new TournamentMetrics()),
+        staleness: 'poker_tournament_metrics_stale_seconds',
+        mustInclude: [
+          'poker_tournaments_overdue_start',
+          'poker_tournaments_stuck_completing',
+          'poker_tournament_seatless_phantoms',
+          'poker_tournaments_unpaid_completed',
+          'poker_mtt_stalled_running',
+        ],
+      },
+      {
+        name: 'HorseFleetMetrics',
+        gauges: snapshotGauges(new HorseFleetMetrics()),
+        staleness: 'poker_horse_fleet_metrics_stale_seconds',
+        mustInclude: [
+          'poker_tournaments_decided_unfinished',
+          'poker_settlement_lane_waiters_oldest_ms',
+        ],
+      },
+      // 2026-12-31, second audit: the same fault in the two collectors this law did not read.
+      {
+        name: 'SpinMetrics',
+        gauges: snapshotGauges(new SpinMetrics()),
+        staleness: 'poker_spin_metrics_stale_seconds',
+        mustInclude: [
+          'poker_spin_human_oldest_wait_seconds',
+          'poker_spin_unfilled_past_window',
+          'poker_spin_unpaid_settlements',
+          'poker_spin_reveal_lag_p50_ms',
+        ],
+      },
+      {
+        name: 'ReplicationMetrics',
+        gauges: snapshotGauges(new ReplicationMetrics()),
+        staleness: 'poker_pg_replication_metrics_stale_seconds',
+        mustInclude: [
+          'poker_pg_replication_slot_active',
+          'poker_pg_replication_slot_flush_lag_bytes',
+        ],
+      },
+      // Not an engine collector: a file the health script rewrites, which keeps its last numbers
+      // when the script stops. slo-rules.yml derives one age for each family.
+      ...(['cron', 'settlement', 'money'] as const).map((family) => ({
+        name: `the ${family} health file's`,
+        gauges: [
+          ...new Set(
+            readFileSync(
+              join(__dirname, '../../scripts/collect-monitoring-health.sh'),
+              'utf8'
+            ).match(new RegExp(`\\bpoker_${family}_[a-z0-9_]+`, 'g')) ?? []
+          ),
+        ],
+        staleness:
+          family === 'money'
+            ? 'poker_money_health_stale_seconds'
+            : `poker_${family}_metrics_stale_seconds`,
+        mustInclude: {
+          cron: ['poker_cron_job_failing_of_last_20', 'poker_cron_openclaw_stale'],
+          settlement: ['poker_settlement_failure_rate', 'poker_settlement_stuck'],
+          money: ['poker_money_undeclared_triggers'],
+        }[family],
+      })),
+    ];
+
+    for (const c of collectors) {
+      it(`every rule reading a ${c.name} snapshot gauge carries its staleness guard`, () => {
+        // The derivation found the gauges; an empty list would pass anything.
+        for (const g of c.mustInclude) expect(c.gauges, `${g} is a snapshot gauge`).toContain(g);
+        expect(c.gauges).not.toContain(c.staleness);
+
+        const guard = new RegExp(`${c.staleness}\\s*<\\s*\\d+`);
+        const readers = alertRules().filter((r) =>
+          (r.expr.match(/poker_[a-z0-9_]+/g) ?? []).some((m) => c.gauges.includes(m))
+        );
+        expect(readers.length, 'the rules were found').toBeGreaterThanOrEqual(
+          c.name === "the money health file's" ? 1 : c.name.startsWith('the settlement') ? 3 : 4
+        );
+        const unguarded = readers.filter((r) => !guard.test(r.expr));
+        expect(
+          unguarded.map((r) => `${r.file}: ${r.alert}`),
+          `these rules read a kept ${c.name} snapshot and would page on a stale one; add "and ... (${c.staleness} < 600)"`
+        ).toEqual([]);
+      });
+    }
+
+    it('the six rules the 2026-12-31 audit found are guarded by name', () => {
+      const byAlert = new Map(alertRules().map((r) => [r.alert, r.expr]));
+      for (const alert of [
+        'TournamentNeverStarted',
+        'TournamentStuckCompleting',
+        'TournamentSeatlessPhantoms',
+        'TournamentCompletedUnpaid',
+        'HorseTournamentsOverdue',
+      ]) {
+        expect(byAlert.get(alert), alert).toMatch(/poker_tournament_metrics_stale_seconds < 600/);
+      }
+      expect(byAlert.get('SettlementLaneConvoy')).toMatch(
+        /poker_horse_fleet_metrics_stale_seconds < 600/
+      );
+    });
   });
 
   /**

@@ -8,6 +8,11 @@ name: Release inputs hold
 on:
   pull_request:
     branches: [main]
+    # The folders GUARDED names; nothing else can turn it red.
+    paths:
+      - 'server/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
 concurrency:
   group: release-inputs-hold-${{ github.event.pull_request.number }}
   cancel-in-progress: true

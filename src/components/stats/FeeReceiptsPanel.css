@@ -1,0 +1,44 @@
+.fee-receipts__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fee-receipts__list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  padding: 10px 0;
+}
+.fee-receipts__list li + li {
+  border-top: 1px solid #26405a;
+}
+.fee-receipts__game,
+.fee-receipts__amount {
+  color: #f1f5fc;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.fee-receipts__amount {
+  color: #8edbff;
+  font-variant-numeric: tabular-nums;
+}
+.fee-receipts__detail {
+  grid-column: 1 / -1;
+  color: #b1c8dc;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.fee-receipts__failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  color: #b1c8dc;
+  font-size: 15px;
+}
+.fee-receipts__more {
+  width: 100%;
+  margin-top: 8px;
+}

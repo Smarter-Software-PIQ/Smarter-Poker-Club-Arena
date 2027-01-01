@@ -449,7 +449,7 @@
 
 .gold-icon::before {
   content: '●';
-  color: #ffb800;
+  color: #bdd0e2;
   font-size: 1rem;
 }
 
@@ -1001,7 +1001,7 @@
 }
 
 .tournament-card__buyin {
-  color: #fbbf24;
+  color: #86daff;
   font-weight: 600;
   font-size: 0.8rem;
 }
@@ -1095,7 +1095,7 @@
 .empty-action--ghost {
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #ffce5c;
+  color: #86daff;
 }
 @media (prefers-reduced-motion: reduce) {
   /* This block covered ONE hover transform. The animations a
@@ -1192,7 +1192,7 @@
 /* P4-6: Club Header Section Depth */
 /* P4-7: Filter Tab Slide Underline */
 /* ═══════════════════════════════════════════════════════════════════════════════
-   ANIMATIONS (extracted from inline <style>)
+   ANIMATIONS (extracted from inline \3c style>)
 ═══════════════════════════════════════════════════════════════════════════════ */
 /* BBJ lobby ticker spacing (2026-08-18) */
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1732,7 +1732,7 @@
 }
 
 .lobby-resultsbar--create-only .lobby-createbtn span {
-  color: #f3d67c;
+  color: #86daff;
   font-size: 18px;
   line-height: 1;
 }

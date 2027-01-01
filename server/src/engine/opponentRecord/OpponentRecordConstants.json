@@ -1,5 +1,8 @@
 {
   "version": "fit:2026-11-04T00:00:00Z..2026-11-20T00:00:00Z:hands=19846",
+  "popVersions": {
+    "plo6": "plo6-fit:2026-11-14..2026-12-14CT:hands=4020:people=21:foldTo3Bet=plo5:degenerate-cells-dropped=1"
+  },
   "pop": {
     "vpip": {
       "nlh": {
@@ -25,6 +28,15 @@
         "cash.full.table": 0.7998496993987976,
         "cash.short.table": 0.7954545454545454,
         "cash.hu.table": 0.8102189781021898
+      },
+      "plo6": {
+        "any": 0.8508094645080947,
+        "cash.full.table": 0.8355325164938737,
+        "cash.hu.table": 0.8960244648318043,
+        "cash.short.table": 0.8548707753479126,
+        "tournament.full.table": 0.7878787878787878,
+        "tournament.hu.table": 0.8648648648648649,
+        "tournament.short.table": 0.8682170542635659
       }
     },
     "pfr": {
@@ -51,6 +63,16 @@
         "cash.full.table": 0.48847695390781565,
         "cash.short.table": 0.48119122257053293,
         "cash.hu.table": 0.5474452554744526
+      },
+      "plo6": {
+        "any": 0.16986301369863013,
+        "cash.full.table": 0.1413760603204524,
+        "cash.hu.table": 0.2874617737003058,
+        "cash.short.lightning": 0.18,
+        "cash.short.table": 0.1878727634194831,
+        "tournament.full.table": 0.18181818181818182,
+        "tournament.hu.table": 0.22297297297297297,
+        "tournament.short.table": 0.1511627906976744
       }
     },
     "rfi": {
@@ -76,6 +98,14 @@
         "cash.full.table": 0.6321446018563752,
         "cash.short.table": 0.5843621399176955,
         "cash.hu.table": 0.6593406593406593
+      },
+      "plo6": {
+        "any": 0.24490719782707107,
+        "cash.full.table": 0.22849213691026826,
+        "cash.hu.table": 0.3282828282828283,
+        "cash.short.table": 0.24543946932006633,
+        "tournament.hu.table": 0.25252525252525254,
+        "tournament.short.table": 0.20512820512820512
       }
     },
     "threeBet": {
@@ -99,6 +129,14 @@
         "cash.full.lightning": 0.5313531353135313,
         "cash.full.table": 0.34378437843784376,
         "cash.short.table": 0.33636363636363636
+      },
+      "plo6": {
+        "any": 0.056252704456945045,
+        "cash.full.table": 0.03475513428120063,
+        "cash.hu.table": 0.15675675675675677,
+        "cash.short.table": 0.0693950177935943,
+        "tournament.hu.table": 0.12121212121212122,
+        "tournament.short.table": 0.04929577464788732
       }
     },
     "foldTo3Bet": {
@@ -111,6 +149,12 @@
         "any": 0.04132231404958678
       },
       "plo5": {
+        "any": 0.020316027088036117,
+        "cash.full.lightning": 0.011627906976744186,
+        "cash.full.table": 0.024390243902439025,
+        "cash.short.table": 0.007462686567164179
+      },
+      "plo6": {
         "any": 0.020316027088036117,
         "cash.full.lightning": 0.011627906976744186,
         "cash.full.table": 0.024390243902439025,
@@ -141,6 +185,16 @@
         "cash.full.table": 0.30557208011104503,
         "cash.short.table": 0.31129653401797175,
         "cash.hu.table": 0.29545454545454547
+      },
+      "plo6": {
+        "any": 0.2280330705633532,
+        "cash.full.table": 0.22218155197657394,
+        "cash.hu.table": 0.2440087145969499,
+        "cash.short.lightning": 0.16049382716049382,
+        "cash.short.table": 0.23002958579881658,
+        "tournament.full.table": 0.12962962962962962,
+        "tournament.hu.table": 0.2967741935483871,
+        "tournament.short.table": 0.2453416149068323
       }
     },
     "foldToBet": {
@@ -166,6 +220,15 @@
         "cash.full.table": 0.457602862254025,
         "cash.short.table": 0.4375690607734807,
         "cash.hu.table": 0.37755102040816324
+      },
+      "plo6": {
+        "any": 0.3548028872848418,
+        "cash.full.table": 0.38018309100700054,
+        "cash.hu.table": 0.3191489361702128,
+        "cash.short.lightning": 0.2222222222222222,
+        "cash.short.table": 0.35789473684210527,
+        "tournament.hu.table": 0.26136363636363635,
+        "tournament.short.table": 0.2857142857142857
       }
     },
     "riverCall": {
@@ -185,6 +248,12 @@
         "cash.full.lightning": 0.41025641025641024,
         "cash.full.table": 0.2574712643678161,
         "cash.short.table": 0.3284671532846715
+      },
+      "plo6": {
+        "any": 0.39069767441860465,
+        "cash.full.table": 0.3425925925925926,
+        "cash.hu.table": 0.47297297297297297,
+        "cash.short.table": 0.3854748603351955
       }
     }
   },

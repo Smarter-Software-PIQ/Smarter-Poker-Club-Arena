@@ -23,6 +23,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -283,6 +284,30 @@ describe('MTT confirmation isolation', () => {
       expect(mocks.readBalance).not.toHaveBeenCalled();
     }
   );
+
+  it('accepts Escape on the first commit of the card before passive effects', async () => {
+    let sent = false;
+    render(
+      <Profiler
+        id="buy-in"
+        onRender={() => {
+          if (sent || !document.querySelector('.signup-modal')) return;
+          sent = true;
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+        }}
+      >
+        <SignUpHost />
+      </Profiler>
+    );
+    let decision!: Promise<boolean>;
+    await act(async () => {
+      decision = signUpDialog(request);
+    });
+    expect(sent).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await expect(decision).resolves.toBe(false);
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
 
   it('preserves fractional wallet balances and projects exactly one debit', async () => {
     mocks.readBalance.mockResolvedValue({ balance: 45.75 });

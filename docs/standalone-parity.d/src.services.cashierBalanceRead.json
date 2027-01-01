@@ -1,0 +1,9 @@
+{
+  "path": "src/services/cashierBalanceRead.ts",
+  "why": "Reads whether the club is in a union for the cashier.",
+  "standaloneGets": "More: the cashier also offers minting.",
+  "asks": {
+    "money.in_union === true": 1,
+    "money.union_id": 1
+  }
+}

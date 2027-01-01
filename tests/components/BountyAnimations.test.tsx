@@ -250,6 +250,43 @@ describe('SeatKnockout — the glove, the star, the stamp', () => {
     expect(onDone.mock.calls).toEqual([['bob']]);
   });
 
+  it('holds an obscured KO and resumes the same stamp without a second sound', () => {
+    const onDone = vi.fn();
+    const hits = [hit()];
+    const view = (paused: boolean) => (
+      <SeatKnockoutLayer hits={hits} seatPositions={SEATS} onDone={onDone} paused={paused} />
+    );
+    const { container, rerender } = render(view(true));
+    act(() => void vi.advanceTimersByTime(SKO_DURATION_MS + 50));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(soundService.playKnockoutFlurry).not.toHaveBeenCalled();
+    rerender(view(false));
+    const stamp = container.querySelector('.sko__stamp');
+    expect(stamp).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(800));
+    rerender(view(true));
+    act(() => void vi.advanceTimersByTime(SKO_DURATION_MS));
+    expect(onDone).not.toHaveBeenCalled();
+    rerender(view(false));
+    expect(container.querySelector('.sko__stamp')).toBe(stamp);
+    act(() => void vi.advanceTimersByTime(SKO_DURATION_MS - 801));
+    expect(onDone).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(2));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(soundService.playKnockoutFlurry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps two busts on one chair distinct while other chairs play together', () => {
+    const first = hit({ id: 'first' });
+    const next = hit({ id: 'next' });
+    const other = hit({ id: 'other', seatIndex: 6 });
+    const { container, rerender } = layer([first, next, other]);
+    expect(container.querySelectorAll('.sko')).toHaveLength(2);
+    expect(soundService.playKnockoutFlurry).toHaveBeenCalledTimes(2);
+    rerender(<SeatKnockoutLayer hits={[next]} seatPositions={SEATS} onDone={() => {}} />);
+    expect(soundService.playKnockoutFlurry).toHaveBeenCalledTimes(3);
+  });
+
   it('stays silent on a background table', () => {
     layer([hit()], { playSounds: false });
     act(() => {

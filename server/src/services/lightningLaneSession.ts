@@ -3,7 +3,7 @@
  *
  * Isolates per-hand Lightning operations (`fn_engine_lightning_lane`, 6 sockets,
  * 100 ms acquire) and F06 tournament dealing/continuation operations
- * (`fn_engine_f06_lane`, 8 sockets, 50 ms acquire) onto verified-TLS `pg.Pool`
+ * (`fn_engine_f06_lane`, 10 sockets, 50 ms acquire) onto verified-TLS `pg.Pool`
  * sessions (`engine_lightning_lane`), pipelining `BEGIN ... SELECT ... COMMIT`
  * in one round trip with `SET LOCAL synchronous_commit = on`, full
  * `dataActorHeaders()`, and `notifyTournamentManagerFenced` split-brain defense.
@@ -35,8 +35,10 @@ import {
   isTournamentManagerFencedError,
   notifyTournamentManagerFenced,
 } from './supabase/tournamentManagerFence.js';
+import { getEventDbPriorityOverride } from './supabase/eventDatabaseBulkhead.js';
 
 export const LIGHTNING_LANE_POOL_MAX = 6;
+export const LIGHTNING_LANE_WAITERS_MAX = 24;
 export const LIGHTNING_LANE_ACQUIRE_MS = 100;
 export const LIGHTNING_LANE_IDLE_TIMEOUT_MS = 120_000;
 export const LIGHTNING_LANE_STATEMENT_TIMEOUT_MS = 8_000;
@@ -45,8 +47,17 @@ export const LIGHTNING_LANE_SQL =
   'SELECT smarter_private.fn_engine_lightning_lane($1::text,$2::jsonb,$3::jsonb) AS result';
 export const LIGHTNING_ENTRY_BIG_BLIND_LANE_HEADER = 'x-smarter-lightning-entry-bb';
 
-export const F06_LANE_POOL_MAX = 8;
-export const F06_LANE_ACQUIRE_MS = 50;
+/* A FULL LANE IS WAITED FOR, NOT LEFT (2026-12-28). One of these calls holds its
+   connection for the 75 ms round trip and works in the database for 6. In the
+   December 27 rush (31 a second) all eight were busy for a moment again and again,
+   and a call that met a full lane was sent to the shared road at once: 4.4 of 35 a
+   second at 8:35 PM, when that road's own limiter parked them another 250 ms each.
+   Those were the late hands. A connection comes free every 15 ms, so a call now
+   takes its place in line for the F06_LANE_ACQUIRE_MS it always had. */
+export const F06_LANE_POOL_MAX = 10;
+export const F06_LANE_MIDHAND_MAX_ACTIVE = 7;
+export const F06_LANE_WAITERS_MAX = 36;
+export const F06_LANE_ACQUIRE_MS = 120;
 export const F06_LANE_IDLE_TIMEOUT_MS = LIGHTNING_LANE_IDLE_TIMEOUT_MS;
 export const F06_LANE_STATEMENT_TIMEOUT_MS = 8_000;
 export const F06_LANE_PROBE_RETRY_MS = 60_000;
@@ -71,11 +82,13 @@ const LANE_RETIRE_MAX_MS = 2_000;
 const DB_TIMEOUT_MS = resolveClientTimeoutMs();
 
 /* The money lane (2026-12-26, ./supabase/moneyLane.ts). The login may open 24
-   connections: 6 Lightning, 8 F06, 6 here. An idle connection is not
+   connections: 6 Lightning, 10 F06, 6 here (22 <= 22 Postgres memory budget,
+   leaving 2 spare slots for LANE_RETIRE_SQL turnover). An idle connection is not
    dropped after two minutes: what a purchase saves is the planning a warm
    connection has already done. LANE_CONNECTION_LIFE_MS ends it all the same. */
 export const MONEY_LANE_POOL_MAX = 6;
-export const MONEY_LANE_ACQUIRE_MS = 50;
+export const MONEY_LANE_WAITERS_MAX = 24;
+export const MONEY_LANE_ACQUIRE_MS = 120;
 export const MONEY_LANE_IDLE_TIMEOUT_MS = 1_800_000;
 /* The gateway gives a purchase the limit its function asks for (10 s or 30 s),
    inside the client's deadline. One limit here: that deadline. */
@@ -132,7 +145,14 @@ export type LightningLaneResult =
 
 export type F06LaneError =
   | { message: 'f06_lane_outcome_unknown'; code: 'F06_LANE_UNKNOWN' }
-  | { message: 'f06_lane_rolled_back'; code: 'F06_LANE_ROLLED_BACK'; sqlState: string };
+  | {
+      message: 'f06_lane_rolled_back';
+      code: 'F06_LANE_ROLLED_BACK';
+      sqlState: string;
+      sqlMessage?: string;
+      details?: string | null;
+      hint?: string | null;
+    };
 export type F06LaneResult = { data: unknown; error: null } | { data: null; error: F06LaneError };
 
 export interface LightningLaneClient {
@@ -207,6 +227,10 @@ interface LaneConfig<TError> {
   /** Written out in full so the alert that names it (DatabaseLaneClosed) can be checked against its producer. */
   readyMetricName: string;
   poolMax: number;
+  /** Calls that may wait `acquireMs` for a connection when all are busy; none when absent. */
+  waitersMax?: number;
+  /** Max sockets mid-hand continuation writes may hold at once, reserving `poolMax - midhandMaxActive` for boundary deals/allocations. */
+  midhandMaxActive?: number;
   acquireMs: number;
   statementMaxMs: number;
   /** How long a statement may wait for a lock; the login's own 4 s when absent. */
@@ -255,12 +279,26 @@ function createSharedPgLane<
   let awaitingWrapperInstall = false;
   let loggedUnavail = false;
   let active = 0;
+  let midhandActive = 0;
+  const midhandWaiters: Array<() => boolean> = [];
   let committed = 0;
   let rolledBack = 0;
   let unknown = 0;
   let admissionRefused = 0;
+  let waited = 0;
+  let expiredCheckouts = 0;
   let retired = 0;
   let retiring = false;
+  const wakeMidhandWaiters = () => {
+    while (
+      cfg.midhandMaxActive !== undefined &&
+      midhandActive < cfg.midhandMaxActive &&
+      midhandWaiters.length > 0
+    ) {
+      const next = midhandWaiters.shift();
+      if (next && next()) break;
+    }
+  };
   const endsAt = new WeakMap<LightningLaneClient, number>();
   const log = deps.log ?? ((line: string) => console.log(line));
   const safeLog = (msg: string) => {
@@ -305,19 +343,24 @@ function createSharedPgLane<
           safeLog(`[${cfg.tag}] idle socket lost; the next call reacquires a socket`)
         );
         candidate.on('connect', (socket) => socket.on('error', () => undefined));
-        for (let index = 0; index < cfg.poolMax; index++) {
-          const client = await candidate.connect();
+        const opened = candidate;
+        const warm = async (): Promise<boolean> => {
+          const client = await opened.connect();
           if (closed || stopped) {
             client.release(true);
             return false;
           }
           warmed.push(client);
           const result = await client.query(cfg.probeSql);
-          if (result.rows[0]?.ok !== true || stopped || closed) {
-            if (index === 0 && cfg.probeFirstThenRest) missingWrapper = !stopped && !closed;
-            return false;
-          }
+          return result.rows[0]?.ok === true && !stopped && !closed;
+        };
+        if (!(await warm())) {
+          if (cfg.probeFirstThenRest) missingWrapper = !stopped && !closed;
+          return false;
         }
+        // The rest together: one after another, ten would not fit the five seconds below.
+        const rest = await Promise.all(Array.from({ length: cfg.poolMax - 1 }, warm));
+        if (!rest.every(Boolean)) return false;
         pool = candidate;
         return true;
       })();
@@ -411,7 +454,7 @@ function createSharedPgLane<
   async function call(
     fn: string,
     args: Record<string, unknown>,
-    options: { entryBigBlind?: boolean } = {}
+    options: { entryBigBlind?: boolean; priority?: 'high' | 'midhand' } = {}
   ): Promise<TResult | null> {
     if (!cfg.isSupported(fn)) return null;
     const authority = currentTournamentDataAuthority();
@@ -420,7 +463,24 @@ function createSharedPgLane<
       if (cfg.countUnreadyRefusal) admissionRefused++;
       return null;
     }
-    if (active >= cfg.poolMax) {
+    const effectivePriority = options.priority ?? getEventDbPriorityOverride();
+    const rawSeq =
+      fn === 'fn_f06_retain_hand_continuation' && args.p_sequence !== undefined
+        ? Number(args.p_sequence)
+        : NaN;
+    const isBoundaryContinuationSeq = Number.isFinite(rawSeq) && rawSeq < 2;
+    const isMidhand =
+      cfg.midhandMaxActive !== undefined &&
+      (effectivePriority === 'midhand' ||
+        (effectivePriority !== 'high' &&
+          fn === 'fn_f06_retain_hand_continuation' &&
+          !isBoundaryContinuationSeq));
+    const poolOccupied = active + expiredCheckouts;
+    const effectiveOccupied = isMidhand ? poolOccupied + midhandWaiters.length : poolOccupied;
+    const full =
+      poolOccupied >= cfg.poolMax ||
+      (isMidhand && midhandActive >= (cfg.midhandMaxActive ?? Infinity));
+    if (effectiveOccupied >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
       admissionRefused++;
       return null;
     }
@@ -432,6 +492,45 @@ function createSharedPgLane<
       return null;
     }
     if (options.entryBigBlind) headers[LIGHTNING_ENTRY_BIG_BLIND_LANE_HEADER] = '1';
+    const acquireStartedAt = Date.now();
+    let midhandSlotHeld = false;
+    if (isMidhand) {
+      if (midhandActive < cfg.midhandMaxActive!) {
+        midhandActive++;
+        midhandSlotHeld = true;
+      } else {
+        const granted = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            const idx = midhandWaiters.indexOf(grant);
+            if (idx >= 0) midhandWaiters.splice(idx, 1);
+            resolve(false);
+          }, cfg.acquireMs);
+          timer.unref?.();
+          function grant(): boolean {
+            if (settled) return false;
+            settled = true;
+            clearTimeout(timer);
+            midhandActive++;
+            resolve(true);
+            return true;
+          }
+          midhandWaiters.push(grant);
+        });
+        if (!granted || stopped || disabled || pool !== selected) {
+          if (granted) {
+            midhandActive--;
+            wakeMidhandWaiters();
+          }
+          admissionRefused++;
+          return null;
+        }
+        midhandSlotHeld = true;
+      }
+    }
+    const remainingAcquireMs = Math.max(1, cfg.acquireMs - (Date.now() - acquireStartedAt));
     active++;
     let client: LightningLaneClient | null = null;
     let admitted = false;
@@ -454,8 +553,15 @@ function createSharedPgLane<
       const acquisitionBound = new Promise<null>((resolve) => {
         acquireTimer = setTimeout(() => {
           admitted = false;
+          // Timing out the caller does not cancel pg.Pool.connect(). Keep its
+          // place until the late client is returned unused or checkout fails.
+          expiredCheckouts++;
+          const settled = () => {
+            expiredCheckouts--;
+          };
+          void owned.finally(settled).catch(() => undefined);
           resolve(null);
-        }, cfg.acquireMs);
+        }, remainingAcquireMs);
         acquireTimer.unref?.();
       });
       client = await Promise.race([owned, acquisitionBound]);
@@ -465,6 +571,7 @@ function createSharedPgLane<
         return null;
       }
       const connection = client;
+      if (full) waited++;
       dispatched = true;
       const begun = connection.query(BEGIN_SQL);
       const statement = connection.query(cfg.callSql, [
@@ -533,6 +640,10 @@ function createSharedPgLane<
       if (acquireTimer) clearTimeout(acquireTimer);
       if (requestTimer) clearTimeout(requestTimer);
       active--;
+      if (midhandSlotHeld) {
+        midhandActive--;
+        wakeMidhandWaiters();
+      }
       if (client && !destroy && isSpent(client) && !retiring && !stopped && pool === selected)
         void retire(client, selected);
       else client?.release(destroy);
@@ -558,10 +669,12 @@ function createSharedPgLane<
       poolMax: cfg.poolMax,
       acquireMs: cfg.acquireMs,
       active,
+      expiredCheckouts,
       committed,
       rolledBack,
       unknown,
       admissionRefused,
+      waited,
       retired,
     };
   }
@@ -571,10 +684,12 @@ function createSharedPgLane<
     const rows: Array<[string, string, number]> = [
       ['disabled', 'gauge', disabled ? 1 : 0],
       ['active', 'gauge', active],
+      ['expired_checkouts', 'gauge', expiredCheckouts],
       ['committed_total', 'counter', committed],
       ['rolled_back_total', 'counter', rolledBack],
       ['unknown_total', 'counter', unknown],
       ['admission_refused_total', 'counter', admissionRefused],
+      ['waited_total', 'counter', waited],
       ['retired_total', 'counter', retired],
     ];
     return [
@@ -620,6 +735,7 @@ export function createLightningLaneSession(deps: {
       metricName: 'poker_lightning_lane',
       readyMetricName: 'poker_lightning_lane_ready',
       poolMax: LIGHTNING_LANE_POOL_MAX,
+      waitersMax: LIGHTNING_LANE_WAITERS_MAX,
       acquireMs: LIGHTNING_LANE_ACQUIRE_MS,
       statementMaxMs: LIGHTNING_LANE_STATEMENT_TIMEOUT_MS,
       probeSql: `SELECT current_user='${LIGHTNING_LANE_ROLE}' AND has_function_privilege('smarter_private.fn_engine_lightning_lane(text,jsonb,jsonb)','EXECUTE') AS ok`,
@@ -643,7 +759,13 @@ export function createLightningLaneSession(deps: {
     },
     deps
   );
-  return { start: s.start, call: s.call, stop: s.stop, toPrometheus: s.toPrometheus };
+  return {
+    start: s.start,
+    call: s.call,
+    stop: s.stop,
+    snapshot: s.snapshot,
+    toPrometheus: s.toPrometheus,
+  };
 }
 
 export function createF06LaneSession(deps: {
@@ -660,13 +782,15 @@ export function createF06LaneSession(deps: {
       metricName: 'poker_f06_lane',
       readyMetricName: 'poker_f06_lane_ready',
       poolMax: F06_LANE_POOL_MAX,
+      waitersMax: F06_LANE_WAITERS_MAX,
+      midhandMaxActive: F06_LANE_MIDHAND_MAX_ACTIVE,
       acquireMs: F06_LANE_ACQUIRE_MS,
       statementMaxMs: F06_LANE_STATEMENT_TIMEOUT_MS,
       probeSql: `SELECT current_user='${F06_LANE_ROLE}' AND CASE WHEN to_regprocedure('smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)') IS NOT NULL THEN has_function_privilege('smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)','EXECUTE') ELSE false END AS ok`,
       callSql: F06_LANE_SQL,
       refusalPrefix: 'F06_LANE_',
       readyMessage:
-        '[F06LaneSession] ready: dedicated verified-TLS pool, eight sockets, synchronous commit',
+        '[F06LaneSession] ready: dedicated verified-TLS pool, ten sockets, synchronous commit',
       unavailMessage:
         '[F06LaneSession] unavailable; F06 calls stay on PostgREST (probing every 60s)',
       missingMessage:
@@ -675,11 +799,18 @@ export function createF06LaneSession(deps: {
       countUnreadyRefusal: false,
       probeRetryMs: deps.probeRetryMs ?? F06_LANE_PROBE_RETRY_MS,
       unknownErr: { message: 'f06_lane_outcome_unknown', code: 'F06_LANE_UNKNOWN' },
-      rolledBackErr: (sqlState) => ({
-        message: 'f06_lane_rolled_back',
-        code: 'F06_LANE_ROLLED_BACK',
-        sqlState,
-      }),
+      rolledBackErr: (sqlState, refused) => {
+        const e = refused as { message?: unknown; detail?: unknown; hint?: unknown } | null;
+        const text = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : null);
+        return {
+          message: 'f06_lane_rolled_back',
+          code: 'F06_LANE_ROLLED_BACK',
+          sqlState,
+          ...(text(e?.message) ? { sqlMessage: text(e?.message)! } : {}),
+          details: text(e?.detail),
+          hint: text(e?.hint),
+        };
+      },
       isSupported: isF06LaneFunction,
       resolveOp: (fn) => F06_LANE_OPERATIONS[fn as F06LaneFunction],
     },
@@ -687,7 +818,11 @@ export function createF06LaneSession(deps: {
   );
   return {
     start: s.start,
-    call: (fn: string, args: Record<string, unknown>) => s.call(fn, args),
+    call: (
+      fn: string,
+      args: Record<string, unknown>,
+      options?: { priority?: 'high' | 'midhand' }
+    ) => s.call(fn, args, options),
     stop: s.stop,
     snapshot: s.snapshot,
     toPrometheus: s.toPrometheus,
@@ -717,6 +852,7 @@ export function createMoneyLaneSession(deps: {
       metricName: 'poker_money_lane',
       readyMetricName: 'poker_money_lane_ready',
       poolMax: MONEY_LANE_POOL_MAX,
+      waitersMax: MONEY_LANE_WAITERS_MAX,
       acquireMs: MONEY_LANE_ACQUIRE_MS,
       statementMaxMs: MONEY_LANE_STATEMENT_TIMEOUT_MS,
       lockMaxMs: MONEY_LANE_LOCK_TIMEOUT_MS,
@@ -828,6 +964,74 @@ export const stopMoneyLaneSession = moneySession.stop;
 export const moneyLaneSnapshot = moneySession.snapshot;
 export const moneyLaneToPrometheus = moneySession.toPrometheus;
 
+const F06_NON_CONTINUATION_ROLLBACK_RETRY_MS = [120, 350] as const;
+
+/**
+ * Translate a direct `F06LaneResult` into the PostgREST `{ data, error }` shape
+ * callers (`TournamentManagerBase`, `F06HandPermit`, `handContinuation`) expect,
+ * preserving the 5-character `SQLSTATE` (`55000`, `55P03`, `40001`, `42883`, ...)
+ * and `SQLERRM` (`F06_RETRY_CANONICAL_LANE`, ...) on confirmed `ROLLBACK` while
+ * keeping `F06_LANE_UNKNOWN` distinct for ambiguous socket failures.
+ */
+export function normalizeF06LaneResult(res: F06LaneResult): { data: any; error: any } {
+  if (res.error === null) return { data: res.data, error: null };
+  if (res.error.code === 'F06_LANE_ROLLED_BACK') {
+    return {
+      data: null,
+      error: {
+        code: res.error.sqlState,
+        message: res.error.sqlMessage || res.error.message,
+        details: res.error.details ?? null,
+        hint: res.error.hint ?? null,
+        laneCode: 'F06_LANE_ROLLED_BACK',
+        sqlState: res.error.sqlState,
+      },
+    };
+  }
+  return { data: null, error: res.error };
+}
+
+export function isRetryableF06LaneRollbackError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: unknown; message?: unknown };
+  const code = typeof e.code === 'string' ? e.code : '';
+  if (code === 'F06_LANE_UNKNOWN') return false;
+  const msg = typeof e.message === 'string' ? e.message : '';
+  return code === '55P03' || code === '40001' || msg.includes('F06_RETRY_CANONICAL_LANE');
+}
+
+function isContinuationF06Operation(fn: string): boolean {
+  return fn === 'fn_f06_retain_hand_continuation' || fn === 'fn_f06_begin_and_retain_hand';
+}
+
+export async function f06LaneCallNormalizedWithRetry(
+  name: string,
+  args: Record<string, unknown>,
+  callLane: (
+    fn: string,
+    params: Record<string, unknown>
+  ) => Promise<F06LaneResult | null> = f06LaneCall
+): Promise<{ data: any; error: any } | null> {
+  if (!isF06LaneFunction(name)) return null;
+  const maxRetries = isContinuationF06Operation(name)
+    ? 0
+    : F06_NON_CONTINUATION_ROLLBACK_RETRY_MS.length;
+  for (let attempt = 0; ; attempt++) {
+    const raw = await callLane(name, args);
+    if (raw === null) return null;
+    const normalized = normalizeF06LaneResult(raw);
+    if (
+      normalized.error === null ||
+      attempt >= maxRetries ||
+      !isRetryableF06LaneRollbackError(normalized.error)
+    ) {
+      return normalized;
+    }
+    const waitMs = F06_NON_CONTINUATION_ROLLBACK_RETRY_MS[attempt]!;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
 export async function f06LaneOrPostgrestRpc(
   name: string,
   args: Record<string, unknown>,
@@ -840,9 +1044,23 @@ export async function f06LaneOrPostgrestRpc(
     isF06LaneFunction(name) &&
     (supabase.rpc as unknown as { mock?: unknown })?.mock === undefined
   ) {
-    const direct = await f06LaneCall(name, args);
+    const direct = await f06LaneCallNormalizedWithRetry(name, args);
     if (direct !== null) return direct;
   }
-  const res = await postgrest(name, args);
-  return { data: res.data, error: res.error };
+  const maxRetries = isContinuationF06Operation(name)
+    ? 0
+    : F06_NON_CONTINUATION_ROLLBACK_RETRY_MS.length;
+  for (let attempt = 0; ; attempt++) {
+    const res = await postgrest(name, args);
+    const out = { data: res.data, error: res.error };
+    if (
+      out.error === null ||
+      attempt >= maxRetries ||
+      !isRetryableF06LaneRollbackError(out.error)
+    ) {
+      return out;
+    }
+    const waitMs = F06_NON_CONTINUATION_ROLLBACK_RETRY_MS[attempt]!;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
 }

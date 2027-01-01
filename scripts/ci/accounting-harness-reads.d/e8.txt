@@ -1,3 +1,4 @@
+scripts/ci/accounting-suites.mjs
 scripts/ci/fixtures/bbj-contribution-cover/bootstrap.sql
 scripts/ci/fixtures/hand-submission/current-cash-lease-20260918.json
 scripts/ci/fixtures/hand-submission/current-handoff-owners-20260918.json

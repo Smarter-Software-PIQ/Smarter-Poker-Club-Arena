@@ -18,14 +18,20 @@ vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
 let canManage = true;
 let permissionError: unknown = null;
-const rows = {
-  agents: [{ user_id: 'owner-1' }, { user_id: 'darth-1' }, { user_id: 'player-1' }],
+const rows: Record<string, Array<Record<string, string>>> = {
+  agents: [
+    { user_id: 'hidden' },
+    { user_id: 'owner-1' },
+    { user_id: 'darth-1' },
+    { user_id: 'player-1' },
+  ],
   club_members: [
+    { user_id: 'hidden', role: 'agent' },
     { user_id: 'owner-1', role: 'owner' },
     { user_id: 'darth-1', role: 'super_agent' },
     { user_id: 'player-1', role: 'player' },
   ],
-  profiles: [
+  ca_listed_profiles: [
     { id: 'owner-1', username: 'kingfish' },
     { id: 'darth-1', username: 'DarthBayter' },
     { id: 'player-1', username: 'GoldDigger' },
@@ -93,12 +99,15 @@ describe('Player Record: Assign To Agent', () => {
         clubId="club-1"
         userId="player-1"
         currentAgentId={null}
+        shownUplineId="owner-1"
         onAssigned={onAssigned}
       />
     );
     expect(await screen.findByText('Assign To An Agent')).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /hidden/ })).toBeNull();
     // The player is never offered as their own agent.
     expect(screen.queryByRole('option', { name: /GoldDigger/ })).toBeNull();
+    // Already with the club owner, so the owner is not a destination here.
     expect(screen.queryByRole('option', { name: /kingfish/ })).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Destination Agent'), {
@@ -133,6 +142,59 @@ describe('Player Record: Assign To Agent', () => {
     await waitFor(() => expect(reassign).toHaveBeenCalledTimes(1));
     expect(reassign.mock.calls[0][4]).toBe('owner-1');
     expect(preview).toHaveBeenCalledWith('club-1', ['player-1'], 'darth-1', 'owner-1');
+  });
+
+  // Dan, 2026-12-31: "MY ACCOUNT 'KINGFISH' IS NOT LISTED AS AN OPTION. I NEED TO
+  // SOMETIMES BE ABLE TO TRANSFER A PLAYER OR AGENT TO MY ACCOUNT."
+  it('offers the club owner first and transfers the player to the owner', async () => {
+    preview.mockResolvedValue({
+      ...review,
+      destination: { user_id: 'owner-1', name: 'kingfish', role: 'owner' },
+    });
+    render(<MemberAssignAgent clubId="club-1" userId="player-1" currentAgentId="darth-1" />);
+    expect(await screen.findByText('Transfer To Another Agent')).toBeInTheDocument();
+    const options = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual(['Select Agent', 'kingfish (Owner)']);
+    fireEvent.change(screen.getByLabelText('Destination Agent'), {
+      target: { value: 'owner-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(reassign).toHaveBeenCalledTimes(1));
+    expect(preview).toHaveBeenCalledWith('club-1', ['player-1'], 'owner-1', 'darth-1');
+    expect(reassign.mock.calls[0].slice(0, 3)).toEqual(['club-1', ['player-1'], 'owner-1']);
+    expect(reassign.mock.calls[0][4]).toBe('darth-1');
+    expect(toastSuccess).toHaveBeenCalledWith('Player Assigned To Kingfish');
+  });
+
+  it('offers an owner who holds no agents row, and never a co-owner or an admin', async () => {
+    const agents = rows.agents;
+    const members = rows.club_members;
+    const profiles = rows.ca_listed_profiles;
+    // 150 of 167 clubs: the owner has no agents row at all.
+    rows.agents = [{ user_id: 'darth-1' }, { user_id: 'co-1' }, { user_id: 'admin-1' }];
+    rows.club_members = [
+      ...members,
+      { user_id: 'co-1', role: 'co_owner' },
+      { user_id: 'admin-1', role: 'admin' },
+    ];
+    rows.ca_listed_profiles = [
+      ...profiles,
+      { id: 'co-1', username: 'CoOwner' },
+      { id: 'admin-1', username: 'FloorAdmin' },
+    ];
+    try {
+      render(<MemberAssignAgent clubId="club-1" userId="agent-9" currentAgentId="someone-else" />);
+      await screen.findByText('Transfer To Another Agent');
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+        'Select Agent',
+        'kingfish (Owner)',
+        'DarthBayter (Super Agent)',
+      ]);
+    } finally {
+      rows.agents = agents;
+      rows.club_members = members;
+      rows.ca_listed_profiles = profiles;
+    }
   });
 
   it('keeps the same operation for a retry when the outcome is unknown', async () => {

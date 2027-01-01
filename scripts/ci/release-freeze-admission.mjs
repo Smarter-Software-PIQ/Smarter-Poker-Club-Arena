@@ -40,6 +40,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  effectiveDeferralClear,
   inReleaseSchemaFreeze,
   RELEASE_SCHEMA_FREEZE_CHICAGO,
   THREE_HOURLY_POST_SEAL_CLEAR_MINUTE,
@@ -71,21 +72,6 @@ export const RELEASE_FREEZE_OVERRIDE_MIN_LENGTH = 20;
 
 const hhmm = ([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
-/**
- * First instant at or after `fromMs` (minute resolution, DST-aware) where the
- * nightly release schema freeze no longer holds. Used when a three-hourly
- * deferral's raw clear time (01:10 America/Chicago) lands inside the 23:45-04:15
- * nightly freeze so callers never see a misleading 01:10 clear time.
- */
-function nightlyFreezeClearMs(fromMs) {
-  let t = Math.ceil(fromMs / 60_000) * 60_000;
-  for (let i = 0; i <= 360; i += 1) {
-    if (!inReleaseSchemaFreeze(t)) return t;
-    t += 60_000;
-  }
-  return fromMs;
-}
-
 export function releaseFreezeAdmission({
   nowMs,
   dryRun = false,
@@ -108,14 +94,11 @@ export function releaseFreezeAdmission({
   }
   const window = `${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.from)}-${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)} America/Chicago`;
   if (cycle) {
-    const continuesIntoFreeze = inReleaseSchemaFreeze(cycle.clearAtMs);
-    const effectiveClearMs = continuesIntoFreeze
-      ? nightlyFreezeClearMs(cycle.clearAtMs)
-      : cycle.clearAtMs;
-    const effectiveClearAt = new Date(effectiveClearMs).toISOString();
-    const effectiveClearLabel = continuesIntoFreeze
-      ? hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)
-      : cycle.clearLabel;
+    const {
+      clearAt: effectiveClearAt,
+      clearLabel: effectiveClearLabel,
+      continuesIntoNightlyFreeze: continuesIntoFreeze,
+    } = effectiveDeferralClear(cycle);
     return {
       admit: false,
       basis: why ? 'override_too_short' : 'inside_cycle_hold',

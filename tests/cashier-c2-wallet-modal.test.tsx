@@ -26,7 +26,11 @@ const fx = vi.hoisted(() => ({
   ledgers: [] as Array<{ data: unknown; error: unknown }>,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   ownerClaimReply: null as Answer | null,
-  ownerClaimsReply: null as Answer | null,
+  /** Answers handed out one per claim call, before ownerClaimReply. */
+  ownerClaimReplies: [] as Answer[],
+  /** What the holder's wallets hold, per read. Null keeps the default fixture. */
+  walletBalances: null as (() => Answer | Promise<Answer>) | null,
+  ownerClaimsReply: null as Answer | (() => Answer) | null,
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
   blobs: [] as Blob[],
 }));
@@ -120,6 +124,10 @@ vi.mock('../src/lib/supabase', () => ({
               : [],
           error: null,
         });
+      if (fn === 'fn_cashier_recipient_wallet_balances' && fx.walletBalances)
+        return Promise.resolve(fx.walletBalances());
+      if (fn === 'fn_club_wallet_claim_back')
+        return Promise.resolve({ data: { success: true }, error: null });
       if (fn === 'fn_cashier_recipient_wallet_balances')
         return Promise.resolve({
           data: [
@@ -137,32 +145,18 @@ vi.mock('../src/lib/supabase', () => ({
       if (fn === 'fn_cancel_owner_wallet_claim')
         return Promise.resolve({ data: { success: true, status: 'cancelled' }, error: null });
       if (fn === 'fn_owner_wallet_claims') {
+        if (typeof fx.ownerClaimsReply === 'function')
+          return Promise.resolve(fx.ownerClaimsReply());
         if (fx.ownerClaimsReply) return Promise.resolve(fx.ownerClaimsReply);
-        const cancelled = fx.calls.some((call) => call.fn === 'fn_cancel_owner_wallet_claim');
-        return Promise.resolve({
-          data: [
-            {
-              op_id: 'e87426b1-aff2-4cb9-a607-23dc72570a44',
-              holder_id: P1,
-              source: 'player_wallet',
-              destination: 'club_bank',
-              requested_amount: 20,
-              collected_amount: 5,
-              outstanding_amount: cancelled ? 0 : 15,
-              cancelled_amount: cancelled ? 15 : 0,
-              opened_at: '2026-12-06T04:00:00Z',
-              status: cancelled ? 'cancelled' : 'pending',
-            },
-          ],
-          error: null,
-        });
+        return Promise.resolve({ data: [], error: null });
       }
       if (fn === 'fn_owner_wallet_claim_back')
         return Promise.resolve(
-          fx.ownerClaimReply ?? {
-            data: { success: true, collected_amount: 5, outstanding_amount: 15 },
-            error: null,
-          }
+          fx.ownerClaimReplies.shift() ??
+            fx.ownerClaimReply ?? {
+              data: { success: true, collected_amount: 5, outstanding_amount: 15 },
+              error: null,
+            }
         );
       if (fn === 'fn_club_cashier_members') {
         return Promise.resolve(fx.members.length > 1 ? fx.members.shift() : fx.members[0]);
@@ -194,6 +188,7 @@ import WalletCashierModal from '../src/components/wallet/WalletCashierModal';
 const CLUB = '22222222-2222-4222-8222-222222222222';
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const P1 = '44444444-4444-4444-8444-444444444444';
+const P2 = '55555555-5555-4555-8555-555555555555';
 const kingfish = {
   user_id: P1,
   role: 'player',
@@ -236,6 +231,8 @@ beforeEach(() => {
   fx.ledgers = [{ data: { authorized: true, total: 0, types: [], rows: [] }, error: null }];
   fx.calls = [];
   fx.ownerClaimReply = null;
+  fx.ownerClaimReplies = [];
+  fx.walletBalances = null;
   fx.ownerClaimsReply = null;
   fx.blobs = [];
   fx.toast.success.mockClear();
@@ -355,17 +352,19 @@ describe('the sheet says what the send is (2026-12-24)', () => {
   });
 });
 
-describe('C2-14: the confirmation names the account being spent', () => {
-  it('an agent wallet send is a share of YOUR AGENT WALLET, not the Club Bank', async () => {
+describe('a send is one tap (Dan 2026-12-31)', () => {
+  it('an agent wallet send of half the wallet goes out on the first tap, with no second question', async () => {
     fx.agentRow = { agent_wallet_balance: 40, promo_wallet_balance: 0, is_prepaid: true };
     openCashier({ role: 'agent', walletType: 'agent_wallet' });
     await pick(/Kingfish/);
     typeAmount('20');
     await waitFor(() => expect(plate('Send Chips')).not.toBeDisabled());
     fireEvent.click(plate('Send Chips'));
-    const box = await screen.findByRole('alert');
-    expect(box).toHaveTextContent('That Is 50.0 Percent Of Your Agent Wallet.');
-    expect(box).not.toHaveTextContent('Club Bank');
+    await waitFor(() => expect(sends('fn_agent_wallet_send')).toHaveLength(1));
+    expect(sends('fn_agent_wallet_send')[0].args).toMatchObject({ p_amount: 20 });
+    expect(screen.queryByRole('button', { name: 'Yes, Send It' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
+    expect(screen.queryByText(/Percent Of Your Agent Wallet/)).toBeNull();
   });
 });
 
@@ -544,16 +543,18 @@ describe('C2-17: the modal, item by item', () => {
   });
 });
 
-describe('the confirm box is still the same box', () => {
-  it('a Club Bank send at a quarter of the bank still asks, naming the Club Bank, to one decimal', async () => {
+describe('the confirm box is gone (Dan 2026-12-31)', () => {
+  it('a Club Bank send of a quarter of the bank goes out on the first tap', async () => {
     openCashier({ walletType: 'club_bank' });
     await toPlayerWallet();
     await pick(/Kingfish/);
     typeAmount('250');
     await waitFor(() => expect(plate('Confirm')).not.toBeDisabled());
     fireEvent.click(plate('Confirm'));
-    const box = await screen.findByRole('alert');
-    expect(within(box).getByText(/That Is 25\.0 Percent Of The Club Bank\./)).toBeTruthy();
+    await waitFor(() => expect(sends('fn_club_bank_send')).toHaveLength(1));
+    expect(sends('fn_club_bank_send')[0].args).toMatchObject({ p_amount: 250 });
+    expect(screen.queryByRole('button', { name: 'Yes, Send It' })).toBeNull();
+    expect(screen.queryByText(/Percent Of The Club Bank/)).toBeNull();
   });
 });
 
@@ -761,8 +762,20 @@ describe('Promo downline seven day allowance', () => {
   });
 });
 
+const OPEN_CLAIM_OP = 'e87426b1-aff2-4cb9-a607-23dc72570a44';
+const claimAmount = (value: string) =>
+  fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value } });
+const waitBox = (wallet: string) =>
+  screen.queryByRole('checkbox', {
+    name: `Also Take The Rest When Chips Return To Their ${wallet}`,
+  });
+const balances = (row: Record<string, unknown>) => () => ({
+  data: [{ user_id: P1, ...row }],
+  error: null,
+});
+
 describe('owner claim entry points', () => {
-  it('lets an owner claim back from their own promo balance and queue the shortfall', async () => {
+  it('lets an owner claim back from their own promo balance, and waits for the shortfall only when asked', async () => {
     fx.members = [
       { data: [{ ...kingfish, name: 'My Account', role: 'owner', user_id: OWNER }], error: null },
     ];
@@ -774,11 +787,16 @@ describe('owner claim entry points', () => {
     expect(within(destination).queryByRole('option', { name: 'My Player Wallet' })).toBeNull();
     fireEvent.change(source, { target: { value: 'member_promo_wallet' } });
     expect(destination).toHaveValue('club_promo_wallet');
-    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '20' } });
+    claimAmount('20');
     await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    // Off by default: the 15 the wallet does not hold is not left waiting.
+    const box = waitBox('Member Promo Wallet');
+    expect(box).not.toBeNull();
+    expect(box).not.toBeChecked();
+    fireEvent.click(box!);
     fireEvent.click(plate('Confirm'));
-    fireEvent.click(plate('Yes, Claim It'));
     await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
     expect(sends('fn_owner_wallet_claim_back')[0].args).toMatchObject({
       p_from_user_id: OWNER,
       p_source: 'member_promo_wallet',
@@ -786,6 +804,8 @@ describe('owner claim entry points', () => {
       p_amount: 20,
     });
     expect(sends('fn_club_wallet_claim_back')).toHaveLength(0);
+    // The owner asked for the rest to wait, so it is not released.
+    expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
     await waitFor(() =>
       expect(fx.toast.success).toHaveBeenCalledWith(
         expect.stringMatching(/Collected 5.+15 Remains Due/),
@@ -808,16 +828,170 @@ describe('owner claim entry points', () => {
     });
   });
   it('reads, releases and refreshes an outstanding claim without reclaiming an installment twice', async () => {
+    fx.ownerClaimsReply = () => {
+      const cancelled = fx.calls.some((call) => call.fn === 'fn_cancel_owner_wallet_claim');
+      return {
+        data: [
+          {
+            op_id: OPEN_CLAIM_OP,
+            club_id: CLUB,
+            holder_id: P1,
+            source: 'player_wallet',
+            destination: 'club_bank',
+            requested_amount: 20,
+            collected_amount: 5,
+            outstanding_amount: cancelled ? 0 : 15,
+            cancelled_amount: cancelled ? 15 : 0,
+            opened_at: '2026-12-06T04:00:00Z',
+            status: cancelled ? 'cancelled' : 'partially_collected',
+          },
+        ],
+        error: null,
+      };
+    };
     openCashier({ walletType: 'agent_wallet' });
     fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pending And Recent Claims' }));
+    const toggle = await screen.findByRole('button', {
+      name: /Pending And Recent Claims \(1 Active · 15 Remaining\)/,
+    });
+    fireEvent.click(toggle);
     fireEvent.click(await screen.findByRole('button', { name: 'Release Remaining 15' }));
     await screen.findByText('Released 15');
-    expect(screen.getByText(/Requested 20 · Collected 5 · Outstanding 0/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'Requested 20 · Collected 5 · Outstanding 0' })
+    ).toBeInTheDocument();
     expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(1);
     expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
   });
-  it('warns and keeps the modal open with pending claims expanded when an owner claim collects 0', async () => {
+  it('an earlier waiting claim of the owner on the selected wallet never blocks: the form says it is replaced and the button stays live', async () => {
+    fx.ownerClaimsReply = () => ({
+      data: [
+        {
+          op_id: OPEN_CLAIM_OP,
+          club_id: CLUB,
+          holder_id: P1,
+          source: 'player_wallet',
+          destination: 'agent_wallet',
+          requested_amount: 25.58,
+          collected_amount: 0,
+          outstanding_amount: 25.58,
+          cancelled_amount: 0,
+          opened_at: '2026-12-12T00:52:18Z',
+          status: 'queued',
+        },
+      ],
+      error: null,
+    });
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/kingfish/i);
+    expect(
+      await screen.findByText(
+        'Your Waiting Claim For 25.58 On This Wallet Is Replaced By This One.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Is Already Open On This Wallet/)).toBeNull();
+    claimAmount('5');
+    // Not disabled by the open claim, and nothing has to be released by hand first.
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
+  });
+  it('an open_claim_exists answer for the owner own claim is released and the claim is sent again once, in the same tap', async () => {
+    const onClose = vi.fn();
+    fx.ownerClaimReplies = [
+      {
+        data: {
+          success: false,
+          code: 'open_claim_exists',
+          error: 'An Active Claim For 25.58 Is Already Open On This Wallet.',
+          existing_op_id: OPEN_CLAIM_OP,
+          existing_actor_is_caller: true,
+        },
+        error: null,
+      },
+      { data: { success: true, collected_amount: 5, outstanding_amount: 0 }, error: null },
+    ];
+    openCashier({ walletType: 'agent_wallet', onClose });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/kingfish/i);
+    claimAmount('5');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    fireEvent.click(plate('Confirm'));
+    await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(2));
+    expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(1);
+    expect(sends('fn_cancel_owner_wallet_claim')[0].args).toEqual({ p_op_id: OPEN_CLAIM_OP });
+    const order = fx.calls
+      .filter((c) => ['fn_owner_wallet_claim_back', 'fn_cancel_owner_wallet_claim'].includes(c.fn))
+      .map((c) => c.fn);
+    expect(order).toEqual([
+      'fn_owner_wallet_claim_back',
+      'fn_cancel_owner_wallet_claim',
+      'fn_owner_wallet_claim_back',
+    ]);
+    for (const call of sends('fn_owner_wallet_claim_back')) {
+      expect(call.args).toMatchObject({ p_source: 'player_wallet', p_amount: 5 });
+    }
+    await waitFor(() =>
+      expect(fx.toast.success).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /Collected 5 Into My Agent Wallet\..*Earlier Waiting Claim Was Replaced/
+        ),
+        undefined,
+        undefined,
+        expect.any(String)
+      )
+    );
+    expect(fx.toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // Once. A second refusal would not loop.
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(2);
+  });
+  it('another person open claim still refuses, expands the claims and keeps the cashier open', async () => {
+    const onClose = vi.fn();
+    let submitted = false;
+    fx.ownerClaimReply = {
+      data: {
+        success: false,
+        code: 'open_claim_exists',
+        error: 'An Active Claim For 25.58 Is Already Open On This Wallet.',
+        existing_op_id: OPEN_CLAIM_OP,
+        existing_actor_is_caller: false,
+      },
+      error: null,
+    };
+    fx.ownerClaimsReply = () => ({
+      data: submitted
+        ? [
+            {
+              op_id: OPEN_CLAIM_OP,
+              club_id: CLUB,
+              holder_id: P1,
+              source: 'player_wallet',
+              destination: 'agent_wallet',
+              requested_amount: 25.58,
+              collected_amount: 0,
+              outstanding_amount: 25.58,
+              opened_at: '2026-12-12T00:52:18Z',
+              status: 'queued',
+            },
+          ]
+        : [],
+      error: null,
+    });
+    openCashier({ walletType: 'agent_wallet', onClose });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/kingfish/i);
+    claimAmount('5');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    submitted = true;
+    fireEvent.click(plate('Confirm'));
+    expect(await screen.findByText('Active Claim On Selected Wallet')).toBeInTheDocument();
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1);
+    expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
+    expect(fx.toast.error).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+  it('releases, in the same tap, a remainder the server left waiting that nobody asked for', async () => {
     const onClose = vi.fn();
     fx.members = [
       { data: [{ ...kingfish, name: 'Donkey', role: 'super_agent', user_id: P1 }], error: null },
@@ -832,43 +1006,29 @@ describe('owner claim entry points', () => {
       },
       error: null,
     };
-    fx.ownerClaimsReply = {
-      data: [
-        {
-          op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
-          holder_id: P1,
-          source: 'player_wallet',
-          destination: 'agent_wallet',
-          requested_amount: 5,
-          collected_amount: 0,
-          outstanding_amount: 5,
-          opened_at: '2026-12-12T00:52:18Z',
-          status: 'pending_review',
-          last_error: 'Promo chips locked',
-        },
-      ],
-      error: null,
-    };
     openCashier({ walletType: 'agent_wallet', onClose });
     fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
     await pick(/donkey/i);
-    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '5' } });
+    claimAmount('5');
     await waitFor(() => expect(plate('Confirm')).toBeEnabled());
     fireEvent.click(plate('Confirm'));
-    fireEvent.click(plate('Yes, Claim It'));
+    await waitFor(() => expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(1));
+    // The claim that was just sent is the one released: nothing waits on the wallet.
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1);
+    expect(sends('fn_cancel_owner_wallet_claim')[0].args).toEqual({
+      p_op_id: sends('fn_owner_wallet_claim_back')[0].args.p_op_id,
+    });
     await waitFor(() =>
       expect(fx.toast.warning).toHaveBeenCalledWith(
-        'No Available Chips Collected Now (5 Promo-Locked In Wallet). 5 Queued For My Agent Wallet From Future Available Chips.'
+        'No Chips Collected Now. The Chips In That Wallet Are Promo-Locked.'
       )
     );
     expect(fx.toast.success).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(await screen.findByText('Needs Review: Promo chips locked')).toBeInTheDocument();
-    // In-modal receipt banner uses alert role / warning styling when collected === 0.
     expect(
       screen
         .getAllByRole('alert')
-        .some((el) => /No Available Chips Collected Now/i.test(el.textContent || ''))
+        .some((el) => /No Chips Collected Now/i.test(el.textContent || ''))
     ).toBe(true);
     expect(
       vi.mocked(masterBus.emit).mock.calls.some(([event]) => event === 'CHIPS_DISTRIBUTED')
@@ -892,7 +1052,7 @@ describe('owner claim entry points', () => {
         },
         {
           op_id: 'op-seated',
-          holder_id: P1,
+          holder_id: P2,
           source: 'player_wallet',
           destination: 'agent_wallet',
           requested_amount: 20,
@@ -916,7 +1076,7 @@ describe('owner claim entry points', () => {
     };
     openCashier({ walletType: 'agent_wallet' });
     fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Pending And Recent Claims' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Pending And Recent Claims/ }));
     expect(await screen.findByText('Promo Locks Released 12.79')).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -925,10 +1085,9 @@ describe('owner claim entry points', () => {
     ).toBeInTheDocument();
     const callsBefore = fx.calls.filter((c) => c.fn === 'fn_owner_wallet_claims').length;
     await pick(/kingfish/i);
-    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '5' } });
+    claimAmount('5');
     await waitFor(() => expect(plate('Confirm')).toBeEnabled());
     fireEvent.click(plate('Confirm'));
-    fireEvent.click(plate('Yes, Claim It'));
     await waitFor(() =>
       expect(fx.calls.filter((c) => c.fn === 'fn_owner_wallet_claims').length).toBeGreaterThan(
         callsBefore
@@ -936,20 +1095,67 @@ describe('owner claim entry points', () => {
     );
   });
   it.each(['agent_wallet', 'club_bank', 'promo_wallet'] as const)(
-    'collects an arbitrary amount from the member in the %s cashier',
+    'takes what the member holds in one tap in the %s cashier and leaves nothing waiting',
     async (walletType) => {
-      openCashier({ walletType });
+      const onClose = vi.fn();
+      fx.ownerClaimReply = {
+        data: { success: true, collected_amount: 5, outstanding_amount: 0 },
+        error: null,
+      };
+      openCashier({ walletType, onClose });
       fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
       expect(screen.queryByText(/Nothing To Claim Back/)).toBeNull();
       await pick(/kingfish/i);
       expect(await screen.findByRole('combobox', { name: 'Claim From' })).toHaveValue(
         'player_wallet'
       );
-      fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '20' } });
+      claimAmount('20');
       await waitFor(() => expect(plate('Confirm')).toBeEnabled());
-      expect(screen.getByText(/At Least 15 Will Be Collected/)).toBeInTheDocument();
+      // The form says what the tap will do; nothing is promised from future chips.
+      expect(
+        screen.getByText('Takes 5 From The Player Wallet. 15 Is Not In Their Wallets.')
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Will Be Collected From Future Available Chips/)).toBeNull();
+      expect(waitBox('Player Wallet')).not.toBeChecked();
       fireEvent.click(plate('Confirm'));
-      fireEvent.click(plate('Yes, Claim It'));
+      await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1));
+      expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+      expect(sends('fn_owner_wallet_claim_back')[0].args).toMatchObject({
+        p_source: 'player_wallet',
+        p_from_user_id: P1,
+        p_amount: 5,
+      });
+      await waitFor(() =>
+        expect(fx.toast.success).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /Collected 5 From Kingfish Into .+\. 15 Was Not In Their Wallets\./
+          ),
+          undefined,
+          undefined,
+          expect.any(String)
+        )
+      );
+      expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
+      // Fully collected and nothing waiting: the cashier closes.
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    }
+  );
+  it.each(['agent_wallet', 'club_bank', 'promo_wallet'] as const)(
+    'leaves the rest waiting in the %s cashier only when the owner ticks the box, and then stays open',
+    async (walletType) => {
+      const onClose = vi.fn();
+      openCashier({ walletType, onClose });
+      fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+      await pick(/kingfish/i);
+      claimAmount('20');
+      await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+      fireEvent.click(waitBox('Player Wallet')!);
+      expect(
+        screen.getByText(
+          'Takes 5 From The Player Wallet. 15 Is Taken When Chips Return To The Player Wallet.'
+        )
+      ).toBeInTheDocument();
+      fireEvent.click(plate('Confirm'));
       await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1));
       expect(sends('fn_owner_wallet_claim_back')[0].args).toMatchObject({
         p_source: 'player_wallet',
@@ -964,6 +1170,251 @@ describe('owner claim entry points', () => {
           expect.any(String)
         )
       );
+      expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
+      // A claim asked to wait keeps the cashier open with the waiting claim in view.
+      expect(onClose).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Pending And Recent Claims/ })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        )
+      );
+    }
+  );
+});
+
+describe('a claim back is one tap and follows the chips (Dan 2026-12-31)', () => {
+  const superAgent = { ...kingfish, name: 'Donkey', role: 'super_agent', chip_balance: 0 };
+
+  it('an owner claim on a member whose player wallet is empty goes out in ONE tap from the agent wallet', async () => {
+    const onClose = vi.fn();
+    fx.members = [{ data: [superAgent], error: null }];
+    fx.walletBalances = balances({ player_wallet: 0, agent_wallet: 2500, promo_wallet: 0 });
+    fx.ownerClaimReply = {
+      data: { success: true, collected_amount: 2500, outstanding_amount: 0 },
+      error: null,
+    };
+    openCashier({ walletType: 'agent_wallet', onClose });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/donkey/i);
+    // The form opens on the wallet that holds the chips, not on the empty one.
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Claim From' })).toHaveValue('agent_wallet')
+    );
+    claimAmount('2500');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    fireEvent.click(plate('Confirm'));
+    await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1));
+    expect(sends('fn_owner_wallet_claim_back')[0].args).toMatchObject({
+      p_from_user_id: P1,
+      p_source: 'agent_wallet',
+      p_amount: 2500,
+    });
+    expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
+    expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1);
+  });
+
+  it('never offers a Yes, Claim It or Go Back step, before or after the tap', async () => {
+    fx.ownerClaimReply = {
+      data: { success: true, collected_amount: 5, outstanding_amount: 0 },
+      error: null,
+    };
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/kingfish/i);
+    claimAmount('5');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Close The Cashier' })).toHaveTextContent('Cancel');
+    fireEvent.click(plate('Confirm'));
+    await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1));
+    expect(sends('fn_owner_wallet_claim_back')[0].args).toMatchObject({ p_amount: 5 });
+    expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
+    // The plain single-wallet claim keeps its plain receipt.
+    await waitFor(() =>
+      expect(fx.toast.success).toHaveBeenCalledWith(
+        'Collected 5 Into My Agent Wallet.',
+        undefined,
+        undefined,
+        expect.any(String)
+      )
+    );
+  });
+
+  it('takes the chosen wallet first and the rest from the other chip wallet, in one tap', async () => {
+    fx.members = [{ data: [{ ...superAgent, chip_balance: 5 }], error: null }];
+    fx.walletBalances = balances({ player_wallet: 5, agent_wallet: 50, promo_wallet: 0 });
+    fx.ownerClaimReplies = [
+      { data: { success: true, collected_amount: 5, outstanding_amount: 0 }, error: null },
+      { data: { success: true, collected_amount: 15, outstanding_amount: 0 }, error: null },
+    ];
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/donkey/i);
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Selected Player' })).toHaveTextContent('5.00')
+    );
+    expect(screen.getByRole('combobox', { name: 'Claim From' })).toHaveValue('player_wallet');
+    claimAmount('20');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    expect(
+      screen.getByText('Takes 5 From The Player Wallet And 15 From The Agent Wallet.')
+    ).toBeInTheDocument();
+    // Everything asked for is held, so there is nothing to wait for and no box.
+    expect(waitBox('Player Wallet')).toBeNull();
+    fireEvent.click(plate('Confirm'));
+    await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(2));
+    expect(
+      sends('fn_owner_wallet_claim_back').map((c) => [c.args.p_source, c.args.p_amount])
+    ).toEqual([
+      ['player_wallet', 5],
+      ['agent_wallet', 15],
+    ]);
+    const [first, second] = sends('fn_owner_wallet_claim_back');
+    expect(first.args.p_op_id).not.toBe(second.args.p_op_id);
+    await waitFor(() =>
+      expect(fx.toast.success).toHaveBeenCalledWith(
+        'Collected 20 From Donkey Into My Agent Wallet.',
+        undefined,
+        undefined,
+        expect.any(String)
+      )
+    );
+  });
+
+  it('a claim from the owner own wallets never crosses into the other wallet', async () => {
+    fx.members = [
+      { data: [{ ...kingfish, name: 'My Account', role: 'owner', user_id: OWNER }], error: null },
+    ];
+    fx.walletBalances = () => ({
+      data: [{ user_id: OWNER, player_wallet: 5, agent_wallet: 50, promo_wallet: 0 }],
+      error: null,
+    });
+    fx.ownerClaimReply = {
+      data: { success: true, collected_amount: 5, outstanding_amount: 0 },
+      error: null,
+    };
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/my account/i);
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Selected Player' })).toHaveTextContent('5.00')
+    );
+    claimAmount('20');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    fireEvent.click(plate('Confirm'));
+    await waitFor(() => expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1));
+    expect(sends('fn_owner_wallet_claim_back')[0].args).toMatchObject({
+      p_source: 'player_wallet',
+      p_amount: 5,
+    });
+    await waitFor(() => expect(fx.toast.success).toHaveBeenCalled());
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(1);
+  });
+
+  it('a claim with nothing to take is not offered', async () => {
+    fx.members = [{ data: [superAgent], error: null }];
+    fx.walletBalances = balances({ player_wallet: 0, agent_wallet: 0, promo_wallet: 0 });
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/donkey/i);
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Selected Player' })).toHaveTextContent('0.00')
+    );
+    claimAmount('20');
+    expect(await screen.findByText('No Chips In Their Wallets To Take.')).toBeInTheDocument();
+    expect(plate('Confirm')).toBeDisabled();
+    fireEvent.click(plate('Confirm'));
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
+    // The owner can still ask for it to wait, and only then is it sent.
+    fireEvent.click(waitBox('Player Wallet')!);
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+  });
+
+  it('reopening the cashier reads the wallets again and never decides from the previous opening', async () => {
+    fx.members = [{ data: [superAgent], error: null }];
+    fx.walletBalances = balances({ player_wallet: 0, agent_wallet: 2500, promo_wallet: 0 });
+    const onClose = vi.fn();
+    const props = { onClose, clubId: CLUB, role: 'owner', walletType: 'agent_wallet' } as const;
+    const view = render(<WalletCashierModal isOpen {...props} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/donkey/i);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Claim From' })).toHaveValue('agent_wallet')
+    );
+    view.rerender(<WalletCashierModal isOpen={false} {...props} />);
+
+    // The chips moved while the cashier was closed. The next read is held open.
+    let land!: (answer: Answer) => void;
+    const held = new Promise<Answer>((resolve) => (land = resolve));
+    fx.walletBalances = () => held;
+    const readsBefore = sends('fn_cashier_recipient_wallet_balances').length;
+    view.rerender(<WalletCashierModal isOpen {...props} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/donkey/i);
+    await waitFor(() =>
+      expect(sends('fn_cashier_recipient_wallet_balances').length).toBeGreaterThan(readsBefore)
+    );
+    claimAmount('100');
+    // Nothing of the first opening is used: the form has not moved to the Agent
+    // Wallet it read before, shows no figure, and offers no claim.
+    expect(screen.getByRole('combobox', { name: 'Claim From' })).toHaveValue('player_wallet');
+    expect(screen.getByRole('region', { name: 'Selected Player' })).not.toHaveTextContent(
+      '2,500.00'
+    );
+    expect(plate('Confirm')).toBeDisabled();
+    fireEvent.click(plate('Confirm'));
+    expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
+
+    await act(async () =>
+      land({
+        data: [{ user_id: P1, player_wallet: 300, agent_wallet: 0, promo_wallet: 0 }],
+        error: null,
+      })
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Selected Player' })).toHaveTextContent('300.00')
+    );
+    expect(screen.getByRole('combobox', { name: 'Claim From' })).toHaveValue('player_wallet');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+  });
+
+  /* A super agent never reaches this form for another member: the Club Bank
+     cashier admits owner, co-owner and admin (CLUB_BANK_ROLES), and a super
+     agent's own Claim tab offers recent sends and their own wallets. */
+  it.each(['co_owner', 'admin'])(
+    'a %s claim reads the wallets, opens on the one that holds the chips, and can never wait',
+    async (role) => {
+      fx.members = [{ data: [{ ...superAgent, role: 'agent' }], error: null }];
+      fx.walletBalances = balances({ player_wallet: 0, agent_wallet: 40, promo_wallet: 0 });
+      openCashier({ role, walletType: 'club_bank' });
+      fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Player Wallet' }));
+      await pick(/donkey/i);
+      await waitFor(() =>
+        expect(screen.getByRole('combobox', { name: 'Claim From' })).toHaveValue('agent_wallet')
+      );
+      expect(sends('fn_cashier_recipient_wallet_balances').length).toBeGreaterThan(0);
+      claimAmount('60');
+      await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+      expect(
+        screen.getByText('Takes 40 From The Agent Wallet. 20 Is Not In Their Wallets.')
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      fireEvent.click(plate('Confirm'));
+      await waitFor(() => expect(sends('fn_club_wallet_claim_back')).toHaveLength(1));
+      expect(sends('fn_club_wallet_claim_back')[0].args).toMatchObject({
+        p_from_user_id: P1,
+        p_source: 'agent_wallet',
+        p_amount: 40,
+      });
+      expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+      expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
+      expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(0);
     }
   );
 });

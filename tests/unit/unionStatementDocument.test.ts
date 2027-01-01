@@ -119,6 +119,23 @@ describe('union statement document', () => {
     expect(value(doc.lines, 'Invoice At Issue (Positive Club Owes)')).toBe('6,042.96');
   });
 
+  it('a square statement is never overdue and has nothing due (MIDWAY-2026-000037, 2026-11-16)', () => {
+    // The database marks every unpaid statement past its due time overdue,
+    // Club Savage's square one included. A club that owes is still overdue.
+    const raw = JSON.parse(JSON.stringify(weekEndingNov9));
+    expect(
+      raw.clubs.find((c: { club_name: string }) => c.club_name === 'Club Savage').overdue
+    ).toBe(true);
+    const board = parseUnionStatementBoard(raw, raw.union_id ?? UNION, null);
+    const square = board.clubs.find((c) => c.club_name === 'Club Savage') as StatementForDocument;
+    expect(square.overdue).toBe(false);
+    const doc = buildUnionStatementDocument(square, 'Midway Union');
+    expect(value(doc.header, 'Status')).toBe('Generated');
+    expect(value(doc.header, 'Due')).toBe('Nothing Due');
+    expect(value(doc.header, 'Amount To Settle')).toBe('0.00');
+    expect(kings(false).overdue).toBe(true);
+  });
+
   it('prints a statement with no adjustments and says so', () => {
     const doc = buildUnionStatementDocument(kings(false), 'Midway Union');
     expect(value(doc.header, 'Amount To Settle')).toBe('6,042.96');

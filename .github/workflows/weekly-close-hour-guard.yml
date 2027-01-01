@@ -12,6 +12,8 @@ on:
       - scripts/ci/test-payout-receipt-payer-reuse-postgres.py
       - scripts/ci/test-readonly-payer-receipts-postgres.py
       - scripts/ci/fixtures/leaderboard-union/**
+      - scripts/ci/fixtures/leaderboard-prize-rules/**
+      - scripts/ci/test-leaderboard-prize-rules-postgres.py
       - scripts/ci/test-leaderboard-union-postgres.py
       - scripts/ci/fixtures/leaderboard-monday/**
       - scripts/ci/test-leaderboard-monday-postgres.py
@@ -57,6 +59,10 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-leaderboard-union-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"
+      - name: A whole union prize week settles by the prize rules
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-leaderboard-prize-rules-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"
       - name: Weekly quality preserves exact source bags through typed aggregate maps
         env:
           PG_BIN: /usr/lib/postgresql/17/bin

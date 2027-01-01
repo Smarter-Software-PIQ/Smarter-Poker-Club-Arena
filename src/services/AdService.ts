@@ -30,6 +30,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { getCachedAccessToken } from '../lib/authToken';
 import { reportError } from '../utils/errorReporter';
 
 /** The surfaces an ad can occupy. Mirrors the CHECK on `ad_placement.slot`. */
@@ -38,7 +39,8 @@ export type AdSlot =
   | 'session_summary'
   | 'empty_state'
   | 'hub_promotions'
-  | 'table_between_hands';
+  | 'table_between_hands'
+  | 'lobby_feature';
 
 export interface HouseAd {
   adId: string;
@@ -242,6 +244,46 @@ export const AdService = {
   /** A tap. Not de-duplicated — a player clicking twice really did click twice. */
   logClick(ad: Pick<HouseAd, 'adId'>, slot: AdSlot, clubId?: string | null): void {
     void AdService.logEvent(ad.adId, slot, 'click', clubId);
+  },
+
+  /**
+   * A tap whose own page change would cancel an ordinary request. It is handed
+   * to the browser at once, with the session already on this device.
+   */
+  logLeavingClick(
+    ad: Pick<HouseAd, 'adId'>,
+    slot: AdSlot,
+    userId: string,
+    clubId?: string | null
+  ): void {
+    const url = import.meta.env?.VITE_SUPABASE_URL as string | undefined;
+    const key = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+    const token = getCachedAccessToken();
+    if (!url || !key || !token) {
+      AdService.logClick(ad, slot, clubId);
+      return;
+    }
+    void fetch(`${url.replace(/\/$/, '')}/rest/v1/ad_event`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: key,
+        Authorization: `Bearer ${token}`,
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        ad_id: ad.adId,
+        user_id: userId,
+        slot,
+        event_type: 'click',
+        club_id: clubId ?? null,
+      }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`ad_event ${res.status}`);
+      })
+      .catch((e) => reportError(e, 'AdService.logLeavingClick', { slot }));
   },
 
   logDismiss(ad: Pick<HouseAd, 'adId'>, slot: AdSlot, clubId?: string | null): void {

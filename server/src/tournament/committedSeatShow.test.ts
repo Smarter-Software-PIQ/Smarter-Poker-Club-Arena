@@ -14,6 +14,9 @@ function engine(needs: (rows: ReadonlyArray<CommittedSeatRow>) => boolean) {
   return {
     asked: [] as CommittedSeatRow[][],
     shows: 0,
+    tournamentSeatsAreShown(rows: ReadonlyArray<CommittedSeatRow>) {
+      return !this.tournamentSeatsNeedShowing(rows);
+    },
     tournamentSeatsNeedShowing(rows: ReadonlyArray<CommittedSeatRow>) {
       this.asked.push([...rows]);
       return needs(rows);
@@ -159,9 +162,7 @@ describe('CommittedSeatShow', () => {
   });
 
   it('knows which manager wakes commit a seat row or its stack', () => {
-    expect(['late_registration', 'rebuy', 'reentry'].every(wakeCommitsASeat)).toBe(true);
-    expect(['addon', 'deal_vote', 'bounty_settled', '', undefined].some(wakeCommitsASeat)).toBe(
-      false
-    );
+    expect(['late_registration', 'rebuy', 'reentry', 'addon'].every(wakeCommitsASeat)).toBe(true);
+    expect(['deal_vote', 'bounty_settled', '', undefined].some(wakeCommitsASeat)).toBe(false);
   });
 });

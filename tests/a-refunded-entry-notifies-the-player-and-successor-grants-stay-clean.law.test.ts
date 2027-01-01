@@ -133,7 +133,7 @@ describe('a refunded entry notifies the player and successor grants stay clean',
     expect(read('scripts/ci/test-promo-custody.py')).toContain(
       'closed table full cashout returns all on-felt promo to player wallet'
     );
-    const workflow = read('.github/workflows/promo-play-through.yml');
+    const workflow = read('.github/workflows/ci.yml');
     expect(workflow).toContain('test-promo-principal-returns.py');
     expect(workflow).toContain('test-promo-ticket-principal-returns.py');
     expect(workflow).toContain('test-promo-notices.py');

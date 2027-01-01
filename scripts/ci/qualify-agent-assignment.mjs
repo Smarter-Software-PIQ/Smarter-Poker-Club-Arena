@@ -28,9 +28,25 @@ async function req(path,{method='GET',body,token}={}) {
  return data;
 }
 async function login(account) {
- const r=await fetch(base+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:anon,'Content-Type':'application/json'},body:JSON.stringify({email:account.email,password:account.password})});
- const data=await r.json();assert.ok(r.ok && data.access_token);assert.equal(data.user.id,account.id);
- sessions.push(data.access_token);loginSessions.set(account.id,data);return data.access_token;
+ const delays=[2000,5000,10000];
+ for(let attempt=0;;attempt++) {
+  let r;
+  try {
+   r=await fetch(base+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:anon,'Content-Type':'application/json'},body:JSON.stringify({email:account.email,password:account.password})});
+  } catch(err) {
+   if(attempt<delays.length){await new Promise(res=>setTimeout(res,delays[attempt]));continue;}
+   throw err;
+  }
+  const text=typeof r.text==='function'?await r.text():JSON.stringify(await r.json());
+  let data=null,jsonOk=false;
+  if(text && !/^\s*<(?:!doctype|html)\b/i.test(text)){try{data=JSON.parse(text);jsonOk=true;}catch{jsonOk=false;}}
+  const status=typeof r.status==='number'?r.status:(r.ok?200:503);
+  if((status>=500 || status===429 || status===408 || (r.ok && !jsonOk)) && attempt<delays.length){
+   await new Promise(res=>setTimeout(res,delays[attempt]));continue;
+  }
+  assert.ok(r.ok && jsonOk && data?.access_token);assert.equal(data.user.id,account.id);
+  sessions.push(data.access_token);loginSessions.set(account.id,data);return data.access_token;
+ }
 }
 async function listenForTransfer(viewer,token,baseline) {
  const client=createClient(base,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},realtime:{transport:WebSocket}});

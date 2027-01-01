@@ -5,15 +5,25 @@ Auth, unrelated scope collaborators and maintenance/source65 gates are explicit
 native adapters. Synthetic receipts and ledger entries certify reader behavior,
 never a production settlement or full-response runtime.
 """
-import argparse,hashlib,json,os,re,shutil,subprocess,tempfile
+import argparse,datetime,hashlib,json,os,re,shutil,subprocess,tempfile,time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 R=Path(__file__).resolve().parents[2];F=R/'scripts/ci/fixtures/roster-cash-batch';IX='rake_attributions_member_fact_club_cover'
 def lit(s):return "'"+str(s).replace("'","''")+"'"
 def nodes(p):
  yield p
  for c in p.get('Plans',[]):yield from nodes(c)
+# The readers compared here take 'today', 'week' and 'month' from now() in Chicago, and the seed is placed on the same
+# clock. A run that spans Chicago midnight compares two different days and fails though both readers agree (seen
+# 2026-12-28 06:00:03Z). The run takes about a minute: one that starts in the last RUN_ROOM seconds of a Chicago day
+# waits for the next day before it seeds, so every comparison lies inside one day. No assertion is relaxed.
+RUN_ROOM=300
+def seconds_to_wait(now):
+ n=now.astimezone(ZoneInfo('America/Chicago'));left=86400-(n.hour*3600+n.minute*60+n.second+n.microsecond/1e6)
+ return left+1 if left<RUN_ROOM else 0
 def main():
  ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--pg-bin',type=Path,required=True);ap.add_argument('--scratch',type=Path,required=True);ap.add_argument('--output',type=Path,required=True);a=ap.parse_args();assert __debug__ and a.scratch.is_dir()and not a.output.exists()
+ time.sleep(seconds_to_wait(datetime.datetime.now(datetime.timezone.utc)))
  w=Path(tempfile.mkdtemp(prefix='rcash-',dir=a.scratch.resolve()));assert len(str(w).encode())<90;data=w/'data';started=False;cases=[];plans=[]
  env={k:v for k,v in os.environ.items()if not k.startswith('PG')};env.update(TMPDIR=str(w),TMP=str(w),TEMP=str(w),LC_ALL='C');ps=[a.pg_bin/'psql','-XqAt','-v','ON_ERROR_STOP=1','-h',w,'-U','postgres','-d','postgres']
  def run(cmd,sql=None,error=None):

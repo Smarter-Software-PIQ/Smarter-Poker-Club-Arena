@@ -5,10 +5,11 @@ import { SeriesPanel } from './SeriesPanel';
 import { extractFlightLabel } from '../../../utils/tournamentLobbyFilters';
 import { linkedTournament } from './linkedTournament';
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
+import { useShortEventNotice } from './useShortEventNotice';
 import { useTournamentClockResume } from './useTournamentClockResume';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
 import { hourlyBreakSchedule, tournamentEntryTerms } from './entryTerms';
-import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
   satelliteAwardLabel,
@@ -129,6 +130,7 @@ import {
 import { PromoRulesInlineLink } from '../../legal/PromoRulesInlineLink';
 import '../../../styles/tournament-lobby-3d.css';
 import './DetailOverviewTab.css';
+import OneLineLabels from '../../common/OneLineLabels';
 
 /* ─────────────────────────────────────────────────────────────────────────
    Small readers. Every one of these tolerates a missing field, because the
@@ -185,6 +187,11 @@ function shortDate(value: string | null | undefined): string {
   });
 }
 
+/** "3:45 PM", in the viewer's own time like every other time on this tab. */
+function timeOfDay(ms: number): string {
+  return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
 /* The local `payoutRows()` that used to sit here is gone (2026-08-26 audit). It
    returned the stored rows verbatim, so a structure written as one RANGE row -
    `{from: 2, to: 9, percentage: 6.25}` - counted as ONE paid place. That number
@@ -223,10 +230,17 @@ export default function DetailOverviewTab({
   onOpenEvent,
   satelliteAwards: providedAwards,
 }: TournamentTabProps) {
+  // Settlement, registration and deal math use the real field. Only the
+  // listed subset can populate names, podium rows and agent results.
+  const listedEntries = useMemo(
+    () => (Array.isArray(entries) ? entries : []).filter((entry) => !entry.unlisted),
+    [entries]
+  );
+
   /* An agent's own players, on the first tab they land on (Dan 2026-11-08). */
   const myPlayers = useMyPlayers(
     tournament,
-    entries || [],
+    listedEntries,
     tables || [],
     currentUserId,
     viewerLinkClub
@@ -347,6 +361,8 @@ export default function DetailOverviewTab({
     };
   }, [entries, aliveList, tournament?.starting_chips]);
 
+  const shortEvent = useShortEventNotice(tournament, field.alive);
+
   /* ── Live level state. Recomputed every tick so the clock actually counts. ── */
   const level = useMemo(() => {
     void tick; // the heartbeat: this memo is the clock
@@ -406,13 +422,12 @@ export default function DetailOverviewTab({
      every prize, so a finished Diamond event read as though it had paid its
      winners in chips. Compact chips at a chip event, character for character
      as before; whole Diamonds at a Diamond one; the word follows the unit. */
+  /* A pool is whole numbers; a payout keeps its cents. */
+  const poolFigure = (n: number) =>
+    `${chipsCompact(wholePrizePool(n))} ${moneyWordAtUnit(overviewUnitCents)}`;
   const podiumPrize = useCallback(
     (n: number) =>
-      `${
-        normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS && Number.isInteger(n)
-          ? chipsCompact(n)
-          : formatPrizeAtUnit(n, overviewUnitCents)
-      } ${moneyWordAtUnit(overviewUnitCents)}`,
+      `${formatPrizeAtUnit(n, overviewUnitCents)} ${moneyWordAtUnit(overviewUnitCents)}`,
     [overviewUnitCents]
   );
 
@@ -476,8 +491,8 @@ export default function DetailOverviewTab({
     const prizeSub =
       isBountyEvent && prize.bounties > 0
         ? prize.guarantee > 0
-          ? `${chipsCompact(prize.guarantee)} GTD · ${chipsCompact(prize.bounties)} ${bountyShortLabel}`
-          : `${chipsCompact(prize.places)} Places · ${chipsCompact(prize.bounties)} ${bountyShortLabel}`
+          ? `${chipsCompact(prize.guarantee)} GTD · ${chipsCompact(wholePrizePool(prize.bounties))} ${bountyShortLabel}`
+          : `${chipsCompact(wholePrizePool(prize.places))} Places · ${chipsCompact(wholePrizePool(prize.bounties))} ${bountyShortLabel}`
         : prize.guarantee > 0
           ? `${chipsCompact(prize.guarantee)} GTD`
           : undefined;
@@ -492,7 +507,7 @@ export default function DetailOverviewTab({
         {
           key: 'prize',
           label: 'Prize Pool',
-          value: prize.effective > 0 ? chipsCompact(prize.effective) : '-',
+          value: prize.effective > 0 ? chipsCompact(wholePrizePool(prize.effective)) : '-',
           sub: prizeSub,
           tone: 'accent',
         },
@@ -577,7 +592,7 @@ export default function DetailOverviewTab({
       {
         key: 'prize',
         label: 'Prize Pool',
-        value: prize.effective > 0 ? chipsCompact(prize.effective) : 'TBD',
+        value: prize.effective > 0 ? chipsCompact(wholePrizePool(prize.effective)) : 'TBD',
         sub: prizeSub,
         tone: 'accent',
       },
@@ -598,7 +613,7 @@ export default function DetailOverviewTab({
     finished,
   ]);
 
-  /* ── Rule tags. One wrapping row; these were six separate paragraphs. ── */
+  /* ── Rule tags. One line, never stacked (OneLineLabels); these were six separate paragraphs. ── */
   const personalEntry = currentUserId
     ? aliveList.find((player) => player.user_id === currentUserId)
     : undefined;
@@ -791,12 +806,12 @@ export default function DetailOverviewTab({
       rows.push({
         key: 'place-pool',
         label: 'Place Prize Pool',
-        value: prize.places > 0 ? podiumPrize(prize.places) : '--',
+        value: prize.places > 0 ? poolFigure(prize.places) : '--',
       });
       rows.push({
         key: 'bounty-pool',
         label: t.is_mystery_bounty ? 'Mystery Bounty Pool' : 'Bounty Pool',
-        value: prize.bounties > 0 ? podiumPrize(prize.bounties) : '--',
+        value: prize.bounties > 0 ? poolFigure(prize.bounties) : '--',
         tone: 'danger',
       });
     }
@@ -899,14 +914,14 @@ export default function DetailOverviewTab({
   const podium = useMemo(() => {
     if (!isCompleted) return [];
     // A place ladder cannot establish a payment, especially after a deal.
-    return (Array.isArray(entries) ? entries : [])
+    return listedEntries
       .filter(
         (entry) =>
           Number.isSafeInteger(entry.position) && entry.position! >= 1 && entry.position! <= 3
       )
       .sort((a, b) => a.position! - b.position!)
       .map((player) => ({ player, prizeValue: player.prize }));
-  }, [isCompleted, entries]);
+  }, [isCompleted, listedEntries]);
   const champion =
     !isSatellite && podium.filter(({ player }) => player.position === 1).length === 1
       ? podium.find(({ player }) => player.position === 1 && player.status === 'winner')?.player
@@ -921,13 +936,12 @@ export default function DetailOverviewTab({
    */
   const finishers = useMemo(() => {
     if (!isCompleted) return [];
-    const list = Array.isArray(entries) ? entries : [];
-    return list
+    return listedEntries
       .filter((e) => typeof e.position === 'number' && (e.position as number) > 3)
       .filter((e) => Number(e.prize) > 0)
       .sort((a, b) => (a.position || 999) - (b.position || 999))
       .slice(0, 10);
-  }, [isCompleted, entries]);
+  }, [isCompleted, listedEntries]);
 
   /**
    * A SATELLITE'S WINNERS ARE NOT A PODIUM (2026-10-04).
@@ -941,10 +955,10 @@ export default function DetailOverviewTab({
    */
   const qualifiers = useMemo(() => {
     if (!isCompleted) return [];
-    return (Array.isArray(entries) ? entries : [])
+    return listedEntries
       .filter((e) => isRecordedSatelliteQualifier(tournament, e))
       .sort((a, b) => a.username.localeCompare(b.username));
-  }, [isCompleted, entries, tournament]);
+  }, [isCompleted, listedEntries, tournament]);
 
   /* ── Final-table deal gate: one table left, on an FT-deal event. ── */
   const dealPanel = useMemo(() => {
@@ -1048,6 +1062,8 @@ export default function DetailOverviewTab({
 
   // The countdown already presents these three figures alongside the blinds.
   const scheduledCountdown = status === 'REGISTERING' && !startsWhenFull;
+  const refundAtMs =
+    shortEvent?.refundAtMs != null && shortEvent.refundAtMs > nowMs ? shortEvent.refundAtMs : null;
   const visibleStats = scheduledCountdown
     ? stats.filter(({ key }) => key !== 'level' && key !== 'tables' && key !== 'latereg')
     : stats;
@@ -1249,7 +1265,7 @@ export default function DetailOverviewTab({
               id={tournament.id}
               started={tournament.started_at}
               ended={tournament.ended_at}
-              entries={entries}
+              entries={listedEntries}
               unit={overviewUnitCents}
             />
           )}
@@ -1291,6 +1307,19 @@ export default function DetailOverviewTab({
           </h3>
           <strong className="console-time dov-hero__time">{heroTime}</strong>
           <small className="dov-hero__note">{heroNote}</small>
+          {shortEvent && (
+            <p className="dov-short" role="status">
+              <strong>
+                Needs {chips(shortEvent.playersNeeded)} More{' '}
+                {shortEvent.playersNeeded === 1 ? 'Player' : 'Players'} To Start
+              </strong>
+              {refundAtMs !== null && (
+                <span>
+                  Everyone Is Refunded In Full At {timeOfDay(refundAtMs)} If It Does Not Fill
+                </span>
+              )}
+            </p>
+          )}
           <dl className="console-facts">
             <div>
               <dt>Buy-In</dt>
@@ -1655,16 +1684,15 @@ export default function DetailOverviewTab({
 
       {/* ── BAND 3 — rule tags ── */}
       {tags.length > 0 && (
-        <div className="dov-tags" aria-label="Tournament Rules">
-          {tags.map((tag) => (
-            <span
-              key={tag.label}
-              className={`tl-badge${tag.kind === 'default' ? '' : ` tl-badge--${tag.kind}`}`}
-            >
-              {tag.label}
-            </span>
-          ))}
-        </div>
+        <OneLineLabels
+          pill
+          className="dov-tags"
+          ariaLabel="Tournament Rules"
+          labels={tags.map((tag) => ({
+            text: tag.label,
+            className: `tl-badge${tag.kind === 'default' ? '' : ` tl-badge--${tag.kind}`}`,
+          }))}
+        />
       )}
 
       {isFreerollTournamentLike(tournament) && (

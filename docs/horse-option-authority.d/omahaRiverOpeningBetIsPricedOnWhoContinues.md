@@ -1,6 +1,6 @@
 # omahaRiverOpeningBetIsPricedOnWhoContinues: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaRiverOpeningBetIsPricedOnWhoContinues`). Registered by migration `20261222173444_horse_option_register_omaha_river_bet_who_continues`. **Evidence NOT MET (not graded yet).** Its bars were written and hashed before any option code (lane record `plo-lead16-01BNteGa/omahabluff25/BARS.md`, sha256 `243025a1967e60889504a077f6c57d9849eb8b3dfd892cb1e12dbe7b8d923073`, amendment A1 included, made before the grade window began); one grade runs once from `omahabluff25/job/grade.sh` through the lane's grade guard, on hands dealt from the first Chicago midnight after the final pin. Nothing here claims MET. This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaRiverOpeningBetIsPricedOnWhoContinues`). Registered by migration `20261222173444_horse_option_register_omaha_river_bet_who_continues`. **Evidence NOT MET**: graded once on 2026-12-25 00:38 CST (build `d932eb1b8c38`, window END 2026-12-25 00:00 CST, `STATUS=CLEAN`, `VERDICT: Evidence NOT MET` on B4 and B14). Its bars were written and hashed before any option code (lane record `plo-lead16-01BNteGa/omahabluff25/BARS.md`, sha256 `243025a1967e60889504a077f6c57d9849eb8b3dfd892cb1e12dbe7b8d923073`, amendment A1 included, made before the grade window began); the verdict stands, the option stays OFF, and the window hands never grade it again. Nothing here claims MET. This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
 
 Built 2026-12-22 by PLO lead-24 worker omahabluff25 on the audit omahariver25 (independent check of the week's Omaha river play, same day). Root cause: `docs/horse-root-causes.d/the-river-bluff-classifier-looked-only-at-wins-under-half-when-called.md`.
 
@@ -58,6 +58,10 @@ No hand category, no fixed frequency, no random draw, no account, name or person
 - Any option receipt outside PLO4/PLO5/PLO6 cash heads-up river, any decision other than a bet into a check, any error or decision over 50 ms: roll back.
 - Rollback: `node scripts/ops/horse-option-switch.mjs set omahaRiverOpeningBetIsPricedOnWhoContinues off` returns the live decisions exactly.
 
+## Grade (2026-12-25): Evidence NOT MET (B4, B14)
+
+Graded once on 2026-12-25 00:38 CST through the lane's grade guard (`STATUS=CLEAN`, build `d932eb1b8c38`, END `2026-12-25T06:00:00Z`): `VERDICT: Evidence NOT MET`. Recorded in-scope bets 5,579, in the bands 3,660, stopped 1,056. Bars B0–B3, B5–B13 passed; **B4 FAIL** (stopped bets vs Horse opponent, every card known, bet minus check: all -6.732 +/- 1.195 bb n=1,044, PLO4 -8.427 +/- 1.211 n=944, but PLO5 +15.365 +/- 6.616 n=34 and PLO6 +6.133 +/- 2.696 n=66) and **B14 FAIL** (mirror PLO4 heads-up +1.90 +/- 1.83, 6-max -3.40 +/- 0.69). Option stays OFF.
+
 ## Off Status
 
-- Off status: booked 2026-12-25. omahabluff25/RUN-GRADE.sh.
+- Off status: dead. Graded once 2026-12-25 (omahabluff25, build d932eb1b8c38): Evidence NOT MET on B4 (PLO5 +15.365 +/- 6.616 bb n=34, PLO6 +6.133 +/- 2.696 bb n=66) and B14 (mirror 6-max -3.40 +/- 0.69 bb); option stays OFF.

@@ -238,4 +238,17 @@ describe("the install watch's hour starts when the dispatcher may send", () => {
     );
     expect(handoff!.sql).toContain('Dispatch Merged Migrations installs it at 04:15 Central.');
   });
+
+  it('uses the single ca_migration_hold_clears_at helper and keeps held summaries concise (20261227190144)', () => {
+    const corpus = migrationCorpus();
+    const unified = corpus.find(({ name }) =>
+      name.includes('migration_watch_single_hold_helper_and_compact_summary')
+    );
+    expect(unified, 'single hold helper migration must exist').toBeDefined();
+    expect(unified!.sql).toContain(
+      'CREATE OR REPLACE FUNCTION smarter_private.ca_migration_hold_clears_at'
+    );
+    expect(unified!.sql).toContain('SINGLE HOLD HELPER 20261227190144');
+    expect(unified!.sql).toContain('Hold until %s Central: do NOT hand-dispatch');
+  });
 });

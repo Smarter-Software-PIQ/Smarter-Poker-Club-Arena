@@ -1,6 +1,6 @@
 import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
-import { moneyWordAtUnit } from '../../utils/format';
+import { moneyWordAtUnit, cutNumberFormat } from '../../utils/format';
 import { artworkDraft } from '../../lib/mttArtworkDraft';
 import {
   automaticMotion,
@@ -24,7 +24,7 @@ import { signatureScenes, libraryScenes } from './mttScenes';
 
 const dailyMystery = {
   id: 'daily-100-chip-mystery-bounty',
-  name: '100 Chip Mystery Bounty',
+  name: '25 Chip Mystery Bounty',
   category: 'Signature',
   src: dailyMysteryScene,
 };
@@ -125,9 +125,11 @@ export function resolveMttTheme(tournament: unknown) {
   const special = indexed.get(name.split(' (')[0].trim().replace(/ +/g, '-'));
   if (!art.rotation || art.rotation === 'fixed') {
     if (special) return special;
-    if (/^100 chip mystery bounty(?: - 20k gtd)?(?: \(nlh\))?$/.test(name)) return dailyMystery;
+    if (/^(?:25|100) chip mystery bounty(?: - 20k gtd)?(?: \(nlh\))?$/.test(name))
+      return dailyMystery;
     if (name.startsWith('monday knockout')) return MTT_THEMES[10];
     if (name.startsWith('nightly ')) return MTT_THEMES[0];
+    if (/^sunday 10k rebuy \+ add-on(?: \(nlh\))?$/.test(name)) return indexed.get('library-137')!;
     if (name.startsWith('sunday ') && !name.includes('satellite')) return MTT_THEMES[2];
     if (name.startsWith('40 chip bounty freezeout')) return MTT_THEMES[4];
   }
@@ -167,7 +169,7 @@ export function mttArtworkPicture(tournament: unknown): string {
   const art = artworkDraft(t.mtt_artwork ?? t.mttArtwork);
   return artworkImage(t, art.imageUrl) ?? resolveMttTheme(t).src;
 }
-const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const fmt = cutNumberFormat('en-US', { maximumFractionDigits: 2 });
 export function MttArtwork({
   tournament,
   variant,

@@ -1,0 +1,16 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize (do not edit by hand)",
+  "option": "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_first_in_shove_near_the_money_fold",
+      "holdem_tournament_first_in_shove_near_the_money_mixed_fold_seen",
+      "holdem_tournament_first_in_shove_near_the_money_priced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

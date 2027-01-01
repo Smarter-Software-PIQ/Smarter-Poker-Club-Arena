@@ -1196,6 +1196,7 @@ export function evaluatePreflight(input) {
     sourceFix = null,
     staleTables = null,
     refutedPooling = null,
+    knownRefused = null,
     refutedPopulations = null,
     preemption = null,
   } = input;
@@ -1388,6 +1389,12 @@ export function evaluatePreflight(input) {
   // openRefutations, aFittedShadeDeclaresWhatItPools.law.test.ts E). Such a table is on record as refuted and waits for
   // a table that replaces it. Until then every option that prices on it stays off: no acknowledgement opens it. An
   // unreadable record is a warning, as in 11c. Off is always free.
+  // check 11g: the live client refuses this option's decisions, and a refused decision folds or checks the seat
+  if (knownRefused?.why && targetState !== 'off')
+    failures.push({
+      code: 'DECISIONS_REFUSED_LIVE',
+      reason: `this option's decisions are refused by the live client or lose their record: ${knownRefused.why}. Repair it and take it off everyPreflopOptionPassesTheRouteGates.lists.json first`,
+    });
   if (refutedPooling && targetState !== 'off') {
     if (refutedPooling.unreadable)
       warnings.push({ code: 'REFUTED_POOLINGS_UNREADABLE', reason: refutedPooling.unreadable });
@@ -2134,7 +2141,6 @@ export function parseAuthorityDocState(text) {
  */
 export const AUTHORITY_DOCS_WRITTEN_BEFORE_THE_STATE_TOKEN = Object.freeze([
   'horseActionTimeIsPublicOnly',
-  'lightningVpipFloorLimpOnly',
   'omahaBareOverpairOopFlopCheck',
   'omahaBigBetIsPotShare',
   'omahaBigDrawAggression',

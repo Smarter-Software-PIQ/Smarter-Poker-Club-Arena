@@ -19,6 +19,7 @@
  * merge check and the applier cannot disagree.
  */
 import { splitConcurrentPreamble } from './migration-concurrent-preamble.mjs';
+import { prematureTransactionControlRisks } from './migration-installer-claim-shape.mjs';
 
 /**
  * @param {string} file  the migration's file name, for the message
@@ -34,17 +35,13 @@ export function migrationTransactionShape(file, sql) {
   }
   const shape = splitConcurrentPreamble(sql);
   if (!shape.ok) return { ok: false, reason: `${file}: ${shape.reason}` };
-  // The applier records the file in the same transaction it sends, so a second one inside the
-  // file commits the first without its history row and the database refuses the whole install.
-  // 20261227002853 (2026-12-26) opened and closed correctly and still held two, and every later
-  // migration waited behind it. A control statement stands on a line of its own; a PL/pgSQL
-  // block is dollar-quoted, and its BEGIN has no semicolon.
-  const inside = shape.body.replace(/(\$\w*\$)[\s\S]*?\1/g, '').match(/^\s*COMMIT\s*;/gim) ?? [];
-  if (inside.length !== 1) {
-    return {
-      ok: false,
-      reason: `${file} holds ${inside.length} COMMIT; statements - one migration is one transaction. To add a constraint after an UPDATE, SET CONSTRAINTS <schema>.<the waiting trigger> IMMEDIATE; instead of committing between them`,
-    };
+  // Shared with migration-installer-claim-shape.mjs (2026-12-27): catches
+  // multiple COMMIT [WORK|TRANSACTION], top-level END [WORK|TRANSACTION],
+  // same-line COMMIT;, DO-block COMMIT/ROLLBACK, and ROLLBACK/ABORT while
+  // preserving CREATE PROCEDURE bodies, comments, strings, and CASE ... END.
+  const txRisks = prematureTransactionControlRisks(file, shape.body);
+  if (txRisks.length > 0) {
+    return { ok: false, reason: txRisks[0] };
   }
   return { ok: true, indexes: shape.indexes, body: shape.body };
 }

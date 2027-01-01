@@ -1,4 +1,10 @@
-import { useClubMessageStore, clubMessageAccessKey } from '../../stores/useClubMessageStore';
+import './LobbyIcon.css';
+import type { DownlineFailure } from '../../hooks/useDownlineMessage';
+import {
+  type DownlineMessage,
+  useClubMessageStore,
+  clubMessageAccessKey,
+} from '../../stores/useClubMessageStore';
 import { titleCase } from '../../utils/titleCase';
 import './LobbyClubMessageRow.css';
 
@@ -43,6 +49,7 @@ export function LobbyClubMessageRow({
   userId,
   clubId,
   clubName,
+  downline,
   message,
   canEdit,
 }: {
@@ -50,6 +57,7 @@ export function LobbyClubMessageRow({
   clubId?: string;
   clubName?: string;
   /** The club's saved message, as loaded with the club. */
+  downline?: DownlineMessage | DownlineFailure | null;
   message?: string | null;
   /** Club staff, as the lobby already knows them. */
   canEdit?: boolean;
@@ -60,27 +68,31 @@ export function LobbyClubMessageRow({
   );
   const openEditor = useClubMessageStore((state) => state.openEditor);
 
+  // A pending or failed lookup is not permission to route SMS to the owner.
+  if (downline === null) return null;
+  if (downline && 'retry' in downline) {
+    return (
+      <div className="lobby-club-message" role="status">
+        <span aria-hidden="true" className="lobby-icon lobby-icon--message" />
+        <span className="lobby-club-message__copy">Could Not Load Club Message</span>
+        <button type="button" className="lobby-club-message__edit" onClick={downline.retry}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   // A save made in this session wins over the copy that loaded with the club.
-  const text = (saved !== undefined ? saved : message)?.trim() || '';
-  const mayWrite = Boolean(clubId) && (Boolean(canEdit) || serverAccess === true);
+  const scoped = downline?.viewer === userId ? downline : null;
+  const base = (saved !== undefined ? saved : message)?.trim() || '';
+  const text = scoped?.message || base;
+  const mayWrite =
+    Boolean(clubId) && (scoped?.can_edit || Boolean(canEdit) || serverAccess === true);
   if (!clubId || (!text && !mayWrite)) return null;
 
   return (
     <div className="lobby-club-message" role="note" aria-label="Club Message">
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
-        <path d="M7.5 9.5h9M7.5 13h6" />
-      </svg>
+      <span aria-hidden="true" className="lobby-icon lobby-icon--message" />
       <span className="lobby-club-message__copy">
         <span className="lobby-club-message__label">Club Message</span>
         <span
@@ -94,7 +106,11 @@ export function LobbyClubMessageRow({
           type="button"
           className="lobby-club-message__edit"
           aria-label={text ? 'Edit Club Message' : 'Write Club Message'}
-          onClick={() => openEditor({ clubId, clubName })}
+          onClick={() =>
+            openEditor(
+              scoped?.can_edit ? { clubId, clubName, downlineViewer: userId } : { clubId, clubName }
+            )
+          }
         >
           Edit
         </button>

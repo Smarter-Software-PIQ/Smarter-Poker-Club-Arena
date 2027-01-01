@@ -67,8 +67,8 @@
       "why": "seats to the button counted from the last seat; the blinds are read from gs.blindSeats"
     },
     "engine/HorseLogic.ts": {
-      "walks": 14,
-      "why": "postflop acting order by seat number (right with a dead small blind or button) and the callers of the shared ring; phase7PlayersBehind walks only where no small blind is dead (open gap: an empty button with a posted small blind)"
+      "walks": 13,
+      "why": "postflop acting order by seat number (right with a dead small blind or button) and the callers of the shared ring; phase7PlayersBehind reads the shared ring, right with an empty button too"
     },
     "engine/HorseOmahaAcesCommittedReraise.ts": {
       "walks": 2,
@@ -77,6 +77,10 @@
     "engine/HorseOmahaBigDrawAggression.ts": {
       "walks": 1,
       "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaCommitZoneReraisePrice.ts": {
+      "walks": 1,
+      "why": "the acting order after the flop (in or out of position against the re-raiser), read through HorseSeatRoles.seatRing with the posted blinds; no seat role is read"
     },
     "engine/HorseOmahaLimpReraise.ts": {
       "walks": 2,
@@ -147,8 +151,8 @@
       "why": "finds a straddle: cash only, where the small blind is always posted"
     },
     "engine/HorseSeatRoles.ts": {
-      "walks": 2,
-      "why": "the shared source itself: the walk every hand with both blinds posted is read from"
+      "walks": 3,
+      "why": "the shared source itself: the walk every hand with both blinds posted is read from, and the later-street order the preflop prices read (two private copies moved here, 2026-12-28)"
     },
     "engine/HorseTournamentContinuation.ts": {
       "walks": 1,

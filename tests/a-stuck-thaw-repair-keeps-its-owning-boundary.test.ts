@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 const workflow = readFileSync('.github/workflows/apply-merged-migration.yml', 'utf8');
 const start = workflow.indexOf('          recovery_args=()');
-const end = workflow.indexOf('          node scripts/ci/apply-recorded-migration.mjs', start);
+const end = workflow.indexOf('          if [[ "${#recovery_args[@]}" -eq 0', start);
 const builder = workflow.slice(start, end);
 function flags(repair: string, history = 'false') {
   const result = spawnSync('bash', ['-eu', '-c', builder + '\ndeclare -p recovery_args'], {

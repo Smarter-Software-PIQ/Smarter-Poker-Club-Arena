@@ -170,15 +170,23 @@ describe('the number a player reads', () => {
     expect(formatPrizeAtUnit(16.999999999999996, DIAMOND_UNIT_CENTS)).toBe('17');
   });
 
-  it('is the chip formatter unchanged at the chip unit', () => {
-    for (const v of [17.5, 0.5, 0, 1234, 99.99, -7.25]) {
-      expect(formatPrizeAtUnit(v, CHIP_UNIT_CENTS)).toBe(formatTableChips(v));
-    }
+  it('always prints two decimal places at the chip unit (2026-12-27 owner direction)', () => {
+    expect(formatPrizeAtUnit(830.3, CHIP_UNIT_CENTS)).toBe('830.30');
+    expect(formatPrizeAtUnit(111.9, CHIP_UNIT_CENTS)).toBe('111.90');
+    expect(formatPrizeAtUnit(94, CHIP_UNIT_CENTS)).toBe('94.00');
+    expect(formatPrizeAtUnit(17.5, CHIP_UNIT_CENTS)).toBe('17.50');
+    expect(formatPrizeAtUnit(0.5, CHIP_UNIT_CENTS)).toBe('0.50');
+    expect(formatPrizeAtUnit(0, CHIP_UNIT_CENTS)).toBe('0.00');
+    expect(formatPrizeAtUnit(1234, CHIP_UNIT_CENTS)).toBe('1,234.00');
+    expect(formatPrizeAtUnit(99.99, CHIP_UNIT_CENTS)).toBe('99.99');
+    expect(formatPrizeAtUnit(-7.25, CHIP_UNIT_CENTS)).toBe('-7.25');
   });
 
   it('treats a nonsense unit as a cent, never as a grid', () => {
     for (const junk of [0, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(formatPrizeAtUnit(17.5, junk as number)).toBe(formatTableChips(17.5));
+      expect(formatPrizeAtUnit(17.5, junk as number)).toBe(
+        formatPrizeAtUnit(17.5, CHIP_UNIT_CENTS)
+      );
     }
   });
 
@@ -229,18 +237,16 @@ describe('a mystery chest reads on the grid its event pays on', () => {
     }
   });
 
-  it('is the old chip contract, character for character, at the chip unit', () => {
-    // The body MysteryBountyService.formatCents carried before it took a unit.
+  it('always prints two decimal places at the chip unit (2026-12-27 owner direction)', () => {
     const chipContract = (cents: number) => {
       const c = Math.round(cents);
-      const rem = Math.abs(c % 100);
-      if (rem === 0) return Math.trunc(c / 100).toLocaleString('en-US');
-      return (c / 100).toLocaleString('en-US', {
+      const sign = c < 0 ? '-' : '';
+      return `${sign}${(Math.abs(c) / 100).toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
-      });
+      })}`;
     };
-    for (const cents of [0, 100, 750, 99, 500_000, 123_456, -750, -100]) {
+    for (const cents of [0, 100, 750, 99, 9400, 11190, 83030, 500_000, 123_456, -750, -100]) {
       expect(formatPrizeCentsAtUnit(cents, CHIP_UNIT_CENTS), `${cents}`).toBe(chipContract(cents));
     }
   });

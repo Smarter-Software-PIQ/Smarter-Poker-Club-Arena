@@ -51,6 +51,11 @@ WHOLE = 1000
 # An install has no "before". Its own time limit is 8 s and the world holds under 1/90 of production's ledger, so an
 # install that reads more than this here cannot finish there. Building an index is not counted (its own guard has it).
 INSTALL = 50_000
+# 2026-12-31. A scan of PostgreSQL's own catalog (pg_proc and the like) is outside that comparison: the copy holds
+# production's whole schema, so such a read is already full size here and there is nothing to scale. It is still
+# charged to PRODUCTION_INSTALL and still runs under the 8 s limit. #15407 was refused for 81,736 pages of pg_proc read
+# by the lane proof that tests/the-lane-doctrine-names-the-rematch-registration-copy.law.test.ts orders every such
+# migration to run (1.2 s on production), so no migration could satisfy both rules.
 # 2026-12-26. What an install reads on PRODUCTION's rows (production_volume.py), in the same units: four self-checks
 # that read almost nothing here were refused at production's 8 s limit. Measured on the drain of 2026-12-26 13:12 UTC
 # (run 51952513389), against this copy's model of each file: 20261226024124 at 233,152 took 7.4 s of wall clock where
@@ -67,11 +72,12 @@ SET auto_explain.log_level = notice; SET auto_explain.sample_rate = 1; SET clien
 QUIET = "SET auto_explain.log_min_duration = -1;"
 
 
-def psql(sql, user=None, timeout=600):
+def psql(sql, user=None, timeout=600, verbose=False):
     prefix = shlex.split(os.environ["REHEARSAL_ADMIN_PSQL"])
     if user:
         prefix[prefix.index("-U") + 1] = user
-    return subprocess.run([*prefix, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "SHOW_CONTEXT=always", "-f", "-"],
+    return subprocess.run([*prefix, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "SHOW_CONTEXT=always",
+                           *(["-v", "VERBOSITY=verbose"] if verbose else []), "-f", "-"],
                           input=sql, text=True, capture_output=True, timeout=timeout)
 
 
@@ -95,12 +101,18 @@ def cost(f):
     return f["pages"] + f["rows"] // ROWS_PER_PAGE
 
 
+def scaled(got):
+    """What an install read of tables the copy holds a share of: everything but the catalog, which is whole here."""
+    return cost(got) - cost(got.get("catalog", {"pages": 0, "rows": 0}))
+
+
 def touched(node):
     return node.get("Shared Hit Blocks", 0) + node.get("Shared Read Blocks", 0)
 
 
 def reads(output, production):
-    """Every statement the output reports, as (function, pages its scans touched, rows they fetched, its worst scan).
+    """Every statement the output reports, as (function, pages its scans touched, rows they fetched, its worst scan,
+    pages and rows of those that are the catalog's own).
 
     Only scans are counted: catalog lookups and planning belong to the session, not to the change. A statement's plan
     includes the pages of every function it called, and those report their own statements, so they are taken off.
@@ -120,6 +132,7 @@ def reads(output, production):
         inside = [w for w in waiting if w[0] > len(callers)]
         waiting = [w for w in waiting if w[0] <= len(callers)] + [(len(callers), pages)]
         rows, scanned, extra, worst = 0, 0, 0, (0, "")
+        own_catalog, catalog_rows = 0, 0
         for n in nodes(plan):
             if "Relation Name" not in n or n["Node Type"] in ("ModifyTable", "Bitmap Index Scan"):
                 continue
@@ -128,28 +141,37 @@ def reads(output, production):
             rows += got
             own = touched(n) - sum(touched(c) for c in n.get("Plans", []) if "Relation Name" in c)
             whole = n["Node Type"] == "Seq Scan" and got >= WHOLE * n["Actual Loops"]
+            if n["Relation Name"].startswith("pg_"):
+                own_catalog += own
+                catalog_rows += got
             scanned += max(own, production.get(n["Relation Name"], 0) * n["Actual Loops"] if whole else 0)
             extra += max(0, production.get(n["Relation Name"], 0) * n["Actual Loops"] - own) if whole else 0
             worst = max(worst, (got, f"{n['Node Type']} on {n['Relation Name']}"
                                 + (f" using {n['Index Name']}" if n.get("Index Name") else "")))
-        done.append((callers[0] if callers else "(the call itself)", min(scanned, max(0, pages - sum(w[1] for w in inside)) + extra), rows, worst))
+        mine = max(0, pages - sum(w[1] for w in inside))
+        # A function called from a catalog scan's filter reports its own statements, so its pages are never the catalog's.
+        done.append((callers[0] if callers else "(the call itself)", min(scanned, mine + extra), rows, worst,
+                     {"pages": min(own_catalog, mine), "rows": catalog_rows}))
     return done
 
 
 def total(output):
-    by = {}
-    for name, pages, rows, worst in reads(output, production_pages()):
+    by, catalog = {}, {"pages": 0, "rows": 0}
+    for name, pages, rows, worst, own_catalog in reads(output, production_pages()):
+        catalog = {k: catalog[k] + own_catalog[k] for k in catalog}
         f = by.setdefault(name, {"statements": 0, "pages": 0, "rows": 0, "worst": [0, ""]})
         f["statements"] += 1
         f["pages"] += pages
         f["rows"] += rows
         f["worst"] = max(f["worst"], list(worst))
-    return {"pages": sum(f["pages"] for f in by.values()), "rows": sum(f["rows"] for f in by.values()), "functions": by}
+    return {"pages": sum(f["pages"] for f in by.values()), "rows": sum(f["rows"] for f in by.values()), "functions": by,
+            "catalog": catalog}
 
 
 def why_not(run):
     error = re.search(r"(?:ERROR|FATAL):  .*", run.stderr)
-    return (error.group(0) if error else run.stderr.strip()[-300:] or f"psql exit {run.returncode}")[:400]
+    said = error.group(0) if error else run.stderr.strip()[-300:] or f"psql exit {run.returncode}"
+    return re.sub(r"^(ERROR|FATAL):  [0-9A-Z]{5}: ", r"\1:  ", said)[:400]
 
 
 def shape_sql(path):
@@ -224,10 +246,42 @@ def paths(out):
         began = time.time()
         got = play(path)
         got["ms"] = round((time.time() - began) * 1000)
+        if path.get("asks") and "error" not in got:
+            got["asks"] = {path["asks"]: path["asks"] in got["functions"]}
         result[path["name"]] = got
         print(f"  {path['name']}: " + (f"NOT MEASURED ({got['error']})" if "error" in got else
               f"{got['rows']:,} rows, {got['pages']:,} pages"), flush=True)
     Path(out).write_text(json.dumps(result, indent=1))
+
+
+def needs_live_rows(sql, stderr=""):
+    """Why a migration cannot install on a copy without production's rows, or None.
+
+    The line is the one the two required rehearsals read (rehearsalSchemaOnlyExemptReason in window-queue-rehearsal.mjs):
+    `-- @rehearsal-schema-only-exempt: <reason of 20 characters or more>`. There it excuses the install. Here it is not
+    enough: a file that did not install was not in the copy when the paths were played again, so a function, trigger,
+    index or setting in it was measured by nobody. It counts only for a file that holds nothing but BEGIN, COMMIT, SET
+    LOCAL and calls of functions that exist already, with plain values.
+
+    Or (2026-12-28, #14910, which pays two named winners) for a repair of named rows, when all of this holds: it has no
+    schema command, no statement built from text and no settings table, so it cannot change what a path runs; and
+    PostgreSQL's answer (`stderr`, verbose) is a RAISE written in the file's own DO block. A missing column, a
+    permission, a time limit, or a refusal by a function of ours that it called is a fault nobody expected.
+    Anything else stays "could not tell"."""
+    said = LIVE_ROWS.search(sql)
+    if not said or len(said.group(1).strip()) < 20:
+        return None
+    # one pass over quotes and comments together: a "--" inside a quoted text is not a comment
+    bare = re.sub(r"--[^\n]*|'(?:[^']|'')*'", lambda m: "" if m[0][0] == "-" else "''", sql)
+    statements = [" ".join(x.split()) for x in bare.split(";") if x.strip()]
+    if any(CALL.fullmatch(x) for x in statements) and all(CALL.fullmatch(x) or FRAME.fullmatch(x) for x in statements):
+        return said.group(1).strip()
+    # Words inside a quoted text are no command here, because EXECUTE is not allowed at all.
+    code = QUOTED_OR_SAID.sub(" ", sql)
+    first = re.search(r"(?:ERROR|FATAL):  ", stderr)
+    if first and OWN_RAISE.match(stderr, first.start()) and not CHANGES_MORE_THAN_ROWS.search(code):
+        return said.group(1).strip()
+    return None
 
 
 def install(file, out):
@@ -237,7 +291,7 @@ def install(file, out):
     names = dict(re.findall(r"SET (auto_explain\.\w+) = ([\w-]+);", WATCH))
     psql("".join(f"ALTER ROLE postgres SET {k} = '{v}';" for k, v in names.items()))
     try:
-        run = psql(Path(file).read_text(), user="postgres")
+        run = psql(Path(file).read_text(), user="postgres", verbose=True)
     finally:
         psql("".join(f"ALTER ROLE postgres RESET {k};" for k in names))
     got = {"file": name, **total(run.stderr), "ms": round((time.time() - began) * 1000)}
@@ -248,6 +302,9 @@ def install(file, out):
         got["volume_ok"] = why.group(1).strip()
     if run.returncode:
         got["error"] = why_not(run)
+        why = needs_live_rows(Path(file).read_text(), run.stderr)
+        if why:
+            got["needs_live_rows"] = why
         got["timeout"] = "statement timeout" in run.stderr
     Path(out).write_text(json.dumps(got, indent=1))
     print(f"  install {name}: {got['rows']:,} rows, {got['pages']:,} pages; on production's rows about "
@@ -301,6 +358,13 @@ def compare(before, after, installs=(), accepted=None):
                 say.append(f"COULD NOT TELL  {name}: it did not play {when} the change: {got['error']}")
                 break
         else:
+            # selftest.sh proves this check can fail by taking the indexes away from a read a path makes. When the path
+            # stops making it the proof measures nothing (issue 14866), and nobody else is told.
+            for f, asked in was.get("asks", {}).items():
+                if asked and not now.get("asks", {}).get(f):
+                    unknown.append(name)
+                    say.append(f"COULD NOT TELL  {name}: with the change it no longer asks {f}, the read selftest.sh proves this check "
+                               "on. Name another read there and in paths.json in the same pull request.")
             line = (f"{name}: {was['pages']:,} pages and {was['rows']:,} rows before, {now['pages']:,} and {now['rows']:,} with the "
                     f"change ({was['ms']} ms and {now['ms']} ms of wall clock, not judged)")
             more = bool(slower_in(was, now))
@@ -319,10 +383,10 @@ def compare(before, after, installs=(), accepted=None):
             continue
         line += f"; on production's rows about {there['cost']:,}, most in {there['worst'][1] or 'nothing'}"
         heavy = there["cost"] > PRODUCTION_INSTALL
-        if heavy and got.get("volume_ok") and not got.get("timeout") and cost(got) <= INSTALL:
+        if heavy and got.get("volume_ok") and not got.get("timeout") and scaled(got) <= INSTALL:
             say.append(f"heavy, accepted {line}")
             say.append(f"    the migration accepts it: {got['volume_ok']}")
-        elif got.get("timeout") or cost(got) > INSTALL or heavy:
+        elif got.get("timeout") or scaled(got) > INSTALL or heavy:
             slower.append(got["file"])
             say.append(f"SLOWER          {line}" + (f"; {got['error']}" if "error" in got else ""))
             say += blame({"functions": {}}, got)
@@ -336,8 +400,12 @@ def compare(before, after, installs=(), accepted=None):
             unknown.append(got["file"])
             say.append(f"COULD NOT TELL  {line}: it reads all of {', '.join(there['unknown'])}, which is large in production "
                        "and holds too few rows here to scale")
+        elif "error" in got and got.get("needs_live_rows"):
+            say.append(f"NOT INSTALLED   {line}: {got['error']}")
+            say.append(f"    the file says so: {got['needs_live_rows']}")
+            say.append("    It brings no function, trigger, index or setting of its own, so no path below runs different code because of it. "
+                       "What it reads on production's rows is NOT measured.")
         elif "error" in got:
-
             unknown.append(got["file"])
             say.append(f"COULD NOT TELL  {line}: it did not install on the full copy: {got['error']}")
         else:
@@ -362,6 +430,18 @@ def compare(before, after, installs=(), accepted=None):
 ACCEPT = re.compile(r"^-- @full-ledger-cost-ok:\s*([^:\n]+):\s*(\S.{19,})$", re.M)
 # An install whose own reads on production's rows are the point of the change says so, with a reason, in its own file.
 VOLUME_OK = re.compile(r"^-- @install-volume-ok:\s*(\S.{19,})$", re.M)
+# A migration whose guard reads live rows says so (2026-12-28, needs_live_rows). The first line decides, as in
+# window-queue-rehearsal.mjs, and the two expressions are the same.
+LIVE_ROWS = re.compile(r"^[ \t]*--[ \t]*@rehearsal-schema-only-exempt:[ \t]*(.+)$", re.M | re.I)
+# With every quoted text emptied: a call of an existing function with plain values, and what may stand around it.
+_VALUE = r"(?:''|-?\d+(?:\.\d+)?|true|false|null|ARRAY\[(?:''(?:, ?'')*)?\])(?:::\w+(?:\[\])?)?"
+CALL = re.compile(rf"SELECT (?:public|smarter_private)\.\w+ ?\( ?(?:{_VALUE}(?: ?, ?{_VALUE})*)? ?\)", re.I)
+QUOTED_OR_SAID = re.compile(r"\b[eE]'(?:\\.|''|[^'\\])*'|'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", re.S)
+CHANGES_MORE_THAN_ROWS = re.compile(
+    r"\b(?:CREATE(?!\s+(?:LOCAL\s+)?TEMP(?:ORARY)?\s+TABLE\b)|ALTER|DROP|TRUNCATE|GRANT|REVOKE|REINDEX|EXECUTE|REFRESH|IMPORT|LABEL"
+    r"|(?!set_config\b)\w*(?:settings|policy|policies|config|contract|cutover|flags|switch(?:es)?|options?)\w*)\b", re.I)
+OWN_RAISE = re.compile(r"(?:ERROR|FATAL):  P0001: (?:(?!^CONTEXT:).)*^CONTEXT:  PL/pgSQL function inline_code_block line \d+ at RAISE$", re.M | re.S)
+FRAME = re.compile(r"BEGIN|COMMIT|SET LOCAL [\w.]+ ?(?:=|TO) ?(?:''|\d+)", re.I)
 
 
 def main(argv):

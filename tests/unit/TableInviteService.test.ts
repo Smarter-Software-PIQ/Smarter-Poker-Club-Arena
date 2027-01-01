@@ -355,7 +355,12 @@ describe('TableInviteService', () => {
           friendshipCall++;
           if (friendshipCall === 1) {
             return createChain({
-              data: [{ friend_id: 'u-alice' }, { friend_id: 'u-shared' }],
+              data: [
+                { friend_id: 'hidden' },
+                { friend_id: 'u-alice' },
+                { friend_id: 'u-shared' },
+                { friend_id: 'u-outside' },
+              ],
               error: null,
             });
           }
@@ -375,7 +380,7 @@ describe('TableInviteService', () => {
             error: null,
           });
         }
-        if (table === 'profiles') {
+        if (table === 'ca_listed_profiles') {
           const chain = createChain({
             data: [
               {
@@ -385,6 +390,7 @@ describe('TableInviteService', () => {
                 avatar_url: '/a.png',
                 level: 5,
               },
+              { id: 'u-outside', alias: 'NotAMember', username: 'outside', level: 9 },
               { id: 'u-bob', alias: 'BobBluff', username: 'bob', avatar_url: null, level: 2 },
               { id: 'u-shared', alias: 'SharedShark', username: 'shared', is_vip: true },
               { id: 'u-clubmate', alias: 'ClubMateZ', username: 'clubz', level: 3 },
@@ -401,7 +407,11 @@ describe('TableInviteService', () => {
         return createChain({ data: [], error: null });
       });
 
+      // u-outside is a friend who has never joined this club.
+      const inThisClub = ['u-alice', 'u-bob', 'u-shared'];
+      mockRpc.mockResolvedValue({ data: inThisClub, error: null });
       const contacts = await fetchInvitableContacts('hero-1', 'club-77');
+      expect(mockRpc).toHaveBeenCalledWith('fn_game_invite_friends', { p_club_id: 'club-77' });
 
       expect(contacts.map((c) => [c.userId, c.source])).toEqual([
         ['u-alice', 'friend'],
@@ -414,6 +424,12 @@ describe('TableInviteService', () => {
       const selectedCols = String(profileSelectSpy.mock.calls[0][0]);
       expect(selectedCols).toContain('avatar_url:arena_avatar_url');
       expect(selectedCols).not.toContain('is_horse');
+
+      // An answer it could not read offers no friend, only the club's own members.
+      friendshipCall = 0;
+      mockRpc.mockResolvedValue({ data: null, error: { message: 'timeout' } });
+      const unread = await fetchInvitableContacts('hero-1', 'club-77');
+      expect(unread.map((c) => c.userId)).toEqual(['u-clubmate', 'u-shared']);
     });
   });
 

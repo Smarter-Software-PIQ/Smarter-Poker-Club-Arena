@@ -21,9 +21,11 @@ const src = readFileSync(join(process.cwd(), 'src/pages/ClubHomePage.tsx'), 'utf
 
 /** The body of the tournament sort switch, comments stripped. */
 function startingSoonCase(): string {
-  const i = src.indexOf("case 'starting_soon': {");
+  /* Since 2027-01-01 Starting Time and Recommended are one case: the shared
+     start order (src/lib/tournamentStartOrder.ts). */
+  const i = src.indexOf("case 'starting_soon':");
   expect(i, "the tournament 'starting_soon' sort case").toBeGreaterThan(-1);
-  const body = src.slice(i, src.indexOf("case 'recommended'", i));
+  const body = src.slice(i, src.indexOf('}', i));
   return body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
 }
 
@@ -39,8 +41,12 @@ describe("the lobby's default sort", () => {
     const body = startingSoonCase();
     // It must return a sort over `rows` itself, not over a derived subset.
     expect(body).toMatch(/return\s+rows\s*\.\s*sort\s*\(/);
-    // And the ranking must still put what you can enter at the top.
-    expect(body).toMatch(/stillEnterable/);
+    // And the ranking must still put what you can enter at the top: the
+    // shared order sinks an event nobody can enter below every one they can.
+    expect(body).toMatch(/return\s+rows\s*\.\s*sort\s*\(byStart\)/);
+    expect(src).toMatch(
+      /compareTournamentStartOrder\(orderKeys\.get\(a\)!, orderKeys\.get\(b\)!\)/
+    );
   });
 
   it('leaves the filtering to controls that say they filter', () => {

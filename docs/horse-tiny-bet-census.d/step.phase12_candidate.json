@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "short deck, pineapple and fixed limit only, never no-limit Hold'em or pot-limit Omaha; there its pack may answer a bet with the fold",
+  "reads": ["remainingVariants/RemainingVariantLivePolicy.ts#evaluateRemainingVariantPolicy"],
+  "read": "e77d6a46b700"
+}

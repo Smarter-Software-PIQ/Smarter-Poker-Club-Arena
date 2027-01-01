@@ -6,6 +6,7 @@ import { recordNonVerdict } from './support/nonVerdict';
 import { engineDealing, selectDealingTables } from './support/dealingTables';
 import { certifyMobileLiveTableLayout } from './support/mobileLiveTableLayout';
 import { watchWagers } from './support/wagerOwnership';
+import { proveAvatarsOffNotes } from './support/avatarsOffJourney';
 import { isSpectatorParticipationMutation } from './support/spectatorParticipation';
 
 /**
@@ -121,4 +122,51 @@ test.describe('production phone table layout', () => {
       });
       test.skip(true, `production is dealing no ${label} table right now`);
     });
+
+  test('with avatars off a name opens the player menu, and a note saves and reloads', async ({
+    page,
+    request,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    const mutations: string[] = [];
+    await page.route('**/*', async (route) => {
+      const req = route.request();
+      if (isSpectatorParticipationMutation(req.method(), req.url())) {
+        mutations.push(new URL(req.url()).pathname);
+        return route.abort();
+      }
+      return route.continue();
+    });
+    const picked = await selectDealingTables(request);
+    if (picked.error) throw new Error(`the table catalogue could not be read: ${picked.error}`);
+    const tables = [...picked.byCapacity.values()]
+      .flat()
+      .sort(
+        (a, b) => Number(b.format === 'cash') - Number(a.format === 'cash') || b.seated - a.seated
+      );
+    const stopped: string[] = [];
+    for (const candidate of tables.slice(0, 3)) {
+      try {
+        await proveAvatarsOffNotes(page, async () => {
+          await page.goto(`table/${candidate.id}`, {
+            waitUntil: 'domcontentloaded',
+            timeout: 60_000,
+          });
+        });
+        expect(mutations, 'the spectator must never take part in the game').toEqual([]);
+        return;
+      } catch (error) {
+        // Only a table that stopped dealing earns another subject.
+        if ((await engineDealing(request, [candidate.id])).has(candidate.id)) throw error;
+        stopped.push(candidate.id);
+      }
+    }
+    await recordNonVerdict(testInfo, {
+      title: 'phone avatars off, signed in',
+      detail: `${PRODUCTION_LACKS_FIXTURE} any/2+seated/running; the pre-merge browser cases still tap every name`,
+      evidence: { stopped },
+      tag: 'phone-avatars-off',
+    });
+    test.skip(true, 'production is dealing no table right now');
+  });
 });

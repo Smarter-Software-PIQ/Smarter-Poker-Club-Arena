@@ -252,13 +252,25 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     expect(MENU.match(/<VipSignupPlate\b/g)).toHaveLength(1);
   });
 
-  it('places the same install guides between the promotions shortcuts and offers', () => {
+  it('places the same install guides after all promotions and offers', () => {
     const page = read('src/pages/PromotionsPage.tsx');
     const invite = page.indexOf('Invite Friends');
     const guides = page.indexOf('<InstallGuideButtons');
     expect(invite).toBeGreaterThan(-1);
     expect(guides).toBeGreaterThan(invite);
-    expect(page.indexOf('aria-label="Club Offers"')).toBeGreaterThan(guides);
+    expect(guides).toBeGreaterThan(page.indexOf('aria-label="Club Offers"'));
+    const promos = read('src/components/lobby/ClubPromotions.tsx');
+    const bonus = promos.indexOf('aria-label="First Deposit Bonus"');
+    const refer = promos.indexOf('{inviteCard}');
+    const spins = promos.indexOf('{diamondSpins}');
+    expect(bonus).toBeGreaterThan(-1);
+    expect(refer).toBeGreaterThan(promos.indexOf('aria-label="VIP Intro"'));
+    expect(spins).toBeGreaterThan(refer);
+    expect(spins).toBeLessThan(bonus);
+    expect(bonus).toBeLessThan(promos.indexOf('{surveyCards}'));
+    expect(promos.indexOf('aria-label="Freerolls"')).toBeGreaterThan(
+      promos.indexOf('{announcedPanel}')
+    );
     expect(page).toContain('<PokerTutorial');
   });
 

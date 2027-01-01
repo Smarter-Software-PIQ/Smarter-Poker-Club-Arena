@@ -25,6 +25,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { migrationFiles } from './helpers/migrationCorpus';
 import { migrationTransactionShape } from '../scripts/ci/migration-transaction-shape.mjs';
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
@@ -45,6 +46,19 @@ const FN = 'public.fn_ca_prune_hand_fact_projection_receipts';
  */
 const NEVER_PRUNED = [
   'chip_ledger',
+  'ca_ledger_day_manifests',
+  'ca_ledger_day_manifest_restatements',
+  'ca_ledger_mutation_log',
+  'ca_account_snapshots',
+  'ca_ledger_replay_readings',
+  'accounting_tournament_fee_sources',
+  'accounting_tournament_recognized_sources',
+  'accounting_tournament_fee_recognitions',
+  'tournament_rake_settlements',
+  'tournament_cancellation_receipts',
+  'tournament_unregistration_receipts',
+  'ca_promo_event_fee_consumption_receipts',
+  'ca_promo_unlock_receipts',
   'chip_transactions',
   'wallet_transactions',
   'club_wallet_transactions',
@@ -87,15 +101,26 @@ const NEVER_PRUNED = [
   'horse_adaptive_batch_hand_membership',
   'horse_adaptive_observation_fences',
   'horse_cash_payload_certificates',
+  'horse_cash_postprune_certificates',
+  'cash_participant_funding_receipts',
+  'cash_funding_application_receipts',
   'ca_hand_facts',
   'ca_hand_transfers',
 ];
 
 function deleteTargets(text: string): string[] {
   const out: string[] = [];
-  const re = /\b(?:DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?([a-z_."]+)/gi;
-  for (const m of text.matchAll(re)) {
-    out.push(m[1].replace(/"/g, '').split('.').pop()!.toLowerCase());
+  const sql = text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, '');
+  const commands = /\b(DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+/gi;
+  const target = /\s*(?:ONLY\s+)?(?:[\w"]+\s*\.\s*)?([\w"]+)\s*\*?\s*(,?)/iy;
+  for (const m of sql.matchAll(commands)) {
+    target.lastIndex = m.index! + m[0].length;
+    for (;;) {
+      const table = target.exec(sql);
+      if (!table) break;
+      out.push(table[1].replace(/"/g, '').toLowerCase());
+      if (!table[2] || /^delete/i.test(m[1])) break;
+    }
   }
   return out;
 }
@@ -158,12 +183,23 @@ describe('per-hand retention never prunes money of record', () => {
     expect([...new Set(deleteTargets(code))]).toEqual(['ca_hand_fact_projection_receipts']);
   });
 
+  it('finds later targets in destructive relation lists and quoted fee receipts', () => {
+    expect(
+      deleteTargets(`
+      TRUNCATE TABLE staging, ONLY "public" . "chip_ledger" RESTART IDENTITY;
+      DROP TABLE IF EXISTS staging, public.ca_ledger_day_manifests;
+      DELETE /* retention */ FROM ONLY public.tournament_rake_settlements;
+    `).filter((name) => NEVER_PRUNED.includes(name))
+    ).toEqual(['chip_ledger', 'ca_ledger_day_manifests', 'tournament_rake_settlements']);
+  });
+
   it('no migration from this one on deletes money of record', () => {
     const offenders: string[] = [];
-    for (const file of readdirSync(MIGRATIONS)) {
-      const version = file.slice(0, 14);
-      if (!/^\d{14}_/.test(file) || version < VERSION) continue;
-      const text = readFileSync(resolve(MIGRATIONS, file), 'utf8').replace(/--[^\n]*/g, '');
+    const names = readdirSync(MIGRATIONS).filter(
+      (file) => /^\d{14}_/.test(file) && file.slice(0, 14) >= VERSION
+    );
+    expect(names).toContain(MIGRATION_NAME);
+    for (const { name: file, sql: text } of migrationFiles(names)) {
       for (const target of deleteTargets(text)) {
         if (NEVER_PRUNED.includes(target)) offenders.push(`${file}: ${target}`);
       }

@@ -70,6 +70,10 @@ export function planOpponentHudBackfill<P extends BackfillProfileLike>(input: {
   firstRetainedMs: number | null;
   /** an operator flag that asked to override (the removed --force): refused, never honoured */
   forceRequested?: boolean;
+  /** stored rows ('family|user') whose profile holds the shared record's by-situation sections (2026-12-28) */
+  storedWithSections?: ReadonlySet<string>;
+  /** does this rebuild build the sections too (--sections)? */
+  rebuildsSections?: boolean;
 }): BackfillPlan<P> {
   const refuse = (refusal: string): BackfillPlan<P> => ({
     ok: false,
@@ -92,6 +96,18 @@ export function planOpponentHudBackfill<P extends BackfillProfileLike>(input: {
   for (const p of input.profiles) {
     const stored = input.storedHands.get(`${p.family}|${p.user}`);
     (stored !== undefined && stored > p.hands ? kept : write).push(p);
+  }
+  // A rebuilt row REPLACES the stored one. Built without its by-situation sections it would wipe the ones the engine
+  // keeps: the empty record of 2026-12-27 again, by an operator's own hand. Refused whole, with the two ways on.
+  if (!input.rebuildsSections) {
+    const wiped = write.filter((p) =>
+      input.storedWithSections?.has(`${p.family}|${p.user}`)
+    ).length;
+    if (wiped)
+      return refuse(
+        `${wiped} stored rows hold hands filed by situation and this rebuild was built without them: it would erase ` +
+          `them. Older hands are added with --merge-sections; a whole rebuild needs --sections`
+      );
   }
   return { ok: true, write, kept };
 }

@@ -160,10 +160,10 @@ describe('a release-control change merges only after a cycle', () => {
     const mig = {
       path: 'supabase/migrations/20261126000000_x.sql',
       changeType: 'ADDED',
-      sql: 'BEGIN;\nCOMMIT;\n',
+      sql: 'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n',
     };
     expect(verdict('2026-11-26T18:40:00Z', [file(STAGE), mig]).description).toMatch(
-      /^Migrations merge/
+      /^Engine DB change \(table_seats\) merges/
     );
   });
 });

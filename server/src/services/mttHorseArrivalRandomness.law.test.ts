@@ -43,7 +43,7 @@ describe('event-specific Horse registration choices', () => {
       const opening = mttPrestartArrivalTarget(id, total, 0);
       openings.add(opening);
       expect(opening).toBeGreaterThanOrEqual(3);
-      expect(opening).toBeLessThanOrEqual(7);
+      expect(opening).toBeLessThanOrEqual(5);
       let prior = opening;
       for (let tick = 1; tick <= 100; tick++) {
         const target = mttPrestartArrivalTarget(id, total, tick / 100);
@@ -54,7 +54,7 @@ describe('event-specific Horse registration choices', () => {
       expect(prior).toBe(total);
       expect(mttPrestartArrivalTarget(id, total, -0.01)).toBe(0);
     }
-    expect(openings.size).toBeGreaterThan(3);
+    expect(openings.size).toBeGreaterThanOrEqual(3);
   });
 
   it('varies arrival instants by event and phase without rerolling or removing entrants', () => {
@@ -80,21 +80,25 @@ describe('event-specific Horse registration choices', () => {
     }
   });
 
-  it('keeps normal paid MTT additions within five minutes after the opening handful', () => {
+  it('keeps normal paid MTT additions paced across 8 hours (1-3/hr to T-3h, 1-5/hr to T-1h, full field in final hour)', () => {
     for (const id of ids) {
       const total = mttPrestartPlan(mttPlannedField(0, 20, id), null, id);
       let previous = mttPrestartArrivalTarget(id, total, 0);
-      let lastArrival = 0;
-      for (let minute = 1; minute <= 60; minute++) {
-        const next = mttPrestartArrivalTarget(id, total, minute / 60);
-        if (next > previous) {
-          expect(minute - lastArrival).toBeLessThanOrEqual(5);
-          lastArrival = minute;
-          previous = next;
-        }
+      for (let hour = 1; hour <= 5; hour++) {
+        const atHour = mttPrestartArrivalTarget(id, total, hour / 8);
+        const delta = atHour - previous;
+        expect(delta).toBeGreaterThanOrEqual(1);
+        expect(delta).toBeLessThanOrEqual(3);
+        previous = atHour;
       }
-      expect(previous).toBe(total);
-      expect(60 - lastArrival).toBeLessThanOrEqual(5);
+      for (let hour = 6; hour <= 7; hour++) {
+        const atHour = mttPrestartArrivalTarget(id, total, hour / 8);
+        const delta = atHour - previous;
+        expect(delta).toBeGreaterThanOrEqual(1);
+        expect(delta).toBeLessThanOrEqual(5);
+        previous = atHour;
+      }
+      expect(mttPrestartArrivalTarget(id, total, 1)).toBe(total);
     }
   });
 

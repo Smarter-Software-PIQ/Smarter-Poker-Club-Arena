@@ -92,3 +92,38 @@ printf '%s\n' "supabase/migrations/$EXEMPT_ORD" > "$dir/changed.txt"
 rehearse exempt_ord "$dir" 2> "$EVIDENCE_ROOT/6.log" || fail "an explicitly @rehearsal-schema-only-exempt ordinary migration failed"
 grep -q "ordinary \`$EXEMPT_ORD\` (this pull request, @rehearsal-schema-only-exempt:" "$EVIDENCE_ROOT/exempt_ord/summary.md" || fail 'the exemption reason was not recorded'
 pass 'an explicitly @rehearsal-schema-only-exempt ordinary migration documents its reason and continues'
+
+# 7 — a copy with production's applier claim but no migration history (the dump leaves it out) installs a
+# changed ordinary migration, and a file that fires the claim check early is still refused (2026-12-27)
+CLAIM_ORD=20991231100007_ordinary_rehearsal_under_the_claim.sql
+EARLY_ORD=20991231100008_ordinary_rehearsal_fires_the_claim_early.sql
+CLAIM_SOURCE="$(ls "$ROOT"/supabase/migrations/20261119053515_*.sql)"
+claim_db() {
+  local db="$1" file="$2" sql="$3"
+  dir="$(case_db "$db" "${GOOD[@]}")"
+  { echo "DO \$\$ BEGIN CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;"
+    echo "CREATE SCHEMA IF NOT EXISTS smarter_private;"
+    sed -n '/^CREATE TABLE smarter_private.ca_migration_applier_claims/,/^GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_migration_applier_claim(/p' "$CLAIM_SOURCE"
+  } | as_pg "$PG_BIN/psql" -X -q -h "$WORK" -p "$PORT" -U postgres -d "$db" -v ON_ERROR_STOP=1 > /dev/null
+  printf '%s\n' "$sql" > "$dir/mig/$file"
+  printf '%s\n' "supabase/migrations/$file" > "$dir/changed.txt"
+}
+claim_db claimed "$CLAIM_ORD" 'BEGIN;
+CREATE TABLE public.window_rehearsal_claimed (id integer);
+COMMIT;'
+rehearse claimed "$dir" 2> "$EVIDENCE_ROOT/7.log" || fail "an ordinary migration did not install under the applier's claim (see 7.log)"
+n="$(as_pg "$PG_BIN/psql" -X -Atq -h "$WORK" -p "$PORT" -U postgres -d claimed -c "SELECT (SELECT count(*) FROM smarter_private.ca_migration_applier_claims) || '/' || (SELECT count(*) FROM supabase_migrations.schema_migrations)")"
+[ "$n" = 1/1 ] || fail "the claim and its history row were not both written ($n)"
+# The next step of the job asks for the same table as a plain role (plpgsql-check-changed.sh).
+sed -n '/^CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (/,/^);/p' "$ROOT/scripts/ci/plpgsql-check-changed.sh" > "$WORK/later-step.sql"
+[ -s "$WORK/later-step.sql" ] || fail 'the later step no longer asks for the history table; update this case'
+{ echo 'SET ROLE authenticated;'; cat "$WORK/later-step.sql"; } | as_pg "$PG_BIN/psql" -X -q -h "$WORK" -p "$PORT" -U postgres -d claimed -v ON_ERROR_STOP=1 > "$EVIDENCE_ROOT/7b.log" 2>&1 \
+  || fail "a later step of the job cannot use the history table (see 7b.log)"
+claim_db early "$EARLY_ORD" "BEGIN;
+CREATE TABLE public.window_rehearsal_early (id integer);
+DO \$early\$ BEGIN EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE'; END \$early\$;
+COMMIT;"
+set +e; rehearse early "$dir" 2> "$EVIDENCE_ROOT/8.log"; code=$?; set -e
+[ "$code" = 1 ] || fail "a file that fires the claim check early exited $code, expected 1"
+grep -q 'migration_applier_claim_unrecorded' "$EVIDENCE_ROOT/early/summary.md" || fail 'the early claim refusal did not name its cause'
+pass "a changed ordinary migration installs under production's applier claim, and one that fires its check early is refused"

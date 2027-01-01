@@ -28,6 +28,8 @@ vi.mock('../../src/services/SoundService', () => {
   return { soundService, haptic, default: soundService };
 });
 
+import { finishesRiverSwipe, startRiverGesture } from '../../src/components/table/riverGesture';
+import { placeRiver } from '../../src/components/table/riverLayout';
 import { CommunityCards } from '../../src/components/table/CommunityCards';
 import {
   cardPresentationEngine,
@@ -109,7 +111,7 @@ describe('the squeeze on the board', () => {
     expect(card.dataset.rsProfile).toBe('cash-desktop');
   });
 
-  it('the TURN squeezes too, on an ordinary hand (spec 123: one visual language)', () => {
+  it('the turn uses the ordinary two-surface deal without a peel control', () => {
     const { container, rerender } = render(
       <CommunityCards {...props()} cards={BOARD.slice(0, 3)} stage="flop" />
     );
@@ -153,6 +155,29 @@ describe('the squeeze on the board', () => {
     expect(played).toContain('haptic.medium');
     // and exactly once
     expect(played.filter((p2) => p2 === 'playCommunityCard')).toHaveLength(1);
+  });
+
+  it('deals a normal turn, then mounts one private pop-up only on the river', () => {
+    const shared = { ...props(), slowReveal: true, squeezeEligible: true };
+    const holds = vi.fn();
+    const { container, rerender, unmount } = render(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 3)} stage="flop" onSqueezeHold={holds} />
+    );
+    rerender(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" onSqueezeHold={holds} />
+    );
+    const turn = turnCard(container)!;
+    expect(turn.dataset.rsHold).toBeUndefined();
+    expect(turn.dataset.rsProfile).toBe('cash-desktop');
+    expect(turn.getAttribute('role')).toBeNull();
+    expect(turn.getAttribute('tabindex')).toBeNull();
+    expect(holds).not.toHaveBeenCalled();
+    expect(document.querySelector('.river-peel')).toBeNull();
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" onSqueezeHold={holds} />);
+    expect(document.querySelectorAll('.river-peel')).toHaveLength(1);
+    expect(holds).toHaveBeenCalledWith(true);
+    unmount();
+    expect(document.querySelector('.river-peel')).toBeNull();
   });
 
   it('an all-in river holds face down for the squeezer, and the snap waits with it', () => {
@@ -326,6 +351,191 @@ describe('the squeeze on the board', () => {
       vi.advanceTimersByTime(400);
     });
     expect(region.getAttribute('aria-label')).not.toContain('Face Down');
+  });
+
+  it('keeps rank, artwork and highlights out of the DOM from admission through a reversible keyboard peel', async () => {
+    const board = (river: boolean) => (
+      <CommunityCards
+        {...props()}
+        cards={river ? BOARD : BOARD.slice(0, 4)}
+        stage={river ? 'river' : 'turn'}
+        slowReveal
+        squeezeEligible
+        highlightedIndices={river ? [0, 4] : []}
+        winningHandName={river ? 'Two Pair' : undefined}
+      />
+    );
+    const view = render(board(false));
+    const mounted: Node[] = [];
+    const observer = new MutationObserver((records) =>
+      records.forEach((r) => mounted.push(...Array.from(r.addedNodes)))
+    );
+    observer.observe(view.container, { subtree: true, childList: true });
+    view.rerender(board(true));
+    await Promise.resolve();
+    observer.disconnect();
+    const host = riverCard(view.container)!;
+    const popup = document.querySelector<HTMLElement>('.river-peel')!;
+    for (const node of mounted)
+      if (node instanceof Element) expect(node.outerHTML).not.toContain('Seven Of Clubs');
+    expect(view.container.innerHTML).not.toContain('Two Pair');
+    expect(view.container.querySelector('.community-cards__highlight-glow')).toBeNull();
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(popup.style.getPropertyValue('--peel')).toBe('0.125');
+    fireEvent.keyDown(host, { key: 'ArrowLeft' });
+    expect(popup.style.getPropertyValue('--peel')).toBe('0.000');
+    for (let i = 0; i < 9; i++) fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(host.dataset.rsHold).toBe('drag');
+    expect(view.container.innerHTML).not.toContain('Seven Of Clubs');
+    fireEvent.keyDown(host, { key: 'Home' });
+    expect(popup.style.getPropertyValue('--peel')).toBe('0.000');
+    fireEvent.keyDown(host, { key: ' ' });
+    expect(host.dataset.rsHold).toBe('released');
+    expect(host.innerHTML).toContain('Seven Of Clubs');
+  });
+
+  it('ignores a stray lift, pinch and interrupted drag without extending the clock', () => {
+    const board = (river: boolean) => (
+      <CommunityCards
+        {...props()}
+        cards={river ? BOARD : BOARD.slice(0, 4)}
+        stage={river ? 'river' : 'turn'}
+        slowReveal
+        squeezeEligible
+      />
+    );
+    const view = render(board(false));
+    view.rerender(board(true));
+    const host = riverCard(view.container)!;
+    const touch = { pointerType: 'touch', pointerId: 1, clientX: 10, clientY: 10 };
+    fireEvent.pointerUp(window, touch);
+    fireEvent.pointerDown(host, touch);
+    fireEvent.pointerDown(host, { ...touch, pointerId: 2 });
+    fireEvent.pointerUp(window, touch);
+    expect(host.dataset.rsHold).toBe('drag');
+    act(() => vi.advanceTimersByTime(1800));
+    fireEvent.pointerDown(host, touch);
+    fireEvent(window, new Event('orientationchange'));
+    fireEvent.pointerUp(window, touch);
+    act(() => vi.advanceTimersByTime(1199));
+    expect(host.dataset.rsHold).toBe('drag');
+    act(() => vi.advanceTimersByTime(1));
+    expect(host.dataset.rsHold).toBe('released');
+  });
+  it.each([false, true])(
+    'tracks diagonal peeling and small reversals from either edge (right %s)',
+    (right) => {
+      const point = (distance: number, timeStamp: number, clientY = 120) => ({
+        clientX: right ? 200 - distance : distance,
+        clientY,
+        timeStamp,
+        pointerId: 1,
+      });
+      const motion = startRiverGesture(point(0, 0), { top: 20, height: 200 }, 200, right);
+      motion.sample(point(90, 80, 160));
+      expect(motion.progress).toBeCloseTo(0.5);
+      expect(motion.tilt).toBeCloseTo(0.2);
+      expect(motion.contact).toBeCloseTo(0.7);
+      expect(motion.velocity).toBeGreaterThan(0);
+      for (let i = 1; i <= 6; i++) motion.sample(point(90 - i, 80 + i));
+      expect(motion.shouldOpen(point(84, 88))).toBe(false);
+      motion.sample(point(45, 110, 100));
+      expect(motion.progress).toBeCloseTo(0.25);
+      expect(motion.tilt).toBeCloseTo(-0.1);
+      expect(motion.contact).toBeCloseTo(0.4);
+      motion.sample(point(125, 240));
+      expect(motion.shouldOpen(point(125, 240))).toBe(true);
+    }
+  );
+
+  it('keeps a resting thumb, vertical swipe and paused flick from committing a reveal', () => {
+    const point = (clientX: number, clientY: number, timeStamp: number) => ({
+      clientX,
+      clientY,
+      timeStamp,
+      pointerId: 1,
+    });
+    const begin = () => startRiverGesture(point(0, 0, 0), { top: 0, height: 250 }, 200, false);
+    const resting = begin();
+    expect(resting.shouldOpen(point(0, 0, 50))).toBe(true);
+    expect(resting.shouldOpen(point(0, 0, 700))).toBe(false);
+    const vertical = begin();
+    vertical.sample(point(120, 280, 100));
+    expect(vertical.shouldOpen(point(120, 280, 100))).toBe(false);
+    const flick = begin();
+    flick.sample(point(85, 0, 35));
+    expect(flick.shouldOpen(point(85, 0, 35))).toBe(true);
+    expect(flick.shouldOpen(point(85, 0, 120))).toBe(false);
+  });
+
+  it('gives one rank-independent detent, then stops a drag when the player switches it off', () => {
+    const held = vi.fn();
+    const shared = { ...props(), slowReveal: true, onSqueezeHold: held };
+    const view = render(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" squeezeEligible />
+    );
+    view.rerender(<CommunityCards {...shared} cards={BOARD} stage="river" squeezeEligible />);
+    const popup = document.querySelector<HTMLElement>('.river-peel')!;
+    popup.getBoundingClientRect = () => new DOMRect(0, 0, 200, 280);
+    const touch = { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 10 };
+    played.length = 0;
+    fireEvent.pointerDown(popup, touch);
+    for (const clientX of [95, 32, 96])
+      fireEvent.pointerMove(window, { ...touch, clientX, clientY: 70 });
+    expect(popup.style.getPropertyValue('--peel-contact')).toBe('0.250');
+    expect(played.filter((cue) => cue === 'haptic.light')).toHaveLength(1);
+    expect(played).not.toContain('playCommunityCard');
+    view.rerender(
+      <CommunityCards {...shared} cards={BOARD} stage="river" squeezeEligible={false} />
+    );
+    fireEvent.pointerUp(window, touch);
+    expect(document.querySelector('.river-peel')).toBeNull();
+    expect(held.mock.calls).toEqual([[true], [false]]);
+    expect(view.container.innerHTML).toContain('Seven Of Clubs');
+    expect(cardPresentationEngine.activeCount).toBe(0);
+  });
+
+  it('fails open immediately if the pointer surface cannot be measured', () => {
+    const held = vi.fn();
+    const shared = { ...props(), slowReveal: true, squeezeEligible: true, onSqueezeHold: held };
+    const view = render(<CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" />);
+    view.rerender(<CommunityCards {...shared} cards={BOARD} stage="river" />);
+    const popup = document.querySelector<HTMLElement>('.river-peel')!;
+    popup.getBoundingClientRect = () => {
+      throw Error('surface unavailable');
+    };
+    fireEvent.pointerDown(popup, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 10 });
+    expect(document.querySelector('.river-peel')).toBeNull();
+    expect(view.container.innerHTML).toContain('Seven Of Clubs');
+    act(() => vi.advanceTimersByTime(3200));
+    expect(held.mock.calls).toEqual([[true], [false]]);
+    expect(cardPresentationEngine.activeCount).toBe(0);
+  });
+
+  it('requires a substantial, fast, horizontal flick that is still moving at lift', () => {
+    expect(finishesRiverSwipe(85, 20, 200, 100, 12)).toBe(true);
+    for (const args of [
+      [85, 20, 200, 240, 12],
+      [85, 20, 200, 100, 99],
+      [85, 80, 200, 100, 3],
+      [20, 0, 200, 25, 0],
+      [90, 0, 0, 90, 0],
+      [85, 20, 200, 0, 0],
+    ])
+      expect(finishesRiverSwipe(args[0], args[1], args[2], args[3], args[4])).toBe(false);
+  });
+  it('keeps the popup inside its tile and fails open in unusably small space', () => {
+    const tile = document.createElement('div');
+    const popup = document.createElement('div');
+    const host = document.createElement('div');
+    tile.getBoundingClientRect = () => new DOMRect(120, 20, 320, 500);
+    expect(placeRiver(host, popup, tile)).toBe(true);
+    const half = parseFloat(popup.style.width) / 2,
+      x = parseFloat(popup.style.left);
+    expect(x - half).toBeGreaterThanOrEqual(120);
+    expect(x + half).toBeLessThanOrEqual(440);
+    tile.getBoundingClientRect = () => new DOMRect(120, 20, 70, 200);
+    expect(placeRiver(host, popup, tile)).toBe(false);
   });
 
   it('a keyboard user opens the held card with Enter or Space (audit 2026-09-05)', () => {

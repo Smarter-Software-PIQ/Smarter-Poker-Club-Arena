@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers with the call or hands the decision back",
+  "file": "HorseLogic.ts",
+  "fn": "vpipFloorCallDown",
+  "quote": "return { ...decision, action: 'call', amount:"
+}

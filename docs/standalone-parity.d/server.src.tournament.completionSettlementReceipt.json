@@ -1,0 +1,9 @@
+{
+  "path": "server/src/tournament/completionSettlementReceipt.ts",
+  "why": "A settlement receipt names the union wallet or the club ledger that paid.",
+  "standaloneGets": "The same receipt, naming its own bank.",
+  "asks": {
+    "accounting.bank_union_id === null": 1,
+    "resolution.bank_union_id === null": 1
+  }
+}

@@ -1,11 +1,8 @@
 import './setupProcess';
 import { afterAll } from 'vitest';
-import { registerDiscoverSeo, registerHelpFaq } from '../src/lib/seo';
-import { PUBLIC_PAGE_META } from '../src/seo/publicPageMeta';
-import { FAQ_ITEMS } from '../src/pages/helpContent';
+import { quietAfterTheLastTest } from './helpers/quietAfterTheLastTest';
 
-registerDiscoverSeo(PUBLIC_PAGE_META);
-registerHelpFaq(FAQ_ITEMS);
+quietAfterTheLastTest();
 
 /** tests/environment/noPage.ts throws at a read of a page global; this fails the file if the throw was caught. */
 afterAll(() => {

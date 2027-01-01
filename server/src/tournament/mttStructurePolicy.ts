@@ -74,9 +74,9 @@ export function nonMttPayoutPercent(value: unknown): 10 | 15 | 20 {
   return legacyPayoutPercentColumn(Number(value));
 }
 
-/** New MTTs store the same 15% in both current and legacy depth columns. */
-export function mttPayoutPercent(_value: unknown): 15 {
-  return 15;
+/** New MTTs store the same paid depth (10%) in both current and legacy depth columns. */
+export function mttPayoutPercent(_value: unknown): 10 {
+  return 10;
 }
 
 export function mttPayoutDepthPercent(value: unknown): number {

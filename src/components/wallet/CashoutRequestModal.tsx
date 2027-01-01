@@ -43,10 +43,11 @@ import { PromoPlayThroughProgress } from './PromoPlayThroughProgress';
 import * as PromoPlayThroughService from '../../services/PromoPlayThroughService';
 import type {
   CashoutTimelineItem,
+  PlayerCashoutDiagnostic,
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
-import { promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
+import { promoFeesFirstLine, promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PROMO_CASHOUT_LIMIT_TIMES } from '../legal/promoPlayThroughTerms';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
@@ -263,6 +264,9 @@ function CashoutRequestContent({
   const [promoRead, setPromoRead] = useState<CheckState>('loading');
   const [timeline, setTimeline] = useState<PlayerCashoutTimeline | null>(null);
   const [timelineRead, setTimelineRead] = useState<CheckState>('loading');
+  const [myDiagnostic, setMyDiagnostic] = useState<PlayerCashoutDiagnostic | null>(null);
+  const [forfeitingDust, setForfeitingDust] = useState(false);
+  const prevBlockedRef = useRef<boolean | null>(null);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const copyResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -271,6 +275,27 @@ function CashoutRequestContent({
   const [loadingPending, setLoadingPending] = useState(true);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+
+  const loadMyDiagnostic = useCallback(async () => {
+    if (!playerId || !clubId || !isCurrent()) return;
+    try {
+      const readDiag = PromoPlayThroughService.readMyCashoutDiagnostic;
+      if (typeof readDiag !== 'function') return;
+      const diag = await readDiag(clubId);
+      if (!isCurrent()) return;
+      if (prevBlockedRef.current === true && diag.blocked === false) {
+        toast?.success('Your Cashout Is Now Ready For This Club.');
+      }
+      prevBlockedRef.current = diag.blocked;
+      setMyDiagnostic(diag);
+    } catch {
+      // Optional enrichment; core balance & timeline checks stay authoritative.
+    }
+  }, [clubId, playerId, isCurrent, toast]);
+
+  useEffect(() => {
+    void loadMyDiagnostic();
+  }, [loadMyDiagnostic, currentBalance]);
 
   /**
    * DOUBLE SUBMIT. `disabled={isSubmitting}` only takes effect after React has
@@ -627,6 +652,8 @@ function CashoutRequestContent({
     : Number.NaN;
   const accountAgeBlocked =
     Number.isFinite(accountAgeEligibleMs) && accountAgeEligibleMs > Date.now();
+  /** The database refuses any request while this is on; the wallet says the same sentence. */
+  const promoFeesFirst = promoFeesFirstLine(timeline);
   const accountAgeOpensLabel = accountAgeBlocked
     ? new Date(accountAgeEligibleMs).toLocaleDateString()
     : null;
@@ -635,7 +662,9 @@ function CashoutRequestContent({
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
     Number.isFinite(promoSummary.cashable)
-      ? promoSummary.cashable
+      ? promoFeesFirst
+        ? 0
+        : promoSummary.cashable
       : null;
   const unreadWord = promoRead === 'loading' ? 'Checking' : 'Unavailable';
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
@@ -693,6 +722,7 @@ function CashoutRequestContent({
   const canFillMaxCashable =
     !isSubmitting &&
     !accountAgeBlocked &&
+    !promoFeesFirst &&
     maxCashableFill !== null &&
     maxCashableFill > 0 &&
     !maxFillBelowMin;
@@ -764,13 +794,17 @@ function CashoutRequestContent({
       : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
   const canRequest =
-    !isSubmitting && !accountAgeBlocked && !!requests.get('request', 'cashout_request');
+    !isSubmitting &&
+    !accountAgeBlocked &&
+    !promoFeesFirst &&
+    !!requests.get('request', 'cashout_request');
 
   const blockedCount = [
     balanceBlocked,
     cooldownActive,
     hasPendingBlock,
     accountAgeBlocked,
+    promoFeesFirst !== null,
     promoCapRemaining !== null && promoCapRemaining <= 0,
     hasCapsConfigured && !capsPass,
   ].filter(Boolean).length;
@@ -801,6 +835,33 @@ function CashoutRequestContent({
     promoSummary !== null &&
     (hasPromoLocked || (promoSummary.open_grants ?? 0) > 0 || promoFeesRemaining > 0);
 
+  const handleForfeitPromoDust = async () => {
+    if (
+      forfeitingDust ||
+      !clubId ||
+      typeof PromoPlayThroughService.forfeitPromoDust !== 'function'
+    ) {
+      return;
+    }
+    setForfeitingDust(true);
+    try {
+      const res = await PromoPlayThroughService.forfeitPromoDust(clubId);
+      if (!isCurrent()) return;
+      setMyDiagnostic(res.diagnostic);
+      toast?.success(
+        `Cleared ${formatWalletChips(res.forfeited_amount)} Promo Dust Back To The Club Promo Fund.`
+      );
+      onComplete?.();
+    } catch (err) {
+      reportError(err, 'CashoutRequestModal.forfeitPromoDust');
+      toast?.error(safeErrorMessage(err, 'Promo Dust Could Not Be Cleared'));
+    } finally {
+      if (isCurrent()) setForfeitingDust(false);
+    }
+  };
+
+  const formatGrantSource = (kind: string) => titleCase(kind.replace(/_/g, ' '));
+
   return (
     <div
       className="arena-workspace arena-cashier cashout-page"
@@ -819,7 +880,7 @@ function CashoutRequestContent({
         area="cashier"
         title="Request Cashout"
         id="cashout-page-title"
-        context="Cashier"
+        context={myDiagnostic?.club_name ? `Cashier - ${myDiagnostic.club_name}` : 'Cashier'}
         summary="Ask Your Agent To Cash Out Your Chips, See What You Can Cash Out Now, And Follow Every Request."
       />
 
@@ -836,7 +897,11 @@ function CashoutRequestContent({
               </dd>
             </div>
             <div className="arena-meter" data-testid="cashout-available-row">
-              <dt>Available To Cash Out</dt>
+              <dt>
+                {hasPromoLocked
+                  ? 'Cashable Now (Deposits & Real Profits)'
+                  : 'Available To Cash Out'}
+              </dt>
               <dd
                 data-tone={
                   availableCashable !== null ? 'live' : promoRead === 'loading' ? undefined : 'red'
@@ -849,8 +914,14 @@ function CashoutRequestContent({
             </div>
             {hasPromoLocked && (
               <div className="arena-meter" data-testid="cashout-promo-locked-row">
-                <dt>Not Cashable Yet</dt>
+                <dt>Promo Locked (4x Play-Through)</dt>
                 <dd>{formatWalletChips(promoLocked)} Chips</dd>
+              </div>
+            )}
+            {myDiagnostic && myDiagnostic.in_play_chips > 0 && (
+              <div className="arena-meter" data-testid="cashout-in-play-row">
+                <dt>In Play At Tables</dt>
+                <dd>{formatWalletChips(myDiagnostic.in_play_chips)} Chips</dd>
               </div>
             )}
             {effectiveMinCashout !== null && (
@@ -863,11 +934,68 @@ function CashoutRequestContent({
           {(hasPromoLocked || isPromoOnlyPlayer || ownCashableNow !== null) && (
             <p className="cro-note cashout-page__rules" data-testid="cashout-payout-day-note">
               {isPromoOnlyPlayer &&
-                'Promo-Only Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. '}
+                `Promo-Only Cashouts Need Owner Approval And Are Paid From ${promoPayoutDay(timeline?.payoutOpensAt) ?? 'The Payout Date'}. `}
               {ownCashableNow !== null &&
-                `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'On The 15th'}. `}
+                `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'From The Payout Date'}. `}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
+          )}
+          {myDiagnostic?.deposit_unlock_eligible && (
+            <p className="cro-note cashout-page__rules" data-testid="cashout-deposit-ready-hint">
+              Deposit Over 25 Real Chips (
+              {formatWalletChips(myDiagnostic.deposit_needed_to_unblock)} More) To Cash Out Your
+              Deposits And Real Profits Immediately.
+            </p>
+          )}
+          {myDiagnostic?.can_forfeit_dust && (
+            <div className="cro-note cashout-page__rules">
+              <button
+                type="button"
+                className="cro-promo-link"
+                data-testid="cashout-forfeit-dust-btn"
+                disabled={forfeitingDust}
+                onClick={() => void handleForfeitPromoDust()}
+              >
+                {forfeitingDust
+                  ? 'Clearing Promo Dust...'
+                  : `Clear ${formatWalletChips(myDiagnostic.open_promo_chips)} Promo Dust`}
+              </button>
+            </div>
+          )}
+          {myDiagnostic && (myDiagnostic.open_promo_chips > 0 || myDiagnostic.blocked) && (
+            <details
+              className="cro-note cashout-page__rules"
+              data-testid="player-cashout-breakdown"
+            >
+              <summary>Cashout Eligibility Breakdown</summary>
+              <p>
+                Club: {myDiagnostic.club_name || clubId} · Status:{' '}
+                {myDiagnostic.blocked
+                  ? `Blocked (${myDiagnostic.block_detail || myDiagnostic.block_reason || 'Restricted'})`
+                  : `Ready - Routes To ${myDiagnostic.routes_to === 'owner_15th' ? 'Club Owner (15th)' : 'Agent Immediately'}`}
+              </p>
+              <p>
+                Open Promo: {formatWalletChips(myDiagnostic.open_promo_chips)} · Net Deposits:{' '}
+                {formatWalletChips(myDiagnostic.net_deposits)} · Fees Paid:{' '}
+                {formatWalletChips(myDiagnostic.fees_paid)} /{' '}
+                {formatWalletChips(myDiagnostic.fees_required)}
+                {myDiagnostic.is_promo_only && myDiagnostic.account_age_unlocks_at
+                  ? ` · 14-Day Cashout Date: ${new Date(myDiagnostic.account_age_unlocks_at).toLocaleDateString()}`
+                  : ''}
+              </p>
+              {myDiagnostic.active_grants.length > 0 && (
+                <ul data-testid="player-active-promo-grants">
+                  {myDiagnostic.active_grants.map((grant) => (
+                    <li key={grant.grant_id}>
+                      {formatGrantSource(grant.source_kind)} ·{' '}
+                      {grant.granted_at ? new Date(grant.granted_at).toLocaleDateString() : ''} ·{' '}
+                      {formatWalletChips(grant.remaining_amount)} Of{' '}
+                      {formatWalletChips(grant.original_amount)} Chips Remaining
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </details>
           )}
         </div>
       ) : (
@@ -1186,7 +1314,7 @@ function CashoutRequestContent({
                           : ''
                       }`
                     : !timeline
-                      ? 'Cooldown, 14 Days And Limits'
+                      ? 'Cooldown And Limits'
                       : timeline.cooldownHours > 0
                         ? `Cooldown Clear (${timeline.cooldownHours}h Club Window)`
                         : 'Cooldown Clear'}
@@ -1216,13 +1344,22 @@ function CashoutRequestContent({
                   {!promoSummary
                     ? 'Promo Chips'
                     : hasPromoLocked
-                      ? `${formatWalletChips(promoLocked)} Free Chips Need More Fees First. The Rest Can Be Cashed Out`
+                      ? `${formatWalletChips(promoLocked)} Free Chips Need More Fees First${promoFeesFirst ? '' : '. The Rest Can Be Cashed Out'}`
                       : promoIncomplete
                         ? 'Your Free Chips In Play Still Need Fees'
                         : 'No Promo Fees Left To Pay'}{' '}
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
               </li>
+              {promoFeesFirst && (
+                <li
+                  className="arena-ledger-row cro-checklist__item"
+                  data-testid="checklist-promo-fees-first"
+                >
+                  <span className="cro-checklist__badge cro-ink--red">Blocked</span>
+                  <span className="cro-checklist__text">{promoFeesFirst}</span>
+                </li>
+              )}
               {accountAgeBlocked && accountAgeOpensLabel && (
                 <li
                   className="arena-ledger-row cro-checklist__item"
@@ -1230,7 +1367,7 @@ function CashoutRequestContent({
                 >
                   <span className="cro-checklist__badge cro-ink--red">Blocked</span>
                   <span className="cro-checklist__text">
-                    First Cashout Opens 14 Days After Signup ({accountAgeOpensLabel})
+                    Your First Cashout Opens {accountAgeOpensLabel}
                   </span>
                 </li>
               )}

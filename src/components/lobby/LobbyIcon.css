@@ -1,0 +1,42 @@
+.lobby-icon {
+  --cell: 0%;
+  position: relative;
+  display: block;
+  width: clamp(28px, 7vw, 38px);
+  aspect-ratio: 1;
+  background: url('./lobby-icons.webp') var(--cell) center / 300% 100% no-repeat;
+  filter: drop-shadow(0 1px 3px #087cee66);
+  pointer-events: none;
+}
+.lobby-icon--message {
+  --cell: 50%;
+}
+.lobby-icon--gift {
+  --cell: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lobby-icon::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    mask: url('./lobby-icons.webp') var(--cell) center / 300% 100% no-repeat;
+    background: linear-gradient(115deg, transparent 42%, #e5faff66 50%, transparent 58%) 100% 0 /
+      300% 100% no-repeat;
+    animation: lobby-icon-glint 8s ease-in-out infinite;
+  }
+  .lobby-icon--message::after {
+    animation-delay: 1.6s;
+  }
+  .lobby-icon--gift::after {
+    animation-delay: 3.2s;
+  }
+}
+@keyframes lobby-icon-glint {
+  0% {
+    background-position: 100% 0;
+  }
+  16%,
+  100% {
+    background-position: 0 0;
+  }
+}

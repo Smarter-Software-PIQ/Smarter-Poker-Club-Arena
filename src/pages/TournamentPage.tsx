@@ -1,9 +1,10 @@
 import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { ScheduleRefusalNotice } from '../components/tournament/ScheduleRefusalNotice';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
-import { payoutSharePercent } from '../utils/tournamentPrizeFunding';
+import { payoutSharePercent, wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import type { FollowTournamentPlayer } from '../utils/followTournamentPlayer';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -35,10 +36,8 @@ import {
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../server/src/tournament/tournamentUnit';
 import type { Tournament } from '../types/database.types';
-import {
-  ClubScheduleArtwork,
-  MttArtworkEditButton,
-} from '../components/tournament/MttArtworkEditor';
+import { MttArtworkEditButton } from '../components/tournament/MttArtworkEditor';
+import { RecurringSchedules } from '../components/tournament/RecurringSchedules';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import './TournamentPage.css';
 import '../components/ops/ArenaOps.css';
@@ -272,6 +271,7 @@ export default function TournamentPage() {
   const membershipRevision = useRef(0);
   const [isOwner, setIsOwner] = useState(false);
   const [isInUnion, setIsInUnion] = useState(false);
+  const [scheduleChange, setScheduleChange] = useState<string | null>(null);
   const [canRebuyNow, setCanRebuyNow] = useState(false);
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
@@ -1777,6 +1777,8 @@ export default function TournamentPage() {
           ))}
         </nav>
 
+        {isOwner && clubId && <ScheduleRefusalNotice clubId={clubId} refreshKey={scheduleChange} />}
+
         {isOwner && !isInUnion && clubId && (
           <MttBrandingStudio
             key={'studio' + clubId}
@@ -1796,7 +1798,18 @@ export default function TournamentPage() {
             }}
           />
         )}
-        {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
+        {isOwner && !isInUnion && clubId && (
+          <RecurringSchedules
+            key={clubId}
+            kind="club"
+            ownerId={clubId}
+            onChanged={setScheduleChange}
+            onRemoved={(ids) => {
+              setTournaments((rows) => rows.filter((row) => !ids.includes(row.id)));
+              setSelectedTournament((row) => (row && ids.includes(row.id) ? null : row));
+            }}
+          />
+        )}
         {isOwner && !isInUnion && (
           <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">
             <button type="button" className="tourn-word" onClick={() => setShowCreateModal(true)}>
@@ -1855,7 +1868,7 @@ export default function TournamentPage() {
                 <div className="tourn-row arena-ledger-row">
                   <span className="sc-label">Prize Pool</span>
                   <span className="tourn-value tourn-value--gold">
-                    {compactChips(tourn.prize_pool)}
+                    {compactChips(wholePrizePool(tourn.prize_pool))}
                   </span>
                 </div>
                 {tourn.status === 'REGISTERING' && tournamentStartsWhenFull(tourn) ? (
@@ -1936,7 +1949,7 @@ export default function TournamentPage() {
             <div className="tourn-row arena-ledger-row">
               <span className="sc-label">Prize Pool</span>
               <span className="tourn-value tourn-value--gold">
-                {compactChips(selectedTournament.prize_pool)}
+                {compactChips(wholePrizePool(selectedTournament.prize_pool))}
               </span>
             </div>
 
@@ -2145,7 +2158,7 @@ export default function TournamentPage() {
                     )}
                     <RankingTab
                       tournament={selectedTournament}
-                      entries={liveEntries}
+                      entries={liveEntries.filter((entry) => !entry.unlisted)}
                       tables={rankingTables}
                       blindLevels={rankingBlindLevels}
                       currentUserId={user?.id}
@@ -2257,10 +2270,8 @@ export default function TournamentPage() {
                   <span className="tourn-value tourn-value--muted">
                     {payoutSharePercent(payout.percentage, selectedPayouts)}%
                   </span>
-                  {/* Whole chips. This printed `Math.trunc(x * 100) / 100`,
-                      a decimal, on a forward-facing page. */}
                   <span className="tourn-value">
-                    {amount === null ? '-' : compactChips(amount)}
+                    {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                   </span>
                 </div>
               );
@@ -2306,7 +2317,7 @@ export default function TournamentPage() {
                     <div key={i} className="tourn-row arena-ledger-row">
                       <span className="sc-label">{ordinal(p.place)}</span>
                       <span className="tourn-value tourn-value--gold">
-                        {amount === null ? '-' : compactChips(amount)}
+                        {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                       </span>
                     </div>
                   );

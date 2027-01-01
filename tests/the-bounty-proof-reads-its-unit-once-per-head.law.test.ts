@@ -31,7 +31,11 @@ import { sliceYamlEntry } from './helpers/sourceWindow';
 
 const ROOT = join(__dirname, '..');
 const VERSION = '20261217193927';
-const MIGRATION = join(ROOT, 'supabase/migrations', `${VERSION}_the_bounty_proof_reads_its_unit_once_per_head.sql`);
+const MIGRATION = join(
+  ROOT,
+  'supabase/migrations',
+  `${VERSION}_the_bounty_proof_reads_its_unit_once_per_head.sql`
+);
 const PROOF = 'scripts/ci/test-bounty-proof-reads-its-unit-once.py';
 const sql = readFileSync(MIGRATION, 'utf8');
 const body = sql.replace(/^--.*$/gm, '');
@@ -41,15 +45,17 @@ describe('the bounty proof reads its unit once per head', () => {
     expect(sql).toContain("old_marker_hash constant text := '11700b51aab5116d79a8dc0078242def'");
     expect(sql).toContain("old_final_hash constant text := '07207dda8aa94d891e1a0fca3bc4d9e6'");
     expect(sql).toContain("old_gate_hash constant text := 'a5747073f2ac6be9882614cc67fc24c7'");
-    expect(body.indexOf('bounty_proof_fence_preimage_changed')).toBeLessThan(body.indexOf('EXECUTE'));
+    expect(body.indexOf('bounty_proof_fence_preimage_changed')).toBeLessThan(
+      body.indexOf('EXECUTE')
+    );
   });
 
   it('adds exactly the two OFFSET 0 fences to the marker and nothing else', () => {
     expect(sql).toContain(
-      "unpulled constant text := E'CROSS JOIN (SELECT public.fn_ca_tournament_unit_cents(o.tournament_id) AS unit) u\\n          ) expected';",
+      "unpulled constant text := E'CROSS JOIN (SELECT public.fn_ca_tournament_unit_cents(o.tournament_id) AS unit) u\\n          ) expected';"
     );
     expect(sql).toContain(
-      "fenced constant text := E'CROSS JOIN (SELECT public.fn_ca_tournament_unit_cents(o.tournament_id) AS unit OFFSET 0) u\\n            OFFSET 0\\n          ) expected';",
+      "fenced constant text := E'CROSS JOIN (SELECT public.fn_ca_tournament_unit_cents(o.tournament_id) AS unit OFFSET 0) u\\n            OFFSET 0\\n          ) expected';"
     );
     expect(sql).toContain('EXECUTE replace(pg_get_functiondef(marker), unpulled, fenced);');
     expect(sql).toContain('IF new_src IS DISTINCT FROM replace(old_src, unpulled, fenced) THEN');
@@ -58,11 +64,15 @@ describe('the bounty proof reads its unit once per head', () => {
   it('regenerates both compiled copies from the new source by their original transformation', () => {
     // 20261116231027: the finish proof scopes the proof to the settled field.
     expect(sql).toContain(
-      "new_copy := replace(new_core,'o.id=p_obligation_id','o.tournament_id=p_tournament_id AND o.state=''settled''');",
+      "new_copy := replace(new_core,'o.id=p_obligation_id','o.tournament_id=p_tournament_id AND o.state=''settled''');"
     );
     // 20261119002007: the sweep gate reads the unit once per obligation.
-    expect(sql).toContain("new_copy := replace(replace(new_core, unit_call, 'tu.unit'), row_scope, gate_scope);");
-    expect(sql.match(/replace\(replace\(def, old_copy, new_copy\), old_marker_hash, new_marker_hash\)/g)).toHaveLength(2);
+    expect(sql).toContain(
+      "new_copy := replace(replace(new_core, unit_call, 'tu.unit'), row_scope, gate_scope);"
+    );
+    expect(
+      sql.match(/replace\(replace\(def, old_copy, new_copy\), old_marker_hash, new_marker_hash\)/g)
+    ).toHaveLength(2);
     expect(sql).toContain('bounty_proof_fence_authority_moved');
     expect(sql).toContain('bounty_proof_fence_stale_copy_left');
   });
@@ -70,25 +80,29 @@ describe('the bounty proof reads its unit once per head', () => {
   it('is one transaction and restates who may call the three functions', () => {
     expect(body.match(/^BEGIN;$/gm)).toHaveLength(1);
     expect(body.match(/^COMMIT;$/gm)).toHaveLength(1);
-    expect(body).not.toMatch(/CONCURRENTLY|ALTER TABLE|CREATE INDEX|UPDATE public\.|INSERT INTO|DELETE FROM/);
+    expect(body).not.toMatch(
+      /CONCURRENTLY|ALTER TABLE|CREATE INDEX|UPDATE public\.|INSERT INTO|DELETE FROM/
+    );
     for (const fn of [
       'fn_bounty_obligation_has_complete_marker',
       'fn_tournament_has_unsettled_bounties',
       'fn_tournament_has_pending_bounty_work',
     ]) {
-      expect(body).toContain(`REVOKE ALL ON FUNCTION public.${fn}(uuid) FROM PUBLIC, anon, authenticated;`);
+      expect(body).toContain(
+        `REVOKE ALL ON FUNCTION public.${fn}(uuid) FROM PUBLIC, anon, authenticated;`
+      );
       expect(body).toContain(`GRANT EXECUTE ON FUNCTION public.${fn}(uuid) TO service_role;`);
     }
   });
 
   it('runs its native equal-results proof in CI on PostgreSQL 17', () => {
-    const ci = readFileSync(join(ROOT, '.github/workflows/promo-play-through.yml'), 'utf8');
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
     const step = sliceYamlEntry(ci, 'name: The bounty proof reads its unit once per head');
     expect(step).toContain(`run: python3 -B ${PROOF}`);
     expect(step).toContain("if: steps.relevant.outputs.run == 'true'");
     expect(step).toContain('PG_BIN: /usr/lib/postgresql/17/bin');
     const proof = readFileSync(join(ROOT, PROOF), 'utf8');
-    expect(proof).toContain("check(after == before,");
+    expect(proof).toContain('check(after == before,');
     expect(proof).toContain("check(value(snapshot) == rows_before, 'no row of any table changed')");
     expect(proof).toContain('injected_gate_failure');
     expect(proof).toContain('bounty_proof_fence_preimage_changed');
@@ -101,8 +115,12 @@ describe('the bounty proof reads its unit once per head', () => {
     const offenders: string[] = [];
     for (const file of readdirSync(join(ROOT, 'supabase/migrations')).sort()) {
       if (!/^\d{14}_.*\.sql$/.test(file) || file.slice(0, 14) <= VERSION) continue;
-      const text = readFileSync(join(ROOT, 'supabase/migrations', file), 'utf8').replace(/^\s*--.*$/gm, '');
-      for (const match of text.match(oneRowHelper) ?? []) offenders.push(`${file}: ${match.replace(/\s+/g, ' ')}`);
+      const text = readFileSync(join(ROOT, 'supabase/migrations', file), 'utf8').replace(
+        /^\s*--.*$/gm,
+        ''
+      );
+      for (const match of text.match(oneRowHelper) ?? [])
+        offenders.push(`${file}: ${match.replace(/\s+/g, ' ')}`);
     }
     expect(offenders).toEqual([]);
   });

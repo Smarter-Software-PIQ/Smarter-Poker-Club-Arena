@@ -1,0 +1,428 @@
+/* The private match wait: one lit panel under the arena mast, in the mast's
+   own thin chrome (--arena-row) with a fine blue light line inside it. Never a
+   thick frame. One family: Roboto Condensed. */
+.arena-workspace.private-wait {
+  position: absolute;
+  inset: 0;
+  /* Over the felt and its docks; under the maintenance break card (720). */
+  z-index: 640;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-top: max(7px, env(safe-area-inset-top));
+  text-align: left;
+  font-family: 'Roboto Condensed', Inter, sans-serif;
+  /* One rim from the image header down: the painted hairline chrome the header
+     keeps (club-engine.css, Matte Silver V2 boundary), not a drawn gray line. */
+  --sd-body-image: initial;
+  --sd-body-radius: initial;
+  --sd-body-outline: initial;
+  --sd-body-offset: initial;
+}
+.private-wait .private-wait__page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  max-width: 620px;
+  min-height: 100%;
+  margin: 0 auto;
+}
+.private-wait .private-wait__emblem {
+  display: block;
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+}
+/* The chrome "?" sits in the corner, just inside the mast's rim, and the art
+   starts after the words. */
+.arena-workspace.private-wait .arena-workspace-mast {
+  flex: none;
+}
+.arena-workspace.private-wait .arena-workspace-mast > .ca-page-help {
+  top: 4px;
+  right: 5px;
+}
+@media (max-width: 600px) {
+  .private-wait .arena-mast-panorama {
+    width: 36%;
+  }
+}
+
+/* ── The deck ── */
+.private-wait .private-wait__deck {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 22px 22px;
+}
+/* The studio behind the glass. It fades out before the picture ends (676 / 1200
+   of the panel's width) and is dark behind the title. */
+.private-wait .private-wait__deck::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border: 5px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  background:
+    linear-gradient(90deg, #03101c, transparent 9%, transparent 91%, #03101c),
+    linear-gradient(180deg, #03101c, #03101c73 48px, #03101c33 20cqw, #03101c 43cqw),
+    url('/images/final-table-stage.webp') center top / 100% auto no-repeat #03101c;
+  box-shadow:
+    inset 0 0 0 1px #2e90ef66,
+    inset 0 0 16px #0a5fc24d,
+    inset 0 -30px 44px -26px #0a4a9a59,
+    0 10px 22px #000a;
+  pointer-events: none;
+}
+/* The mast's light line, on the panel's own top and bottom edge. */
+.private-wait .private-wait__deck::after {
+  content: '';
+  position: absolute;
+  inset: 4px 14px;
+  z-index: -1;
+  background:
+    radial-gradient(
+      ellipse 36% 2px at 26% 0,
+      #b3eaff 0%,
+      #47d5f2 22%,
+      #007cff85 48%,
+      transparent 96%
+    ),
+    radial-gradient(ellipse 32% 2px at 74% 100%, #a2dfff 0%, #226aff 20%, transparent 84%);
+  pointer-events: none;
+}
+.private-wait .private-wait__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid #33daef7a;
+  color: #f4f7fb;
+  font:
+    800 24px/1.1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  text-shadow: 0 2px 2px #050607;
+}
+.private-wait .private-wait__title:focus {
+  outline: none;
+}
+.private-wait .private-wait__title small {
+  flex: none;
+  color: #33daef;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* ── Seats, on the lit table the deck's glass already paints ── */
+.private-wait .private-wait__stage {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  /* The seats' light stops at the rim. */
+  clip-path: inset(-60px -17px);
+}
+.private-wait .private-wait__seat {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  max-width: 170px;
+  text-align: center;
+}
+.private-wait .private-wait__seat .reward-stage__halo {
+  top: 44px;
+  z-index: -1;
+}
+.private-wait .private-wait__portrait,
+.private-wait .private-wait__coin {
+  width: 92px;
+  height: 92px;
+  margin-bottom: 7px;
+}
+.private-wait .private-wait__portrait img {
+  width: 80%;
+  height: 80%;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+}
+.private-wait .private-wait__coin {
+  object-fit: contain;
+  filter: drop-shadow(0 5px 5px #000c) brightness(0.86);
+}
+.private-wait .private-wait__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f4f7fb;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px #050607;
+}
+.private-wait .private-wait__seat-state {
+  color: #b6c8d6;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.private-wait .private-wait__seat[data-seated] .private-wait__seat-state {
+  color: #33daef;
+  font-weight: 700;
+}
+
+/* A seated friend has fewer keys, so the seats take the room. */
+.private-wait
+  .private-wait__deck[data-host='false']
+  :is(.private-wait__portrait, .private-wait__coin) {
+  width: 106px;
+  height: 106px;
+}
+
+/* ── The clock: glass let into the panel, behind the same thin rim ── */
+.private-wait .private-wait__window {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 440px;
+  min-height: 128px;
+  margin: 0 auto;
+  padding: 10px 14px 12px;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 5px stretch;
+  background:
+    linear-gradient(118deg, transparent 58%, #7cc8ff12 58.4% 70%, transparent 70.4%),
+    radial-gradient(ellipse 62% 74% at 50% 56%, #0a3f8a8c, transparent),
+    linear-gradient(180deg, #01050b, #020c1b 45%, #051a35);
+  box-shadow:
+    inset 0 0 0 1px #2e90ef4d,
+    inset 0 12px 18px -4px #000,
+    inset 0 -1px 12px #1b7dff66;
+  text-align: center;
+}
+.private-wait .private-wait__window-label {
+  color: #33daef;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 2px 3px #000;
+}
+.private-wait .private-wait__figure {
+  color: #8ff7ff;
+  font-size: clamp(44px, 17cqw, 76px);
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 16px #008cff,
+    0 1px white;
+}
+.private-wait .private-wait__window-note {
+  color: #b6c8d6;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.private-wait .private-wait__copy {
+  margin: 0;
+  color: #f4f7fb;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+}
+.private-wait .private-wait__copy--notice {
+  color: #33daef;
+}
+.private-wait .private-wait__copy--refused {
+  color: var(--sd-red);
+}
+
+/* ── The match's chip, lit, on the confirm and result views ── */
+.private-wait .private-wait__medal {
+  position: relative;
+  z-index: 0;
+  flex: 1 0 210px;
+  container-type: size;
+}
+/* The light ends in the dark on its own, inside the rim: nothing crops it. */
+.private-wait .private-wait__medal .reward-stage__rays {
+  --reach: min(100cqw, 125cqh, 460px);
+  width: var(--reach);
+  height: var(--reach);
+  margin: calc(var(--reach) / -2);
+  mask-image: radial-gradient(circle closest-side, #000 24%, transparent 96%);
+}
+
+/* ── Keys ── */
+.private-wait .private-wait__keys {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.private-wait .private-wait__pair {
+  display: flex;
+  gap: 10px;
+}
+.private-wait .private-wait__pair > * {
+  flex: 1 1 0;
+}
+.private-wait__keys .tournament-register-button.tournament-register-button {
+  flex: none;
+  width: 100%;
+  min-height: 56px;
+  aspect-ratio: auto;
+  border-radius: 28px !important;
+}
+.private-wait__keys .tournament-register-button__text {
+  font-size: calc(22px * var(--fit, 1));
+}
+.private-wait .private-wait__steel {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 2px 14px;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 5px stretch;
+  border-radius: 0;
+  background:
+    linear-gradient(
+      102deg,
+      transparent 22%,
+      #e6f3ff24 34%,
+      transparent 46% 70%,
+      #e6f3ff14 80%,
+      transparent 90%
+    ),
+    linear-gradient(180deg, #7b8794, #4c5762 16%, #333c46 52%, #252d36 56%, #3a4550);
+  box-shadow:
+    inset 0 1px 0 #dcecf98c,
+    inset 0 -5px 8px #050a1299,
+    0 3px 6px #000b;
+  color: var(--sd-white);
+  font:
+    800 18px/1.1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  text-shadow: 0 2px 2px #050607;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.private-wait .private-wait__steel:active:not(:disabled) {
+  filter: brightness(1.14);
+  transform: translateY(1px);
+}
+.private-wait .private-wait__steel:focus-visible {
+  outline: 2px solid #6fdcff;
+  outline-offset: 2px;
+}
+.private-wait .private-wait__steel:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.private-wait .private-wait__top {
+  align-self: flex-start;
+  min-height: 44px;
+  font-size: 17px;
+}
+.private-wait .private-wait__exit {
+  min-height: 58px;
+}
+.private-wait .private-wait__exit img {
+  height: 38px;
+  filter: drop-shadow(0 2px 2px #000a);
+}
+.private-wait .private-wait__exit b {
+  margin-left: auto;
+  color: #b8f4ff;
+  font-size: 18px;
+}
+
+@media (min-width: 700px) {
+  .private-wait .private-wait__portrait,
+  .private-wait .private-wait__coin {
+    width: 112px;
+    height: 112px;
+  }
+  .private-wait .private-wait__seat .reward-stage__halo {
+    top: 56px;
+  }
+}
+
+/* The shared friend picker, in this page's metal. Its own look stays everywhere else. */
+.arena-workspace.private-wait .friend-invite-picker--inline {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.arena-workspace.private-wait .friend-invite-picker__row {
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  border-radius: 0;
+  background: linear-gradient(108deg, #13253a, #060e18 72%);
+}
+.arena-workspace.private-wait .friend-invite-picker__invite-btn,
+.arena-workspace.private-wait .friend-invite-picker__toggle {
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  border-radius: 0;
+  background: var(--arena-tile);
+  color: #dce5ef;
+  font:
+    700 14px/1.1 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace.private-wait
+  .friend-invite-picker__invite-btn:not(.friend-invite-picker__invite-btn--invited),
+.arena-workspace.private-wait .friend-invite-picker__toggle--active {
+  border-image-source: var(--arena-active);
+  background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
+  color: white;
+}
+
+.arena-workspace.private-wait .friend-invite-picker :is(h3, span, input, button, div) {
+  font-family: 'Roboto Condensed', Inter, sans-serif;
+}
+.arena-workspace.private-wait .friend-invite-picker__name {
+  font-size: 17px;
+  font-weight: 700;
+}
+.arena-workspace.private-wait .friend-invite-picker__sub {
+  font-size: 14px;
+}

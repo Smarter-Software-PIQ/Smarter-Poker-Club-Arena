@@ -1,0 +1,3 @@
+# server/src/tournament/aLevelTheFieldReachedIsNeverLost.law.test.ts
+
+A blind level the field reached is never lost to a hand-off or restart. Over the real TournamentManagerBase clock: the level clock anchor a manager arms is written at high database priority and, when the write fails, sent again (1 s, doubling, at most 15 s apart) until it is saved; a retry is dropped once the level moved on, the clock was re-anchored, a break, the maintenance freeze or a pending thaw took the clock, or the manager stopped, and a newer arm replaces it; the log line `Level N: sb/bb` is written only after the fenced publication committed, never for a publication that timed out; and `fn_publish_tournament_blind_level` is admitted ahead of background sweeps.

@@ -26,6 +26,15 @@ vi.mock('../../src/hooks/usePlayerPreference', () => ({
   usePlayerPreference: (_key: string, initial: unknown) => React.useState(initial),
 }));
 vi.mock('../../src/utils/clubIdResolver', () => ({ resolveClubUUID: async (id: string) => id }));
+// The link asks the create page's own question: a union's club opens no games itself.
+vi.mock('../../src/services/GameAccessService', () => ({
+  fetchGameCreationAccess: async (clubId: string) => {
+    const member = (await state.memberships.get(clubId)) as { union_id: string } | undefined;
+    return member
+      ? { allowed: false, unionId: member.union_id, reason: 'union_only' }
+      : { allowed: true, unionId: null, reason: 'ok' };
+  },
+}));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../../src/hooks/useTournamentRegistration', () => ({
   useTournamentRegistration: () => ({ register: vi.fn() }),

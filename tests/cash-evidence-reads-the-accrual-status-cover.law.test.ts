@@ -41,7 +41,7 @@ describe('cash evidence reads the accrual status cover', () => {
       'invalid_cash_commission_scope',
     ])
       expect(n).toContain(proof);
-    expect(readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8')).toContain(
+    expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain(
       'python3 -B scripts/ci/test-cash-assert-status-cover-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"'
     );
   });

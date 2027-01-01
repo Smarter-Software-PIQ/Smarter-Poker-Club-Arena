@@ -64,11 +64,12 @@ const nightly = (over: Record<string, unknown> = {}) =>
     ...over,
   }) as unknown as LobbyTournamentRow;
 
-it('a buy-in of 35 chips or more counts to a 90 second add-on break', () => {
+it('a buy-in of 35 chips or more also counts to a 60 second add-on break', () => {
   const now = at('2026-11-07T01:40:00Z');
   const end = (over: Record<string, unknown>) => lateRegCountdown(nightly(over), now)!.endMs;
   const short = end({});
-  expect(end({ buy_in_amount: 31.5, buy_in_fee: 3.5 }) - short).toBe(30_000);
+  expect(end({ buy_in_amount: 31.5, buy_in_fee: 3.5 }) - short).toBe(0);
+  expect(end({ buy_in_amount: 90, buy_in_fee: 10 }) - short).toBe(0);
   expect(end({ buy_in_amount: 34, buy_in_fee: 0.99 }) - short).toBe(0);
 });
 

@@ -1,0 +1,11 @@
+{
+  "path": "src/pages/GameManagementPage.tsx",
+  "why": "Games of a union club are managed on the union screens.",
+  "standaloneGets": "More: the same manager, on the club itself.",
+  "asks": {
+    "access.unionId": 1,
+    "clubAccess?.unionId": 1,
+    "standaloneAccess": 1,
+    "unionId": 3
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "path": "server/src/engine/RiverCertification.ts",
+  "why": "A test that builds its own club and proves it is outside every union.",
+  "standaloneGets": "Nothing changes for any club."
+}

@@ -27,6 +27,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { checkName } from './helpers/ciShards';
 import { parse } from 'yaml';
 
 const root = resolve(__dirname, '..');
@@ -68,7 +69,7 @@ function producedNames(): { workflows: string[]; jobs: Set<string> } {
     if (!doc) continue;
     if (typeof doc.name === 'string') workflows.push(doc.name);
     for (const [id, job] of Object.entries(doc.jobs ?? {})) {
-      jobs.add(typeof job?.name === 'string' ? job.name : id);
+      jobs.add(typeof job?.name === 'string' ? checkName(job.name) : id);
     }
     // A commit status written by a workflow's script is a producer too: the
     // migration merge window keeper writes "Migration merge window" on every

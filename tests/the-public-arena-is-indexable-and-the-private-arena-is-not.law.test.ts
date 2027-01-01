@@ -17,6 +17,8 @@ import {
   ROBOTS_INDEX,
   ROBOTS_NOINDEX,
 } from '../src/lib/seo';
+import { PROMO_RULES_IN_TERMS } from '../src/services/PromoRulesService';
+import { composeDocument } from '../scripts/prerender-public-routes.mjs';
 
 describe('resolveSeo', () => {
   it('indexes the public surfaces with their own canonical path', () => {
@@ -269,20 +271,48 @@ describe('the public arena is accessible (discoverability phase 6, 2026-09-17)',
   });
 });
 
-describe('Poker Arena has its own share card (discoverability phase 6, 2026-09-17)', () => {
+describe('Poker Arena shares the dynamic chrome card (2026-09-17, dynamic since 2026-12-31)', () => {
   const ROOT = join(__dirname, '..');
   it('seo.ts and the static index.html name the same 1200x630 Poker Arena card', () => {
-    expect(DEFAULT_OG_IMAGE).toBe('https://smarter.poker/images/og-poker-arena.jpg');
+    expect(DEFAULT_OG_IMAGE).toBe('https://smarter.poker/api/og/club-game?page=home');
     const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
     expect(html).toContain(
-      '<meta property="og:image" content="https://smarter.poker/images/og-poker-arena.jpg" />'
+      '<meta property="og:image" content="https://smarter.poker/api/og/club-game?page=home" />'
     );
     expect(html).toContain(
-      '<meta name="twitter:image" content="https://smarter.poker/images/og-poker-arena.jpg" />'
+      '<meta name="twitter:image" content="https://smarter.poker/api/og/club-game?page=home" />'
     );
-    expect(html).not.toContain('og-card.jpg');
+    expect(html).not.toMatch(/og-(card|poker-arena)\.jpg/);
+    expect(html).toContain('<meta property="og:image:type" content="image/png" />');
     expect(html).toContain('<meta property="og:image:width" content="1200" />');
     expect(html).toContain('<meta property="og:image:height" content="630" />');
+  });
+
+  it('every public page names its own card, in the app and in the HTML a chat app reads', () => {
+    const shell =
+      '<html><head><title>x</title><link rel="canonical" href="x" /><script type="application/ld+json">{}</script></head><body><div id="root"></div></body></html>';
+    const cards = PUBLIC_PATHS.map((path) => {
+      const seo = resolveSeo(path);
+      const image = seo.image ?? DEFAULT_OG_IMAGE;
+      if (path !== '/') {
+        const doc = composeDocument({ shell, page: { path, seo, html: '' }, css: '' });
+        const written = `content="${image.replace(/&/g, '&amp;')}"`;
+        expect(doc, path).toContain(`<meta property="og:image" ${written} />`);
+        expect(doc, path).toContain(`<meta name="twitter:image" ${written} />`);
+      }
+      expect(image, path).toMatch(/^https:\/\/smarter\.poker\/api\/og\/club-game\?page=/);
+      return new URL(image).searchParams.get('page');
+    });
+    expect(new Set(cards).size).toBe(PUBLIC_PATHS.length);
+  });
+
+  it('the promo card prints the multiples in the published rules', () => {
+    const card = new URL(resolveSeo('/legal/promo-chips').image!).searchParams;
+    expect(card.get('fees')).toBe(String(PROMO_RULES_IN_TERMS.feeTimes));
+    const page = readFileSync(join(ROOT, 'src/pages/legal/PromoChipRulesPage.tsx'), 'utf8');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      `Pay ${card.get('wins')} In Fees For Every 1 You Won`
+    );
   });
 });
 

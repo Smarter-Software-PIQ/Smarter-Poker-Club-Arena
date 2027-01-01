@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseTournamentStackPreservation.ts",
+  "rules": {
+    "W8B_MICRO_STACK_HERO_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "W8B_MAX_LIGHT_THREE_BET_STACK_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "W8B_DIRECT_SHOVE_MAX_BF": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "W8B_HIGH_PRESSURE_OPEN_FOLD_BF": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "W8B_OOP_BUBBLE_FLAT_MAX_STACK_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "W8B_WAKE_BEHIND_PER_SEAT_DISCOUNT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "W8B_WAKE_BEHIND_MAX_DISCOUNT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "GAUSS_INV_SQRT_2PI": "a mathematical identity constant 1 / sqrt(2 * pi); exact definition stated"
+  }
+}

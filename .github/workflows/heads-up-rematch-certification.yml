@@ -1,30 +1,97 @@
 name: Heads-Up Rematch Certification
+run-name: Heads-Up Rematch Certification ${{ github.event.client_payload.client_sha }}
 
-# Live certification of heads-up Play Again (#10121, #10133) on the supported
-# certification route only: reserved accounts, a certification club's own
-# opening grant, a real signed-in browser tap, the engine dealing the rematch,
-# and guarded cleanup that always runs. Outside the Sit & Go window, during a
-# freeze or while the engine is not idle, the run ends UNKNOWN and creates
-# nothing. Started by hand only; it schedules nothing.
+# Live certification of the losing player's result card and heads-up Play Again
+# (#10121, #10133) on the supported certification route only: reserved accounts,
+# a certification club's own opening grant, a real signed-in browser tap, the
+# engine dealing the rematch, and guarded cleanup that always runs. It is played
+# twice, in Chromium and in WebKit as an iPhone, each with its own fixtures.
+# Outside the Sit & Go window, during a freeze or while the engine is not idle,
+# the run ends UNKNOWN and creates nothing.
+#
+# STARTED BY A PUBLISH THAT CHANGED THE CARD'S PATH (2026-12-30), or by hand.
+# scoped-proofs-after-publish.yml sends one dispatch per completed client
+# publish; `qualify` reads the path from the source
+# (scripts/ci/loss-card-certification-scope.mjs) and stands down in seconds when
+# this release did not touch it. Nothing here is scheduled, watches, or holds a
+# publisher: the only queue is this certificate's own.
 
 on:
   workflow_dispatch:
+  repository_dispatch:
+    types: [run-loss-card-certification]
 
 concurrency:
   # The run creates reserved fixtures and its own cleanup retires them; a later
-  # run queues behind it and never cancels cleanup.
-  group: heads-up-rematch-certification
+  # run queues behind it and never cancels cleanup. A newer publish may replace
+  # one still waiting: it compares with the same last verdict, so it covers the
+  # replaced one's changes. A run a person started waits in its own lane, so no
+  # publish can replace it; two runs share no club, account or table.
+  group: heads-up-rematch-certification${{ github.event_name == 'workflow_dispatch' && '-by-hand' || '' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  certify:
+  qualify:
+    name: Decide whether this release changed the loss card path
     if: (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.manual.outputs.run || steps.scope.outputs.run }}
+      sha: ${{ steps.served.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      # The release players are served now, not the one the dispatch named: a
+      # newer publish sends its own dispatch, which then finds this verdict.
+      - name: Read the release production serves
+        id: served
+        run: |
+          set -euo pipefail
+          SHA="$(curl -fsS --max-time 20 --retry 3 -H 'Cache-Control: no-cache' \
+            "https://smarter.poker/hub/club-arena/build-info.json?loss-card=$RANDOM" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info)"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          bash scripts/ci/selected-revision-is-on-main.sh "$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: A person asked for this run
+        id: manual
+        if: github.event_name == 'workflow_dispatch'
+        run: echo 'run=true' >> "$GITHUB_OUTPUT"
+      - name: Compare the loss card path with the release last certified
+        id: scope
+        if: github.event_name == 'repository_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVED: ${{ steps.served.outputs.sha }}
+        run: |
+          set -euo pipefail
+          timeout 60s git fetch --no-tags origin main
+          node scripts/ci/loss-card-certification-scope.mjs "$SERVED"
+
+  certify:
+    needs: qualify
+    if: needs.qualify.outputs.run == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     environment: ci-main
-    timeout-minutes: 60
+    timeout-minutes: 90
+    outputs:
+      unknown: ${{ steps.unknown.outcome == 'success' }}
+    env:
+      CERT_EVIDENCE_DIR: ${{ github.workspace }}/loss-card-evidence
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -34,16 +101,62 @@ jobs:
           node-version: '22'
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
-      - name: Install Chromium
+      - name: Install Chromium And WebKit
         timeout-minutes: 10
         run: |
-          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
-      - name: Certify Heads-Up Play Again On The Serving Engine
+          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium webkit
+      - name: Certify The Loss Card And Play Again In Chromium
+        id: chromium
+        timeout-minutes: 38
         env:
+          CERT_BROWSER: chromium
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
         run: node scripts/ci/certify-heads-up-rematch.mjs
+      # Its own verdict: a Chromium failure never hides what an iPhone does.
+      - name: Certify The Loss Card And Play Again On An iPhone In WebKit
+        id: iphone
+        if: ${{ !cancelled() && steps.chromium.outcome != 'skipped' && steps.chromium.outputs.conclusion != 'unknown' }}
+        timeout-minutes: 38
+        env:
+          CERT_BROWSER: iphone
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        run: node scripts/ci/certify-heads-up-rematch.mjs
+      # Green, but it certified nothing: the streak reader passes over a run in
+      # which this step ran, and no verdict is kept, so the next publish asks again.
+      - name: The Certificate Could Not Run And Created Nothing
+        id: unknown
+        if: ${{ success() && (steps.chromium.outputs.conclusion == 'unknown' || steps.iphone.outputs.conclusion == 'unknown') }}
+        run: echo 'UNKNOWN - this run could not certify the loss card in both browsers.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Write the verdict the next publish compares against
+        id: verdict
+        if: ${{ !cancelled() && steps.unknown.outcome != 'success' && steps.chromium.outcome != 'skipped' }}
+        env:
+          CLIENT_SHA: ${{ needs.qualify.outputs.sha }}
+          RESULT: ${{ steps.chromium.outputs.conclusion == 'pass' && steps.iphone.outputs.conclusion == 'pass' && 'pass' || 'fail' }}
+        run: |
+          set -euo pipefail
+          jq -n --arg sha "$CLIENT_SHA" --arg result "$RESULT" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{client_sha: $sha, result: $result, at: $at}' > loss-card-verdict.json
+      - name: Keep the verdict
+        if: ${{ !cancelled() && steps.verdict.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: loss-card-verdict
+          path: loss-card-verdict.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Keep what the reserved players saw when it failed
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: loss-card-evidence-attempt-${{ github.run_attempt }}
+          path: loss-card-evidence/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # A PRODUCTION CERTIFICATE THAT KEEPS FAILING REACHES A PERSON (2026-11-24).
   # Club Create Certification failed on every run for a week (2026-11-18 to
@@ -54,10 +167,10 @@ jobs:
   # passing run that covers it closes it. One failed run stays a red check.
   # Rules: scripts/ci/certification-failure-streak.mjs; route:
   # scripts/ci/record-post-deploy-verdict.mjs; pinned by
-  # tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.test.ts.
+  # tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.law.test.ts.
   certification-verdict:
     needs: [certify]
-    if: ${{ always() && needs.certify.result != 'skipped' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
+    if: ${{ always() && needs.certify.result != 'skipped' && needs.certify.outputs.unknown != 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
     name: This certificate admits a failure streak to the operational inbox
     runs-on: ubuntu-latest
     environment: ci-main

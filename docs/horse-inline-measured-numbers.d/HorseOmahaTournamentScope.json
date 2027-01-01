@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaTournamentScope.ts",
+  "rules": {
+    "OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT": "a depth line derived by arithmetic, not a rate about players: after a check an all-in for S into a pot P is priced at S / (P + 2S), which is 25% or better at half the pot or less, the price line under which the engine already refuses to fold by a fixed rule (the paired-board fold's price exception). Fitted to no hands; its test is bar B5 of BARS-OOPSHORT (the depth classes)"
+  }
+}

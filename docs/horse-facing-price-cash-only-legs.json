@@ -1,0 +1,168 @@
+{
+  "schema": "horse-facing-price-cash-only-legs/v1",
+  "about": "Every leg of a price that faces a wager and says 'not a tournament' (server/src/engine/HorseLogic.ts), what it reads, and what a tournament decision reads instead: an option by name, 'blind' with the reason, or 'not_a_read'. Checked against the source by server/src/engine/aPriceFacingAWagerNamesItsTournamentRead.law.test.ts. Root cause: docs/horse-root-causes.d/omaha-tournament-facing-bet-price-read-nothing-about-the-bettor.md.",
+  "legs": {
+    "maniacCallDown#conditionalRiver": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "a river call-down read by the bettor's position and line was measured on cash hands; in a tournament the call-down keeps its unconditional bar"
+    },
+    "maniacCallDown#if(v87DeepCashOnePairPotControl,catManiac87,investedManiac87,stack,bbManiac87,callManiac87,turnGiveUp)": {
+      "reads": "none",
+      "tournament": "not_a_read",
+      "why": "pot control with one pair at deep cash stacks: a rule about the Horse's own hand and chips, not a read of the bettor"
+    },
+    "maniacCallDown#useCallRake": {
+      "reads": "none",
+      "tournament": "not_a_read",
+      "why": "the rake taken from the pot of a call; a tournament pot is not raked"
+    },
+    "omahaFacingBetEvCount#allInFinal": {
+      "reads": "none",
+      "tournament": "not_a_read",
+      "why": "whether the call ends the betting: arithmetic of the stacks, not a read"
+    },
+    "omahaFacingBetEvCount#checkedFlopRecord": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "his turn record after a checked flop, a finer cell; not read in a tournament"
+    },
+    "omahaFacingBetEvCount#deepTurnRealizationOn": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "reads his river bet and raise rates for the chips still to come after a turn call; stacks this deep are rare in a tournament and it was never measured there"
+    },
+    "omahaFacingBetEvCount#equilibriumAnchor": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "people's value and non-value shares by street, size and line were measured on cash hands; a tournament price starts from the fixed table. A plan to measure them exists (called bets only show cards, so most cells would be thin)"
+    },
+    "omahaFacingBetEvCount#hiddenGiveUps": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "prices the bets people gave up without showing, counted on cash hands"
+    },
+    "omahaFacingBetEvCount#if(verdict,pairedRiverPriced)": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "people's river betting frequency of each hand class on a paired board was counted on cash hands"
+    },
+    "omahaFacingBetEvCount#if(verdict,valueRangeRelative,pairedRiverActed,measuredActed)": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "the measured density of the hands people bet on a river was counted on PLO5 cash hands; no tournament count exists"
+    },
+    "omahaFacingBetEvCount#inPlo45CashForWidth": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "the shared-memory aggressor arriving-width expansion reads omaha.cash.* lifetime/session statistics fitted on Omaha cash hands; tournament Omaha facing-bet reads are governed by omahaTournamentFacingBetPriceReadsTheBettor"
+    },
+    "omahaFacingBetEvCount#multiwayFieldPeople": {
+      "reads": "field",
+      "tournament": "blind",
+      "why": "how wide people call and continue behind was measured on cash hands; the tournament option stands aside with more than one opponent"
+    },
+    "omahaFacingBetEvCount#owfOn": {
+      "reads": "bettor",
+      "tournament": {
+        "option": "omahaTournamentFacingBetPriceReadsTheBettor"
+      },
+      "why": "his wager frequency at the edges of its error band; the tournament option reads the same statistic, shrunk to people's rate"
+    },
+    "omahaFacingBetEvCount#ownRecordBothWays": {
+      "reads": "bettor",
+      "tournament": {
+        "option": "omahaTournamentFacingBetPriceReadsTheBettor"
+      },
+      "why": "his own shown bets move the price both ways: so does the tournament option, heads-up and for big wagers only"
+    },
+    "omahaFacingBetEvCount#ownRecordPosterior": {
+      "reads": "bettor",
+      "tournament": {
+        "option": "omahaTournamentFacingBetPriceReadsTheBettor"
+      },
+      "why": "another form of the same read of his shown bets"
+    },
+    "omahaFacingBetEvCount#peopleTurnOwnEvidence": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "it restrains a call that people's cash shares add; those shares add none in a tournament"
+    },
+    "omahaFacingBetEvCount#peopleTurnTwoStreet": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "it restrains a call that people's cash shares add; those shares add none in a tournament"
+    },
+    "omahaFacingBetEvCount#pricedOn": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "the five priced facing-bet inputs (range, indifference, minimum defence, joint field, nut share) were built for cash; none runs in a tournament"
+    },
+    "omahaFacingBetEvCount#recencyOwnRecord": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "weighs his recent record above his lifetime one; the tournament option reads the lifetime record only"
+    },
+    "omahaFacingBetEvCount#riverBluffCatch": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "the measured make-up of people's river bets was counted on cash hands; no tournament count exists"
+    },
+    "omahaFacingBetEvCount#riverFreq": {
+      "reads": "bettor",
+      "tournament": {
+        "option": "omahaTournamentFacingBetPriceReadsTheBettor"
+      },
+      "why": "how often he bets a river: the tournament option reads the same lifetime frequency beside people's rate, both ways"
+    },
+    "omahaFacingBetEvCount#riverFreqRecency": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "the recent form of his river frequency; the tournament option reads the lifetime form"
+    },
+    "omahaFacingBetEvCount#riverLineFreq": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "his river frequency after a checked turn, a finer cell of his record; the tournament option reads the street's frequency"
+    },
+    "omahaFacingBetEvCount#riverMultiwayPeople": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "people's multiway river shares were measured on cash hands"
+    },
+    "omahaFacingBetEvCount#riverPotSplit": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "splits people's cash river shares by pot type; nothing to split in a tournament yet"
+    },
+    "omahaFacingBetEvCount#shownField": {
+      "reads": "field",
+      "tournament": "blind",
+      "why": "the callers and players behind are priced from their shown hands in cash only; in a tournament the field keeps the stated constants. omahaMultiwayIsPricedInTournaments prices the multiway call-off separately"
+    },
+    "omahaFacingBetEvCount#stabDefence": {
+      "reads": "bettor",
+      "tournament": {
+        "option": "omahaTournamentFacingBetPriceReadsTheBettor"
+      },
+      "why": "his own frequency of first wagers: the tournament option reads the same record beside people's rate, heads-up and for big wagers only"
+    },
+    "omahaFacingBetEvCount#turnLineSplit": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "splits people's cash turn shares by line; it has nothing to split while people's tournament shares are not measured"
+    },
+    "omahaFacingBetEvCount#turnPotSplit": {
+      "reads": "people",
+      "tournament": "blind",
+      "why": "splits people's cash turn shares by pot type; nothing to split in a tournament yet"
+    },
+    "omahaFacingBetEvCount#valueShareMeasured": {
+      "reads": "bettor",
+      "tournament": {
+        "option": "omahaTournamentFacingBetPriceReadsTheBettor"
+      },
+      "why": "people's shares tilted by what he showed: the tournament option reads his shown hands, heads-up and for big wagers only; people's tournament shares are not measured"
+    }
+  }
+}

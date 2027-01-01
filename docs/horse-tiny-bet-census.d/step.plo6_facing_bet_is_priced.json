@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "PLO6 cash: prices fold, call and raise; no tiny-price line",
+  "reads": ["HorseLogic.ts#plo6FacingBetIsPricedRule"],
+  "read": "53f5683da49a",
+  "option": "plo6FacingBetIsPriced"
+}

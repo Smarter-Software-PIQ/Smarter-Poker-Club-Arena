@@ -350,11 +350,11 @@ describe('Rewards pending reads and recorded awards', () => {
     ] as TournamentTabProps['entries'];
     const view = render(<RewardsTab {...p} />);
     const rows = view.container.querySelectorAll('.rw-payouts .rw-prize');
-    expect(rows[0].textContent).toBe('0');
-    expect(rows[1].textContent).toBe('40');
+    expect(rows[0].textContent).toBe('0.00');
+    expect(rows[1].textContent).toBe('40.00');
     view.rerender(
       <RewardsTab {...p} entries={p.entries.map((e) => ({ ...e, prize: undefined }))} />
     );
-    expect(view.container.querySelector('.rw-payouts .rw-prize')!.textContent).toBe('60');
+    expect(view.container.querySelector('.rw-payouts .rw-prize')!.textContent).toBe('60.00');
   });
 });

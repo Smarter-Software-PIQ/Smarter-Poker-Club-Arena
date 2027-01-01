@@ -7,7 +7,8 @@
  * change edited one number with no law behind it. This runs the production
  * buying path (the batch door and the order that precedes it) and pins every
  * way the field could reach 100% again: the number, a short guarantee, a second
- * offer, an engine restart, and a purchase that skips the draw.
+ * offer, an engine restart, a purchase that skips the draw, and a small field
+ * whose separate draws all came up yes (18 of 18 on December 27).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ import {
 import {
   HORSE_ADDON_PARTICIPATION_RATE,
   horseAddOnRateFor,
-  horseTakesAddOn,
+  horsesTakingAddOn,
 } from '../services/FreeBuy.js';
 import { markGuaranteeShort, resetOverlayCalls } from '../services/horseOverlayCover.js';
 import { supabase } from '../services/supabase.js';
@@ -152,9 +153,8 @@ describe('only 80% of the horses, at random, take the add-on (owner 2026-12-26)'
     async (short) => {
       if (short) markGuaranteeShort(EVENT, 13);
       const f = seatedHorses(900); // under one 1,000-row page of the reader
-      const drawn = f.ids.filter((id) => horseTakesAddOn(id, EVENT)).sort();
-      expect(drawn.length).toBeGreaterThan(675);
-      expect(drawn.length).toBeLessThan(765);
+      const drawn = horsesTakingAddOn(f.ids, EVENT).sort();
+      expect(drawn).toHaveLength(720);
 
       const manager = new ProductionPath();
       await offerOnce(manager);
@@ -168,6 +168,30 @@ describe('only 80% of the horses, at random, take the add-on (owner 2026-12-26)'
       expect([...f.ordered].sort()).toEqual(drawn);
     }
   );
+
+  it.each([
+    [2, 1],
+    [9, 7],
+    [14, 11],
+    [18, 14],
+    [26, 20],
+    [137, 109],
+  ])('a field of %s sends exactly %s, never all of it', async (count, takes) => {
+    const f = seatedHorses(count);
+    await offerOnce(new ProductionPath());
+    expect(f.bought.size).toBe(takes);
+    await offerOnce(new ProductionPath());
+    expect(f.bought.size).toBe(takes);
+  });
+
+  it('an engine that restarts half way finishes the same 80%', async () => {
+    const f = seatedHorses(100);
+    const drawn = horsesTakingAddOn(f.ids, EVENT);
+    // The dead engine had served the end of the draw, not a tidy prefix of it.
+    for (const id of drawn.slice(50)) f.bought.add(id);
+    await offerOnce(new ProductionPath());
+    expect([...f.bought].sort()).toEqual([...drawn].sort());
+  });
 
   it('is 80% in every paid event, whatever its format and whether or not it is short', () => {
     expect(HORSE_ADDON_PARTICIPATION_RATE).toBe(0.8);
@@ -188,8 +212,10 @@ describe('only 80% of the horses, at random, take the add-on (owner 2026-12-26)'
 
   it('draws a different 80% in every event', () => {
     const ids = Array.from({ length: 2000 }, (_, i) => `horse-${i}`);
-    const sitsOut = ids.filter((id) => !horseTakesAddOn(id, 'event-a'));
-    const sitsOutAgain = sitsOut.filter((id) => !horseTakesAddOn(id, 'event-b'));
+    const a = new Set(horsesTakingAddOn(ids, 'event-a'));
+    const b = new Set(horsesTakingAddOn(ids, 'event-b'));
+    const sitsOut = ids.filter((id) => !a.has(id));
+    const sitsOutAgain = sitsOut.filter((id) => !b.has(id));
     // Independent draws: about one in five of those who sat out sits out again.
     expect(sitsOutAgain.length / sitsOut.length).toBeGreaterThan(0.12);
     expect(sitsOutAgain.length / sitsOut.length).toBeLessThan(0.28);
@@ -208,7 +234,7 @@ describe('only 80% of the horses, at random, take the add-on (owner 2026-12-26)'
     expect(count('this.offerAddOnsWhileTheFieldIsHeld(')).toBe(1);
     expect(count('await this.offerAddOnsWhileTheFieldIsHeld(rotated')).toBe(1);
     const manager = readFileSync(join(__dirname, 'TournamentManagerBase.ts'), 'utf8');
-    const drawn = manager.indexOf('horseTakesAddOn(horse.id, this.tournamentId, addOnRate)');
+    const drawn = manager.indexOf('const eligibleHorseRows = horsesTakingAddOn(');
     const pending = manager.indexOf('const pendingHorseRows = eligibleHorseRows');
     const rotated = manager.indexOf('const rotated = pendingHorseRows');
     const offered = manager.indexOf('await this.offerAddOnsWhileTheFieldIsHeld(rotated');

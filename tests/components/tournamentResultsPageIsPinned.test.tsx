@@ -53,7 +53,8 @@ function chain(table: string) {
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: chain,
-    rpc: (...args: unknown[]) => mocks.rpc(...args),
+    rpc: (...args: unknown[]) =>
+      args[0] === 'fn_ca_tournament_archive_page' ? chain('tournaments') : mocks.rpc(...args),
   },
 }));
 vi.mock('../../src/core/MasterBus', () => ({
@@ -377,20 +378,20 @@ describe('Tournament Archive prints the same prizes, bounties, hands and control
             "3h 15m",
             "1",
             "4th",
-            "620",
+            "620.00",
             "1st",
-            "400",
+            "400.00",
             "2",
-            "100",
-            "500",
+            "100.00",
+            "500.00",
             "4th",
             "2",
-            "500",
-            "350",
-            "120",
+            "500.00",
+            "350.00",
+            "120.00",
             "3",
-            "500",
-            "620",
+            "500.00",
+            "620.00",
             "PLO4",
             "500",
             "10",
@@ -409,7 +410,7 @@ describe('Tournament Archive prints the same prizes, bounties, hands and control
           "div|button|",
           "div|button|",
         ],
-        "text": "Sunday Mystery Major | Mystery Bounty | NLH | 1,656 | Prize Pool | 48 | Entries · | 3h 15m | Buy-In: | 100 | + | 10 | · Entries: | 48 | · Duration: | 3h 15m | · Ended: | <date> | Payment Status | mtt-mystery | Final Standings | Biggest Total Payout: | HeroHunter | ( | 4th | ) With | 620 | , More Than The Champion | Finish And Player | Prize | KOs | Bounty | Total | 1st | ChampionOne | 400 | 2 | 100 | 500 | 4th | HeroHunter | (You) | 2 | Mystery ( | 500 | ), Largest | 350 | 120 | 3 | 500 | 620 | Diamond Grand Classic | Freezeout | PLO4 | 500 | Prize Pool | 10 | Entries · | 1h 30m | Buy-In: | 50 | + | 5 | · Entries: | 10 | · Duration: | 1h 30m | · Ended: | <date>",
+        "text": "Sunday Mystery Major | Mystery Bounty | NLH | 1,656 | Prize Pool | 48 | Entries · | 3h 15m | Buy-In: | 100 | + | 10 | · Entries: | 48 | · Duration: | 3h 15m | · Ended: | <date> | Payment Status | mtt-mystery | Final Standings | Biggest Total Payout: | HeroHunter | ( | 4th | ) With | 620.00 | , More Than The Champion | Finish And Player | Prize | KOs | Bounty | Total | 1st | ChampionOne | 400.00 | 2 | 100.00 | 500.00 | 4th | HeroHunter | (You) | 2 | Mystery ( | 500.00 | ), Largest | 350.00 | 120.00 | 3 | 500.00 | 620.00 | Diamond Grand Classic | Freezeout | PLO4 | 500 | Prize Pool | 10 | Entries · | 1h 30m | Buy-In: | 50 | + | 5 | · Entries: | 10 | · Duration: | 1h 30m | · Ended: | <date>",
       }
     `);
   });

@@ -241,6 +241,13 @@ describe('rankingDisplay pure helpers', () => {
     expect(matchesRankingSearch(row, 'Table 61', '   ')).toBe(true);
   });
 
+  it('never matches an unlisted finisher by stale name, table, code or empty search', () => {
+    const row = makeEntry(1, { username: 'Mongo', player_code: 'SP9942', unlisted: true });
+    for (const term of ['mon', 'Table 61', 'sp99', '']) {
+      expect(matchesRankingSearch(row, 'Table 61', term)).toBe(false);
+    }
+  });
+
   it('persists display mode safely in localStorage and survives storage errors', () => {
     expect(readRankingDisplayMode()).toBe('chips');
     writeRankingDisplayMode('bb');
@@ -275,7 +282,7 @@ describe('RankingTab UX upgrades and railbird wiring', () => {
     render(<RankingTab {...baseProps()} />);
 
     expect(screen.getByText('Lv 3 · 500/1,000 (1,000 BBA)')).toBeTruthy();
-    expect(screen.getByText('KO 250')).toBeTruthy();
+    expect(screen.getByText('KO 250.00')).toBeTruthy();
     expect(screen.getByText('4.8 BB')).toBeTruthy();
     expect(screen.getByText('4.8 BB').className).toContain('rk-bb--short');
     expect(screen.getByText('90% Avg')).toBeTruthy();
@@ -429,4 +436,16 @@ describe('RankingTab UX upgrades and railbird wiring', () => {
     expect(modal).toMatch(/followedPlayer=\{followedPlayer\}/);
     expect(details).toMatch(/followedPlayer\?: FollowTournamentPlayer/);
   });
+});
+
+it('compacts ranking readouts and keeps the exact chip counts available', () => {
+  const entries = Array.from({ length: 30 }, (_, i) => makeEntry(i + 1, { chips: 79_928 }));
+  const { container, rerender } = render(<RankingTab {...baseProps({ entries })} />);
+  const values = () => container.querySelectorAll('.rk-stats .tl-stat__value');
+  expect(values()[1].textContent).toBe('79.9K');
+  expect(values()[1].getAttribute('title')).toBe('79,928');
+  const updated = entries.map((e, i) => ({ ...e, chips: i === 0 ? 60_000 : 80_000 }));
+  rerender(<RankingTab {...baseProps({ entries: updated })} />);
+  expect(values()[2].textContent).toBe('2.38M');
+  expect(values()[2].getAttribute('title')).toBe('2,380,000');
 });

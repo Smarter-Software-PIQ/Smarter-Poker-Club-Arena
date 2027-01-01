@@ -16,7 +16,9 @@
  *
  *   1. `poker_horse_policy_decisions_total{variant,outcome}`: the policy
  *      outcome the registry reconciled (reference, disabled, computed,
- *      outside_domain, unavailable), `shadow_receipt_dropped` when the client
+ *      outside_domain, unavailable; an Omaha depth refusal at a table dealt
+ *      more than two seats is `reference`, see classifyHorsePolicyDecision),
+ *      `shadow_receipt_dropped` when the client
  *      dropped a shadow-only receipt (and its ownership record) whose strict
  *      binding failed, or `unregistered` when the decision carries no
  *      ownership receipt for any other reason. The OOD and silence alarms read it
@@ -121,16 +123,83 @@ export function countHorseTablesByVariant(
   return out;
 }
 
-/** Pure: classify one validated FAST decision. Never throws. */
+/** What the ledger reads of the game state the decision was made on. `ante`
+ * is accepted because callers hold it; the classification does not read it. */
+export type HorsePolicyLedgerGameState =
+  | {
+      gameVariant?: unknown;
+      gameMode?: unknown;
+      ante?: unknown;
+      players?: unknown;
+      dealtSeatIds?: unknown;
+    }
+  | null
+  | undefined;
+
+/**
+ * Seats dealt this hand, counted the way the Omaha packs count them
+ * (`horsePolicyDealtPlayers`, multiway/DealtSeatCensus.ts: the players whose
+ * seat is in the dealt census, or every player when the state carries no
+ * census). `null` when the state does not say: "could not tell" is never
+ * "more than two".
+ */
+export function horseLedgerDealtSeatCount(gameState: HorsePolicyLedgerGameState): number | null {
+  const players = gameState?.players;
+  const ids = gameState?.dealtSeatIds;
+  if (ids !== undefined && !Array.isArray(ids)) return null;
+  if (!Array.isArray(players)) {
+    if (!Array.isArray(ids)) return null;
+    const validIds = ids.filter(
+      (s) => Number.isSafeInteger(s) && (s as number) >= 1 && (s as number) <= 10
+    );
+    return validIds.length > 0 &&
+      validIds.length === ids.length &&
+      new Set(validIds).size === validIds.length
+      ? validIds.length
+      : null;
+  }
+  return players.filter((p) => {
+    const seat = (p as { seat?: unknown } | null | undefined)?.seat;
+    return Number.isSafeInteger(seat) && (ids === undefined || ids.includes(seat));
+  }).length;
+}
+
+/**
+ * Pure: classify one validated FAST decision. Never throws.
+ *
+ * A DEPTH REFUSAL AT A TABLE DEALT MORE THAN TWO SEATS IS `reference`
+ * (2026-12-27). The Omaha packs (Phase 10 PLO4, Phase 11 PLO5/6/8) refuse a
+ * decision whose effective depth is over 250 big blinds, or whose ante is
+ * over one big blind, as `depth_or_ante_outside_pack`. Since round 3 a pack
+ * can only change a decision at a table dealt exactly two seats
+ * (`plo4ReferenceDeviation`): at three or more it hands back the brain's own
+ * decision whether it refused the depth or not. Counting that refusal as
+ * `outside_domain` made HorseBrainOutsideDomainSurge fire 41 times in seven
+ * days on ordinary deep cash play (12-45% of PLO4/PLO6 decisions a day since
+ * stacks deepened on 2026-10-25), while the Horse played the same brain.
+ *
+ * #14226 (2026-12-24) tried to exclude it with a clause on the receipt's
+ * MODE (`shadow`, cash, ante over 0). A cash table whose pack authority is
+ * usable runs `candidate` (horsePhase10AdmittedMode), so the clause matched
+ * no production decision and the share did not move. The rule here reads
+ * what decides whether the pack could have acted, the dealt seat count, and
+ * never the mode: aDepthRefusalAtAFullTableIsTheBrainsOwnDecision.law.test.ts.
+ *
+ * A two-seat table keeps counting as `outside_domain`: that is the one place
+ * the refusal withholds something (the heads-up button open and position
+ * bet), so growth there is a real move of the domain. So does the same
+ * reason from a Phase 12 pack (short deck, pineapple, fixed limit): those
+ * packs are not limited to two seats, and the rule is not theirs.
+ */
 export function classifyHorsePolicyDecision(
-  gameState: { gameVariant?: unknown; gameMode?: unknown; ante?: unknown } | null | undefined,
+  gameState: HorsePolicyLedgerGameState,
   decision: HorseDecision | null | undefined,
   context: HorsePolicyLedgerContext = {}
 ): HorsePolicyLedgerObservation {
   const variant = horseLedgerVariant(gameState?.gameVariant ?? 'nlh');
   const format: LedgerFormat = gameState?.gameMode === 'cash' ? 'cash' : 'tournament';
   const ownership = decision?.policyOwnership as
-    | { outcome?: unknown; mode?: unknown; reason?: unknown }
+    | { outcome?: unknown; owner?: unknown; reason?: unknown }
     | undefined;
   const rawOutcome =
     ownership &&
@@ -142,15 +211,16 @@ export function classifyHorsePolicyDecision(
         ? 'shadow_receipt_dropped'
         : 'unregistered';
   const reason = typeof ownership?.reason === 'string' ? ownership.reason : null;
-  const mode = typeof ownership?.mode === 'string' ? ownership.mode : null;
-  const ante = Number((gameState as { ante?: unknown } | null | undefined)?.ante ?? 0);
+  // Only the Omaha packs: the Phase 12 packs refuse depth under the same
+  // reason name and their rules are not limited to two seats.
+  const omahaPack = ownership?.owner === 'phase10' || ownership?.owner === 'phase11';
+  const dealtSeats =
+    omahaPack && reason === 'depth_or_ante_outside_pack'
+      ? horseLedgerDealtSeatCount(gameState)
+      : null;
   const outcome = (
     rawOutcome === 'outside_domain' &&
-    (reason === 'multiboard_owned_by_phase13' ||
-      (mode === 'shadow' &&
-        reason === 'depth_or_ante_outside_pack' &&
-        format === 'cash' &&
-        ante > 0))
+    (reason === 'multiboard_owned_by_phase13' || (dealtSeats !== null && dealtSeats > 2))
       ? 'reference'
       : rawOutcome
   ) as LedgerOutcome;
@@ -173,7 +243,7 @@ export function classifyHorsePolicyDecision(
 
 /** Count one FAST decision. Telemetry must never break the decision lane. */
 export function observeHorsePolicyDecision(
-  gameState: { gameVariant?: unknown; gameMode?: unknown; ante?: unknown } | null | undefined,
+  gameState: HorsePolicyLedgerGameState,
   decision: HorseDecision | null | undefined,
   context: HorsePolicyLedgerContext = {}
 ): HorsePolicyLedgerObservation | null {

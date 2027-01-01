@@ -2,7 +2,11 @@
  * ONE TAB READS, EVERY TAB OF THE SAME ACCOUNT KNOWS (2026-12-01).
  *
  * Measured 2026-12-01: with several Club Arena tabs open, EACH tab asked
- * `ca_club_live_seats` and `fn_profile_presence` about once a minute. The law:
+ * `ca_club_live_seats` and `fn_profile_presence` about once a minute. Since
+ * 2026-12-31 the seats, a cash seat's figures and the members' locations are
+ * one request, `ca_club_roster_live`, and that request is what is counted
+ * here (the older three doors are read only while the database lacks it;
+ * tests/unit/clubRosterLive.test.ts). The law:
  * two tabs of the same signed-in account watching the same club (or the same
  * accounts) make one read per interval between them; an answer is never
  * taken across accounts or clubs, never when stale or malformed; an explicit
@@ -106,7 +110,20 @@ function row(user: string, table = 't1') {
   };
 }
 
-const seatReads = () => h.rpc.mock.calls.filter((c) => c[0] === 'ca_club_live_seats').length;
+/** Where the club's members are right now (rows of the one answer). */
+let locationRows: Record<string, unknown[]> = {};
+
+const live = (rows: unknown[], locations: unknown[] = []) => ({
+  seats: rows,
+  locations,
+  show_locations: true,
+});
+const seatReads = () => h.rpc.mock.calls.filter((c) => c[0] === 'ca_club_roster_live').length;
+/** The older doors: never read while the one answer is there. */
+const legacyReads = () =>
+  h.rpc.mock.calls.filter((c) =>
+    ['ca_club_live_seats', 'ca_club_live_cash_seats', 'ca_club_online_locations'].includes(c[0])
+  ).length;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -120,8 +137,9 @@ beforeEach(() => {
   });
   seatRows = { c1: [row('a')], c2: [row('z')] };
   h.rpc.mockReset();
+  locationRows = {};
   h.rpc.mockImplementation(async (_fn: string, args: { p_club_id: string }) => ({
-    data: seatRows[args.p_club_id] ?? [],
+    data: live(seatRows[args.p_club_id] ?? [], locationRows[args.p_club_id] ?? []),
     error: null,
   }));
   h.readPresence.mockReset();
@@ -174,6 +192,36 @@ describe('club live seats: one read per club per interval across tabs', () => {
     expect(seatReads()).toBe(13);
     expect([...heardOne.mock.calls.at(-1)![0].keys()]).toEqual(['b']);
     expect([...heardTwo.mock.calls.at(-1)![0].keys()]).toEqual(['b']);
+    // One request a read: the older three doors were never opened.
+    expect(legacyReads()).toBe(0);
+  });
+
+  it('the locations ride in the same answer, to every tab, with no read of their own', async () => {
+    locationRows.c1 = [
+      { user_id: 'm', area: 'World Hub', page: 'Trivia', online: true, idle_seconds: 0 },
+    ];
+    const one = await openTab('viewer-1');
+    const two = await openTab('viewer-1');
+    const whereOne = vi.fn();
+    const whereTwo = vi.fn();
+    one.seats.watchClubLiveSeats('c1', vi.fn());
+    one.seats.watchClubMemberLocations('c1', whereOne);
+    await flush();
+    vi.advanceTimersByTime(10_000);
+    two.seats.watchClubMemberLocations('c1', whereTwo);
+    await flush();
+    expect(seatReads()).toBe(2);
+    locationRows.c1 = [
+      { user_id: 'm', area: 'Club Arena', page: 'Cashier', online: true, idle_seconds: 0 },
+    ];
+    vi.advanceTimersByTime(1);
+    one.seats.recheckClubLiveSeats('c1');
+    await flush();
+    expect(seatReads()).toBe(3);
+    expect(whereOne.mock.calls.at(-1)![0].get('m').label).toBe('Club Arena \u00b7 Cashier');
+    // The other tab took it from the first: no read of its own.
+    expect(whereTwo.mock.calls.at(-1)![0].get('m').label).toBe('Club Arena \u00b7 Cashier');
+    expect(legacyReads()).toBe(0);
   });
 
   it('never takes another account or another club', async () => {
@@ -250,19 +298,38 @@ describe('club live seats: one read per club per interval across tabs', () => {
     one.seats.watchClubLiveSeats('c1', heard);
     await flush();
     heard.mockClear();
+    const place = {
+      label: 'World Hub \u00b7 Trivia',
+      area: 'World Hub',
+      page: 'Trivia',
+      detail: null,
+      tableId: null,
+      tableName: null,
+      idleSeconds: 0,
+      online: true,
+      seenAt: null,
+    };
     const good = {
       kind: 'club-live-seats',
-      v: 1,
+      v: 2,
       viewer: 'viewer-1',
       clubId: 'c1',
       readAt: Date.now() + 1,
       seats: [row('x')],
+      locations: [['m', place]],
+      showLocations: true,
     };
     vi.advanceTimersByTime(5);
     for (const bad of [
       null,
       'nope',
-      { ...good, v: 2 },
+      // The message before locations rode along: a tab still on it reads for itself.
+      { ...good, v: 1 },
+      { ...good, v: 3 },
+      { ...good, locations: 'x' },
+      { ...good, locations: [['m', { ...place, online: 'yes' }]] },
+      { ...good, locations: [[7, place]] },
+      { ...good, showLocations: 1 },
       { ...good, viewer: '' },
       { ...good, clubId: 7 },
       { ...good, readAt: 'soon' },
@@ -297,7 +364,7 @@ describe('club live seats: one read per club per interval across tabs', () => {
     h.rpc.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          land = () => resolve({ data: [row('late')], error: null });
+          land = () => resolve({ data: live([row('late')]), error: null });
         })
     );
     vi.advanceTimersByTime(1);
@@ -456,7 +523,9 @@ describe('presence: only the accounts another tab answered are taken', () => {
     vi.advanceTimersByTime(5_000);
     sendFromElsewhere('club-arena-live-seats-v1', {
       kind: 'club-live-seats',
-      v: 1,
+      v: 2,
+      locations: [],
+      showLocations: true,
       viewer: 'viewer-1',
       clubId: 'c1',
       readAt: Date.now() + 300_000,
@@ -465,7 +534,9 @@ describe('presence: only the accounts another tab answered are taken', () => {
     // Another viewer's broadcast also never overwrites viewer-1's heard entry
     sendFromElsewhere('club-arena-live-seats-v1', {
       kind: 'club-live-seats',
-      v: 1,
+      v: 2,
+      locations: [],
+      showLocations: true,
       viewer: 'viewer-1',
       clubId: 'c1',
       readAt: Date.now(),
@@ -473,7 +544,9 @@ describe('presence: only the accounts another tab answered are taken', () => {
     });
     sendFromElsewhere('club-arena-live-seats-v1', {
       kind: 'club-live-seats',
-      v: 1,
+      v: 2,
+      locations: [],
+      showLocations: true,
       viewer: 'viewer-other',
       clubId: 'c1',
       readAt: Date.now(),

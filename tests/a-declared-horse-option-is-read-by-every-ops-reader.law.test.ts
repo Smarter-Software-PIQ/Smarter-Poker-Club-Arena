@@ -173,7 +173,9 @@ describe('the switch tool reads a declared release-default-ON option (preflight:
     readFile: vi.fn((filePath: string) =>
       filePath.includes('HorseOptionSwitch.ts')
         ? readFileSync(join(REPO, 'server/src/engine/HorseOptionSwitch.ts'), 'utf8')
-        : JSON.stringify({ version: 1, windows: [] })
+        : filePath.endsWith('/everyPreflopOptionPassesTheRouteGates.lists.json')
+          ? readFileSync(join(REPO, filePath), 'utf8') // check 11g refuses without it
+          : JSON.stringify({ version: 1, windows: [] })
     ),
     readFileBuffer: vi.fn(() => Buffer.from('')),
     readDeclaredReleaseDefaultOn: () => declaredOn,

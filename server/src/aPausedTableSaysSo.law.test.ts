@@ -94,12 +94,15 @@ describe('a paused table says so', () => {
     expect(counted).toBeGreaterThan(paused);
     expect(effect.slice(paused, counted)).toContain('notFoundCountRef.current = 0;');
     expect(effect.slice(paused, counted)).toContain('tablePausedToastShownRef.current = true;');
-    expect(effect.slice(paused, counted)).toContain(
-      "'This Table Is Paused. Your Seat And Stack Are Safe And The Floor Has Been Alerted'"
-    );
+    // 2026-12-30: the felt holds a calm line for as long as the pause stands,
+    // in place of one popup that expired while the table was still stopped.
+    expect(effect.slice(paused, counted)).toContain('setTournamentTablePaused(true);');
+    expect(effect.slice(paused, counted)).not.toContain('heartbeatToastRef');
+    expect(TABLE_PAGE).toContain('enginePausedTable: tournamentTablePaused,');
+    // Its words: tests/a-recovering-tournament-table-says-paused.law.test.ts.
     expect(effect.slice(paused, counted)).not.toContain('—');
     expect(TABLE_PAGE).toMatch(
-      /if \(engineWsStatus === 'connected'\) \{\s*notFoundCountRef\.current = 0;\s*tableClosedToastShownRef\.current = false;\s*tablePausedToastShownRef\.current = false;/
+      /if \(engineWsStatus === 'connected'\) \{\s*notFoundCountRef\.current = 0;\s*tableClosedToastShownRef\.current = false;\s*tablePausedToastShownRef\.current = false;\s*setTournamentTablePaused\(false\);/
     );
   });
 });

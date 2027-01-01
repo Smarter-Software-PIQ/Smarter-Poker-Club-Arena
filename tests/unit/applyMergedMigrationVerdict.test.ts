@@ -150,13 +150,22 @@ describe('qualified migrations use the actual transaction envelope', () => {
   );
 });
 
-describe('a verified recording answers from the history, not its shape', () => {
+describe.each([
+  {
+    recording: '20261115001336_the_mystery_seed_hands_the_sealed_ladder_a_whole_cent_pool.sql',
+    refusal: 'does not open with BEGIN; and close with COMMIT;',
+  },
+  {
+    // December 28: its own 30 s limit was read before the history was.
+    recording: '20261227183614_growth_referral_attribution_and_city.sql',
+    refusal: "sets statement_timeout = '30s'",
+  },
+])('a verified recording answers from the history: $recording', ({ recording, refusal }) => {
   // 2026-11-15: 20261115001336 is the byte-exact SQL production ran (no
   // BEGIN/COMMIT), recorded in scripts/ci/recorded-migrations.manifest.json.
   // PR #10913 modified the file, the dispatcher sent it on the stated contract
   // that an installed version answers ALREADY-APPLIED, and the applier refused
   // it for its shape before it ever read schema_migrations.
-  const recording = '20261115001336_the_mystery_seed_hands_the_sealed_ladder_a_whole_cent_pool.sql';
   const applier = resolve('scripts/ci/apply-recorded-migration.mjs');
   const entry = `const OriginalDate = Date; globalThis.Date = class extends OriginalDate { constructor(...args) { if (args.length) super(...args); else super('2026-11-15T04:20:00Z'); } }; process.argv = [process.execPath, ${JSON.stringify(applier)}, '--migration', ${JSON.stringify(recording)}, '--dry-run']; await import(${JSON.stringify('file://' + applier)});`;
   const run = (bytes: string, manifest: boolean) => {
@@ -188,10 +197,6 @@ describe('a verified recording answers from the history, not its shape', () => {
   };
   const exact = readFileSync(resolve('supabase/migrations', recording), 'utf8');
 
-  it('the recording carries no transaction of its own', () => {
-    expect(exact).not.toMatch(/^\s*BEGIN\s*;/im);
-  });
-
   it('a byte-exact recording goes on to read the history instead of being refused', () => {
     const result = run(exact, true);
     expect(result.error).toBeUndefined();
@@ -200,27 +205,35 @@ describe('a verified recording answers from the history, not its shape', () => {
     expect(result.stderr).not.toContain('REFUSED');
   });
 
-  it('the same bytes without their manifest row are refused for their shape', () => {
+  it('the same bytes without their manifest row are refused for their text', () => {
     const result = run(exact, false);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('does not open with BEGIN; and close with COMMIT;');
+    expect(result.stderr).toContain(refusal);
   });
 
-  it('an edited recording is new work and is refused for its shape', () => {
-    const result = run(exact + '\n-- edited\n', true);
+  it('an edited recording is new work and is refused for its text', () => {
+    const result = run('-- edited\n' + exact, true);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('does not open with BEGIN; and close with COMMIT;');
+    expect(result.stderr).toContain(refusal);
+  });
+
+  it('every rule about the text goes through the one door that waits', () => {
+    const src = readFileSync(applier, 'utf8');
+    for (const reason of ['shape.reason', "risks.join('\\n')", "forced.join('\\n')"]) {
+      expect(src).toContain(`refuseText(${reason})`);
+      expect(src).not.toContain(`refused(${reason})`);
+    }
   });
 
   it('a recording production does not hold is refused after the history read', () => {
     const src = readFileSync(applier, 'utf8');
     const read = src.indexOf('already = rowsForFile(');
-    const deferred = src.indexOf('if (deferredShapeRefusal && already.length === 0)');
+    const deferred = src.indexOf('if (deferredRefusal && already.length === 0)');
     expect(read).toBeGreaterThan(-1);
     expect(deferred).toBeGreaterThan(read);
-    expect(
-      sliceStatement(src, 'if (deferredShapeRefusal && already.length === 0)')
-    ).toContain('refused(deferredShapeRefusal)');
+    expect(sliceStatement(src, 'if (deferredRefusal && already.length === 0)')).toContain(
+      'refused(deferredRefusal)'
+    );
   });
 });
 

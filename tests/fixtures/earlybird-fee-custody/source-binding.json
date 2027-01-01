@@ -2,7 +2,7 @@
   "migration": "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql",
   "repository_files": {
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
+    "scripts/qualification/ci-accounting-inputs.json": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "tests/fixtures/earlybird-fee-custody/setup.sql": "ac34d5f9432bd6c4ede4072439e66a6f93c7ffc0f5df53ca5a42d6d72c01e573",
     "tests/fixtures/earlybird-fee-custody/funding-scope.json": "342424a2012da6b9f987e5265d772e59f610dac74c4b5c89d1a718c8ec13e8ff",
@@ -1255,6 +1255,136 @@
         "kind": "sha256",
         "previous": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57",
         "current": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "changeTier20261227": {
+    "reason": "Reviewed exact diff: the job What changed gains one step that runs scripts/ci/change-tier.mjs. The classifier, its flags and the accounting job are unchanged.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
+        "current": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aChangeRunsTheTestsItCanBreak_20261228": {
+    "reason": "Reviewed exact diff: ci.yml starts as many client, engine and reader shards as the pull request's own tests fill (scripts/ci/affected-tests.mjs), all of them when no plan exists, and stands the accounting job down only for ordinary engine code no accounting proof reads. No accounting step, command, fixture or image changed.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
+        "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "draftPullRequestsRunTheQuickPart20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains changes.outputs.draft, a draft condition on the 14 heavy jobs, a notice step in five gates and the ready_for_review event. No command, probe, fixture or financial check changes; a ready pull request runs exactly what it ran.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "current": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingProofsRunWhenDue20261230": {
+    "reason": "Reviewed exact diff on top of the draft rule: accounting_postgres takes its matrix from changes.outputs.accounting_shards (all ten without an answer), and its run steps start through scripts/ci/accounting-step.sh, which runs bash -e exactly as before unless accounting-suites.mjs left out that very step. No step, command, probe or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8",
+        "current": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "heavyShardsTakeTurnsInABurst20261230": {
+    "reason": "Reviewed exact diff: seven heavy matrices gain a job concurrency group with queue max, and changes gains one step and one output that name its slots. No step, command, probe or fixture of any proof changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545",
+        "current": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftMarkedReadyEarlyIsTestedOnce20261230": {
+    "reason": "Reviewed exact diff: the draft answer of the job What changed stays draft on the first attempt of a draft run; a notice text. No proof, step or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617",
+        "current": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "pinnedImageKeepsPackages_20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains one actions/cache step and one env line before each of the two builds of the native qualification image. No proof, command, fixture or condition changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f",
+        "current": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fasterRuns_20261231": {
+    "reason": "Reviewed exact diff of the changes job of ci.yml: heavy-slots.mjs moves after the plan and reads the outputs of the classifier, tier and plan steps, and one step records when the job had its machine. No classification, output, admission condition, accounting step or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
+        "current": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "lightPullRequestsHeavyMergeGroups20261231": {
+    "reason": "Reviewed exact diff of ci.yml: the changes job gains the output light and the step mode, which starts only for a pull request while the repository variable MAIN_MERGE_QUEUE is on; the light rule sits beside the draft rule in the 14 held-back job conditions, accounting_postgres among them; the gates and the report excuse a skipped suite on a light run through LIGHT_DEFERRED; fixture-native-gate.mjs takes the same answer for the two runtime probes. With the variable unset light is empty and every condition and gate evaluates as before. No accounting step, matrix or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "current": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftRunHasItsOwnGroup_20270101": {
+    "reason": "Reviewed exact diff: ci.yml globalContext only. A draft pull request's run gets its own concurrency group (suffix -draft), with the comment that explains it. No accounting job, step, command, input or classifier flag differs in the projection.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "current": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4"
       }
     ],
     "financialRecertification": false,

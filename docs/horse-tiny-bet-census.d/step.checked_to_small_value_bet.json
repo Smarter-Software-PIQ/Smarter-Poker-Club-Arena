@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "no call",
+  "why": "written in place and only with nothing to call (`gs.toCall === 0`): a check or a bet becomes the half-pot bet",
+  "reads": ["HorseLogic.ts#missedOrUndersizedValue && ... namedStep('checked_to_small_value_bet'"],
+  "read": "5c3dc94dc1d3"
+}

@@ -1,0 +1,15 @@
+{
+  "_owner": "20261231041759_a_refused_scheduled_event_tells_its_manager_why.sql: a schedule's managers see why its event is not on the board (2026-12-31).",
+  "tables": ["tournament_schedule_refusals"],
+  "functions": ["fn_ca_tournament_schedule_refusals"],
+  "columns": {
+    "tournament_schedule_refusals": [
+      "occurrence_key",
+      "schedule_id",
+      "occurrence_start",
+      "reason",
+      "schedule_updated_at",
+      "refused_at"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing bet or raise only: it sets its size",
+  "file": "HorseLogic.ts",
+  "fn": "omahaValueSizeIsUnreadableRule",
+  "quote": "if (decision.action !== 'bet' && decision.action !== 'raise') return decision;"
+}

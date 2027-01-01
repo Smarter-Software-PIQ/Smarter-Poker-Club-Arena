@@ -45,6 +45,7 @@
  * DEFAULT_TABLES and every hand-made table (R9 manual) are not touched.
  */
 
+import { settleKeptLightningHands } from '../lightning/LightningKeptHandSettler.js';
 import { supabase } from '../services/supabase.js';
 import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import { reportError } from '../services/errorReporter.js';
@@ -825,6 +826,8 @@ export class ClusterController {
         // undercounted every break by however many passes began just before
         // :53. It goes through the same one door now.
         if (pass.skipped === 'frozen') return this.frozenSkip(summary, startedAt);
+        // Finished Lightning hands the pass found unsettled with their result kept: settled now, beside the pass.
+        void settleKeptLightningHands(data, rpc);
         summary.games = Number(pass.games ?? 0);
         summary.rested = Number(pass.rested ?? 0);
         summary.deferred = Number(pass.deferred ?? 0);

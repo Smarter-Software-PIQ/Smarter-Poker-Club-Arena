@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { shHash } from './StableHand.js';
 import {
   FREE_BUY_SLOT_MINUTE,
   FREE_BUY_HALF_HOUR_SLOTS_FROM_MS,
@@ -14,7 +13,7 @@ import {
   addOnOpen,
   rebuysOpen,
   ADDON_BREAK_MS,
-  horseTakesAddOn,
+  horsesTakingAddOn,
   HORSE_ADDON_PARTICIPATION_RATE,
   horseRebuyAllowance,
   HORSE_MAX_REBUYS,
@@ -164,42 +163,53 @@ describe('the add-on window is ONE window, open from the start', () => {
 describe('80% of the horses add on, at random, outside a Midway Free Buy (owner, Dec 26)', () => {
   const ids = Array.from({ length: 2000 }, (_, i) => `h-${i}`);
 
-  it('selects 80% of a field, never all of it, and the rest decline', () => {
+  it('selects exactly 80% of a field of any size, rounded down, and never all of it', () => {
     expect(HORSE_ADDON_PARTICIPATION_RATE).toBe(0.8);
-    const taking = ids.filter((h) => horseTakesAddOn(h, 'evt-1'));
-    expect(taking.length / ids.length).toBeGreaterThan(0.77);
-    expect(taking.length / ids.length).toBeLessThan(0.83);
+    for (let size = 0; size <= 600; size++) {
+      const taking = horsesTakingAddOn(ids.slice(0, size), 'evt-1');
+      expect(taking.length).toBe(Math.floor((size * 8) / 10));
+      expect(new Set(taking).size).toBe(taking.length);
+    }
   });
 
   it('draws a different 80% in every event, and the same one on every repeat offer', () => {
-    const first = ids.filter((h) => horseTakesAddOn(h, 'evt-1'));
-    expect(ids.filter((h) => horseTakesAddOn(h, 'evt-1'))).toEqual(first);
-    const both = first.filter((h) => horseTakesAddOn(h, 'evt-2')).length;
+    const first = horsesTakingAddOn(ids, 'evt-1');
+    expect(first).toHaveLength(1600);
+    expect(horsesTakingAddOn(ids, 'evt-1')).toEqual(first);
+    // The order the database returns the field in does not matter.
+    expect(horsesTakingAddOn([...ids].reverse(), 'evt-1')).toEqual(first);
+    const other = new Set(horsesTakingAddOn(ids, 'evt-2'));
+    const both = first.filter((h) => other.has(h)).length;
     expect(both / first.length).toBeGreaterThan(0.76);
     expect(both / first.length).toBeLessThan(0.84);
   });
 
-  it('accepts exactly 800 of the 1000 participation buckets, including the boundary', () => {
-    const buckets = new Map<number, string>();
-    for (let i = 0; buckets.size < 1000 && i < 20000; i++) {
-      const id = `boundary-horse-${i}`;
-      buckets.set(shHash(id, 'event', 'addon-participation') % 1000, id);
+  it('gives every horse the same chance, whatever its id', () => {
+    const field = ids.slice(0, 10);
+    const taken = new Map(field.map((id) => [id, 0]));
+    for (let e = 0; e < 4000; e++)
+      for (const id of horsesTakingAddOn(field, `event-${e}`)) taken.set(id, taken.get(id)! + 1);
+    for (const n of taken.values()) {
+      expect(n / 4000).toBeGreaterThan(0.77);
+      expect(n / 4000).toBeLessThan(0.83);
     }
-    expect(buckets.size).toBe(1000);
-    expect([...buckets.values()].filter((id) => horseTakesAddOn(id, 'event'))).toHaveLength(800);
-    for (const [bucket, id] of buckets) expect(horseTakesAddOn(id, 'event')).toBe(bucket < 800);
   });
 
-  it('a non-Midway paid event selects about 800 of 1,000 seated horses, on every event', () => {
-    const paidEvent = { id: 'paid-event', union_id: 'other', free_buy: false };
-    const rate = horseAddOnRateFor(paidEvent);
-    expect(rate).toBe(0.8);
-    const thousand = Array.from({ length: 1000 }, (_, i) => `seated-horse-${i}`);
-    for (const event of ['paid-a', 'paid-b', 'paid-c']) {
-      const taking = thousand.filter((id) => horseTakesAddOn(id, event, rate)).length;
-      expect(taking).toBeGreaterThan(760);
-      expect(taking).toBeLessThan(840);
-    }
+  it('counts the horses that already bought, and never passes 80% if the field changes', () => {
+    const field = ids.slice(0, 100);
+    const first = horsesTakingAddOn(field, 'evt-1');
+    const half = new Set(first.slice(40));
+    expect(horsesTakingAddOn(field, 'evt-1', 0.8, half).sort()).toEqual(first.slice(0, 40).sort());
+    expect(horsesTakingAddOn(field, 'evt-1', 0.8, new Set(first))).toEqual([]);
+    // Eighty bought; ten who had passed left. The 90 still in allow 72: no more.
+    const passed = field.filter((id) => !first.includes(id));
+    const smaller = field.filter((id) => !passed.slice(0, 10).includes(id));
+    expect(horsesTakingAddOn(smaller, 'evt-1', 0.8, new Set(first))).toEqual([]);
+  });
+
+  it('a Midway Free Buy takes exactly its own 90%', () => {
+    expect(horsesTakingAddOn(ids.slice(0, 245), 'evt-1', 0.9)).toHaveLength(220);
+    expect(horsesTakingAddOn(ids.slice(0, 245), 'evt-1', 1)).toHaveLength(245);
   });
 });
 
@@ -474,8 +484,8 @@ describe('the row a Free Buy is created as', () => {
       lateRegLevels: 15,
     });
 
-  it('new Free Buy events explicitly pay the top fifteen percent', () => {
-    expect(rowFor(0, 8)).toMatchObject({ payout_percent: 15, payout_depth_percent: 15 });
+  it('new Free Buy events explicitly pay the top ten percent', () => {
+    expect(rowFor(0, 8)).toMatchObject({ payout_percent: 10, payout_depth_percent: 10 });
   });
 
   it('is published under a board name, which is how the watch finds its rows', () => {
@@ -984,31 +994,12 @@ describe('Midway Free Buy horses add on at 90 percent and are not cut by the has
     expect(horseAddOnRateFor(null)).toBe(0.8);
   });
 
-  it('a Midway Free Buy selects 900 of 1,000 seated horses (one per participation bucket)', () => {
-    const buckets = new Map<number, string>();
-    for (let i = 0; buckets.size < 1000 && i < 20000; i++) {
-      const id = `midway-seat-${i}`;
-      buckets.set(shHash(id, 'midway-event', 'addon-participation') % 1000, id);
-    }
-    expect(buckets.size).toBe(1000);
+  it('a Midway Free Buy selects 900 of 1,000 seated horses, the 800 of the 80% draw among them', () => {
+    const seated = Array.from({ length: 1000 }, (_, i) => `midway-seat-${i}`);
     const rate = horseAddOnRateFor(midwayFreeBuyRow);
-    expect(
-      [...buckets.values()].filter((id) => horseTakesAddOn(id, 'midway-event', rate))
-    ).toHaveLength(900);
-  });
-
-  it('accepts exactly 900 of the 1000 participation buckets at the Midway rate, same hash', () => {
-    const buckets = new Map<number, string>();
-    for (let i = 0; buckets.size < 1000 && i < 20000; i++) {
-      const id = `boundary-horse-${i}`;
-      buckets.set(shHash(id, 'event', 'addon-participation') % 1000, id);
-    }
-    expect(buckets.size).toBe(1000);
-    for (const [bucket, id] of buckets) {
-      expect(horseTakesAddOn(id, 'event', 0.9)).toBe(bucket < 900);
-      // Every horse the default 80% draw selects is selected by the Midway 90% draw.
-      if (horseTakesAddOn(id, 'event')) expect(horseTakesAddOn(id, 'event', 0.9)).toBe(true);
-    }
+    const taking = horsesTakingAddOn(seated, 'midway-event', rate);
+    expect(taking).toHaveLength(900);
+    expect(taking.slice(0, 800)).toEqual(horsesTakingAddOn(seated, 'midway-event'));
   });
 
   it('gives every Midway Free Buy horse the full upper bound of five, never zero', () => {

@@ -22,8 +22,10 @@ describe('Promo Chip Rules', () => {
     expect(doc.textContent).not.toMatch(/5%|Quarter|Little At A Time|Steps As You Pay/);
     expect(doc.querySelector('.promo-steps')).toHaveTextContent('Then Your Winnings');
     expect(doc.textContent).not.toMatch(/[24]×|Principal|Qualifying/);
-    expect(doc.textContent).toContain('Your First Cashout Opens 14 Days After You Signed Up');
-    expect(doc.textContent).toContain('Paid On The 15th Of Every Month.');
+    expect(doc.textContent).toContain(
+      'Promo-Only Accounts And Promo Cashouts Open 14 Days After Signup.'
+    );
+    expect(doc.textContent).toContain('Paid From The 15th Of Every Month.');
     expect(doc.textContent).toContain('Deposited 100 Chips, That Limit Is Gone.');
     expect(doc.textContent).toContain('No. Cashout Rules Still Apply.');
     expect(doc.textContent).toContain('Add-Ons Of Any Price Without A Deposit.');

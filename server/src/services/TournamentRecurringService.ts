@@ -3,7 +3,12 @@ import {
   mttPrestartPlan,
   mttGuaranteeEntryAmount,
   mttPrestartArrivalTarget,
+  mttFinalHourPrestartGoal,
+  mttSatelliteDirectFloor,
+  mttPostSatelliteDirectBump,
+  sortHorsesForTournamentStakes,
 } from './mttHorseArrivalPlan.js';
+import { isGuaranteedBountyMtt, openingDirectGoal } from './bountyFieldCountsEveryPaidEntry.js';
 import { orderHorseTournamentCandidates } from './HorseTournamentCandidateOrder.js';
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
 import { fixedSngHorseCount } from './FixedSngHorsePlan.js';
@@ -16,11 +21,28 @@ import {
   spinOpeningSeedBudget,
   spinWaitsForHuman,
 } from './humanDemandHorseSupply.js';
+import { horseFieldSettingsFrom } from './horseFieldFitsTheGuarantee.js';
+import {
+  RETIRED_BOARD_CLOSES_PER_TICK,
+  RETIRED_BOARD_CLOSE_BACKOFF_MS,
+  retiredOpenBoardAction,
+  retiredSpinBoardNames,
+  retiredSpinBoardSlugs,
+  spinBoardRetirementSlug,
+  spinConfigsStillOffered,
+} from './spinBoardRetirement.js';
+import { throughCancellationLane } from '../tournament/cancellationLane.js';
+import { isCancellationLaneBusy } from '../tournament/emptyPastStartEvent.js';
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
-import { cashRoomReserveSlots, recordHorseReserveAsk } from './cashRoomReserve.js';
+import {
+  cashRoomReserveSlots,
+  recordHorseRegisterEmpty,
+  recordHorseReserveAsk,
+} from './cashRoomReserve.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
+import { horseSitDownBuyInDelayMs } from './HorseLoneTable.js';
 
 /**
  * How long "no horse enters this satellite: nobody has entered" stands after
@@ -126,6 +148,7 @@ import {
   freeBuySlotsDue,
   freeBuyTournamentRow,
   lateRegLevelsForMinutes,
+  HORSE_ADDON_PARTICIPATION_RATE,
 } from './FreeBuy.js';
 
 /**
@@ -221,6 +244,8 @@ interface SNGConfig {
 interface SpinConfig {
   name: string;
   type: 'spin';
+  /** `turbo.nlh.50`: names this board's live retirement setting (spinBoardRetirement.ts). */
+  retirementSlug?: string;
   gameVariant: string;
   buyIn: number;
   rake: number;
@@ -1545,8 +1570,8 @@ export function automatedRegistrationIsPermitted(
  * Returns the number of registered entrants the field SHOULD have right now.
  * The caller tops up toward it and never removes anybody.
  */
-/** Owner November 1: regular events build from an hour ahead; free entries start hours ahead. */
-export const MTT_PRESTART_RAMP_MS = 60 * 60 * 1000;
+/** Owner December 27, 2026: paid scheduled MTTs begin random direct buy-ins 8 hours ahead; free entries 24 hours ahead. */
+export const MTT_PRESTART_RAMP_MS = 8 * 60 * 60 * 1000;
 export const MTT_FREEROLL_PRESTART_RAMP_MS = 24 * 60 * 60 * 1000;
 export const MTT_PRESTART_MAX_HORSES = 48;
 
@@ -1621,8 +1646,8 @@ export const MTT_PRESTART_MAX_STEP = 6;
  * It also makes the lobby honest. An event that appears 60 seconds before it
  * starts cannot be joined by a human who is not already staring at the board.
  */
-/** November 1 owner direction supersedes the historical thirty-minute rationale above. */
-export const MTT_PUBLISH_LEAD_MS = 60 * 60 * 1000;
+/** Owner December 27, 2026: rolling recurring MTTs publish 4 hours ahead for multi-hour trickle. */
+export const MTT_PUBLISH_LEAD_MS = 4 * 60 * 60 * 1000;
 
 /** How often the Free Buy board is reconciled. See checkAndCreateFreeBuys. */
 export const FREE_BUY_TICK_MS = 5 * 60 * 1000;
@@ -2289,6 +2314,12 @@ export function mttPrestartHorseTarget(opts: {
   variant: string;
   /** Entrants already registered. Bounds how far one tick may jump. */
   currentPlayers?: number;
+  /** Entrants who qualified via satellite (non-direct buy-ins). Direct buy-in ramp builds independently so satellite-heavy fields still receive direct horse buy-ins. */
+  satelliteQualifiers?: number;
+  /** Scheduled start epoch ms for deterministic America/Chicago time-of-day trickle weighting. */
+  startTimeMs?: number;
+  /** Number of feeder satellites that recently finished into this target (adds 1-3 direct buy-ins each). */
+  recentSatelliteFinishes?: number;
   /**
    * `tournaments.guaranteed_prize`. When set, the field goal is whatever it
    * takes to COVER it - see the note below.
@@ -2309,6 +2340,16 @@ export function mttPrestartHorseTarget(opts: {
    * whole number from 1 to the normal goal, leaves the normal goal.
    */
   fieldGoal?: (normalGoal: number) => number;
+  /**
+   * isGuaranteedBountyMtt of the event's row. Required, so no caller can leave
+   * the owner's 55,000 ceiling on the 40K Mystery Bounty out by forgetting it.
+   */
+  guaranteedBounty: boolean;
+  /**
+   * The published free-entry field (horseFieldFitsTheGuarantee.ts). Absent,
+   * the November 8 range of 400 to 600.
+   */
+  freeFieldRange?: { min: number; max: number };
 }): number {
   const { msUntilStart, maxPlayers } = opts;
   const current = Math.max(0, Number(opts.currentPlayers) || 0);
@@ -2327,23 +2368,65 @@ export function mttPrestartHorseTarget(opts: {
 
   // Regular opening fields stay small; guarantees fund the complete late-entry plan.
   // Free entries build earlier. Both callers share one stable event identity.
+  const sat = Math.max(0, Math.min(current, Math.floor(Number(opts.satelliteQualifiers) || 0)));
+  const currentDirect = current - sat;
   const field = mttPlannedField(
     Math.max(0, Number(opts.guaranteedPrize) || 0),
     Math.max(0, Number(opts.buyInPrizeShare) || 0),
     opts.tournamentId
   );
-  const normalGoal = mttPrestartPlan(field, seats, opts.tournamentId, opts.isFree);
-  if (normalGoal < 1) return 0;
+  const baseNormalGoal = mttPrestartPlan(
+    field,
+    seats,
+    opts.tournamentId,
+    opts.isFree,
+    opts.freeFieldRange
+  );
+  if (baseNormalGoal < 1) return 0;
+  // Owner December 27, 2026: lift the 32-48 cap in the final hour for
+  // guaranteed majors (45-60% of planned field) and keep a proportional
+  // 20-30% direct buy-in floor alongside satellite qualifiers.
+  const scaledGoal =
+    Number(opts.guaranteedPrize) > 0 && Number(opts.buyInPrizeShare) > 0
+      ? mttFinalHourPrestartGoal(field, seats, opts.tournamentId, baseNormalGoal, opts.isFree)
+      : baseNormalGoal;
+  const satFloor = mttSatelliteDirectFloor(sat, opts.tournamentId);
+  const satBump = mttPostSatelliteDirectBump(opts.tournamentId, opts.recentSatelliteFinishes ?? 0);
+  const normalGoal =
+    seats === null
+      ? Math.max(scaledGoal, satFloor) + satBump
+      : Math.min(seats - 1, Math.max(scaledGoal, satFloor) + satBump);
   const adjusted = opts.fieldGoal ? opts.fieldGoal(normalGoal) : normalGoal;
-  const fieldGoal =
+  const askedGoal =
     Number.isSafeInteger(adjusted) && adjusted >= 1 && adjusted <= normalGoal
       ? adjusted
       : normalGoal;
+  // Last, after every rule that raises the goal: seats already won count first
+  // and direct buy-ins give way, so the pool stays under the owner's ceiling.
+  const fieldGoal = opts.guaranteedBounty
+    ? openingDirectGoal({
+        normalGoal: askedGoal,
+        guarantee: Number(opts.guaranteedPrize) || 0,
+        entryAmount: Number(opts.buyInPrizeShare) || 0,
+        satelliteQualifiers: sat,
+        addOnRate: HORSE_ADDON_PARTICIPATION_RATE,
+      })
+    : askedGoal;
   const elapsed = Math.min(1, (windowMs - msUntilStart) / (windowMs - MTT_PRESTART_TICK_MS));
-  const onCurve = mttPrestartArrivalTarget(opts.tournamentId, fieldGoal, elapsed, opts.isFree);
-  if (onCurve <= current) return 0;
-  // An hour (or several free-entry hours) leaves ample time for bounded, small arrivals.
-  return Math.min(onCurve, current + MTT_PRESTART_MAX_STEP);
+  const onCurve = mttPrestartArrivalTarget(
+    opts.tournamentId,
+    fieldGoal,
+    elapsed,
+    opts.isFree,
+    opts.startTimeMs
+  );
+  if (onCurve <= currentDirect) return 0;
+  // Build direct buy-ins alongside any satellite qualifiers while still
+  // respecting finite capacity (maxPlayers - 1) so the ramp never starts an event early.
+  const nextDirect = Math.min(onCurve, currentDirect + MTT_PRESTART_MAX_STEP);
+  const rawTarget = sat + nextDirect;
+  const cappedTarget = seats === null ? rawTarget : Math.min(seats - 1, rawTarget);
+  return cappedTarget > current ? cappedTarget : 0;
 }
 
 function horsesForSeatHeldGame(maxPlayers: number): { horses: number; isSim: boolean } {
@@ -2556,6 +2639,10 @@ async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
  * house edge is engineered into the multiplier distribution (spinSpec.ts) -
  * so `rake` stays 0 here and createSpin writes buy_in_fee: 0.
  */
+/* The same games, buy-ins and speeds are listed in spinBoardRetirement.ts
+   (2026-12-31) so the runtime settings registry can name one retirement key
+   per board without importing this file. The two lists are held equal by
+   aRetiredSpinBoardIsClosedAndNeverReposted.law.test.ts. */
 const SPIN_BOARD_VARIANTS: { key: string; label: string }[] = [
   { key: 'nlh', label: 'NLH' },
   { key: 'plo4', label: 'PLO4' },
@@ -2844,6 +2931,8 @@ export const SPIN_CONFIGS: SpinConfig[] = SPIN_BOARD_SPEEDS.flatMap((speed) =>
           ? `${buyIn} Chip Spin ${v.label}`
           : `${buyIn} Chip ${SPIN_SPEED_LABELS[speed]} Spin ${v.label}`,
       type: 'spin' as const,
+      // The board's retirement key part (spinBoardRetirement.ts). Never written to the database.
+      retirementSlug: spinBoardRetirementSlug(speed, v.key, buyIn),
       gameVariant: v.key,
       buyIn,
       // Spins are rake-free by product rule; the edge lives in the multipliers.
@@ -3295,6 +3384,120 @@ export class TournamentRecurringService {
    * not read as 720 boards.
    */
   private seatFirstHeldIds = new Set<string>();
+  private seatFirstBuyingInEmitter:
+    | ((tableId: string, payload: Record<string, unknown>) => void)
+    | null = null;
+
+  /**
+   * Wire the table-state hub event emitter used to announce a seat-first
+   * horse sitting down as "Buying In" before its seat RPC commits when a
+   * human is waiting at the table (owner order December 28, 2026).
+   */
+  public setSeatFirstBuyingInEmitter(
+    emitter: ((tableId: string, payload: Record<string, unknown>) => void) | null
+  ): boolean {
+    this.seatFirstBuyingInEmitter = emitter;
+    return emitter !== null;
+  }
+
+  private async stageSeatFirstHorseBuyIn(
+    tableId: string,
+    tournamentId: string,
+    horseId: string,
+    ledger: SeatFirstSeatLedger,
+    fallbackMaxPlayers: number
+  ): Promise<'staged' | 'frozen' | 'skipped'> {
+    const emit = this.seatFirstBuyingInEmitter;
+    if (!emit) return 'skipped';
+    const capacity = Math.max(2, ledger.capacity ?? fallbackMaxPlayers);
+    let openSeat = 0;
+    for (let s = 1; s <= capacity; s++) {
+      if (!ledger.occupiedSeats.has(s)) {
+        openSeat = s;
+        break;
+      }
+    }
+    if (openSeat <= 0) return 'skipped';
+
+    let username = 'Player';
+    let avatarUrl: string | null = null;
+    let equippedFrame: string | null = null;
+    let equippedAura: string | null = null;
+    try {
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('username, display_name, arena_avatar_url, equipped_frame, equipped_aura')
+        .eq('id', horseId)
+        .maybeSingle();
+      if (prof) {
+        const p = prof as {
+          username?: string | null;
+          display_name?: string | null;
+          arena_avatar_url?: string | null;
+          equipped_frame?: string | null;
+          equipped_aura?: string | null;
+        };
+        username = String(p.display_name || p.username || 'Player');
+        avatarUrl = p.arena_avatar_url ?? null;
+        equippedFrame = p.equipped_frame ?? null;
+        equippedAura = p.equipped_aura ?? null;
+      }
+    } catch {
+      /* Profile display enrichment is best-effort; never block seating. */
+    }
+
+    const now = Date.now();
+    const delayMs = horseSitDownBuyInDelayMs(tableId, horseId, now);
+    const expiresAtMs = now + delayMs;
+    try {
+      emit(tableId, {
+        type: 'seat_first_buying_in',
+        table_id: tableId,
+        tournament_id: tournamentId,
+        user_id: horseId,
+        seat_number: openSeat,
+        username,
+        avatar_url: avatarUrl,
+        equipped_frame: equippedFrame,
+        equipped_aura: equippedAura,
+        expires_at_ms: expiresAtMs,
+        replay_until: expiresAtMs,
+        timestamp: now,
+      });
+    } catch {
+      /* Presentation event must never block seating. */
+    }
+
+    const deadline = Date.now() + delayMs;
+    while (Date.now() < deadline) {
+      if (isMaintenanceFrozen()) {
+        this.releaseSeatFirstHorseBuyIn(tableId, tournamentId, horseId);
+        return 'frozen';
+      }
+      await new Promise((r) => setTimeout(r, Math.min(250, Math.max(0, deadline - Date.now()))));
+    }
+    if (isMaintenanceFrozen()) {
+      this.releaseSeatFirstHorseBuyIn(tableId, tournamentId, horseId);
+      return 'frozen';
+    }
+    return 'staged';
+  }
+
+  private releaseSeatFirstHorseBuyIn(tableId: string, tournamentId: string, horseId: string): void {
+    const emit = this.seatFirstBuyingInEmitter;
+    if (!emit) return;
+    try {
+      emit(tableId, {
+        type: 'seat_first_buying_in_release',
+        table_id: tableId,
+        tournament_id: tournamentId,
+        user_id: horseId,
+        timestamp: Date.now(),
+      });
+    } catch {
+      /* Presentation release must never throw. */
+    }
+  }
 
   /**
    * Every seat an inviter holds for invited friends (Invite To Game,
@@ -4845,11 +5048,22 @@ export class TournamentRecurringService {
         humanDemandSupplySettingsFrom(engineRuntimeSettings().current()),
         seedBudget.left
       );
+      /* A HOUSE BOARD NO REAL PLAYER ENTERS CAN BE RETIRED (owner 2026-12-31,
+         spinBoardRetirement.ts; reverses the 2026-11-22 full catalogue for the
+         boards whose live setting spinBoard.retired.<speed>.<game>.<buyIn> is
+         published as 1, compiled 0). A retired board is not posted, is never
+         given an opening horse, and an open one nobody sits at is closed
+         through the cancellation door. With nothing published `retired` is
+         empty, no extra read is made and the house is passed SPIN_CONFIGS
+         itself, exactly as before. Activated owners keep the full list. */
+      const retired = retiredSpinBoardSlugs(engineRuntimeSettings().current());
+      const retiredNames = retiredSpinBoardNames(SPIN_CONFIGS, retired);
+      if (retiredNames.size > 0) await this.closeEmptyRetiredSpinBoards(retiredNames);
       for (const board of this.boardOpenOrder(owners)) {
         if (budget.left <= 0 && seedBudget.left <= 0) break;
         const configs =
           board === this.houseOwner
-            ? SPIN_CONFIGS
+            ? spinConfigsStillOffered(SPIN_CONFIGS, retired)
             : SPIN_CONFIGS.filter((c) => c.buyIn <= board.maxStake);
         if (configs.length === 0) continue;
         await this.ensureBoardOpen(
@@ -4858,10 +5072,99 @@ export class TournamentRecurringService {
           (c, o) => this.createSpin(c as any, o, { seedOpeningHorse: false }),
           board,
           budget,
-          seedBudget
+          seedBudget,
+          board === this.houseOwner ? retiredNames : undefined
         );
       }
     });
+  }
+
+  /** Retired boards whose close was refused: not asked again until this time (ms). */
+  private retiredBoardCloseHeldUntil = new Map<string, number>();
+
+  /**
+   * AN OPEN RETIRED BOARD NOBODY SITS AT IS CLOSED (owner 2026-12-31).
+   *
+   * Called only while a house board is retired. Reads the house's REGISTERING
+   * Spins by the retired names, and for each one decides with
+   * retiredOpenBoardAction: an empty board is closed through
+   * atomic_cancel_tournament (the receipt is written and the table closed; no
+   * entry, so no chip moves); a board anybody sits at, horse or person alike,
+   * is left to fill, deal and pay; anything unread is left alone. If a person
+   * sits between this read and the close, the same door refunds the entry in
+   * full, once. At most RETIRED_BOARD_CLOSES_PER_TICK closes per tick; a busy
+   * cancellation lane ends the pass quietly and the next tick decides again
+   * from the board's own row.
+   */
+  private async closeEmptyRetiredSpinBoards(retiredNames: ReadonlySet<string>): Promise<void> {
+    if (retiredNames.size === 0 || isMaintenanceFrozen()) return;
+    const owner = this.houseOwner;
+    const { data, error } = await supabase
+      .from('tournaments')
+      .select(
+        'id, name, status, started_at, current_players, tournament_type, satellite_target_id, satellite_target'
+      )
+      .eq('variant', 'spin')
+      .eq('status', 'REGISTERING')
+      .eq('union_id', owner.unionId as string)
+      .in('name', [...retiredNames]);
+    if (error) {
+      reportError(
+        new Error(`[TournamentRecurring] retired spin board read failed: ${error.message}`),
+        'TournamentRecurring.retired_board_read_failed'
+      );
+      return;
+    }
+    const now = Date.now();
+    const rows = ((data ?? []) as any[]).filter(
+      (r) =>
+        retiredNames.has(String(r.name)) &&
+        (this.retiredBoardCloseHeldUntil.get(String(r.id)) ?? 0) <= now
+    );
+    if (rows.length === 0) return;
+    const privateIds = await this.privateGameHolds.privateIds();
+    if (privateIds === null) return;
+    const withSeat = await this.seatFirstBoardsWithALiveSeat(rows.map((r) => String(r.id)));
+    if (withSeat === null) return;
+    let closed = 0;
+    for (const r of rows) {
+      if (closed >= RETIRED_BOARD_CLOSES_PER_TICK || isMaintenanceFrozen()) return;
+      const id = String(r.id);
+      const action = retiredOpenBoardAction({
+        status: r.status,
+        started_at: r.started_at,
+        tournament_type: r.tournament_type,
+        satellite_target_id: r.satellite_target_id,
+        satellite_target: r.satellite_target,
+        current_players: r.current_players,
+        isPrivateHold: privateIds.has(id),
+        liveSeats: withSeat.has(id) ? 1 : 0,
+      });
+      if (action !== 'close_empty') continue;
+      const { data: receipt, error: cancelError } = await throughCancellationLane(
+        () =>
+          supabase.rpc('atomic_cancel_tournament', {
+            p_tournament_id: id,
+            p_admin_id: null,
+          }),
+        undefined,
+        () => !isMaintenanceFrozen()
+      );
+      if (cancelError && isCancellationLaneBusy(cancelError)) return;
+      if (cancelError || (receipt as { ok?: unknown } | null)?.ok === false) {
+        this.retiredBoardCloseHeldUntil.set(id, Date.now() + RETIRED_BOARD_CLOSE_BACKOFF_MS);
+        reportError(
+          new Error(
+            `[TournamentRecurring] retired spin board "${r.name}" was not closed: ${cancelError?.message ?? (receipt as any)?.reason ?? 'refused'}`
+          ),
+          'TournamentRecurring.retired_board_close_failed'
+        );
+        continue;
+      }
+      closed++;
+      this.retiredBoardCloseHeldUntil.delete(id);
+      console.log(`[TournamentRecurring] Retired spin board closed: "${r.name}" (${id})`);
+    }
   }
 
   /**
@@ -4896,7 +5199,9 @@ export class TournamentRecurringService {
     create: (config: T, owner: BoardOwner) => Promise<{ tournamentId: string | null }>,
     owner: BoardOwner,
     budget: { left: number },
-    seedBudget: { left: number } = { left: 0 }
+    seedBudget: { left: number } = { left: 0 },
+    /** Names of this owner's retired boards: an open one is never given an opening horse. */
+    retiredNames?: ReadonlySet<string>
   ): Promise<void> {
     if (budget.left <= 0 && seedBudget.left <= 0) return;
     try {
@@ -5029,6 +5334,8 @@ export class TournamentRecurringService {
             r.tournament_type === ownType &&
             r.satellite_target_id == null &&
             r.satellite_target == null &&
+            // A retired board still open is closed or left to finish, never seeded.
+            !retiredNames?.has(String(r.name)) &&
             withJoinableTable.has(r.id)
         );
         const withSeat = await this.seatFirstBoardsWithALiveSeat(emptyCandidates.map((r) => r.id));
@@ -7703,6 +8010,17 @@ export class TournamentRecurringService {
               tally.skippedTableFull++;
               continue;
             }
+            const stagedBuyIn =
+              opts.forHuman === true && primaryTableId && this.seatFirstBuyingInEmitter
+                ? await this.stageSeatFirstHorseBuyIn(
+                    primaryTableId,
+                    tournamentId,
+                    horse,
+                    ledger,
+                    Number((tRow as { max_players?: number | null })?.max_players) || 2
+                  )
+                : 'skipped';
+            if (stagedBuyIn === 'frozen') continue;
             tally.rpcCalled++;
             const { data: res, error: seatRpcErr } = await supabase.rpc(
               'fn_seat_horse_in_seat_first_game',
@@ -7740,6 +8058,9 @@ export class TournamentRecurringService {
                   'TournamentRecurring.seat_first_seat_rpc_failed'
                 );
               }
+              if (stagedBuyIn === 'staged' && primaryTableId) {
+                this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
+              }
               continue;
             }
             const outcome = res as {
@@ -7766,12 +8087,18 @@ export class TournamentRecurringService {
               continue;
             }
             if (outcome?.reason === 'table_full') {
+              if (stagedBuyIn === 'staged' && primaryTableId) {
+                this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
+              }
               /* The race the ledger cannot see: another service filled the last
                  seat on this same tick. The RPC has now said so under its lock;
                  the spare candidates behind this one skip the queue. */
               tally.rpcTableFull++;
               seatFirstNoteTableFull(ledger);
               continue;
+            }
+            if (stagedBuyIn === 'staged' && primaryTableId) {
+              this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
             }
             tally.rpcOtherNoop++;
             const why = String(outcome?.reason ?? 'no_reason');
@@ -7975,6 +8302,23 @@ export class TournamentRecurringService {
     return until !== undefined && until > nowMs;
   }
 
+  private async countSatelliteQualifiers(tournamentId: string): Promise<number> {
+    try {
+      const q = supabase
+        .from('tournament_players')
+        .select('id', { count: 'exact', head: true })
+        .eq('tournament_id', tournamentId);
+      if (typeof q.in !== 'function' || typeof q.or !== 'function') return 0;
+      const { count, error } = await q
+        .in('status', ['registered', 'playing'])
+        .or('is_satellite_qualifier.eq.true,source_satellite_id.not.is.null');
+      if (error || typeof count !== 'number' || !Number.isFinite(count) || count < 0) return 0;
+      return Math.floor(count);
+    } catch {
+      return 0;
+    }
+  }
+
   private async registerHorses(
     tournamentId: string,
     count: number,
@@ -7993,7 +8337,7 @@ export class TournamentRecurringService {
       const { data: entryEvent, error: entryEventError } = await supabase
         .from('tournaments')
         .select(
-          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned'
+          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned, is_bounty, is_pko, is_mystery_bounty'
         )
         .eq('id', tournamentId)
         .maybeSingle();
@@ -8107,6 +8451,8 @@ export class TournamentRecurringService {
         // Discovery can still be completing the transition after the gun.
         // Its existing past-start and late-entry paths retain that decision.
         if (startMs > now) {
+          const satelliteQualifiers =
+            current > 0 ? await this.countSatelliteQualifiers(tournamentId) : 0;
           const target = mttPrestartHorseTarget({
             tournamentId,
             isFree: mttIsFreeEntry(entryEvent),
@@ -8115,9 +8461,14 @@ export class TournamentRecurringService {
             format_contract: entryEvent.format_contract,
             variant: entryEvent.variant,
             currentPlayers: current,
+            satelliteQualifiers,
+            startTimeMs: startMs,
             guaranteedPrize: Number(entryEvent.guaranteed_prize),
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),
+            guaranteedBounty: isGuaranteedBountyMtt({ ...entryEvent }),
+            freeFieldRange: horseFieldSettingsFrom(engineRuntimeSettings().current())
+              .freeEntryField,
             fieldGoal: (normalGoal) =>
               fieldGoalForDemand({
                 settings: demand,
@@ -8417,6 +8768,8 @@ export class TournamentRecurringService {
        */
       const freerollRecoveryPriority = new Set<string>();
       let cannotPay = 0;
+      let underrolledDropped = 0;
+      let reserveDropped = 0;
       let pool = eligible;
       try {
         const { data: t } = await supabase
@@ -8543,7 +8896,11 @@ export class TournamentRecurringService {
                 return canEnterTournament(roll, cost, bankrollPolicyFor(h.id));
               });
               if (pool.length < before) {
+                underrolledDropped = before - pool.length;
                 bankrollEvent('tournament_refused_underrolled', before - pool.length);
+              }
+              if (!overlayCover && cost >= 100) {
+                pool = sortHorsesForTournamentStakes(pool, cost, rolls, ticketHintIds);
               }
             } else {
               /* A FREEROLL. Broke horses first - stable within each group, so
@@ -8611,7 +8968,9 @@ export class TournamentRecurringService {
           nonTicketCandidates.length - effectiveReserveHoldback
         );
         if (!overlayCover) recordHorseReserveAsk(nonTicketCandidates.length, permittedWalletSlots);
+        const beforeReserve = pool.length;
         pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
+        reserveDropped = Math.max(0, beforeReserve - pool.length);
       }
       const callableFromCash = atLimitNotEntered
         .filter((id) => !feederProtection.protectedLightningOnlyHorseIds.has(id))
@@ -8690,10 +9049,28 @@ export class TournamentRecurringService {
            at-capacity 215, lane 108" and left the reader to conclude the other
            677 simply did not exist. Print every bucket - the numbers only help
            if they add up. */
+        const backoffDropped = Math.max(
+          0,
+          ticketPool.length + walletPool.length - (orderedTickets.length + orderedWallets.length)
+        );
+        const dominantReason =
+          reserveDropped > 0
+            ? 'reserve_held'
+            : backoffDropped > 0
+              ? 'backoff'
+              : underrolledDropped > 0
+                ? 'underrolled'
+                : clubDropped >= busyDropped && clubDropped >= laneDropped && clubDropped > 0
+                  ? 'not_club_member'
+                  : laneDropped >= busyDropped && laneDropped > 0
+                    ? 'lane_excluded'
+                    : 'at_capacity';
+        recordHorseRegisterEmpty(dominantReason);
         console.warn(
           `[TournamentRecurring] registerHorses found no candidates: fleet ${poolAll.length}, ` +
             `at-capacity/entered ${busyDropped}, not-a-club-member ${clubDropped}, ` +
-            `lane/window-excluded ${laneDropped}`
+            `lane/window-excluded ${laneDropped}, underrolled ${underrolledDropped}, ` +
+            `reserve-held ${reserveDropped}, backoff-deferred ${backoffDropped}`
         );
         return 0;
       }

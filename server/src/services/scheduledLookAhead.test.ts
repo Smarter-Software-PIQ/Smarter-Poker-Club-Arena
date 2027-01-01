@@ -114,10 +114,10 @@ describe('Horse entry opens separately from schedule visibility', () => {
    */
   it('the seed window stays far shorter than the look-ahead', () => {
     expect(HORSE_SEED_WITHIN_MS).toBeLessThan(TIMED_WINDOW_AHEAD_MS);
-    expect(HORSE_SEED_WITHIN_MS).toBe(60 * 60 * 1000);
+    expect(HORSE_SEED_WITHIN_MS).toBe(8 * 60 * 60 * 1000);
   });
 
-  it('shares the regular one-hour ramp window', () => {
+  it('shares the regular eight-hour ramp window', () => {
     expect(HORSE_SEED_WITHIN_MS).toBe(MTT_PRESTART_RAMP_MS);
   });
 
@@ -143,11 +143,11 @@ describe('Horse entry opens separately from schedule visibility', () => {
     expect(2 * tomorrow <= HORSE_SEED_WITHIN_MS).toBe(false);
   });
 
-  it('includes the regular one-hour boundary and excludes earlier entry', () => {
+  it('includes the regular eight-hour boundary and excludes earlier entry', () => {
     expect(5 * 60 * 1000 <= HORSE_SEED_WITHIN_MS).toBe(true);
-    expect(10 * 60 * 1000 <= HORSE_SEED_WITHIN_MS).toBe(true);
     expect(60 * 60 * 1000 <= HORSE_SEED_WITHIN_MS).toBe(true);
-    expect(60 * 60 * 1000 + 1 <= HORSE_SEED_WITHIN_MS).toBe(false);
-    expect(61 * 60 * 1000 <= HORSE_SEED_WITHIN_MS).toBe(false);
+    expect(8 * 60 * 60 * 1000 <= HORSE_SEED_WITHIN_MS).toBe(true);
+    expect(8 * 60 * 60 * 1000 + 1 <= HORSE_SEED_WITHIN_MS).toBe(false);
+    expect(9 * 60 * 60 * 1000 <= HORSE_SEED_WITHIN_MS).toBe(false);
   });
 });

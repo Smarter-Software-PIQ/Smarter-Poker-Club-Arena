@@ -23,7 +23,11 @@ export async function applyHelpSeo(pathname: string, search: string): Promise<vo
   applySeo(resolveSeo(pathname, search));
 }
 
-export async function applyDiscoverPathSeo(pathname: string, search: string, path: string): Promise<void> {
+export async function applyDiscoverPathSeo(
+  pathname: string,
+  search: string,
+  path: string
+): Promise<void> {
   const [{ PUBLIC_PAGE_META }, { publicPageFor }] = await Promise.all([
     import('./publicPageMeta'),
     import('./publicPages'),

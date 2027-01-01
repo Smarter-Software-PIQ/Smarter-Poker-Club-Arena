@@ -98,7 +98,7 @@
 }
 
 .tournament-results-page.arena-workspace .tr-hit-card__mult {
-  color: #ffd700;
+  color: #86daff;
   font:
     800 20px/1.1 'Arial Narrow',
     Arial,
@@ -162,7 +162,7 @@
 }
 
 .tournament-results-page.arena-workspace .tr-leader-row__rank--top {
-  color: #ffd700;
+  color: #86daff;
 }
 
 .tournament-results-page.arena-workspace .tr-leader-row__name {
@@ -291,8 +291,8 @@
 }
 
 .tournament-results-page.arena-workspace .tr-tag--mult {
-  color: #ffd700;
-  border-color: #ffd700;
+  color: #f4f8ff;
+  border-color: #f4f8ff;
 }
 
 .tournament-results-page.arena-workspace .tr-event__pool-col {
@@ -479,7 +479,7 @@
 }
 
 .tournament-results-page.arena-workspace .tr-standing__pos--third {
-  color: #ffd700;
+  color: #45adff;
 }
 
 .tournament-results-page.arena-workspace .tr-standing__name {

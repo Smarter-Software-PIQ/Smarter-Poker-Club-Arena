@@ -1,0 +1,8 @@
+{
+  "path": "src/utils/mttLobbySelection.ts",
+  "why": "A lobby filter for union events or club events.",
+  "standaloneGets": "Every event it has passes the club filter.",
+  "asks": {
+    "event.unionId": 1
+  }
+}

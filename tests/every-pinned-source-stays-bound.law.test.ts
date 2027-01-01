@@ -215,7 +215,12 @@ describe('a pinned source file is checked on the pull request, not on main', () 
       raw.length
     );
 
-    expect(yaml).toContain('pull_request:');
+    expect(yaml).toContain('push:');
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const compile = ci.slice(ci.indexOf('\n  typecheck_compile:'));
+    expect(compile.slice(0, compile.indexOf('\n          GUARDS\n'))).toContain(
+      '          python3 scripts/ci/verify-source-bindings.py'
+    );
     expect(yaml).toContain('python3 scripts/ci/verify-source-bindings.py');
 
     expect(yaml).not.toMatch(/^\s*if:/m);

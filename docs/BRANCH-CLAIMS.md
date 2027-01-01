@@ -21,6 +21,16 @@ node scripts/agents/claim-branch.mjs release --branch claude/my-fix
 - `release` is for the holder. Anyone may clear an expired claim.
 - Exit codes: 0 done, 2 usage, 3 refused, 4 the store could not be read or kept moving.
 
+## Taking Over A Pull Request Somebody Left
+
+A pull request whose agent stopped (a usage limit, a lost session) is claimed by its own branch before anything is pushed to it, so two agents cannot both take it:
+
+```bash
+node scripts/agents/claim-branch.mjs claim --branch <its branch> --feature "PR <number>" --pr <number>
+```
+
+Refused means another agent has it. The hourly `PullRequestsLeftRed` alert lists the pull requests that are red or in conflict with nobody on them for two hours; one with a live claim, a push or a written comment in that time is not on it. (On 2026-12-30 #15200 and #15202 were claimed by comment only, which nothing can refuse.)
+
 ## Who Else Is In These Files
 
 Two sessions rarely give one piece of work the same name. Before you start, name the files you expect to change:
@@ -29,7 +39,11 @@ Two sessions rarely give one piece of work the same name. Before you start, name
 node scripts/agents/who-else.mjs server/src/tournament/TournamentManagerBase.ts
 ```
 
-It lists every other lane's branch, pushed in the last day, that holds unlanded changes to them. The pre-push hook asks the same question for the files you push. It advises and never blocks.
+It lists every other lane's branch, pushed in the last day, that holds unlanded changes to them. The pre-push hook asks the same question for the files you push.
+
+**One answer blocks (2026-12-28).** The first push of a new branch is refused when another lane's branch, pushed in the last day, changes the same lines. Read its pull request. If it is the same work, drop yours and help there. If it is different work, add a commit message line `Coordinated-with: <their branch>` and push again. The same file on other lines never blocks, nor does a later push.
+
+**Every branch counts (2026-12-31),** whatever its name begins with, except copies (`backup/`, `rescue/`, `wip/`, `probe/` and the like). A later push is answered on the pull request: one comment there names the other open pull requests that change the same lines (`scripts/ci/tell-same-lines.mjs`), and the same `Coordinated-with:` line ends it.
 
 ## Where Claims Live
 

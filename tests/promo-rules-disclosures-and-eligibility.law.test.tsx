@@ -125,11 +125,10 @@ import PromotionsPage from '../src/pages/legal/PromotionsPage';
 import {
   FREE_BUY_ADDON_PROMO_DISCLOSURE,
   FREEROLL_PROMO_DISCLOSURE,
-  PROMO_FEE_FRESHNESS_NOTE,
   PROMO_RULES_PATH,
-  formatPromoGrantSourceLabel,
   isFreerollTournamentLike,
 } from '../src/lib/freerollPromoDisclosure';
+import { PROMO_FEE_FRESHNESS_NOTE, formatPromoGrantSourceLabel } from '../src/lib/promoGrantLabels';
 import { parsePromoPlayThrough } from '../src/services/PromoPlayThroughService';
 import { PromoPlayThroughFigure } from '../src/components/wallet/PromoPlayThroughProgress';
 import AddOnModal from '../src/components/table/AddOnModal';
@@ -191,6 +190,10 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
       expect(copy).toContain('Then 2 Times What You Win With Them In Fees');
       expect(copy).toContain('Cashouts Open 14 Days After Signup.');
       expect(copy).not.toMatch(/Quarter|5%|Steps/);
+      expect(copy).toContain(
+        'Every Promo Credit Adds 4 Times Its Amount To The Total. Deposits Do Not Bypass This Rule'
+      );
+      expect(copy).toContain('You Cannot Request Any Cashout While Promo Chips Need Fees');
       expect(copy).toContain('Collect Approved Cashouts On The 15th Of Every Month.');
       expect(copy).not.toMatch(/[24]x|Principal|Play-Through/);
     }

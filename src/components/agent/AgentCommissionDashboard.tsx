@@ -322,7 +322,7 @@ export function AgentCommissionDashboard({ clubId }: { clubId?: string } = {}) {
         if (subAgentUserIds.length > 0) {
           try {
             const { data: profiles, error: profilesError } = await supabase
-              .from('profiles')
+              .from('ca_listed_profiles')
               .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
               .in('id', subAgentUserIds)
               .abortSignal(signal);
@@ -339,15 +339,17 @@ export function AgentCommissionDashboard({ clubId }: { clubId?: string } = {}) {
 
         if (!current()) return;
         setSubAgents(
-          subAgentsData.map((a: any) => ({
-            id: a.id,
-            username: playerDisplayName(subProfileMap[a.user_id]),
-            avatarUrl: subProfileMap[a.user_id]?.avatar_url || '',
-            totalPlayers: a.total_players || 0,
-            totalCommission: downlineFailed ? null : (downlineOwed[a.id] ?? null),
-            commissionRate: a.commission_rate || 0,
-            joinedAt: new Date(a.created_at),
-          }))
+          subAgentsData
+            .filter((a: any) => subProfileMap[a.user_id])
+            .map((a: any) => ({
+              id: a.id,
+              username: playerDisplayName(subProfileMap[a.user_id]),
+              avatarUrl: subProfileMap[a.user_id]?.avatar_url || '',
+              totalPlayers: a.total_players || 0,
+              totalCommission: downlineFailed ? null : (downlineOwed[a.id] ?? null),
+              commissionRate: a.commission_rate || 0,
+              joinedAt: new Date(a.created_at),
+            }))
         );
       }
     } catch (error) {

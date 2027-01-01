@@ -30,14 +30,26 @@ import '../../pages/MemberManagementPage.css';
  * club_members.agent_id and the agents hierarchy together, refuses cycles and
  * rank inversions, and writes the audit trail. Moving an agent carries their
  * downline with them. A player with no agent sits directly under the club owner.
+ *
+ * THE CLUB OWNER IS A DESTINATION (Dan 2026-12-31)
+ *
+ * "MY ACCOUNT 'KINGFISH' IS NOT LISTED AS AN OPTION. I NEED TO SOMETIMES BE ABLE
+ * TO TRANSFER A PLAYER OR AGENT TO MY ACCOUNT." The list used to be the three
+ * agent tiers only, so the owner could hand a player to any agent and never
+ * take one back. The owner is offered first, on the club membership alone (most
+ * owners hold no agents row), and fn_preview_club_assignment accepts it
+ * (20261231235632). Never offered when the player already reports to the owner.
  */
 interface AgentOption {
   user_id: string;
   label: string;
   role: string;
 }
-// Match the destination roles accepted by fn_preview_club_assignment.
+// Match the destinations accepted by fn_preview_club_assignment: an agent tier
+// holding an active agents row, or the club owner.
 const UPLINE_ROLES = ['super_agent', 'agent', 'sub_agent'];
+const OWNER_ROLE = 'owner';
+const MEMBER_STATUSES = ['active', 'approved'];
 
 type Request = {
   id: string;
@@ -94,7 +106,20 @@ export default function MemberAssignAgent({
         .eq('club_id', clubId)
         .eq('status', 'active');
       if (activeAgents.error) throw activeAgents.error;
-      const ids = (activeAgents.data ?? []).map((row) => row.user_id as string);
+      const owners = await supabase
+        .from('club_members')
+        .select('user_id, role')
+        .eq('club_id', clubId)
+        .eq('role', OWNER_ROLE)
+        .in('status', MEMBER_STATUSES);
+      if (owners.error) throw owners.error;
+      const agentIds = new Set((activeAgents.data ?? []).map((row) => row.user_id as string));
+      const ownerIds = new Set(
+        (owners.data ?? [])
+          .filter((row) => row.role === OWNER_ROLE)
+          .map((row) => row.user_id as string)
+      );
+      const ids = [...new Set([...ownerIds, ...agentIds])];
       const roles = new Map<string, string>();
       const names = new Map<string, string>();
       for (let i = 0; i < ids.length; i += 300) {
@@ -104,9 +129,9 @@ export default function MemberAssignAgent({
             .from('club_members')
             .select('user_id, role')
             .eq('club_id', clubId)
-            .in('status', ['active', 'approved'])
+            .in('status', MEMBER_STATUSES)
             .in('user_id', slice),
-          supabase.from('profiles').select(`id, ${PLAYER_NAME_COLUMNS}`).in('id', slice),
+          supabase.from('ca_listed_profiles').select(`id, ${PLAYER_NAME_COLUMNS}`).in('id', slice),
         ]);
         if (members.error) throw members.error;
         if (profiles.error) throw profiles.error;
@@ -117,13 +142,25 @@ export default function MemberAssignAgent({
       if (mine !== version.current) return;
       setAgents(
         ids
-          .filter((id) => id !== userId && UPLINE_ROLES.includes(roles.get(id) ?? ''))
+          .filter((id) => {
+            if (!names.has(id) || id === userId) return false;
+            const role = roles.get(id) ?? '';
+            // The owner on the membership; an agent tier only with its active row.
+            return role === OWNER_ROLE
+              ? ownerIds.has(id)
+              : agentIds.has(id) && UPLINE_ROLES.includes(role);
+          })
           .map((id) => ({
             user_id: id,
             role: roles.get(id) ?? 'agent',
-            label: names.get(id) || id.slice(0, 8),
+            label: names.get(id)!,
           }))
-          .sort((a, b) => a.label.localeCompare(b.label))
+          // The owner leads the list; the agents follow by name.
+          .sort(
+            (a, b) =>
+              Number(b.role === OWNER_ROLE) - Number(a.role === OWNER_ROLE) ||
+              a.label.localeCompare(b.label)
+          )
       );
       setAllowed(true);
     } catch (cause) {

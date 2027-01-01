@@ -232,7 +232,7 @@ describe('The guarantee includes bounties, never rake', () => {
     fixture.entries = fixture.entries.slice(0, 46);
     const { container } = render(<RewardsTab {...fixture} />);
     await waitFor(() => expect(container.textContent).toContain('844 Overlay'));
-    expect(container.querySelector('.rw-prize')?.textContent).toBe('1,196');
+    expect(container.querySelector('.rw-prize')?.textContent).toBe('1,196.00');
     expect(container.textContent).not.toContain('1,856');
     expect(container.textContent).not.toMatch(/Guaranteed \d/);
     expect(container.textContent).not.toContain('The House Adds If The Field Does Not Close It');

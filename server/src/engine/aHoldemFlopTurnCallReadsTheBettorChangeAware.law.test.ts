@@ -12,11 +12,20 @@
  *     becomes a call; and against each it does act;
  *  C7 off / undefined identical, tournaments untouched, never a raise, the same answer on every seed;
  *  C8 COST LAW: decide() with the option on costs at most COST_RATIO x off on the spots it prices.
+ *  C9 the region equities are the plain definition's, to the bit: every holding scored, sorted and cut one by one.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { drainFires, enableBrainTelemetry, withDecisionFireScope } from './BrainTelemetry.js';
-import { seedFastRandom } from './HorseEval.js';
 import {
+  holdemCardId,
+  packHoldemBoardBits,
+  scoreHoldemPlus2Ids,
+  seedFastRandom,
+} from './HorseEval.js';
+import {
+  HOLDEM_CHANGE_AWARE_FLOP_RUNOUTS,
+  HOLDEM_CHANGE_AWARE_REGION_FROM,
+  HOLDEM_CHANGE_AWARE_REGION_SAMPLE,
   HOLDEM_CHANGE_AWARE_THIN_OPPS,
   holdemChangeAwareRead,
   holdemChangeAwareRegionEquities,
@@ -61,6 +70,43 @@ const decide = (s: Spot, on: boolean | undefined, seed = 11) => {
     } as never)
   );
 };
+/** The definition of holdemChangeAwareRegionEquities, holding by holding (the engine shares scores between holdings). */
+function plainRegionEquities(hero: string, board: string): number[] {
+  const at = cards(board).map(holdemCardId);
+  const [h0, h1] = cards(hero).map(holdemCardId) as [number, number];
+  const live = Array.from({ length: 52 }, (_, c) => c).filter((c) => ![h0, h1, ...at].includes(c));
+  const pairs = live.flatMap((a, i) => live.slice(i + 1).map((b) => [a, b] as [number, number]));
+  const score = (ids: number[], a: number, b: number) =>
+    scoreHoldemPlus2Ids(packHoldemBoardBits(ids, ids.length), a, b, false);
+  const now = pairs.map(([a, b]) => score(at, a, b));
+  const sorted = [...now].sort((x, y) => x - y);
+  const regionOf = now.map((v) => {
+    const p = (sorted.indexOf(v) + sorted.lastIndexOf(v)) / 2 / (now.length - 1);
+    return HOLDEM_CHANGE_AWARE_REGION_FROM.findIndex((from) => p >= from);
+  });
+  const stride = <X>(list: X[], m: number): X[] =>
+    Array.from({ length: m }, (_, k) => {
+      const step = list.length / m;
+      return list[Math.floor(k * step + step / 2)]!;
+    });
+  const runouts =
+    at.length === 4 ? live.map((c) => [c]) : stride(pairs, HOLDEM_CHANGE_AWARE_FLOP_RUNOUTS);
+  return HOLDEM_CHANGE_AWARE_REGION_FROM.map((_, r) => {
+    const all = pairs.filter((_p, i) => regionOf[i] === r);
+    const m = HOLDEM_CHANGE_AWARE_REGION_SAMPLE;
+    let won = 0;
+    let n = 0;
+    for (const run of runouts)
+      for (const [a, b] of all.length > m ? stride(all, m) : all) {
+        if (run.includes(a) || run.includes(b)) continue;
+        const mine = score([...at, ...run], h0, h1);
+        const his = score([...at, ...run], a, b);
+        won += mine > his ? 1 : mine === his ? 0.5 : 0;
+        n++;
+      }
+    return n > 0 ? won / n : 0;
+  });
+}
 const act = (d: { action: string; amount?: number }) => ({
   action: d.action,
   amount: d.amount ?? null,
@@ -265,6 +311,19 @@ describe('LAW: holdemFlopTurnCallReadsTheBettorChangeAware', () => {
     expect(rules.holdem_change_aware_read_call).toBe(OPTION);
     expect(rules.holdem_change_aware_read_fold).toBe(OPTION);
   });
+
+  it('C9 the region equities are the plain definition, to the bit', () => {
+    // rainbow, paired, two of a suit, three, four; with and without the Horse holding the suit
+    for (const board of ['Kh9d4c', 'KhKd4c', 'Kh9h4c', 'Kh9h4h', 'QsJsTs', '7d7c7h'])
+      for (const river of ['', '2h', '2c', 'Kc'])
+        for (const hero of ['AhQd', 'Ah3h', '8s8d', '5c2d']) {
+          const b = board + river;
+          if (new Set((b + hero).match(/../g)).size !== (b.length + 4) / 2) continue;
+          expect(holdemChangeAwareRegionEquities(cards(hero), cards(b)), `${hero} on ${b}`).toEqual(
+            plainRegionEquities(hero, b)
+          );
+        }
+  }, 120_000);
 
   it('C8 COST LAW: on costs at most COST_RATIO x off on the spots it prices', () => {
     install({ [BLUFFER]: record(0.02, 0.1), [VALUE]: record(0.7, 0.6) });

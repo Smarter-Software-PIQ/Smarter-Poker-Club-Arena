@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseTournamentIcmAndPkoContinuity.ts": "bounded per-tournament stage continuity cache across breaks and table moves, multi-place Malmuth-Harville bubble risk-premium floor, unfunded zero-pool free-buy bounty guard, and PKO near-bubble bust-cost deduction (2026-12-30)",
+    "src/engine/HorseOmahaHuCashAndCommitDefense.ts": "2-handed Omaha cash PLO4/PLO5/PLO6 button 3-bet and small-blind iso-raise priced defense through decisionOpponentKnowledge, plus non-satellite Omaha tournament >=28% effective-stack commit-zone price floor (2026-12-30)"
+  }
+}

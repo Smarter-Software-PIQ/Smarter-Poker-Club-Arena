@@ -107,6 +107,8 @@ function fullEntry(): HorseDecisionRecordEntry {
       in: { s: 'mc_reads', e: 0.4123, q: 0.3871, p: 0.25, n: 0.28 },
       // the live draw seed (replay35, 2026-12-25)
       rs: 2971612892,
+      // what the worker received of the shared record (shared memory swarm, 2026-12-27)
+      rk: [[1, 40, 3, 12]],
     },
     {
       seat: 2,
@@ -126,8 +128,9 @@ function fullEntry(): HorseDecisionRecordEntry {
       ownVpip: { h: 10, v: 30 },
       // what the platform held on each live opponent (adapt25, 2026-12-22)
       knowledgeHeld: [
-        [3, 226],
-        [5, 20054],
+        // and how many of those hands are filed by situation (`kf`, 2026-12-28)
+        [3, 226, 180],
+        [5, 20054, 2210],
       ],
       // the actions the hand held when an early look was asked (replay33, 2026-12-25)
       earlyLookActions: 7,
@@ -184,6 +187,7 @@ describe('a stored decision record keeps every entry field', () => {
       'hi',
       'ov',
       'kh',
+      'kf',
       'om',
       'b',
       'ba',
@@ -191,6 +195,7 @@ describe('a stored decision record keeps every entry field', () => {
       'el',
       'so',
       'rs',
+      'rk',
       'tc',
       'tr',
     ])
@@ -220,12 +225,13 @@ describe('a stored decision record keeps every entry field', () => {
       el: -1,
       so: 3,
       rs: 0,
+      rk: [[1, -5, 0, 0]],
       tc: { v: 2, k: { sk: [1, 2] } },
       // a bare id (it could start with a card: the row's no-card CHECK), and an untreated hand marked flipped
       tr: ['7d1f3a52-6c1e-4b7a-9e55-2f0a8c4d9b11', 1, 0],
     } as unknown as HorseDecisionRecordEntry;
     const cleaned = horseDecisionRecordRow(HAND, META, [{ userId: 'h1', entry: junk }], ROSTER);
-    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so', 'rs', 'tc', 'tr'])
+    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so', 'rs', 'rk', 'tc', 'tr'])
       expect(cleaned!.decisions[0]).not.toHaveProperty(f);
   });
 

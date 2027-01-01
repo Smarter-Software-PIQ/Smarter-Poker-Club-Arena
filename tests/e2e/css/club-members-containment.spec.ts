@@ -633,3 +633,390 @@ test('the roster reaches the actual eleventh player across mixed card heights', 
     })
   ).toBe(true);
 });
+
+test('scrolling the directory keeps the last visible row against the fixed footer', async ({
+  page,
+}) => {
+  const sheets = [
+    'styles/globals.css',
+    'styles/club-engine.css',
+    'components/layouts/AppLayout.module.css',
+    'components/lobby/ArenaWorkspace.css',
+    'components/club/ClubBottomNav.module.css',
+    'pages/ClubMembersPage.css',
+  ]
+    .map((file) => readFileSync(resolve('src', file), 'utf8'))
+    .join('\n');
+  for (const [width, height, inset] of [
+    [320, 640, 0],
+    [390, 844, 34],
+    [430, 932, 34],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>${sheets.replace(/env\(safe-area-inset-bottom[^)]*\)/g, inset + 'px')}</style>
+      <div class="layout"><main id="main-content" class="main casinoStage">
+        <div class="club-members-page arena-workspace members-simple" data-players-mode="simple">
+          <div style="height:440px"></div>
+          <div class="members-list"><div class="members-viewport" style="height:696px">
+            ${'<div style="height:160px"></div>'.repeat(40)}
+          </div></div>
+        </div>
+      </main></div><nav class="bottomNav"></nav>`);
+    const pageHeight = await page.evaluate(() => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+      return document.documentElement.scrollHeight;
+    });
+    for (const top of [1100, 4200, 600, 9999]) {
+      const { gap, height } = await page.evaluate((offset) => {
+        const bar = document.querySelector<HTMLElement>('.bottomNav')!;
+        const hidden = offset === 4200;
+        bar.style.transform = hidden ? 'translateY(100%)' : 'none';
+        document.documentElement.style.setProperty(
+          '--ca-bottom-chrome-h',
+          hidden ? '0px' : bar.offsetHeight + 'px'
+        );
+        const list = document.querySelector<HTMLElement>('.members-viewport')!;
+        list.scrollTop = offset;
+        const footer = document.querySelector('.bottomNav')!.getBoundingClientRect();
+        const edge = Math.min(
+          list.getBoundingClientRect().bottom,
+          list.lastElementChild!.getBoundingClientRect().bottom
+        );
+        return { gap: footer.top - edge, height: document.documentElement.scrollHeight };
+      }, top);
+      expect(height).toBe(pageHeight);
+      expect(gap).toBeGreaterThanOrEqual(-1);
+      expect(gap).toBeLessThanOrEqual(8);
+    }
+  }
+});
+
+test('search frames include the icon gutter and keep a single white interior', async ({ page }) => {
+  const sheet = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  await page.setContent(`
+    <style>${GLOBAL_CSS}
+    ${sheet('src/components/lobby/ArenaWorkspace.css')}
+    ${CSS}</style>
+    <main id="main-content" class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards>
+      <div class="members-find">
+        <label class="members-search"><span>Search The Roster</span><input type="search" placeholder="Search Name, Number, Club, Or Upline"></label>
+        <button class="members-history-action" aria-label="Club Transaction History"></button>
+      </div>
+      <input type="search" id="standalone">
+      <label class="wdesk__search"><input type="number"></label>
+    </main>`);
+  for (const width of [320, 393, 868]) {
+    await page.setViewportSize({ width, height: 800 });
+    const frame = page.locator('.members-search');
+    const input = frame.locator('input');
+    for (const field of [frame, page.locator('#standalone')]) {
+      await expect(field).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(field).toHaveCSS('border-left', '2px solid rgb(0, 108, 255)');
+      await expect(field).toHaveCSS('box-shadow', 'none');
+    }
+    await expect(input).toHaveCSS('background-image', /svg/);
+    await expect(input).toHaveCSS('border-left-width', '0px');
+    await input.fill('Player');
+    await expect(frame).toHaveCSS('outline-style', 'solid');
+    await expect(input).toHaveCSS('color', 'rgb(7, 30, 57)');
+    await expect(page.locator('input[type=number]')).not.toHaveCSS('background-image', /svg/);
+    await expect(page.locator('.members-history-action')).toBeInViewport({ ratio: 1 });
+    await input.blur();
+  }
+});
+
+test('Cashier Watch Table stays under the pointer through release without selecting a recipient', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const trade = readFileSync(
+    resolve(process.cwd(), 'src/pages/CashierTradePage.module.css'),
+    'utf8'
+  ).replace(/:global\(([^)]+)\)/g, '$1');
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${trade}</style>
+    <main class="page simple arena-workspace arena-cashier arena-trade" data-player-cards="cashier">
+      <div class="cashier-workspace console"><div class="cashier-workspace__content"><div class="glass">
+        <div data-player-card class="row transferRow" onclick="this.dataset.selected='yes'">
+          <a class="rowInfo">Player</a>
+          <button class="member-seated member-seated--table" onclick="event.stopPropagation(); this.dataset.watched='yes'">
+            <span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong>
+          </button>
+          <button class="player-message">Message</button>
+        </div>
+      </div></div></div>
+    </main>`);
+  for (const width of [375, 874]) {
+    await page.setViewportSize({ width, height: 800 });
+    const watch = page.locator('.player-watch');
+    const bounds = (await watch.boundingBox())!;
+    const message = (await page.locator('.player-message').boundingBox())!;
+    expect(message.y + message.height).toBeLessThan(bounds.y);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    const pressed = await watch.boundingBox();
+    await page.mouse.up();
+    expect(pressed).toEqual(bounds);
+    await expect(page.locator('[data-player-card]')).not.toHaveAttribute('data-selected', 'yes');
+    await expect(page.locator('.member-seated')).toHaveAttribute('data-watched', 'yes');
+  }
+});
+
+test('Player Management keeps Message and Watch Table independently clickable above the record', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  for (const width of [320, 375, 874]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}</style>
+      <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+        <div class="member-row member-row--seated" data-player-card>
+          <div class="member-row__open">
+            <button class="member-row__record" onclick="document.title='Record'"></button>
+            <button class="player-message" onclick="document.title='Message'">Message</button>
+            <span class="member-avatar"></span>
+            <span class="member-main">
+              <span class="member-identity"><span class="member-alias">River</span></span>
+              <span class="member-subline">
+                <button class="member-seated member-seated--table" onclick="document.title='Watch'">
+                  <span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong>
+                </button>
+              </span>
+            </span>
+          </div>
+        </div>
+      </main>`);
+    const message = page.locator('.player-message');
+    const watch = page.locator('.player-watch');
+    const top = (await message.boundingBox())!;
+    const bottom = (await watch.boundingBox())!;
+    expect(top.y + top.height).toBeLessThan(bottom.y);
+    expect(bottom.y + bottom.height).toBeLessThanOrEqual(
+      (await page.locator('.member-seated').boundingBox())!.y
+    );
+    await message.click();
+    await expect(page).toHaveTitle('Message');
+    await watch.click();
+    await expect(page).toHaveTitle('Watch');
+  }
+});
+
+// Dan, 2026-12-31: on a phone the name was squeezed between the portrait and
+// the action buttons and broke mid-word. It owns the card's top line there;
+// the portrait sits under it. Desktop keeps the portrait beside the name.
+test('a phone player card prints the name on one line above the portrait', async ({ page }) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}
+      *, *::before, *::after { box-sizing: border-box; } body { margin: 0; }</style>
+    <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+      <div class="member-row member-row--seated" data-player-card>
+        <div class="member-row__open">
+          <button class="member-row__record"></button>
+          <button class="player-message">Message</button>
+          <span class="member-avatar"></span>
+          <span class="member-main">
+            <span class="member-identity">
+              <span class="player-name-line"><span class="member-alias" data-long-name="true">Christopher0175</span></span>
+              <span class="member-upline">Upline: KingFish</span>
+              <span class="member-number">Player ID 1045880</span>
+            </span>
+            <span class="member-subline">
+              <button class="member-seated member-seated--table">
+                <span class="player-watch">Watch Table</span><strong class="player-game">Afternoon Free Buy (NLH) - Table 5</strong>
+              </button>
+            </span>
+          </span>
+          <span class="member-chevron">&rsaquo;</span>
+        </div>
+      </div>
+    </main>`);
+  const measure = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const alias = document.querySelector('.member-alias')!;
+      const text = document.createRange();
+      text.selectNodeContents(alias);
+      const lines = new Set([...text.getClientRects()].map((line) => Math.round(line.top)));
+      return {
+        lines: lines.size,
+        name: box('.member-alias').toJSON(),
+        avatar: box('.member-avatar').toJSON(),
+        upline: box('.member-upline').toJSON(),
+        message: box('.player-message').toJSON(),
+        watch: box('.player-watch').toJSON(),
+        strip: box('.member-seated').toJSON(),
+      };
+    });
+  for (const width of [375, 393, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const m = await measure();
+    expect(m.lines, `name lines at ${width}px`).toBe(1);
+    expect(m.name.bottom).toBeLessThanOrEqual(m.avatar.top);
+    expect(m.name.left).toBeLessThan(m.avatar.right);
+    expect(m.name.right).toBeLessThanOrEqual(m.message.left);
+    expect(m.upline.left).toBeGreaterThanOrEqual(m.avatar.right);
+    expect(m.upline.right).toBeLessThanOrEqual(m.watch.left);
+    expect(m.avatar.bottom).toBeLessThanOrEqual(m.strip.top);
+    expect(m.watch.bottom).toBeLessThanOrEqual(m.strip.top);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const desktop = await measure();
+  expect(desktop.name.left).toBeGreaterThanOrEqual(desktop.avatar.right);
+  expect(desktop.name.top).toBeLessThan(desktop.avatar.bottom);
+});
+
+// Dan, 2026-12-31: "MAKE SURE THAT THE USERNAME IS ALWAYS ONE LINE, NEVER 2
+// LINES. REDUCE THE SIZE IF YOU HAVE TO". The stylesheet holds the line and
+// fitNameToLine shrinks the type to the room, on a phone only.
+test('a phone player card never prints a name on two lines, however long it is', async ({
+  page,
+}) => {
+  const { build } = await import('esbuild');
+  const bundle = await build({
+    entryPoints: [resolve(process.cwd(), 'src/lib/fitNameToLine.ts')],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'fit',
+  });
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const names = ['Al', 'Christopher0175', 'WWWWWWWWWWWWWWWW', 'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM'];
+  const card = (name: string, online: boolean) => `
+    <div class="member-row${online ? ' member-row--online' : ' member-row--seated'}" data-player-card>
+      <div class="member-row__open">
+        <button class="member-row__record"></button>
+        <button class="player-message">Message</button>
+        <span class="member-avatar"></span>
+        <span class="member-main">
+          <span class="member-identity">
+            <span class="player-name-line"><span class="member-alias" data-long-name="${name.length > 10}">${name}</span>${
+              online ? '<span class="member-online player-card-online">Online</span>' : ''
+            }</span>
+            <span class="member-upline">Upline: KingFish</span>
+          </span>
+          <span class="member-subline">${
+            online
+              ? ''
+              : '<button class="member-seated member-seated--table"><span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong></button>'
+          }</span>
+        </span>
+        <span class="member-chevron">&rsaquo;</span>
+      </div>
+    </div>`;
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}
+      *, *::before, *::after { box-sizing: border-box; } body { margin: 0; }</style>
+    <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+      ${names.flatMap((name) => [card(name, false), card(name, true)]).join('')}
+    </main><script>${bundle.outputFiles[0].text}</script>`);
+  const measure = () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll<HTMLElement>('.player-name-line')];
+      for (const line of lines)
+        (window as never as { fit: { fitNameToLine(e: HTMLElement): void } }).fit.fitNameToLine(
+          line
+        );
+      return lines.map((line) => {
+        const name = line.querySelector<HTMLElement>('.member-alias')!;
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        const row = line.closest('.member-row')!;
+        const online = line.querySelector('.player-card-online')?.getBoundingClientRect();
+        const box = name.getBoundingClientRect();
+        return {
+          name: name.textContent,
+          rows: new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size,
+          clipped: name.scrollWidth > name.clientWidth,
+          size: parseFloat(getComputedStyle(name).fontSize),
+          inline: name.style.fontSize,
+          clearOfMessage:
+            box.right <= row.querySelector('.player-message')!.getBoundingClientRect().left,
+          onlineBeside:
+            !online ||
+            (online.left >= box.right - 0.5 &&
+              Math.abs(online.top + online.height / 2 - (box.top + box.height / 2)) < box.height),
+        };
+      });
+    });
+  for (const width of [320, 375, 393, 430, 482]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const line of await measure()) {
+      expect(line.rows, `${line.name} at ${width}px`).toBe(1);
+      expect(line.clearOfMessage, `${line.name} at ${width}px runs under Message`).toBe(true);
+      expect(line.onlineBeside, `${line.name} at ${width}px drops its Online mark`).toBe(true);
+      // Sixteen capital Ws beside an Online mark, or thirty Ms, fit no phone at a
+      // readable size: those end in an ellipsis. An ordinary long name is whole.
+      if (line.name!.length <= 15) {
+        expect(line.clipped, `${line.name} at ${width}px is cut off`).toBe(false);
+      }
+      expect(line.size).toBeGreaterThanOrEqual(9);
+    }
+  }
+  // Desktop lets the name wrap as it always has; nothing is resized there.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const line of await measure()) expect(line.inline).toBe('');
+});
+
+// Dan, 2027-01-01: on a phone the strip stacks the scene over the game's name
+// on the left, with the four figures on the right; three live keys share the
+// row, one line each, counts level. Desktop keeps the strip side by side.
+test('a phone table strip puts the scene above the game name, and desktop keeps them beside', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const figure = (label: string) => `<b><small>${label}</small>5,966</b>`;
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}
+      *, *::before, *::after { box-sizing: border-box; } body { margin: 0; }</style>
+    <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+      <div class="arena-switch members-live-keys">${['At Cash', 'In Tournaments', 'Browsing']
+        .map((label) => `<button><b>3</b><span>${label}</span></button>`)
+        .join('')}</div>
+      <div class="member-row member-row--seated" data-player-card>
+        <div class="member-row__open">
+          <span class="member-avatar"></span>
+          <span class="member-main"><span class="member-subline">
+            <button class="member-seated member-seated--table" data-table-scene="mtt">
+              <strong class="player-game">5 Chip Bounty (NLH) - Table 2 \u00b7 125/250</strong>
+              <b class="player-field">${['Stack', 'Avg Stack', 'Players Left', 'Players Paid'].map(figure).join('')}</b>
+            </button>
+          </span></span>
+        </div>
+      </div>
+    </main>`);
+  const measure = () =>
+    page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect().toJSON();
+      const scene = getComputedStyle(document.querySelector('.member-seated--table')!, '::before');
+      return {
+        strip: box('.member-seated--table'),
+        game: box('.player-game'),
+        field: box('.player-field'),
+        scene: { width: parseFloat(scene.width), height: parseFloat(scene.height) },
+        keys: [...document.querySelectorAll('.members-live-keys > button')].map((key) => {
+          const label = key.querySelector('span')!;
+          return {
+            count: Math.round(key.querySelector('b')!.getBoundingClientRect().top),
+            inside:
+              label.getBoundingClientRect().left >= key.getBoundingClientRect().left &&
+              label.getBoundingClientRect().right <= key.getBoundingClientRect().right,
+            lines: label.getClientRects().length,
+          };
+        }),
+      };
+    });
+  for (const width of [320, 375, 393, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const m = await measure();
+    expect(m.game.top, `name under the scene at ${width}px`).toBeGreaterThanOrEqual(
+      m.strip.top + m.scene.height
+    );
+    expect(m.scene.width).toBeGreaterThan(m.strip.width * 0.4);
+    expect(m.game.right).toBeLessThanOrEqual(m.field.left);
+    expect(new Set(m.keys.map((key) => key.count)).size, `counts level at ${width}px`).toBe(1);
+    for (const key of m.keys) expect(key).toMatchObject({ inside: true, lines: 1 });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const desktop = await measure();
+  expect(desktop.game.top).toBeLessThan(desktop.strip.top + desktop.scene.height);
+  expect(desktop.game.left).toBeGreaterThanOrEqual(desktop.strip.left + desktop.scene.width);
+});

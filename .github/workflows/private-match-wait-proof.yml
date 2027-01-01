@@ -1,0 +1,67 @@
+name: Private Match Waiting Page Proof
+run-name: Private Match Waiting Page Proof (${{ inputs.browser }})
+
+# Live proof of the private Spin and private Heads-Up waiting page on production
+# (#15472), on the certification route only: two reserved accounts, a
+# certification club's own opening grant, a real signed-in browser, and guarded
+# cleanup that always runs. What it checks, and how the 160 minute timeout is
+# proved without waiting for it: scripts/ci/certify-private-match-wait.mjs.
+#
+# STARTED BY A PERSON ONLY. It opens games in production, so no publish, timer or
+# other workflow may start it. In the closed hours, during a freeze or before its
+# retirement migration is installed, it ends UNKNOWN and creates nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: The browser the player uses
+        type: choice
+        options: [chromium, iphone]
+        default: chromium
+
+concurrency:
+  # A later run waits. Cleanup is never cancelled.
+  group: private-match-wait-proof
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    if: (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-24.04
+    environment: ci-main
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install The Browser
+        timeout-minutes: 10
+        env:
+          ENGINE: ${{ inputs.browser == 'iphone' && 'webkit' || 'chromium' }}
+        run: bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps "$ENGINE"
+      - name: Open, Watch And Close A Private Spin And A Private Heads-Up
+        timeout-minutes: 40
+        env:
+          CERT_BROWSER: ${{ inputs.browser }}
+          CERT_EVIDENCE_DIR: ${{ github.workspace }}/private-match-evidence
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        # exec: a cancelled job signals this step's process, and that process must be the script, whose
+        # handler closes the matches and retires the club.
+        run: exec node scripts/ci/certify-private-match-wait.mjs
+      - name: Keep what the reserved player saw
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: private-match-evidence-attempt-${{ github.run_attempt }}
+          path: private-match-evidence/
+          if-no-files-found: ignore
+          retention-days: 14

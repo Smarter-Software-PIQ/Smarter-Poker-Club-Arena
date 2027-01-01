@@ -15,6 +15,7 @@ import { parse } from 'yaml';
 import { NOT_REHEARSED } from '../scripts/ci/migration-guards-before-merge.mjs';
 import {
   disarmSessionGuardsSQL,
+  ordinaryRehearsalSQL,
   pendingFloor,
   planRehearsal,
   rehearsalSQL,
@@ -115,7 +116,12 @@ describe('the window queue is rehearsed in the installer order before merge', ()
     const wf = parse(
       read('.github/workflows/window-migrations-install-before-merge.yml')
     ) as Record<string, any>;
-    expect(Object.keys(wf.on)).toEqual(['pull_request_target', 'workflow_dispatch']);
+    // workflow_run (2026-12-31): a queued merge group, answered by main's copy (a-merge-group-is-rehearsed-by-mains-code).
+    expect(Object.keys(wf.on)).toEqual([
+      'pull_request_target',
+      'workflow_dispatch',
+      'workflow_run',
+    ]);
     expect(wf.on.schedule).toBeUndefined();
     const { scope, capture, rehearse } = wf.jobs;
     expect(scope.if).toContain(
@@ -182,5 +188,28 @@ describe('the window queue is rehearsed in the installer order before merge', ()
     expect(installs.length).toBe(2);
     expect(sh).toContain('"${ADMIN_PSQL[@]}"');
     expect(sh).toContain('disarm-session-guards');
+  });
+
+  it('wraps changed ordinary migrations with the real applier claim and history row during rehearsal (2026-12-27)', () => {
+    const file = '20261227999999_dynamic_claim_check.sql';
+    const raw = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
+    const wrapped = ordinaryRehearsalSQL(file, raw);
+    expect(wrapped).toContain("SET LOCAL application_name = 'apply-recorded-migration';");
+    expect(wrapped).toContain('smarter_private.fn_ca_migration_applier_claim(');
+    expect(wrapped).toContain(
+      'INSERT INTO supabase_migrations.schema_migrations(version,name,statements)'
+    );
+    // Claim runs before body; history insert runs before final COMMIT.
+    expect(wrapped.indexOf('fn_ca_migration_applier_claim')).toBeLessThan(
+      wrapped.indexOf('SELECT 1;')
+    );
+    expect(wrapped.indexOf('SELECT 1;')).toBeLessThan(
+      wrapped.indexOf('INSERT INTO supabase_migrations.schema_migrations')
+    );
+    expect(wrapped.indexOf('INSERT INTO supabase_migrations.schema_migrations')).toBeLessThan(
+      wrapped.lastIndexOf('COMMIT;')
+    );
+    const sh = read('scripts/ci/rehearse-window-queue.sh');
+    expect(sh).toContain('ordinary-sql');
   });
 });

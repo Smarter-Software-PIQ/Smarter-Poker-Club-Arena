@@ -39,7 +39,11 @@ import {
   usePreparedCashoutOperations,
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
-import { confirmDialog } from '../components/common/confirmDialog';
+import {
+  appendDuplicateConfirmedReason,
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 import { WalletService } from '../services/WalletService';
 import { readPromoGrantRight } from '../services/promoGrantRight';
 import { CreditService } from '../services/CreditService';
@@ -559,7 +563,7 @@ function AgentDashboardContent() {
               retryFetch(
                 () =>
                   supabase
-                    .from('profiles')
+                    .from('ca_listed_profiles')
                     .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
                     .in('id', chunk)
                     .then((r) => r),
@@ -614,10 +618,12 @@ function AgentDashboardContent() {
         }
 
         // Enrich players with profiles
-        const enrichedPlayers = myDownline.map((m: DownlineMember) => ({
-          ...m,
-          profile: profileMap[m.user_id] || {},
-        }));
+        const enrichedPlayers = myDownline
+          .filter((m: DownlineMember) => profileMap[m.user_id])
+          .map((m: DownlineMember) => ({
+            ...m,
+            profile: profileMap[m.user_id] || {},
+          }));
 
         // cashout_requests schema: player_id (not user_id), player_note (not notes), no payment_method
         // Fetch oldest pending cashouts first (FIFO) with +1 sentinel so any queue
@@ -695,7 +701,10 @@ function AgentDashboardContent() {
 
         // Get agents list
         const agentList = (downline || [])
-          .filter((m: DownlineMember) => ['agent', 'sub_agent', 'super_agent'].includes(m.role))
+          .filter(
+            (m: DownlineMember) =>
+              profileMap[m.user_id] && ['agent', 'sub_agent', 'super_agent'].includes(m.role)
+          )
           .map((m: DownlineMember) => ({
             ...m,
             profile: profileMap[m.user_id] || {},
@@ -1142,15 +1151,8 @@ function AgentDashboardContent() {
       checkingOutcome = false;
       assertCashoutStartCurrent(start);
       if (!recovery.found) {
-        const confirmed = await confirmDialog({
-          message:
-            action === 'approve'
-              ? `Approve ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips?`
-              : `Decline ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips And Return Them?`,
-          variant: 'danger',
-        });
-        if (!confirmed) return;
-        assertCashoutStartCurrent(start);
+        // One tap, no confirmation (Dan 2026-12-31, CLAUDE.md 10.91), as
+        // AgentCashoutPanel already decides a request.
         checkingOutcome = true;
         await runCashoutOperation(start);
         checkingOutcome = false;
@@ -1219,6 +1221,24 @@ function AgentDashboardContent() {
       const resolvedClub = await resolveClubUUID(clubId);
       const amt = Number(transferAmount);
       assertChipAmount(amt);
+      let confirmedDup = false;
+      const allowDuplicate = await confirmDuplicateCashierSend({
+        clubId: resolvedClub,
+        senderId: user.id,
+        checkRapidDifferentAmount: true,
+        onConfirmedDuplicate: () => {
+          confirmedDup = true;
+        },
+        targets: [
+          {
+            recipientId: transferTarget,
+            recipientName: memberName(transferTarget),
+            amount: amt,
+            targetWallet: transferDestination,
+          },
+        ],
+      });
+      if (!allowDuplicate) return;
       await runAgentWalletOperation(
         {
           userId: user.id,
@@ -1234,7 +1254,9 @@ function AgentDashboardContent() {
             p_to_user_id: transferTarget,
             p_amount: amt,
             p_destination: transferDestination,
-            p_reason: transferNotes.trim() || 'Agent transfer',
+            p_reason: transferNotes.trim()
+              ? appendDuplicateConfirmedReason(transferNotes.trim(), confirmedDup)
+              : appendDuplicateConfirmedReason('Agent transfer', confirmedDup),
             p_op_id: operation.operationId,
           });
           if (sendError) throw sendError;
@@ -1243,6 +1265,13 @@ function AgentDashboardContent() {
           }
         }
       );
+      recordRecentCashierSend({
+        clubId: resolvedClub,
+        senderId: user.id,
+        recipientId: transferTarget,
+        amount: amt,
+        destination: transferDestination,
+      });
       setSuccess(`Transferred ${fmtChips(amt)} chips.`);
       masterBus.emit('CHIPS_DISTRIBUTED', { clubId: resolvedClub, amount: amt });
       setShowTransfer(false);
@@ -2013,13 +2042,14 @@ function AgentDashboardContent() {
               type="button"
               disabled={processing || !creditTarget || !creditAmount}
               onClick={async () => {
+                if (walletOperationInFlightRef.current) return;
+                walletOperationInFlightRef.current = true;
                 setProcessing(true);
                 setError(null);
                 try {
                   const promoAmt = Number(creditAmount);
                   if (isNaN(promoAmt) || promoAmt <= 0) {
                     setError('Enter A Valid Chip Amount');
-                    setProcessing(false);
                     return;
                   }
                   // Promo is disbursed by the owner of the float: the union
@@ -2027,6 +2057,20 @@ function AgentDashboardContent() {
                   // WalletService.disbursePromo resolves that and the database
                   // refuses anyone who is not that owner.
                   const resolvedClub = await resolveClubUUID(clubId || '');
+                  if (user?.id) {
+                    const allowDuplicatePromo = await confirmDuplicateCashierSend({
+                      clubId: resolvedClub,
+                      senderId: user.id,
+                      targets: [
+                        {
+                          recipientId: creditTarget,
+                          recipientName: memberName(creditTarget),
+                          amount: promoAmt,
+                        },
+                      ],
+                    });
+                    if (!allowDuplicatePromo) return;
+                  }
                   const grant = `${resolvedClub}:${creditTarget}:${promoAmt}`;
                   const opId = promoOpIdsRef.current.get(grant) ?? uuid();
                   promoOpIdsRef.current.set(grant, opId);
@@ -2038,6 +2082,15 @@ function AgentDashboardContent() {
                     opId
                   );
                   promoOpIdsRef.current.delete(grant);
+                  if (user?.id) {
+                    recordRecentCashierSend({
+                      clubId: resolvedClub,
+                      senderId: user.id,
+                      recipientId: creditTarget,
+                      amount: promoAmt,
+                      destination: 'player_wallet',
+                    });
+                  }
                   setSuccess(
                     `Granted ${fmtChips(promoAmt)} Promo Chips To ${memberName(creditTarget)}'s Player Wallet`
                   );
@@ -2047,6 +2100,7 @@ function AgentDashboardContent() {
                 } catch (err: unknown) {
                   setError(safeErrorMessage(err));
                 } finally {
+                  walletOperationInFlightRef.current = false;
                   setProcessing(false);
                 }
               }}
@@ -2143,6 +2197,18 @@ function AgentDashboardContent() {
                     /* Funding moves existing chips into the Agent Wallet.
                          A tracking line never supplies chips to this send. */
                     const resolvedCreditClub = await resolveClubUUID(clubId || '');
+                    const allowDuplicateFund = await confirmDuplicateCashierSend({
+                      clubId: resolvedCreditClub,
+                      senderId: user.id,
+                      targets: [
+                        {
+                          recipientId: creditTarget,
+                          recipientName: memberName(creditTarget),
+                          amount: amt,
+                        },
+                      ],
+                    });
+                    if (!allowDuplicateFund) return;
                     const note = creditNotes.trim() || undefined;
                     await runAgentWalletOperation(
                       {
@@ -2173,6 +2239,13 @@ function AgentDashboardContent() {
                         }
                       }
                     );
+                    recordRecentCashierSend({
+                      clubId: resolvedCreditClub,
+                      senderId: user.id,
+                      recipientId: creditTarget,
+                      amount: amt,
+                      destination: 'agent_wallet',
+                    });
                     setSuccess(`Prepaid Chips Sent - ${fmtChips(amt)} Chips`);
                     masterBus.emit('CREDIT_UPDATED', {
                       clubId: clubId || '',

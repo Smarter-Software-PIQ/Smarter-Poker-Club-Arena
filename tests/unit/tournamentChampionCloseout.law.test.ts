@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
-import { sliceMethod } from '../helpers/sourceWindow';
+import { sliceMethod, sliceStatement } from '../helpers/sourceWindow';
 import { TOURNAMENT_CHAMPION_DISPLAY_MS } from '../../src/utils/tournamentChampion';
 import { awaitTournamentResultEnrichment } from '../../src/utils/tournamentResultEnrichment';
 
@@ -137,6 +137,48 @@ describe('Everyone sees the committed champion then this table closes', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(v.emit).toHaveBeenCalledExactlyOnceWith('entrant-result', { position: 2, prize: 40.25 });
   });
+  it('delivers an unpaid finish once even if the champion cannot be read', async () => {
+    vi.useFakeTimers();
+    const v = viewer({ outcome: { data: null, error: new Error('Champion unavailable') } });
+    await v.run({ position: 2, prize: 0 });
+    await v.run({ position: 2, prize: 0 });
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(v.emit).toHaveBeenCalledExactlyOnceWith('entrant-result', { position: 2, prize: 0 });
+    expect(v.retry).not.toHaveBeenCalled();
+    expect(v.announce).not.toHaveBeenCalled();
+  });
+
+  it('lets the result owner close a played Sit & Go when the engine goes away first', () => {
+    const handler = ts.transpileModule(sliceStatement(source, 'const actOnDeadTable ='), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const verify = vi.fn();
+    const close = vi.fn();
+    const run = new Function(
+      'format',
+      'verify',
+      'close',
+      `
+      const observerOwnsView=()=>false, tableId='table', playHasBegunRef={current:true};
+      const tableStateRef={current:{tournamentId:format ? 'event' : null}};
+      const tournamentFormatRef={current:format}, verifyDurableTournamentExitRef={current:verify};
+      const tableClosedToastShownRef={current:false}, heartbeatToastRef={current:null};
+      const masterBus={emit:close}, deadTableExitRef={current:close};
+      ${handler}
+      actOnDeadTable({kind:'closed'});
+    `
+    );
+    run('sng', verify, close);
+    expect(verify).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    run(null, verify, close);
+    expect(close).toHaveBeenCalledWith('TABLE_MENU_ACTION', {
+      tableId: 'table',
+      action: 'CLOSE_TABLE_TAB',
+    });
+    expect(verify).toHaveBeenCalledOnce();
+  });
+
   it('celebrates nothing for a participant who lost and was paid nothing', async () => {
     vi.useFakeTimers();
     const v = viewer();

@@ -300,9 +300,216 @@ export function isDraftBranchRehearsalRun(run) {
   );
 }
 
+/**
+ * Requests a person makes by hand about one thing they name: a recovery contract
+ * for one trigger, one Horse candidate against its locked plan. Refusing it is the
+ * answer, and it says nothing about `main`; two such refusals of November 11 and 16
+ * read as red workflows for six weeks. Only a run started by hand, of exactly these.
+ */
+const ANSWERS_ONE_REQUEST = new Set([
+  '.github/workflows/money-trigger-recovery.yml',
+  '.github/workflows/horse-feature-ablation-preflight.yml',
+  // 2026-12-28: its one refusal, the private V56 replay of November 6, read as a red main for 52 days. A person starts
+  // it and names the plan; the replay itself was never asked for again and is retired.
+  '.github/workflows/horse-phase14-qualification.yml',
+]);
+export function isAnswerToOneRequest(run) {
+  return run?.event === 'workflow_dispatch' && ANSWERS_ONE_REQUEST.has(String(run?.path || ''));
+}
+const isNotAboutMain = (run) => isDraftBranchRehearsalRun(run) || isAnswerToOneRequest(run);
+
+/**
+ * ── A LISTENER RUN ON `main` MAY HAVE ANSWERED ANOTHER BRANCH'S QUEUE (2027-01-01) ──
+ *
+ * Three workflows start on `workflow_run` when `Money Trigger Merge Group Request`
+ * is requested on a queued merge group. GitHub always runs a `workflow_run`
+ * listener on the DEFAULT branch, whichever branch's queue built the group, so
+ * the listener's run carries `head_branch: main` and main's head commit and looks
+ * exactly like a run about main.
+ *
+ * Measured 2027-01-01: a merge queue rehearsed on the branch
+ * `merge-queue-rehearsal` left nine such runs on main. Three were the only runs
+ * `Migration merge window (merge group)` had ever had, all `skipped`, and the
+ * hourly audit (run 53093607113) answered COULD NOT TELL for the whole estate.
+ * Three more were failures of `Window migrations install before merge`, which
+ * would have read as a red main once the first was out of the way.
+ *
+ * WHAT GITHUB RECORDS. A listener run names no triggering run. The request run
+ * does record the queue: its `head_branch` is
+ * `gh-readonly-queue/<base>/pr-<number>-<parent sha>` and its `head_sha` is the
+ * group's commit. A listener run is tied to its request in one of two ways:
+ *
+ *   1. BY COMMIT. Two of the three listeners name the group's commit in their
+ *      `run-name` (`Merge group <sha>`, `Money trigger proof <sha>`), written by
+ *      main's copy of the workflow from GitHub's own `workflow_run.head_sha`.
+ *      The request whose `head_sha` is that commit is the one it answered.
+ *   2. BY THE CLOCK, only when the title names no commit. Every `workflow_run`
+ *      run of these files was started by one request (they listen to nothing
+ *      else). When at least one request began in the two minutes before the
+ *      listener did, and EVERY request within fifteen minutes of it is for the
+ *      same queue, no pairing can give another answer.
+ *
+ * Anything else is not attributed, and a run that is not attributed is read
+ * exactly as before: it counts when it holds a verdict, and a workflow left
+ * with no verdict is still "could not tell". A request list that could not be
+ * read, or does not reach back far enough, attributes nothing.
+ *
+ * A run that answered the queue of another branch is not a statement about
+ * main. It is SET ASIDE BY NAME: returned to the caller, printed and counted,
+ * never dropped in silence. A run that answered main's own queue is a run
+ * about main and is read like any other.
+ */
+export const MERGE_GROUP_REQUEST_PATH = '.github/workflows/money-trigger-merge-group-request.yml';
+export const MERGE_GROUP_LISTENER_PATHS = new Set([
+  '.github/workflows/migration-merge-window-merge-group.yml',
+  '.github/workflows/money-trigger-recovery.yml',
+  '.github/workflows/window-migrations-install-before-merge.yml',
+]);
+/** A request began at most this long before the listener it started. */
+export const LISTENER_PAIRING_SECONDS = 120;
+/** With no commit in the title, every request this near must be for one queue. */
+export const LISTENER_ONE_QUEUE_MINUTES = 15;
+
+const QUEUE_ENTRY_BRANCH = /^gh-readonly-queue\/(.+)\/pr-\d+-[0-9a-f]{40}$/;
+const COMMIT_ENDS_TITLE = /(?:^| )([0-9a-f]{40})$/;
+
+/** The branch whose merge queue built this queue branch, or null. */
+export function queueBaseOf(headBranch) {
+  const match = QUEUE_ENTRY_BRANCH.exec(String(headBranch ?? ''));
+  return match ? match[1] : null;
+}
+
+export function isMergeGroupListenerRun(run) {
+  return run?.event === 'workflow_run' && MERGE_GROUP_LISTENER_PATHS.has(String(run?.path || ''));
+}
+
+const startsOf = (request) =>
+  [request?.created_at, request?.run_started_at]
+    .map((at) => new Date(at).getTime())
+    .filter(Number.isFinite);
+
+/**
+ * Which queue a listener run answered: `{ base, requestRunId, by }` (with
+ * `requestsNear` when tied by the clock), or null
+ * when that cannot be established. `requests` is what
+ * `readMergeGroupRequests` returned, or null when it could not be read.
+ */
+export function queueServedBy(run, requests) {
+  if (!isMergeGroupListenerRun(run) || !requests || !Array.isArray(requests.runs)) return null;
+  const oneQueue = (list) => {
+    if (list.length === 0) return null;
+    const bases = new Set(list.map((request) => queueBaseOf(request?.head_branch)));
+    if (bases.size !== 1 || bases.has(null)) return null;
+    return [...bases][0];
+  };
+
+  const named = COMMIT_ENDS_TITLE.exec(String(run?.display_title ?? ''));
+  if (named) {
+    const matches = requests.runs.filter((request) => request?.head_sha === named[1]);
+    const base = oneQueue(matches);
+    return base === null ? null : { base, requestRunId: matches[0].id, by: 'commit' };
+  }
+
+  const began = new Date(run?.created_at).getTime();
+  if (!Number.isFinite(began)) return null;
+  const from = began - LISTENER_ONE_QUEUE_MINUTES * 60_000;
+  // The list is read newest first; it must reach back past the whole interval.
+  if (!requests.complete && !(requests.oldestMs < from)) return null;
+  const within = (request, earliest, latest) =>
+    startsOf(request).some((at) => at >= earliest && at <= latest);
+  const near = requests.runs.filter((request) => within(request, from, began + 60_000));
+  const paired = near.filter((request) =>
+    within(request, began - LISTENER_PAIRING_SECONDS * 1000, began + 10_000)
+  );
+  if (paired.length === 0) return null;
+  const base = oneQueue(near);
+  // Which of the requests started it is not known, and does not need to be:
+  // every one of them was for this queue.
+  return base === null
+    ? null
+    : { base, requestRunId: paired[0].id, by: 'clock', requestsNear: near.length };
+}
+
+/**
+ * The recent merge-group requests, newest first. Throws when the answer is not
+ * a readable list; the caller then attributes nothing.
+ */
+export async function readMergeGroupRequests(api, repository) {
+  const perPage = 100;
+  const maxPages = 3;
+  const file = MERGE_GROUP_REQUEST_PATH.split('/').pop();
+  const runs = [];
+  let complete = false;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const payload = await api(
+      `/repos/${repository}/actions/workflows/${file}/runs?event=merge_group&per_page=${perPage}&page=${page}`
+    );
+    if (!Array.isArray(payload?.workflow_runs)) {
+      throw new Error(`merge-group requests page ${page} were unreadable`);
+    }
+    for (const request of payload.workflow_runs) {
+      if (
+        request?.event !== 'merge_group' ||
+        typeof request?.head_branch !== 'string' ||
+        !/^[0-9a-f]{40}$/.test(String(request?.head_sha ?? '')) ||
+        startsOf(request).length === 0
+      ) {
+        throw new Error('a merge-group request was unreadable');
+      }
+      runs.push(request);
+    }
+    if (payload.workflow_runs.length < perPage) {
+      complete = true;
+      break;
+    }
+  }
+  const oldestMs = runs.length ? Math.min(...runs.flatMap(startsOf)) : Number.POSITIVE_INFINITY;
+  return { runs, complete, oldestMs };
+}
+
+/** How many runs that could not be tied to a queue are listed by name. */
+const UNATTRIBUTED_NAMED = 20;
+
+/**
+ * What the audit prints about merge-group listener runs. Every run that was
+ * set aside is named; nothing is set aside without a line here.
+ */
+export function listenerRunLines({ setAside = [], unattributed = [], branch }) {
+  const lines = [];
+  if (setAside.length > 0) {
+    lines.push(
+      `Set aside ${setAside.length} run(s) on ${branch} that answered the merge queue of another branch. ` +
+        `They say nothing about ${branch} and are not counted as verdicts:`
+    );
+    for (const run of setAside) {
+      const { base, requestRunId, by, requestsNear } = run.servedQueue;
+      const tied =
+        by === 'commit'
+          ? `request run ${requestRunId}, tied by the commit in its title`
+          : `tied by the clock: all ${requestsNear} request(s) within ${LISTENER_ONE_QUEUE_MINUTES} minutes were for that queue, the nearest run ${requestRunId}`;
+      lines.push(
+        `  - ${run.name}: run ${run.id} (${run.conclusion}) answered the queue of "${base}" (${tied})`
+      );
+    }
+  }
+  if (unattributed.length > 0) {
+    lines.push(
+      `${unattributed.length} merge-group listener run(s) on ${branch} could not be tied to a queue ` +
+        `and are read as runs about ${branch}:`
+    );
+    for (const run of unattributed.slice(0, UNATTRIBUTED_NAMED)) {
+      lines.push(`  - ${run.name}: run ${run.id} (${run.conclusion})`);
+    }
+    if (unattributed.length > UNATTRIBUTED_NAMED) {
+      lines.push(`  - and ${unattributed.length - UNATTRIBUTED_NAMED} older`);
+    }
+  }
+  return lines;
+}
+
 /** Did this run actually decide anything? */
 export function isVerdict(run) {
-  if (isDraftBranchRehearsalRun(run)) return false;
+  if (isNotAboutMain(run)) return false;
   return VERDICT_CONCLUSIONS.has(run?.conclusion);
 }
 
@@ -377,10 +584,19 @@ export function redWorkflows(runs, now = Date.now()) {
  * false all-clear.
  *
  * An active workflow with zero completed main runs is not applicable (for
- * example, a pull-request-only workflow) and is reported separately. A
- * nonempty run history with no success/failure verdict is unknown, never green.
- * The caller maps that thrown outcome to its distinct UNKNOWN exit code so it
- * cannot close a durable alarm.
+ * example, a pull-request-only workflow) and is reported separately. Any other
+ * history with no success/failure verdict is unknown, never green, and is
+ * returned by name in `unanswered` so the caller cannot close a durable alarm.
+ *
+ * ONE WORKFLOW WITHOUT AN ANSWER NEVER HIDES THE OTHERS (alert 467002,
+ * 2027-01-01). This threw on the first such workflow, so for three skipped runs
+ * of one listener the audit said COULD NOT TELL about every workflow in the
+ * repository and could not name the ones that were red.
+ *
+ * A merge-group listener run that answered the queue of another branch is
+ * returned in `setAside` and is in neither `runs` nor any count of verdicts;
+ * one that could not be tied to a queue is returned in `unattributed` and stays
+ * in `runs`, read as before (see `queueServedBy`).
  */
 export async function collectActiveWorkflowRuns(api, repository, branch) {
   const perPage = 100;
@@ -418,7 +634,14 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
 
   const runs = [];
   const notApplicable = [];
-  for (const workflow of workflows) {
+  const unanswered = [];
+  const setAside = [];
+  const unattributed = [];
+  // Read once, and only when a listener run is met. Unreadable attributes nothing.
+  let requestsRead = null;
+  const mergeGroupRequests = () =>
+    (requestsRead ??= readMergeGroupRequests(api, repository).catch(() => null));
+  const readOne = async (workflow) => {
     const workflowRuns = [];
     for (let page = 1; page <= maxRunPages; page += 1) {
       const payload = await api(
@@ -429,22 +652,49 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
         throw new Error(`completed runs for active workflow "${workflow.name}" were unreadable`);
       }
       const batch = payload.workflow_runs
-        .filter((run) => !isDraftBranchRehearsalRun(run))
+        .filter((run) => !isNotAboutMain(run))
         .map((run) => ({ ...run, name: workflow.name }));
-      workflowRuns.push(...batch);
+      for (const run of batch) {
+        if (!isMergeGroupListenerRun(run)) {
+          workflowRuns.push(run);
+          continue;
+        }
+        const served = queueServedBy(run, await mergeGroupRequests());
+        if (served && served.base !== branch) {
+          setAside.push({ ...run, servedQueue: served });
+          continue;
+        }
+        if (!served) unattributed.push(run);
+        workflowRuns.push(run);
+      }
       if (payload.workflow_runs.length < perPage) break;
     }
 
     if (workflowRuns.length === 0) {
       notApplicable.push(workflow);
-      continue;
+      return;
     }
-    if (!workflowRuns.some(isVerdict)) {
-      throw new Error(`active workflow "${workflow.name}" has no completed verdict on ${branch}`);
+    // Runs that were all ended early are an answer about this workflow (it is
+    // starved: lib/redWorkflowFacts.mjs), and never hide the others (2026-12-31).
+    if (
+      !workflowRuns.some(isVerdict) &&
+      workflowRuns.filter((run) => run?.conclusion === 'cancelled').length < 3
+    ) {
+      unanswered.push(workflow);
+      return;
     }
     runs.push(...workflowRuns);
-  }
+  };
+  // Eight at a time (2026-12-31): one by one took five of the job's six minutes.
+  const waiting = [...workflows];
+  const reader = async () => {
+    while (waiting.length) await readOne(waiting.shift());
+  };
+  await Promise.all(Array.from({ length: 8 }, reader));
 
-  runs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  return { workflows, notApplicable, runs };
+  const newestFirst = (a, b) => new Date(b.created_at) - new Date(a.created_at);
+  runs.sort(newestFirst);
+  setAside.sort(newestFirst);
+  unattributed.sort(newestFirst);
+  return { workflows, notApplicable, unanswered, runs, setAside, unattributed };
 }

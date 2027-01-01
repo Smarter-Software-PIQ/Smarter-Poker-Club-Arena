@@ -23,9 +23,7 @@ describe('club MTT creator contract', () => {
     // The engine opens ONE period the moment the rebuy period closes
     // (TournamentManagerBase.triggerAddOnPeriod). "1 Minute After Rebuy Period"
     // read as a delay, so the pinned copy now says what happens.
-    expect(modal).toContain(
-      'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
-    );
+    expect(modal).toContain('One 60-Second Period When The Rebuy Period Closes');
     expect(modal).not.toContain('1 Minute After Rebuy Period');
     expect(modal).toContain('Play Pauses After The Current Hand');
     expect(modal).toContain('No Rake');

@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -49,6 +50,16 @@ export class PromoStory {
   ) {}
 
   static start(migrationSuffixes: string[], neighbours = ''): PromoStory {
+    const story = PromoStory.empty();
+    story.play(readFileSync(join(FIXTURES, 'production-2026-12-24.sql'), 'utf8'));
+    story.play(readFileSync(join(FIXTURES, 'story.sql'), 'utf8'));
+    if (neighbours) story.play(neighbours);
+    for (const suffix of migrationSuffixes) story.migrate(suffix);
+    return story;
+  }
+
+  /** The same throwaway server with nothing in it yet. */
+  static empty(): PromoStory {
     if (!PG_BIN) throw new Error('PostgreSQL binaries are required for this law');
     const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
     for (const key of Object.keys(env)) if (key.startsWith('PG')) delete env[key];
@@ -67,10 +78,6 @@ export class PromoStory {
         'start',
       ])
     );
-    story.play(readFileSync(join(FIXTURES, 'production-2026-12-24.sql'), 'utf8'));
-    story.play(readFileSync(join(FIXTURES, 'story.sql'), 'utf8'));
-    if (neighbours) story.play(neighbours);
-    for (const suffix of migrationSuffixes) story.migrate(suffix);
     return story;
   }
 
@@ -116,6 +123,39 @@ export class PromoStory {
     const run = this.psql(sql);
     if (run.status !== 0) throw new Error(`psql failed (${run.status}): ${run.stderr}`);
     return run.stdout.trim();
+  }
+
+  /** What a second session answers to `second` while `first` is done but not committed. */
+  during(first: string, second: string): string {
+    const other = [
+      `${PG_BIN}/psql -X -qAt -v ON_ERROR_STOP=1 -h ${this.socket}`,
+      `-p ${SCRATCH_POSTGRES_PORT} -U postgres -d postgres -c '${second}' 2>&1`,
+    ].join(' ');
+    return this.play(`begin;\n${first}\n\\! ${other}\nrollback;`);
+  }
+
+  /**
+   * Two sessions at once: `second` starts after `first` and may wait for it, and `rest` runs half a
+   * second later in the session of `first`. What each said, and `done` for one that was not refused.
+   */
+  crossing(first: string, second: string, rest: string): { first: string; second: string } {
+    const said = join(this.dir, 'second.out');
+    const other = [
+      `(${PG_BIN}/psql -X -qAt -v ON_ERROR_STOP=1 -h ${this.socket}`,
+      `-p ${SCRATCH_POSTGRES_PORT} -U postgres -d postgres -c "set deadlock_timeout = '20s'; ${second}"`,
+      `&& echo done; echo '[ended]') > ${said} 2>&1 &`,
+    ].join(' ');
+    writeFileSync(said, '');
+    const refused = this.refusal(
+      `set deadlock_timeout = '200ms'; begin;\n${first}\n\\! ${other}\nselect pg_sleep(0.5);\n${rest}\ncommit;`
+    );
+    // The second session ends as soon as the first lets go. Its words are read once it has ended: a
+    // part of them was read as the whole on a busy machine (2027-01-01).
+    const words = () => readFileSync(said, 'utf8').trimEnd();
+    for (let tries = 0; tries < 600 && !words().endsWith('[ended]'); tries++)
+      this.play('select pg_sleep(0.05)');
+    if (!words().endsWith('[ended]')) throw new Error(`the second session never ended: ${words()}`);
+    return { first: refused ?? 'done', second: words().slice(0, -'[ended]'.length).trim() };
   }
 
   /** The database's own refusal, or null when it allowed the statement. */

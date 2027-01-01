@@ -1,0 +1,7 @@
+{
+  "class": "prices-the-call",
+  "why": "the realised equity against the callable chips: a call worth more than nothing is a call",
+  "file": "HorseHoldemV66RaisedOnePairIsPriced.ts",
+  "fn": "v66RaisedOnePairPricedVerdict",
+  "quote": "decision: evCall > EPS ? 'call' : 'fold',"
+}

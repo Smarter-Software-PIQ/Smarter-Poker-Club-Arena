@@ -1,0 +1,164 @@
+/* #ClubArenaConsole Phase 19 Player-To-Host 4K Smart TV Clock Bounty Row (flat engraved glass, zero :hover, zero self-drawn tile frames) */
+.card {
+  width: 100%;
+  margin: 12px 0 6px;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  background: rgba(6, 13, 26, 0.88);
+  border-top: 1px solid rgba(56, 189, 248, 0.28);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  border-left: 2px solid #38bdf8;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cardCompact {
+  margin: 10px 0 4px;
+  padding: 11px 13px;
+  gap: 8px;
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.badgeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tvIconWrap {
+  width: 26px;
+  height: 26px;
+  background: #0b1324;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #38bdf8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+}
+
+.heading {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.32;
+}
+
+.copy {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.primaryBtn,
+.secondaryBtn {
+  min-height: 44px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+.primaryBtn {
+  background: #1d4ed8;
+  border: 1px solid #38bdf8;
+  color: #f8fafc;
+}
+
+.primaryBtn:active {
+  background: #1e40af;
+}
+
+.secondaryBtn {
+  background: #0b1324;
+  border: 1px solid rgba(56, 189, 248, 0.44);
+  color: #e2e8f0;
+}
+
+.secondaryBtn:active {
+  background: rgba(56, 189, 248, 0.14);
+  color: #f8fafc;
+}
+
+.primaryBtn:focus-visible,
+.secondaryBtn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.fallbackWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fallbackNote {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.fallbackInput {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: #060d1a;
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+.icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .actions {
+    flex-direction: column;
+  }
+
+  .primaryBtn,
+  .secondaryBtn {
+    width: 100%;
+  }
+}

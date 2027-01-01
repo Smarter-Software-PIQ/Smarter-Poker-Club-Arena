@@ -64,9 +64,6 @@ const FRIEND_TABS: Array<{ id: FriendsTab; label: string }> = [
   { id: 'challenges', label: 'Challenges' },
 ];
 
-const FR_CACHE_PREFIX = 'fr_cache_v2_';
-const FR_CACHE_TS_PREFIX = 'fr_cache_v2_ts_';
-const FR_CACHE_TTL = 5 * 60 * 1000;
 const FRIENDS_PAGE_SIZE = 40;
 const SOCIAL_GRAPH_FETCH_SIZE = 500;
 
@@ -105,39 +102,6 @@ function getFriendsTab(value: string | null): FriendsTab {
   if (value === 'pending') return 'requests';
   if (value === 'recent') return 'activity';
   return FRIEND_TABS.some((tab) => tab.id === value) ? (value as FriendsTab) : 'friends';
-}
-
-function getCachedFriends(userId: string): Friend[] | null {
-  try {
-    const tsRaw = sessionStorage.getItem(FR_CACHE_TS_PREFIX + userId);
-    if (tsRaw && Date.now() - Number.parseInt(tsRaw, 10) > FR_CACHE_TTL) {
-      sessionStorage.removeItem(FR_CACHE_PREFIX + userId);
-      sessionStorage.removeItem(FR_CACHE_TS_PREFIX + userId);
-      return null;
-    }
-    const raw = sessionStorage.getItem(FR_CACHE_PREFIX + userId);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function setCachedFriends(userId: string, data: Friend[]) {
-  try {
-    /* The cache keeps who your friends are, never who was online when it was
-       written: an answer up to FR_CACHE_TTL old would show a stale "online"
-       until the presence door is re-asked. Restored rows start offline and
-       light up from the live answer (2026-10-05 audit). */
-    const withoutPresence = data.map((friend) => ({
-      ...friend,
-      source_online: false,
-      is_online: false,
-    }));
-    sessionStorage.setItem(FR_CACHE_PREFIX + userId, JSON.stringify(withoutPresence));
-    sessionStorage.setItem(FR_CACHE_TS_PREFIX + userId, String(Date.now()));
-  } catch {
-    // A full session cache must never block the live friends experience.
-  }
 }
 
 export default function FriendsPage() {
@@ -212,17 +176,8 @@ export default function FriendsPage() {
       setLoading(false);
       return;
     }
-    const cached = getCachedFriends(user.id);
-    if (cached && cached.length > 0) {
-      setFriends(cached);
-      setConnectionDiagnostics({
-        unavailableProfiles: cached.filter((friend) => !friend.profile_available).length,
-      });
-      hasDataRef.current = true;
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+    // A cached name can outlive the profile's listing eligibility.
+    setLoading(true);
   }, [user?.id]);
 
   /* THE SKELETON WAITS FOR THE ANSWER, NOT FOR A CLOCK (2026-09-05).
@@ -403,7 +358,7 @@ export default function FriendsPage() {
               retryFetch(
                 () =>
                   supabase
-                    .from('profiles')
+                    .from('ca_listed_profiles')
                     /* Public columns only: a friend's last-seen time is
                        theirs (ruling 25). Online-now comes from the presence
                        door below. */
@@ -413,9 +368,12 @@ export default function FriendsPage() {
               )
             )
           );
-          const presence = await readPresence(allProfileIds);
           for (const batch of batches) {
             if (batch.error) throw batch.error;
+          }
+          const listedIds = batches.flatMap((batch) => (batch.data || []).map((p) => p.id));
+          const presence = await readPresence(listedIds);
+          for (const batch of batches) {
             for (const profile of batch.data || []) {
               profileMap.set(profile.id, {
                 ...(profile as SocialGraphProfile),
@@ -437,7 +395,13 @@ export default function FriendsPage() {
 
         [...sentMapped, ...receivedMapped].forEach((friendship) => {
           if (!friendship.friendId || unique.has(friendship.friendId)) return;
-          const resolved = resolveSocialProfile(profileMap.get(friendship.friendId));
+          const profile = profileMap.get(friendship.friendId);
+          if (!profile) return;
+          // A listed profile missing its handle remains removable without creating
+          // a result for any unlisted account.
+          const resolved = resolveSocialProfile(
+            profile.alias || profile.username || profile.display_name ? profile : null
+          );
           unique.set(friendship.friendId, {
             id: friendship.id,
             user_id: friendship.friendId,
@@ -452,7 +416,6 @@ export default function FriendsPage() {
         if (!isCurrent()) return;
         const nextFriends = Array.from(unique.values());
         setFriends(nextFriends);
-        setCachedFriends(targetUserId, nextFriends);
         setConnectionDiagnostics({
           unavailableProfiles: nextFriends.filter((friend) => !friend.profile_available).length,
         });
@@ -465,7 +428,7 @@ export default function FriendsPage() {
         hasDataRef.current = true;
         setPendingRequests(
           pendingRows
-            .filter((request) => request.user_id)
+            .filter((request) => request.user_id && profileMap.has(request.user_id))
             .map((request) => {
               const requestUserId = request.user_id as string;
               const resolved = resolveSocialProfile(profileMap.get(requestUserId));

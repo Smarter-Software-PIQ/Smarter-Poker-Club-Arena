@@ -1,0 +1,18 @@
+---
+group: Over-Bluffing And Preflop In PLO5
+options:
+  [omahaRiverBluffIsPricedOnPeopleFolds, omahaAcesReraiseWhenCommitted, omahaOpponentLifetimeHud]
+guards:
+  [
+    anOmahaRiverBluffRespectsSharedStationAndPlo5SelfBlockedAces.law.test.ts,
+    anOmahaAcesReraiseWhenCommitted.law.test.ts,
+  ]
+---
+
+### PLO5 River Bluff Into Shared Sticky Caller And Self-Blocked Aces Four-Bet Jam (omahaRiverBluffIsPricedOnPeopleFolds, omahaAcesReraiseWhenCommitted, omahaOpponentLifetimeHud, PR #15106)
+
+- Symptom: across a 24-hour `$1/$2` PLO5 cash sample (`415` hands, `2,793` decisions), Horses fired full-pot and three-quarter-pot river bluffs (`omaha_river_bluff_roll_priced`, `omaha_river_open_bet`) with `eq = 0.25` to `0.50` made showdown hands (`KK`, two pair, trips) directly into a known loose sticky caller whose shared lifetime fold-to-bet was `25%` and VPIP was `78%` (Hands `#63776277` `-228.5 bb`, `#63792429` `-157 bb`, `#63730377` `-59 bb`); and preflop `omaha_aces_committed_reraise` re-potted `4`-bets and `5`-bets at `> 220 bb` effective with triple-suited and quad-suited PLO5 Aces (`maxSuitCount >= 3`, holding `3` or `4` cards of one suit and burning its own flush outs) when calling had already been priced (Hands `#63737812` `-299 bb`, `#63775080` `-185 bb`, `#63740391` `-155 bb`, `#63732516` `-137 bb`).
+- Why and how it got there: (K4 / K7) `HorseOmahaRiverOpeningBet.ts` (`riverBluffPeopleFoldRate`, PR `#12437`) read only `decisionPerPlayerRiverFoldRate` (per-worker river-only observations) plus the population prior `peoplePriorRiverFoldRate`, ignoring the durable cross-worker shared ledger `decisionOpponentKnowledge` (`omaha.cash.foldToBet` and `omaha.cash.vpip`), and allowed `eq >= 0.25` showdown hands to convert into pot-sized bluffs against a verified sticky caller. Separately, `HorseOmahaAcesCommittedReraise.ts` (`omahaAcesCommittedReraiseRule`, PR `#12423`) evaluated PLO4 and PLO5 Aces identically without checking `hero.holeCards.length === 5` suit self-blocking (`maxSuitCount >= 3`) or deep-stack (`effBb > 220`) `4`-bet/`5`-bet escalation (`raises >= 3` / `raises >= 4`).
+- Fix: `HorseOmahaRiverOpeningBet.ts` shrinks the river bluff fold-rate estimate toward the defender's shared `omaha.cash.foldToBet` (`shrinkToPrior` with prior weight `12`) plus a continuous high-VPIP sticky discount (`omaha.cash.vpip > 0.58`), and returns `{ bet: false }` on bluff rolls when `eq >= 0.25` faces an observed loose-sticky caller (`foldToBet <= 0.34` over `>= 10` opportunities or `vpip >= 0.62` over `>= 20` hands with `foldToBet <= 0.40`). `HorseOmahaAcesCommittedReraise.ts` keeps `omahaAcesCommittedSpot` unchanged for shadow-stage parity while `omahaAcesCommittedReraiseRule` preserves the incoming `call` (instead of escalating to a `4`-bet/`5`-bet jam) in PLO5 when `maxSuitCount >= 3` faces `raises >= 3` or when non-double-suited PLO5 Aces face `raises >= 4` at `effBb > 220`.
+- Guard: `anOmahaRiverBluffRespectsSharedStationAndPlo5SelfBlockedAces.law.test.ts` runs `HorseLogic.decide` across concrete audited PLO5 nodes, proving that a sticky shared profile suppresses `eq >= 0.25` river bluffs while an average population profile preserves priced river bluffs, and proving that triple-suited/quad-suited PLO5 Aces flat `3`-bets/`4`-bets while clean double-suited PLO5 Aces continue to re-raise; `anOmahaAcesReraiseWhenCommitted.law.test.ts` pins all `25` committed-Aces invariants.
+- Gap (open): PLO6 (`holeCards.length === 6`) has even stronger suit self-blocking geometry on `3`-of-a-suit and `4`-of-a-suit Aces; extending the self-blocked Aces escalation guard to PLO6 deep-stack `4`-bet pots should be evaluated once PLO6 cash volume warrants its own fixture.

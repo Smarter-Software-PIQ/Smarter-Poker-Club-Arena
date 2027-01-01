@@ -90,13 +90,21 @@
 /* ---- The recovery notices: chrome ledger rows with a chrome key. */
 .tournament-details.arena-workspace .tournament-recovery-notice.arena-ledger-row {
   flex: 0 0 auto;
-  margin: 6px max(6px, calc((100% - 1040px) / 2)) 0;
+  /* Either notice can precede the mast. Leave the pinned 44px exit
+     its own column with 6px on both sides, even when text wraps. */
+  margin: 6px max(56px, calc((100% - 1040px) / 2)) 0 max(6px, calc((100% - 1040px) / 2));
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   padding: 6px 8px 6px 12px;
   color: #ff5b6e;
   font:
     700 14px/1.3 'Arial Narrow',
     Arial,
     sans-serif;
+}
+.tournament-details.arena-workspace .tournament-recovery-notice.arena-ledger-row > p {
+  flex: 1 1 90px;
+  min-width: 0;
 }
 .tournament-details.arena-workspace
   .tournament-recovery-notice.tournament-recovery-notice--next-game.arena-ledger-row {

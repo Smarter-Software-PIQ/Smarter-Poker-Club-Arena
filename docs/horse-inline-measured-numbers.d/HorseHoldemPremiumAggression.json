@@ -1,6 +1,13 @@
 {
   "source": "src/engine/HorseHoldemPremiumAggression.ts",
   "rules": {
-    "POSTFLOP_JAM_STACK_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+    "POSTFLOP_JAM_STACK_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "PREMIUM_WIDE_THREE_BET_MIN_RATE": "verified shared-memory wide 3-bettor rate floor (0.11) preserving priced IP strong-broadway calls",
+    "PREMIUM_TIGHT_THREE_BET_MAX_RATE": "verified shared-memory tight 3-bettor ceiling (0.045) preserving reference AKo/QQ calls against unpriced 4-bet/5-bet overrides",
+    "PREMIUM_DEFAULT_THREE_BET_PRIOR": "fallback Hold'em 3-bet prior bound (0.07) used only when peopleAverageOf returns null",
+    "PREMIUM_DEFAULT_CASH_PFR_PRIOR": "fallback 2-card NLH cash PFR prior bound (0.16) used only when peopleAverageOf returns null",
+    "PREMIUM_DEFAULT_CASH_VPIP_PRIOR": "fallback 2-card NLH cash VPIP prior bound (0.35) used only when peopleAverageOf returns null",
+    "PREMIUM_CASH_DEEP_5BET_MIN_HERO_STACK_SHARE": "minimum call share of Hero total stack (0.50) classifying a cash 5-bet wager for deep re-promotion suppression",
+    "PREMIUM_CASH_DEEP_5BET_NIT_MAX_3BET": "verified shared-memory tight 3-bettor ceiling (0.055) suppressing QQ and AKs re-promotion against 165bb+ cash 5-bet jams"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "path": "src/pages/KingsWeeklyRakeback.tsx",
+  "why": "The weekly rakeback programme Dan runs for Kings Club, paid by that club.",
+  "standaloneGets": "Rakeback at the rates its owner sets for his own players and agents.",
+  "asks": {
+    "uses: KINGS_CLUB_UUID": 1
+  }
+}

@@ -34,6 +34,16 @@ export function validMultiwayRiverState(value: unknown): value is MultiwayRiverR
     )
   );
 }
+export function cloneMultiwayRiverState(
+  state?: MultiwayRiverReadState | null
+): MultiwayRiverReadState {
+  if (!state) return { entries: [], overflow: false };
+  return {
+    entries: state.entries.map((e) => [e[0], e[1], e[2], e[3], e[4]]),
+    overflow: state.overflow,
+  };
+}
+
 export function mergeMultiwayRiverStates(
   a: MultiwayRiverReadState | undefined,
   b: MultiwayRiverReadState | undefined,
@@ -42,7 +52,7 @@ export function mergeMultiwayRiverStates(
   if (!b) return a;
   if (!validMultiwayRiverState(b)) return a && validMultiwayRiverState(a) ? a : undefined;
   if (a && !validMultiwayRiverState(a)) return undefined;
-  const out: MultiwayRiverReadState = structuredClone(a ?? { entries: [], overflow: false });
+  const out: MultiwayRiverReadState = cloneMultiwayRiverState(a);
   out.overflow ||= b.overflow;
   for (const [key, n, folds, pressure, bets] of b.entries) {
     const row = out.entries.find((e) => e[0] === key);
