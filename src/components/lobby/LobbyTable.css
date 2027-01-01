@@ -646,6 +646,24 @@ abbr.lt-variant[title] {
 .lt-fav.is-on {
   color: #92dfff;
 }
+/* The chrome bell on a starred scheduled tournament: "you will be reminded".
+   Here it rides the star's upper right corner and scales with the star. On
+   the illustrated tournament rows, which is every scheduled tournament that is
+   not a satellite, PremiumMttRows.css stands it beside the star at full size. */
+.lt-fav__mark {
+  position: relative;
+  display: inline-flex;
+  line-height: 0;
+}
+.lt-fav__bell {
+  position: absolute;
+  top: -26%;
+  right: -20%;
+  width: 60%;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #000c);
+}
 
 /* Direct lobby row Invite To Game button (Spin, SNG, Satellite) */
 .lt-invite-btn {
