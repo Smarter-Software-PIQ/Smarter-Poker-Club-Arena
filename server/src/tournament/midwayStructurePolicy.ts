@@ -94,11 +94,19 @@ export function withMidwayStructure<T extends Record<string, unknown>>(
     const existing = Number(value);
     return Number.isFinite(existing) && existing > 0 ? existing : free ? 1 : netEntry + entryFee;
   };
+  // THE OWNER'S WEEKLY SHEET PRICES ITS OWN BOUNTY (2027-01-01). Rounding up to
+  // a five is for a percentage bounty nobody priced. The 5 Chip Bounty is
+  // authored at 2; rounded to 5 it was more than its 4.50 net entry, this
+  // function threw, and the event was never posted.
+  const weeklyTerms = authored.midwayWeeklyTerms as Record<string, unknown> | undefined;
+  const authoredBounty = Number(weeklyTerms?.bounty_amount);
   const roundedBounty = smallBounty
     ? 2
-    : fixedBounty
-      ? Math.ceil(Number(row.bounty_amount) / 5) * 5
-      : Number(row.bounty_amount);
+    : fixedBounty && authoredBounty > 0
+      ? authoredBounty
+      : fixedBounty
+        ? Math.ceil(Number(row.bounty_amount) / 5) * 5
+        : Number(row.bounty_amount);
   if (
     fixedBounty &&
     (!Number.isFinite(netEntry) ||
