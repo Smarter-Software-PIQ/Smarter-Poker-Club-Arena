@@ -67,6 +67,7 @@ import { reportError } from '../../utils/errorReporter';
 
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { titleCase } from '../../utils/titleCase';
+import { clubNameProblem, isGeneratedClubName } from '../../utils/clubName';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { uuid } from '../../utils/uuid';
@@ -237,8 +238,9 @@ export default function CreateClubModal({
   if (accountRef.current.id !== (user?.id ?? null)) {
     accountRef.current = { id: user?.id ?? null, generation: accountRef.current.generation + 1 };
   }
-  const defaultName = `Poker Club ${creationRequestIdRef.current.slice(0, 8)}`;
-  const effectiveName = clubName.trim() || defaultName;
+  /* The owner names the club. Nothing is filled in for a blank name. */
+  const effectiveName = clubName.trim();
+  const nameProblem = clubNameProblem(clubName);
   const eligibilitySequenceRef = useRef(0);
   const availabilitySequenceRef = useRef(0);
   const logoSequenceRef = useRef(0);
@@ -361,7 +363,9 @@ export default function CreateClubModal({
         // Browser storage is untrusted. Preserve a valid operation identity
         // without admitting malformed display values into controlled inputs.
         const draft = {
-          name: typeof fields.name === 'string' ? fields.name : '',
+          // An older version saved the name it had made up. That is not the owner's.
+          name:
+            typeof fields.name === 'string' && !isGeneratedClubName(fields.name) ? fields.name : '',
           description: typeof fields.description === 'string' ? fields.description : '',
           isPublic: typeof fields.isPublic === 'boolean' ? fields.isPublic : true,
           requiresApproval:
@@ -485,7 +489,7 @@ export default function CreateClubModal({
 
   useEffect(() => {
     const sequence = ++availabilitySequenceRef.current;
-    if (!isOpen || !user?.id || effectiveName.length < 3) {
+    if (!isOpen || !user?.id || nameProblem) {
       setNameStatus('idle');
       return;
     }
@@ -503,7 +507,7 @@ export default function CreateClubModal({
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [effectiveName, isOpen, user?.id, isMounted]);
+  }, [effectiveName, nameProblem, isOpen, user?.id, isMounted]);
 
   useEffect(() => {
     if (!isOpen || !user?.id) return;
@@ -618,8 +622,8 @@ export default function CreateClubModal({
         : matchedRecovered;
       if (!isCurrent()) return;
       if (!existing) {
-        if (effectiveName.length < 3) {
-          toast.error('Club name must be at least 3 characters');
+        if (nameProblem) {
+          toast.error(nameProblem);
           return;
         }
         if (!logoPreview) {
@@ -684,7 +688,7 @@ export default function CreateClubModal({
           );
           return;
         }
-        // Persist before the first write, including untouched defaults.
+        // Persist before the first write.
         try {
           window.localStorage.setItem(
             createDraftKeyFor(ownerId),
@@ -900,7 +904,7 @@ export default function CreateClubModal({
     !isOptimizingLogo &&
     hasAgreed &&
     (hasRecoveredCreation ||
-      (effectiveName.length >= 3 &&
+      (!nameProblem &&
         !!logoPreview &&
         nameStatus === 'available' &&
         allowance?.canCreate === true));
@@ -1011,9 +1015,35 @@ export default function CreateClubModal({
                   )}
 
                   <p className={`sc-copy sc-copy--center ${styles.copy}`}>
-                    Your Club Starts With Ready-Made Defaults. Create It, Send Your Link, And Invite
-                    Friends.
+                    Name Your Club, Create It, Send Your Link, And Invite Friends. Everything Else
+                    Starts With Ready-Made Defaults.
                   </p>
+
+                  {/* ── The name, in a groove cut into the glass. It is the one thing
+                   only the owner can supply, so it is never behind Customize. ── */}
+                  <div className={styles.field} style={revealStyle(0)}>
+                    <label className="sc-label sc-ink--blue" htmlFor="new-club-name">
+                      Club Name
+                    </label>
+                    <input
+                      id="new-club-name"
+                      type="text"
+                      className={styles.input}
+                      placeholder="Name Your Club"
+                      aria-describedby="new-club-name-help"
+                      aria-required="true"
+                      value={clubName}
+                      onChange={(e) => {
+                        manuallyEditedNameRef.current = true;
+                        setClubName(e.target.value);
+                      }}
+                      maxLength={30}
+                      autoComplete="off"
+                    />
+                    <p id="new-club-name-help" className={`sc-copy ${styles.copy}`}>
+                      Players Find Your Club By This Name. You Can Change It Later.
+                    </p>
+                  </div>
 
                   <section
                     className={styles.welcomeSummary}
@@ -1033,9 +1063,6 @@ export default function CreateClubModal({
                     </p>
                   </section>
 
-                  <p id="new-club-default-name" className={`sc-copy ${styles.copy}`}>
-                    Your Default Name Is {titleCase(defaultName)}. Rename It Under Customize Club.
-                  </p>
                   <button
                     type="button"
                     className={`${styles.word} sc-ink--blue`}
@@ -1046,27 +1073,6 @@ export default function CreateClubModal({
                     {customizing ? 'Hide Customization' : 'Customize Club (Optional)'}
                   </button>
                   <div id="new-club-customization" hidden={!customizing}>
-                    {/* ── The name, in a groove cut into the glass ─────────────── */}
-                    <div className={styles.field} style={revealStyle(0)}>
-                      <label className="sc-label sc-ink--blue" htmlFor="new-club-name">
-                        Club Name
-                      </label>
-                      <input
-                        id="new-club-name"
-                        type="text"
-                        className={styles.input}
-                        placeholder="Name Your Club"
-                        aria-describedby="new-club-default-name"
-                        value={clubName}
-                        onChange={(e) => {
-                          manuallyEditedNameRef.current = true;
-                          setClubName(e.target.value);
-                        }}
-                        maxLength={30}
-                        autoComplete="off"
-                      />
-                    </div>
-
                     <div className={styles.field} style={revealStyle(1)}>
                       <label className="sc-label sc-ink--blue" htmlFor="new-club-description">
                         Description (Optional)
@@ -1296,7 +1302,10 @@ export default function CreateClubModal({
                   Retry Club Creation Status
                 </button>
               )}
-              {!hasRecoveredCreation && nameStatus !== 'idle' && (
+              {!hasRecoveredCreation && !createdRescueReceipt && nameProblem && (
+                <span className="sc-ink--silver">{nameProblem}</span>
+              )}
+              {!hasRecoveredCreation && !nameProblem && nameStatus !== 'idle' && (
                 <span className={NAME_STATUS_INK[nameStatus]}>{NAME_STATUS_TEXT[nameStatus]}</span>
               )}
             </p>

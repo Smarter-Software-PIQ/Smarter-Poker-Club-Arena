@@ -439,16 +439,13 @@ export default function ClubMembersPage() {
   }, [members, liveStates, onlineLocations, attentionNow]);
   const [liveFilter, setLiveFilter] = useState<LiveFilter | null>(null);
   const [sessionSort, setSessionSort] = useState<SessionSort | null>(null);
-  const liveCounts = useMemo(
-    () => liveFilterCounts(members, liveStates, attention),
-    [members, liveStates, attention]
-  );
+  const liveCounts = useMemo(() => liveFilterCounts(members, liveStates), [members, liveStates]);
   const shownMembers = useMemo(() => {
-    const kept = filterByLive(orderedMembers, liveFilter, liveStates, attention);
+    const kept = filterByLive(orderedMembers, liveFilter, liveStates);
     return sessionSort && !searchQuery.trim()
       ? orderBySessionResult(kept, liveStates, sessionSort)
       : (kept as RosterMember[]);
-  }, [orderedMembers, liveFilter, liveStates, attention, sessionSort, searchQuery]);
+  }, [orderedMembers, liveFilter, liveStates, sessionSort, searchQuery]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -2347,7 +2344,7 @@ export const MemberRow = memo(function MemberRow({
   locationsShown?: boolean;
   /** The viewer is listed the whole club's locations, not a downline's. */
   wholeClub?: boolean;
-  /** The card's Needs Attention tags (src/lib/rosterAttention.ts), as one key. */
+  /** The card's tags (src/lib/rosterAttention.ts), as one key. */
   attention?: string;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
   /** Opens the table an online member is watching. */
