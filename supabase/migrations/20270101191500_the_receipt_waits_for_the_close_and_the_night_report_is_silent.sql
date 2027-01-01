@@ -1,13 +1,10 @@
--- 20270101191500_a_report_never_repeats_what_the_door_held.sql
+-- 20270101191500_the_receipt_waits_for_the_close_and_the_night_report_is_silent.sql
 --
--- A REPORT NEVER REPEATS WHAT THE DOOR HELD (2027-01-01). Installs after
+-- THE RECEIPT WAITS FOR THE CLOSE, AND THE NIGHT REPORT IS SILENT (2027-01-01). Installs after
 -- 20270101190500_the_monday_close_is_judged_when_it_is_finished, and refuses without it.
 --
--- WHAT WAS TRUE. A money finding now proves itself before he hears of it. Three
+-- WHAT WAS TRUE. A money finding now proves itself before he hears of it. Two
 -- reports went round that:
---   reliability_owner_money_summary, 8 AM, 17 sent since December 1. It lists every
---     critical money alert. On December 28 it repeated the false Monday close check, and
---     on January 1 the false promo leak and the false Diamond balance.
 --   fn_ca_daily_attestation, 12:10 AM, 32 sent. 14 said "all green" and 18 "attention
 --     needed", which was a count of open incidents, held and unproven ones included.
 --   fn_weekly_accounting_owner_summary_tick, Mondays at 4:30 AM, first due January 4.
@@ -16,7 +13,6 @@
 --     at 4:30 it would have said "Weekly Close Needs Attention" every time.
 --
 -- WHAT THIS CHANGES (no chips, no Diamonds, no players):
---   An alert whose finding the door kept for the agents is not in the 8 AM list.
 --   The attestation files a finding when ledger writes failed, the chain of rows is
 --     broken or chips moved unclassified, and is otherwise silent.
 --   The receipt is sent once per union and week, when the union's run is complete and
@@ -29,11 +25,9 @@
 -- The receipt is his bell, once a week. The week of December 21 to 27 is marked as closed
 -- before it, so no late receipt is sent for it.
 --
--- @replaces-md5: smarter_private.reliability_owner_hears(uuid)=67ea324786cb5b0d2bce09c606737f96
 -- @replaces-md5: public.fn_ca_daily_attestation()=124ba38b7f5e42164770d543c4a5fb8b
 -- @replaces-md5: public.fn_weekly_accounting_owner_summary_tick()=a8eb9e590a1f03048f01b8fbab271b3b
 -- @replaces-md5: smarter_private.weekly_close_tick(timestamptz,boolean,boolean,uuid)=89181b47a7f543fca7e17bd67462e7b5
--- @live-proof: md5(pg_get_functiondef('smarter_private.reliability_owner_hears(uuid)'::regprocedure)) = '474233e0537d8d8b65685e51b5563ca4'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_daily_attestation()'::regprocedure)) = '4846e888393192e70ee63cb0025cebd7'
 -- @live-proof: md5(pg_get_functiondef('public.fn_weekly_accounting_owner_summary_tick()'::regprocedure)) = 'ef31e6fe21f8bd9a819774b26baeb9b4'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.weekly_close_tick(timestamptz,boolean,boolean,uuid)'::regprocedure)) = '77faa40ffc2f030544b98ad440e3ecbf'
@@ -46,67 +40,19 @@ DO $pre$
 DECLARE r record;
 BEGIN
   IF to_regprocedure('smarter_private.weekly_close_part_now(uuid,timestamptz,text)') IS NULL THEN
-    RAISE EXCEPTION 'A_REPORT_NEVER_REPEATS_WHAT_THE_DOOR_HELD_20270101: install 20270101190500_the_monday_close_is_judged_when_it_is_finished first';
+    RAISE EXCEPTION 'THE_RECEIPT_WAITS_FOR_THE_CLOSE_20270101: install 20270101190500_the_monday_close_is_judged_when_it_is_finished first';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('smarter_private.reliability_owner_hears(uuid)', '67ea324786cb5b0d2bce09c606737f96'),
     ('public.fn_ca_daily_attestation()', '124ba38b7f5e42164770d543c4a5fb8b'),
     ('public.fn_weekly_accounting_owner_summary_tick()', 'a8eb9e590a1f03048f01b8fbab271b3b'),
     ('smarter_private.weekly_close_tick(timestamptz,boolean,boolean,uuid)', '89181b47a7f543fca7e17bd67462e7b5')
   ) AS installed(signature, pre) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pre THEN
-      RAISE EXCEPTION 'A_REPORT_NEVER_REPEATS_WHAT_THE_DOOR_HELD_20270101: pre-image drift on %', r.signature;
+      RAISE EXCEPTION 'THE_RECEIPT_WAITS_FOR_THE_CLOSE_20270101: pre-image drift on %', r.signature;
     END IF;
   END LOOP;
 END
 $pre$;
-
--- True only when every source of the alert is a finding the door read and kept for the
--- agents. One that was sent, is still waiting, or never came to the door is not held.
-CREATE OR REPLACE FUNCTION smarter_private.ca_money_finding_is_held(p_incident_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  WITH alert AS (
-    SELECT i.fingerprint, i.opened_at FROM smarter_private.reliability_incidents i WHERE i.id = p_incident_id
-  ), member AS (
-    SELECT m.member_key AS k, a.opened_at, substring(m.member_key FROM '([0-9a-f]{8}-[0-9a-f-]{27})$')::uuid AS id
-      FROM alert a JOIN smarter_private.reliability_alert_members m ON m.fingerprint = a.fingerprint AND m.last_firing_at >= a.opened_at
-  ), finding AS (
-    SELECT m.k, CASE
-        WHEN starts_with(m.k, 'drift-incidents:') THEN ARRAY[m.id]
-        WHEN starts_with(m.k, 'financial-alerts:drift_incident:') THEN ARRAY(SELECT f.context ->> 'incident_id' FROM public.financial_alerts f WHERE f.id = m.id)::uuid[]
-        -- The agents' own alerts that stand beside a finding.
-        ELSE ARRAY(SELECT d.id FROM public.ca_drift_incidents d WHERE d.last_seen_at >= m.opened_at - interval '5 minutes' AND d.source = CASE
-            WHEN starts_with(m.k, 'promo-leak-watch:') THEN 'promo_job:untracked_leak'
-            WHEN starts_with(m.k, 'weekly-payout:close-check-ran:') THEN 'weekly-close:not_running'
-            WHEN starts_with(m.k, 'weekly-payout:close-check:') THEN 'weekly-close:' || substring(m.k FROM ':([a-z_]+)$') END) END AS ids
-      FROM member m
-  )
-  SELECT COALESCE(bool_and(COALESCE((SELECT bool_and(r.verdict IS NOT DISTINCT FROM 'agents')
-                                       FROM smarter_private.ca_money_second_readings r WHERE r.incident_id = ANY (f.ids)), false)), false)
-    FROM finding f;
-$function$;
-REVOKE ALL ON FUNCTION smarter_private.ca_money_finding_is_held(uuid) FROM PUBLIC, anon, authenticated;
-
-CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(p_incident_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE
- SET search_path TO 'pg_catalog', 'smarter_private'
-AS $function$
-  SELECT coalesce((
-    SELECT i.incident_class = 'money_integrity'
-       AND i.severity = 'critical'
-       AND i.source IS DISTINCT FROM 'reliability-drill'
-       AND concat_ws(' ', i.source, i.alertname, i.group_key, i.title, i.latest_evidence::text) !~* 'drill'
-       AND NOT smarter_private.ca_money_finding_is_held(i.id)
-      FROM smarter_private.reliability_incidents i
-     WHERE i.id = p_incident_id), false)
-$function$;
-REVOKE ALL ON FUNCTION smarter_private.reliability_owner_hears(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_daily_attestation()
  RETURNS jsonb
@@ -266,26 +212,21 @@ DECLARE
     -- The weekly settlement summary, once per recipient, on Monday.$n$;
 BEGIN
   IF (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
-    RAISE EXCEPTION 'A_REPORT_NEVER_REPEATS_WHAT_THE_DOOR_HELD_20270101: the settlement summary is not there once';
+    RAISE EXCEPTION 'THE_RECEIPT_WAITS_FOR_THE_CLOSE_20270101: the settlement summary is not there once';
   END IF;
   EXECUTE replace(v_def, c_old, c_new);
 END
 $edit$;
 
--- @probe-for: smarter_private.ca_money_finding_is_held
--- @probe-for: smarter_private.reliability_owner_hears
 -- @probe-for: public.fn_weekly_accounting_owner_summary_tick
 -- @probe-for: smarter_private.weekly_close_receipt
 -- @probe-for: smarter_private.weekly_close_tick
--- @probe-exempt: public.fn_ca_daily_attestation reads 20,000 ledger rows; run on PostgreSQL in tests/unit/aReportNeverRepeatsWhatTheDoorHeld.pg.test.ts
+-- @probe-exempt: public.fn_ca_daily_attestation reads 20,000 ledger rows; run on PostgreSQL in tests/unit/theReceiptWaitsForTheClose.pg.test.ts
 DO $probe$
 DECLARE
   v_receipt jsonb;
   v_tick jsonb;
 BEGIN
-  IF smarter_private.ca_money_finding_is_held(gen_random_uuid()) OR smarter_private.reliability_owner_hears(gen_random_uuid()) THEN
-    RAISE EXCEPTION 'an alert that does not exist was held or heard';
-  END IF;
   v_receipt := smarter_private.weekly_close_receipt(gen_random_uuid(), '1970-01-05 08:00:00+00');
   v_tick := smarter_private.weekly_close_tick('1970-01-05 09:00:00+00', false, false, NULL);
   IF (v_receipt ->> 'sent')::boolean OR v_tick ->> 'ran' = 'true' THEN
@@ -302,13 +243,12 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('smarter_private.reliability_owner_hears(uuid)', '474233e0537d8d8b65685e51b5563ca4'),
     ('public.fn_ca_daily_attestation()', '4846e888393192e70ee63cb0025cebd7'),
     ('public.fn_weekly_accounting_owner_summary_tick()', 'ef31e6fe21f8bd9a819774b26baeb9b4'),
     ('smarter_private.weekly_close_tick(timestamptz,boolean,boolean,uuid)', '77faa40ffc2f030544b98ad440e3ecbf')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
-      RAISE EXCEPTION 'A_REPORT_NEVER_REPEATS_WHAT_THE_DOOR_HELD_20270101: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+      RAISE EXCEPTION 'THE_RECEIPT_WAITS_FOR_THE_CLOSE_20270101: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
     END IF;
   END LOOP;
 END $post$;

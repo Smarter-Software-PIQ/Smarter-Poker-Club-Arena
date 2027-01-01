@@ -124,10 +124,7 @@ describe('a money finding takes the one door to an owner', () => {
     }
   });
 
-  it('no report repeats what the door held, or says that all is well', () => {
-    expect(newestFunctionText('reliability_owner_hears')).toContain(
-      'AND NOT smarter_private.ca_money_finding_is_held(i.id)'
-    );
+  it('the night report and the Monday job write to nobody themselves', () => {
     for (const name of ['fn_ca_daily_attestation', 'fn_weekly_accounting_owner_summary_tick'])
       expect(newestFunctionText(name), name).not.toMatch(SINK);
   });

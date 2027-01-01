@@ -248,7 +248,7 @@
     },
     "smarter_private.reliability_owner_money_summary": {
       "kind": "money_past_the_door",
-      "why": "One summary a day of critical money alerts. It leaves out a finding the door kept for the agents."
+      "why": "One summary a day of what is still open."
     },
     "smarter_private.send_agent_weekly_statement": {
       "kind": "report",

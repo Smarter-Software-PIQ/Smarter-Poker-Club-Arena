@@ -5,25 +5,20 @@ import { installNewest } from '../helpers/newestFunctionText';
 import { DAN, UNION, monday, startMondayClose } from '../helpers/mondayClose';
 
 /**
- * A REPORT NEVER REPEATS WHAT THE DOOR HELD, on real isolated PostgreSQL.
+ * THE RECEIPT WAITS FOR THE CLOSE, AND THE NIGHT REPORT IS SILENT, on real isolated PostgreSQL.
  *
- * The 8 AM money summary of December 28 repeated the false Monday close check, and the
- * one of January 1 the false promo leak and the false Diamond balance. The nightly
- * attestation told him "all green" or counted open incidents. The Monday 4:30 summary
- * runs before any of the last four closes was complete.
+ * The nightly attestation told him "all green" or counted open incidents. The weekly close
+ * receipt ran at 4:30 AM, before any of the last four closes was complete.
  */
-const MIGRATION = migration('_a_report_never_repeats_what_the_door_held.sql');
+const MIGRATION = migration('_the_receipt_waits_for_the_close_and_the_night_report_is_silent.sql');
 const VERSION = '20270101191500';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 let db: OwnerAlertRoute;
 beforeAll(() => {
-  db = startMondayClose('report-and-door');
+  db = startMondayClose('receipt-and-close');
   db.sql(migration('_the_monday_close_is_judged_when_it_is_finished.sql'));
-  db.sql(`CREATE TABLE smarter_private.reliability_incidents (id uuid PRIMARY KEY, fingerprint text, opened_at timestamptz DEFAULT now() - interval '1 hour', incident_class text DEFAULT 'money_integrity',
-      severity text DEFAULT 'critical', source text, alertname text, group_key text, title text, latest_evidence jsonb DEFAULT '{}');
-    CREATE TABLE smarter_private.reliability_alert_members (member_key text, fingerprint text, last_firing_at timestamptz DEFAULT now());
-    CREATE TABLE public.ca_ledger_write_failures (occurred_at timestamptz);
+  db.sql(`CREATE TABLE public.ca_ledger_write_failures (occurred_at timestamptz);
     CREATE TABLE public.chain (checked integer, breaks integer); INSERT INTO public.chain VALUES (20000, 0);
     CREATE FUNCTION public.fn_ca_verify_ledger_chain(integer) RETURNS SETOF public.chain LANGUAGE sql AS $$ SELECT * FROM public.chain $$;
     CREATE TABLE public.ca_promo_play_through_grants (source_ref text, amount numeric, granted_at timestamptz);
@@ -31,7 +26,6 @@ beforeAll(() => {
     INSERT INTO public.profiles (id, is_horse) VALUES ('${id(50)}', true), ('${id(51)}', false);
     ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS metadata jsonb;`);
   for (const fn of [
-    'reliability_owner_hears',
     'fn_weekly_accounting_owner_summary',
     'fn_weekly_accounting_owner_summary_tick',
   ])
@@ -43,17 +37,12 @@ afterAll(() => db?.stop());
 
 const told = () =>
   Number(db.one(`SELECT count(*) FROM public.notifications WHERE user_id = '${DAN}'`));
-const alert = (n: number, ...members: string[]) => {
-  db.sql(`INSERT INTO smarter_private.reliability_incidents (id, fingerprint) VALUES ('${id(n)}', 'f${n}');
-    ${members.map((m) => `INSERT INTO smarter_private.reliability_alert_members VALUES ('${m}', 'f${n}');`).join('\n')}`);
-  return () => db.one(`SELECT smarter_private.reliability_owner_hears('${id(n)}')`);
-};
 const finding = (n: number, source: string, verdict: 'page' | 'agents' | null) =>
   db.sql(`INSERT INTO public.ca_drift_incidents (id, source, dedupe_key) VALUES ('${id(n)}', '${source}', 'k${n}');
     INSERT INTO smarter_private.ca_money_second_readings (incident_id, source, notify_kind, headline, due_at, decided_at, verdict)
     VALUES ('${id(n)}', '${source}', 'notified', 'h', now(), ${verdict ? 'now()' : 'NULL'}, ${verdict ? `'${verdict}'` : 'NULL'});`);
 beforeEach(() =>
-  db.sql(`TRUNCATE smarter_private.reliability_incidents, smarter_private.reliability_alert_members, smarter_private.ca_money_second_readings, public.ca_ledger_write_failures, public.chip_ledger, public.ca_incident_notify_ledger,
+  db.sql(`TRUNCATE smarter_private.ca_money_second_readings, public.ca_ledger_write_failures, public.chip_ledger, public.ca_incident_notify_ledger,
       public.union_accounting_runs, public.union_settlement_rounds, public.settlement_invoices, public.accounting_invoice_deliveries, public.agent_commission_settlements, public.accounting_rakeback_period_calculations,
       smarter_private.weekly_club_rakeback_documents, smarter_private.weekly_close_checks;
     DO $$ BEGIN IF to_regclass('smarter_private.weekly_close_receipts') IS NOT NULL THEN DELETE FROM smarter_private.weekly_close_receipts; END IF; END $$;
@@ -61,10 +50,6 @@ beforeEach(() =>
 );
 
 describe('BEFORE', () => {
-  it('a finding the door held is still listed at 8 AM', () => {
-    finding(10, 'promo_job:untracked_leak', 'agents');
-    expect(alert(1, 'promo-leak-watch:promo_untracked_leak:active')()).toBe('t');
-  });
   it('the night report says all green, and counts an incident nobody proved', () => {
     db.sql('SELECT public.fn_ca_daily_attestation();');
     finding(10, 'x', 'agents');
@@ -95,41 +80,6 @@ describe('with the migration', () => {
     expect(
       db.one(`SELECT union_id || ' ' || period_end FROM smarter_private.weekly_close_receipts`)
     ).toBe(`${UNION} 2026-12-28 08:00:00+00`);
-  });
-
-  it('what the door held is not in the list, through the finding, its mirror or the alert beside it', () => {
-    finding(10, 'ca_diamond_incidents', 'agents');
-    db.sql(
-      `INSERT INTO public.financial_alerts (id, severity, source, message, context, resolved) VALUES ('${id(20)}', 'critical', 'drift_incident:test', 'm', '{"incident_id": "${id(10)}"}', true);`
-    );
-    finding(11, 'promo_job:untracked_leak', 'agents');
-    finding(12, 'weekly-close:payouts', 'agents');
-    expect([
-      alert(1, `drift-incidents:ca_diamond_incidents:${id(10)}`)(),
-      alert(2, `financial-alerts:drift_incident:ca_diamond_incidents:${id(20)}`)(),
-      alert(3, 'promo-leak-watch:promo_untracked_leak:active')(),
-      alert(4, `weekly-payout:close-check:2026-12-28T08:00Z:${UNION}:payouts`)(),
-    ]).toEqual(['f', 'f', 'f', 'f']);
-  });
-
-  it('what was sent, what still waits and what never came to the door stay in the list', () => {
-    finding(10, 'ca_diamond_incidents', 'page');
-    finding(11, 'ca_diamond_incidents', null);
-    finding(12, 'ca_diamond_incidents', 'agents');
-    expect([
-      alert(1, `drift-incidents:ca_diamond_incidents:${id(10)}`)(),
-      alert(2, `drift-incidents:ca_diamond_incidents:${id(11)}`)(),
-      // One of its two sources was sent.
-      alert(
-        3,
-        `drift-incidents:ca_diamond_incidents:${id(10)}`,
-        `drift-incidents:ca_diamond_incidents:${id(12)}`
-      )(),
-      // No finding behind it: a filing that failed must not hide the alert.
-      alert(4, `weekly-payout:close-check:2026-12-28T08:00Z:${UNION}:square_ups`)(),
-      alert(5, 'worldhub:StripeVipPaymentUnconfirmed')(),
-      alert(6)(),
-    ]).toEqual(['t', 't', 't', 't', 't', 't']);
   });
 
   it('a quiet night is silent, whatever is open', () => {

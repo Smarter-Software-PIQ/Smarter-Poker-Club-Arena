@@ -1,7 +1,6 @@
 {
   "_owner": "agent/the-monday-close-is-judged-when-it-is-finished. Two migrations: the Monday close check, and what the reports repeat.",
   "functions": [
-    "ca_money_finding_is_held",
     "fn_ca_daily_attestation",
     "weekly_close_check_finished",
     "weekly_close_findings_close",
