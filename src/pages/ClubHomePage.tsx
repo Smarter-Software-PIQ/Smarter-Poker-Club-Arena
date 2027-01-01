@@ -6548,7 +6548,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 )}
               </button>
             )}
-            <SmarterPokerAd userId={currentUserId} />
+            <SmarterPokerAd userId={currentUserId} clubId={resolvedClubId} />
             {/* THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06): "Under the
               Player Wallet Balance should be a space for the Club Message, the
               spot that the club owner can manually add any message for all
