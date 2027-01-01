@@ -8,5 +8,6 @@ scripts/dev/qualify-held-fee-owner-basis.py
 supabase/migrations/20260902120000_the_break_writes_its_own_weekly_report.sql
 supabase/migrations/20260906113554_the_atomic_hand_insert_lets_the_defaults_apply_and_proves_it.sql
 supabase/migrations/20261107085333_club_data_filters_attribution_keys_before_numeric_rows.sql
+supabase/migrations/20261231175831_a_closed_club_notice_opens_the_lobby.sql
 tests/fixtures/cashier-statements/bootstrap.sql
 tests/fixtures/rakeback-history-privacy/regression.sql
