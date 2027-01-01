@@ -7,7 +7,7 @@
  * players for this reading only.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,6 +17,7 @@ import {
   scratchPostgresSocket,
   showServerLogWhenStartFails,
 } from '../helpers/scratchPostgres';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = join(__dirname, '..', '..');
 const MIG_PATH = join(
@@ -25,22 +26,7 @@ const MIG_PATH = join(
 );
 const UNION = 'fade0000-0000-0000-0000-000000000001';
 
-function pgBin(): string | null {
-  for (const dir of [
-    '/opt/homebrew/opt/postgresql@17/bin',
-    '/opt/homebrew/opt/postgresql@16/bin',
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/lib/postgresql/15/bin',
-    '/usr/bin',
-  ]) {
-    if (existsSync(join(dir, 'initdb')) && existsSync(join(dir, 'pg_ctl'))) return dir;
-  }
-  return null;
-}
-
-const PG = pgBin();
+const PG = postgresBin();
 const suite = PG ? describe : describe.skip;
 
 suite('tournaments nobody real enters are named every Monday (native PostgreSQL)', () => {
