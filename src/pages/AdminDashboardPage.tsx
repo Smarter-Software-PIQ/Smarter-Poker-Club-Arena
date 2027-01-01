@@ -37,6 +37,7 @@
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { readCashierMintScope } from '../services/cashierMintScope';
 import { countInactiveMembers } from '../services/clubInactivity';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
@@ -1731,19 +1732,7 @@ export function SettingsTab({ clubId }: { clubId: string }) {
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        const { data, error } = await supabase
-          .from('clubs')
-          .select('settings, updated_at')
-          .eq('id', uuid)
-          .maybeSingle();
-        if (error) {
-          reportError(error, 'AdminDashboardPage.settings_load');
-          if (isMounted.current) {
-            setErr(safeErrorMessage(error));
-            setLoading(false);
-          }
-          return;
-        }
+        const data = await readClubPrivateDetails(uuid);
         if (isMounted.current) {
           if (
             !data?.updated_at ||
@@ -1758,7 +1747,7 @@ export function SettingsTab({ clubId }: { clubId: string }) {
           setLoading(false);
         }
       } catch (err) {
-        console.warn('[AdminDash/Settings] Load failed:', err);
+        reportError(err, 'AdminDashboardPage.settings_load');
         if (isMounted.current) {
           setErr(safeErrorMessage(err));
           setLoading(false);

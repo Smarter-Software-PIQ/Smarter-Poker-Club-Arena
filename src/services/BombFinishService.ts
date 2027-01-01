@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { readClubPrivateDetails } from './clubPrivateDetails';
 import {
   bombFinish,
   DEFAULT_FINISH,
@@ -8,11 +9,17 @@ import {
   type BombFinish,
 } from '../lib/bombFinish';
 
-const fields = 'id, owner_id, is_platform, is_union, union_id, updated_at, settings';
+const fields = 'id, owner_id, is_platform, is_union, union_id';
 async function readClub(id: string) {
-  const { data, error } = await supabase.from('clubs').select(fields).eq('id', id).maybeSingle();
+  const [{ data, error }, details] = await Promise.all([
+    supabase.from('clubs').select(fields).eq('id', id).maybeSingle(),
+    readClubPrivateDetails(id),
+  ]);
   if (error) throw error;
-  return data;
+  // The revision travels with the settings it belongs to, never from a second read.
+  return data && details
+    ? { ...data, settings: details.settings, updated_at: details.updated_at }
+    : null;
 }
 
 export async function readBombFinish(id: string, game: string) {
@@ -42,7 +49,7 @@ export async function saveBombFinish(
   const choices = { ...old };
   if (next === DEFAULT_FINISH) delete choices[game];
   else choices[game] = next;
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from('clubs')
     .update({ settings: { ...settings, bomb_pot_finishes: choices } })
     .eq('id', id)
@@ -51,10 +58,10 @@ export async function saveBombFinish(
     .eq('is_union', false)
     .eq('is_platform', false)
     .eq('updated_at', club.updated_at)
-    .select(fields)
+    .select('id')
     .maybeSingle();
   // A dropped response may have followed a successful commit. Never repeat a write blindly.
-  const saved = data ?? (await readClub(id));
+  const saved = await readClub(id);
   if (!ownsFinishes(saved, owner) || bombFinish(saved.settings, game) !== next)
     throw error ?? new Error('Reload The Game Before Saving');
 }
