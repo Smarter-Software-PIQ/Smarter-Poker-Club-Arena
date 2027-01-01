@@ -260,4 +260,17 @@ GRANT EXECUTE ON FUNCTION public.fn_accounting_overdue_invoice_reminder_tick() T
 REVOKE ALL ON FUNCTION public.fn_weekly_close_check_ran(timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_weekly_close_check_ran(timestamptz) TO service_role;
 
+DO $post$
+DECLARE f record;
+BEGIN
+  FOR f IN SELECT * FROM (VALUES
+    ('public.fn_weekly_accounting_preflight_tick()', '82fb8394a1a464ac00bee6bbace042f1', '548ff4943a784abb79d5e6604c5f84b1'),
+    ('public.fn_accounting_overdue_invoice_reminder_tick()', 'c993efd3f2ecbc2ab1e9f8b2433d4da1', '112201eaad56995e863bb9377d56543b')
+  ) v(sig, pre, post) LOOP
+    IF md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.post THEN
+      RAISE EXCEPTION '% does not match its post-image', f.sig;
+    END IF;
+  END LOOP;
+END $post$;
+
 COMMIT;
