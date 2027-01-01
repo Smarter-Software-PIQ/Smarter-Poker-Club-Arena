@@ -250,7 +250,7 @@
 .pot-display__label {
   font-size: 0.7rem;
   font-weight: 800;
-  color: #f5a623; /* PokerBros-style amber POT label */
+  color: #86daff;
   text-transform: uppercase;
   letter-spacing: 0.12em;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
@@ -498,7 +498,7 @@
   15% {
     transform: scale(1.12);
     filter: brightness(1.4);
-    color: #fff5cc;
+    color: #f4f8ff;
   }
   35% {
     transform: scale(0.96);
@@ -507,7 +507,7 @@
   55% {
     transform: scale(1.04);
     filter: brightness(1.05);
-    color: var(--pd-gold);
+    color: #86daff;
   }
   75% {
     transform: scale(0.99);
@@ -515,7 +515,7 @@
   100% {
     transform: scale(1);
     filter: brightness(1);
-    color: var(--pd-gold);
+    color: #86daff;
   }
 }
 

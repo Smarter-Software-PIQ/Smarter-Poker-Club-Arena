@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaTournamentValueAndCaps.ts",
+  "rules": {
+    "W9D_RIVER_BLUFF_MIN_FOLD_TO_BET": "design fold-to-bet eligibility threshold (0.42) required from shared opponent memory before an OOP zero-equity tournament river bluff candidate is allowed"
+  }
+}

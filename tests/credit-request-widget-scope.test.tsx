@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreditRequest } from '../src/services/CreditRequestService';
@@ -129,6 +130,14 @@ describe('Credit requests belong to an account and club', () => {
     expect(screen.queryByText('Of 0.00')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request Credit' })).not.toBeInTheDocument();
     expect(mocks.pending).toHaveBeenCalledWith('club-a', 'user-a');
+  });
+
+  it('tells the club owner that requests come to them, and not that nobody was found', async () => {
+    const source = readFileSync('src/components/agent/CreditRequestWidget.tsx', 'utf8');
+    expect(source).toMatch(/ownsClub\s*\?\s*'You Own This Club, So Credit Requests Come To You\.'/);
+    expect(readFileSync('src/pages/SuperAgentDashboard.tsx', 'utf8')).toContain(
+      'setOwnsClub(approver === userId)'
+    );
   });
 
   it('does not grant credit review to a suspended administrator', async () => {

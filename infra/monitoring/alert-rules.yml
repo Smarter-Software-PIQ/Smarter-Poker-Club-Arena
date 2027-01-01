@@ -400,8 +400,10 @@ groups:
       # Claw jobs 401'd and nothing noticed, because a 401 is refused before
       # anything records it - the log does not fill with errors, it STOPS.
       - alert: OpenClawJobsHaveGoneSilent
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_openclaw_stale > 0
+          (poker_cron_openclaw_stale > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
         for: 30m
         labels:
           severity: warning
@@ -429,8 +431,10 @@ groups:
       # A numeric `skipped` is a count of items skipped by a job that did run,
       # and does not count here. Only a reason does.
       - alert: CronJobsReportingSuccessWhileDoingNothing
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_jobs_skipping_all_work > 0
+          (poker_cron_jobs_skipping_all_work > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
         for: 1h
         labels:
           severity: warning
@@ -441,8 +445,10 @@ groups:
           runbook: 'docs/changelog/2026-09-11-fifteen-rules-were-watching-thirteen-metrics-that-did-not-exist.md'
 
       - alert: OpenClawFleetLongSilence
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_openclaw_worst_silence_minutes > 1440
+          (poker_cron_openclaw_worst_silence_minutes > 1440)
+          and on() (poker_cron_metrics_stale_seconds < 600)
         for: 30m
         labels:
           severity: critical
@@ -456,8 +462,10 @@ groups:
       # Twelve at once on 2026-09-04, all 'job startup timeout', including the
       # snapshot prune and the daily-missions outbox drain.
       - alert: PgCronFailuresElevated
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_pg_failures > 10
+          (poker_cron_pg_failures > 10)
+          and on() (poker_cron_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 15m
         labels:
@@ -495,8 +503,10 @@ groups:
       # keep_firing_for holds a job that recovers for a few
       # minutes and fails again as ONE episode (job 117 did, 21:18-21:23).
       - alert: PgCronJobFailingRepeatedly
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          max by (jobname) (poker_cron_job_failing_of_last_20{guard="false"}) > 0
+          (max by (jobname) (poker_cron_job_failing_of_last_20{guard="false"}) > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 2m
         keep_firing_for: 15m
@@ -509,8 +519,10 @@ groups:
           runbook: 'docs/runbooks/cron-job-failing-repeatedly.md'
 
       - alert: PgCronGuardJobFailingRepeatedly
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          max by (jobname) (poker_cron_job_failing_of_last_20{guard="true"}) > 0
+          (max by (jobname) (poker_cron_job_failing_of_last_20{guard="true"}) > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 2m
         keep_firing_for: 15m
@@ -580,8 +592,10 @@ groups:
       # cannot recycle WAL past - it is what actually fills the disk, and it
       # sat at 703 MB while flush lag read 305 MB.
       - alert: ReplicationSlotPinningWal
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          max by (slot) (poker_pg_replication_slot_restart_lag_bytes) > 2147483648
+          (max by (slot) (poker_pg_replication_slot_restart_lag_bytes) > 2147483648)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
         for: 20m
         labels:
           severity: critical
@@ -995,8 +1009,10 @@ groups:
     interval: 30s
     rules:
       - alert: ReplicationSlotFallingBehind
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 268435456
+          (max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 268435456)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
         for: 15m
         labels:
           severity: warning
@@ -1007,8 +1023,10 @@ groups:
           runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
 
       - alert: ReplicationSlotCriticallyBehind
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 1073741824
+          (max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 1073741824)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
         for: 10m
         labels:
           severity: critical
@@ -1022,8 +1040,10 @@ groups:
       # it. Guarded, because the engine's own restart inside the :55 break can
       # briefly drop a consumer.
       - alert: ReplicationSlotInactive
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          min by (slot) (poker_pg_replication_slot_active) == 0
+          (min by (slot) (poker_pg_replication_slot_active) == 0)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
           unless max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 10m
         labels:
@@ -1185,8 +1205,10 @@ groups:
     interval: 30s
     rules:
       - alert: HandsAreFailingToSettle
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. SettlementMetricsBlind says when it is old.
         expr: |
-          poker_settlement_failure_rate > 0.02
+          (poker_settlement_failure_rate > 0.02)
+          and on() (poker_settlement_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 5m
         labels:
@@ -1201,8 +1223,10 @@ groups:
       # Baseline before the incident was 0.0-0.2%. A rate that merely doubles
       # is worth knowing about long before it reaches a quarter of all hands.
       - alert: SettlementFailuresAboveBaseline
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. SettlementMetricsBlind says when it is old.
         expr: |
-          poker_settlement_failure_rate > 0.005
+          (poker_settlement_failure_rate > 0.005)
+          and on() (poker_settlement_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 30m
         labels:
@@ -1237,8 +1261,10 @@ groups:
           runbook: 'docs/changelog/2026-09-11-fifteen-rules-were-watching-thirteen-metrics-that-did-not-exist.md'
 
       - alert: SettlementsStuckMidStateMachine
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. SettlementMetricsBlind says when it is old.
         expr: |
-          poker_settlement_stuck > 50
+          (poker_settlement_stuck > 50)
+          and on() (poker_settlement_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 15m
         labels:
@@ -1405,8 +1431,10 @@ groups:
       # No `for:` grace beyond one scrape - this is the alert whose absence
       # cost thirteen hours.
       - alert: UndeclaredTriggerOnAMoneyTable
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. MoneyHealthBlind says when it is old.
         expr: |
-          poker_money_undeclared_triggers > 0
+          (poker_money_undeclared_triggers > 0)
+          and on() (poker_money_health_stale_seconds < 600)
         for: 2m
         labels:
           severity: critical

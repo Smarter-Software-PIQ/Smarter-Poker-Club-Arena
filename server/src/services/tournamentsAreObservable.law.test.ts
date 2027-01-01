@@ -32,6 +32,8 @@ import {
   UNPAID_LOOKBACK_HOURS,
 } from './TournamentMetrics.js';
 import { HorseFleetMetrics } from './HorseFleetMetrics.js';
+import { ReplicationMetrics } from './ReplicationMetrics.js';
+import { SpinMetrics } from './SpinMetrics.js';
 
 const read = (p: string) => readFileSync(join(__dirname, p), 'utf8');
 
@@ -222,7 +224,20 @@ describe('the alert rules are wired and reference only real gauges', () => {
     const snapshotGauges = (collector: { toPrometheus(): string[] }): string[] => {
       const cold = sampleNames(collector.toPrometheus());
       // Any non-zero instant marks the snapshot as held; a fixed one keeps the test deterministic.
-      (collector as unknown as { snapshot: { collectedAt: number } }).snapshot.collectedAt = 1;
+      // A reading that was never taken is null and is not emitted, so every one of them is given.
+      const held = (collector as unknown as { snapshot: Record<string, unknown> }).snapshot;
+      for (const [key, value] of Object.entries(held)) if (value === null) held[key] = 1;
+      if (Array.isArray(held.slots))
+        held.slots = [
+          {
+            slotName: 's',
+            slotType: 'logical',
+            active: true,
+            restartLagBytes: 1,
+            flushLagBytes: 1,
+          },
+        ];
+      held.collectedAt = 1;
       const warmLines = collector.toPrometheus();
       const text = warmLines.join('\n');
       return [...sampleNames(warmLines)].filter(
@@ -268,6 +283,49 @@ describe('the alert rules are wired and reference only real gauges', () => {
           'poker_settlement_lane_waiters_oldest_ms',
         ],
       },
+      // 2026-12-31, second audit: the same fault in the two collectors this law did not read.
+      {
+        name: 'SpinMetrics',
+        gauges: snapshotGauges(new SpinMetrics()),
+        staleness: 'poker_spin_metrics_stale_seconds',
+        mustInclude: [
+          'poker_spin_human_oldest_wait_seconds',
+          'poker_spin_unfilled_past_window',
+          'poker_spin_unpaid_settlements',
+          'poker_spin_reveal_lag_p50_ms',
+        ],
+      },
+      {
+        name: 'ReplicationMetrics',
+        gauges: snapshotGauges(new ReplicationMetrics()),
+        staleness: 'poker_pg_replication_metrics_stale_seconds',
+        mustInclude: [
+          'poker_pg_replication_slot_active',
+          'poker_pg_replication_slot_flush_lag_bytes',
+        ],
+      },
+      // Not an engine collector: a file the health script rewrites, which keeps its last numbers
+      // when the script stops. slo-rules.yml derives one age for each family.
+      ...(['cron', 'settlement', 'money'] as const).map((family) => ({
+        name: `the ${family} health file's`,
+        gauges: [
+          ...new Set(
+            readFileSync(
+              join(__dirname, '../../scripts/collect-monitoring-health.sh'),
+              'utf8'
+            ).match(new RegExp(`\\bpoker_${family}_[a-z0-9_]+`, 'g')) ?? []
+          ),
+        ],
+        staleness:
+          family === 'money'
+            ? 'poker_money_health_stale_seconds'
+            : `poker_${family}_metrics_stale_seconds`,
+        mustInclude: {
+          cron: ['poker_cron_job_failing_of_last_20', 'poker_cron_openclaw_stale'],
+          settlement: ['poker_settlement_failure_rate', 'poker_settlement_stuck'],
+          money: ['poker_money_undeclared_triggers'],
+        }[family],
+      })),
     ];
 
     for (const c of collectors) {
@@ -280,7 +338,9 @@ describe('the alert rules are wired and reference only real gauges', () => {
         const readers = alertRules().filter((r) =>
           (r.expr.match(/poker_[a-z0-9_]+/g) ?? []).some((m) => c.gauges.includes(m))
         );
-        expect(readers.length, 'the rules were found').toBeGreaterThanOrEqual(4);
+        expect(readers.length, 'the rules were found').toBeGreaterThanOrEqual(
+          c.name === "the money health file's" ? 1 : c.name.startsWith('the settlement') ? 3 : 4
+        );
         const unguarded = readers.filter((r) => !guard.test(r.expr));
         expect(
           unguarded.map((r) => `${r.file}: ${r.alert}`),

@@ -62,7 +62,9 @@ describe('a pre-start seat-first seat leaves through its refund', () => {
   it('both refusal paths report, so an unknown reason is searchable', () => {
     expect(table).toContain("'TablePage.leave_seat_refund'");
     expect(table).toContain("'TablePage.leave_table_seat_first'");
-    expect(table.match(/tournamentUnregisterWasAlreadyStarted\(err\)/g)).toHaveLength(2);
+    // The private match page's exit (2026-12-31) is the third.
+    expect(table).toContain("'TablePage.private_match_exit'");
+    expect(table.match(/tournamentUnregisterWasAlreadyStarted\(err\)/g)).toHaveLength(3);
   });
 });
 
@@ -94,6 +96,15 @@ describe('releasing a seat releases every claim on it', () => {
     expect(footerExit, 'the footer exit leaves pendingSeat set').toContain('setPendingSeat(null)');
     expect(footerExit).toContain('setSeatFirstConfirm(null)');
     expect(footerExit).toContain('heroSeatRef.current = 0;');
+
+    const privateExit = sliceBetween(
+      table,
+      'const endPrivateSeat = useCallback(',
+      '[tableId, userId]'
+    );
+    expect(privateExit).toContain('setPendingSeat(null)');
+    expect(privateExit).toContain('setSeatFirstConfirm(null)');
+    expect(privateExit).toContain('heroSeatRef.current = 0;');
   });
 });
 

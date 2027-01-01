@@ -857,7 +857,9 @@ describe('owner claim entry points', () => {
     fireEvent.click(toggle);
     fireEvent.click(await screen.findByRole('button', { name: 'Release Remaining 15' }));
     await screen.findByText('Released 15');
-    expect(screen.getByText(/Requested 20 · Collected 5 · Outstanding 0/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'Requested 20 · Collected 5 · Outstanding 0' })
+    ).toBeInTheDocument();
     expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(1);
     expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
   });

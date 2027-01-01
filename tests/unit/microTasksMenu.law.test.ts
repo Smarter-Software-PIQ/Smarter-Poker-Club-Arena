@@ -127,7 +127,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     const storeLink =
       /<a\s+className="micro-task-modal__cta"\s+href=\{modal\.outcome\.storeUrl\}\s+target="_blank"\s+rel="noopener noreferrer"\s*>/;
     expect(menuSrc).toMatch(storeLink);
-    expect(menuSrc.replace(storeLink, '')).not.toMatch(
+    // The other link: a task World Hub says opens in its own tab, at its listed address.
+    const tabLink =
+      /<a\s+className="micro-task-modal__cta"\s+href=\{modal\.outcome\.tabUrl\}\s+target="_blank"\s+rel="noopener noreferrer"\s*>/;
+    expect(menuSrc).toMatch(tabLink);
+    expect(menuSrc.replace(storeLink, '').replace(tabLink, '')).not.toMatch(
       /<a\s|window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
     );
     // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.

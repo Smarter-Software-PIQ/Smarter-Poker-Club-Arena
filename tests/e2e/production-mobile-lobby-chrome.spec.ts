@@ -10,6 +10,7 @@ import {
 import { spinSngBoardsOpen } from '../../server/src/maintenance/dailyWindow';
 import { FAVORITE_DISPLAY_HORIZON_MS } from '../../src/components/lobby/tournamentFavoriteOrder';
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 import { createClient } from '@supabase/supabase-js';
 import {
   missingFixtureError,
@@ -1187,6 +1188,7 @@ test.describe('the mobile lobby chrome on production', () => {
       throw new Error('Public admission client configuration is missing');
     const client = createClient(supabaseUrl, publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: createPasswordGrantFetch() },
     });
     const { data: auth, error: authError } = await client.auth.signInWithPassword({
       email: process.env.SP_EMAIL!,

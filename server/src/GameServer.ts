@@ -13283,9 +13283,15 @@ export class GameServer {
         } else {
           this.tournamentResumeCooldowns.settle(running, (id) => this.tournamentEngines.has(id));
           this.settleQuarantinedTournamentManagers(running, generation);
-          tournamentFreezeSignals.settleRunningBoard(running, (id) =>
-            this.tournamentEngines.has(id)
-          );
+          tournamentFreezeSignals.settleRunningBoard(running, (id) => {
+            const m = this.tournamentEngines.get(id);
+            return Boolean(
+              m &&
+              m.isRunning?.() !== false &&
+              m.hasCommittedFinish?.() !== true &&
+              m.hasCommittedCancellation?.() !== true
+            );
+          });
         }
 
         /**
@@ -13946,7 +13952,9 @@ export class GameServer {
     const accepted = manager.requestEliminationSweep(String(row.reason ?? ''), id, generation);
     // A chair or a stack the database committed is shown now, not at each
     // table's next hand boundary (committedSeatShow.ts). Display only.
-    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.();
+    // The wake's own identity: delivered again while pending, it is the same
+    // committed change and is not read again once shown.
+    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.(`${id}:${generation}`);
     if (row.reason === 'late_registration') {
       await this.admitCapacityTablesOnLateRegistrationWake(tournamentId, manager);
     }

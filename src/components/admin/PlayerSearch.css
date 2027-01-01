@@ -177,8 +177,8 @@
 }
 
 .status-badge.suspended {
-  background: rgba(241, 196, 15, 0.2);
-  color: var(--accent-gold);
+  background: rgba(134, 218, 255, 0.2);
+  color: #86daff;
 }
 
 .player-email {

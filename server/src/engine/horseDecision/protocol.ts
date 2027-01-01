@@ -108,7 +108,7 @@ function formatDecisionPath(segments: readonly (string | number)[]): string {
 const CANONICAL_HASH_CHUNK_CHARS = 16 * 1024;
 
 interface CanonicalHashWriter {
-  readonly hash: { update(text: string): unknown };
+  readonly hash: { update(text: string | Uint8Array): unknown };
   chunk: string;
 }
 
@@ -167,16 +167,22 @@ function streamCanonicalDecisionJson(
     const kept = keptImmutable(value as object);
     if (kept !== undefined) {
       if (kept.canonical === null) {
-        const parts: string[] = [];
+        // Kept as its UTF-8 bytes, outside the collected heap. A string built by appending stays a chain of every
+        // piece appended until something flattens it, and join('') of one piece hands that same chain back: kept,
+        // it held about 700 KB of small objects per opponent (2026-12-31, 700 MB live on the serving engine).
+        const parts: Uint8Array[] = [];
         const own: CanonicalHashWriter = {
-          hash: { update: (text) => parts.push(text) },
+          hash: {
+            update: (text) => parts.push(typeof text === 'string' ? Buffer.from(text) : text),
+          },
           chunk: '',
         };
         streamCanonicalDecisionJson(own, value, path, true);
         flushCanonicalChunk(own);
-        kept.canonical = parts.join('');
+        kept.canonical = Buffer.concat(parts);
       }
-      appendCanonicalChunk(writer, kept.canonical);
+      flushCanonicalChunk(writer);
+      writer.hash.update(kept.canonical);
       return;
     }
   }

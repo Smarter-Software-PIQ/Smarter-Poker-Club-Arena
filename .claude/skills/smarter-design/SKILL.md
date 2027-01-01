@@ -238,7 +238,7 @@ does not zoom on focus.
 | `#253e57`             | section-title hairline                                     |
 | `#040d17`             | field and receipt glass                                    |
 | `#35d95a` / `#c8ffd2` | success rule and ink                                       |
-| `#ffd700` / `#ffe98a` | preparing / pending rule and ink                           |
+| `#86daff`             | preparing / pending rule and ink (never yellow)            |
 | `#f02849` / `#ff5b6e` | error rule and ink                                         |
 
 These are the Smarter.Poker schema's tokens (see #ClubArenaConsole section

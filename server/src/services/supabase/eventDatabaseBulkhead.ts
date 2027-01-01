@@ -385,6 +385,15 @@ export const EVENT_DB_TRANSIT_SAFETY = 0.9;
 export const EVENT_DB_TRANSIT_FLOOR_MAX_MS = 250;
 /** The decile is re-read from the ring at most this often. */
 export const EVENT_DB_TRANSIT_RECOMPUTE_MS = 1_000;
+/**
+ * Maximum transit-aging credit applied for a single local event-loop stall.
+ * Prevents a local V8 GC/CPU pause from falsely aging healthy in-transit calls
+ * into "held" while bounding credit so a genuinely dead database still closes
+ * the bulkhead once the event loop resumes.
+ */
+export const EVENT_DB_MAX_STALL_CREDIT_PER_PAUSE_MS = 5_000;
+/** Maximum cumulative transit-aging credit any single permit may receive. */
+export const EVENT_DB_MAX_STALL_CREDIT_PER_PERMIT_MS = 10_000;
 
 /**
  * The time a round trip to the database takes when the database does no
@@ -656,6 +665,40 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   // the event's sweeps and reloads and timed out there, so a due level was
   // not published at all (Nightly 35K, 2026-12-30).
   'fn_publish_tournament_blind_level',
+  // F06 20-second orphan-claim custody admission, mixed transfer & abandoned-generation doors
+  'fn_f06_assert_drained_manager_custody',
+  'fn_f06_prepare_mixed_manager_custody',
+  'fn_f06_admit_mixed_manager_custody',
+  'fn_f06_dispose_dead_origin_originals',
+  'fn_f06_find_mixed_manager_custody',
+  'fn_f06_mixed_custody_intent',
+  'fn_f06_complete_mixed_manager_custody',
+  'fn_f06_abort_abandoned_generation',
+  // Non-change-lane tournament bounty-marker, final-two & F06 table-break / movement doors
+  // (change-lane doors fn_eliminate_tournament_player_atomic / fn_claim_tournament_bounty_elimination
+  // / fn_collect_bounty* stay 'normal' outside an active bust sweep and elevate via
+  // runWithEventDbPriority('high', ...); background fn_f06_discover_breaks stays 'normal')
+  'fn_bounty_obligation_has_complete_marker',
+  'fn_ca_bounty_only_pko_final_two',
+  'fn_f06_admit_parked_movement',
+  'fn_close_empty_tournament_table',
+  'fn_f06_break_state',
+  'fn_f06_close_break',
+  'fn_f06_claim_custody',
+  'fn_f06_ack_cleanup',
+  'fn_f06_amend_attempt',
+  'fn_f06_table_state',
+  'fn_f06_continue_no_start_last_table',
+  'fn_f06_withdraw_unplaceable_park',
+  'fn_f06_withdraw_unproven_movement_park',
+  // Balancer board read, final-table transition, add-on close, and H4H recording
+  // doors called while tables are parked on a tournament boundary (2027-01-01, Nightly 35K)
+  'fn_ca_read_tournament_balancer_board',
+  'fn_ack_final_table_announcement',
+  'fn_claim_final_table_transition',
+  'fn_read_final_table_transition',
+  'fn_close_tournament_addon_period',
+  'fn_ca_note_hand_for_hand',
 ]);
 
 /**
@@ -676,11 +719,52 @@ export const EVENT_DB_MIDHAND_PRIORITY_RPCS: ReadonlySet<string> = new Set([
  * without quoting hand-writing door names in a non-caller module (keeping
  * `aHandNamesTheEngineBuildThatDealtIt.law.test.ts` door discovery exact).
  */
-const EVENT_DB_HIGH_PRIORITY_RPC_PREFIXES: readonly string[] = [
+export const EVENT_DB_HIGH_PRIORITY_RPC_PREFIXES: readonly string[] = [
   'fn_ca_commit_hand_',
   'fn_ca_retain_hand_',
   'fn_ca_resume_hand_',
 ];
+
+/**
+ * Tournament & dealing RPCs that are intentionally `normal` bulkhead priority
+ * (background sweeps, one-time launch/recovery steps, purchase-lane calls,
+ * mystery-bounty setup, prize-guarantee reconciliation, and operator-abort
+ * boundaries — none of which sit on a live dealing or table-parking critical
+ * path). Pinned exhaustively against `ServerTableEngineDealing.ts`,
+ * `TournamentManager.ts`, and `TournamentManagerBase.ts` by
+ * `everyTournamentAndDealingRpcHasExplicitPriority.law.test.ts`.
+ */
+export const EVENT_DB_KNOWN_NORMAL_RPCS: ReadonlySet<string> = new Set([
+  // Background late-registration table capacity expansion & ack
+  'fn_ack_tournament_capacity_tables',
+  'fn_ensure_late_registration_capacity',
+  'fn_ensure_late_registration_capacity_batch',
+  // Add-on fee pre-warming, horse add-on ordering & purchase-lane RPCs
+  'fn_ca_ready_tournament_addon_fees',
+  'fn_ca_order_tournament_horse_addons',
+  'fn_process_tournament_horse_addons_batch',
+  'process_tournament_rebuy',
+  // Background entry-window close, reprice, late-reg seating & prize guarantee
+  'fn_close_tournament_entry_window',
+  'fn_complete_tournament_entry_reprice',
+  'fn_seat_late_registrant',
+  'fn_apply_prize_guarantee',
+  // Background mystery-bounty inventory setup & sealing
+  'fn_mystery_bounty_unrecorded_head_cents',
+  'fn_mystery_bounty_seed',
+  'fn_mystery_bounty_seal',
+  // One-time tournament launch, spin draw & startup recovery proofs
+  'fn_begin_tournament_launch_atomic',
+  'fn_complete_tournament_launch_atomic',
+  'fn_poker_diamond_spin_draw_proof',
+  'fn_prove_played_launch_recovery',
+  'fn_prove_played_spin_launch_recovery',
+  'fn_spin_draw_and_settle_atomic',
+  // Operator tournament abort stop-state & boundary acknowledgement
+  'fn_ca_tournament_abort_stop_state',
+  'fn_ca_cancel_tournament_abort_unsettled_hand',
+  'fn_ca_ack_tournament_abort_boundary',
+]);
 
 /** Classify a Supabase fetch target into bulkhead priority. */
 export function classifyEventDbPriority(input: string | URL | Request): EventDbPriority {
@@ -736,6 +820,15 @@ export interface EventDbPermit {
   released: boolean;
   /** When the call was let through (bulkhead clock). Set by the bulkhead. */
   admittedAt?: number;
+  /**
+   * Effective admission timestamp for transit-floor aging only. Starts equal
+   * to `admittedAt` and is advanced by bounded local event-loop stall credits
+   * (`recordEventLoopStall`) without mutating `admittedAt`, so latency and
+   * `TransitFloorEstimator` measurements remain exact.
+   */
+  transitAdmittedAt?: number;
+  /** Cumulative local event-loop stall credit applied to `transitAdmittedAt`. */
+  transitStallCreditMs?: number;
 }
 
 interface Waiter {
@@ -1915,9 +2008,62 @@ export class EventDatabaseBulkhead {
     );
   }
 
+  /**
+   * Credit active in-flight permits for a local event-loop stall (V8 GC or
+   * synchronous CPU pause) so healthy in-transit database calls do not falsely
+   * age past `transitFloorNow` into "held" and trigger a fleet-wide bulkhead
+   * freeze across `inFlight=0` sibling tournaments.
+   *
+   * Bounded per stall (`EVENT_DB_MAX_STALL_CREDIT_PER_PAUSE_MS`) and per permit
+   * (`EVENT_DB_MAX_STALL_CREDIT_PER_PERMIT_MS`), and never mutates `admittedAt`
+   * so `TransitFloorEstimator` and slow-call accounting stay exact. A real DB
+   * stall (healthy event loop, method not called) ages permits identically.
+   */
+  recordEventLoopStall(stallMs: number): void {
+    if (this.open || this.transitHeadroom <= 1) return;
+    if (!Number.isFinite(stallMs) || stallMs <= 0) return;
+    const credit = Math.min(stallMs, EVENT_DB_MAX_STALL_CREDIT_PER_PAUSE_MS);
+    const at = this.now();
+    const activeRecent: EventDbPermit[] = [];
+    for (const state of this.events.values()) {
+      for (const permit of state.out) {
+        if (permit.released || permit.admittedAt === undefined) continue;
+        const alreadyCredited = permit.transitStallCreditMs ?? 0;
+        const remainingAllowance = Math.max(
+          0,
+          EVENT_DB_MAX_STALL_CREDIT_PER_PERMIT_MS - alreadyCredited
+        );
+        const applied = Math.min(credit, remainingAllowance);
+        const base = permit.transitAdmittedAt ?? permit.admittedAt;
+        if (applied > 0) {
+          permit.transitStallCreditMs = alreadyCredited + applied;
+          permit.transitAdmittedAt = Math.min(at, base + applied);
+        }
+        const effectiveAt = permit.transitAdmittedAt ?? permit.admittedAt;
+        if (at - effectiveAt < EVENT_DB_TRANSIT_FLOOR_MAX_MS) {
+          activeRecent.push(permit);
+        }
+      }
+    }
+    if (activeRecent.length > 0) {
+      activeRecent.sort(
+        (a, b) =>
+          (a.transitAdmittedAt ?? a.admittedAt ?? 0) - (b.transitAdmittedAt ?? b.admittedAt ?? 0)
+      );
+      this.recentAdmissions = activeRecent;
+    }
+    this.refreshTransit();
+    if (this.waiting.size > 0 && !this.open) {
+      this.pump();
+    }
+  }
+
   /** A call was let through: remember when, for the transit count and the floor. */
   private stampAdmission(permit: EventDbPermit): void {
-    permit.admittedAt = this.now();
+    const at = this.now();
+    permit.admittedAt = at;
+    permit.transitAdmittedAt = at;
+    permit.transitStallCreditMs = 0;
     // Both callers count the call in flight on their next line.
     if (this.totalInFlight + 1 > this.peakInFlight) this.peakInFlight = this.totalInFlight + 1;
     if (this.transitHeadroom > 1) this.recentAdmissions.push(permit);
@@ -1949,7 +2095,8 @@ export class EventDatabaseBulkhead {
         while (
           keepFrom < recent.length &&
           (recent[keepFrom].released ||
-            at - (recent[keepFrom].admittedAt ?? at) >= EVENT_DB_TRANSIT_FLOOR_MAX_MS)
+            at - (recent[keepFrom].transitAdmittedAt ?? recent[keepFrom].admittedAt ?? at) >=
+              EVENT_DB_TRANSIT_FLOOR_MAX_MS)
         ) {
           keepFrom++;
         }
@@ -1960,14 +2107,15 @@ export class EventDatabaseBulkhead {
     let keepFrom = 0;
     while (
       keepFrom < recent.length &&
-      (recent[keepFrom].released || at - (recent[keepFrom].admittedAt ?? at) >= floor)
+      (recent[keepFrom].released ||
+        at - (recent[keepFrom].transitAdmittedAt ?? recent[keepFrom].admittedAt ?? at) >= floor)
     ) {
       keepFrom++;
     }
     if (keepFrom > 0) recent.splice(0, keepFrom);
     for (const permit of recent) {
       if (permit.released || permit.key === null) continue;
-      if (at - (permit.admittedAt ?? at) >= floor) continue;
+      if (at - (permit.transitAdmittedAt ?? permit.admittedAt ?? at) >= floor) continue;
       const state = this.events.get(permit.key);
       if (!state) continue;
       if (state.inTransit === 0) this.transitStates.push(state);

@@ -1853,6 +1853,10 @@ export abstract class ServerTableEngineBase {
     return true;
   }
 
+  protected async waitAtOperatorFloorBoundary(): Promise<void> {
+    await this.waitForPlayersPause(ServerTableEngineBase.WAIT_FOR_PLAYERS_POLL_MS);
+  }
+
   /**
    * Wall-clock instant before which this table must not deal (2026-08-21).
    *
@@ -6190,7 +6194,7 @@ export abstract class ServerTableEngineBase {
           this.setLoopPhase('start_wait_for_players');
         }
         if (!this.pendingOriginalContinuation && (await this.passOperatorFloorBoundary())) {
-          await this.waitForPlayersPause(ServerTableEngineBase.WAIT_FOR_PLAYERS_POLL_MS);
+          await this.waitAtOperatorFloorBoundary();
           continue;
         }
         const idsBeforeSweep = new Set(this.seatedPlayers.map((p) => p.user_id));
@@ -8414,8 +8418,18 @@ export abstract class ServerTableEngineBase {
   protected forgetTimeBank(userId: string): void {
     this.timeBankEngine.removePlayer(this.tableId, userId);
     this.timeBankMeta.delete(userId);
+    this.clearPrewarmedTimeBankForUser(userId);
     this.horseSimulatedPresence?.clearPlayer(userId);
   }
+
+  /**
+   * Fire-and-forget pre-warm of time-bank extras and auto-activate preferences
+   * for newly arriving or moved players. Overridden in ServerTableEngineDealing.
+   */
+  public prewarmTimeBankReadsForArrivals(_userIds: readonly string[]): void {}
+
+  /** Evict any pre-warmed time-bank read for a departing player. Overridden in ServerTableEngineDealing. */
+  protected clearPrewarmedTimeBankForUser(_userId: string): void {}
 
   /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
   private seatedHorseIds = new Set<string>();
@@ -8533,6 +8547,12 @@ export abstract class ServerTableEngineBase {
         this.forgetTimeBank(userId);
       }
       this.applyParkedTimeBanks(nextRoster);
+      const newTournamentArrivals = nextRoster
+        .filter((p) => !previous.has(p.user_id))
+        .map((p) => p.user_id);
+      if (newTournamentArrivals.length > 0) {
+        this.prewarmTimeBankReadsForArrivals(newTournamentArrivals);
+      }
       return [];
     }
     const replaced: string[] = [];
@@ -9619,6 +9639,7 @@ export abstract class ServerTableEngineBase {
           }
           this.disconnectEngine.checkStaleHeartbeats(this.tableId);
           this.runTableWatchdog();
+          this.publishHandNotAdvancingIfChanged();
           // Phase 6: refresh cached tournament facts from a lifecycle-owned
           // tick, never while a horse's action clock is being constructed.
           if (this.tableInfo?.tournament_id) {
@@ -9809,6 +9830,67 @@ export abstract class ServerTableEngineBase {
   /** True when the live hand holds a bounded, future server-owned decision clock. */
   public hasLiveDecisionClock(now: number = Date.now()): boolean {
     return this.activeDecisionDeadlineMs(now) !== null;
+  }
+
+  /**
+   * THE ENGINE SAYS WHEN A HAND IS NOT ADVANCING (owner order, 2026-12-30).
+   *
+   * A table can stop in the middle of a hand with nothing wrong on the
+   * player's side: the hand is waiting on a write that has not come back, or
+   * a seat lost its clock. The client cannot tell that from a player using a
+   * time bank, so it showed nothing, for minutes (Nightly 35K, December 30).
+   *
+   * This is the table watchdog's own mid-hand verdict (runTableWatchdog),
+   * read without acting on it: a hand is live, nothing has moved for
+   * WATCHDOG_STALL_MS, and no server-owned decision clock is running. It is
+   * never set during a legitimate wait:
+   *   - a turn clock, a time bank, disconnect protection, a Pineapple discard,
+   *     a Run It Twice or insurance offer (activeDecisionDeadlineMs);
+   *   - a run-out, which marks progress on every street it deals;
+   *   - a break, hand-for-hand, a table move or any other hold, which park
+   *     the table between hands, and a mid-hand fence (isParkedByDesign);
+   *   - the maintenance freeze;
+   *   - between hands, where no hand exists to be stalled.
+   *
+   * Published as `engine_no_progress_since_ms` on every table snapshot: the
+   * epoch millisecond the table last advanced, or null. Display only. It
+   * decides nothing, and it reads no seat: a table of horses and a table of
+   * humans answer alike. Pinned by
+   * engine/TheEngineSaysWhenAHandIsNotAdvancing.law.test.ts.
+   */
+  public handNotAdvancingSinceMs(now: number = Date.now()): number | null {
+    // Read inside every snapshot: it must never be able to throw into one.
+    // A verdict that cannot be reached is no verdict.
+    try {
+      if (!this.running || !this.handController) return null;
+      if (isMaintenanceFrozen() || this.isParkedByDesign()) return null;
+      if (now - this.lastProgressAtMs <= ServerTableEngineBase.WATCHDOG_STALL_MS) return null;
+      if (this.hasLiveDecisionClock(now)) return null;
+      return this.lastProgressAtMs;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What the last snapshot this engine pushed for the verdict said. */
+  private handNotAdvancingPublished = false;
+
+  /**
+   * A stalled hand publishes nothing by itself, so the heartbeat tick pushes
+   * one snapshot when the verdict turns on and one when it turns off. Run
+   * after the watchdog: a stall it cured in this tick is never announced.
+   */
+  protected publishHandNotAdvancingIfChanged(): void {
+    // Display only: nothing here may throw into the heartbeat tick, which
+    // still owes this table its continuity sweep.
+    try {
+      const stalled = this.handNotAdvancingSinceMs() !== null;
+      if (stalled === this.handNotAdvancingPublished) return;
+      this.handNotAdvancingPublished = stalled;
+      void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+    } catch {
+      /* the next tick reads the verdict again */
+    }
   }
 
   /**
@@ -15946,7 +16028,51 @@ export abstract class ServerTableEngineBase {
    * Unknown history must reject startup before a zero-hand checkpoint can
    * replace a saved bank. The existing startup owner handles the failure.
    */
+  /**
+   * ONE READ OF THE NEWEST HANDS FEEDS THE SEED AND THE BUTTON (2026-12-31).
+   *
+   * Every table start read the newest hand_history rows of its table twice,
+   * back to back, on the same index: the hand number (seedHandCountFromHistory)
+   * and then the button, players and blind posts of the last two hands
+   * (restoreButtonFromHistory). A resumed tournament of 83 tables did that 83
+   * times through its own database lane: 166 reads where 83 answer both
+   * (Nightly 35K, December 30). Since the statistics were last reset the two
+   * statements ran 33,026 and 26,618 times.
+   *
+   * One attempt at the wider read. When it answers, the seed takes its hand
+   * number and the button restore takes its rows: one round trip. The two
+   * failure rules are kept apart exactly as they were:
+   *
+   *  - the seed is FATAL. A hand number is only ever taken from a read that
+   *    answered, and is validated as before. When this one attempt does not
+   *    answer, the seed runs its own narrow read with its own retries and its
+   *    own failure, unchanged;
+   *  - the button is BEST EFFORT. Rows handed to it are consumed once, inside
+   *    its own try. With none handed to it, it makes its own read and its own
+   *    failure is a warning, unchanged.
+   *
+   * So a failure costs one extra read and behaves as before; a success saves
+   * one read per table start.
+   */
+  private newestHandsReadAtStart: Array<Record<string, unknown>> | null = null;
+
+  private async readNewestHandsAtStart(): Promise<Array<Record<string, unknown>> | null> {
+    try {
+      const { data, error } = await supabase
+        .from('hand_history')
+        .select('hand_number, button_seat, players, actions')
+        .eq('table_id', this.tableId)
+        .order('hand_number', { ascending: false })
+        .limit(2);
+      if (error || !Array.isArray(data)) return null;
+      return data as Array<Record<string, unknown>>;
+    } catch {
+      return null;
+    }
+  }
+
   private async seedHandCountFromHistory(): Promise<void> {
+    this.newestHandsReadAtStart = null;
     try {
       // ── 2026-08-17: why this query, and what it survived ──
       //
@@ -15972,17 +16098,25 @@ export abstract class ServerTableEngineBase {
       // cancelled by the statement timeout).
       // .maybeSingle() not .single(): a table that has never dealt a hand
       // returns zero rows, and .single() raises PGRST116 on zero rows.
-      const data = await this.retryStartRead('start_seed_hand_count', async () => {
-        const { data, error } = await supabase
-          .from('hand_history')
-          .select('hand_number')
-          .eq('table_id', this.tableId)
-          .order('hand_number', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (error) throw error;
-        return data;
-      });
+      // Named before the read, as retryStartRead names it, so a start that
+      // dies here is still attributed to this step.
+      this.setLoopPhase('start_seed_hand_count');
+      const newest = await this.readNewestHandsAtStart();
+      if (!this.lifecycleCanMutate()) return;
+      const data =
+        newest !== null
+          ? (newest[0] ?? null)
+          : await this.retryStartRead('start_seed_hand_count', async () => {
+              const { data, error } = await supabase
+                .from('hand_history')
+                .select('hand_number')
+                .eq('table_id', this.tableId)
+                .order('hand_number', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (error) throw error;
+              return data;
+            });
       if (!this.lifecycleCanMutate()) return;
 
       const last = data ? Number((data as { hand_number?: number }).hand_number ?? NaN) : 0;
@@ -15991,6 +16125,8 @@ export abstract class ServerTableEngineBase {
       }
       if (!this.lifecycleCanMutate()) return;
       this.handCount = last;
+      // Only now, with a validated hand number, are the rows the button's.
+      this.newestHandsReadAtStart = newest;
       if (last > 0) {
         console.log(
           `[ServerTableEngine:${this.tableId}] Last persisted hand on this table: #${last}`
@@ -16941,12 +17077,18 @@ export abstract class ServerTableEngineBase {
        * index is what keeps the next button honest across a restart in that
        * window.
        */
-      const { data, error } = await supabase
-        .from('hand_history')
-        .select('button_seat, players, actions')
-        .eq('table_id', this.tableId)
-        .order('hand_number', { ascending: false })
-        .limit(2);
+      // The rows the seed's read at this start already brought back (see
+      // readNewestHandsAtStart), taken once. Any other call reads for itself.
+      const prefetched = this.newestHandsReadAtStart;
+      this.newestHandsReadAtStart = null;
+      const { data, error } = prefetched
+        ? { data: prefetched, error: null }
+        : await supabase
+            .from('hand_history')
+            .select('button_seat, players, actions')
+            .eq('table_id', this.tableId)
+            .order('hand_number', { ascending: false })
+            .limit(2);
 
       if (error) {
         console.warn(

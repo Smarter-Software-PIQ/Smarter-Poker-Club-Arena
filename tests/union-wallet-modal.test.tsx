@@ -680,6 +680,47 @@ describe('UnionWalletModal', () => {
     expect(screen.getByRole('button', { name: /pull back from retained/i })).toBeEnabled();
   });
 
+  it('reads a directory member by player number first, then by username, never trusting a name match', async () => {
+    // A member with a common display name used to come back unread: the read
+    // is a text search capped at 50 rows.
+    sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
+    const previous = rpc.getMockImplementation()!;
+    const row = {
+      user_id: 'past',
+      alias: 'Retained',
+      username: 'archived',
+      player_number: '004417',
+      role: 'agent',
+      status: 'active',
+      player_wallet: 0,
+      member_promo_wallet: 0,
+      agent_wallet: 2500,
+      promo_wallet: 0,
+    };
+    rpc.mockImplementation((fn: string, args: { p_query?: string }) =>
+      fn === 'fn_owner_claim_wallet_search'
+        ? Promise.resolve({
+            // The player number read misses once, so the username is asked next.
+            data: args.p_query === '004417' ? [] : [row],
+            error: null,
+          })
+        : previous(fn, args)
+    );
+    render(<UnionWalletModal {...base} walletKey="chips" />);
+    fireEvent.change(await screen.findByLabelText(/Owner Claim Directory/i), {
+      target: { value: 'c-2' },
+    });
+    fireEvent.click(await screen.findByText('Retained'));
+    fireEvent.click(await screen.findByRole('button', { name: /pull back from retained/i }));
+    const picker = screen.getByLabelText('Claim From Wallet') as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('agent_wallet'));
+    const reads = rpc.mock.calls
+      .filter(([name]) => name === 'fn_owner_claim_wallet_search')
+      .map(([, args]) => (args as { p_query: string }).p_query)
+      .filter((query) => query !== '');
+    expect(reads).toEqual(['004417', 'archived']);
+  });
+
   it.each([
     ['chips', 'union', true],
     ['chips', 'club', false],

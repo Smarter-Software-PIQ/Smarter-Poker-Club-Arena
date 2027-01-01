@@ -10,11 +10,11 @@ const rule = (selector: string) => {
 };
 
 describe('Table Management uses the #SmarterDesign status palette (Dan 2026-11-27)', () => {
-  it('uses the chrome blue for live and positive, gold for scheduled and warnings', () => {
+  it('uses the chrome blue for live and positive, ice blue for scheduled, red for warnings', () => {
     expect(rule('.healthGood')).toContain('color: #74dfff');
-    expect(rule('.healthWarn,\n.healthAlert')).toContain('color: #ffd700');
+    expect(rule('.healthWarn,\n.healthAlert')).toContain('color: #ff8a93');
     expect(rule('.statusRail.live')).toContain('background: #45adff');
-    expect(rule('.statusRail.scheduled')).toContain('background: #ffd700');
+    expect(rule('.statusRail.scheduled')).toContain('background: #86daff');
     expect(rule('.ready')).toContain('color: #74dfff');
   });
 

@@ -1292,9 +1292,10 @@ describe('required CI owns native fixture verification', () => {
     for (const probeJob of ['typecheck_chip_journal', 'typecheck_fleet_throughput'] as const) {
       // 2026-12-27: they wait only to hear that the change is not simple (change-tier.mjs).
       // 2026-12-30: and not on a draft (a-draft-is-tested-when-it-is-ready.law.test.ts).
+      // 2026-12-31: nor on a light pull request run (a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
       expect(ci.jobs[probeJob].needs).toBe('changes');
       expect(ci.jobs[probeJob].if).toBe(
-        "!cancelled() && needs.changes.outputs.draft != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
+        "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
       );
     }
     expect(ci.jobs.typecheck.steps[0].with.ref).toBe(
@@ -2618,7 +2619,7 @@ it('the actual replay condition executes for missing output and non-instruction 
     expect(ci.jobs[jobName].needs).toBe(probe ? 'changes' : undefined);
     expect(ci.jobs[jobName].if).toBe(
       probe
-        ? "!cancelled() && needs.changes.outputs.draft != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
+        ? "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
         : "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
   }

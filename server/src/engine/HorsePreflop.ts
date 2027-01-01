@@ -487,6 +487,8 @@ export interface PreflopCtx {
   omahaTightOpener?: { threeBetBar: number; maxBarMove: number; callBump: number };
   omahaTightReRaiser?: { fourBetBump: number; callBump: number };
   omahaTightSteal?: { openWiden: number };
+  /** Shared-memory hand-1 call-bar bump against a verified low-PFR Omaha opener (PLO4/5/6, cash & tournament). */
+  sharedOmahaOpenerCallBump?: number;
   /** RESPONSES TO TIGHT PLAYERS (2026-11-15, styleTightPlayerExploit): every limper is credibly tight and not
    *  aggressive; the no-limit hold'em isolation bar from middle or late position comes down by this much. */
   styleTightIsoWiden?: number;
@@ -4078,6 +4080,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ctx.isOmaha && typeof ctx.seatRelOopCallBump === 'number' && ctx.seatRelOopCallBump > 0) {
       callThresh = Math.min(0.95, callThresh + ctx.seatRelOopCallBump);
     }
+    if (
+      ctx.isOmaha &&
+      typeof ctx.sharedOmahaOpenerCallBump === 'number' &&
+      ctx.sharedOmahaOpenerCallBump > 0
+    ) {
+      callThresh = Math.min(0.95, callThresh + ctx.sharedOmahaOpenerCallBump);
+    }
     const parityOopCallBump =
       noLimitHoldem &&
       !ctx.isPotLimit &&
@@ -5152,6 +5161,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           ctx.noteLayer?.('v87_deep_dive_discipline');
         }
       }
+      if (
+        ctx.isOmaha &&
+        typeof ctx.sharedOmahaOpenerCallBump === 'number' &&
+        ctx.sharedOmahaOpenerCallBump > 0
+      ) {
+        bbFloor = phase6CapBar(bbFloor + ctx.sharedOmahaOpenerCallBump);
+      } else if (ctx.isOmaha && vsOpener?.wide === true && vsOpener.bbFlatBar !== null) {
+        bbFloor = Math.min(bbFloor, tCall53(vsOpener.bbFlatBar));
+      }
       if (strength >= bbFloor) return decidedAt('p.bb_floor_call', { a: 'call' });
     }
     if (w9aTourneyActive && toCall > 0) {
@@ -5196,6 +5214,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           raiserBustable: ctx.raiserBustable,
           tightOpener:
             ctx.omahaTightOpener !== undefined ||
+            (typeof ctx.sharedOmahaOpenerCallBump === 'number' &&
+              ctx.sharedOmahaOpenerCallBump > 0) ||
             (vsOpener !== undefined && !vsOpener.wide && (vsOpener.callBump ?? 0) > 0),
           wideOpener: ctx.evidencedWideRaiser === true || vsOpener?.wide === true,
         })

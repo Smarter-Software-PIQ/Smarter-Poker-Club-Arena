@@ -1,0 +1,729 @@
+{
+  "read_from": "production pg_index, 2026-12-31 20:36 UTC, valid indexes of these tables",
+  "tables": [
+    "chip_ledger",
+    "club_members",
+    "hand_history",
+    "rake_attributions",
+    "rake_records",
+    "table_seats",
+    "tournament_escrow",
+    "tournament_payouts",
+    "tournament_players",
+    "tournament_refund_entitlements",
+    "tournaments",
+    "wallet_credit_idempotency",
+    "wallet_transactions"
+  ],
+  "indexes": [
+    {
+      "def": "CREATE INDEX chip_ledger_accounting_payout_legs ON public.chip_ledger USING btree (club_id, created_at) WHERE (category = ANY (ARRAY['rakeback'::text, 'commission'::text]))"
+    },
+    {
+      "def": "CREATE INDEX chip_ledger_bbj_from_pool_meter ON public.chip_ledger USING btree (from_entity_id, created_at) WHERE ((from_type = 'bbj_pool'::text) AND ((to_label ~~ 'bbj_pools.%'::text) OR (from_label ~~ 'bbj_pools.%'::text)))"
+    },
+    {
+      "def": "CREATE INDEX chip_ledger_bbj_incoming_banks_cover ON public.chip_ledger USING btree (to_entity_id, created_at) INCLUDE (to_label, amount) WHERE ((to_type = 'bbj_pool'::text) AND (to_label = ANY (ARRAY['bbj_pools.main_balance'::text, 'bbj_pools.backup_balance'::text, 'bbj_pools.promo_balance'::text])) AND (octet_length(to_label) <= 64))"
+    },
+    {
+      "def": "CREATE INDEX chip_ledger_bbj_incoming_other_labels ON public.chip_ledger USING btree (to_entity_id, created_at) WHERE ((to_type = 'bbj_pool'::text) AND ((to_label ~~ 'bbj_pools.%'::text) OR (from_label ~~ 'bbj_pools.%'::text)) AND (((to_label = ANY (ARRAY['bbj_pools.main_balance'::text, 'bbj_pools.backup_balance'::text, 'bbj_pools.promo_balance'::text])) AND (octet_length(to_label) <= 64)) IS NOT TRUE))"
+    },
+    {
+      "def": "CREATE INDEX chip_ledger_bbj_to_pool_meter ON public.chip_ledger USING btree (to_entity_id, created_at) WHERE ((to_type = 'bbj_pool'::text) AND ((to_label ~~ 'bbj_pools.%'::text) OR (from_label ~~ 'bbj_pools.%'::text)))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_bbj_pool_legs ON public.chip_ledger USING btree (created_at) INCLUDE (amount, to_type, from_type) WHERE ((to_type = 'bbj_pool'::text) OR (from_type = 'bbj_pool'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_bought_by_player ON public.chip_ledger USING btree (club_id, to_entity_id, created_at) INCLUDE (amount, to_type, from_type, from_entity_id) WHERE ((category = ANY (ARRAY['agent_send'::text, 'club_bank_send'::text, 'deposit'::text, 'buyin_deposit'::text])) AND (COALESCE(status, 'posted'::text) = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_cashier_totals_cover ON public.chip_ledger USING btree (club_id, created_at DESC) INCLUDE (id, amount, from_entity_id, to_entity_id) WHERE ((status = 'posted'::text) AND (category = ANY (ARRAY['buyin'::text, 'addon'::text, 'rebuy'::text, 'tournament_prize'::text, 'bounty'::text, 'refund'::text, 'spin_entry'::text, 'spin_prize'::text, 'promo'::text, 'promo_send'::text, 'treasury_transfer'::text, 'transfer'::text, 'player_funding'::text, 'agent_funding'::text, 'overlay'::text, 'reversal'::text, 'correction'::text, 'adjustment'::text, 'leaderboard_payout'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_claimed_from_player ON public.chip_ledger USING btree (club_id, from_entity_id, created_at) INCLUDE (amount, to_type) WHERE ((from_type = 'player_wallet'::text) AND (category = ANY (ARRAY['club_bank_claim'::text, 'agent_claim'::text, 'cashier_claim_back'::text, 'transfer'::text])) AND (COALESCE(status, 'posted'::text) = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_club_created_desc ON public.chip_ledger USING btree (club_id, created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_club_from_created ON public.chip_ledger USING btree (club_id, from_entity_id, created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_club_player_legs_cover ON public.chip_ledger USING btree (club_id, created_at) INCLUDE (to_type, from_type, to_entity_id, from_entity_id, amount) WHERE ((club_id IS NOT NULL) AND ((to_type = 'player_wallet'::text) OR (from_type = 'player_wallet'::text)))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_club_to_created ON public.chip_ledger USING btree (club_id, to_entity_id, created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_correlation_id ON public.chip_ledger USING btree (correlation_id) WHERE (correlation_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_created_at ON public.chip_ledger USING btree (created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_from_entity_created ON public.chip_ledger USING btree (from_entity_id, created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_member_claims ON public.chip_ledger USING btree (club_id, from_entity_id, created_at) INCLUDE (amount) WHERE ((from_type = 'player_wallet'::text) AND (to_type = ANY (ARRAY['club_treasury'::text, 'agent_wallet'::text])) AND (category = ANY (ARRAY['club_bank_claim'::text, 'agent_claim'::text, 'cashier_claim_back'::text, 'transfer'::text])) AND (COALESCE(status, 'posted'::text) = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_member_deposits ON public.chip_ledger USING btree (club_id, to_entity_id, created_at) INCLUDE (amount, to_type, from_type, from_entity_id) WHERE ((to_type = ANY (ARRAY['player_wallet'::text, 'agent_wallet'::text])) AND (amount > (0)::numeric) AND (category = ANY (ARRAY['agent_send'::text, 'club_bank_send'::text, 'deposit'::text, 'buyin_deposit'::text])) AND (COALESCE(status, 'posted'::text) = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_overlay_by_tournament ON public.chip_ledger USING btree (tournament_id) INCLUDE (amount) WHERE ((tournament_id IS NOT NULL) AND (category = 'overlay'::text) AND (to_type = 'prize_liability'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_performed_by ON public.chip_ledger USING btree (performed_by)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_player_wallet_legs ON public.chip_ledger USING btree (created_at) INCLUDE (club_id, to_type, from_type, to_entity_id, from_entity_id, amount) WHERE ((club_id IS NOT NULL) AND ((to_type = 'player_wallet'::text) OR (from_type = 'player_wallet'::text)))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_prize_liability_from_cover ON public.chip_ledger USING btree (from_entity_id) INCLUDE (amount, to_type, category) WHERE ((from_type = 'prize_liability'::text) AND (COALESCE(status, 'posted'::text) = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_prize_liability_to_cover ON public.chip_ledger USING btree (to_entity_id) INCLUDE (amount, from_type, from_entity_id, category) WHERE ((to_type = 'prize_liability'::text) AND (COALESCE(status, 'posted'::text) = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_promo_from ON public.chip_ledger USING btree (from_entity_id, created_at DESC) WHERE (from_type = 'promo_wallet'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_promo_to ON public.chip_ledger USING btree (to_entity_id, created_at DESC) WHERE (to_type = 'promo_wallet'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_rebuy_probe ON public.chip_ledger USING btree (from_entity_id, tournament_id, created_at) WHERE ((category = 'rebuy'::text) AND (from_type = 'player_wallet'::text) AND (to_type = 'prize_liability'::text) AND (status = 'posted'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_reviewed_overlay_returns ON public.chip_ledger USING btree (tournament_id) INCLUDE (amount) WHERE ((tournament_id IS NOT NULL) AND (category = 'reversal'::text) AND (from_type = 'prize_liability'::text) AND (from_entity_id = tournament_id) AND ((metadata ->> 'kind'::text) = 'reviewed_void_overlay_return'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_risk_in_player_window ON public.chip_ledger USING btree (club_id, to_entity_id, created_at) INCLUDE (amount) WHERE ((status = 'posted'::text) AND (to_type = 'player_wallet'::text) AND (from_type = 'table_stack'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_risk_out_player_window ON public.chip_ledger USING btree (club_id, from_entity_id, created_at) INCLUDE (amount) WHERE ((status = 'posted'::text) AND (from_type = 'player_wallet'::text) AND (to_type = 'table_stack'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_satellite_pool_from ON public.chip_ledger USING btree (from_entity_id) WHERE ((from_type = 'prize_liability'::text) AND (category = 'tournament_buyin'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_statement_mirror_legs ON public.chip_ledger USING btree (club_id, created_at) INCLUDE (id, amount, from_entity_id, to_entity_id, correlation_id) WHERE ((status = 'posted'::text) AND (category = ANY (ARRAY['promo'::text, 'promo_send'::text, 'treasury_transfer'::text, 'transfer'::text, 'player_funding'::text, 'reversal'::text, 'refund'::text, 'correction'::text, 'adjustment'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_to_entity_created ON public.chip_ledger USING btree (to_entity_id, created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_tournament_category ON public.chip_ledger USING btree (tournament_id, category) WHERE (tournament_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_tournament_entry_from_player ON public.chip_ledger USING btree (club_id, from_entity_id, created_at) INCLUDE (amount, tournament_id) WHERE ((tournament_id IS NOT NULL) AND (status = 'posted'::text) AND (from_type = 'player_wallet'::text) AND (to_type = 'prize_liability'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_tournament_prize_to_player ON public.chip_ledger USING btree (club_id, to_entity_id, created_at) INCLUDE (amount, tournament_id) WHERE ((tournament_id IS NOT NULL) AND (status = 'posted'::text) AND (from_type = 'prize_liability'::text) AND (to_type = 'player_wallet'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_treasury_in ON public.chip_ledger USING btree (to_entity_id, created_at) INCLUDE (amount) WHERE ((to_type = 'club_treasury'::text) AND (to_entity_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_treasury_in_by_club ON public.chip_ledger USING btree (to_entity_id, club_id, created_at) INCLUDE (amount) WHERE ((to_type = 'club_treasury'::text) AND (to_entity_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_treasury_out ON public.chip_ledger USING btree (from_entity_id, created_at) INCLUDE (amount) WHERE ((from_type = 'club_treasury'::text) AND (from_entity_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_treasury_out_by_club ON public.chip_ledger USING btree (from_entity_id, club_id, created_at) INCLUDE (amount) WHERE ((from_type = 'club_treasury'::text) AND (from_entity_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_union_promo_player ON public.chip_ledger USING btree (to_entity_id, created_at) INCLUDE (amount, club_id, union_id) WHERE ((category = 'promo'::text) AND (from_type = 'union_wallet'::text) AND (to_type = 'player_wallet'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_chip_ledger_union_promo_runway_legs ON public.chip_ledger USING btree (created_at) INCLUDE (amount, category, from_label, to_label, from_type, to_type, from_entity_id, to_entity_id) WHERE ((from_label = 'union_wallets.promo_wallet'::text) OR (to_label = 'union_wallets.promo_wallet'::text) OR ((to_label IS NULL) AND (from_type = 'bbj_pool'::text) AND (to_type = 'union_wallet'::text)))"
+    },
+    {
+      "def": "CREATE INDEX ix_chip_ledger_settlement ON public.chip_ledger USING btree (settlement_id) WHERE (settlement_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX chip_ledger_chain_seq_key ON public.chip_ledger USING btree (chain_seq)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX chip_ledger_pkey ON public.chip_ledger USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX ux_chip_ledger_idempotency_key ON public.chip_ledger USING btree (idempotency_key) WHERE (idempotency_key IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX club_members_cashier_tree_idx ON public.club_members USING btree (club_id, agent_id, user_id) INCLUDE (role, status, chip_balance) WHERE (COALESCE(status, 'active'::text) = ANY (ARRAY['active'::text, 'approved'::text]))"
+    },
+    {
+      "def": "CREATE INDEX idx_club_members_active_lifecycle ON public.club_members USING btree (club_id, user_id) WHERE (membership_lifecycle_status = 'active'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_club_members_agent_id ON public.club_members USING btree (agent_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_club_members_club_status ON public.club_members USING btree (club_id, status)"
+    },
+    {
+      "def": "CREATE INDEX idx_club_members_search_scope ON public.club_members USING btree (club_id, user_id) WHERE (status = ANY (ARRAY['active'::text, 'approved'::text]))"
+    },
+    {
+      "def": "CREATE INDEX idx_club_members_user ON public.club_members USING btree (user_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_club_members_user_active ON public.club_members USING btree (user_id, club_id) WHERE (status = ANY (ARRAY['active'::text, 'approved'::text]))"
+    },
+    {
+      "def": "CREATE INDEX idx_cm_club_role_status ON public.club_members USING btree (club_id, role, status)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX club_members_pkey ON public.club_members USING btree (club_id, user_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_big_pot_probe ON public.hand_history USING btree (game_variant, created_at) WHERE (pot_size >= ((40)::numeric * big_blind))"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_bomb_pot_created ON public.hand_history USING btree (created_at) WHERE (bomb_pot IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_cash_rake_unbanked ON public.hand_history USING btree (created_at) WHERE ((tournament_id IS NULL) AND (rake_amount > (0)::numeric))"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_created ON public.hand_history USING btree (created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_hand_number_lookup ON public.hand_history USING btree (hand_number)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_horse_legacy_context ON public.hand_history USING gin (jsonb_path_query_array(players, '$[*].\"userId\"'::jsonpath) jsonb_path_ops, (ARRAY[game_variant, CASE WHEN (tournament_id IS NULL) THEN 'cash'::text ELSE 'tournament'::text END, CASE WHEN (COALESCE((horse_exploit_dealt_count)::integer, jsonb_array_length(players)) <= 2) THEN 'hu'::text WHEN (COALESCE((horse_exploit_dealt_count)::integer, jsonb_array_length(players)) <= 5) THEN 'short'::text ELSE 'full'::text END])) WHERE (NOT horse_exploit_recorded)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_horse_only_created_id ON public.hand_history USING btree (created_at, id) WHERE (has_human IS FALSE)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_human_created ON public.hand_history USING btree (created_at) WHERE has_human"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_human_plo45_cash_created ON public.hand_history USING btree (created_at) INCLUDE (id) WHERE (has_human AND (game_variant = ANY (ARRAY['plo4'::text, 'plo5'::text])) AND (tournament_id IS NULL) AND (bomb_pot IS NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_players_gin ON public.hand_history USING gin (players jsonb_path_ops) WITH (fastupdate='on', gin_pending_list_limit='32768')"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_table_created ON public.hand_history USING btree (table_id, created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_table_created_id ON public.hand_history USING btree (table_id, created_at, id)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_table_handnum ON public.hand_history USING btree (table_id, hand_number DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_time_identity ON public.hand_history USING btree (created_at) INCLUDE (id, table_id, hand_number)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_tourn_variant_created ON public.hand_history USING btree (game_variant, created_at) WHERE (tournament_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_hand_history_tournament_created ON public.hand_history USING btree (tournament_id, created_at DESC) WHERE (tournament_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX hand_history_pkey ON public.hand_history USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX uq_hand_history_global_hand_number ON public.hand_history USING btree (hand_number) WHERE (hand_number >= 1000000)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX ca_promo_member_rake_history_cover ON public.rake_attributions USING btree (player_id, club_id, created_at) INCLUDE (hand_id, rake_amount)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_attributions_agent_id_fk ON public.rake_attributions USING btree (agent_id) WHERE (agent_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_attributions_club_created ON public.rake_attributions USING btree (club_id, created_at) INCLUDE (player_id, rake_amount)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_attributions_created_cover ON public.rake_attributions USING btree (created_at) INCLUDE (hand_id, weighted_rake_credit)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_attributions_player_id ON public.rake_attributions USING btree (player_id, created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_attributions_union_gap_record_player ON public.rake_attributions USING btree (rake_record_id, player_id) INCLUDE (eligible_contribution) WHERE (eligible_contribution > (0)::numeric)"
+    },
+    {
+      "def": "CREATE INDEX rake_attributions_club_record ON public.rake_attributions USING btree (club_id, rake_record_id) INCLUDE (player_id, weighted_rake_credit, hand_id)"
+    },
+    {
+      "def": "CREATE INDEX rake_attributions_member_fact_club_cover ON public.rake_attributions USING btree (hand_id, player_id) INCLUDE (club_id)"
+    },
+    {
+      "def": "CREATE INDEX rake_attributions_whole_hand_cover ON public.rake_attributions USING btree (rake_record_id) INCLUDE (id, hand_id, player_id, club_id, weighted_rake_credit)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX rake_attributions_pkey ON public.rake_attributions USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX uq_rake_attributions_hand_player ON public.rake_attributions USING btree (hand_id, player_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_ca_club_data_cash_hand_window ON public.rake_records USING btree (created_at, table_id) WHERE ((tournament_id IS NULL) AND (is_tournament IS NOT TRUE) AND (rake_amount > (0)::numeric))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_bbj_window_cover ON public.rake_records USING btree (created_at) INCLUDE (hand_id, bbj_contribution) WHERE (bbj_contribution > (0)::numeric)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_club_created ON public.rake_records USING btree (club_id, created_at) WHERE (rake_amount > (0)::numeric)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_club_data_tournament_window ON public.rake_records USING btree (created_at, tournament_id) INCLUDE (rake_amount, metadata) WHERE (is_tournament AND (rake_amount <> (0)::numeric) AND (tournament_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_club_id_fk ON public.rake_records USING btree (club_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_contribs_gin ON public.rake_records USING gin (player_contributions)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_created_at_id ON public.rake_records USING btree (created_at, id)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_date ON public.rake_records USING btree (created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_relink ON public.rake_records USING btree (table_id, ((metadata ->> 'hand_number'::text))) WHERE (hand_id IS NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_satellite_seat_by_satellite ON public.rake_records USING btree (((metadata ->> 'satellite_id'::text))) WHERE (source = 'fn_award_satellite_seat'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_satellite_seat_source ON public.rake_records USING btree (source) WHERE (source = 'fn_award_satellite_seat'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_table_id ON public.rake_records USING btree (table_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_tournament ON public.rake_records USING btree (tournament_id) WHERE (tournament_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_tournament_id_fk ON public.rake_records USING btree (tournament_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_tournament_rake_cover ON public.rake_records USING btree (tournament_id) INCLUDE (rake_amount) WHERE (is_tournament AND (rake_amount <> (0)::numeric) AND (tournament_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_union_gap_hand_window ON public.rake_records USING btree (club_id, created_at) INCLUDE (id, rake_amount) WHERE ((hand_id IS NOT NULL) AND (rake_amount > (0)::numeric) AND (player_contributions IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_union_gap_handless_window ON public.rake_records USING btree (club_id, created_at) INCLUDE (id, rake_amount, player_contributions) WHERE ((hand_id IS NULL) AND (rake_amount > (0)::numeric) AND (player_contributions IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_union_negative_window ON public.rake_records USING btree (club_id, created_at) WHERE ((rake_amount < (0)::numeric) AND (player_contributions IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_union_null_hand_window ON public.rake_records USING btree (club_id, created_at) WHERE ((hand_id IS NULL) AND (player_contributions IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_rake_records_union_signed_window ON public.rake_records USING btree (club_id, created_at) INCLUDE (rake_amount)"
+    },
+    {
+      "def": "CREATE INDEX rake_records_cash_positive_created ON public.rake_records USING btree (created_at, id) WHERE ((rake_amount > (0)::numeric) AND (is_tournament IS NOT TRUE) AND (tournament_id IS NULL))"
+    },
+    {
+      "def": "CREATE INDEX rake_records_tournament_large_evidence_keys ON public.rake_records USING btree (tournament_id, id) WHERE (is_tournament AND (NOT (((((COALESCE(octet_length(jsonb_send(metadata)), 0))::bigint + (COALESCE(octet_length(jsonb_send(player_contributions)), 0))::bigint) + (COALESCE(octet_length(jsonb_send(returned_uncalled)), 0))::bigint) <= 448) AND ((((COALESCE(smarter_private.rake_record_jsonb_raw_size(metadata), 0))::bigint + (COALESCE(smarter_private.rake_record_jsonb_raw_size(player_contributions), 0))::bigint) + (COALESCE(smarter_private.rake_record_jsonb_raw_size(returned_uncalled), 0))::bigint) <= 1864) AND (((COALESCE(octet_length(source), 0))::bigint + (COALESCE(octet_length(rake_method), 0))::bigint) <= 128) AND ((((COALESCE(octet_length(numeric_send(rake_amount)), 0))::bigint + (COALESCE(octet_length(numeric_send(bbj_contribution)), 0))::bigint) + (COALESCE(octet_length(numeric_send(pot_size)), 0))::bigint) <= 128))))"
+    },
+    {
+      "def": "CREATE INDEX rake_records_tournament_small_evidence_cover ON public.rake_records USING btree (tournament_id, id) INCLUDE (hand_id, table_id, club_id, rake_amount, bbj_contribution, pot_size, num_players, created_at, player_contributions, global_hand_id, is_tournament, source, metadata, rake_method, returned_uncalled) WHERE (is_tournament AND (((((COALESCE(octet_length(jsonb_send(metadata)), 0))::bigint + (COALESCE(octet_length(jsonb_send(player_contributions)), 0))::bigint) + (COALESCE(octet_length(jsonb_send(returned_uncalled)), 0))::bigint) <= 448) AND ((((COALESCE(smarter_private.rake_record_jsonb_raw_size(metadata), 0))::bigint + (COALESCE(smarter_private.rake_record_jsonb_raw_size(player_contributions), 0))::bigint) + (COALESCE(smarter_private.rake_record_jsonb_raw_size(returned_uncalled), 0))::bigint) <= 1864) AND (((COALESCE(octet_length(source), 0))::bigint + (COALESCE(octet_length(rake_method), 0))::bigint) <= 128) AND ((((COALESCE(octet_length(numeric_send(rake_amount)), 0))::bigint + (COALESCE(octet_length(numeric_send(bbj_contribution)), 0))::bigint) + (COALESCE(octet_length(numeric_send(pot_size)), 0))::bigint) <= 128)))"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX rake_records_pkey ON public.rake_records USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX uq_rake_records_hand_id ON public.rake_records USING btree (hand_id) WHERE (hand_id IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_active_table_stack_cover ON public.table_seats USING btree (table_id) INCLUDE (stack, user_id, seat_number, leave_pending, is_sitting_out) WHERE (left_at IS NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_club_active ON public.table_seats USING btree (club_id, table_id) WHERE (left_at IS NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_club_id_fk ON public.table_seats USING btree (club_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_horse_id ON public.table_seats USING btree (horse_id) WHERE (horse_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_live_horse_table ON public.table_seats USING btree (table_id) INCLUDE (horse_id) WHERE ((left_at IS NULL) AND (horse_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_live_leave_pending ON public.table_seats USING btree (id) WHERE ((left_at IS NULL) AND (leave_pending IS TRUE))"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_live_user ON public.table_seats USING btree (user_id, table_id) WHERE (left_at IS NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_status ON public.table_seats USING btree (status) WHERE (left_at IS NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_table ON public.table_seats USING btree (table_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_unstamped_active ON public.table_seats USING btree (table_id) WHERE ((left_at IS NULL) AND (club_id IS NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_user ON public.table_seats USING btree (user_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_table_seats_user_live ON public.table_seats USING btree (user_id) WHERE (left_at IS NULL)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX idx_unique_active_user_per_table ON public.table_seats USING btree (table_id, user_id) WHERE (left_at IS NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX one_committed_seat_per_game_player ON public.table_seats USING btree (user_id, active_game_scope)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX table_seats_occupancy_id_unique ON public.table_seats USING btree (occupancy_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX table_seats_pkey ON public.table_seats USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX table_seats_table_id_seat_number_key ON public.table_seats USING btree (table_id, seat_number)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_escrow_overlay_in ON public.tournament_escrow USING btree (tournament_id) INCLUDE (overlay_in) WHERE ((overlay_in > (0)::numeric) AND (overlay_in < 'Infinity'::numeric))"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_escrow_pkey ON public.tournament_escrow USING btree (tournament_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_payouts_created_at ON public.tournament_payouts USING btree (created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_payouts_paid_positive ON public.tournament_payouts USING btree (paid_at) WHERE (amount > (0)::numeric)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_payouts_satellite_target ON public.tournament_payouts USING btree (((metadata ->> 'satellite_target_id'::text))) INCLUDE (amount)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_payouts_tourn_user_unpaid ON public.tournament_payouts USING btree (tournament_id, user_id) WHERE ((terminal_closed_at IS NULL) AND (paid_at IS NULL) AND (amount > (0)::numeric))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_payouts_tournament ON public.tournament_payouts USING btree (tournament_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_payouts_tournament_position ON public.tournament_payouts USING btree (tournament_id, \"position\")"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_payouts_pkey ON public.tournament_payouts USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX uq_tournament_payouts_idempotency_key ON public.tournament_payouts USING btree (idempotency_key) WHERE (idempotency_key IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_tourn_players_tourn ON public.tournament_players USING btree (tournament_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tourn_players_user ON public.tournament_players USING btree (user_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_active_table_seat ON public.tournament_players USING btree (tournament_id, table_id, seat_number) WHERE ((status = ANY (ARRAY['registered'::text, 'playing'::text])) AND (table_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_basis ON public.tournament_players USING btree (tournament_id) INCLUDE (club_id, rebuys, add_on)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_chips ON public.tournament_players USING btree (tournament_id, status, chips)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_club ON public.tournament_players USING btree (club_id, tournament_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_live_by_id ON public.tournament_players USING btree (id) WHERE (status = ANY (ARRAY['registered'::text, 'playing'::text]))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_live_user_table ON public.tournament_players USING btree (user_id, table_id) WHERE ((status = 'playing'::text) AND (table_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_rebuy_prompt_open ON public.tournament_players USING btree (tournament_id, rebuy_prompt_until) WHERE (rebuy_prompt_until IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_registered_at ON public.tournament_players USING btree (registered_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_status ON public.tournament_players USING btree (tournament_id, status)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_tournament_table_seat ON public.tournament_players USING btree (tournament_id, table_id, seat_number) WHERE (table_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_user_open ON public.tournament_players USING btree (user_id) WHERE (status = ANY (ARRAY['registered'::text, 'playing'::text]))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_players_winner_tourn ON public.tournament_players USING btree (tournament_id) WHERE (status = 'winner'::text)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_players_one_elimination_sequence ON public.tournament_players USING btree (tournament_id, elimination_sequence) WHERE (elimination_sequence IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_players_one_finish_position ON public.tournament_players USING btree (tournament_id, \"position\") WHERE (\"position\" IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_players_pkey ON public.tournament_players USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_players_tournament_id_user_id_key ON public.tournament_players USING btree (tournament_id, user_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_refund_entitlements_refund_wallet_club_id_fk ON public.tournament_refund_entitlements USING btree (refund_wallet_club_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_refund_entitlements_source_sat_fk ON public.tournament_refund_entitlements USING btree (source_satellite_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_refund_entitlements_source_satellite ON public.tournament_refund_entitlements USING btree (source_satellite_id) WHERE (source_satellite_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournament_refund_entitlements_user_source_cover ON public.tournament_refund_entitlements USING btree (user_id, source_ledger_id) INCLUDE (id, tournament_id, refund_wallet_club_id)"
+    },
+    {
+      "def": "CREATE INDEX tournament_refund_entitlements_club_event ON public.tournament_refund_entitlements USING btree (refund_wallet_club_id, tournament_id)"
+    },
+    {
+      "def": "CREATE INDEX tournament_refund_entitlements_player ON public.tournament_refund_entitlements USING btree (tournament_id, user_id, id)"
+    },
+    {
+      "def": "CREATE INDEX weekly_pnl_refund_entitlement_key ON public.tournament_refund_entitlements USING btree ((((('tourney:'::text || (tournament_id)::text) || ':refund-entitlement:'::text) || (id)::text)))"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_refund_entitlement_one_source_ticket ON public.tournament_refund_entitlements USING btree (source_ticket_id) WHERE (source_ticket_id IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_refund_entitlement_tournament_id_user_id_entitle_key ON public.tournament_refund_entitlements USING btree (tournament_id, user_id, entitlement_kind, source_ledger_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_refund_entitlements_pkey ON public.tournament_refund_entitlements USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournament_refund_entitlements_source_ledger_id_key ON public.tournament_refund_entitlements USING btree (source_ledger_id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_ca_completed_archive_club ON public.tournaments USING btree (club_id, ended_at DESC, id DESC) WHERE ((status = 'COMPLETED'::text) AND (union_id IS NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_ca_completed_archive_club_variant ON public.tournaments USING btree (club_id, variant, ended_at DESC, id DESC) WHERE ((status = 'COMPLETED'::text) AND (union_id IS NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_ca_completed_archive_club_xmtt ON public.tournaments USING btree (club_id, ended_at DESC, id DESC) WHERE ((status = 'COMPLETED'::text) AND (union_id IS NULL) AND is_xmtt)"
+    },
+    {
+      "def": "CREATE INDEX idx_ca_completed_archive_union ON public.tournaments USING btree (union_id, ended_at DESC, id DESC) WHERE ((status = 'COMPLETED'::text) AND (union_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_ca_completed_archive_union_variant ON public.tournaments USING btree (union_id, variant, ended_at DESC, id DESC) WHERE ((status = 'COMPLETED'::text) AND (union_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_ca_completed_archive_union_xmtt ON public.tournaments USING btree (union_id, ended_at DESC, id DESC) WHERE ((status = 'COMPLETED'::text) AND (union_id IS NOT NULL) AND is_xmtt)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_addon_period_open ON public.tournaments USING btree (addon_period_ends_at) WHERE (addon_period_ends_at IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_bounty_only_pko_watch ON public.tournaments USING btree (COALESCE(ended_at, updated_at) DESC) WHERE (COALESCE(is_pko, false) AND (NOT COALESCE(is_mystery_bounty, false)) AND (COALESCE(buy_in_amount, (0)::numeric) <= (0)::numeric) AND (COALESCE(guaranteed_prize, (0)::numeric) <= (0)::numeric) AND (COALESCE(prize_pool, (0)::numeric) <= (0)::numeric) AND (COALESCE(bounty_pool, (0)::numeric) > (0)::numeric))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_club_id ON public.tournaments USING btree (club_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_completed_ended_at ON public.tournaments USING btree (ended_at DESC) WHERE (status = 'COMPLETED'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_completed_id ON public.tournaments USING btree (id) WHERE (status = 'COMPLETED'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_conservation_ended_at ON public.tournaments USING btree (ended_at) WHERE (status = ANY (ARRAY['COMPLETED'::text, 'CANCELLED'::text]))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_created_at ON public.tournaments USING btree (created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_ended_at ON public.tournaments USING btree (ended_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_game_page_keys ON public.tournaments USING btree (id) INCLUDE (tournament_type, start_time)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_id_format_cover ON public.tournaments USING btree (id) INCLUDE (format_contract, table_size, max_players)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_live_unfinalized_guarantee ON public.tournaments USING btree (club_id) INCLUDE (guaranteed_prize, prize_pool) WHERE ((NOT COALESCE(prize_pool_finalized, false)) AND (upper(status) = ANY (ARRAY['ANNOUNCED'::text, 'REGISTERING'::text, 'RUNNING'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_management_club_page ON public.tournaments USING btree (club_id, start_time, id) WHERE (union_id IS NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_management_scope_club_page ON public.tournaments USING btree (club_id, start_time, id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_management_union_page ON public.tournaments USING btree (union_id, start_time, id) WHERE (union_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_pinned ON public.tournaments USING btree (is_pinned) WHERE (is_pinned = true)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_private_union_visible ON public.tournaments USING btree (id) WHERE (COALESCE(is_private, false) AND (union_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_restart_source_id_fk ON public.tournaments USING btree (restart_source_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_satellite_target_id ON public.tournaments USING btree (satellite_target_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_schedule_id ON public.tournaments USING btree (schedule_id) WHERE (schedule_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_spin_draws ON public.tournaments USING btree (created_at DESC) INCLUDE (spin_multiplier, spin_locked_tiers) WHERE ((variant = 'spin'::text) AND (spin_multiplier IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_spin_ended ON public.tournaments USING btree (ended_at DESC) WHERE ((variant = 'spin'::text) AND (spin_multiplier IS NOT NULL) AND (ended_at IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_spin_missing_multiplier ON public.tournaments USING btree (COALESCE(started_at, created_at)) WHERE ((variant = 'spin'::text) AND (status = ANY (ARRAY['RUNNING'::text, 'COMPLETED'::text])) AND (COALESCE(spin_multiplier, (0)::numeric) <= (0)::numeric))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_spin_reveal_lag ON public.tournaments USING btree (started_at DESC) INCLUDE (spin_reveal_lag_ms) WHERE (spin_reveal_lag_ms IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_spin_unbooked_effective_start ON public.tournaments USING btree (COALESCE(started_at, created_at)) WHERE ((variant = 'spin'::text) AND (status = ANY (ARRAY['RUNNING'::text, 'COMPLETED'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_spin_unbooked_scan ON public.tournaments USING btree (started_at) WHERE ((variant = 'spin'::text) AND (status = ANY (ARRAY['RUNNING'::text, 'COMPLETED'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_start_time ON public.tournaments USING btree (start_time)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_started_at ON public.tournaments USING btree (started_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_status_start_time ON public.tournaments USING btree (status, start_time)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_tournament_type ON public.tournaments USING btree (tournament_type)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_union_id ON public.tournaments USING btree (union_id) WHERE (union_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_updated_at ON public.tournaments USING btree (updated_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_tournaments_variant ON public.tournaments USING btree (variant)"
+    },
+    {
+      "def": "CREATE INDEX tournaments_leaderboard_club_unfolded ON public.tournaments USING btree (club_id, ( CASE WHEN (is_private IS TRUE) THEN NULL::timestamp with time zone ELSE ended_at END))"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournaments_one_restart_per_source ON public.tournaments USING btree (restart_source_id) WHERE (restart_source_id IS NOT NULL)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX tournaments_pkey ON public.tournaments USING btree (id)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE UNIQUE INDEX uq_scheduled_tournament_one_live_per_occurrence ON public.tournaments USING btree (club_id, tournament_type, name, start_time) WHERE ((status = ANY (ARRAY['ANNOUNCED'::text, 'REGISTERING'::text])) AND (tournament_type = ANY (ARRAY['MTT'::text, 'XMTT'::text])))",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_credit_idempotency_created ON public.wallet_credit_idempotency USING btree (created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_credit_idempotency_user_id ON public.wallet_credit_idempotency USING btree (user_id)"
+    },
+    {
+      "def": "CREATE INDEX wallet_credit_idempotency_key_pattern_idx ON public.wallet_credit_idempotency USING btree (key text_pattern_ops)"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX wallet_credit_idempotency_pkey ON public.wallet_credit_idempotency USING btree (key)",
+      "enforces": true
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_transactions_user ON public.wallet_transactions USING btree (user_id)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_transactions_user_created ON public.wallet_transactions USING btree (user_id, created_at DESC)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_club_data_cash_user_window ON public.wallet_transactions USING btree (user_id, created_at) INCLUDE (type, amount, table_id) WHERE ((category = ANY (ARRAY['buyin'::text, 'cashout'::text])) AND (table_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_club_data_player_window ON public.wallet_transactions USING btree (user_id, created_at) INCLUDE (category, type, amount, table_id, related_entity_id) WHERE (((category = ANY (ARRAY['buyin'::text, 'cashout'::text])) AND (table_id IS NOT NULL)) OR ((category = ANY (ARRAY['tournament_buyin'::text, 'prize'::text, 'bounty'::text])) AND (related_entity_id IS NOT NULL)))"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_created_at ON public.wallet_transactions USING btree (created_at)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_credit_user_created_amount ON public.wallet_transactions USING btree (user_id, created_at) INCLUDE (amount) WHERE (type = 'credit'::text)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_entity_cat_created ON public.wallet_transactions USING btree (related_entity_id, category, created_at) WHERE (related_entity_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_prize_credits_by_entity ON public.wallet_transactions USING btree (related_entity_id) INCLUDE (amount) WHERE ((type = 'credit'::text) AND (category = 'prize'::text) AND (related_entity_id IS NOT NULL))"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_seat_exit_corrections ON public.wallet_transactions USING btree (user_id) INCLUDE (description) WHERE ((type = 'credit'::text) AND (description ~~ 'Correction: seat exit %'::text))"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_table_cat ON public.wallet_transactions USING btree (table_id, category) WHERE (table_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_table_created ON public.wallet_transactions USING btree (table_id, created_at) WHERE (table_id IS NOT NULL)"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_tournament_receipts_cover ON public.wallet_transactions USING btree (related_entity_id) INCLUDE (type, category, amount) WHERE ((related_entity_id IS NOT NULL) AND (((type = 'debit'::text) AND (category = ANY (ARRAY['tournament_buyin'::text, 'rebuy'::text, 'addon'::text]))) OR ((type = 'credit'::text) AND (category = ANY (ARRAY['refund'::text, 'prize'::text, 'bounty'::text])))))"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_user_diamond ON public.wallet_transactions USING btree (user_id) INCLUDE (amount) WHERE ((type = 'credit'::text) AND (category = ANY (ARRAY['diamond_purchase'::text, 'diamond_reward'::text, 'diamond_refund'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_wallet_tx_user_diamond_spend ON public.wallet_transactions USING btree (user_id) INCLUDE (amount) WHERE ((type = 'debit'::text) AND (category = ANY (ARRAY['diamond_deduction'::text, 'vip_purchase'::text, 'mint'::text])))"
+    },
+    {
+      "def": "CREATE INDEX idx_wt_bbj_promo_payout ON public.wallet_transactions USING btree (category) INCLUDE (amount) WHERE ((category = 'promotion'::text) AND (description = 'BBJ promo pool payout'::text))"
+    },
+    {
+      "def": "CREATE UNIQUE INDEX wallet_transactions_pkey ON public.wallet_transactions USING btree (id)",
+      "enforces": true
+    }
+  ]
+}

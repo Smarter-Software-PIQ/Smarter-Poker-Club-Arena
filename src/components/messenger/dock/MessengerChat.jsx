@@ -2173,7 +2173,7 @@ export default function MessengerChat({
                     <DockAudio url={media.url} owner={mediaOwner} />
                   </>
                 ) : isVipOfferMessage(message) ? (
-                  <VipOfferCard />
+                  <VipOfferCard message={message} />
                 ) : structuredOfficial ? (
                   <DockOfficialCard
                     message={message}

@@ -25,6 +25,7 @@ import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
+import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch';
 import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
 import {
@@ -1351,8 +1352,37 @@ export default function ClubSettingsPage() {
       ) {
         throw new Error('The retirement check returned something unreadable.');
       }
+      /* A CLUB THAT HAS PLAYED CAN CLOSE (2026-12-31). The figures above count
+         the club's own bank, which an owner has no way to empty, so a played
+         club was told to settle it for good. The server says what is really in
+         the way: money or games that belong to somebody else. */
+      let played: ClubRetirementImpact['played'] = null;
+      if (!alreadyRetired && !unionAffiliated && !pristineWelcomeRetireAvailable) {
+        const { data: check, error: checkError } = await supabase.rpc(
+          'fn_played_club_closing_state',
+          { p_club_id: resolvedId }
+        );
+        if (checkError) throw checkError;
+        const answer = check as {
+          applies?: boolean;
+          ready?: boolean;
+          reason?: string | null;
+          club_chips?: number | null;
+        } | null;
+        if (
+          typeof answer?.applies !== 'boolean' ||
+          (answer.applies && typeof answer.ready !== 'boolean')
+        )
+          throw new Error('The closing check returned something unreadable.');
+        if (answer.applies)
+          played = {
+            reason: answer.ready ? null : answer.reason || 'This Club Cannot Close Yet.',
+            clubChips: answer.ready ? Number(answer.club_chips ?? 0) : null,
+          };
+      }
       setImpactError(null);
       setRetirementImpact({
+        played,
         members,
         runningTables,
         activeTournaments,
@@ -1390,7 +1420,8 @@ export default function ClubSettingsPage() {
 
     setIsRetiring(true);
     try {
-      await ClubsService.retire(clubId, confirmText.trim());
+      if (retirementImpact.played) await ClubsService.closePlayed(clubId, confirmText.trim());
+      else await ClubsService.retire(clubId, confirmText.trim());
       toast.success('Club Retired. Membership, Game, Financial, And Audit Records Were Retained.');
       setShowRetirementModal(false);
       navigate('/clubs');
@@ -1883,6 +1914,10 @@ export default function ClubSettingsPage() {
           </div>
         </section>
 
+        {/* Where members are (2026-12-31): the owner of record decides whether
+            Player Management and the Agent Desk show it. Saves on the tap. */}
+        {isOwner && clubUUID && <ClubShowLocationsSwitch clubId={clubUUID} />}
+
         {/* Club card activity (Dan 2026-11-26). Only a union member club has a
             choice: union data by default, its own live club data on request. */}
         {inUnion && (
@@ -2341,6 +2376,12 @@ export default function ClubSettingsPage() {
                   <li>
                     Exact Unused Welcome Package Verified - Opening Games And 100,000-Chip Grant
                     Will Be Unwound Atomically
+                  </li>
+                )}
+                {retirementImpact.played?.clubChips != null && (
+                  <li>
+                    Its Own {retirementImpact.played.clubChips.toLocaleString()} Chips (Bank,
+                    Jackpot And Spins) Leave With It And Cannot Come Back
                   </li>
                 )}
                 <li>{retirementImpact.members.toLocaleString()} Membership Records Retained</li>

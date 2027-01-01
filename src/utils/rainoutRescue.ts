@@ -66,6 +66,7 @@ export interface CreatedRescueClubReceipt {
 
 export const RAINOUT_RESCUE_QUERY_KEYS = [
   'rescue',
+  'rainout',
   'warmup',
   'table',
   'format',
@@ -73,6 +74,7 @@ export const RAINOUT_RESCUE_QUERY_KEYS = [
   'horses',
   'auto',
   'title',
+  'org',
 ] as const;
 
 export const EXPLICIT_ARRIVAL_INTENT_KEYS = [
@@ -81,7 +83,9 @@ export const EXPLICIT_ARRIVAL_INTENT_KEYS = [
   'club',
   'clubId',
   'rescue',
+  'rainout',
   'warmup',
+  'return_clock',
   'create',
   'invite',
 ] as const;
@@ -94,9 +98,12 @@ export function hasExplicitArrivalIntent(rawSearch: string): boolean {
     if (value === null) return false;
     const trimmed = value.trim();
     if (!trimmed) return false;
-    if (key === 'rescue' || key === 'warmup') {
+    if (key === 'rescue' || key === 'rainout' || key === 'warmup') {
       const normalized = trimmed.toLowerCase();
       return normalized === '1' || normalized === 'true';
+    }
+    if (key === 'return_clock') {
+      return /^[A-Z0-9_-]{3,16}$/i.test(trimmed);
     }
     return true;
   });
@@ -292,12 +299,14 @@ export function parseRainoutRescueParams(
 ): RainoutRescueParams {
   const searchParams =
     typeof searchInput === 'string' ? new URLSearchParams(searchInput) : searchInput;
-  const rescueActive = parseBooleanFlag(searchParams.get('rescue'));
+  const rescueActive =
+    parseBooleanFlag(searchParams.get('rescue')) || parseBooleanFlag(searchParams.get('rainout'));
   const warmupActive = parseBooleanFlag(searchParams.get('warmup'));
   const active = rescueActive || warmupActive;
   const mode: RainoutArrivalMode = warmupActive && !rescueActive ? 'warmup' : 'rescue';
   const tableCode = sanitizeTableCode(searchParams.get('table'));
-  const eventTitle = sanitizeEventTitle(searchParams.get('title'));
+  const eventTitle =
+    sanitizeEventTitle(searchParams.get('title')) ?? sanitizeEventTitle(searchParams.get('org'));
   const players = clampExpectedPlayers(searchParams.get('players'));
   const horses = parseBooleanFlag(searchParams.get('horses'));
   const suggestedClubName = buildClubNameForMode(
