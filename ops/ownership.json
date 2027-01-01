@@ -418,6 +418,7 @@
       "lane": "ci-and-agent-tooling",
       "paths": [
         ".husky/**",
+        "tests/a-fixture-reads-one-clock-for-a-calendar-bucket.law.test.ts",
         "scripts/agent-*.sh",
         "scripts/heavy-queue.sh",
         "scripts/lib/heavy-queue.sh",
