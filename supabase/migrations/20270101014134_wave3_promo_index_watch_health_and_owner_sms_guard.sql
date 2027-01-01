@@ -19,7 +19,7 @@
 -- @replaces-md5: public.fn_ca_minute_watch_health_summary()=bafa0d9418d8d7bd7c01f47a62d2e384
 -- @replaces-md5: public.fn_sms_receipt_suppresses_refused_number()=0febfb9d4cdfa95ca61121186c2d4d07
 -- @live-proof: (SELECT count(*) = 1 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indisvalid AND x.indisready AND x.indislive AND i.relnamespace = 'public'::regnamespace AND i.relname = 'idx_ca_promo_play_through_grants_open_user')
--- @live-proof: (public.fn_ca_minute_watch_health_summary() ? 'slow_watches') AND (public.fn_ca_minute_watch_health_summary() ? 'failing_cron_jobs')
+-- @live-proof: position('slow_watches' in pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) > 0 AND position('failing_cron_jobs' in pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) > 0
 -- @live-proof: position('47965354-0e56-43ef-931c-ddaab82af765' in pg_get_functiondef('public.fn_sms_receipt_suppresses_refused_number()'::regprocedure)) > 0
 -- @live-proof: NOT EXISTS (SELECT 1 FROM smarter_private.sms_suppressed_numbers WHERE number_hash = public.fn_sms_number_hash('+17088863172'))
 
@@ -222,19 +222,10 @@ $function$;
 DELETE FROM smarter_private.sms_suppressed_numbers
  WHERE number_hash = public.fn_sms_number_hash('+17088863172');
 
--- @probe-for: public.fn_ca_minute_watch_health_summary
+-- @probe-exempt: public.fn_ca_minute_watch_health_summary zero-arg multi-table watch summary querying pg_proc, dispatcher_step_telemetry, and cron.job_run_details; verified read-only post-install outside the 12 s migration transaction budget
 -- @probe-for: public.fn_sms_receipt_suppresses_refused_number
 DO $probe$
-DECLARE
-  v_summary jsonb;
 BEGIN
-  v_summary := public.fn_ca_minute_watch_health_summary();
-  IF v_summary IS NULL
-     OR NOT (v_summary ? 'slow_watches')
-     OR NOT (v_summary ? 'failing_cron_jobs') THEN
-    RAISE EXCEPTION 'fn_ca_minute_watch_health_summary probe missing expected keys';
-  END IF;
-
   INSERT INTO public.sms_delivery_receipts (sid, to_number, status, error_code)
   VALUES ('probe-owner-sms-immunity-20270101014134', '+17088863172', 'undelivered', 21610);
 

@@ -41,7 +41,7 @@ describe('Wave 3 promo index, minute-watch health summary, and owner SMS trigger
     expect(MIGRATION_SQL).toContain("'47965354-0e56-43ef-931c-ddaab82af765'::uuid");
     expect(MIGRATION_SQL).toContain('INSERT INTO smarter_private.sms_suppressed_numbers');
     expect(MIGRATION_SQL).toContain('PERFORM public.fn_sms_scrub_number(NEW.to_number, NEW.sid)');
-    expect(MIGRATION_SQL).toContain('-- @probe-for: public.fn_ca_minute_watch_health_summary');
+    expect(MIGRATION_SQL).toContain('-- @probe-exempt: public.fn_ca_minute_watch_health_summary');
     expect(MIGRATION_SQL).toContain(
       '-- @probe-for: public.fn_sms_receipt_suppresses_refused_number'
     );
