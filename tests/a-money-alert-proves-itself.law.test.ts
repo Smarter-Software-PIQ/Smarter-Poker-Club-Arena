@@ -60,6 +60,15 @@ describe('a money alert proves itself before it reaches the owner', () => {
       expect(body, name).toContain("v_verdict text := 'page'");
   });
 
+  it('the second reading is anchored to when it was found, and a person is known by who it is', () => {
+    for (const [name, body] of bodies('ca_money_finding_read')) {
+      expect(body, name).toContain("v_found - interval '75 minutes'");
+      expect(body, name).not.toMatch(/now\(\) - interval '75 minutes'/);
+    }
+    for (const [name, body] of bodies('ca_money_finding_is_test_only'))
+      expect(body, name).toContain('EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = i.id)');
+  });
+
   it('what is large is written once', () => {
     for (const [name, text] of [[files[at], sql] as const, ...later])
       for (const fn of [

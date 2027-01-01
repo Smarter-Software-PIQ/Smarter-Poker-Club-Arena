@@ -18,4 +18,8 @@ The same table showed the opposite fault. The three payout checks added to the h
 
 **The fix.** `fn_ca_incident_notify`, the one door of every money finding, asks `ca_money_page_gate`. The finding's own check is read again 30 or 45 seconds later by the ten second job, after it has sent its pages, and the amount comes from that reading. 1,000 chips or Diamonds and more is sent at once: ruling 13 already uses that number for Diamonds, and the critical findings since October 15 end at 601.94 and start again at 16,400. A large one can still be wrong, and is sent at once all the same. The longest way to him is about 95 seconds, when the second reading hangs.
 
+**Time passing is not a repair.** The second reading looks at the window the finding was found in, never at one that has moved on. The Diamond books are measured from the first snapshot of the 75 minutes before the finding, so the next hourly snapshot cannot hide a break. The three payout checks that look back hours or days are read one unit further when they answer nothing, and a row that only left the window still counts. An area of the Diamond report is fine when it says ok, not when it says attention.
+
+**A test account is known by who it is.** Every id in a finding is looked up, whatever its column is called and also inside a sentence. One real person, or anybody who cannot be found, makes the finding real.
+
 **What keeps it fixed.** `tests/unit/aMoneyAlertProvesItself.pg.test.ts` replays all five on PostgreSQL before and after. A law keeps the gate in the door, and the weekly drill sends one finding of each kind.

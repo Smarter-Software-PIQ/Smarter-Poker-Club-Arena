@@ -34,7 +34,7 @@ Every money finding takes one door to the owner, `public.fn_ca_incident_notify`,
 - A check that nothing can read again, or a reading that fails: he is messaged, and the message says the check was read once.
 - A reading that hangs is ended after 30 seconds, and the next round sends the finding unread. Until then pages raised inside the database wait, and pages from Alertmanager do not.
 
-A check added to `fn_ca_conservation_sweep`, or an area added to `fn_ca_diamond_health`, is read twice without any change. Any other new source is sent at once until `smarter_private.ca_money_second_look_after` gives it a wait and `smarter_private.ca_money_finding_read` can read it. The reader must only read. The drill's `a_money_alert_proves_itself` arm sends one finding of each kind.
+A check added to `fn_ca_conservation_sweep`, or an area added to `fn_ca_diamond_health`, is read twice without any change. Any other new source is sent at once until `smarter_private.ca_money_second_look_after` gives it a wait and `smarter_private.ca_money_finding_read` can read it. The reader must only read. A check with a window must be read for the window the finding was found in: a loss that slips out of it while the finding waits is not repaired. The drill's `a_money_alert_proves_itself` arm sends one finding of each kind.
 
 The three Alertmanager money alerts do not pass this door: their rules already hold for 2, 10 and 15 minutes before they fire.
 

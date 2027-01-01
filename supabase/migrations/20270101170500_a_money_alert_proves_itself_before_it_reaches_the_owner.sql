@@ -155,8 +155,10 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_money_rows_amount(jsonb) FROM PUBLIC, anon, authenticated;
 
 -- True only when every person the finding names is a test account or, when it
--- names nobody, every club, table, tournament and hand it names is in a test club.
--- A Horse is a player. Anything that cannot be found is real.
+-- names nobody, every club and union it is about is a test one. An id is known by
+-- what it is, not by the name it is filed under: fn_ca_weekly_payout_check calls
+-- its player payee, others say winner_id or tableId, and some only write it into a
+-- sentence. A Horse is a player. Anything that cannot be found is real.
 CREATE OR REPLACE FUNCTION smarter_private.ca_money_finding_is_test_only(p_inc public.ca_drift_incidents, p_rows jsonb)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -164,51 +166,55 @@ CREATE OR REPLACE FUNCTION smarter_private.ca_money_finding_is_test_only(p_inc p
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
-  c_uuid CONSTANT text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  c_uuid CONSTANT text := '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
   v_rows jsonb := COALESCE(p_rows, p_inc.metadata -> 'rows');
-  v_all jsonb;
-  v_one jsonb;
-  v_people uuid[];
-  v_places boolean[];
+  v_has_rows boolean := COALESCE(jsonb_typeof(v_rows) = 'array' AND jsonb_array_length(v_rows) > 0, false);
   v_self jsonb;
+  v_one record;
+  v_people boolean;
+  v_places boolean;
 BEGIN
-  v_self := jsonb_strip_nulls(jsonb_build_object('club_id', p_inc.club_id, 'table_id', p_inc.table_id,
-    'tournament_id', p_inc.tournament_id, 'hand_id', p_inc.hand_id,
-    'player_id', CASE WHEN p_inc.entity_type IN ('player', 'user', 'profile') THEN p_inc.entity_id END));
-  IF jsonb_typeof(v_rows) = 'array' AND jsonb_array_length(v_rows) > 0 THEN
-    -- The sweep keeps twenty rows. When there were more, nobody knows the rest.
-    IF COALESCE(NULLIF(p_inc.metadata ->> 'row_count', '')::numeric, 0) > jsonb_array_length(v_rows) THEN RETURN false; END IF;
-    v_all := v_rows;
-  ELSE
-    v_all := jsonb_build_array((COALESCE(p_inc.metadata, '{}'::jsonb) - 'rows') || v_self);
-  END IF;
-  FOR v_one IN SELECT e FROM jsonb_array_elements(v_all) e LOOP
-    WITH named AS (
-      SELECT DISTINCT k ->> 'key' AS key, lower(k ->> 'value') AS id
-        FROM jsonb_path_query(jsonb_build_array(v_one), '$.** ? (@.type() == "object").keyvalue()') k
-       WHERE jsonb_typeof(k -> 'value') = 'string' AND k ->> 'value' ~ c_uuid
+  -- The sweep keeps twenty rows. When there were more, nobody knows the rest.
+  IF v_has_rows AND COALESCE(NULLIF(p_inc.metadata ->> 'row_count', '')::numeric, 0) > jsonb_array_length(v_rows) THEN RETURN false; END IF;
+  v_self := (COALESCE(p_inc.metadata, '{}'::jsonb) - 'rows') || jsonb_strip_nulls(jsonb_build_object(
+    'incident_club_id', p_inc.club_id, 'incident_union_id', p_inc.union_id, 'incident_table_id', p_inc.table_id,
+    'incident_tournament_id', p_inc.tournament_id, 'incident_hand_id', p_inc.hand_id, 'incident_entity', p_inc.entity_id,
+    'incident_player_id', CASE WHEN p_inc.entity_type IN ('player', 'user', 'profile') THEN p_inc.entity_id END,
+    'incident_wallets', to_jsonb(p_inc.wallet_ids)));
+  FOR v_one IN
+    SELECT e.value AS said, true AS is_row FROM jsonb_array_elements(CASE WHEN v_has_rows THEN v_rows ELSE '[]'::jsonb END) e
+    UNION ALL SELECT v_self, NOT v_has_rows
+  LOOP
+    WITH ids AS (
+      SELECT DISTINCT lower(m[1])::uuid AS id FROM regexp_matches(v_one.said::text, '(' || c_uuid || ')', 'gi') m
+    ), named AS (
+      -- A person or a place by its name that cannot be found is not a test one.
+      SELECT lower(k ->> 'value')::uuid AS id,
+             bool_or(k ->> 'key' ~* '(^|_)(user|player|payee)(_?id)?$' OR k ->> 'key' ~ '(user|player|payee|User|Player|Payee)Id$') AS person,
+             bool_or(k ->> 'key' ~* '(club|union|table|tournament|hand)_?id$') AS place
+        FROM jsonb_path_query(jsonb_build_array(v_one.said), '$.** ? (@.type() == "object").keyvalue()') k
+       WHERE jsonb_typeof(k -> 'value') = 'string' AND k ->> 'value' ~* ('^' || c_uuid || '$') GROUP BY 1
+    ), seen AS (
+      SELECT i.id, COALESCE(n.person, false) OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = i.id) AS person,
+             COALESCE(n.place, false) AS place, c.club_id, u.owner_id AS union_owner, u.id IS NOT NULL AS is_union
+        FROM ids i
+        LEFT JOIN named n ON n.id = i.id
+        LEFT JOIN public.unions u ON u.id = i.id
+        LEFT JOIN LATERAL (
+          SELECT x.id AS club_id FROM public.clubs x WHERE x.id = COALESCE(
+            (SELECT k.id FROM public.clubs k WHERE k.id = i.id),
+            (SELECT t.club_id FROM public.tables t WHERE t.id = i.id),
+            (SELECT t.club_id FROM public.tournaments t WHERE t.id = i.id),
+            (SELECT t.club_id FROM public.hand_history h JOIN public.tables t ON t.id = h.table_id WHERE h.id = i.id LIMIT 1))) c ON true
     )
-    SELECT array_agg(n.id::uuid) FILTER (WHERE n.key ~ '(^|_)(user|player)_id$'),
-           array_agg(p.test) FILTER (WHERE n.key ~ '(^|_)(club|table|tournament|hand)_id$')
-      INTO v_people, v_places
-      FROM named n
-      LEFT JOIN LATERAL (
-        SELECT public.fn_ca_is_cert_account(c.owner_id) OR smarter_private.fn_accounting_party_is_certification_only('club', c.id) AS test
-          FROM public.clubs c
-         WHERE c.id = CASE
-           WHEN n.key ~ 'club_id$' THEN n.id::uuid
-           WHEN n.key ~ 'table_id$' THEN (SELECT t.club_id FROM public.tables t WHERE t.id = n.id::uuid)
-           WHEN n.key ~ 'tournament_id$' THEN (SELECT t.club_id FROM public.tournaments t WHERE t.id = n.id::uuid)
-           WHEN n.key ~ 'hand_id$' THEN (SELECT t.club_id FROM public.hand_history h JOIN public.tables t ON t.id = h.table_id WHERE h.id = n.id::uuid)
-         END) p ON true;
-    IF v_people IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM unnest(v_people) u
-                  WHERE NOT COALESCE(public.fn_ca_is_fixture_account(u) OR public.fn_ca_is_cert_account(u) OR public.fn_ca_reserved_certification_identity(u), false)) THEN
-        RETURN false;
-      END IF;
-    ELSIF v_places IS NULL OR EXISTS (SELECT 1 FROM unnest(v_places) t WHERE t IS NOT TRUE) THEN
-      RETURN false;
-    END IF;
+    SELECT bool_and(COALESCE(public.fn_ca_is_fixture_account(s.id) OR public.fn_ca_is_cert_account(s.id)
+                             OR public.fn_ca_reserved_certification_identity(s.id), false)) FILTER (WHERE s.person),
+           bool_and(CASE WHEN s.is_union THEN COALESCE(public.fn_ca_is_cert_account(s.union_owner), false)
+                         WHEN s.club_id IS NOT NULL THEN COALESCE((SELECT public.fn_ca_is_cert_account(x.owner_id) FROM public.clubs x WHERE x.id = s.club_id), false)
+                              OR smarter_private.fn_accounting_party_is_certification_only('club', s.club_id)
+                         ELSE false END) FILTER (WHERE NOT s.person AND (s.place OR s.is_union OR s.club_id IS NOT NULL))
+      INTO v_people, v_places FROM seen s;
+    IF NOT COALESCE(v_people, v_places, NOT v_one.is_row) THEN RETURN false; END IF;
   END LOOP;
   RETURN true;
 END;
@@ -217,6 +223,8 @@ REVOKE ALL ON FUNCTION smarter_private.ca_money_finding_is_test_only(public.ca_d
 
 -- Reads the finding's own check again. state: stands, gone or unreadable.
 -- amount: what is in doubt now; NULL when the check does not measure an amount.
+-- TIME PASSING IS NOT A REPAIR. A check that looks back over a window is read for
+-- the window it was found in: a loss must not slip out of it between two readings.
 CREATE OR REPLACE FUNCTION smarter_private.ca_money_finding_read(p_inc public.ca_drift_incidents)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -233,6 +241,10 @@ DECLARE
   v_bad text[];
   v_amount numeric;
   v_since timestamptz;
+  v_found timestamptz := p_inc.last_seen_at;
+  v_books boolean;
+  v_missing integer;
+  v_call text[];
 BEGIN
   IF p_inc.source = 'money-alert-drill' THEN
     RETURN p_inc.metadata -> 'second_reading';
@@ -245,7 +257,20 @@ BEGIN
       INTO v_sql FROM pg_proc p WHERE p.oid = 'public.fn_ca_conservation_sweep()'::regprocedure;
     IF v_sql IS NULL THEN RETURN jsonb_build_object('state', 'unreadable', 'why', 'the sweep no longer has this check'); END IF;
     EXECUTE v_sql INTO v_n, v_rows;
-    IF COALESCE(v_n, 0) = 0 THEN RETURN jsonb_build_object('state', 'gone'); END IF;
+    IF COALESCE(v_n, 0) = 0 THEN
+      -- The payout checks look back p_days or p_hours. One unit more shows what
+      -- only left that window; it counts when it is the row that was found.
+      v_call := regexp_match(v_sql, '(public\.(' || v_check || ')\()(\d+)\)');
+      IF v_call IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = v_call[2]
+                                          AND p.proargnames[1] IN ('p_days', 'p_hours')) THEN
+        RETURN jsonb_build_object('state', 'gone');
+      END IF;
+      EXECUTE replace(replace(v_sql, v_call[1] || v_call[3] || ')', v_call[1] || (v_call[3]::integer + 1) || ')'), ' limit 20)', ' limit 1000)') INTO v_n, v_rows;
+      SELECT jsonb_agg(w) INTO v_rows FROM jsonb_array_elements(v_rows) w
+       WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_inc.metadata -> 'rows') = 'array' THEN p_inc.metadata -> 'rows' ELSE '[]'::jsonb END) o
+                      WHERE o - 'owed' - 'found' = w - 'owed' - 'found');
+      IF v_rows IS NULL THEN RETURN jsonb_build_object('state', 'gone'); END IF;
+    END IF;
     RETURN jsonb_build_object('state', 'stands', 'rows', v_rows, 'amount', smarter_private.ca_money_rows_amount(v_rows));
   END IF;
 
@@ -253,21 +278,29 @@ BEGIN
     v_named := CASE WHEN v_rule = 'DR11:trial_balance_break' THEN ARRAY['trial balance']
       ELSE ARRAY(SELECT d ->> 'area' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_inc.metadata #> '{detail,detail}') = 'array'
                                                                   THEN p_inc.metadata #> '{detail,detail}' ELSE '[]'::jsonb END) d) END;
-    IF v_named = ARRAY['trial balance'] THEN
-      v_bad := v_named;
-    ELSE
-      SELECT array_agg(h.area ORDER BY h.area) INTO v_bad FROM public.fn_ca_diamond_health() h
-       WHERE h.status = 'critical' OR (h.status = 'unknown' AND h.area = ANY (v_named));
-      IF v_bad IS NULL THEN RETURN jsonb_build_object('state', 'gone'); END IF;
+    IF cardinality(v_named) = 0 THEN RETURN jsonb_build_object('state', 'unreadable', 'why', 'the finding names no area'); END IF;
+    v_books := 'trial balance' = ANY (v_named);
+    v_named := array_remove(v_named, 'trial balance');
+    IF cardinality(v_named) > 0 THEN
+      -- An area is fine when it says ok. 'attention' may only mean that the
+      -- failure is an hour old, and an area that is not in the report says nothing.
+      SELECT array_agg(h.area ORDER BY h.area) FILTER (WHERE (h.status = 'critical' AND h.area <> 'trial balance') OR (h.status <> 'ok' AND h.area = ANY (v_named))),
+             cardinality(v_named) - count(DISTINCT h.area) FILTER (WHERE h.area = ANY (v_named))
+        INTO v_bad, v_missing FROM public.fn_ca_diamond_health() h;
+      IF v_missing > 0 THEN RETURN jsonb_build_object('state', 'unreadable', 'why', 'an area is no longer in the report'); END IF;
+      -- Rewards a Horse has not been handed yet are late, not missing: a claim that
+      -- cannot be made at all, or a reward that expired, is an area of its own.
+      IF cardinality(array_remove(v_bad, 'horse claims')) > 0 THEN RETURN jsonb_build_object('state', 'stands'); END IF;
     END IF;
-    -- Rewards a Horse has not been handed yet are late, not missing: a claim that
-    -- cannot be made at all, or a reward that expired, is an area of its own.
-    v_bad := array_remove(v_bad, 'horse claims');
-    IF cardinality(v_bad) = 0 THEN
-      RETURN jsonb_build_object('state', 'stands', 'amount', 0, 'why', 'the rewards are late and none is missing');
-    END IF;
-    IF v_bad = ARRAY['trial balance'] THEN
-      v_since := least(now() - interval '75 minutes', COALESCE((SELECT max(s.taken_at) FROM public.ca_diamond_snapshots s), now() - interval '75 minutes'));
+    IF v_books THEN
+      -- THE WINDOW IT WAS FOUND IN. The books are measured from the first snapshot
+      -- of the last 75 minutes. Measured from now, the next snapshot becomes the
+      -- base while the finding waits, and a break before it reads 0.
+      IF pg_input_is_valid(COALESCE(p_inc.metadata ->> 'occurred_at', ''), 'timestamptz') THEN
+        v_found := least(v_found, (p_inc.metadata ->> 'occurred_at')::timestamptz);
+      END IF;
+      v_since := least(v_found - interval '75 minutes',
+                       (SELECT max(s.taken_at) FROM public.ca_diamond_snapshots s WHERE s.taken_at <= v_found));
       -- The accounts that hold somebody's Diamonds. The total is their sum, and
       -- the test accounts have a row of their own.
       SELECT count(*) FILTER (WHERE x.difference IS NOT NULL), max(abs(x.difference)) INTO v_n, v_amount
@@ -277,7 +310,8 @@ BEGIN
       END IF;
       RETURN jsonb_build_object('state', 'stands', 'amount', v_amount, 'why', 'every account of players, house and register agrees');
     END IF;
-    RETURN jsonb_build_object('state', 'stands');
+    IF v_bad IS NULL THEN RETURN jsonb_build_object('state', 'gone'); END IF;
+    RETURN jsonb_build_object('state', 'stands', 'amount', 0, 'why', 'the rewards are late and none is missing');
   END IF;
 
   IF starts_with(p_inc.source, 'ledger_reconcile_log:') AND p_inc.metadata ?& ARRAY['kind', 'hand_id', 'occurred_at'] THEN

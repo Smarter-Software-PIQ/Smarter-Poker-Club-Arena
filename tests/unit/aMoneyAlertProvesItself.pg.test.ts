@@ -6,6 +6,7 @@ import {
   installResolvers,
   startAlertWriters,
 } from '../helpers/alertWriters';
+import { newestFunctionText } from '../helpers/newestFunctionText';
 
 /**
  * A MONEY ALERT PROVES ITSELF BEFORE IT REACHES HIS PHONE, on real isolated
@@ -67,7 +68,7 @@ const openForTheAgents = (source: string) =>
   );
 const clear = () =>
   db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = NULL, last_paged_at = NULL, window_started_at = NULL, pages_in_window = 0;
-          TRUNCATE smarter_private.ca_owner_pages, smarter_private.ca_owner_game_firings, public.ca_incident_notify_ledger, public.sweep_finds, public.diamond_areas, public.diamond_accounts, public.rake_finds;
+          TRUNCATE smarter_private.ca_owner_pages, smarter_private.ca_owner_game_firings, public.ca_incident_notify_ledger, public.sweep_finds, public.diamond_areas, public.diamond_accounts, public.diamond_breaks, public.ca_diamond_snapshots, public.rake_finds;
           DELETE FROM public.ca_drift_incidents;`);
 beforeEach(async () => {
   await tenSecondJob();
@@ -434,6 +435,200 @@ describe('with the migration', () => {
     read();
     await tenSecondJob();
     expect([messages(), bells()]).toEqual(was);
+  });
+
+  /** So many seconds really pass: everything that was true is that much older. */
+  const later = (seconds: number) => {
+    const by = `interval '${seconds} seconds'`;
+    pass(seconds);
+    db.sql(`UPDATE public.ca_drift_incidents SET last_seen_at = last_seen_at - ${by}, detected_at = detected_at - ${by}, metadata = metadata || CASE WHEN metadata ? 'occurred_at'
+              THEN jsonb_build_object('occurred_at', (metadata ->> 'occurred_at')::timestamptz - ${by}) ELSE '{}' END;
+            UPDATE public.ca_diamond_snapshots SET taken_at = taken_at - ${by};
+            UPDATE public.diamond_breaks SET at = at - ${by};
+            UPDATE public.sweep_finds SET found = found || jsonb_build_object('exited_at', (found ->> 'exited_at')::timestamptz - ${by}) WHERE found ? 'exited_at';`);
+  };
+  // The snapshot of 75 minutes ago is the base for 20 more seconds; then the next one is.
+  const straddle = `INSERT INTO public.ca_diamond_snapshots VALUES (now() - interval '74 minutes 40 seconds'), (now() - interval '14 minutes 40 seconds');
+    ${accounts(0, 0, 0)} INSERT INTO public.diamond_breaks VALUES ('player_diamonds', 7, now() - interval '20 minutes');`;
+  const areas = (...names: string[]) =>
+    raise('ca_diamond_incidents', 'diamond-rule:DR0:health_critical:1', null, {
+      asset: 'diamonds',
+      rule: 'DR0:health_critical',
+      detail: { detail: names.map((area) => ({ area, status: 'critical', detail: 'x' })) },
+    });
+
+  it('a break that leaves the window between the two readings is still sent', () => {
+    for (const [name, finding] of [
+      ['alone', areas('trial balance')],
+      [
+        'with late rewards',
+        areas('horse claims', 'trial balance') +
+          `INSERT INTO public.diamond_areas VALUES ('horse claims', 'critical', '60');`,
+      ],
+      [
+        'with an area that is fine again',
+        areas('deploy gate', 'trial balance') +
+          `INSERT INTO public.diamond_areas VALUES ('deploy gate', 'ok', '');`,
+      ],
+      [
+        'the hourly break itself',
+        raise('ca_diamond_incidents', 'diamond-rule:DR11:trial_balance_break:1', 7, {
+          asset: 'diamonds',
+          rule: 'DR11:trial_balance_break',
+          detail: { account: 'player_diamonds' },
+        }),
+      ],
+    ]) {
+      const was = bells();
+      db.sql(straddle + finding);
+      later(46);
+      // The report itself no longer sees it.
+      expect(
+        db.one(`SELECT status FROM public.fn_ca_diamond_health() WHERE area = 'trial balance'`)
+      ).toBe('ok');
+      read();
+      expect([bells(), decision()], name).toEqual([was + 1, 'page: its check found it twice']);
+      clear();
+    }
+  });
+
+  it('the report the readings stand on still takes its base as the stand-in here does', () => {
+    expect(newestFunctionText('fn_ca_diamond_trial_balance').replace(/\s+/g, ' ')).toContain(
+      'WHERE taken_at >= v_since ORDER BY taken_at ASC LIMIT 1'
+    );
+  });
+
+  it('an area that was critical and is not fine yet is not gone', () => {
+    const was = bells();
+    db.sql(
+      areas('evaluation coverage') +
+        `INSERT INTO public.diamond_areas VALUES ('evaluation coverage', 'attention', 'an hour ago');`
+    );
+    later(46);
+    read();
+    expect(bells()).toBe(was + 1);
+    clear();
+    // Gone from the report is not fine either.
+    db.sql(areas('an area of yesterday'));
+    later(46);
+    read();
+    expect(bells()).toBe(was + 2);
+    clear();
+    db.sql(
+      areas('deploy gate') + `INSERT INTO public.diamond_areas VALUES ('deploy gate', 'ok', '');`
+    );
+    later(46);
+    read();
+    expect([bells(), decision()]).toEqual([
+      was + 2,
+      'agents: its check was read again and no longer finds it',
+    ]);
+  });
+
+  it('a stack that leaves the three hours of its check between the two readings is still sent', () => {
+    const was = bells();
+    const row = {
+      pool_session_id: id(70),
+      player_id: PLAYER,
+      problem: 'a Lightning stack is not what its hands made it',
+      owed: 40,
+      found: 30,
+    };
+    const older = { ...row, pool_session_id: id(71) };
+    const put = (r: object, ago: string) =>
+      `INSERT INTO public.sweep_finds SELECT 'fn_ca_lightning_stack_check', ${json(r)} || jsonb_build_object('exited_at', now() - interval '${ago}');`;
+    db.sql(
+      sweep('fn_ca_lightning_stack_check', [row]).raise + put(row, '2 hours 59 minutes 40 seconds')
+    );
+    later(31);
+    read();
+    expect([bells(), decision()]).toEqual([was + 1, 'page: its check found it twice']);
+    clear();
+    // Another one that left the window long ago is not this one.
+    db.sql(sweep('fn_ca_lightning_stack_check', [row]).raise + put(older, '3 hours 10 minutes'));
+    later(31);
+    read();
+    expect([bells(), decision()]).toEqual([
+      was + 1,
+      'agents: its check was read again and no longer finds it',
+    ]);
+  });
+
+  const owedTo = (payee: string | null) => ({
+    scope_id: null,
+    club_id: TEST_CLUB,
+    payee,
+    problem: 'a player was not paid the rakeback certified',
+    owed: 12,
+    found: 0,
+  });
+  it('a real payee in a test club is a real person, and a test payee is not', () => {
+    db.sql(
+      `INSERT INTO public.profiles (id, is_horse) VALUES ('${PLAYER}', false) ON CONFLICT DO NOTHING;`
+    );
+    const was = bells();
+    for (const [payee, sent] of [
+      [PLAYER, 1],
+      [TESTER, 0],
+      [null, 0],
+      // A payee whose account is gone is not known to be a test account.
+      [id(99), 1],
+    ] as const) {
+      const before = bells();
+      const check = sweep('fn_ca_weekly_payout_check', [owedTo(payee)]);
+      db.sql(check.raise + check.stands);
+      later(31);
+      read();
+      expect(bells() - before, String(payee)).toBe(sent);
+      clear();
+    }
+    expect(bells()).toBe(was + 2);
+  });
+
+  const testOnly = (metadata: object, columns = '') =>
+    db.one(
+      `SELECT smarter_private.ca_money_finding_is_test_only(jsonb_populate_record(NULL::public.ca_drift_incidents, ${json({ metadata })} || '{${columns}}'::jsonb), NULL)`
+    );
+  it('a real person is found under any name, in a list, in a sentence or on the finding itself', () => {
+    const club = { club_id: TEST_CLUB };
+    expect(testOnly(club)).toBe('t');
+    for (const named of [
+      { winnerUserId: PLAYER },
+      { a_name_of_tomorrow: PLAYER },
+      { people: [TESTER, PLAYER] },
+      { detail: `player wallet ${PLAYER} holds a negative balance` },
+      { deep: { er: [{ who: PLAYER }] } },
+      { tableId: id(6) },
+      { player_club: HIS_CLUB },
+    ])
+      expect(testOnly({ ...club, ...named }), JSON.stringify(named)).toBe('f');
+    expect(testOnly(club, `"wallet_ids": ["${PLAYER}"]`)).toBe('f');
+    expect(testOnly({ rows: [club], row_count: 1, user_id: PLAYER })).toBe('f');
+    // An id that names nothing we know changes nothing.
+    expect(testOnly({ ...club, payout_id: id(98) })).toBe('t');
+  });
+
+  it('every id that a critical check of the sweep returns is read, whatever its column is called', () => {
+    const checks = [
+      ...newestFunctionText('fn_ca_conservation_sweep').matchAll(
+        /\('([a-z0-9_]+)',\s*'(?:[^']|'')+',\s*'critical'\)/g
+      ),
+    ].map((m) => m[1]);
+    expect(checks.length).toBeGreaterThanOrEqual(11);
+    let ids = 0;
+    for (const check of checks) {
+      const returns = /RETURNS\s+(?:TABLE\s*\(([^)]*)\)|(\w+))/i.exec(newestFunctionText(check))!;
+      for (const column of (returns[1] ?? '').split(',')) {
+        const [name, type] = column.trim().split(/\s+/);
+        if (type !== 'uuid') continue;
+        ids += 1;
+        expect(
+          testOnly({ rows: [{ club_id: TEST_CLUB, [name]: PLAYER }], row_count: 1 }),
+          `${check}.${name}`
+        ).toBe('f');
+      }
+    }
+    expect(ids).toBeGreaterThanOrEqual(10);
   });
 
   it('the write that found it waits for nobody, and a page that meets a lock is sent by the next round', async () => {
