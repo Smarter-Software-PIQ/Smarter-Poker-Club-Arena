@@ -5,6 +5,7 @@ import {
   invalidateTournamentTimeBankUser,
 } from './tournamentLevelRegistry.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 /**
  * TournamentManager, layer 2/3 — eliminations, bounties, payouts.
  *
@@ -4759,25 +4760,27 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
   /** The replay guard and the pricing row: two independent reads, one trip. */
   protected readBustGuard(userId: string) {
-    return Promise.all([
-      // Guard: check if already eliminated (prevents double-processing)
-      supabase
-        .from('tournament_players')
-        .select('status')
-        .eq('tournament_id', this.tournamentId)
-        .eq('user_id', userId)
-        .maybeSingle(),
-      supabase
-        .from('tournaments')
-        .select(
-          // spin_multiplier + tournament_type: a Spin's payout split is a pure
-          // function of its multiplier, so the spec can rebuild the structure
-          // when the stored column is unreadable. See payoutStructure.ts.
-          'format_contract, payout_structure, prize_pool, bubble_protection, buy_in_amount, is_bounty, is_pko, is_mystery_bounty, bounty_amount, mystery_bounty_min, mystery_bounty_max, variant, tournament_type, satellite_target_id, satellite_target, spin_multiplier'
-        )
-        .eq('id', this.tournamentId)
-        .maybeSingle(), // FIX 168: Bible safety rule — use maybeSingle over single
-    ]);
+    return runWithEventDbPriority('high', () =>
+      Promise.all([
+        // Guard: check if already eliminated (prevents double-processing)
+        supabase
+          .from('tournament_players')
+          .select('status')
+          .eq('tournament_id', this.tournamentId)
+          .eq('user_id', userId)
+          .maybeSingle(),
+        supabase
+          .from('tournaments')
+          .select(
+            // spin_multiplier + tournament_type: a Spin's payout split is a pure
+            // function of its multiplier, so the spec can rebuild the structure
+            // when the stored column is unreadable. See payoutStructure.ts.
+            'format_contract, payout_structure, prize_pool, bubble_protection, buy_in_amount, is_bounty, is_pko, is_mystery_bounty, bounty_amount, mystery_bounty_min, mystery_bounty_max, variant, tournament_type, satellite_target_id, satellite_target, spin_multiplier'
+          )
+          .eq('id', this.tournamentId)
+          .maybeSingle(), // FIX 168: Bible safety rule — use maybeSingle over single
+      ])
+    );
   }
 
   private bustGuardPrefetchMap?: Map<
@@ -7295,6 +7298,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.observeCommittedSatelliteReceipt(receipt);
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
+    this.noteFinishCommitted();
     this.committedSatelliteReceipt = receipt;
     await this.broadcastCommittedOutcome('tournament_winner', {
       userId: receipt.winnerId,
@@ -7323,6 +7327,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.observeCommittedSatelliteReceipt(receipt);
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
+    this.noteFinishCommitted();
     this.committedSatelliteQualifierReceipt = receipt;
     /*
      * "ALL SEATS AWARDED" (Dan 2026-12-08). The finish is the moment every
@@ -8759,6 +8764,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
     this.finalTableDealHandled = true;
+    this.noteFinishCommitted();
     this.committedFinalTableDealReceipt = receipt;
     this.committedFinalTableDealCleanupPending = true;
 

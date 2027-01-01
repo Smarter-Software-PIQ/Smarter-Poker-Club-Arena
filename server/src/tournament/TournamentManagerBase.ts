@@ -3275,6 +3275,7 @@ export abstract class TournamentManagerBase {
     step: string | null;
     msInStep: number;
   } | null {
+    if (this.cancellationCommitted) return null;
     const msSweepInFlight =
       this.isProcessingEliminations && this.eliminationSweepStartedAt > 0
         ? now - this.eliminationSweepStartedAt
@@ -12985,6 +12986,7 @@ export abstract class TournamentManagerBase {
   }
   noteCancellationCommitted(): void {
     this.cancellationCommitted = true;
+    this.bustAwaitingSinceMs = 0;
   }
 
   retainsTournamentAbortBoundary(): boolean {

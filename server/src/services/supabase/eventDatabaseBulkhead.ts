@@ -656,6 +656,34 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   // the event's sweeps and reloads and timed out there, so a due level was
   // not published at all (Nightly 35K, 2026-12-30).
   'fn_publish_tournament_blind_level',
+  // F06 20-second orphan-claim custody admission, mixed transfer & abandoned-generation doors
+  'fn_f06_assert_drained_manager_custody',
+  'fn_f06_prepare_mixed_manager_custody',
+  'fn_f06_admit_mixed_manager_custody',
+  'fn_f06_dispose_dead_origin_originals',
+  'fn_f06_find_mixed_manager_custody',
+  'fn_f06_mixed_custody_intent',
+  'fn_f06_complete_mixed_manager_custody',
+  'fn_f06_abort_abandoned_generation',
+  // Tournament elimination, bounty settlement & F06 table-break / movement doors
+  'fn_eliminate_tournament_player_atomic',
+  'fn_claim_tournament_bounty_elimination',
+  'fn_collect_bounty_obligation',
+  'fn_collect_bounty',
+  'fn_bounty_obligation_has_complete_marker',
+  'fn_ca_bounty_only_pko_final_two',
+  'fn_f06_admit_parked_movement',
+  'fn_close_empty_tournament_table',
+  'fn_f06_discover_breaks',
+  'fn_f06_break_state',
+  'fn_f06_close_break',
+  'fn_f06_claim_custody',
+  'fn_f06_ack_cleanup',
+  'fn_f06_amend_attempt',
+  'fn_f06_table_state',
+  'fn_f06_continue_no_start_last_table',
+  'fn_f06_withdraw_unplaceable_park',
+  'fn_f06_withdraw_unproven_movement_park',
 ]);
 
 /**

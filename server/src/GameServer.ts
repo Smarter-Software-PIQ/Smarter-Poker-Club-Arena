@@ -13283,9 +13283,15 @@ export class GameServer {
         } else {
           this.tournamentResumeCooldowns.settle(running, (id) => this.tournamentEngines.has(id));
           this.settleQuarantinedTournamentManagers(running, generation);
-          tournamentFreezeSignals.settleRunningBoard(running, (id) =>
-            this.tournamentEngines.has(id)
-          );
+          tournamentFreezeSignals.settleRunningBoard(running, (id) => {
+            const m = this.tournamentEngines.get(id);
+            return Boolean(
+              m &&
+              m.isRunning?.() !== false &&
+              m.hasCommittedFinish?.() !== true &&
+              m.hasCommittedCancellation?.() !== true
+            );
+          });
         }
 
         /**
