@@ -78,6 +78,17 @@ BEGIN
   v_def := replace(v_def, c_preview, c_preview_new);
   v_def := replace(v_def, c_update, c_update_new);
   v_def := replace(v_def, c_note, c_note_new);
+  -- The classes earlier changes added are still in the body this installs.
+  IF position('exact_original_disposed_zero_chip' in v_def) = 0
+     OR position('disposed_hand_remeasurement_v1' in v_def) = 0
+     OR position('Tournament.satellite_qualifiers_refused_repeatedly' in v_def) = 0
+     OR position('tournament.real_time_payout_refused' in v_def) = 0
+     OR position('tournament_satellite_settlements' in v_def) = 0
+     OR position('GameServer.tournament_orphan_claim_exhausted' in v_def) = 0
+     OR position('overlay_guard_settled' in v_def) = 0
+     OR position('smarter_private.financial_alerts_proven_over(p_apply, p_limit)' in v_def) = 0 THEN
+    RAISE EXCEPTION 'fn_resolve_settled_financial_alerts patch lost an earlier class';
+  END IF;
   EXECUTE v_def;
 END $patch$;
 
