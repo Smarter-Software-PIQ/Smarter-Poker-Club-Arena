@@ -112,8 +112,8 @@ literal arguments of fixed shapes, at least one call, BEGIN first and COMMIT
 last), and which the exact target's tree does not ship, is
 left out of the comparison on BOTH sides by the selector (judge) and
 refresh-due, like a foreign version, and is reported as "left out as
-engine-inert: <versions>". The certificate's digest leaves them out as well
-(since January 1, 2027, below; an older one names the copy's whole set). At cutover, status still accepts production's set when it equals that
+engine-inert: <versions>". The certificate's digest is unchanged (the copy's
+set). At cutover, status still accepts production's set when it equals that
 digest, and otherwise accepts it only when removing some non-empty subset of
 the inert versions production holds gives exactly that digest: production is
 the certified copy plus inert versions and nothing else. At most
@@ -125,23 +125,16 @@ a tree git cannot list or a file it cannot read leaves nothing out as inert.
 tests/an-engine-inert-migration-does-not-stale-a-certificate.law.test.ts
 re-checks the premise (no engine reader of the whitelist) on every change.
 
-THE CERTIFICATE, THE SELECTOR AND THE CUTOVER ASK ONE QUESTION (January 1,
-2027). The 10:00 Chicago cutover refused 95aa79098cf0 (run 53159134100) after
-the selector had accepted it. Its certificate was written by the run its own
-push started, so the only tree read was its own. Four files merged in the next
-three minutes and installed while the copy was being taken: 20270101081506,
-20270101085800, 20270101090559 and 20270101113055. certified-digest left all
-four out as foreign, whether or not the copy held them; the cutover, whose
-control tree ships them, did not. Three are engine-inert; 20270101090559 is
-not, and nobody was told its number. Now:
-  * certified-digest also reads the tree main has when the certificate is
-    written (--main), so a version the copy holds is foreign only if main does
-    not ship it either. Reading one more tree only ever compares more. It
-    leaves out the engine-inert versions the target does not ship, as the
-    cutover does, so neither has to guess which of them the copy held
-    (certificate_set(); refresh-due's comparable= is the same set);
-  * the selector asks cutover_answer(), the function status uses, about the
-    digest the certificate names, and defers a candidate it would refuse;
+THE SELECTOR AND THE CUTOVER ASK ONE QUESTION (January 1, 2027). The 10:00
+Chicago cutover refused 95aa79098cf0 (run 53159134100) after the selector had
+accepted it. Its certificate, written with the target's own tree, left out
+20270101090559, which the copy held; the certificate half is fixed in
+backup-step-helpers.py digest-control. The selector compared the copy's rows
+with production's and never looked at the digest the cutover would be held to,
+and the refusal named no migration. Now:
+  * the selector and the readiness report ask cutover_answer(), the function
+    status uses, about the digest the certificate names, and pass over a
+    candidate it would refuse;
   * a refusal names the versions and their side (name_the_difference()). The
     names are found only after the verdict and never change it.
 
@@ -1629,52 +1622,38 @@ def difference_note(compared, certified, shipped, inert=frozenset(), files=None,
     (the evidence's rows; the selector has them, the cutover host does not)
     also says whether the copy held them. Never decides anything."""
     extra, gone, proven = name_the_difference(compared, certified, shipped, inert, files)
+    left = sorted(v for v in inert if v in compared)
+    decides = [v for v in extra if v not in inert]
     parts = []
-    if extra and proven:
-        parts.append('production holds and the certificate does not name ' + listed(extra))
+    if proven and decides:
+        parts.append('production holds and the certificate does not name ' + listed(decides))
     elif extra:
         parts.append('the exact difference could not be worked out from the digest; production holds these, '
-                     'newer than the target and not engine-inert: ' + listed(extra))
+                     'newer than the target: ' + listed(extra))
     if gone:
         parts.append('the certificate names and production does not hold ' + listed(gone))
     if not parts:
-        return 'the versions that differ could not be worked out from the digest'
-    held = [v for v in extra if v in copy] if copy is not None and proven else []
+        parts.append('the versions that differ could not be worked out from the digest')
+    held = [v for v in decides if v in copy] if copy is not None and proven else []
     if held:
         parts.append('the Backup copy does hold ' + listed(held)
                      + ', but the certificate was written from a commit that did not ship it')
-    left = sorted(v for v in inert if v in compared and v not in extra)
     if left:
         parts.append('engine-inert, not counted: ' + listed(left))
     return '; '.join(parts)
 
 
-def certificate_set(rows, repo, sha, control=None, main=None):
-    """What a certificate of `sha` names out of `rows`: less the target's own
-    window files, less versions none of the trees ships (no control: none
-    are), less the engine-inert versions the target does not ship. `main` is
-    main's commit when the certificate is written: a file merged after
-    control, which the copy may already hold, is Club Arena's. An unreadable
-    main is as if it was not given; the selector then refuses what the cutover
-    would."""
-    tree = tree_versions(repo, sha, control) if control else None
-    inert = frozenset()
-    if tree is not None:
-        newest = tree_versions(repo, main) if main else None
-        tree |= newest or set()
-        inert = bounded_inert(inert_versions(repo, main if newest else control, sha), rows)
-    return comparable(rows, window_versions(repo, sha), tree, inert)
-
-
-def certified_digest(evidence_bytes, certificate, repo, sha, control=None, main=None):
-    """The comparable set the certificate names (certificate_set()), from
-    evidence bound to the certified copy (its file digest and its dump)."""
+def certified_digest(evidence_bytes, certificate, repo, sha, control=None):
+    """The comparable set the certificate names, from evidence bound to the
+    certified copy (its file digest and its dump). Versions neither the
+    target's nor control's tree ships are left out; no control, none are."""
     database = certificate['database']
     if certificate.get('sha') != sha or database.get('schemaEvidenceValidated') is not True:
         raise ValueError('the certificate is not a validated copy of this SHA')
     evidence = bound_evidence(evidence_bytes, database.get('schemaEvidenceSha256'), database.get('dumpSha256'))
     rows = rows_of(evidence['migrations'])
-    return digest(certificate_set(rows, repo, sha, control, main)), len(rows)
+    tree = tree_versions(repo, sha, control) if control else None
+    return digest(comparable(rows, window_versions(repo, sha), tree)), len(rows)
 
 
 # ---- the release host: production through the engine's REST credential ----
@@ -1833,7 +1812,6 @@ def main(argv):
     d.add_argument('--repo', default='.')
     d.add_argument('--sha', required=True)
     d.add_argument('--control', default='', help='the certifying control SHA; its tree is Club Arena\'s too')
-    d.add_argument('--main', default='', help='main\'s commit when the certificate is written; its tree too')
     c = sub.add_parser('certified')
     c.add_argument('--sha', required=True)
     s = sub.add_parser('status')
@@ -1890,8 +1868,7 @@ def main(argv):
                 evidence = handle.read()
             with open(args.certificate, encoding='utf-8') as handle:
                 certificate = json.load(handle)
-            value, count = certified_digest(evidence, certificate, args.repo, args.sha, args.control,
-                                            args.main)
+            value, count = certified_digest(evidence, certificate, args.repo, args.sha, args.control)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
             print(f'installed migrations: {str(exc)[:300]}', file=sys.stderr)
             return REFUSED
@@ -1930,9 +1907,10 @@ def main(argv):
         comparable_digest = ''
         if comparable_sha and re.fullmatch(r'[0-9a-f]{40}', comparable_sha):
             try:
-                # The same set certified-digest names (--sha and --control), else every version.
-                comparable_digest = digest(certificate_set(production['migrations'], args.repo, comparable_sha,
-                                                           args.control if args.sha else None))
+                # The same trees certified-digest reads (--sha and --control), else none.
+                tree = tree_versions(args.repo, args.sha, args.control) if args.sha and args.control else None
+                comparable_digest = digest(comparable(production['migrations'],
+                                                      window_versions(args.repo, comparable_sha), tree))
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 comparable_digest = ''
         print(f'due={"true" if due else "false"}')

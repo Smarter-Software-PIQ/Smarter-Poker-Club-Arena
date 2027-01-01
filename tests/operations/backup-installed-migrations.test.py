@@ -259,6 +259,12 @@ def database(evidence_bytes, dump=DUMP):
             'schemaEvidenceSha256': hashlib.sha256(evidence_bytes).hexdigest()}
 
 
+def certificate_names(rows, repo, target, control):
+    """The digest certified-digest names for a copy holding `rows`."""
+    data = evidence(rows)
+    return im.certified_digest(data, {'sha': target, 'database': database(data)}, repo, target, control)[0]
+
+
 class Contents(unittest.TestCase):
     def test_the_exact_incident_copy_lacks_the_migration_its_clock_called_fresh(self):
         # The superseded rule: newest migration COMMIT <= restoredAt.
@@ -584,7 +590,7 @@ class Selector(unittest.TestCase):
             owners = _bounded_git(str(ROOT), 'show', self.CONTROL + ':server/standby/standby-owners.sql').encode()
             Selector._owners_sha256 = hashlib.sha256(owners).hexdigest()
         data = evidence(rows, functions, dump)
-        named = im.digest(im.certificate_set(rows, str(ROOT), self.TARGET, self.CONTROL))
+        named = certificate_names(rows, str(ROOT), self.TARGET, self.CONTROL)
         return {'database': {**database(data), 'ownersSha256': Selector._owners_sha256, **db},
                 'schemaEvidence': data, 'certifiedInstalled': named}
 
@@ -818,9 +824,7 @@ class ForeignMigration(unittest.TestCase):
         self.git('add', '.')
         self.git('commit', '-qm', 'target')
         self.target = self.git('rev-parse', 'HEAD')
-        # The engine's table: an inert file would be named by no certificate.
-        (mig / f'{self.MAIN}_ca_main_only.sql').write_text(
-            'ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS fixture text;\n')
+        (mig / f'{self.MAIN}_ca_main_only.sql').write_text('SELECT 3;\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'main after target')
         self.control = self.git('rev-parse', 'HEAD')
@@ -850,7 +854,7 @@ class ForeignMigration(unittest.TestCase):
         # The same copy through the selector itself, run in the tree.
         owners = (self.repo / 'server/standby/standby-owners.sql').read_bytes()
         data = evidence(self.copy)
-        named = im.digest(im.certificate_set(self.copy, str(self.repo), self.target, self.control))
+        named = certificate_names(self.copy, str(self.repo), self.target, self.control)
         certified = {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest()},
                      'schemaEvidence': data, 'certifiedInstalled': named}
         cwd = os.getcwd()
@@ -1111,7 +1115,7 @@ class EngineInertMigration(unittest.TestCase):
         # The selector itself, run in the tree.
         owners = (self.repo / 'server/standby/standby-owners.sql').read_bytes()
         data = evidence(self.copy)
-        named = im.digest(im.certificate_set(self.copy, str(self.repo), self.target, self.control))
+        named = certificate_names(self.copy, str(self.repo), self.target, self.control)
         certified = {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest()},
                      'schemaEvidence': data, 'certifiedInstalled': named}
         cwd = os.getcwd()
@@ -1408,15 +1412,16 @@ class OneQuestion(unittest.TestCase):
         return {v: n for v, n in self.production.items() if v not in versions}
 
     def certificate(self, copy, *, main=None):
-        """The digest a certificate of the target names, from the real command."""
+        """The digest a certificate of the target names, from the real command: with main as
+        backup-step-helpers.py digest-control gives it, or, unread, with the run's own control
+        commit, which for a push run is the target."""
         tmp, data = Path(self.tmp.name), evidence(copy)
         (tmp / 'copy.json').write_bytes(data)
         (tmp / 'certificate.json').write_text(json.dumps({'sha': self.target, 'database': database(data)}))
-        # The run the target's own push starts: its control commit is the target.
         done = subprocess.run(['python3', '-B', HELPER, 'certified-digest', '--evidence', str(tmp / 'copy.json'),
                                '--certificate', str(tmp / 'certificate.json'), '--repo', str(self.repo),
-                               *(['--main', main] if main is not None else []), '--sha', self.target,
-                               '--control', self.target], capture_output=True, text=True)
+                               '--sha', self.target, '--control', main or self.target],
+                              capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
@@ -1463,7 +1468,7 @@ class OneQuestion(unittest.TestCase):
 
     def test_a_copy_that_lacks_the_engine_file_is_refused_by_both(self):
         copy = self.less(self.DECIDES)
-        for main in (None, self.main, 'e' * 40, ''):
+        for main in (None, self.main):
             with self.subTest(main=main):
                 named = self.certificate(copy, main=main)
                 self.assertIn('lacks installed migration ' + self.DECIDES, self.selector(copy, named)[1])
@@ -1471,16 +1476,10 @@ class OneQuestion(unittest.TestCase):
                 self.assertEqual(done.returncode, im.REFUSED, done.stdout)
                 self.assertIn('does not name ' + self.DECIDES, done.stdout)
 
-    def test_an_unreadable_main_certifies_no_more_than_before(self):
-        for main in ('', 'not-a-sha', 'e' * 40, self.empty):
-            with self.subTest(main=main):
-                named = self.certificate(self.production, main=main)
-                self.assertEqual(named, self.certificate(self.production))
-                self.assertFalse(self.selector(self.production, named)[0])
-
-    def test_which_inert_files_the_copy_held_is_never_guessed(self):
-        # Versions are given when a file is written, not when it installs: with more than
-        # INERT_SUBSET_LIMIT of them, a copy lacking one from the middle could not be recognised.
+    def test_a_set_the_cutover_cannot_recognise_is_passed_over_by_the_selector(self):
+        # Versions are given when a file is written, not when it installs. With more than
+        # INERT_SUBSET_LIMIT inert files, a copy lacking one from the middle is not recognised from
+        # a digest. Nothing is wrong with the build; the selector must not spend a cutover on it.
         source = next((ROOT / 'supabase' / 'migrations').glob(self.INERT[1] + '_*.sql')).read_text()
         more = {f'202701010{i:02d}000': 'later_inert' for i in range(20, 20 + im.INERT_SUBSET_LIMIT + 2)}
         for v, n in more.items():
@@ -1489,10 +1488,12 @@ class OneQuestion(unittest.TestCase):
         prod = {**self.production, **more}
         copy = {v: n for v, n in prod.items() if v not in (sorted(more)[5], self.INERT[0])}
         named = self.certificate(copy, main=main)
-        ok, why = self.selector(copy, named, prod, main)
-        self.assertTrue(ok, why)
         done = self.cutover(named, prod, main)
-        self.assertEqual(done.returncode, im.READY, done.stdout)
+        self.assertEqual(done.returncode, im.REFUSED, done.stdout)
+        ok, why = self.selector(copy, named, prod, main)
+        self.assertFalse(ok)
+        self.assertIn('the cutover would refuse this certificate', why)
+        self.assertIn('could not be worked out from the digest', why)
 
     def test_a_version_only_the_certificate_has_and_one_that_cannot_be_found_are_said_so(self):
         named = self.certificate(self.production, main=self.main)

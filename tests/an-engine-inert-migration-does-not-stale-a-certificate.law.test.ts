@@ -223,7 +223,7 @@ describe('an engine-inert migration does not stale a certificate', () => {
     );
   });
 
-  it('the selector, refresh-due and the cutover status read the engine-inert set, and so does the certificate', () => {
+  it('the selector, refresh-due and the cutover status read the engine-inert set; the certificate digest is unchanged', () => {
     const helper = readFileSync(HELPER, 'utf8');
     const selector = readFileSync(join(ROOT, 'scripts/ci/select-daily-engine.py'), 'utf8');
     expect(selector).toMatch(/inert = module\.inert_versions\('\.', control/);
@@ -231,23 +231,19 @@ describe('an engine-inert migration does not stale a certificate', () => {
     expect(helper).toMatch(
       /due, why = refresh_due\(evidence, args\.copy_evidence_sha, production, due_tree, due_inert\)/
     );
-    // Since 2027-01-01 the certificate leaves them out too: it also reads main's tree, so it would otherwise name
-    // the inert files the copy happened to hold, and the cutover, which has only a digest, would have to guess which.
+    // The certificate still names the copy's own set; the cutover recognises it plus inert versions only.
     expect(helper).toMatch(
-      /inert = bounded_inert\(inert_versions\(repo, main if newest else control, sha\), rows\)\n {4}return comparable\(rows, window_versions\(repo, sha\), tree, inert\)/
+      /tree = tree_versions\(repo, sha, control\) if control else None\n {4}return digest\(comparable\(rows, window_versions\(repo, sha\), tree\)\), len\(rows\)/
     );
-    expect(helper).toMatch(
-      /return digest\(certificate_set\(rows, repo, sha, control, main\)\), len\(rows\)/
-    );
-    // One function answers for the cutover and for the selector.
-    expect(helper).toMatch(/answer = cutover_answer\(rows, certified, windows, tree, inert\)/);
-    expect(selector).toMatch(/answer = module\.cutover_answer\(rows, certified,/);
     expect(helper).toMatch(
       /inert = inert_versions\(repo, control, sha\) if control else frozenset\(\)/
     );
     expect(helper).toMatch(
       /left = inert_left_out\(compared, inert, certified\) if now != certified else None/
     );
+    // One function answers for the cutover and for the selector.
+    expect(helper).toMatch(/answer = cutover_answer\(rows, certified, windows, tree, inert\)/);
+    expect(selector).toMatch(/answer = module\.cutover_answer\(rows, certified,/);
     // The selector never accepts a copy the cutover cannot recognise.
     expect(
       helper.match(/inert = bounded_inert\(inert, production\['migrations'\]\)/g)?.length
