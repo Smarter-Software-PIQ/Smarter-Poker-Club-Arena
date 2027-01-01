@@ -167,15 +167,21 @@ export function blockingRetirementReason(impact: ClubRetirementImpact): string |
   // will unwind those resources atomically before applying the ordinary
   // zero-impact lifecycle gate.
   if (impact.pristineWelcomeRetireAvailable) return null;
+  // Spin and Heads Up boards are posted again within a minute of being closed
+  // while Spins are on, so closing them one by one never finishes (2026-12-31).
+  const spinsFirst =
+    impact.activeTournaments > 0
+      ? ' If Spins are on, turn them off first, or their boards open again.'
+      : '';
   if (impact.runningTables > 0) {
     return `Close the ${impact.runningTables} running table${
       impact.runningTables === 1 ? '' : 's'
-    } before retiring this club.`;
+    } before retiring this club.${spinsFirst}`;
   }
   if (impact.activeTournaments > 0) {
     return `Complete or cancel the ${impact.activeTournaments} active tournament${
       impact.activeTournaments === 1 ? '' : 's'
-    } before retiring this club.`;
+    } before retiring this club.${spinsFirst}`;
   }
   if (impact.walletChips > 0) {
     return `This club still has ${impact.walletChips.toLocaleString()} chips or credit across its wallets, seats, pools, escrow, tournaments, or leaderboard reserve. Settle every account before retiring.`;

@@ -146,7 +146,7 @@
 }
 
 .publicProfilePage .vipBadge_Lifetime {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 .publicProfilePage .playingAtBadge {
@@ -265,7 +265,7 @@
 }
 
 .publicProfilePage .profileActions > .pendingBtn {
-  color: #ffe98a;
+  color: #f4f8ff;
 }
 
 .publicProfilePage .profileActions > .blockBtn {
@@ -273,7 +273,7 @@
 }
 
 .publicProfilePage .profileActions > .reportBtn {
-  color: #ffd700;
+  color: #ff8a93;
 }
 
 /* ── Mutual friends & QR cases ────────────────────────────────────────── */

@@ -231,7 +231,8 @@ it('keeps the live count distinct and routes Message separately from Watch and O
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(f.watchAccess).not.toHaveBeenCalled();
   expect(f.navigate).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: /Watch At Table, Night/ })).toBeVisible();
+  // A member on two tables gets a strip for each (2026-12-31).
+  expect(screen.getAllByRole('button', { name: /Watch At Table, Night/ })).toHaveLength(2);
   act(() => f.seatListener?.(new Map(), []));
   expect(count()).toBe('0');
   expect(screen.queryByRole('button', { name: /Watch At Table, Night/ })).toBeNull();

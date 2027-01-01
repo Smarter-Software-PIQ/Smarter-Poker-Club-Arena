@@ -392,6 +392,7 @@ import {
 import { askToSignInAgain, isDeadSessionRefusal } from '../lib/deadSessionRefusal';
 import { useTableWebSocket } from '../services/TableWebSocket';
 import { supabase, getAuthUser } from '../lib/supabase';
+import { setPresenceScene } from '../lib/presenceLocation';
 import * as ownProfileMod from '../lib/ownProfile';
 const { ownProfile } = ownProfileMod;
 import { playableLevelSeconds } from '../utils/tournamentPlayableClock';
@@ -27090,6 +27091,16 @@ function LiveTablePage({
   });
   heroAtTableRef.current = heroAtTable;
 
+  /* Player Management's "where is this member" (2026-12-31): the table on
+     screen says whether this account holds a seat at it, so a watcher is
+     never reported as playing (src/lib/presenceLocation.ts). */
+  useEffect(() => {
+    if (!tableId || !isActive || !isVisible) return;
+    const owner = `table:${tableId}`;
+    setPresenceScene(owner, { kind: 'table', tableId, seated: heroAtTable });
+    return () => setPresenceScene(owner, null);
+  }, [tableId, isActive, isVisible, heroAtTable]);
+
   // Canonical UUID of the player's last COMPLETED participated hand at this table
   // (never mid-hand, never synthetic, never spectator/observer/sat-out, never another
   // table's or account's hand).
@@ -38050,7 +38061,7 @@ function LiveTablePage({
               zIndex: 45,
               pointerEvents: 'none',
               background: 'rgba(12, 18, 28, 0.88)',
-              border: '1px solid rgba(250, 204, 21, 0.55)',
+              border: '1px solid rgba(134, 218, 255, 0.55)',
               borderRadius: '999px',
               padding: '8px 18px',
               textAlign: 'center',
@@ -38063,7 +38074,7 @@ function LiveTablePage({
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: '#facc15',
+                color: '#86daff',
                 letterSpacing: '0.02em',
               }}
             >

@@ -60,7 +60,8 @@ export const OWNER_PAGES = Object.freeze([
   { path: '/bomb-pot-report' },
   { path: '/announcements' },
   { path: '/advertise' },
-  { path: '/financials' },
+  // Monthly profit is sent to people, never to a reserved test account.
+  { path: '/financials', refused: ['403 POST /rest/v1/rpc/fn_club_monthly_pnl'] },
   { path: '/disputes' },
   { path: '/blacklist' },
   { path: '/rules' },
@@ -78,18 +79,36 @@ const ERROR_TEXT =
   /[^\n]*(?:Could Not Be|Could Not Load|Couldn't|Something Went Wrong|Failed To|Try Again|Access Denied|Not Found|Not Authorized|Do Not Have Access)[^\n]*/gi;
 
 /** What is wrong with a page the owner opened, or nothing. */
-export function pageProblems({ path, leads, landed, headings, text, loading, failed, crashes }) {
+export function pageProblems({
+  path,
+  leads,
+  landed,
+  headings,
+  text,
+  loading,
+  failed,
+  crashes,
+  refused = [],
+  drawn = false,
+}) {
   const problems = [];
   if (leads !== null && landed !== (leads ?? path))
     problems.push(`it led to ${landed || 'the club'}`);
-  if (loading) problems.push('it never finished loading');
-  if (!headings.length && text.length < 200) problems.push('it is empty');
+  if (loading) problems.push(`it never finished loading: ${loading}`);
+  // A game is drawn rather than written, and its controls are what says so.
+  if (!headings.length && !drawn && text.length < 200) problems.push('it is empty');
   for (const line of text.match(ERROR_TEXT) ?? [])
     problems.push(`it says: ${line.trim().slice(0, 160)}`);
-  for (const request of failed) problems.push(`a request failed: ${request}`);
+  for (const request of failed.filter((one) => !refused.includes(one)))
+    problems.push(`a request failed: ${request}`);
   for (const crash of crashes) problems.push(`it crashed: ${crash}`);
   return [...new Set(problems)];
 }
+
+/** The line that says a page is still waiting, or null. "Opening Welcome Package" is a title. */
+export const stillLoading = (text) =>
+  text.match(/^\s*(?:(?:Loading|Checking|Preparing)\b.*|Opening\b.*(?:\.{3}|…))$/im)?.[0].trim() ??
+  (text.trim().length < 40 ? 'a blank page' : null);
 
 /** Open every page and return what each one showed. */
 export async function openOwnerPages({
@@ -111,6 +130,15 @@ export async function openOwnerPages({
       failed.push(`${response.status()} ${response.request().method()} ${url.pathname}`);
   });
   page.on('pageerror', (error) => crashes.push(String(error?.message ?? error).slice(0, 200)));
+  // The app puts the club's own short name in the address. Whatever it chose on
+  // the first page is this club for all of them; any other club is a fault.
+  const names = [clubId];
+  const withinClub = (at) => {
+    const [, name, rest] = at.match(/\/hub\/club-arena\/clubs\/([^/]+)(.*)$/) ?? [];
+    if (!name) return at;
+    if (names.length === 1 && name !== clubId) names.push(name);
+    return names.includes(name) ? rest.replace(/\/$/, '') : at;
+  };
   const fill = (path) => path.replace(/:(\w+)/g, (_, name) => ids[name]);
   for (const entry of pages) {
     failed = [];
@@ -125,27 +153,28 @@ export async function openOwnerPages({
       });
       // Settled: nothing says it is loading and the page has stopped changing.
       let last = null;
-      let loading = true;
+      let loading = 'nothing was read';
       for (let look = 0; look < 30; look += 1) {
         await page.waitForTimeout(1000);
         const text = await page.locator('body').innerText();
-        loading =
-          /^\s*(?:Loading|Checking|Opening|Preparing)\b.*$/im.test(text) || text.length < 40;
+        loading = stillLoading(text);
         if (!loading && text === last) break;
         last = text;
       }
       const at = page.url().split(/[?#]/)[0];
       result = {
         leads: entry.leads === undefined ? undefined : entry.leads && fill(entry.leads),
-        landed: at.startsWith(club) ? at.slice(club.length).replace(/\/$/, '') : at,
+        landed: withinClub(at),
         headings: (await page.locator('h1:visible, h2:visible').allInnerTexts())
           .map((h) => h.trim())
           .filter(Boolean),
         text: await page.locator('body').innerText(),
         loading,
+        drawn: (await page.locator('button:visible').count()) >= 3,
+        refused: entry.refused,
       };
     } catch (error) {
-      result = { landed: path, headings: [], text: '', loading: false };
+      result = { landed: path, headings: [], text: '', loading: null };
       crashes.push(String(error?.message ?? error).split('\n')[0]);
     }
     const problems = pageProblems({ path, ...result, failed: [...failed], crashes: [...crashes] });

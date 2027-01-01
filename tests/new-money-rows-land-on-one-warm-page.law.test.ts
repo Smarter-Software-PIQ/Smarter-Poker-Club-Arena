@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { postgresBin } from './helpers/postgresBin';
 
 /**
  * LAW: the busiest money tables make time ordered ids (migration 20261223153536, 2026-12-23).
@@ -56,13 +57,13 @@ describe('LAW: new money rows land on one warm page', () => {
     );
   });
 
-  const bin = '/usr/lib/postgresql/17/bin';
-  it.skipIf(!existsSync(`${bin}/pg_ctl`) || process.getuid?.() === 0)(
+  const bin = postgresBin({ asRoot: false });
+  it.skipIf(!bin)(
     'on a real server, 300 rows touch a few index pages and not one each',
     () => {
       const out = execFileSync('python3', ['scripts/ci/test-money-rows-land-on-one-warm-page.py'], {
         encoding: 'utf8',
-        env: { ...process.env, PG_BIN: bin },
+        env: { ...process.env, PG_BIN: bin! },
       });
       expect(out).toContain('WARM_PAGE_PROOF_OK');
     },

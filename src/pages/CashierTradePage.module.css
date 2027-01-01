@@ -4042,6 +4042,10 @@ summary.ticketGroupTitle::-webkit-details-marker {
         top: 56px;
       }
     }
+    /* Where an online member is takes the table strip's own row. */
+    & :global(.member-location) {
+      grid-area: 2/1/3/-1;
+    }
     & :global(.member-seated--table) {
       grid-area: 2/1/3/-1;
       /* Press filters on the strip re-anchor the absolute Watch label to

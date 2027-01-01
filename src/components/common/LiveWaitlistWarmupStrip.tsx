@@ -13,7 +13,7 @@ import styles from './LiveWaitlistWarmupStrip.module.css';
  * Phase 19: Live Waitlist "Dead-Time Warmup Mode -> Return To Live Seat Card" Bridge.
  *
  * Activated when a player arrives from a live card room, bar league, or home-game
- * `/join/<CODE>` waitlist page with `?warmup=1&return_clock=<CODE>`. Persists across
+ * `/table-scan/<CODE>` waitlist page with `?warmup=1&return_clock=<CODE>`. Persists across
  * internal SPA route transitions in `sessionStorage` so players warming up at any
  * Club Arena lobby or table always keep a 1-tap return link to their live waitlist card.
  */

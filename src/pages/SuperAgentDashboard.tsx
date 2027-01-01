@@ -128,6 +128,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [agent, setAgent] = useState<Agent | null>(null);
   const [creditApproverUserId, setCreditApproverUserId] = useState<string | undefined>();
+  const [ownsClub, setOwnsClub] = useState(false);
   const [canReviewCredit, setCanReviewCredit] = useState(false);
   const [subAgents, setSubAgents] = useState<Agent[]>([]);
   const [players, setPlayers] = useState<AgentPlayer[]>([]);
@@ -378,6 +379,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
         setCreditApproverUserId(
           typeof approver === 'string' && approver && approver !== userId ? approver : undefined
         );
+        setOwnsClub(approver === userId);
         setCanReviewCredit(
           club.data.owner_id === userId ||
             (['owner', 'co_owner', 'admin'].includes(membership.data?.role || '') &&
@@ -396,6 +398,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
       } else {
         setAgent(null);
         setCreditApproverUserId(undefined);
+        setOwnsClub(false);
         setSubAgents([]);
         setPlayers([]);
         setSpread(null);
@@ -417,6 +420,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
         } else {
           setAgent(null);
           setCreditApproverUserId(undefined);
+          setOwnsClub(false);
           setSubAgents([]);
           setPlayers([]);
           setSpread(null);
@@ -740,6 +744,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
               userId={userId}
               clubId={agent.clubId}
               approverUserId={creditApproverUserId}
+              ownsClub={ownsClub}
               canRequest={agent.status === 'active'}
               canReview={canReviewCredit}
               currentCreditLimit={agent.creditLimit}

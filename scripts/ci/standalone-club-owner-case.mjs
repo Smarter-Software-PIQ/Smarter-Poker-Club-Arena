@@ -187,9 +187,14 @@ export async function runStandaloneOwnerCases({
   });
 
   await part('high stakes', async () => {
+    // The stakes an owner could once not open, then one of everything Midway has
+    // on. One stake has Lightning or the ordinary games, never both, in every
+    // club, so the first are closed before the second are opened.
+    for (const stakes of [OWNER_STAKES, await readMidwayCashKinds(svc)]) await openAndClose(stakes);
+  });
+  async function openAndClose(stakes) {
     const opened = [];
-    // The stakes an owner could once not open, then one of everything Midway has on.
-    for (const stake of [...OWNER_STAKES, ...(await readMidwayCashKinds(svc))]) {
+    for (const stake of stakes) {
       const game = await rpc(players.owner.token, 'fn_cash_game_create', {
         p_club_id: clubId,
         p_template: stake.template,
@@ -237,7 +242,7 @@ export async function runStandaloneOwnerCases({
       !Object.keys(failed).length,
       failed
     );
-  });
+  }
 
   await part("Midway's tournaments", async () => {
     // They would start within the hour, and none may start after 11 PM.

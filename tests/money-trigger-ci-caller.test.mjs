@@ -325,3 +325,7 @@ test('estate digest uses the organization token only for immutable transferred C
 
 // The closed-pull-request stand-down cases run in this same required CI step (2026-11-12).
 import './money-trigger-closed-pr.test.mjs';
+// The merge-group cases run here too (2026-12-31). From 2026-11-11 the file
+// existed and no workflow ran it: vitest collects *.test.ts only, and this step
+// named one file. A test no run executes pins nothing.
+import './money-trigger-merge-group.test.mjs';

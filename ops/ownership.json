@@ -418,10 +418,14 @@
       "lane": "ci-and-agent-tooling",
       "paths": [
         ".husky/**",
+        "tests/a-fixture-reads-one-clock-for-a-calendar-bucket.law.test.ts",
         "scripts/agent-*.sh",
         "scripts/heavy-queue.sh",
         "scripts/lib/heavy-queue.sh",
         "scripts/ci/**",
+        "tests/the-money-trigger-reads-a-merge-groups-migration-trees.law.test.ts",
+        "tests/money-trigger-merge-group.test.mjs",
+        "tests/fixtures/money-trigger-route-stub-fetch.mjs",
         "scripts/new-migration.mjs",
         "scripts/reserve-migration-version.sh",
         ".github/workflows/ci.yml",
@@ -434,6 +438,7 @@
         ".github/workflows/migration-merge-window-merge-group.yml",
         "docs/MERGE-QUEUE-READINESS.md",
         "tests/every-required-check-answers-on-a-merge-group.law.test.ts",
+        "tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts",
         "tests/the-migration-merge-window-holds-on-a-merge-group.law.test.ts",
         "tests/a-merge-group-is-rehearsed-by-mains-code.law.test.ts"
       ],
