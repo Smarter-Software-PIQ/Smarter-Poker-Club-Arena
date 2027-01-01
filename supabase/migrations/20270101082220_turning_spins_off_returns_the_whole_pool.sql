@@ -8,24 +8,20 @@
 -- WHAT. In a club in no union: the Spins nobody has entered are cancelled, the seed goes back to the
 -- wallet it came from and everything else to the club's main bank, each with its own journal row that
 -- names that wallet. A Spin with a player in it is played out, and the pool comes home by itself when
--- the last one ends. A union's pool still returns its seed only and keeps its winnings.
+-- the last one ends (20270101101659). A union's pool still returns its seed only and keeps its winnings.
 -- A return that fails never undoes a finished game: it is undone by itself and the pool waits.
 -- CALLERS. fn_spin_owner_command (takes the club's lane first), fn_close_played_club,
 -- close_abandoned_club and the two welcome package unwinds, which already hold that lane. They read
 -- seed_returned, which means what it meant.
 -- No row is written by this file.
--- @install-window: daily-maintenance
 -- @standalone-clubs: a club in no union gets more here, not less: its whole Spins wallet. In a union the wallet is the union's and its winnings stay to pay the next multiplier.
 -- @replaces-md5: public.fn_spin_deactivate(uuid,uuid)=f11a7e277a92cc6d68706818a080845b
 -- @replaces-md5: public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)=456095e8d088c638a5a73d3dfd5081b3
 -- @live-proof: md5(pg_get_functiondef('public.fn_spin_deactivate(uuid,uuid)'::regprocedure)) = 'ece6e226cde6d1dff03c90548bf881fc'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.spin_pool_goes_home(uuid,uuid)'::regprocedure)) = '03b8dd4bfbd085ddccd8c6d37a7059b3'
--- @live-proof: md5(pg_get_functiondef('public.fn_spin_waiting_pool_goes_home()'::regprocedure)) = '06260699b7c585ae86c75b649ec5b5ef'
--- @live-proof: md5(pg_get_functiondef('public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)'::regprocedure)) = '612413e156a32765f28161c90d0fac46'
--- @live-proof: (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.tournaments'::regclass AND tgname = 'zz_spin_waiting_pool_goes_home' AND tgenabled = 'O' AND tgdeferrable AND tginitdeferred) = 1
+-- @live-proof: md5(pg_get_functiondef('public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)'::regprocedure)) = 'b99f03b3eaf895815c3c0cfc1598cfd8'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_spin_deactivate(uuid,uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_spin_deactivate(uuid,uuid)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','smarter_private.spin_pool_goes_home(uuid,uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','smarter_private.spin_pool_goes_home(uuid,uuid)','EXECUTE')
--- @live-proof: NOT has_function_privilege('anon','public.fn_spin_waiting_pool_goes_home()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_spin_waiting_pool_goes_home()','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)','EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -233,34 +229,6 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_spin_waiting_pool_goes_home()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  -- Spins are off in this club, which is in no union, and its pool was waiting for this game.
-  IF EXISTS (SELECT 1 FROM public.spin_bonus_pools s JOIN public.clubs c ON c.id = s.club_id
-              WHERE s.club_id = NEW.club_id AND NOT s.is_active AND s.deactivated_at IS NOT NULL AND s.balance > 0
-                AND c.union_id IS NULL AND NOT COALESCE(c.is_union, false)
-                AND NOT EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.club_id = c.id)) THEN
-    BEGIN
-      PERFORM smarter_private.spin_pool_goes_home(NEW.club_id, '2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid);
-      -- The ledger is asked here and not at commit, so a return it refuses is undone by itself.
-      SET CONSTRAINTS public.zz_ca_balance_has_its_ledger_row, public.zz_ca_store_has_its_ledger_row,
-        public.zz_ca_ledger_row_has_its_balance IMMEDIATE;
-      SET CONSTRAINTS public.zz_ca_balance_has_its_ledger_row, public.zz_ca_store_has_its_ledger_row,
-        public.zz_ca_ledger_row_has_its_balance DEFERRED;
-    EXCEPTION WHEN OTHERS THEN
-      -- A player's finished game is never undone for the club's own money. The pool keeps waiting.
-      RAISE WARNING 'spin pool of club % did not return: %', NEW.club_id, SQLERRM;
-    END;
-  END IF;
-  RETURN NULL;
-END;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.fn_spin_owner_command(p_request_id uuid, p_club_id uuid, p_owner_id uuid, p_actor uuid, p_action text, p_seed_amount numeric DEFAULT NULL::numeric, p_offered_max_stake numeric DEFAULT NULL::numeric, p_source_wallet text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -327,7 +295,9 @@ BEGIN
     PERFORM public.fn_spin_reserve_pool(p_club_id);
   END IF;
   PERFORM 1 FROM public.spin_bonus_pools WHERE club_id = v_owner FOR UPDATE;
+  -- @lifecycle-exclusive-lock: the owner, the union and the pool may not change under a money command.
   SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
+  -- @lifecycle-exclusive-lock: the actor's role is read for this command and may not change under it.
   PERFORM 1 FROM public.profiles WHERE id = p_actor FOR SHARE;
   PERFORM 1 FROM public.union_admins WHERE union_id = v_owner AND user_id = p_actor FOR SHARE;
   IF coalesce(v_club.union_id, v_club.id) IS DISTINCT FROM p_owner_id THEN
@@ -373,22 +343,12 @@ BEGIN
 END;
 $function$;
 
--- At commit, when the game's own money has landed.
-CREATE CONSTRAINT TRIGGER zz_spin_waiting_pool_goes_home
-  AFTER UPDATE OF status ON public.tournaments
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW
-  WHEN (NEW.status IS DISTINCT FROM OLD.status AND NEW.status IN ('COMPLETED', 'CANCELLED')
-        AND upper(NEW.tournament_type) = 'SPIN')
-  EXECUTE FUNCTION public.fn_spin_waiting_pool_goes_home();
-
--- Who may call them is unchanged, and the two new ones are for these only.
+-- Who may call them is unchanged, and the new one is for these only.
 REVOKE ALL ON FUNCTION public.fn_spin_deactivate(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_spin_deactivate(uuid,uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text) TO service_role;
 REVOKE ALL ON FUNCTION smarter_private.spin_pool_goes_home(uuid,uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn_spin_waiting_pool_goes_home() FROM PUBLIC, anon, authenticated;
 
 DO $after$
 BEGIN
@@ -400,12 +360,8 @@ BEGIN
      IS DISTINCT FROM '03b8dd4bfbd085ddccd8c6d37a7059b3' THEN
     RAISE EXCEPTION 'SPINS_OFF_POSTIMAGE_MISMATCH: smarter_private.spin_pool_goes_home(uuid,uuid)';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_spin_waiting_pool_goes_home()'::regprocedure))
-     IS DISTINCT FROM '06260699b7c585ae86c75b649ec5b5ef' THEN
-    RAISE EXCEPTION 'SPINS_OFF_POSTIMAGE_MISMATCH: public.fn_spin_waiting_pool_goes_home()';
-  END IF;
   IF md5(pg_get_functiondef('public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)'::regprocedure))
-     IS DISTINCT FROM '612413e156a32765f28161c90d0fac46' THEN
+     IS DISTINCT FROM 'b99f03b3eaf895815c3c0cfc1598cfd8' THEN
     RAISE EXCEPTION 'SPINS_OFF_POSTIMAGE_MISMATCH: public.fn_spin_owner_command(uuid,uuid,uuid,uuid,text,numeric,numeric,text)';
   END IF;
 END
@@ -413,7 +369,6 @@ $after$;
 
 -- @probe-for: public.fn_spin_deactivate
 -- @probe-for: public.fn_spin_owner_command
--- @probe-for: public.fn_spin_waiting_pool_goes_home
 -- @probe-for: smarter_private.spin_pool_goes_home
 -- No club and no request are named, so each must stop before any row. The law plays them whole.
 DO $probe$
