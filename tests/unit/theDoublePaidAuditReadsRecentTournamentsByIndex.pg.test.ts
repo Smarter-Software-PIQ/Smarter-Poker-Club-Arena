@@ -265,12 +265,10 @@ describe.skipIf(!bin)(
 
     it('returns the same rows, values and order as the old body for every window', () => {
       for (const h of HOURS) {
-        expect(answer('fn_tournament_double_paid_obligations', h), `p_hours=${h}`).toBe(
-          baseline[h]
-        );
-        expect(answer('old_double_paid_obligations', h), `p_hours=${h} (frozen copy)`).toBe(
-          baseline[h]
-        );
+        const now = answer('fn_tournament_double_paid_obligations', h);
+        const frozenCopy = answer('old_double_paid_obligations', h);
+        expect(now, `p_hours=${h}`).toBe(baseline[h]);
+        expect(frozenCopy, `p_hours=${h} (frozen copy)`).toBe(baseline[h]);
       }
     });
 
