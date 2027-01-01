@@ -17,6 +17,7 @@ on:
       - infra/monitoring/tournament-rules.yml
       - infra/monitoring/engine-freeze-rules.yml
       - server/src/GameServer.ts
+      - server/src/maintenance/MaintenanceBreak.ts
       - server/src/observability/SettlementHealth.ts
       - server/src/observability/stallWatchExposition.ts
       - server/src/observability/tournamentFreezeSignals.ts
@@ -35,14 +36,21 @@ concurrency:
 jobs:
   rehearse:
     name: Freeze rehearsal, ${{ matrix.case }}
-    # Four machines for up to an hour: a draft waits until it is ready.
+    # Five machines for up to an hour: a draft waits until it is ready.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        case: [knockout-blocked, hand-stopped, engine-restart, past-the-restarts]
+        case:
+          [
+            knockout-blocked,
+            hand-stopped,
+            engine-restart,
+            past-the-restarts,
+            break-and-a-direct-session-holds-the-clocks,
+          ]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

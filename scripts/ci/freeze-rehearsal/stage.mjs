@@ -42,26 +42,26 @@ const WORKING_PACE = 3;
 const SCRAPED = 'job="engine_game_server",instance="engine"';
 const sleepReal = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** 2:01 PM Chicago tomorrow, whenever this runs: 54 minutes to the event's hourly break, and clear of the engine's own break, the nightly close and the Monday payout until 3:55. */
-function theHour() {
+/** 2:01 PM Chicago tomorrow, whenever this runs: 54 minutes to the event's hourly break, and clear of the engine's own break, the nightly close and the Monday payout until 3:55. A case about the engine's own break starts nearer to it. */
+function theHour(clock = '14:01') {
   const zone = 'America/Chicago';
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(Date.now() + 86_400_000);
   for (const offset of ['-06:00', '-05:00']) {
-    const at = new Date(`${day}T14:01:00${offset}`);
+    const at = new Date(`${day}T${clock}:00${offset}`);
     const hour = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hour12: false }).format(at);
-    if (Number(hour) === 14) return at.getTime();
+    if (Number(hour) === Number(clock.slice(0, 2))) return at.getTime();
   }
   throw new Error('no such hour');
 }
 
 export class Stage {
-  constructor({ name, image, engine, clock, promtool, out, speed, port }) {
+  constructor({ name, image, engine, clock, promtool, out, speed, port, startsAt }) {
     Object.assign(this, { name, image, engine, clock, promtool, speed, port });
     this.out = join(out, name);
     mkdirSync(this.out, { recursive: true });
     this.database = `freeze-rehearsal-db-${port}`;
     this.rest = `freeze-rehearsal-rest-${port}`;
-    this.wallStart = theHour();
+    this.wallStart = theHour(startsAt);
     this.clockFile = join(this.out, 'clock');
     writeFileSync(this.clockFile, Buffer.alloc(8 + RING * 32));
     this.clockHandle = openSync(this.clockFile, 'r+');
@@ -174,6 +174,7 @@ export class Stage {
       }
     }
     await this.db.query(`ALTER ROLE authenticator LOGIN PASSWORD '${PASSWORD}'`);
+    await this.db.query(`ALTER ROLE postgres LOGIN PASSWORD '${PASSWORD}'`);
     await this.db.query(`UPDATE smarter_private.daily_window_policy SET time_zone = 'America/Chicago'`);
     await this.startsIn('30 minutes');
     const secret = randomBytes(32).toString('hex');
@@ -200,8 +201,8 @@ export class Stage {
     }
   }
 
-  async session(name) {
-    const client = new this.pg.Client({ ...this.dsn, application_name: name });
+  async session(name, user = this.dsn.user) {
+    const client = new this.pg.Client({ ...this.dsn, user, application_name: name });
     client.on('error', () => {});
     await client.connect();
     return client;
@@ -284,9 +285,24 @@ export class Stage {
         : { text: `SELECT public.fn_ca_table_stall_watch_ingest($1, clock_timestamp(), 60000)`, values: [body] });
       await this.db.query('CALL smarter_private.ca_ten_second_round()');
     }
+    // Production's own job, every five seconds: it ends a direct session that live play waits behind.
+    if (due('sentinel', 5000)) await this.db.query('SELECT public.fn_ca_writer_lock_sentinel(15)');
+    if (this.breaks && due('break', 1000)) await this.readBreak();
     if (due('rules', 15_000)) await this.evaluateRules();
     if (due('minute', 60_000)) await this.db.query('SELECT public.sp_ca_minute_watch_dispatcher(false)').catch((error) => this.say('minute watch failed', { error: error.message }));
     await this.readMessages();
+  }
+
+  /** What the engine says of its own maintenance break, once a second. */
+  async readBreak() {
+    const body = await this.page('/health');
+    const own = body && JSON.parse(body).maintenance;
+    if (!own) return;
+    const last = this.breaks.at(-1);
+    const seen = { phase: own.phase, ready: own.readyForRestart, unparked: own.unparkedTables };
+    if (last && last.phase === seen.phase && last.ready === seen.ready && last.unparked === seen.unparked) return;
+    this.breaks.push({ at: this.now(), ...seen });
+    this.say('maintenance break', { ...seen, why: own.restartPrecheck?.persistent, tables: own.restartPrecheck?.tables });
   }
 
   async evaluateRules() {

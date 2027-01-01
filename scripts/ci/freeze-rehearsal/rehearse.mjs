@@ -23,19 +23,30 @@ const MINUTE = 60_000;
 const seconds = (ms) => Math.round(ms / 1000);
 
 /** A session that takes a lock and does not let go until it is told to. */
-async function hold(stage, name, take) {
-  const session = await stage.session(`rehearsal-fault-${name}`);
-  await session.query('BEGIN');
-  const held = await stage.watch(() => take(session), 40 * MINUTE, `nothing to hold for ${name}`);
+async function hold(stage, name, take, user) {
+  const session = await stage.session(`rehearsal-fault-${name}`, user);
+  let endedAt;
+  session.once('end', () => (endedAt = stage.now()));
+  // A new transaction for every look, so its age is how long the lock has been held.
+  const held = await stage.watch(async () => {
+    await session.query('BEGIN');
+    const found = await take(session);
+    if (!found) await session.query('ROLLBACK');
+    return found;
+  }, 40 * MINUTE, `nothing to hold for ${name}`);
   const at = stage.now();
   stage.say(`fault: ${name}`, held);
   return {
     ...held,
     at,
+    /** True once the platform has ended the session itself. */
+    ended: () => endedAt !== undefined,
     async release() {
-      await session.query('ROLLBACK');
-      await session.end();
-      this.releasedAt = stage.now();
+      if (endedAt === undefined) {
+        await session.query('ROLLBACK');
+        await session.end();
+      }
+      this.releasedAt = endedAt ?? stage.now();
       stage.say(`fault over: ${name}`);
     },
   };
@@ -62,6 +73,25 @@ const holdTable = (stage) =>
     await session.query('SELECT 1 FROM public.table_seats WHERE table_id = $1 AND left_at IS NULL FOR UPDATE', [rows[0].table_id]);
     return { table: rows[0].table_id };
   });
+
+/** The same chairs, locked in the rest after a recorded hand: it is the next hand's first save that waits. */
+async function holdNextSave(stage, user) {
+  stage.booting = true; // the real pace: the rest between two hands is seconds long
+  stage.setPace(1);
+  const held = await hold(stage, 'a save is not answered', async (session) => {
+    const { rows } = await session.query(
+      `SELECT h.table_id FROM public.hand_history h
+        WHERE h.tournament_id = $1 AND h.created_at BETWEEN clock_timestamp() - interval '2200 milliseconds' AND clock_timestamp() - interval '700 milliseconds'
+          AND (SELECT count(*) FROM public.table_seats s WHERE s.table_id = h.table_id AND s.left_at IS NULL AND s.stack > 0) > 2
+        ORDER BY h.created_at DESC LIMIT 1`, [TOURNAMENT]);
+    if (!rows[0]) return null;
+    stage.stoppedTable = rows[0].table_id;
+    await session.query('SELECT 1 FROM public.table_seats WHERE table_id = $1 AND left_at IS NULL FOR UPDATE', [rows[0].table_id]);
+    return { table: rows[0].table_id };
+  }, user);
+  stage.booting = false;
+  return held;
+}
 
 const knockoutRecorded = (stage, user) => async () =>
   (await stage.rows(`SELECT 1 FROM public.tournament_players WHERE tournament_id = $1 AND user_id = $2 AND status <> 'playing'`, [TOURNAMENT, user])).length > 0;
@@ -126,7 +156,99 @@ const FROZE = new RegExp(`${FROZEN.source}|${STOPPED.source}`);
 const UNSAVED = /^TABLES ARE STUCK AFTER A HAND\n/;
 const RESTARTED = /^ENGINE RESTART STORM\n/;
 
+/** Fifty minutes of low blinds, so nobody is out before the fault is over, then fast ones. */
+const SLOW = Array.from({ length: 30 }, (_, i) => Math.round(i < 10 ? 25 * (i + 1) : 250 * 1.6 ** (i - 9)))
+  .map((small, i) => ({ level: i + 1, smallBlind: small, bigBlind: 2 * small, ante: 0, durationMinutes: 5 }));
+/** The same for a case that is over in half an hour. */
+const SHORT = Array.from({ length: 30 }, (_, i) => Math.round(i < 5 ? 25 * (i + 1) : 125 * 1.8 ** (i - 4)))
+  .map((small, i) => ({ level: i + 1, smallBlind: small, bigBlind: 2 * small, ante: 0, durationMinutes: 5 }));
+
+/**
+ * The engine's own 4:00 PM break, called by its own clock at 3:58, with one table's save unanswered since
+ * before the call. In that hour the event's break is the same break. The row unlocks that long after four.
+ */
+const aBreak = (unlocks, stuckFrom = -190_000) => ({
+  chips: 3000, blinds: SHORT, startsAt: '15:44',
+  async expect(stage, report, check) {
+    const [fault] = report.faults;
+    const four = report.four;
+    const since = (at) => (at === undefined ? null : seconds(at - four));
+    const phase = (name) => stage.breaks.find((b) => b.phase === name)?.at;
+    const over = stage.breaks.find((b) => b.phase === 'idle' && b.at > four)?.at;
+    check('the last hand is called at 3:58', Math.abs(since(phase('last_hand')) + 120) <= 5, since(phase('last_hand')));
+    check('the break starts at 4:00', Math.abs(since(phase('counting_down'))) <= 5, since(phase('counting_down')));
+    const ready = since(stage.breaks.find((b) => b.ready)?.at);
+    check('the restart gate opens within 15 seconds of 4:00', ready !== null && ready <= 15, { ready, gate: stage.breaks.map((b) => [since(b.at), b.phase, b.ready, b.unparked]) });
+    check('the break ends at 4:05', over !== undefined && Math.abs(since(over) - 300) <= 15, since(over));
+    const first = await stage.rows(
+      `SELECT left(table_id::text, 8) AS table, round(extract(epoch FROM min(started_at)))::bigint * 1000 AS at, table_id = $2 AS stuck
+         FROM public.hand_history WHERE tournament_id = $1 AND started_at > to_timestamp($3 / 1000.0) GROUP BY table_id ORDER BY 2`,
+      [TOURNAMENT, fault.table, four + 290_000]);
+    const back = first.map((f) => ({ table: f.table, stuck: f.stuck, after: since(Number(f.at)) }));
+    const open = report.openAtBreak - 1;
+    check('the other tables deal within 30 seconds of 4:05', back.filter((b) => !b.stuck && b.after <= 330).length >= open, { open, back });
+    check('no hand during the break', (await stage.rows(
+      `SELECT table_id, started_at FROM public.hand_history WHERE tournament_id = $1 AND started_at BETWEEN to_timestamp($2 / 1000.0) AND to_timestamp($2 / 1000.0 + 298)`, [TOURNAMENT, four])).length === 0, null);
+    const freed = Math.max(fault.releasedAt, four + 300_000);
+    check('the stuck table deals within three minutes of being able to', fault.recoveredAt - freed <= 3 * MINUTE, seconds(fault.recoveredAt - freed));
+    const twice = await stage.rows(
+      `SELECT table_id, hand_number, count(*)::int FROM public.hand_history WHERE tournament_id = $1 GROUP BY 1, 2 HAVING count(*) > 1`, [TOURNAMENT]);
+    check('no hand is recorded twice', twice.length === 0, twice);
+    const sent = (stage.messages ?? []).filter((m) => m.door === 'messenger').map((m) => [since(m.at.getTime()), m.text]);
+    check('one message at most', sent.length <= 1, sent);
+    report.measured = { ready, over: since(over), back, handedOn: stage.said('handing the event to a successor generation'), messages: sent };
+  },
+  async play(stage, report) {
+    const four = (report.four = stage.wallStart + 16 * MINUTE);
+    await stage.watch(until(stage, four + stuckFrom), 20 * MINUTE, 'the minutes before');
+    stage.breaks = [];
+    const save = await holdNextSave(stage);
+    report.openAtBreak = (await stage.rows(`SELECT count(DISTINCT s.table_id)::int AS n FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = $1 AND s.left_at IS NULL AND s.stack > 0`, [TOURNAMENT]))[0].n;
+    await stage.watch(until(stage, four + unlocks), 20 * MINUTE, 'the break');
+    await save.release();
+    await stage.watch(handDealt(stage, save.table, Math.max(save.releasedAt, four + 290_000)), 15 * MINUTE, 'the stuck table never dealt again');
+    report.faults = [{ ...save, recoveredAt: stage.now() }];
+  },
+});
+
+/**
+ * The same break, with the kind of session that really can hold a row this long: a direct one, idle in its
+ * transaction. It holds the save before the call, and then every chair, table and clock the thaw moves, ten
+ * seconds before the thaw starts. Nobody lets go: production's sentinel has to end both.
+ */
+const aDirectSession = aBreak(11 * MINUTE);
+const expectBreak = aDirectSession.expect;
+aDirectSession.expect = async (stage, report, check) => {
+  await expectBreak(stage, report, check);
+  const ended = await stage.rows(
+    `SELECT extract(epoch FROM xact_age)::int AS held, blocked FROM public.ca_writer_lock_sentinel_cancels
+      WHERE application_name LIKE 'rehearsal-fault-%' AND cancelled ORDER BY id`);
+  check('both sessions are ended within 25 seconds', ended.length === 2 && ended.every((e) => e.held <= 25 && e.blocked > 0), ended);
+};
+aDirectSession.play = async (stage, report) => {
+  const four = (report.four = stage.wallStart + 16 * MINUTE);
+  await stage.watch(until(stage, four - 190_000), 20 * MINUTE, 'the minutes before');
+  stage.breaks = [];
+  const save = await holdNextSave(stage, 'postgres');
+  report.openAtBreak = (await stage.rows(`SELECT count(DISTINCT s.table_id)::int AS n FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = $1 AND s.left_at IS NULL AND s.stack > 0`, [TOURNAMENT]))[0].n;
+  await stage.watch(save.ended, 5 * MINUTE, 'the first session was never ended');
+  await save.release();
+  await stage.watch(until(stage, four + 200_000), 20 * MINUTE, 'the break');
+  const clocks = await hold(stage, 'the clocks the thaw moves', async (session) => {
+    await session.query(`SELECT 1 FROM public.table_seats WHERE left_at IS NULL FOR UPDATE`);
+    await session.query(`SELECT 1 FROM public.tables WHERE tournament_id = $1 FOR UPDATE`, [TOURNAMENT]);
+    await session.query(`SELECT 1 FROM public.tournaments WHERE id = $1 FOR UPDATE`, [TOURNAMENT]);
+    return {};
+  }, 'postgres');
+  await stage.watch(handDealt(stage, save.table, four + 290_000), 15 * MINUTE, 'the stuck table never dealt again');
+  report.faults = [{ ...save, recoveredAt: stage.now() }, { at: clocks.at, ended: clocks.ended() }];
+  await clocks.release();
+};
+
 const CASES = {
+  'break-and-a-direct-session-holds-the-clocks': aDirectSession,
+  'break-and-the-row-unlocks-in-it': aBreak(2 * MINUTE),
+  'break-and-a-long-wait-before-it': aBreak(2 * MINUTE, -8 * MINUTE),
   'knockout-blocked': {
     chips: 1500,
     expect(stage, report, check) {
@@ -187,9 +309,7 @@ const CASES = {
   },
   'past-the-restarts': {
     chips: 3000,
-    // Fifty minutes of low blinds, so the field outlasts three restarts ten minutes apart, then fast ones.
-    blinds: Array.from({ length: 30 }, (_, i) => Math.round(i < 10 ? 25 * (i + 1) : 250 * 1.6 ** (i - 9)))
-      .map((small, i) => ({ level: i + 1, smallBlind: small, bigBlind: 2 * small, ante: 0, durationMinutes: 5 })),
+    blinds: SLOW,
     expect(stage, report, check) {
       knockoutChecks(stage, report.faults[0], check);
       bustAlertCheck(stage, report.faults[0], check);
@@ -232,7 +352,7 @@ let worst = 0;
 for (const name of options.case ?? Object.keys(CASES)) {
   const stage = new Stage({
     name, image: options.image, engine: resolve(options.engine), clock: resolve(options.clock), promtool: resolve(options.promtool),
-    out: resolve(options.out), speed: Number(options.speed), port: Number(options.port),
+    out: resolve(options.out), speed: Number(options.speed), port: Number(options.port), startsAt: CASES[name].startsAt,
   });
   const report = { case: name };
   const began = Date.now();
