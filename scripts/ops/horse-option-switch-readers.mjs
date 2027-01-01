@@ -19,7 +19,7 @@
 //      supabase/migrations (#14035) made this step refuse every switch for four days;
 //   2. the snapshot there is rewritten with <option> = <target>;
 //   3. the readers (scripts/ci/run-docs-readers.mjs readersOf: the same selection the records PR's check uses) run
-//      in two runs at the same time, dealt by recorded time, under one time budget; both must be green. A TIMING LAW that fails there is measured again ALONE, one file in one
+//      in RUNS runs at the same time, dealt by recorded time, under one time budget; all must be green. A TIMING LAW that fails there is measured again ALONE, one file in one
 //      worker (SERVER_TIMING_LAWS=alone, server/src/testing/timingLaws.ts: the repository's own rule that a cost
 //      quotient is never read beside other test files), and its second reading is the verdict. The first direct run
 //      of this step, on a machine at load 43, failed two relative-cost laws beside 28 other files and nothing else.
@@ -97,18 +97,21 @@ const UNTIMED_READER_MS = 60_000;
 const PER_FILE_MS = 1_200;
 
 /**
- * Pure. The readers dealt over two runs of about equal recorded time (the longest first, each to the lighter run): every
- * reader is in exactly one. Lead's ruling of 2026-12-28 for a step that passes half of its budget: two runs at the same
- * time, both of which must be green; never a lighter form of a law, never a reader left out.
+ * The runs at the same time. Lead's ruling of 2026-12-28 for a step that passes half of its budget: one more run, all
+ * of which must be green; never a lighter form of a law, never a reader left out. Two until 2027-01-01, when the
+ * readers' times were measured again: 419 s of the 600 in the heavier of two, where estimates had said less than 300.
  */
-export function twoRuns(files, hostedMs = {}) {
+export const RUNS = 3;
+
+/**
+ * Pure. The readers dealt over RUNS runs of about equal recorded time (the longest first, each to the lightest run):
+ * every reader is in exactly one.
+ */
+export function dealtRuns(files, hostedMs = {}) {
   const weight = (f) => (hostedMs[f.slice('server/'.length)] ?? UNTIMED_READER_MS) + PER_FILE_MS;
-  const runs = [
-    { files: [], ms: 0 },
-    { files: [], ms: 0 },
-  ];
+  const runs = Array.from({ length: RUNS }, () => ({ files: [], ms: 0 }));
   for (const f of [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1))) {
-    const run = runs[0].ms <= runs[1].ms ? runs[0] : runs[1];
+    const run = runs.reduce((light, one) => (one.ms < light.ms ? one : light));
     run.files.push(f);
     run.ms += weight(f);
   }
@@ -133,10 +136,10 @@ export function notEachOnce(selected, ran) {
   );
 }
 
-/** Workers of each run: the caller's own VITEST_MAX_FORKS, else half of the cores but one, so two runs do not crowd. */
+/** Workers of each run: the caller's own VITEST_MAX_FORKS, else its share of the cores but one, so the runs do not crowd. */
 export function workersPerRun(env = process.env, cores = availableParallelism()) {
   const asked = Number(env.VITEST_MAX_FORKS);
-  return Number.isInteger(asked) && asked > 0 ? asked : Math.max(1, Math.floor((cores - 1) / 2));
+  return Number.isInteger(asked) && asked > 0 ? asked : Math.max(1, Math.floor((cores - 1) / RUNS));
 }
 
 /** The snapshot text with `option` at `targetState`, every other row as committed. Throws on a text it cannot read. */
@@ -230,7 +233,7 @@ export function failuresOfReport(report, stripPrefix = '') {
   };
 }
 
-/** Pure. The two runs read as one report. */
+/** Pure. The runs read as one report. */
 export function mergeSummaries(summaries) {
   const sum = (key) => summaries.reduce((n, s) => n + s[key], 0);
   return {
@@ -517,7 +520,7 @@ export async function defaultRunSnapshotReaders({
           ).files
         : {};
       const runs = await Promise.all(
-        twoRuns(files, hostedMs).map((run, i) =>
+        dealtRuns(files, hostedMs).map((run, i) =>
           runOnce(
             `run-${i + 1}`,
             '',
@@ -525,7 +528,7 @@ export async function defaultRunSnapshotReaders({
           )
         )
       );
-      // both runs must have run: one that did not makes the step not run, whatever the other says
+      // every run must have run: one that did not makes the step not run, whatever the others say
       const notRun = runs.find((run) => run.notRun);
       if (notRun)
         return {
