@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from './supabase/client.js';
 import { clubHorseArrivals, freeForAClub } from './ClubHorseArrivals.js';
 import { TournamentRecurringService } from './TournamentRecurringService.js';
+import { sliceMethod } from '../testHelpers/sourceWindow.js';
 
 /** Horses in a club outside every union (owner order, 2027-01-01): the floor's part, and the boards they stay out of. */
 afterEach(() => vi.restoreAllMocks());
@@ -50,12 +51,11 @@ describe('asking the database', () => {
 
 it('the floor asks last, never in a maintenance freeze, and wakes the table a Horse came to', () => {
   const source = readFileSync('src/services/HorseFleetManager.ts', 'utf8');
-  const at = source.indexOf('await clubHorseArrivals(free)');
-  expect(at).toBeGreaterThan(
-    source.indexOf('this.loneHumanRescueContext = {\n          horseIds: validHorses')
-  );
-  expect(source.slice(at - 700, at)).toContain('readIsCurrent() && !isMaintenanceFrozen()');
-  expect(source.slice(at, at + 120)).toContain('notifyCashTableWoken(came.table_id');
+  const asked = source.indexOf('A CLUB OUTSIDE A UNION ASKS LAST');
+  expect(asked).toBeGreaterThan(source.indexOf('this.pruneNewTablePacingMemory(new Set('));
+  const block = sliceMethod(source.slice(asked), 'if (readIsCurrent() && !isMaintenanceFrozen())');
+  expect(block).toContain('await clubHorseArrivals(free)');
+  expect(block).toContain('this.notifyCashTableWoken(came.table_id, came.cluster_id)');
 });
 
 describe('a borrowed Horse is for cash tables: it is never offered an event of that club', () => {
