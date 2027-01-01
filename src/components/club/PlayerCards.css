@@ -330,7 +330,7 @@
 }
 .arena-workspace[data-player-cards] [data-player-card] .member-location strong {
   font: inherit;
-  text-align: right;
+  text-align: left;
   overflow-wrap: anywhere;
 }
 
