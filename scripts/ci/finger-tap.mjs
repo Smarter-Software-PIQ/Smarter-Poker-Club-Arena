@@ -40,19 +40,28 @@ export async function fingerTap(button, { timeout = 30_000 } = {}) {
   if (!webkit || (await page.evaluate(() => window.visualViewport?.scale ?? 1)) === 1)
     return button.tap({ timeout });
   const until = Date.now() + timeout;
+  await button.waitFor({ state: 'visible', timeout });
+  await button.evaluate((element) =>
+    element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  );
+  let last;
   for (;;) {
     // At least a second for each look, so the last one can say what is in the way.
     const left = Math.max(1000, until - Date.now());
-    // Waits until the button is drawn and has stopped moving.
-    await button.scrollIntoViewIfNeeded({ timeout: left });
     const enabled = await button.isEnabled({ timeout: left });
     const at = await button.evaluate(middleOnScreen, undefined, { timeout: left });
-    if (at.reaches && enabled) return page.touchscreen.tap(at.x, at.y);
+    // It stands still when two looks find it in one place. Playwright's own wait counts painted frames,
+    // and a busy machine paints this page too seldom for that (CI run 53142345432).
+    const still = last !== undefined && last.x === at.x && last.y === at.y;
+    last = at;
+    if (still && at.reaches && enabled) return page.touchscreen.tap(at.x, at.y);
     if (Date.now() >= until)
       throw new Error(
-        enabled
-          ? `a finger on this button touches ${at.covered} instead`
-          : 'the button is switched off'
+        !enabled
+          ? 'the button is switched off'
+          : at.reaches
+            ? 'the button never stood still'
+            : `a finger on this button touches ${at.covered} instead`
       );
     await page.waitForTimeout(100);
   }

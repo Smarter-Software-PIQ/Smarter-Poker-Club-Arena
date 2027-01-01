@@ -28,7 +28,7 @@ test.beforeAll(async () => {
   scene = await buildPrivateMatchScene(process.cwd());
 });
 // One case opens the whole table and taps it from top to bottom.
-test.setTimeout(120_000);
+test.setTimeout(240_000);
 test.use({ isMobile: true, hasTouch: true, storageState: undefined });
 
 const wait = (page: Page) => page.getByTestId('private-wait-screen');
@@ -76,32 +76,43 @@ async function strayTouches(page: Page) {
   );
 }
 
-/** Taps every button the page shows now. Each click is named and goes no further. */
+/**
+ * Taps every button the page shows now. Each click is named and goes no further.
+ *
+ * The page hears no click of its own until every tap has been answered. A guard that gave up after
+ * three seconds let a slow machine's late click through: it pressed the button for real, and the
+ * next button was gone or under the "?" help (CI run 53142345432).
+ */
 async function buttonsThatMissTheirTap(page: Page) {
+  await page.evaluate(() => {
+    const heard: EventTarget[] = [];
+    const hear = (event: Event) => {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (event.target) heard.push(event.target);
+    };
+    window.addEventListener('click', hear, { capture: true });
+    Object.assign(window, {
+      __heard: heard,
+      __stopHearing: () => window.removeEventListener('click', hear, { capture: true }),
+    });
+  });
   const buttons: Locator[] = await wait(page).getByRole('button').all();
   const missed: string[] = [];
   const names: string[] = [];
-  for (const one of buttons) {
+  for (const [i, one] of buttons.entries()) {
     const name = ((await one.getAttribute('aria-label')) ?? (await one.innerText())).trim();
     names.push(name.replace(/\s+/g, ' '));
-    const answered = one.evaluate(
-      (element) =>
-        new Promise<boolean>((done) => {
-          const hear = (event: Event) => {
-            event.stopImmediatePropagation();
-            event.preventDefault();
-            done(element.contains(event.target as Node));
-          };
-          window.addEventListener('click', hear, { capture: true, once: true });
-          setTimeout(() => {
-            window.removeEventListener('click', hear, { capture: true });
-            done(false);
-          }, 3000);
-        })
+    await fingerTap(one);
+    const clicks = () =>
+      page.evaluate(() => (window as unknown as { __heard: EventTarget[] }).__heard.length);
+    await expect.poll(clicks, { message: `a click after the tap on ${name}` }).toBe(i + 1);
+    const answered = await one.evaluate((element) =>
+      element.contains((window as unknown as { __heard: EventTarget[] }).__heard.at(-1) as Node)
     );
-    await fingerTap(one, { timeout: 5000 });
-    if (!(await answered)) missed.push(name);
+    if (!answered) missed.push(name);
   }
+  await page.evaluate(() => (window as unknown as { __stopHearing(): void }).__stopHearing());
   return { names, missed };
 }
 
