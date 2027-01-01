@@ -64,7 +64,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION smarter_private.bbj_promo_part_of_sweep(
   p_amount numeric,
@@ -313,25 +313,29 @@ $a$,
        AND l.from_entity_id IN (SELECT id FROM fb_voucher)
 $a$
   );
+  IF md5(pg_get_functiondef('public.fn_ca_free_buy_funding_watch()'::regprocedure))
+     IS DISTINCT FROM '869c638a9f2579c1a38cb849511da8ba' THEN
+    RAISE EXCEPTION 'DIGEST_DB_HARDENING: fn_ca_free_buy_funding_watch post-image drift: got %',
+      md5(pg_get_functiondef('public.fn_ca_free_buy_funding_watch()'::regprocedure));
+  END IF;
 END
 $patch$;
 
 -- @probe-exempt: public.fn_bbj_promo_bank_check one call aggregates all 3.4M bbj_contributions rows, which an install transaction must not scan; plain SQL body verified by CREATE and run hourly by fn_ca_conservation_sweep
 -- @probe-exempt: public.fn_bbj_gap_decomposition calls fn_bbj_conservation_check over all 3.4M bbj_contributions rows; read-only diagnostic verified post-install
 -- @probe-exempt: smarter_private.close_abandoned_club retires a live club and burns its opening grant; plpgsql_check and unit tests cover the body
+-- @probe-exempt: public.fn_ca_free_buy_funding_watch listed in HEAVY_PROBE_FORBIDDEN_FUNCTIONS so migration install pins exact pre-image 6913fba471fea4f37ecb7fa9f6d5b29c and post-image 869c638a9f2579c1a38cb849511da8ba MD5s instead of executing during install
 -- @probe-for: smarter_private.bbj_promo_part_of_sweep
 -- @probe-for: public.fn_spin_private_or_parked_holds_fill
 -- @probe-for: public.fn_bbj_promo_facts
 -- @probe-for: public.fn_bbj_last_promo_sweep_at
 -- @probe-for: public.fn_close_played_club
--- @probe-for: public.fn_ca_free_buy_funding_watch
 DO $probe$
 DECLARE
   v_pool uuid;
   v_owner uuid;
   v_club uuid;
   v_row record;
-  v_watch jsonb;
 BEGIN
   IF smarter_private.bbj_promo_part_of_sweep(100, '{"reason":"welcome_package_reset"}'::jsonb) <> 0
      OR smarter_private.bbj_promo_part_of_sweep(100, '{"reason":"abandoned_club_closed"}'::jsonb) <> 0
@@ -372,11 +376,6 @@ BEGIN
   EXCEPTION WHEN invalid_authorization_specification OR insufficient_privilege THEN
     NULL;
   END;
-
-  v_watch := public.fn_ca_free_buy_funding_watch();
-  IF v_watch IS NULL OR NOT (v_watch ? 'open') THEN
-    RAISE EXCEPTION 'DIGEST_DB_HARDENING: fn_ca_free_buy_funding_watch returned unexpected payload: %', v_watch;
-  END IF;
 
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
