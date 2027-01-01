@@ -128,7 +128,10 @@ beforeEach(() => {
   rpcMock.mockReset();
   sessionStorage.clear();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the rake snapshot on a union', () => {
   it('shows original BBJ totals and pending billing from the same invoice snapshot', async () => {
@@ -265,6 +268,9 @@ describe('the rake snapshot on a union', () => {
   });
 
   it('follows carried Data dates and retains other financial pages separate ranges', async () => {
+    // Year starts on January 1, so whether it reaches past the 90 days kept depends on today. On
+    // January 1, 2027 it did not, the button was rightly enabled, and this failed on every branch.
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-17T20:00:00Z') });
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -295,6 +301,22 @@ describe('the rake snapshot on a union', () => {
       'true'
     );
     expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
+  });
+
+  it('offers Year early in a year, when all of it is within the days that are kept', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2027-01-02T20:00:00Z') });
+    rpcMock.mockImplementation(() => Promise.resolve({ data: null, error: null }));
+    render(
+      <RakeSnapshotPanel
+        clubId={null}
+        unionId={UNION_ID}
+        userId={USER_ID}
+        scopes={['union']}
+        reportBasis="pacific"
+        reportRange={{ start: '2026-12-25', end: '2026-12-31' }}
+      />
+    );
+    expect(await screen.findByRole('button', { name: 'Year', exact: true })).toBeEnabled();
   });
   it('names its headline as the caller says, "Rake / Fee" by default', async () => {
     const report = payload('club', [clubRow(CLUB_A, 'SHARK CLUB')]);
