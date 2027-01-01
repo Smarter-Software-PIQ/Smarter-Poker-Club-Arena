@@ -190,8 +190,6 @@ export interface CrashRound {
   bet_diamonds: number;
   bet_chips: number;
   award_id?: string;
-  /** The server's split of what this game paid (Ruling 27). Shown, never counted with. */
-  prize_split?: unknown;
   bonus?: {
     base_diamonds: number;
     entry_diamonds: number;
@@ -547,7 +545,6 @@ export function normaliseCrash(raw: Record<string, unknown>): CrashRound {
         }
       : {}),
     wheel_minimum_payout_chips: earnedWheelMinimum(raw) ?? undefined,
-    prize_split: raw.prize_split,
     minimum_payout_chips:
       raw.minimum_payout_chips === undefined ? undefined : num(raw.minimum_payout_chips),
     // A RECEIPT KEEPS THE CONTRACT IT WAS SEALED WITH (2026-09-23). This read

@@ -27,8 +27,6 @@ export interface ChoiceRound {
   game: ChoiceGame;
   club_id: string;
   award_id?: string;
-  /** The server's split of what this game paid (Ruling 27). Shown, never counted with. */
-  prize_split?: unknown;
   status: 'open' | 'cashed' | 'lost';
   mode: string;
   bet_diamonds: number;

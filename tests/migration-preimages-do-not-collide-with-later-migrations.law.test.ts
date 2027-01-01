@@ -100,42 +100,6 @@ describe('migration pre-image MD5 freshness check', () => {
     ).toHaveLength(1);
   });
 
-  it('a VALUES loop that reads the catalog row, replaces and executes also leaves it unknown', () => {
-    // 20261228150743 moved the free signup chips' dates this way, so the correct
-    // pins of 20270101154551 were reported against December 23 definitions.
-    const loop = (statement: string) => ({
-      file: 'supabase/migrations/20261206000000_catalog_row_loop.sql',
-      sql: `
-        DO $extend$
-        DECLARE r record; body text;
-        BEGIN
-          FOR r IN SELECT * FROM (VALUES
-            ('smarter_private.fn_proof(uuid)', '${MD5_B}')
-          ) AS reviewed(signature, pin) LOOP
-            SELECT pg_get_functiondef(oid) INTO STRICT body
-              FROM pg_proc WHERE oid = r.signature::regprocedure;
-            ${statement}
-          END LOOP;
-        END $extend$;
-      `,
-    });
-    expect(
-      findPreimageCollisions([
-        pinnedEarlier,
-        loop("body := replace(body, 'a', 'b'); EXECUTE body;"),
-        laterPin,
-      ])
-    ).toEqual([]);
-    // Reading it only to look is not a rewrite: the stale pin is still caught.
-    expect(
-      findPreimageCollisions([
-        pinnedEarlier,
-        loop("IF body = '' THEN RAISE EXCEPTION 'x'; END IF;"),
-        laterPin,
-      ])
-    ).toHaveLength(1);
-  });
-
   it('an unpinned VALUES-loop in-place rewrite between them also leaves the post-image unknown', () => {
     // 20261110214134 rewrote fn_lightning_form_hand via a VALUES loop casting
     // `r.sig::regprocedure` with no MD5 pin; nested $a$...$a$ replacement text

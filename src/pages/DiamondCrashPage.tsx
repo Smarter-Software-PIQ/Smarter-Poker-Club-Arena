@@ -1995,7 +1995,6 @@ function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: Sealed
                 : 'Round Over'
           }
           chips={settledRound.outcome.payout_chips}
-          prizeSplit={settledRound.prize_split}
           headline={
             settledRound.status === 'cashed' && settledRound.outcome.cashout_cents != null
               ? `Booked At ${cutFixed(settledRound.outcome.cashout_cents / 100, 2)}× · ${crashWouldHaveLabel(settledRound.outcome.crash_cents, settledRound.cap_cents)}`

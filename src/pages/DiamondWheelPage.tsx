@@ -70,12 +70,7 @@ import DiamondWheelService, {
 } from '../services/DiamondWheelService';
 import {
   computeDiamondSpinFundingPreview,
-  nextSpinPaysLabel,
-  paidSplitLabel,
-  payoutKindLabel,
-  spinPaysLabel,
-  restrictedChips,
-  splitChipsLabel,
+  computeMaxUnrestrictedEntry,
   type DiamondSpinFundingPreview,
 } from '../utils/diamondSpinFunding';
 import { WheelCardTable, type WheelCardSlot } from '../components/wheel/WheelCardTable';
@@ -1756,40 +1751,24 @@ export default function DiamondWheelPage() {
               : ''
       : '';
   const finalOutcome = lastResult?.secondary?.outcome ?? lastResult?.outcome;
-  // The same entry paid back once over: the plainest example of what the split means.
-  const evenPrize = price / (state.config?.diamonds_per_chip || 100);
-  const evenPromo = restrictedChips(
-    evenPrize,
-    effectiveFunding.purchasedWillUse,
-    effectiveFunding.freeWillUse
-  );
-  const splitsByShare = fundingPreview?.splitsByShare ?? null;
-  const nextSpinPays =
-    effectiveFunding.entryDiamonds > 0 ? nextSpinPaysLabel(effectiveFunding) : null;
-  // The server's own split when the receipt has one, and its one word when it does not.
-  const { purchased_diamonds_used: bought = 0, free_diamonds_used: reward = 0 } = lastResult ?? {};
-  const allRegular = lastResult?.payout_unrestricted;
-  const paidAs =
-    allRegular === undefined
-      ? null
-      : allRegular
-        ? 'Regular Chips'
-        : payoutKindLabel(bought, reward, splitsByShare);
-  const splitPaid = paidSplitLabel(lastResult?.prize_split);
   const readoutSubCopy = !lastResult
     ? ''
     : finalOutcome?.kind === 'nothing'
       ? 'This Previous Spin Had No Prize'
       : lastResult.bonus
-        ? paidAs
-          ? `Your Awarded Game Pays ${paidAs}`
-          : 'Your Awarded Game Is Ready'
+        ? lastResult.payout_unrestricted === true
+          ? 'Your Awarded Game Pays Regular Chips (Unrestricted)'
+          : lastResult.payout_unrestricted === false
+            ? 'Your Awarded Game Pays Promo Chips (4x Play-Through)'
+            : 'Your Awarded Game Is Ready'
         : finalOutcome?.kind === 'chips'
           ? lastResult.chip_prize_reserved
-            ? splitPaid
-              ? `Reserved For You: ${splitPaid}`
-              : 'Chip Prize Reserved At Spin Time'
-            : (splitPaid ?? (paidAs ? `Paid Into ${paidAs}` : 'Paid Into Your Club Chips'))
+            ? 'Chip Prize Reserved At Spin Time'
+            : lastResult.payout_unrestricted === true
+              ? 'Paid Into Regular Chips (Unrestricted)'
+              : lastResult.payout_unrestricted === false
+                ? 'Paid Into Promo Chips (4x Play-Through)'
+                : 'Paid Into Your Club Chips'
           : finalOutcome?.kind === 'diamonds'
             ? 'Paid Into Your Diamonds'
             : 'Added To Your Account';
@@ -1829,20 +1808,10 @@ export default function DiamondWheelPage() {
           ) : recovering ? (
             <p role="status">Recovering Your Previous Spin.</p>
           ) : lastResult && !spinning ? (
-            <>
-              <p role="status">{outcomeHeadline(lastResult)}</p>
-              {finalOutcome?.kind === 'chips' && splitPaid && (
-                <p data-prize-split="">{splitPaid}</p>
-              )}
-            </>
-          ) : !spinning ? (
-            <>
-              {state.headline_cents ? (
-                // Printed only while the server would seal every game at it right now.
-                <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
-              ) : null}
-              {nextSpinPays && <p data-spin-pays="">{nextSpinPays}</p>}
-            </>
+            <p role="status">{outcomeHeadline(lastResult)}</p>
+          ) : state.headline_cents && !spinning ? (
+            // Printed only while the server would seal every game at it right now.
+            <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
           ) : null
         }
         setup={
@@ -2122,33 +2091,49 @@ export default function DiamondWheelPage() {
           data-testid="diamond-spin-payout-funding"
         >
           <div className={styles.row}>
-            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Pays</span>
-            <span className={`${styles.rowValue} sc-ink--white`}>
-              {spinPaysLabel(effectiveFunding) ?? 'Checking'}
+            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Chip Payout Type</span>
+            <span
+              className={`${styles.rowValue} ${effectiveFunding.payoutUnrestricted ? 'sc-ink--green' : 'sc-ink--gold'}`}
+            >
+              {effectiveFunding.payoutUnrestricted
+                ? 'Regular Chips (Unrestricted)'
+                : 'Promo Chips (4x Play-Through)'}
             </span>
           </div>
           <div className={styles.row}>
-            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Uses</span>
+            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>This Spin Uses</span>
             <span className={`${styles.rowValue} sc-ink--silver`}>
               {dailyBonusMode
                 ? 'Daily Bonus Ticket (Free)'
                 : welcomeMode
                   ? 'Welcome Spin (Free)'
-                  : `${effectiveFunding.purchasedWillUse.toLocaleString()} Purchased, ${effectiveFunding.freeWillUse.toLocaleString()} Reward`}
+                  : `${effectiveFunding.purchasedWillUse.toLocaleString()} Purchased, ${effectiveFunding.freeWillUse.toLocaleString()} Free`}
             </span>
           </div>
-          <p className="sc-copy sc-copy--center sc-ink--muted" data-testid="diamond-spin-split">
-            {!(effectiveFunding.purchasedWillUse > 0 && effectiveFunding.freeWillUse > 0)
-              ? 'Purchased Diamonds Win Regular Chips. Reward Diamonds Win Promo Chips With A 4x Play-Through.'
-              : effectiveFunding.splitsByShare
-                ? `A ${evenPrize.toLocaleString()} Chip Prize On This Spin Pays ${splitChipsLabel(
-                    Math.round((evenPrize - evenPromo) * 100) / 100,
-                    evenPromo
-                  )}.`
-                : spinPaysLabel(effectiveFunding)
-                  ? `This Spin Pays ${spinPaysLabel(effectiveFunding)}.`
-                  : 'Checking What This Spin Pays.'}
+          <p className="sc-copy sc-copy--center sc-ink--muted">
+            Spins Funded Mostly By Purchased Diamonds Pay Regular Unrestricted Chips. Free Or Earned
+            Diamond Spins Pay Promo Chips.
           </p>
+          {!freeMode &&
+            effectiveFunding.purchasedWillUse > 0 &&
+            !effectiveFunding.payoutUnrestricted &&
+            (() => {
+              const maxUnrestricted = computeMaxUnrestrictedEntry(
+                effectiveFunding.purchasedAvailable,
+                entryStep
+              );
+              const minAllowed = state.min_entry ?? entryStep;
+              return maxUnrestricted >= minAllowed ? (
+                <p
+                  className="sc-copy sc-copy--center sc-ink--gold"
+                  data-testid="diamond-spin-mixed-warning"
+                >
+                  This Spin Mixes {effectiveFunding.purchasedWillUse.toLocaleString()} Purchased
+                  Diamonds Into A Promo Spin. Spin {maxUnrestricted.toLocaleString()} Or Less For
+                  Regular Unrestricted Chips.
+                </p>
+              ) : null;
+            })()}
         </div>
 
         <SpadeConsole
@@ -2274,15 +2259,11 @@ export default function DiamondWheelPage() {
                         : h.welcome
                           ? `Welcome Spin, ${historyTime(h.created_at)}`
                           : historyTime(h.created_at)}
-                      {h.payout_unrestricted === undefined
-                        ? ''
-                        : h.payout_unrestricted
-                          ? ', Regular Chips'
-                          : (h.purchased_diamonds_used ?? 0) <= 0 || splitsByShare === false
-                            ? ', Promo Chips'
-                            : splitsByShare
-                              ? ', Regular And Promo Chips'
-                              : ''}
+                      {h.payout_unrestricted === true
+                        ? ', Regular Chips'
+                        : h.payout_unrestricted === false
+                          ? ', Promo Chips'
+                          : ''}
                     </span>
                   </span>
                   <span

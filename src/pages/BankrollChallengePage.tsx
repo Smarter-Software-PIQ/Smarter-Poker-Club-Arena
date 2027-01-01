@@ -17,7 +17,6 @@ import {
   KINGFISH_SIGNUP_BONUS_STATE,
   SIGNUP_BONUS_HELD_SIGNAL,
 } from '../config/bankrollChallengeRules';
-import { FREE_SIGNUP_CHIPS_LAST_DAY } from '../config/freeSignupChips';
 import './BankrollChallengePage.css';
 import '../styles/vipRewards.css';
 import { vipUsd } from '../lib/arenaDisplay/vipUsd';
@@ -238,7 +237,7 @@ function statusLine(data: ChallengeStatus): {
   if (!data.signed_in) {
     return {
       title: 'Sign In To See Your Progress',
-      message: `New Players Who Sign Up Through ${FREE_SIGNUP_CHIPS_LAST_DAY} Receive 25 Free Chips, And The ${vipUsd(1)} First Month Of VIP Adds 25 More. See The Signup Bonus Rules Below.`,
+      message: `Eligible New Players Receive 25 Chips With The ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete. See The Signup Bonus Rules Below.`,
       tone: 'empty',
     };
   }
@@ -650,7 +649,7 @@ export default function BankrollChallengePage() {
                 <li key={row.user_id} data-bonus={row.bonus}>
                   <ArenaRow
                     title={row.username ?? 'Player'}
-                    line={`${row.club ?? 'No Club Yet'}, ${row.signed_up_under ?? 'No Agent'}, ${row.law === 'kingfish' ? 'KingFish Law' : `Open Signup Through ${FREE_SIGNUP_CHIPS_LAST_DAY}`}`}
+                    line={`${row.club ?? 'No Club Yet'}, ${row.signed_up_under ?? 'No Agent'}, ${row.law === 'kingfish' ? 'KingFish Law' : 'Open Signup Through Jan 1, 2027'}`}
                     signal={
                       row.bonus === 'paid' && row.bonus_amount != null
                         ? `Paid ${exactChips(row.bonus_amount)}`

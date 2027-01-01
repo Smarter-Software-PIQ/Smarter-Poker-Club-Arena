@@ -63,8 +63,6 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261229173000_free_signup_bonus_zero_human_auto_deny.sql',
     # 2026-12-31: a Facebook signup with no confirmed email proves it before the free 25.
     '20261231234220_facebook_signups_prove_their_email_before_free_chips.sql',
-    # 2027-01-01: the free 25 window is read from one place and ends February 1.
-    '20270101154551_the_free_signup_chips_window_has_one_source.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -1524,24 +1522,6 @@ try:
               "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_verified boolean; "
               "CREATE TABLE IF NOT EXISTS public.low_chip_notices(user_id uuid, stage text);")
             q(body('20261231183500_owed_signup_chips_excludes_ticket35_and_signup_reliability.sql', 'owed_signup_chips', 'smarter_private'))
-        if successor == '20270101154551_the_free_signup_chips_window_has_one_source.sql':
-            # It pins seventeen live bodies. This chain wrote the signup doors itself;
-            # the boards, messages and reconcilers it never built come from production.
-            live = (ROOT / 'tests/fixtures/free-signup-window-20261226/before.sql').read_text()
-            q("CREATE TABLE IF NOT EXISTS public.arena_onboarding_deliveries(user_id uuid, kind text, variant text, status text, reason text, message_id uuid, "
-              "created_at timestamptz, due_at timestamptz, decided_at timestamptz, attempts integer DEFAULT 0); "
-              "CREATE TABLE IF NOT EXISTS public.arena_onboarding_preferences(user_id uuid, reminders_enabled boolean, timezone text); "
-              "ALTER TABLE public.notification_preferences ADD COLUMN IF NOT EXISTS mute_all boolean, ADD COLUMN IF NOT EXISTS social_alerts boolean, "
-              "ADD COLUMN IF NOT EXISTS marketing_enabled boolean, ADD COLUMN IF NOT EXISTS push_enabled boolean, ADD COLUMN IF NOT EXISTS quiet_hours_tz text, "
-              "ADD COLUMN IF NOT EXISTS quiet_hours_start integer, ADD COLUMN IF NOT EXISTS quiet_hours_end integer; "
-              "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS alias text, ADD COLUMN IF NOT EXISTS last_seen timestamptz; "
-              "ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz, ADD COLUMN IF NOT EXISTS banned_until timestamptz, ADD COLUMN IF NOT EXISTS last_sign_in_at timestamptz;")
-            pins_now = dict(re.findall(r'^-- @replaces-md5: ([\w.]+)\(.*\)=([0-9a-f]{32})$', (MIG / successor).read_text(), re.M))
-            for text, name in re.findall(r'(CREATE OR REPLACE FUNCTION ([\w.]+)\(.*?\n\$function\$;)', live, re.S):
-                installed = q(f"SELECT md5(pg_get_functiondef(to_regproc('{name}')))")
-                # A pinned body is production's; any other is only added where missing.
-                if installed != pins_now.get(name, installed or 'missing'):
-                    q('SET check_function_bodies = off;' + text)
         q((MIG / successor).read_text())
 
     def awarded(u):

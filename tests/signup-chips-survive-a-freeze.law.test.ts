@@ -47,9 +47,7 @@ it('never pays a player another door already paid', () => {
     expect(owed).toContain(door);
 });
 
-it('opened the offer to midnight Chicago on January 1, the dates 20261226185312 moved', () => {
-  // Since then both bodies read smarter_private.free_signup_chips_from() and _until():
-  // tests/the-free-signup-chips-window-has-one-source.law.test.ts.
+it('ends the December offer at midnight Chicago on January 1', () => {
   for (const name of ['december_signup_chips_unclaimed', 'signup_promo_summary'])
     expect(latest(`smarter_private.${name}`)).toMatch(
       />= '2026-12-23 06:00:00\+00'::timestamptz[\s\S]*< '2027-01-01 06:00:00\+00'::timestamptz/

@@ -9,5 +9,4 @@ supabase/migrations/20261022120113_club_data_chicago_days_load_early_october.sql
 supabase/migrations/20261027200734_horse_multiway_river_public_sidecar.sql
 supabase/migrations/20261106032337_bounty_only_final_two_payout_is_watched.sql
 supabase/migrations/20261110035950_fund_midway_wheel_prize_shortfalls_from_the_union_bank_and_p.sql
-tests/fixtures/free-signup-window-20261226/before.sql
 tests/fixtures/satellite-single-value-awards/legacy-inner-before.sql

@@ -10,29 +10,25 @@ name: Standalone Club Certification
 # break) ends UNKNOWN, creates nothing and is not a pass.
 #
 # STARTED BY WHAT CAN BREAK A CLUB, WITH NO TIMER OF ITS OWN (2026-12-31).
-#   every cutover cycle       once, whatever the cycle did: sealed, refused or
-#                             kept serving (2027-01-01). Until then only a sealed
-#                             update started it, and the refused 10:00 of that day
-#                             went by uncertified. The job "due" answers whether
-#                             one is owed, each time the Backup of a sealed update
-#                             or any Stage run ENDS. It cannot listen to the
-#                             receiver: GitHub raises no event for a run the job
-#                             token started (scripts/ci/club-certificate-due.mjs).
+#   Backup Engine completed   the engine receiver asks for "Backup after seal"
+#                             once per sealed engine update, so the run is the
+#                             update. Its outcome does not matter here. It is
+#                             heard when it ENDS: heard when requested, the
+#                             update of 2026-12-31 22:05Z was skipped, although
+#                             the finished run meets every condition below. A
+#                             run's title is not settled when it is requested.
 #   Rabbit Hunt completed     the daily certificate, whatever it said, so a day
-#                             on which nothing changed is still certified.
+#                             without an engine update is still certified.
 #   workflow_dispatch         by hand.
-# Nothing is read from any of those runs but when they ended: this one certifies
-# the engine production really serves.
+# Nothing is read from either run: this one certifies the engine production
+# really serves.
 #
 # THE FIRST FAILURE REACHES A PERSON. It used to be a step of the daily run,
 # where one failure stayed a red check and only a second day's alarmed.
 
 on:
   workflow_run:
-    workflows:
-      - 'Backup Engine (Clone, Stage, Certify)'
-      - 'Stage Exact Club Arena Engine Release'
-      - 'Rabbit Hunt Certification'
+    workflows: ['Backup Engine (Clone, Stage, Certify)', 'Rabbit Hunt Certification']
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -41,65 +37,17 @@ permissions:
   contents: read
 
 jobs:
-  due:
-    name: Is A Certificate Owed For This Cycle
+  certify:
+    # A skipped job holds no lane, so the many Backup runs that are not an
+    # engine update never replace a certificate that is waiting.
     if: >-
-      ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
+      ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
       ((github.event.workflow_run.event == 'repository_dispatch' &&
       github.event.workflow_run.path == '.github/workflows/backup-engine.yml' &&
       startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) ||
-      github.event.workflow_run.path == '.github/workflows/stage-engine-release.yml') }}
-    # One question at a time, so no cycle is taken twice. A newer one replaces one
-    # still waiting: it asks the same.
-    concurrency:
-      group: standalone-club-certificate-due
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      due: ${{ steps.ask.outputs.due }}
-      passed: ${{ steps.ask.outputs.passed }}
-      last: ${{ steps.ask.outputs.last }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          sparse-checkout: scripts/ci/club-certificate-due.mjs
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: '22'
-      - name: Ask The Cycle, The Receiver And What Has Passed
-        id: ask
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEARD: ${{ github.event.workflow_run.id }}
-        run: node scripts/ci/club-certificate-due.mjs
-      - name: Take This Cycle
-        if: steps.ask.outputs.due == 'true'
-        run: echo "$GITHUB_RUN_ID" > cycle.txt
-      - name: Keep That It Is Taken
-        if: steps.ask.outputs.due == 'true'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: ${{ steps.ask.outputs.cycle }}
-          path: cycle.txt
-          if-no-files-found: error
-          retention-days: 2
-
-  certify:
-    needs: [due]
-    # A skipped job holds no lane, so the many Stage runs that owe nothing never
-    # replace a certificate that is waiting.
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
-      needs.due.outputs.due == 'true' ||
-      (github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.event == 'schedule' &&
-      github.event.workflow_run.path == '.github/workflows/rabbit-hunt-certification.yml')) &&
+      (github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.path == '.github/workflows/rabbit-hunt-certification.yml')))) &&
       !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
     # The run empties its own club, so cleanup is never cancelled. A newer
     # start replaces one still waiting: it certifies the same serving engine.
@@ -124,17 +72,8 @@ jobs:
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
-      # It may have waited behind another certificate. A start this late could
-      # still be playing when the next engine update stops the tables.
-      - name: Is There Still Time Before The Next Engine Update
-        id: time
-        env:
-          LAST: ${{ needs.due.outputs.last }}
-        run: |
-          if [ -n "$LAST" ] && [ "$(date +%s)" -gt "$LAST" ]; then echo 'late=yes' >> "$GITHUB_OUTPUT"; fi
       - name: Certify A Standalone Club From Start To Finish
         id: club
-        if: steps.time.outputs.late != 'yes'
         timeout-minutes: 80
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -145,20 +84,8 @@ jobs:
       # close an open alert nor count as a pass.
       - name: The Certificate Could Not Run And Created Nothing
         id: unknown
-        if: ${{ success() && (steps.time.outputs.late == 'yes' || steps.club.outputs.conclusion == 'unknown') }}
+        if: ${{ success() && steps.club.outputs.conclusion == 'unknown' }}
         run: echo 'UNKNOWN - this run could not certify a whole standalone club.' >> "$GITHUB_STEP_SUMMARY"
-      # A cycle that replaces nothing need not certify the same production twice.
-      - name: This Engine, App And Set Of Migrations Passed
-        if: ${{ success() && needs.due.outputs.passed != '' && steps.club.outputs.conclusion == 'pass' }}
-        run: echo "$GITHUB_RUN_ID" > passed.txt
-      - name: Keep What Passed
-        if: ${{ success() && needs.due.outputs.passed != '' && steps.club.outputs.conclusion == 'pass' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: ${{ needs.due.outputs.passed }}
-          path: passed.txt
-          retention-days: 2
 
   certification-verdict:
     needs: [certify]

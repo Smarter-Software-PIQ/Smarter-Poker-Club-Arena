@@ -183,8 +183,6 @@ export interface PlinkoBonus {
   nonce: number;
   commit_id: string;
   award_id?: string;
-  /** The server's split of what this game paid (Ruling 27). Shown, never counted with. */
-  prize_split?: unknown;
   bonus: {
     id: string;
     base_diamonds: number;

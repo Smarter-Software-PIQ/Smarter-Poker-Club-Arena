@@ -7,7 +7,6 @@ scripts/dev/fixtures/lightning-template-predecessors.sql
 scripts/qualification/fixtures/spin-history-retention/completed-start-restore.sql
 supabase/accounting/weekly-v3/components/20260914152500_unresolved_cash_sources_prevent_weekly_close.sql
 supabase/migrations/20261102121000_maintenance_thaw_honors_the_original_announced_release_bound.sql
-supabase/migrations/20270101154551_the_free_signup_chips_window_has_one_source.sql
 tests/fixtures/rakeback-payout-document/regression.sql
 tests/sql/run-diamond-bad-beat-jackpot.py
 tests/sql/run-diamond-transfer-door-and-dr16.py

@@ -118,11 +118,6 @@
   );
   animation-duration: calc(6s * var(--animation-speed, 1));
 }
-/* The card is no size container, so the shared 3.7cqw measured the window: on a desktop the one
-   line under the prize was set larger than the prize's own name. */
-.detail.detail {
-  font-size: clamp(14px, 3.7cqw, 20px);
-}
 .continue {
   display: block;
   margin: 12px auto;

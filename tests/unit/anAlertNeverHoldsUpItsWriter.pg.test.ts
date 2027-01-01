@@ -1,6 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { DRILL, HIS_CLUB, PAGE, migration, type OwnerAlertRoute } from '../helpers/ownerAlertRoute';
-import { startAlertWriters } from '../helpers/alertWriters';
+import {
+  DRILL,
+  HIS_CLUB,
+  OWNER,
+  PAGE,
+  migration,
+  startOwnerAlertRoute,
+  type OwnerAlertRoute,
+} from '../helpers/ownerAlertRoute';
 
 /**
  * AN ALERT NEVER HOLDS UP THE WRITE THAT RAISED IT, on real isolated
@@ -12,15 +21,71 @@ import { startAlertWriters } from '../helpers/alertWriters';
  * and a writer waits for another one's alert. The migration is installed whole
  * and the same writers run again.
  */
+const fixture = (name: string) =>
+  readFileSync(resolve(__dirname, '../fixtures/alert-route-drill', name), 'utf8');
 const MIGRATION = migration('_an_alert_never_holds_up_the_write_that_raised_it.sql');
+/** One statement of a migration, from its first words to the end mark after them. */
+const cut = (text: string, from: string, end: string) => {
+  const at = text.indexOf(from);
+  return text.slice(at, text.indexOf(end, at + from.length) + end.length);
+};
 const RAISE =
   'public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+/** The account the installed functions know as the owner. */
+const DAN = '47965354-0e56-43ef-931c-ddaab82af765';
+/** The intake that copies each alert and incident to the inbox, with its one later edit. */
+const sourceIntake = () => {
+  const text = migration('20260917062322_');
+  const made = text.slice(
+    text.indexOf('CREATE TABLE operational_source_intake.snapshots'),
+    text.indexOf('CREATE FUNCTION operational_source_intake.record_engine(')
+  );
+  return `CREATE SCHEMA operational_source_intake; ${made}
+    CREATE TRIGGER a00_operational_source_intake AFTER INSERT OR UPDATE ON public.financial_alerts
+      FOR EACH ROW EXECUTE FUNCTION public.fn_capture_operational_source_event();
+    CREATE TRIGGER a00_operational_source_intake AFTER INSERT OR UPDATE ON public.ca_drift_incidents
+      FOR EACH ROW EXECUTE FUNCTION public.fn_capture_operational_source_event();`;
+};
+
 let db: OwnerAlertRoute;
 let seq = 0;
 beforeAll(() => {
-  db = startAlertWriters('alert-leaves-the-writer');
+  db = startOwnerAlertRoute('alert-leaves-the-writer');
+  db.sql(migration('20261231203636_'));
+  db.sql(fixture('writer-stubs.sql'));
+  db.sql(`${fixture('fn_ca_raise_drift_incident.8687f48f.sql')};`);
+  // The whole path of a finding, as installed: what it pages and mirrors, and
+  // the functions that write each row of it. Nothing that takes a lock is a
+  // stand-in.
+  db.sql(fixture('finding-chain.live-20270101.sql'));
+  db.sql(`${fixture('fn_record_operational_alerts.sql')};`);
+  db.sql(`${fixture('fn_ca_incident_notify.0abfd723.sql')};`);
+  db.sql(`${fixture('fn_ca_financial_alert_to_incident.402fa9a8.sql')};`);
+  db.sql(sourceIntake());
+  db.sql(`CREATE TRIGGER trg_ca_financial_alert_incident AFTER INSERT ON public.financial_alerts
+            FOR EACH ROW EXECUTE FUNCTION public.fn_ca_financial_alert_to_incident();
+          CREATE TRIGGER zz_capture_owner_notification_destination BEFORE INSERT ON public.notifications
+            FOR EACH ROW EXECUTE FUNCTION public.fn_capture_owner_notification_destination();
+          UPDATE public.ca_incident_recipients SET user_id = '${DAN}' WHERE user_id = '${OWNER}';
+          UPDATE public.clubs SET owner_id = '${DAN}' WHERE owner_id = '${OWNER}';`);
+  const intake = migration('20261110000020_');
+  db.sql(
+    cut(
+      intake,
+      'CREATE FUNCTION smarter_private.reliability_trg_operational_alert_intake()',
+      '$fn$;'
+    ).replace(/\$fn\$/g, '$function$')
+  );
+  db.sql(`CREATE TRIGGER zzz_reliability_intake_insert AFTER INSERT ON public.operational_alert_events
+            FOR EACH ROW EXECUTE FUNCTION smarter_private.reliability_trg_operational_alert_intake();`);
+  const promo = migration('20261231021218_');
+  db.sql(
+    cut(promo, 'CREATE FUNCTION smarter_private.ca_promo_sweep_error_is_heard()', '$function$;')
+  );
+  db.sql(`CREATE TRIGGER ca_promo_sweep_error_is_heard_new AFTER INSERT ON public.ca_promo_profit_sweep_state
+            FOR EACH ROW WHEN (NEW.last_error IS NOT NULL) EXECUTE FUNCTION smarter_private.ca_promo_sweep_error_is_heard();`);
 }, 60_000);
 afterAll(() => db?.stop());
 
@@ -145,8 +210,6 @@ it('BEFORE: a financial alert waits for its cause group, and a page waits for th
 it('installs whole, sends nothing and keeps what was already handled handled', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
-  // What the bodies before it wrote down when they lost a deadlock.
-  db.sql('TRUNCATE public.ca_incident_file_failures;');
   installed = true;
   await drain();
   expect([sent(), db.one('SELECT count(*) FROM public.notifications')]).toEqual(before);

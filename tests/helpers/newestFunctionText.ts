@@ -10,9 +10,7 @@ import { resolve } from 'node:path';
  * newest migration that DEFINES the function and carries out every later EDIT
  * of it, in order. An edit in this repository is a DO block that reads the
  * function with pg_get_functiondef and executes the text with some of it
- * replaced, or a call that hands a list of old and new texts to a function the
- * file makes for itself; the replacements are literals, so they can be carried
- * out here.
+ * replaced; the replacements are literals, so they can be carried out here.
  *
  * An edit this cannot carry out throws. It never answers with a body that is
  * older than the one the migrations install.
@@ -45,54 +43,9 @@ export function definitionIn(sql: string, name: string): string | null {
   return found;
 }
 
-/**
- * `SELECT pg_temp.x('f(..)'::regprocedure, ARRAY[old, ..], ARRAY[new, ..]);` replaces each old text by
- * the new one at its place, through a function the file makes for itself. Each such statement about
- * `name`, as the replace() calls it stands for. One that is not two lists of literals is left out, so
- * a reader can count what it could not read.
- */
-export function substitutionsIn(sql: string, name: string): Array<{ at: number; body: string }> {
-  const out: Array<{ at: number; body: string }> = [];
-  const call = new RegExp(
-    `pg_temp\\.\\w+\\(\\s*'(?:[a-z_]+\\.)?${name}\\([^']*\\)'::regprocedure\\s*,`,
-    'g'
-  );
-  for (const m of sql.matchAll(call)) {
-    const all = tokens(sql.slice(m.index + m[0].length));
-    let i = 0;
-    const list = (): string[] | null => {
-      if (all[i]?.value.toUpperCase() !== 'ARRAY' || all[i + 1]?.value !== '[') return null;
-      const items: string[] = [];
-      for (i += 2, items.push(''); all[i] && all[i].value !== ']'; i++) {
-        const t = all[i];
-        if (t.kind === 'text') items[items.length - 1] += t.value;
-        else if (t.value === ',' && t.kind === 'mark') items.push('');
-        else if (t.value !== '||') return null;
-      }
-      i++;
-      return items;
-    };
-    const from = list();
-    if (all[i++]?.value !== ',') continue;
-    const to = list();
-    // An empty text is a place this cannot tell from one it failed to read.
-    if (!from || !to || from.length !== to.length || [...from, ...to].includes('')) continue;
-    out.push({
-      at: m.index,
-      body: from
-        .map(
-          (old, n) =>
-            `d := replace(d, $subst_old$${old}$subst_old$, $subst_new$${to[n]}$subst_new$);`
-        )
-        .join('\n'),
-    });
-  }
-  return out;
-}
-
-/** The edits of `name` a file makes in place, in the order of the file. */
+/** The DO bodies of a file that rewrite `name` in place. */
 export function editsIn(sql: string, name: string): string[] {
-  const out = substitutionsIn(sql, name);
+  const out: string[] = [];
   const named = new RegExp(`'(?:[a-z_]+\\.)?${name}\\([^']*\\)'`);
   // Asked about, not taken to be rewritten: to_regprocedure('f(..)'), md5(pg_get_functiondef('f(..)' ...,
   // strpos(pg_get_functiondef('f(..)' ..., position(x IN pg_get_functiondef('f(..)' ...
@@ -109,9 +62,9 @@ export function editsIn(sql: string, name: string): string[] {
       /\breplace\s*\(/.test(body) &&
       /\bEXECUTE\b/.test(body)
     )
-      out.push({ at: m.index, body });
+      out.push(body);
   }
-  return out.sort((a, b) => a.at - b.at).map((edit) => edit.body);
+  return out;
 }
 
 type Token = { kind: 'text' | 'word' | 'mark'; value: string };
