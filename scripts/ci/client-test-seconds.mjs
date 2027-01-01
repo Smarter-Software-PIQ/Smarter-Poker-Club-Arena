@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghApiText } from './lib/gh-text.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILE = join(HERE, 'client-test-seconds.json');
@@ -55,13 +56,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const repo = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
   const gh = (path) =>
     execFileSync('gh', ['api', `${repo}/${path}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const json = (path) => JSON.parse(gh(path));
   const times = {};
   let used = 0;
   const runs = JSON.parse(
     gh('actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=40')
   ).workflow_runs;
   for (const run of runs) {
-    const shards = JSON.parse(gh(`actions/runs/${run.id}/jobs?per_page=100`)).jobs.filter(
+    const shards = (await runJobs(json, run.id)).filter(
       (job) => /^Client Unit Tests shard \d+$/.test(job.name) && job.conclusion === 'success'
     );
     if (shards.length < 8) continue;
@@ -88,7 +90,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   );
   for (const run of failed) {
     const refused = new Set();
-    for (const job of JSON.parse(gh(`actions/runs/${run.id}/jobs?per_page=100`)).jobs)
+    for (const job of await runJobs(json, run.id))
       if (/^Client Unit Tests shard/.test(job.name) && job.conclusion === 'failure')
         for (const path of parseRefusals(ghApiText(`${repo}/actions/jobs/${job.id}/logs`)))
           refused.add(path);

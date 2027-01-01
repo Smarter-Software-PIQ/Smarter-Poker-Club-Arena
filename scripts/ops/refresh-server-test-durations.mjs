@@ -31,6 +31,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghApiText } from '../ci/lib/gh-text.mjs';
+import { runJobs } from '../ci/lib/run-jobs.mjs';
 
 export const MINIMUM_RECORDED_MS = 1000;
 /** Solo files run ahead of sharded Vitest in `engine-release-prequalification.yml`. */
@@ -239,13 +240,13 @@ async function main(argv) {
       )
         .split('\n')
         .filter(Boolean);
-  const runs = ids.map((id) => {
+  const runs = [];
+  for (const id of ids) {
     const head = gh(`actions/runs/${id}`, '.head_sha').trim();
     const times = {};
-    const jobs = gh(
-      `actions/runs/${id}/jobs?per_page=100`,
-      '.jobs[] | [.id, .conclusion, .name] | @tsv'
-    );
+    const jobs = (await runJobs((path) => JSON.parse(gh(path)), id))
+      .map((job) => [job.id, job.conclusion, job.name].join('\t'))
+      .join('\n');
     for (const job of completeShardJobs(jobs, id))
       Object.assign(
         times,
@@ -257,8 +258,11 @@ async function main(argv) {
     } catch {
       throw new Error(`run ${id}: commit ${head} is not here; run git fetch origin main first`);
     }
-    return { times, changed: new Set(changed.split('\n').map((p) => p.replace(/^server\//, ''))) };
-  });
+    runs.push({
+      times,
+      changed: new Set(changed.split('\n').map((p) => p.replace(/^server\//, ''))),
+    });
+  }
   const target = join(root, 'server/src/testing/measuredTestDurations.json');
   const table = JSON.parse(readFileSync(target, 'utf8'));
   const measured = recordedDurations(runs.map((r) => r.times));
