@@ -97,6 +97,10 @@ REVIEWED_CALLERS = {
     # its body or any join-notification function; proven by
     # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
     '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
+    # Only names fn_join_club_atomic, inside a request path the member trigger already read: it
+    # changes no function of this chain and writes no notice. A borrowed Horse writes none either;
+    # proven by tests/unit/anOwnerBorrowsHorses.pg.test.ts.
+    '20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
