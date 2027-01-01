@@ -257,6 +257,14 @@
   contain: layout paint;
 }
 
+/* Hand Detail inside a table slot already starts below the top action bar
+   (which owns the notch safe-area inset), so the grab strip uses a compact top
+   pad instead of double-paying safe-area-inset-top (Dan 2027-01-01). */
+.multi-table-page__table-slot .hdm-header {
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+
 /* Inactive tables are pointer-inert and pause CSS animation churn */
 .multi-table-page__table-slot:not(.multi-table-page__table-slot--active) {
   pointer-events: none;
