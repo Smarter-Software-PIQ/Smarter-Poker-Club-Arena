@@ -12,7 +12,7 @@
  */
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   horseRequestAllowanceMetrics,
   HorseRequestCapacityError,
@@ -209,6 +209,20 @@ describe('the opponent packets of a real store', () => {
     // eight thin records here; a busy player's holds about ten times as much under the same few kept values
     expect(all).toBeGreaterThan(1000);
     expect(values(p, true)).toBeLessThanOrEqual(8 * 7 + 20);
+  });
+  it('are measured the first time without an object per value they hold (2027-01-01)', () => {
+    const { packets } = seededStore();
+    const p = packets(1);
+    const held = values(p, false);
+    const descriptor = vi.spyOn(Object, 'getOwnPropertyDescriptor');
+    try {
+      horseRequestAllowanceMetrics(p);
+      expect(held).toBeGreaterThan(1000);
+      // what is not kept is still checked a property at a time, and it is a few values per opponent
+      expect(descriptor.mock.calls.length).toBeLessThanOrEqual(8 * 7 + 20);
+    } finally {
+      descriptor.mockRestore();
+    }
   });
   it('are the same objects for every opponent who decides, until that player plays another hand', () => {
     const { store, packets } = seededStore();
