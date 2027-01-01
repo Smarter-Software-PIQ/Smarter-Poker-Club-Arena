@@ -18,9 +18,11 @@ The alerts themselves, and what to do when one fires, are in `docs/runbooks/tour
 
 An alert is an ordinary row, and money and game writes raise alerts inside their own transactions. The alert's trigger only adds one row to `smarter_private.ca_owner_page_outbox`, which shares no lock with any other alert. The ten second job `ca-bulk-read-gives-way-10s` calls `smarter_private.ca_ten_second_round()`. After the read guard it always ran, that calls `smarter_private.ca_owner_pages_drain()`, which runs the owner page route for one row at a time, each in its own transaction. A page arrives at most about ten seconds after the commit. A page that fails on a lock is tried again.
 
+An alert that arrives from outside (Alertmanager, and the Hetzner watch that GitHub runs) does not need that job: the trigger `an_alert_from_outside_needs_no_job` sends its page as the last step of its own transaction. So `EngineDown` still reaches the owner when `pg_cron` has stopped. If that page meets a lock for half a second it is left to the job. Alerts raised inside the database still need the job.
+
 `OwnerPagesNotSent` (source `alert-route-drill`, critical) means pages have waited five minutes, failed six times, or the ten second job no longer sends them. Read `SELECT smarter_private.ca_owner_pages_waiting_reason();` and `last_error` on the waiting rows. The hourly guard watch sends what is overdue and closes the alert.
 
-A finding whose incident is locked by another open transaction waits 50 ms and then goes to `smarter_private.ca_incident_raise_queue`; the same job files it. No function that runs when an alert is raised may wait longer than that for a lock.
+A finding whose incident is locked by another open transaction waits 50 ms and then goes to `smarter_private.ca_incident_raise_queue`; the same job files it. The same holds for its page (one row per finding in `ca_incident_notify_ledger`), for a critical financial alert whose cause group is locked, and for the promo sweep's alert. A queued finding about an alert that was resolved in the meantime is not filed. One that cannot be filed is in `ca_incident_file_failures` with source `ca_incident_raise_file`. No function that runs when an alert is raised may wait longer than that for a lock.
 
 ## A New Alert Is Tried In Silence
 
