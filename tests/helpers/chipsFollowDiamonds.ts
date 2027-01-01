@@ -37,6 +37,7 @@ export function chipsFollowDiamonds(): string {
       'fn_ca_consume_purchase_lots',
       'fn_ca_record_lot_uses',
       'fn_diamond_restricted_chips',
+      'fn_ca_promo_add_daily_prize_part',
       'fn_ca_promo_add_daily_prize',
     ].map(created),
     newestFunction('public.fn_diamond_spin_ledger_category'),

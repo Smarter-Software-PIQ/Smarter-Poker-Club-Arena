@@ -66,7 +66,7 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_purchased_balance(uuid)'::regprocedure)) = 'de9005913e53d29449c94bf3183b780d'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_giftable_balance(uuid)'::regprocedure)) = 'e9e95f04f5983c0f8153130601e32b04'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_consume_purchase_lots(uuid,bigint)'::regprocedure)) = 'fafff56cd63f8d21afde6fe4038cef70'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_add_daily_prize(uuid)'::regprocedure)) = 'bec107c1ce7036d90a96e88fbea0d738'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_add_daily_prize(uuid)'::regprocedure)) = 'a6a8dd9e5144f56773b195db6cedbb0d'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure)) = '534fbaaff235a2319810aeb31693aa71'
 -- @live-proof: md5(pg_get_functiondef('public.fn_poker_diamond_release(uuid,uuid)'::regprocedure)) = '94fbf9bb4a4467123e8aac02271183e9'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)'::regprocedure)) = 'f619c1dd9d2528b6b36ef5cd3bb276ad'
@@ -100,7 +100,7 @@ BEGIN
     ('public.fn_wheel_purchased_balance(uuid)', 'ad83796089cef1d360a396499c9824dc', 'de9005913e53d29449c94bf3183b780d'),
     ('public.fn_ca_giftable_balance(uuid)', '40eb114558999e2fb7a382af78248d0c', 'e9e95f04f5983c0f8153130601e32b04'),
     ('public.fn_ca_consume_purchase_lots(uuid,bigint)', '3d7bf952e4402bc92ec12e999d3403c9', 'fafff56cd63f8d21afde6fe4038cef70'),
-    ('public.fn_ca_promo_add_daily_prize(uuid)', 'ea88800e00b2e9f22222c8edca3a2829', 'bec107c1ce7036d90a96e88fbea0d738'),
+    ('public.fn_ca_promo_add_daily_prize(uuid)', 'ea88800e00b2e9f22222c8edca3a2829', 'a6a8dd9e5144f56773b195db6cedbb0d'),
     ('public.fn_ca_promo_play_through_on_ledger()', '76132a1886bc95506f3b14a4cba6ea0c', '534fbaaff235a2319810aeb31693aa71'),
     ('public.fn_poker_diamond_release(uuid,uuid)', 'f52d63d2163f3f85dfe1e72a1ef267e7', '94fbf9bb4a4467123e8aac02271183e9'),
     ('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)', '6321c124c7112a22ae0552bfa144d5ef', 'f619c1dd9d2528b6b36ef5cd3bb276ad')
@@ -628,7 +628,7 @@ AS $function$
 $function$;
 
 -- ── Promo chips for the restricted part, whichever bank paid it ───────────────
-CREATE FUNCTION public.fn_ca_promo_add_daily_prize(p_ledger uuid, p_amount numeric, p_from_type text, p_from_id uuid)
+CREATE FUNCTION public.fn_ca_promo_add_daily_prize_part(p_ledger uuid, p_amount numeric, p_from_type text, p_from_id uuid)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -679,7 +679,7 @@ CREATE OR REPLACE FUNCTION public.fn_ca_promo_add_daily_prize(p_ledger uuid)
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT public.fn_ca_promo_add_daily_prize(l.id, l.amount, l.from_type, l.from_entity_id)
+  SELECT public.fn_ca_promo_add_daily_prize_part(l.id, l.amount, l.from_type, l.from_entity_id)
     FROM public.chip_ledger l WHERE l.id = p_ledger;
 $function$;
 
@@ -703,7 +703,7 @@ BEGIN
   ELSIF l.from_type IN ('union_wallet', 'union_bank') THEN v_type := 'union_wallet'; v_from := l.from_entity_id;
   ELSE v_type := 'promo_wallet'; v_from := l.club_id; END IF;
   IF p_restricted < 1 THEN
-    RETURN public.fn_ca_promo_add_daily_prize(l.id, p_restricted, v_type, v_from);
+    RETURN public.fn_ca_promo_add_daily_prize_part(l.id, p_restricted, v_type, v_from);
   END IF;
   RETURN public.fn_ca_promo_play_through_record_grant(l.club_id, l.to_entity_id, p_restricted,
     CASE WHEN l.category = 'wheel_prize' THEN 'wheel_prize' ELSE 'other_promo' END,
@@ -1106,7 +1106,7 @@ REVOKE ALL ON FUNCTION public.fn_diamond_restricted_chips(numeric,bigint,bigint)
 REVOKE ALL ON FUNCTION public.fn_diamond_prize_entry(uuid,text,jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_diamond_split_prize(text,uuid,uuid,numeric,text,jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_diamond_award_split(uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn_ca_promo_add_daily_prize(uuid,numeric,text,uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_add_daily_prize_part(uuid,numeric,text,uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_prize_leg(text,numeric) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_prize_split_gap(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_wheel_purchased_available(uuid) FROM PUBLIC, anon, authenticated;
@@ -1139,7 +1139,7 @@ BEGIN
     ('public.fn_wheel_purchased_balance(uuid)', 'ad83796089cef1d360a396499c9824dc', 'de9005913e53d29449c94bf3183b780d'),
     ('public.fn_ca_giftable_balance(uuid)', '40eb114558999e2fb7a382af78248d0c', 'e9e95f04f5983c0f8153130601e32b04'),
     ('public.fn_ca_consume_purchase_lots(uuid,bigint)', '3d7bf952e4402bc92ec12e999d3403c9', 'fafff56cd63f8d21afde6fe4038cef70'),
-    ('public.fn_ca_promo_add_daily_prize(uuid)', 'ea88800e00b2e9f22222c8edca3a2829', 'bec107c1ce7036d90a96e88fbea0d738'),
+    ('public.fn_ca_promo_add_daily_prize(uuid)', 'ea88800e00b2e9f22222c8edca3a2829', 'a6a8dd9e5144f56773b195db6cedbb0d'),
     ('public.fn_ca_promo_play_through_on_ledger()', '76132a1886bc95506f3b14a4cba6ea0c', '534fbaaff235a2319810aeb31693aa71'),
     ('public.fn_poker_diamond_release(uuid,uuid)', 'f52d63d2163f3f85dfe1e72a1ef267e7', '94fbf9bb4a4467123e8aac02271183e9'),
     ('public.fn_ca_commerce_refund(uuid,integer,integer,text,text)', '6321c124c7112a22ae0552bfa144d5ef', 'f619c1dd9d2528b6b36ef5cd3bb276ad')
@@ -1164,6 +1164,7 @@ END $post$;
 -- @probe-for: public.fn_diamond_game_pay_chips
 -- @probe-for: public.fn_ca_promo_untracked_leak_check
 -- @probe-for: public.fn_ca_promo_plinko_notice
+-- @probe-for: public.fn_ca_promo_add_daily_prize_part
 -- @probe-for: public.fn_ca_promo_add_daily_prize
 -- @probe-for: public.fn_ca_promo_grant_prize_leg
 -- @probe-for: public.fn_ca_take_purchase_lots
@@ -1231,10 +1232,13 @@ BEGIN
     RAISE EXCEPTION 'a prize with no promo part was granted promo' USING ERRCODE = '55000';
   END IF;
   BEGIN
-    PERFORM public.fn_ca_promo_add_daily_prize(nobody, 0.5, 'promo_wallet', nobody);
+    PERFORM public.fn_ca_promo_add_daily_prize_part(nobody, 0.5, 'promo_wallet', nobody);
     RAISE EXCEPTION 'a prize with no ledger row joined the day' USING ERRCODE = '55000';
   EXCEPTION WHEN no_data_found THEN NULL;
   END;
+  IF COALESCE(public.fn_ca_promo_add_daily_prize(nobody)::text, '') <> '' THEN
+    RAISE EXCEPTION 'a prize with no ledger row joined the day' USING ERRCODE = '55000';
+  END IF;
   j := to_jsonb(public.fn_diamond_game_pay_chips('wheel_prize', nobody, 'club', nobody, nobody, 0, 'probe:pay', 'probe', '{}'::jsonb));
   IF (j ->> 'from_promo')::numeric + (j ->> 'from_bank')::numeric <> 0 THEN
     RAISE EXCEPTION 'an empty prize was paid' USING ERRCODE = '55000';

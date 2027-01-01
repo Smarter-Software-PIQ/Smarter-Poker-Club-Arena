@@ -4,7 +4,7 @@
     "fn_ca_clip_purchase_lots",
     "fn_ca_lot_came_home",
     "fn_ca_prize_split_gap",
-    "fn_ca_promo_add_daily_prize",
+    "fn_ca_promo_add_daily_prize_part",
     "fn_ca_promo_grant_prize_leg",
     "fn_ca_purchased_diamonds",
     "fn_ca_record_lot_uses",

@@ -273,7 +273,7 @@ describe('VIP Diamonds are restricted, purchased Diamonds are not', () => {
         values (lu('${who}'), '${sub(who)}', 'monthly', 'active', 20);
       select fn_sp_vip_renewal_promo_award(lu('${who}'), '${sub(who)}', 'in_${who}', 2000, now());`,
     'the lifetime month': (who) => `
-      update profiles set is_vip = true, vip_tier = 'lifetime', lifetime_vip_since = now() - interval '90 days'
+      update profiles set is_vip = true, vip_tier = 'lifetime', lifetime_vip_since = '2026-06-01 12:00:00+00'
         where id = lu('${who}');
       select grant_lifetime_vip_monthly_diamonds(lu('${who}'),
         date_trunc('month', now() at time zone 'America/Chicago')::date);`,
