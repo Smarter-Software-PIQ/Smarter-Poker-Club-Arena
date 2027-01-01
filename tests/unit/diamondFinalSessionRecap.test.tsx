@@ -16,6 +16,7 @@ vi.mock('../../src/stores/useUserStore', () => ({
     }),
 }));
 vi.mock('../../src/components/ads/HouseAdRotator', () => ({ default: () => null }));
+vi.mock('../../src/components/lobby/SmarterPokerAd', () => ({ default: () => null }));
 import SessionSummaryHost from '../../src/components/session/SessionSummaryHost';
 import {
   clearSessionSummary,

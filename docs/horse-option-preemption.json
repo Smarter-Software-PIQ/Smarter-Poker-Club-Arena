@@ -242,7 +242,8 @@
             "opponent_read_not_withheld_decided",
             "opponent_sample_gate_shared_record_decided",
             "plo6_opponent_record_shared_record_decided",
-            "opponent_preflop_reads_shared_record_decided"
+            "opponent_preflop_reads_shared_record_decided",
+            "opponent_soft_tendency_prior_rare_spot_decided"
           ],
           "options": [
             "horseTournamentUtilityBudgetIsWork",
@@ -259,7 +260,8 @@
             "opponentReadIsNotWithheldOnAHandCount",
             "opponentSampleGatesStartFromHisSharedRecord",
             "plo6OpponentRecordStartsFromHisSharedRecord",
-            "opponentPreflopReadsStartFromHisSharedRecord"
+            "opponentPreflopReadsStartFromHisSharedRecord",
+            "opponentRecordSoftTendencyPriorShiftsRareSpots"
           ]
         }
       ]
@@ -729,9 +731,10 @@
         "opponentReadIsNotWithheldOnAHandCount",
         "opponentSampleGatesStartFromHisSharedRecord",
         "plo6OpponentRecordStartsFromHisSharedRecord",
-        "opponentPreflopReadsStartFromHisSharedRecord"
+        "opponentPreflopReadsStartFromHisSharedRecord",
+        "opponentRecordSoftTendencyPriorShiftsRareSpots"
       ],
-      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28), opponentSampleGatesStartFromHisSharedRecord (2026-12-28), plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29), and opponentPreflopReadsStartFromHisSharedRecord (2026-12-29) are legs of that kind: each changes the opponent read every later price takes, and its receipt is written on the final decision with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
+      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28), opponentSampleGatesStartFromHisSharedRecord (2026-12-28), plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29), opponentPreflopReadsStartFromHisSharedRecord (2026-12-29), and opponentRecordSoftTendencyPriorShiftsRareSpots (2027-01-01) are legs of that kind: each changes the opponent read every later price takes, and its receipt is written on the final decision with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed@omaha_bet_read_lifetime_changed": {
       "order": [
