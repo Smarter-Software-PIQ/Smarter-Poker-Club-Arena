@@ -29,8 +29,11 @@ A sold entry's terms are immutable, so the 100 chip event was not repriced under
 100 back and 25 in leaves each player 75 chips up with the seat kept. A person's wallet is never charged
 without that person: a person on the receipt would keep the full 100 and could enter at 25.
 
-Tonight's satellites into the 100 chip event were already sold. They play on, and a winner is paid the 100
-chip seat in cash, the existing rule for a target that takes no more entries.
+Tonight's satellites into the 100 chip event were already sold, and they play on.
+
+**Corrected 12:50 PM.** This file and the header of `20270101165647` said their winners are paid 100 in cash.
+They are not. Since `20261031082056` a seat that cannot be delivered becomes a reusable ticket, good for an
+entry of exactly the same price. The 11:00 AM satellite paid four 100 chip tickets that way.
 
 ## Proof
 

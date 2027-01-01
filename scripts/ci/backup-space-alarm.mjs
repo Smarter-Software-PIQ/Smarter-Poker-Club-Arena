@@ -23,14 +23,26 @@ const levelMark = (level) => `<!-- backup-space:${level} -->`;
 
 /** Pure. What to do, given the reading and the open issue (or null). */
 export function decide(reading, open, runUrl) {
-  const numbers = ['free_bytes', 'floor_bytes', 'room_bytes', 'added_7d_bytes', 'added_30d_bytes'];
-  if (!LEVELS.has(reading?.level) || numbers.some((k) => !Number.isFinite(reading[k]))) {
+  const numbers = [
+    'free_bytes',
+    'floor_bytes',
+    'room_bytes',
+    'pace_bytes_a_day',
+    'added_7d_bytes',
+    'added_30d_bytes',
+  ];
+  if (
+    !LEVELS.has(reading?.level) ||
+    numbers.some((k) => !Number.isFinite(reading[k])) ||
+    reading.pace_bytes_a_day <= 0
+  ) {
     throw new Error('the space reading is incomplete: room unknown, not enough');
   }
   const { level } = reading;
   const facts =
     `${gib(reading.free_bytes)} free, ${gib(reading.room_bytes)} of it usable: the copy stops at ` +
-    `${gib(reading.floor_bytes)}. Uploads added ${gib(reading.added_7d_bytes)} in 7 days and ` +
+    `${gib(reading.floor_bytes)}. At the pace now that is ` +
+    `${Math.floor(reading.room_bytes / reading.pace_bytes_a_day)} days. Uploads added ${gib(reading.added_7d_bytes)} in 7 days and ` +
     `${gib(reading.added_30d_bytes)} in 30.`;
   if (level === 'ok') {
     return open

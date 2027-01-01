@@ -9,6 +9,7 @@
     "holdemPricedAllInAnswerStandsOverUnpricedRules": "silent on the grid when the law was written (2026-12-28); a spot where it acts has not been typed yet",
     "holdemThinViewBandReadsThePlatformRecord": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
     "holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
+    "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses": "built 2026-12-26: same full-field closed-entry node as holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls; a spot where it acts has not been typed on this grid yet",
     "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls": "silent on the grid when the law was written (2026-12-28); a spot where it acts has not been typed yet",
     "holdemTournamentAllInCallNearTheMoneyWeighsThePrize": "acts in NASH CALL VS JAM, which production's holdemTournamentAllInCallIsPriced prices over on every preflop all-in call at or under 25bb",
     "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved": "silent on the grid when the law was written (2026-12-28); a spot where it acts has not been typed yet",

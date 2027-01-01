@@ -57,7 +57,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { byChance } from '../ops/random-test-failures.mjs';
+import { attemptJobsPath, byChance, JOBS_A_PAGE } from '../ops/random-test-failures.mjs';
 import { newestRunPerWorkflow } from './check-open-prs-are-green.mjs';
 import { ghApiTextLater } from './lib/gh-text.mjs';
 import { factsIn } from './lib/redWorkflowFacts.mjs';
@@ -634,10 +634,19 @@ async function watchPublications(api, store, now) {
 }
 
 /** What failed in one attempt of a run and passed in the next, on the same commit. */
+/** Every job of one attempt. */
+export async function attemptJobs(api, run, attempt) {
+  const all = [];
+  for (let page = 1; ; page += 1) {
+    const { jobs } = await api.json(attemptJobsPath(run, attempt, page));
+    all.push(...jobs);
+    if (jobs.length < JOBS_A_PAGE) return all;
+  }
+}
+
 async function readAttempts(api, ci, seen) {
   const attempts = [];
-  for (let n = 1; n <= ci.run_attempt; n += 1)
-    attempts.push((await api.json(`actions/runs/${ci.id}/attempts/${n}/jobs?per_page=100`)).jobs);
+  for (let n = 1; n <= ci.run_attempt; n += 1) attempts.push(await attemptJobs(api, ci.id, n));
   for (let n = 1; n < attempts.length; n += 1)
     for (const job of byChance(attempts[n - 1], attempts[n])) {
       const { failed } = await readLog(api, job);

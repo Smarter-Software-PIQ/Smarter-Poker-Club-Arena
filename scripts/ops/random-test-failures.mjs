@@ -61,11 +61,26 @@ const gh = (path) => {
   }
 };
 
+/**
+ * GitHub answers 502, every time, to a hundred jobs of some restarted runs, and thirty at a time without
+ * trouble (4 of 14 runs on January 1, 2027). One such run lost this whole list, and the hourly watch the
+ * tests of that run.
+ */
+export const JOBS_A_PAGE = 30;
+export const attemptJobsPath = (run, attempt, page) =>
+  `actions/runs/${run}/attempts/${attempt}/jobs?per_page=${JOBS_A_PAGE}&page=${page}`;
+
 function main(argv) {
   const days = Number(argv[argv.indexOf('--days') + 1]) || 3;
   const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19) + 'Z';
-  const jobs = (run, attempt) =>
-    JSON.parse(gh(`actions/runs/${run}/attempts/${attempt}/jobs?per_page=100`)).jobs;
+  const jobs = (run, attempt) => {
+    const all = [];
+    for (let page = 1; ; page += 1) {
+      const some = JSON.parse(gh(attemptJobsPath(run, attempt, page))).jobs;
+      all.push(...some);
+      if (some.length < JOBS_A_PAGE) return all;
+    }
+  };
   const seen = new Map();
   let again = 0;
   let unread = 0;

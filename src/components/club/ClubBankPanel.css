@@ -1,0 +1,115 @@
+/* EMPTY THE CLUB BANK. Printed on the section's own glass: one chrome figure, engraved rows and
+   words. No frame inside the frame and no box on a box. Blue, silver and red only. */
+.club-bank__total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 10px 0 12px;
+}
+.club-bank__total > strong {
+  color: #f1f5fc;
+  text-shadow:
+    0 -1px 0 rgb(255 255 255 / 45%),
+    0 1px 0 #6f8096,
+    0 2px 0 #2b3542,
+    0 4px 5px rgb(0 0 0 / 90%),
+    0 0 18px rgb(49 168 255 / 45%);
+  font:
+    800 clamp(36px, 9vw, 52px) / 1 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.club-bank__total > span {
+  color: #45adff;
+  font:
+    700 13px/1.3 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 0 8px rgb(49 168 255 / 50%);
+}
+.club-bank__places {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 0 32px;
+  margin: 0;
+}
+.club-bank__places > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%);
+}
+.club-bank__places dt {
+  color: #9fbacc;
+  font:
+    700 14px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.club-bank__places dd {
+  margin: 0;
+  color: #f1f5fc;
+  font:
+    800 18px/1.2 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  text-shadow: 0 2px 3px rgb(0 0 0 / 90%);
+}
+.club-bank__why,
+.club-bank__cost,
+.club-bank__refused {
+  margin: 12px 0 0;
+  color: #b9cbdb;
+  font:
+    13px/1.5 Arial,
+    sans-serif;
+}
+.club-bank__cost,
+.club-bank__refused {
+  color: #ff7482;
+  font-weight: 700;
+}
+.club-settings-page .club-bank .club-bank__open,
+.club-settings-page .club-bank .club-bank__confirm > .settings-inline-keys {
+  width: 100%;
+  margin-top: 16px;
+}
+.club-bank__confirm {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.club-bank__confirm > label {
+  color: #b9cbdb;
+  font:
+    700 14px/1.3 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.club-bank__confirm b {
+  color: #fff;
+}
+.club-bank__confirm > input {
+  width: 100%;
+  min-height: 46px;
+  font-size: 16px;
+}
+/* What has to happen first is the next step, not the danger. */
+.club-bank__refused[role='status'] {
+  color: #86daff;
+}
+/* The page's own danger ink, on the one key that cannot be undone. */
+.club-settings-page .club-bank .arena-switch > .club-bank__empty {
+  color: #ff5a6a;
+}

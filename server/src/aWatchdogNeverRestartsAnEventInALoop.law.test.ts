@@ -128,6 +128,24 @@ describe('the stalled-sweep watchdog has a budget', () => {
     expect(m.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(4);
   });
 
+  it("another player's knockout does not give back a budget spent on one that still waits", () => {
+    // Freeze rehearsal, 2027-01-01: in a busy field somebody is recorded every
+    // few seconds, so one stuck knockout would be handed on for ever.
+    const view: { stall: Stall; bustProgressAt?: number } = { stall: STALLED };
+    const m = { ...sweepManager(view), waitingKnockouts: () => ['stuck', `other`] };
+    const s = server(m);
+    for (let minute = 0; minute <= 59; minute++) {
+      view.bustProgressAt = T0 + minute * MIN;
+      s.escalateStuckTournamentTables(T0 + minute * MIN + 1_000);
+    }
+    expect(m.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(3);
+    // The stuck one is recorded: the budget is whole again.
+    m.waitingKnockouts = () => ['other-now'];
+    view.stall = null;
+    s.escalateStuckTournamentTables(T0 + 59 * MIN + 2_000);
+    expect(s.tournamentWatchdogHandoffsAt.has(EVENT)).toBe(false);
+  });
+
   it('a bust recorded before the last hand-off proves nothing about it', () => {
     const m = sweepManager({ stall: STALLED, bustProgressAt: T0 - MIN });
     const s = server(m);

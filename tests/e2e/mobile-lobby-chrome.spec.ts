@@ -1499,7 +1499,7 @@ test('Phone membership offers fit on one line and player groups have one frame',
   page,
 }) => {
   const styles = [
-    'src/components/lobby/TriviaLiveBanner.css',
+    'src/components/lobby/ClubPromotionsPill.css',
     'src/components/lobby/ClubMembershipCard.css',
     'src/pages/ClubMembersPage.css',
     'src/components/lobby/ArenaWorkspace.css',

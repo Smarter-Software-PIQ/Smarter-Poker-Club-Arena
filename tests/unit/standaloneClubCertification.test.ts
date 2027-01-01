@@ -991,6 +991,7 @@ describe('every part of the certificate is run by it', () => {
     ['createClubThroughTheScreens', './standalone-club-create-case.mjs'],
     ['createGamesThroughTheScreens', './standalone-club-create-case.mjs'],
     ['runClosingCase', './standalone-club-close-case.mjs'],
+    ['runMessengerChipsCase', './standalone-club-messenger-case.mjs'],
   ])('%s', (name, file) => {
     expect(caseSource).toContain(`import('${file}')`);
     expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
