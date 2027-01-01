@@ -23,6 +23,7 @@
 -- @replaces-md5: smarter_private.fn_ca_listed_player_ids()=none
 -- @live-proof: md5(pg_get_functiondef('public.fn_community_search(text,text,integer)'::regprocedure)) = '7f8231f05f40b535892c6f9ff7a18c65'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.fn_ca_listed_player_ids()'::regprocedure)) = 'b376eb9ea941dd3814e75929733862c3'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure)) = '858b60d25a5494534a10fe766c08d9b1'
 -- @live-proof: NOT has_function_privilege('anon','smarter_private.fn_ca_listed_player_ids()','EXECUTE') AND NOT has_function_privilege('authenticated','smarter_private.fn_ca_listed_player_ids()','EXECUTE') AND NOT has_function_privilege('service_role','smarter_private.fn_ca_listed_player_ids()','EXECUTE')
 
 BEGIN;
