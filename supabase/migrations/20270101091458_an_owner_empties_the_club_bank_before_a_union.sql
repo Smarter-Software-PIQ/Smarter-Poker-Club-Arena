@@ -13,7 +13,7 @@
 -- ORDER. After 20270101082219 and 20270101082220, and refuses without them.
 -- @standalone-clubs: this is a door only a club in no union has. It is how such a club enters one. A club in a union cannot use it, because its bank is funded by the union.
 -- One line is added to ca_money_rpc_registry. No balance is written by this file.
--- @live-proof: md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text)'::regprocedure)) = '15e2c070029c4f503f066a09bfa81124'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text)'::regprocedure)) = 'ca092ebd4298048cb4b19c6f8c58569b'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_empties_its_bank(uuid,text)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_empties_its_bank(uuid,text)','EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -29,6 +29,12 @@ BEGIN
   END IF;
 END
 $before$;
+
+-- Registered before it exists: production refuses a money function nobody has named.
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes)
+VALUES ('fn_club_empties_its_bank', 'approved',
+        'Owner only, by name. Retires the own chips of a club outside every union (bank, promo, insurance, jackpot, Spins) after everybody else in it holds nothing. The club stays open.')
+ON CONFLICT (proname) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.fn_club_empties_its_bank(p_club_id uuid, p_confirm_name text)
  RETURNS jsonb
@@ -128,12 +134,16 @@ BEGIN
   END IF;
 
   -- 3. Promo and insurance join the main bank, one journal leg each.
-  FOREACH v_part IN ARRAY ARRAY['promo_balance', 'insurance_balance'] LOOP
-    EXECUTE format('SELECT COALESCE(%I, 0) FROM public.clubs WHERE id = $1', v_part) INTO v_amount USING c.id;
+  FOREACH v_part IN ARRAY ARRAY['promo', 'insurance'] LOOP
+    SELECT COALESCE(CASE v_part WHEN 'promo' THEN promo_balance ELSE insurance_balance END, 0)
+      INTO v_amount FROM public.clubs WHERE id = c.id;
     CONTINUE WHEN v_amount <= 0;
     v_saved := public.fn_ca_ledger_declaration_save(ARRAY['clubs']);
     PERFORM public.fn_ca_declare_ledger('treasury_transfer', 'club_treasury', c.id);
-    EXECUTE format('UPDATE public.clubs SET %I = 0 WHERE id = $1', v_part) USING c.id;
+    UPDATE public.clubs
+       SET promo_balance = CASE v_part WHEN 'promo' THEN 0 ELSE promo_balance END,
+           insurance_balance = CASE v_part WHEN 'insurance' THEN 0 ELSE insurance_balance END
+     WHERE id = c.id;
     PERFORM set_config('app.ledger_autoskip_clubs', '1', true);
     UPDATE public.clubs SET chip_treasury = COALESCE(chip_treasury, 0) + v_amount WHERE id = c.id;
     PERFORM public.fn_ca_ledger_declaration_restore(v_saved);
@@ -177,15 +187,10 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_club_empties_its_bank(uuid,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_club_empties_its_bank(uuid,text) TO authenticated, service_role;
 
-INSERT INTO public.ca_money_rpc_registry (proname, status, notes)
-VALUES ('fn_club_empties_its_bank', 'approved',
-        'Owner only, by name. Retires the own chips of a club outside every union (bank, promo, insurance, jackpot, Spins) after everybody else in it holds nothing. The club stays open.')
-ON CONFLICT (proname) DO NOTHING;
-
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text)'::regprocedure))
-     IS DISTINCT FROM '15e2c070029c4f503f066a09bfa81124' THEN
+     IS DISTINCT FROM 'ca092ebd4298048cb4b19c6f8c58569b' THEN
     RAISE EXCEPTION 'CLUB_BANK_POSTIMAGE_MISMATCH: public.fn_club_empties_its_bank(uuid,text)';
   END IF;
 END

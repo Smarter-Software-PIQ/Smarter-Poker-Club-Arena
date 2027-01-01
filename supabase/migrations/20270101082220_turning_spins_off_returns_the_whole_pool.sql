@@ -258,30 +258,19 @@ END
 $after$;
 
 -- @probe-for: public.fn_spin_deactivate
--- Turns Spins off in one club on its own and undoes it. With no Spin running its pool must be empty.
+-- No club is named, so it must stop at the pool it cannot find. Turning Spins off for a real club
+-- counts that club's games, which reads far too much for an install; the law plays it whole.
 DO $probe$
 DECLARE
-  v_club uuid;
-  r jsonb;
+  v_stopped boolean := false;
 BEGIN
-  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
-  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
-  SELECT s.club_id INTO v_club FROM public.spin_bonus_pools s JOIN public.clubs c ON c.id = s.club_id
-   WHERE c.union_id IS NULL AND s.balance > 0 AND c.lifecycle_status = 'active'
-     AND NOT EXISTS (SELECT 1 FROM public.unions u WHERE u.id = c.id)
-     AND NOT EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.club_id = c.id)
-   LIMIT 1;
   BEGIN
-    r := public.fn_spin_deactivate(COALESCE(v_club, gen_random_uuid()));
-    IF v_club IS NOT NULL AND (r->>'live_games')::int = 0 AND (r->>'balance')::numeric <> 0 THEN
-      RAISE EXCEPTION 'SPINS_OFF_PROBE: %', r;
-    END IF;
-  EXCEPTION WHEN OTHERS THEN
-    IF v_club IS NOT NULL THEN RAISE; END IF;
+    PERFORM public.fn_spin_deactivate(NULL::uuid, NULL::uuid);
+  EXCEPTION WHEN not_null_violation THEN v_stopped := true;
   END;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+  IF NOT v_stopped THEN
+    RAISE EXCEPTION 'SPINS_OFF_PROBE_TOOK_NO_CLUB';
+  END IF;
 END $probe$;
 
 COMMIT;
