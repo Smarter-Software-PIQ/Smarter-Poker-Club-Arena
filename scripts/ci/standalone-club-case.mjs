@@ -682,6 +682,11 @@ export async function runStandaloneClubCase({
   const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
   await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
 
+  await part('messenger chips', async () => {
+    const { runMessengerChipsCase } = await import('./standalone-club-messenger-case.mjs');
+    await runMessengerChipsCase({ clubId, players, svc, rpc, step });
+  });
+
   await part('owner screens', async () => {
     await inABrowser(async (browser) => {
       const { openOwnerPages, signedInPage } = await import('./standalone-club-pages.mjs');
