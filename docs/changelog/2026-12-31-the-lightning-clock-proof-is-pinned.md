@@ -18,4 +18,6 @@ Fixtures that cut a week, month or year of the clock beside a relative time were
 
 The standing check that runs the clock tests at the hours that break them (`scripts/ci/clock-tests.mjs`) stood at 3:00 UTC on January 1 of the next year. That had two faults. A failure that lives in the first hour of a month was outside it; and once the UTC year had turned, on the evening of December 31, "next January 1" was twelve months away, where two tests fail only because their fixed dates are a year old (`tests/unit/vipWeekOffer.pg.test.ts`, `tests/promo-unlock-rules.law.test.ts`). It now stands at 00:20 UTC on the first of the next month. Fixed dates that grow old are still met by the check's six-week moment.
 
+A change to that check runs every clock test at every hour, but was given the three machines its ordinary tests needed, and two runs of this pull request ended at their 20 minutes with nothing failing. `scripts/ci/affected-tests.mjs` now gives such a change all eight client machines, as the daily run has.
+
 Security review: test and CI tooling only. No database change, no money door, no permission, no secret.

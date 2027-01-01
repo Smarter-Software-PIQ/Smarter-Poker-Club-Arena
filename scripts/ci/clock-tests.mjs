@@ -34,6 +34,8 @@ const DAY = 86_400_000;
 const CHILDREN = 'scripts/ci/clock-children.cjs';
 const CLOCK = 'scripts/ci/moved-clock.c';
 const OWN = ['scripts/ci/clock-tests.mjs', CHILDREN, CLOCK];
+/** Such a change needs every client machine: on three, 2027-01-01, the hours took over their 20 minutes. */
+export const runsEveryClockTest = (paths) => paths.some((path) => OWN.includes(path));
 
 /** The hours, as UTC instants after `now`. Chicago and Pacific differ from UTC by date there. */
 export function moments(now) {
@@ -93,7 +95,7 @@ export function everyClockTest(root) {
 
 /** The files to run: `changed` is null when every clock test is due. */
 export function chooseClockTests(root, changed) {
-  const every = changed === null || changed.some((path) => OWN.includes(path));
+  const every = changed === null || runsEveryClockTest(changed);
   const files = every ? everyClockTest(root) : changed.filter(isClientTest);
   return files
     .filter((path) => existsSync(join(root, path)))
