@@ -2339,4 +2339,26 @@
   .has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
     margin-right: 2px;
   }
+  /* "Starts Wed 12:30 PM" and "Starts Mar 30 12:30 AM" need a little more than
+     that. It comes from the air beside the emblem, around Entries and inside
+     the pill, so no type gets smaller. Every illustrated card moves together. */
+  .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] {
+    padding-left: calc(var(--scene-emblem) - 4px) !important;
+  }
+  .has-premium-chassis
+    tbody
+    tr[data-mtt-artwork]
+    + tr[data-id][data-kind='mtt']:has([data-start-label])
+    > td[data-label='Entries'] {
+    padding-inline: 2px !important;
+  }
+  .club-home
+    .has-premium-chassis
+    tbody
+    tr[data-mtt-artwork]
+    + tr[data-id]
+    > td[data-label='Status']
+    .lt-status {
+    padding-inline: 0.27em !important;
+  }
 }
