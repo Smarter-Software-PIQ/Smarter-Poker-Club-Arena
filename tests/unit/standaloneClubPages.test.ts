@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { VISITS, visit } from '../../scripts/ci/check-club-pages.mjs';
+import { VISITS, playedDuring, visit } from '../../scripts/ci/check-club-pages.mjs';
 import {
   NOT_THE_OWNERS,
   OWNER_PAGES,
   openOwnerPages,
   pageProblems,
   playerPageProblems,
+  signedInPage,
   stillLoading,
 } from '../../scripts/ci/standalone-club-pages.mjs';
 
@@ -156,6 +157,31 @@ describe('every app update opens every club page', () => {
     expect(wrong.map((page: { name: string }) => page.name)).toEqual(['/b']);
   });
 
+  it('does not blame a page for a table its own player was sitting at', async () => {
+    const since = Date.parse('2027-01-01T12:18:00Z');
+    const asked: string[] = [];
+    const answer = (rows: unknown) => async (path: string) => {
+      asked.push(path);
+      return rows;
+    };
+    const ask = (svc: (path: string) => Promise<unknown>) =>
+      playedDuring({ svc, userId: 'player-a', since });
+    expect(await ask(answer([{ table_id: 't' }]))).toBe(true);
+    expect(await ask(answer([]))).toBe(false);
+    // Could not be read: the fault stands.
+    expect(await ask(answer({ message: 'permission denied' }))).toBe(false);
+    expect(await ask(() => Promise.reject(new Error('fetch failed')))).toBe(false);
+    // Still seated, or got up after the look began; and a chair left over from another day never counts.
+    expect(asked[0]).toContain('user_id=eq.player-a');
+    expect(asked[0]).toContain('or=(left_at.is.null,left_at.gte.2027-01-01T12:18:00.000Z)');
+    expect(asked[0]).toContain('joined_at=gte.2027-01-01T10:43:00.000Z');
+
+    const source = readFileSync('scripts/ci/check-club-pages.mjs', 'utf8');
+    expect(source).toMatch(/\(busy \? playing : wrong\)\.push\(/);
+    // A real fault still fails the run, whatever the other account was doing.
+    expect(source.indexOf('if (wrong.length)')).toBeLessThan(source.indexOf('if (playing.length)'));
+  });
+
   it('lets a page tell a player it is not his, and nothing worse', () => {
     const seen = {
       path: '/anti-cheat',
@@ -181,6 +207,37 @@ describe('every app update opens every club page', () => {
         playerPageProblems({ ...seen, ...change }).length,
         JSON.stringify(change)
       ).toBeGreaterThan(0);
+  });
+});
+
+describe('a signed-in page', () => {
+  // January 1, 2027: a new owner could not press Create A Club for thirty seconds,
+  // because the tour every account is shown once was in front of it.
+  it('skips the welcome tour and agrees to the terms, each when it is in front', async () => {
+    const pressed: string[] = [];
+    const handlers = new Map<string, () => Promise<unknown>>();
+    const found = (name: string): any => ({
+      name,
+      getByRole: (_role: string, options: { name: string }) => found(options.name),
+      click: async () => void pressed.push(name),
+      check: async () => void pressed.push(name),
+    });
+    const page = {
+      getByRole: (_role: string, options: { name: string }) => found(options.name),
+      addLocatorHandler: async (seen: { name: string }, run: () => Promise<unknown>) =>
+        void handlers.set(seen.name, run),
+    };
+    const browser = { newContext: async () => ({ newPage: async () => page }) };
+    expect(
+      await signedInPage(browser as any, {
+        session: { userId: 'u', token: 't', refresh: 'r', user: {} } as any,
+        origin: 'https://smarter.poker',
+        browserId: () => 'device',
+      })
+    ).toBe(page);
+    expect([...handlers.keys()].sort()).toEqual(['Poker Arena Tutorial', 'Terms Of Service']);
+    await handlers.get('Poker Arena Tutorial')!();
+    expect(pressed).toEqual(['Skip Tour']);
   });
 });
 

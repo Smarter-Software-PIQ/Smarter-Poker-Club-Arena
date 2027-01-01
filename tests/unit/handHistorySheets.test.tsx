@@ -48,7 +48,10 @@ const SHEETS: Array<[string, string, string]> = [
   ['HandHistoryPanel.css', HH_CSS, '.hh-panel__header'],
 ];
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 /** The body of the first `@media <query>` block, brace-matched. */
 function mediaBlock(css: string, query: string): string {

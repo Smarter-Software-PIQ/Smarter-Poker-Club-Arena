@@ -34,6 +34,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { readClubPrivateDetails } from '../../services/clubPrivateDetails';
 import { useUserStore } from '../../stores/useUserStore';
 import { saveBombFinish } from '../../services/BombFinishService';
 import {
@@ -201,7 +202,7 @@ export default function TableBombSettingsPage() {
         .from('tables')
         .select(
           `id, club_id, cluster_id, union_id,
-           club:clubs!fk_tables_club_id(id, owner_id, is_union, is_platform, union_id, settings),
+           club:clubs!fk_tables_club_id(id, owner_id, is_union, is_platform, union_id),
            name, bomb_pot_enabled, bomb_pot_trigger_mode, bomb_pot_frequency,
            bomb_pot_interval_seconds, bomb_pot_board_count, bomb_pot_min_players,
            bomb_pot_ante_multiplier, bomb_pot_ante_fixed, bomb_pot_variant,
@@ -218,10 +219,20 @@ export default function TableBombSettingsPage() {
       }
       const r = data as unknown as Record<string, unknown>;
       const club = r.club as FinishClub | null;
-      if (club && club.id === r.club_id && r.union_id === null && tableId === r.id) {
+      const ownClub =
+        club && club.id === r.club_id && r.union_id === null && tableId === r.id ? club : null;
+      const details = ownClub
+        ? await readClubPrivateDetails(ownClub.id).catch((detailsErr: unknown) => {
+            reportError(detailsErr, 'TableBombSettingsPage.Club_settings_failed');
+            return null;
+          })
+        : null;
+      if (cancelled) return;
+      // The design is offered only over the one that is really set.
+      if (ownClub && details) {
         const game = String(r.cluster_id || tableId);
-        const initial = bombFinish(club.settings, game);
-        setScope({ table: tableId, club, game, clustered: !!r.cluster_id, initial });
+        const initial = bombFinish(details.settings, game);
+        setScope({ table: tableId, club: ownClub, game, clustered: !!r.cluster_id, initial });
         setFinish(initial);
       }
       setTableName(String(r.name ?? ''));

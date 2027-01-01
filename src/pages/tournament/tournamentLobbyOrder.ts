@@ -63,28 +63,22 @@ export function isClosedRunningTournamentRow(
 /**
  * Canonical comparator for `/tournaments` (`TournamentLobbyPage`) and the club
  * tournaments page:
- *   1. Today's locked host pins (`isPinned`, already gated by `featuredNow`;
- *      owner 2026-10-31 and 2026-12-26), unless nobody can enter them
- *   2. The shared start order of `src/lib/tournamentStartOrder.ts` (owner,
+ *   1. The shared start order of `src/lib/tournamentStartOrder.ts` (owner,
  *      2027-01-01: "always make sure that the 'recommended' are in order from
  *      starting time ... kept up at the top during 'late register' they should
  *      never be in a random order"): late registration open, soonest start
  *      first; then everything else that can be entered, strictly by start
  *      time; closed Running / Bagged at the bottom; Completed / Cancelled last
- *   3. Ties: start time, then name, then id
+ *   2. Ties: start time, then name, then id
+ * A host pin (`isPinned`) marks a row and never moves it: the same order ended
+ * the 2026-10-31 pin tier for scheduled events.
  */
 export function compareTournamentLobbyRow(
   a: TournamentLobbyOrderRow,
   b: TournamentLobbyOrderRow,
   now: number = Date.now()
 ): number {
-  const ka = orderKey(a, now);
-  const kb = orderKey(b, now);
-  // Registration-closed Running/Bagged events always sink to the bottom, even if pinned.
-  const aPinned = a.isPinned && !ka.closed && !ka.finished;
-  const bPinned = b.isPinned && !kb.closed && !kb.finished;
-  if (aPinned !== bPinned) return aPinned ? -1 : 1;
-  return compareTournamentStartOrder(ka, kb);
+  return compareTournamentStartOrder(orderKey(a, now), orderKey(b, now));
 }
 
 function orderKey(row: TournamentLobbyOrderRow, now: number): TournamentStartOrderKey {

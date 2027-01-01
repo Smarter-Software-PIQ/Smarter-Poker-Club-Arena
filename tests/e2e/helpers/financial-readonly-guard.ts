@@ -113,6 +113,11 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   KINGS_DISPLAY_TOTALS_PATH,
   '/rest/v1/rpc/fn_get_club_entry_flags',
   '/rest/v1/rpc/get_club_players_playing',
+  // The same lobby reads each of the player's clubs' message and settings
+  // through its own door (#15648). SQL STABLE, one SELECT, and its permission
+  // checks are STABLE too (pg_proc, 2027-01-01). Unlisted, it refused the
+  // certificate on the first release that had it (post-deploy run 53123178513).
+  '/rest/v1/rpc/fn_club_private_details',
 ] as const);
 
 export type FinancialReadOnlyAction = 'allow' | 'ignore' | 'quarantine' | 'block';

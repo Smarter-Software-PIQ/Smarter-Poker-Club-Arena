@@ -30,7 +30,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { supabase } from '../server/src/services/supabase/client';
+import {
+  closeHourlyCashTable,
+  invalidateHourlyDrainCandidateCache,
+  readCachedHourlyDrainCandidate,
+} from '../server/src/services/supabase/cashHourlyTables';
 import { sliceCall, sliceMethod } from './helpers/sourceWindow';
 
 const ROOT = join(__dirname, '..');
@@ -151,17 +157,35 @@ describe('Wave 6B engine audit hardening laws', () => {
     expect(recv).toContain("'JOURNAL_MIGRATE_AUTO_VACUUM_ACK'");
   });
 
+  // Asked of the code itself, whichever function reads the answer (2027-01-01).
+  it.each(['within_cap_or_human', 'human_departure_dwell', 'not_cash'])(
+    '6. the cached drain candidate is read again after a close answers %s',
+    async (reason) => {
+      const TABLE = '11111111-1111-4111-8111-111111111111';
+      let reads = 0;
+      vi.spyOn(supabase, 'rpc').mockImplementation((async (fn: string) =>
+        fn === 'fn_cash_hourly_table_drain_candidate'
+          ? { data: TABLE, error: null, reads: (reads += 1) }
+          : { data: { closed: false, reason }, error: null }) as never);
+      try {
+        invalidateHourlyDrainCandidateCache();
+        await readCachedHourlyDrainCandidate();
+        await readCachedHourlyDrainCandidate();
+        expect(reads).toBe(1);
+        expect(await closeHourlyCashTable(TABLE, TABLE, 'engine', TABLE)).toMatchObject({ reason });
+        await readCachedHourlyDrainCandidate();
+        expect(reads).toBe(2);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    }
+  );
+
   it('6. enforces P2 fixes across tables, cashHourlyTables, wallets, GameServer metrics/releasePark, and operator-image-read tests', () => {
     const tables = read('server/src/services/supabase/tables.ts');
     const loadBlinds = sliceMethod(tables, 'export async function loadTournamentBlinds(');
     expect(loadBlinds).toContain('TournamentTableNotFoundError');
     expect(loadBlinds).toContain('existing.leaderTableId !== tableId');
-
-    const hourly = read('server/src/services/supabase/cashHourlyTables.ts');
-    const closeFn = sliceMethod(hourly, 'export async function closeHourlyCashTable(');
-    expect(closeFn).toContain("data.reason === 'within_cap_or_human'");
-    expect(closeFn).toContain("data.reason === 'human_departure_dwell'");
-    expect(closeFn).toContain("data.reason === 'not_cash'");
 
     const wallets = read('server/src/services/supabase/wallets.ts');
     const batchFn = sliceMethod(wallets, 'export async function readHorseTopUpBatch(');

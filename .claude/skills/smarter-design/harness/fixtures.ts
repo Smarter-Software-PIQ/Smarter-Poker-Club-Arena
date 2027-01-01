@@ -706,6 +706,12 @@ export const rpcFixtures: Record<string, unknown> = {
     ok: true,
     show_locations: (args as { p_on?: boolean } | undefined)?.p_on === true,
   }),
+  /* Club Settings, Member Attention Alerts (owner switch, off by default). */
+  fn_ca_club_attention_alerts: { ok: true, enabled: false, stuck_threshold: 100 },
+  fn_ca_set_club_attention_alerts: (args: unknown) => {
+    const sent = (args ?? {}) as { p_enabled?: boolean; p_threshold?: number };
+    return { ok: true, enabled: sent.p_enabled === true, stuck_threshold: sent.p_threshold ?? 100 };
+  },
   /* The roster cards' period figures (Today and This Week W/L, Fees). */
   ca_club_members_period_summary: (args: unknown) => {
     const { p_user_ids = [], p_period = 'week' } = (args ?? {}) as {
@@ -900,7 +906,7 @@ export const rpcFixtures: Record<string, unknown> = {
     };
   },
   /* Where Sessions End (ca_club_dropoff_report): the pages members were on
-     when their session ended, last 24 hours; `share` is ended_here / sessions. */
+     when their session ended; `share` is ended_here / sessions. */
   ca_club_dropoff_report: (args: unknown) => {
     const pages = (
       [
@@ -920,7 +926,8 @@ export const rpcFixtures: Record<string, unknown> = {
     return {
       show_locations: true,
       days: (args as { p_days?: number } | undefined)?.p_days ?? 1,
-      history_hours: 24,
+      history_hours: 720,
+      since: '2027-01-01T16:00:00+00:00',
       sessions,
       pages: pages.map((page) => ({
         ...page,
