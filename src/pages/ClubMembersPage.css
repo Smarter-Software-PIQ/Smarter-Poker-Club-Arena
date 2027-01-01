@@ -2245,7 +2245,8 @@ body:has(.club-members-page[data-players-mode='simple']) {
     & .member-number {
       grid-row: 5;
     }
-    & .member-identity .member-seen {
+    & .member-identity .member-seen,
+    & .member-identity > .member-seen-row {
       grid-row: 6;
     }
     & .member-chevron {

@@ -251,6 +251,10 @@ import {
 } from './multiDayStages.js';
 import { horseAddOnRateFor, horsesTakingAddOn } from '../services/FreeBuy.js';
 import {
+  guaranteeCoverNow,
+  horseAddOnsThatFit,
+} from '../services/horsesPassOnceTheGuaranteeIsCovered.js';
+import {
   peekTournamentBrainContext,
   refreshTournamentBrainContextAfterClockCommit,
 } from '../services/TournamentBrainContext.js';
@@ -1438,6 +1442,8 @@ export abstract class TournamentManagerBase {
   protected addOnAttemptedHorseIds = new Set<string>();
   /** Round-robin cursor keeps one transient refusal from starving the field. */
   protected addOnBatchCursor: string | null = null;
+  /** The most Horse add-ons this add-on period takes in all; null is no limit, undefined not decided yet. */
+  protected addOnHorsesInAll: number | null | undefined = undefined;
   protected pendingAddOnPeriod: boolean = false;
   // Hand-for-hand bubble
   protected handForHandActive: boolean = false;
@@ -16359,11 +16365,25 @@ export abstract class TournamentManagerBase {
           .map((r: { user_id: string }) => r.user_id)
       );
       const canBuyNow = new Set(candidates);
+      /* ONCE THE GUARANTEE IS COVERED A HORSE PASSES (2027-01-01,
+         horsesPassOnceTheGuaranteeIsCovered.ts): of that random 80%, only as
+         many as fit under the event's published ceiling, and never fewer than
+         cover a guarantee that is still short. Decided once for the add-on
+         period, from the guard's reading at its first pass, so a repeat pass
+         cannot count the same room twice. No reading is no limit. */
+      if (this.addOnHorsesInAll === undefined) {
+        const fit = horseAddOnsThatFit(guaranteeCoverNow(this.tournamentId));
+        this.addOnHorsesInAll =
+          fit === null
+            ? null
+            : horseRead.rows.filter((horse) => alreadyTook.has(horse.id)).length + fit;
+      }
       const eligibleHorseRows = horsesTakingAddOn(
         horseRead.rows.map((horse) => horse.id),
         this.tournamentId,
         addOnRate,
-        alreadyTook
+        alreadyTook,
+        this.addOnHorsesInAll
       )
         .filter((id) => canBuyNow.has(id))
         .map((id) => ({ id }));
@@ -16572,6 +16592,7 @@ export abstract class TournamentManagerBase {
       durableWindowProven = true;
       this.addOnAttemptedHorseIds.clear();
       this.addOnBatchCursor = null;
+      this.addOnHorsesInAll = undefined;
       if (this.tournamentCache) {
         this.tournamentCache.addon_period_started_at = startedAt;
         this.tournamentCache.addon_period_ends_at = endsAt;

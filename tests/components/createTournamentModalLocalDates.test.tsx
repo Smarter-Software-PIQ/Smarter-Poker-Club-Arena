@@ -64,6 +64,17 @@ function mount() {
   return rendered;
 }
 
+it('opens over the page, whatever layer the page itself is on', () => {
+  // The pages that open it sit under the header, and so did it until 2026-12-31:
+  // its title and its Close were behind the header on every screen.
+  const page = mount().container;
+  const dialog = screen.getByRole('dialog', { name: 'Create Game' });
+  expect(page.contains(dialog)).toBe(false);
+  expect(dialog.parentElement).toBe(document.body);
+  cleanup();
+  expect(screen.queryByRole('dialog', { name: 'Create Game' })).toBeNull();
+});
+
 describe('one-off start dates at UTC+13 (New Zealand daylight time)', () => {
   beforeAll(() => {
     process.env.TZ = 'Pacific/Auckland';
@@ -111,7 +122,7 @@ describe('one-off start dates at UTC+13 (New Zealand daylight time)', () => {
   });
 
   it('starts the event at the local time on the chosen day, not a day early', async () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.change(screen.getByDisplayValue('Start In 1 Min'), {
       target: { value: 'scheduled' },
     });
