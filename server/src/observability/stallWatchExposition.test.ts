@@ -60,6 +60,17 @@ describe('GET /metrics/stall-watch', () => {
     expect(samples(page, 'poker_table_ms_since_progress')[0]).toMatch(/ 124000$/);
   });
 
+  it('names a table whose last hand is still being saved', () => {
+    const { server } = engineWith([
+      table(1, 2_000, { settlementAgeMs: 65_000 }),
+      table(2, 2_000, { settlementAgeMs: 900 }),
+      table(3, 2_000, { settlementAgeMs: null }),
+    ]);
+    const page = server.getStallWatchMetrics();
+    expect(page).toContain('poker_fleet_tables_stalled 1');
+    expect(samples(page, 'poker_table_ms_since_progress')[0]).toMatch(/ 65000$/);
+  });
+
   it('names a tournament table with no dealer, and never one of an event that is over', () => {
     const now = Date.UTC(2027, 0, 1, 18, 0, 0);
     vi.spyOn(Date, 'now').mockReturnValue(now);

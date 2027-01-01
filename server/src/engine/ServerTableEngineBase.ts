@@ -812,6 +812,42 @@ export abstract class ServerTableEngineBase {
     );
   }
 
+  /**
+   * ONE HAND THAT CANNOT BE SAVED WAITS AT ITS OWN TABLE (freeze rehearsal, 2027-01-01).
+   *
+   * A save the database did not answer used to end this engine after four
+   * attempts, about 34 seconds. Its hand could then only be taken up by another
+   * lease generation, and a generation is the whole event: one locked row at one
+   * table stopped every table of the tournament for two minutes, and on
+   * 2026-12-26 a database that answered nobody for under a minute cost four
+   * events two to four. The write is byte-identical and answered with the same
+   * receipt however often it is sent, so this engine, which still owns the hand
+   * and the lease, asks again until it is answered. The stall watch is told how
+   * long (noteBlockedStep); no clock runs, because no turn is published before
+   * its save.
+   *
+   * It lets go, and is fenced as before, when the whole event is being handed on
+   * anyway, when a maintenance break needs the table, or after ten minutes.
+   */
+  private static readonly UNANSWERED_SAVE_LIMIT_MS = 10 * 60_000;
+  private unansweredSaveReleased = false;
+  /** The event goes to a successor generation: a table that waits must not hold it. */
+  releaseUnansweredSave(): void {
+    this.unansweredSaveReleased = true;
+  }
+  private unansweredSaveMayWait(since: number): () => boolean {
+    return () => {
+      if (
+        this.unansweredSaveReleased ||
+        this.maintenancePaused ||
+        Date.now() - since >= ServerTableEngineBase.UNANSWERED_SAVE_LIMIT_MS
+      )
+        return false;
+      this.noteBlockedStep();
+      return true;
+    };
+  }
+
   protected async retainOriginalBatch(
     original: PrivateHandContinuation['original'],
     seats: PrivateHandContinuation['seats'],
@@ -857,6 +893,7 @@ export abstract class ServerTableEngineBase {
       this.deferredFusedSeq0 = null;
     }
     const activeFusedPermit = deferredSeq0 ? this.f06CurrentPermit : null;
+    const keepWaiting = this.unansweredSaveMayWait(Date.now());
     const rawRetainCall = () =>
       activeFusedPermit && deferredSeq0
         ? retainFusedHandBeginAndSeq0(
@@ -869,9 +906,19 @@ export abstract class ServerTableEngineBase {
             undefined,
             undefined,
             batch,
-            deferredSeq0.encoded
+            deferredSeq0.encoded,
+            keepWaiting
           )
-        : retainHandContinuation(original, authority.generation, seats, batch, isCurrent);
+        : retainHandContinuation(
+            original,
+            authority.generation,
+            seats,
+            batch,
+            isCurrent,
+            undefined,
+            undefined,
+            keepWaiting
+          );
     // Mid-hand action continuation batches (sequence >= 2) do not sit on the
     // between-hands gap critical path: route them to the 'midhand' bulkhead
     // tier so between-hands dealing/settlement/seat-move ('high') calls never
@@ -885,6 +932,7 @@ export abstract class ServerTableEngineBase {
       batch.sequence >= 2 ? runWithEventDbPriority('midhand', retainCall) : retainCall();
     this.trackWeeklyPayoutOriginalWork(retained);
     await retained;
+    if (this.msInABlockedStep() > 0) this.markProgress();
     // State copied from these exact retained bytes, never a later controller
     // mutation still waiting behind this batch. The future deck stays private.
     this.retainedPublicHandState = publicState;

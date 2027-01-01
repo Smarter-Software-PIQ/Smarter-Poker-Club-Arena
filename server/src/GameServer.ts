@@ -824,11 +824,15 @@ const FINALIZED_FINISH_RETRY_MS = 5 * 60_000;
 const STALL_SAMPLE_FLOOR_MS = 30_000;
 /**
  * How long a table has stopped for the people sitting at it, which is what the
- * stall watch is told. A table retrying a step that never gets through is alive
+ * stall watch is told. A table retrying a step that never gets through, or still
+ * saving the result of its last hand, is alive
  * for the reaper and the liveness verdict, which keep reading msSinceProgress.
  */
-const msStopped = (t: { msSinceProgress: number; msInABlockedStep?: number }): number =>
-  Math.max(t.msSinceProgress, t.msInABlockedStep ?? 0);
+const msStopped = (t: {
+  msSinceProgress: number;
+  msInABlockedStep?: number;
+  settlementAgeMs?: number | null;
+}): number => Math.max(t.msSinceProgress, t.msInABlockedStep ?? 0, t.settlementAgeMs ?? 0);
 /**
  * How many stalled (or undealable) tables keep a per-table sample.
  *
@@ -7662,6 +7666,7 @@ export class GameServer {
       paused: boolean;
       msSinceProgress: number;
       msInABlockedStep?: number;
+      settlementAgeMs?: number | null;
     }>
   ): string[] {
     return [
