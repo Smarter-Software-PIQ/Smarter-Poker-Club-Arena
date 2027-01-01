@@ -617,6 +617,115 @@ export const rpcFixtures: Record<string, unknown> = {
     has_more: false,
     filtered_total: 6,
   },
+  /* Player Management's one live answer (migration 20261231232220): seats
+     with a cash seat's own figures, and where the members are. The page reads
+     this and nothing else for its cards; the three older doors below stay for
+     a build that still calls them. */
+  ca_club_roster_live: {
+    seats: [
+      {
+        user_id: 'm-1',
+        table_id: 't-1',
+        tournament_id: 'ev-1',
+        name: 'Midday Free Buy (NLH) - Table 1',
+        stakes: '200/400',
+        is_tournament: true,
+        alias: 'bigJohnM',
+        username: 'bigjohnm',
+        avatar_url: null,
+        joined_at: '2026-12-31T18:00:00Z',
+        stack: null,
+        buy_in_total: null,
+        seated_at: null,
+        big_blind: null,
+        is_sitting_out: null,
+        hands_played: null,
+      },
+      {
+        user_id: 'm-2',
+        table_id: 't-2',
+        tournament_id: null,
+        name: 'PLO Madness',
+        stakes: '0.50/1',
+        is_tournament: false,
+        alias: 'Brian358',
+        username: 'brian358',
+        avatar_url: null,
+        joined_at: '2026-12-31T18:02:56Z',
+        stack: 263.19,
+        buy_in_total: 400,
+        seated_at: new Date(Date.now() - 72 * 60_000).toISOString(),
+        big_blind: 1,
+        is_sitting_out: false,
+        hands_played: 118,
+      },
+    ],
+    locations: [
+      {
+        user_id: 'm-3',
+        area: 'World Hub',
+        page: 'Trivia',
+        detail: '1v1 Match',
+        table_id: null,
+        table_name: null,
+        table_stakes: null,
+        idle_seconds: 0,
+        online: true,
+        seen_at: new Date(Date.now() - 20_000).toISOString(),
+      },
+      {
+        user_id: 'm-4',
+        area: 'Club Arena',
+        page: 'Watching A Table',
+        detail: null,
+        table_id: 't-2',
+        table_name: 'PLO Madness',
+        table_stakes: '0.50/1',
+        idle_seconds: 0,
+        online: true,
+        seen_at: new Date(Date.now() - 45_000).toISOString(),
+      },
+      {
+        user_id: 'm-5',
+        area: 'Club Arena',
+        page: 'Tournament Lobby',
+        detail: null,
+        table_id: null,
+        table_name: null,
+        table_stakes: null,
+        idle_seconds: 260,
+        online: true,
+        seen_at: new Date(Date.now() - 30_000).toISOString(),
+      },
+      {
+        user_id: 'm-6',
+        area: 'Club Arena',
+        page: 'Cashier',
+        detail: null,
+        table_id: null,
+        table_name: null,
+        table_stakes: null,
+        idle_seconds: 0,
+        online: false,
+        seen_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+      },
+    ],
+    show_locations: true,
+  },
+  /* The field of the one tournament seat above (Avg Stack, Players Left). */
+  fn_tournament_hud_summary: (args: unknown) =>
+    (args as { p_tournament_id?: string } | undefined)?.p_tournament_id === 'ev-1'
+      ? {
+          active_count: 64,
+          total_count: 180,
+          avg_stack: 56250,
+          largest_stack: 212400,
+          smallest_stack: 8100,
+          add_ons_taken: 0,
+          top_players: [],
+          hero: null,
+        }
+      : null,
   ca_club_live_seats: [
     {
       user_id: 'm-1',
@@ -904,6 +1013,15 @@ export const fixtures = {
        shows. The stub honours .eq() on these tables so each id reads its own
        row and t-none reads nothing (Tournament Not Found). */
     tournaments: [
+      /* The event the seated roster card (m-1) is playing: its format and
+         paid places, so the card's Players Paid cell renders offline. */
+      tournamentRow('ev-1', 'RUNNING', {
+        name: 'Midday Free Buy (NLH)',
+        current_players: 64,
+        prize_pool: 1800,
+        prize_pool_finalized: true,
+        payout_structure: Array.from({ length: 27 }, (_, i) => ({ place: i + 1, percent: 1 })),
+      }),
       tournamentRow('7d000000-0000-4000-8000-000000000001', 'REGISTERING', {}),
       tournamentRow('7d000000-0000-4000-8000-000000000002', 'LATE_REG', {
         late_reg_levels: null,
@@ -932,6 +1050,15 @@ export const fixtures = {
       },
     ],
     tournament_players_public: [
+      {
+        id: 'entry-m-1',
+        tournament_id: 'ev-1',
+        user_id: 'm-1',
+        username: 'bigjohnm',
+        status: 'playing',
+        chips: 48200,
+        table_id: 't-1',
+      },
       {
         id: 'entry-owner-1',
         tournament_id: '7d000000-0000-4000-8000-000000000001',
