@@ -11,10 +11,10 @@ the tests. Many stayed green. This closes what it found.
   functions out of that migration and goes on to what later migrations make of them.
 - **A newer body needs its own file.** On the same day 20270101170500 gave the alert functions tables and
   helpers of their own. Played as bodies alone they called what was not there, caught the error and filed
-  nothing, so sixteen alert cases went red although production was right. The alert proofs now install
-  20270101170500 and 20270101193211 whole (`goOnToday`, `tests/helpers/alertWriters.ts`), with every old
-  expectation kept, and `carryForward` stops and names what is missing. The proofs of those two files go
-  on to later bodies as well.
+  nothing, so sixteen alert cases went red although production was right. The alert proofs now install the
+  four later files of the route whole (`tests/helpers/alertRouteToday.ts`): 20270101170500, 20270101185500,
+  20270101190500 and 20270101193211. Every old expectation is kept. `carryForward` stops and names what is
+  missing when the next such file comes.
 - **A trigger that is taken off.** The Diamond register's replica guard (#15671) could be dropped by a
   later migration with every function unchanged. `carryTriggers` goes on through those too.
 - **Spins switched off by an owner (#15677).** `fn_spin_owner_command` could go back to the lock order

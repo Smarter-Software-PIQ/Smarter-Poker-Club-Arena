@@ -7,9 +7,9 @@ import {
   migration,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
+import { goOnToday } from '../helpers/alertRouteToday';
 import {
   fixture,
-  goOnToday,
   installHandWatch,
   installResolvers,
   startAlertWriters,

@@ -57,17 +57,16 @@ function missing(db: Scratch, old: string, text: string): string[] {
 }
 
 /**
- * Plays what later migrations make of them. Returns the names of those that changed. `past` is the
- * newest migration the proof has installed itself, when that is not the one that made the fix.
+ * Plays what later migrations make of them. Returns the names of those that changed. `installed` are
+ * the later files the proof has installed whole itself, by the end of their names.
  */
 export function carryForward(
   db: Scratch,
   suffix: string,
   only: (name: string) => boolean = () => true,
-  past?: string
+  installed: string[] = []
 ): string[] {
-  const { functions } = functionsOf(suffix);
-  const { version } = functionsOf(past ?? suffix);
+  const { version, functions } = functionsOf(suffix);
   const changed: string[] = [];
   for (const name of functions.filter(only)) {
     const where = `to_regnamespace('${name.split('.')[0]}') and proname = '${name.split('.')[1]}'`;
@@ -77,7 +76,7 @@ export function carryForward(
       );
     const count = Number(db.play(`select count(*) from pg_proc where pronamespace = ${where};`));
     const now = read();
-    const text = carriedPast(version, name.split('.')[1], now);
+    const text = carriedPast(version, name.split('.')[1], now, installed);
     if (text === now) continue;
     if (count !== 1)
       throw new Error(`${name} has ${count} versions here; name the one that changed`);
