@@ -51,6 +51,37 @@ describe('GET /metrics/stall-watch', () => {
     expect(page.length).toBeLessThan(8_000);
   });
 
+  it('names a table whose dealing step never gets through, though its loop is alive', () => {
+    const { server } = engineWith([table(1, 4_000, { msInABlockedStep: 124_000 })]);
+    const page = server.getStallWatchMetrics();
+    expect(page).toContain('poker_fleet_tables_stalled 1');
+    expect(samples(page, 'poker_table_ms_since_progress')[0]).toMatch(/ 124000$/);
+  });
+
+  it('names a tournament table with no dealer, and never one of an event that is over', () => {
+    const { server } = engineWith([table(1, 31_000)]);
+    const manager = (tableId: string, over: boolean) => ({
+      getTableIds: () => [tableId],
+      hasCommittedFinish: () => over,
+    });
+    Object.assign(server, {
+      tournamentEngines: new Map([
+        ['running', manager('dead', false)],
+        ['over', manager('done', true)],
+      ]),
+      stuckTournamentTableSince: new Map([
+        ['dead', Date.now() - 95_000],
+        ['done', Date.now() - 95_000],
+        ['just-now', Date.now() - 5_000],
+      ]),
+    });
+    const page = server.getStallWatchMetrics();
+    expect(page).toContain('poker_fleet_tables_stalled 2');
+    const named = samples(page, 'poker_table_ms_since_progress');
+    expect(named).toHaveLength(2);
+    expect(named[0]).toMatch(/table_id="dead",paused="0"\} 9\d{4}$/);
+  });
+
   it('names stalled tables worst first, capped, with the uncapped count beside them', () => {
     const { server } = engineWith([
       ...Array.from({ length: 60 }, (_, i) => table(i, 30_000 + i)),

@@ -9632,6 +9632,7 @@ export abstract class ServerTableEngineBase {
    */
   protected markProgress(): void {
     this.lastProgressAtMs = Date.now();
+    this.blockedStepSinceMs = 0;
     this.watchdogTrips = 0;
     this.pendingRecoveryEventClass = null;
   }
@@ -9644,6 +9645,27 @@ export abstract class ServerTableEngineBase {
    */
   protected noteActiveClockProgress(): void {
     this.lastProgressAtMs = Date.now();
+  }
+
+  /**
+   * ALIVE IS NOT PROGRESS (freeze rehearsal, 2027-01-01). A dealing step that ran
+   * out of its time budget is a loop that is alive and retrying, so the reaper
+   * must not rebuild it, and it stamped progress like a hand does. A table whose
+   * step never got through therefore read under 20 seconds idle for ever, and the
+   * stall watch, which asks at 60, could not see it. The reaper's clock still
+   * moves; this one keeps when the first step of the row was blocked, and only
+   * real progress ends it.
+   */
+  private blockedStepSinceMs = 0;
+  protected noteBlockedStep(): void {
+    if (this.blockedStepSinceMs === 0) this.blockedStepSinceMs = this.lastProgressAtMs;
+    this.lastProgressAtMs = Date.now();
+    this.watchdogTrips = 0;
+    this.pendingRecoveryEventClass = null;
+  }
+  /** Ms this table has been retrying a dealing step that does not get through; 0 when it is not. */
+  msInABlockedStep(): number {
+    return this.blockedStepSinceMs > 0 ? Date.now() - this.blockedStepSinceMs : 0;
   }
 
   /** Ms since this table last did anything observable. */
