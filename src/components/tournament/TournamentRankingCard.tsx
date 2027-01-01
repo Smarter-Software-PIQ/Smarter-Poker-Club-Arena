@@ -62,6 +62,7 @@ import './TournamentRankingCard.css';
 import '../../styles/postPlayResults.css';
 import { ChipStackReport } from '../session/ChipStackReport';
 import EasyTaskOffer from '../lobby/EasyTaskOffer';
+import UpNextEvents from './UpNextEvents';
 import { HudSessionRecap } from '../session/HudSessionRecap';
 import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
 import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
@@ -861,6 +862,21 @@ export default function TournamentRankingCard({
                 <button onClick={rematch.onSecondary}>{rematch.secondaryLabel}</button>
               )}
             </div>
+          )}
+          {/* UP NEXT (2026-12-31): what this player can enter now in the same
+              club or union. It offers; the tap is the only thing that leaves.
+              Not beside a heads-up rematch, which is its own question. */}
+          {!rematch && result.tournamentId && (
+            <UpNextEvents
+              tournamentId={result.tournamentId}
+              userId={ownsRecap ? (recapViewerId ?? undefined) : undefined}
+              playedPrice={result.buyInAmount}
+              formatPrice={fmt}
+              onOpen={(path) => {
+                dismiss();
+                navigate(path);
+              }}
+            />
           )}
           {/* A knocked-out player only: a winner and an unknown place are asked nothing. */}
           {!qualification && (resultProvisional || (place != null && place > 1)) && (
