@@ -83,6 +83,17 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/** The whole `.sort( ... )` call that opens at `from`, to its own closing parenthesis. */
+function sortCall(source: string, from: number): string {
+  const open = source.indexOf('(', from);
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '(') depth += 1;
+    else if (source[index] === ')' && (depth -= 1) === 0) return source.slice(from, index);
+  }
+  return source.slice(from);
+}
+
 describe('every tournament list is in the shared start order', () => {
   it.each(Object.entries(SURFACES))('%s sorts with the shared module', (file, names) => {
     const source = readFileSync(file, 'utf8');
@@ -105,9 +116,7 @@ describe('every tournament list is in the shared start order', () => {
       const source = readFileSync(file, 'utf8');
       if (!/tournament/i.test(source)) continue;
       const sortsByStart = [...source.matchAll(/\.sort\(/g)].some((match) =>
-        /start_time|startTime|startsAt|startValue|startMs/.test(
-          source.slice(match.index, match.index + 320)
-        )
+        /start_time|startTime|startsAt|startValue|startMs/.test(sortCall(source, match.index))
       );
       if (!sortsByStart) continue;
       if (file in SURFACES || file in NOT_A_TOURNAMENT_LIST) continue;
