@@ -30604,7 +30604,6 @@ function priceHoldemTournamentPreflopAllInCall(
     if (!isTournamentStackPreservationActive(opts) || receiptLook || price.verdict !== 'call') {
       return price;
     }
-    const tCtx = trustedTournamentContext(gs);
     const uncappedBehindCount = built.behind.filter((p) => totalOf(p) / bb >= 8).length;
     const uncappedLiveInPotCount = inPot.filter(
       (p) => p.is_all_in !== true && totalOf(p) > gs.currentBet + 2 * bb
@@ -30619,7 +30618,7 @@ function priceHoldemTournamentPreflopAllInCall(
         committed,
         heroBB: heroTotal / bb,
         maxShoveBB,
-        isSatellite: tCtx?.satellite === true,
+        isSatellite: gs.tournament?.satellite === true,
         allInOrFold: gs.allInOrFold === true,
       })
     ) {
@@ -32540,8 +32539,9 @@ function holdemThreeBettorAllInFourBetReference(
   if (opts.holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange !== true) return decision;
   if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;
   if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return decision;
+  if (gs.tournament?.satellite === true) return decision;
   const publicStage = trustedTournamentContext(gs);
-  if (publicStage?.satellite === true) return decision;
+  if (!publicStage || publicStage.satellite === true) return decision;
   // chips only: near the money the fold is left to the option that prices the pay jump
   if (threeBettorStandsAsideNearTheMoney(publicStage)) return decision;
   const bb = gs.bigBlind;
