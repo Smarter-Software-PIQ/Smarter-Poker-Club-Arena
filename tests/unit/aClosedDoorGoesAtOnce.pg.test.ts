@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migration, type OwnerAlertRoute } from '../helpers/ownerAlertRoute';
-import { installNewest } from '../helpers/newestFunctionText';
 import {
   installHandWatch,
   installMoneyChecks,
@@ -13,8 +12,7 @@ import {
  * and the route production uses. Signing in with Facebook, opening a table and signing in to Club
  * Commander were critical alerts that no page path knew, so the first he could hear was 8 AM.
  */
-const MIGRATION = migration('_a_closed_door_goes_at_once_and_an_unlock_is_read_again.sql');
-const VERSION = '20270101213000';
+const MIGRATION = migration('_a_closed_door_goes_at_once.sql');
 const TABLE = '/api/cron/table-socket-probe';
 const COMMANDER = '/api/internal/login-bridge-probe';
 const json = (value: unknown) => `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
@@ -28,16 +26,6 @@ beforeAll(() => {
   db.sql(migration('_an_alert_never_holds_up_the_write_that_raised_it.sql'));
   db.sql(migration('_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql'));
   db.sql(migration('_a_money_alert_proves_itself_before_it_reaches_the_owner.sql'));
-  // What the recount reads. Its own proof is tests/promo-unlock-rules.law.test.ts.
-  db.sql(`CREATE TABLE IF NOT EXISTS public.rake_attributions (hand_id uuid, player_id uuid, club_id uuid, rake_amount numeric, created_at timestamptz);
-    CREATE TABLE IF NOT EXISTS public.accounting_tournament_fee_sources (club_id uuid, player_id uuid, tournament_id uuid, charged_at timestamptz, source_charge_ledger_id uuid, rake_credit numeric);
-    CREATE TABLE IF NOT EXISTS public.ca_promo_event_fee_consumption_receipts (club_id uuid, player_id uuid, charge_ledger_id uuid, entitlement_id uuid, earned_at timestamptz, gross_fee numeric);
-    CREATE TABLE IF NOT EXISTS public.tournament_refund_entitlements (id uuid, tournament_id uuid);
-    CREATE TABLE IF NOT EXISTS public.ca_promo_cash_hand_clocks (hand_id uuid, accepted_at timestamptz);
-    CREATE TABLE IF NOT EXISTS public.hand_atomic_commits (hand_id uuid, committed_at timestamptz);
-    ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS started_at timestamptz;
-    CREATE FUNCTION public.fn_ca_promo_fee_events(uuid, uuid, timestamptz, timestamptz) RETURNS TABLE (earned_at timestamptz, fee_credit numeric) LANGUAGE sql STABLE AS $$ SELECT now(), 0::numeric WHERE false $$;`);
-  db.sql(installNewest('fn_ca_promo_recount_unlocks', VERSION));
 }, 60_000);
 afterAll(() => db?.stop());
 

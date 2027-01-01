@@ -164,14 +164,7 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
     for (const fullPath of candidatePaths) {
       const content = readFileSync(fullPath, 'utf8');
       if (!content.includes('fn_ca_owner_page_kind')) continue;
-      // A file may define other functions that also take a p_source (the money second
-      // reading does). Their bodies say nothing about what reaches him, so only they are
-      // left out; every other line of the file is still read.
-      const aboutThePages = content.replace(
-        /CREATE OR REPLACE FUNCTION (?!public\.fn_ca_owner_page_kind\b)[\w.]+\s*\([\s\S]*?\bAS (\$\w*\$)[\s\S]*?\1/g,
-        ''
-      );
-      for (const m of aboutThePages.matchAll(/p_source\s*=\s*''?([a-z0-9-]+)''?/g)) {
+      for (const m of content.matchAll(/p_source\s*=\s*''?([a-z0-9-]+)''?/g)) {
         collectedSources.add(m[1]);
       }
     }

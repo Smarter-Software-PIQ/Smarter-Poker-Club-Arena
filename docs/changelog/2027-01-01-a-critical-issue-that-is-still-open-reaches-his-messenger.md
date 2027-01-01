@@ -16,6 +16,4 @@
 
 **What keeps people out goes at once** (20270101213000). The Facebook sign-in check, the check that opens a table and the one that signs in to Club Commander reached nobody at once: no page kind knew them, and what the Open Claw dispatcher calls a page is a row in the operational inbox. They now take the same path as a stopped game, once per episode and with no all-clear. Opening a table is raised after three failures five minutes apart, because two would fire on every engine break. Facebook needs two failures in the same run (World Hub). Each name is first tried in silence for 24 hours, and that day begins at the install: a trial that begins with the first alert would have kept the first closed door from him.
 
-**The 7.44 chips of December 30.** They were sent because nothing could read that check a second time. Since 20261230232826 the recount files that morning's case as a warning. What was left was a critical filed when its comparison fails once, and that still went out at once. The door now reads the recount and its comparison again, out of the installed recount. The limit is unchanged.
-
 **A proof that failed at random.** `test-a-tournament-counts-in-the-week-it-starts.py` took its clubs' numbers from the column default, a random five digit number, and a club that drew a taken one was dropped without an error. They are numbered now.
