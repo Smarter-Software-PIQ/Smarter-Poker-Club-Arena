@@ -35,15 +35,16 @@ jobs:
           set -euo pipefail
           docker run -d --name plc-db -e POSTGRES_PASSWORD=plc-only supabase/postgres:17.6.1.063 \
             postgres -D /etc/postgresql >/dev/null
-          # While the image installs itself, its server answers on the socket only and
-          # its roles already exist. Started then, the fixtures ran beside that install
-          # and one failed on a relation it was replacing (2027-01-01). The finished
-          # server is the first one that answers on the network address.
-          for _ in $(seq 1 60); do
-            docker exec plc-db pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break
-            sleep 2
-          done
-          docker exec plc-db pg_isready -U postgres -h 127.0.0.1
+          # While the image installs itself, its server already answers and its roles
+          # exist. Started then, the fixtures ran beside that install and one failed on
+          # a relation it was replacing (2027-01-01). Wait until the image says the
+          # install is complete and the finished server answers on the network address.
+          ready() {
+            grep -q 'PostgreSQL init process complete' <<<"$(docker logs plc-db 2>&1)" &&
+              docker exec plc-db pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1
+          }
+          for _ in $(seq 1 60); do ready && break; sleep 2; done
+          ready || { echo "::error::the database image never finished installing"; docker logs --tail 40 plc-db; exit 1; }
           docker exec -e PGPASSWORD=plc-only plc-db psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -Atc \
             "select 1 from pg_roles where rolname='service_role'" | grep -qx 1
           docker exec -e PGPASSWORD=plc-only plc-db psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -qc \
