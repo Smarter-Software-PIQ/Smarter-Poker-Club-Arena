@@ -49,6 +49,9 @@ AS $function$
             AND (s.config->>'buyIn')::numeric = tk.value));
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_value_ticket_price_is_retired(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_value_ticket_price_is_retired(uuid) TO service_role;
+
 -- The door and the ticket guard stop waiting for the old event to close.
 DO $patch$
 DECLARE
