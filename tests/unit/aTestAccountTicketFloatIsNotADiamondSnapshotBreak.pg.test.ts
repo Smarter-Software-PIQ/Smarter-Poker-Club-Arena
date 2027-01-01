@@ -101,6 +101,7 @@ describe("a test account's diamond-value ticket float is not a Diamond snapshot 
         uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, text, boolean, jsonb
       ) RETURNS void LANGUAGE sql AS $$
         INSERT INTO public.test_incidents VALUES ('drift', $3, $5) $$;
+      ${functionNow('fn_ca_arena_fixture_diamonds').text};
       ${functionNow(NAME, FILE).text};
       REVOKE ALL ON FUNCTION public.${NAME}() FROM PUBLIC;
       GRANT EXECUTE ON FUNCTION public.${NAME}() TO service_role;`);

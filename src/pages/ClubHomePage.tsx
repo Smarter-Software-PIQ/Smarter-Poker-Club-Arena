@@ -217,7 +217,7 @@ import { ClubLobbyDesignProvider } from '../components/lobby/ClubLobbyDesignProv
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
-import '../components/lobby/TriviaLiveBanner.css';
+import '../components/lobby/ClubPromotionsPill.css';
 import '../components/lobby/ClubMembershipCard.css';
 import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
@@ -6643,10 +6643,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             counts and working Join buttons for a platform that is
             deliberately standing still. Renders nothing outside a break. */}
           <MaintenanceBreakBanner />
-          {/* LIGHTNING PRIME TIME (Dan 2026-12-17, 5 PM-11 PM Chicago): the
-            server names the running Lightning games and their live counts;
-            one tap opens the same door a Lightning card opens. Renders
-            nothing outside the window or when no game is running. */}
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner
