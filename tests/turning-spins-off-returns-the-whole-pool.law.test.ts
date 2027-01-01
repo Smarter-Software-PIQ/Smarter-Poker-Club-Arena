@@ -7,8 +7,9 @@
  * as they are. Every chip that moves is in the journal once.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { newestFunction } from './helpers/promoRulesToday';
 import type { PromoStory } from './helpers/promoStory';
-import { ask, MEMBER_CLUB, OWN, OWNER, UNION, unionFence } from './helpers/unionFence';
+import { ask, given, MEMBER_CLUB, OWN, OWNER, UNION, unionFence } from './helpers/unionFence';
 
 let then: PromoStory;
 let s: PromoStory;
@@ -21,9 +22,6 @@ afterAll(() => {
   s?.stop();
 });
 
-/** Chips put where they are before the case begins, with nothing in the journal. */
-const given = (chips: string) =>
-  `set local session_replication_role = replica; ${chips} set local session_replication_role = origin;`;
 const pool = (
   balance: number,
   seed: number,
@@ -52,27 +50,95 @@ describe('turning Spins off', () => {
     ],
     ['lost a little', 198.8, 200, "'chip_treasury'", '198.8|200|0|0|0', '0.0|0|198.8|0|198.8'],
     ['owes nothing and holds winnings', 75, 0, 'null', '75|0|0|0|0', '0|0|75|0|75'],
-    ['was seeded from promo', 230, 200, "'promo_balance'", '30|0|0|200|200', '0|0|30|200|230'],
   ])('a pool that %s comes home whole', (_what, balance, seed, wallet, was, is) => {
     const num = (line?: string) => line?.split('|').map(Number);
     expect(num(ask(then, off(pool(balance, seed, wallet)), SEEN))).toEqual(num(was));
     expect(num(ask(s, off(pool(balance, seed, wallet)), SEEN))).toEqual(num(is));
   });
 
-  it('a pool with a Spin running keeps its chips until the Spin ends', () => {
-    const live = `insert into tournaments(id, club_id, tournament_type, status) values (gen_random_uuid(), ${OWN}, 'SPIN', 'RUNNING');`;
-    expect(ask(s, off(pool(1250, 200) + live), SEEN)).toBe('1250|200|0|0|0');
-    const again = `${off(pool(1250, 200) + live)} update tournaments set status = 'COMPLETED' where tournament_type = 'SPIN'; select fn_spin_deactivate(${OWN}, ${OWNER});`;
-    expect(ask(s, again, SEEN)).toBe('0|0|1250|0|1250');
+  it('a seed from promo goes back to promo, and the ledger says so', () => {
+    const promo = off(pool(230, 200, "'promo_balance'"));
+    // The journal row named the club bank, so the ledger check refused the whole command.
+    expect(() => ask(then, promo, SEEN)).toThrow(
+      /balance_moved_without_its_ledger_row account=promo_wallet/
+    );
+    expect(ask(s, promo, SEEN)).toBe('0|0|30|200|230');
   });
 
-  it("a union's pool is as it was: the seed comes back, the winnings stay", () => {
-    const union = `${given(
-      pool(1250, 200, "'chip_balance'", UNION) +
-        `insert into union_wallets(union_id) values (${UNION});`
-    )} select fn_spin_deactivate(${MEMBER_CLUB}, ${OWNER});`;
-    const seen = `select p.balance || '|' || w.chip_balance from spin_bonus_pools p join union_wallets w on w.union_id = p.club_id where p.club_id = ${UNION}`;
-    expect(ask(then, union, seen)).toBe('1050|200');
-    expect(ask(s, union, seen)).toBe('1050|200');
+  /** The engine keeps about eight Spins open for a club, with nobody in them. */
+  const waiting = (n: number, status = 'REGISTERING') =>
+    `insert into tournaments(id, club_id, tournament_type, status) select gen_random_uuid(), ${OWN}, 'SPIN', '${status}' from generate_series(1, ${n});`;
+  const entered = `insert into tournament_players(tournament_id, user_id) select id, ${OWNER} from tournaments where tournament_type = 'SPIN' and status = 'REGISTERING' order by id limit 1;`;
+  const LEFT = `select count(*) from tournaments where tournament_type = 'SPIN' and status <> 'CANCELLED'`;
+
+  it('the Spins nobody has entered are closed first, and counted as running before', () => {
+    expect(ask(then, off(pool(200, 200) + waiting(8)), SEEN)).toBe('200|200|0|0|0');
+    expect(ask(s, off(pool(200, 200) + waiting(8)), SEEN)).toBe('0|0|200|0|200');
+    expect(ask(s, off(pool(200, 200) + waiting(8)), LEFT)).toBe('0');
+  });
+
+  it('the command the page sends does the same, once', () => {
+    const command = `fn_spin_owner_command('${'c'.repeat(8)}-0000-4000-8000-000000000001', ${OWN}, ${OWN}, ${OWNER}, 'deactivate')`;
+    const setup = given(pool(200, 200) + waiting(8));
+    expect(ask(s, `${setup} select ${command}; select ${command};`, SEEN)).toBe('0|0|200|0|200');
+  });
+
+  it('a Spin with a player in it is not touched, and the pool waits for it', () => {
+    for (const games of [waiting(3) + entered, waiting(2) + waiting(1, 'RUNNING')]) {
+      expect(ask(s, off(pool(1250, 200) + games), SEEN)).toBe('1250|200|0|0|0');
+      expect(ask(s, off(pool(1250, 200) + games), LEFT)).toBe('1');
+    }
+  });
+
+  it("a union's pool is as it was: the seed comes back, the winnings and the games stay", () => {
+    const union = (wallet: string) =>
+      `${given(
+        pool(1250, 200, `'${wallet}'`, UNION) +
+          `insert into union_wallets(union_id) values (${UNION});`
+      )} select fn_spin_deactivate(${MEMBER_CLUB}, ${OWNER});`;
+    const seen = (wallet: string) =>
+      `select p.balance || '|' || w.${wallet} from spin_bonus_pools p join union_wallets w on w.union_id = p.club_id where p.club_id = ${UNION}`;
+    expect(ask(then, union('chip_balance'), seen('chip_balance'))).toBe('1050|200');
+    expect(ask(s, union('chip_balance'), seen('chip_balance'))).toBe('1050|200');
+    // Its promo wallet is another account than its bank, and was refused the same way.
+    expect(() => ask(then, union('promo_wallet'), seen('promo_wallet'))).toThrow(/REFUSED/);
+    expect(ask(s, union('promo_wallet'), seen('promo_wallet'))).toBe('1050|200');
+    const games = given(
+      `insert into tournaments(id, club_id, tournament_type, status) values (gen_random_uuid(), ${MEMBER_CLUB}, 'SPIN', 'REGISTERING');`
+    );
+    expect(ask(s, games + union('chip_balance'), LEFT)).toBe('1');
+    expect(ask(s, games + union('chip_balance'), seen('chip_balance'))).toBe('1250|0');
+  });
+
+  /** Committed for real, because the pool comes home when the finished game commits. */
+  const finish = (club: string, before = '') => {
+    s.play(
+      `begin; ${given(
+        `${before} delete from tournaments; delete from tournament_players;
+       update clubs set chip_treasury = 0, promo_balance = 0 where id = ${OWN};
+       delete from chip_ledger; ${pool(1250, 200)} ${waiting(1, 'RUNNING')} ${waiting(1, 'RUNNING')}`
+      )} commit;`
+    );
+    s.play(`begin; select fn_spin_deactivate(${OWN}, ${OWNER}); commit;`);
+    const one = `update tournaments set status = 'COMPLETED' where id = (select id from tournaments where club_id = ${club} and status = 'RUNNING' order by id limit 1);`;
+    const pools = () => s.play(SEEN);
+    const halfway = (s.play(`begin; ${one} commit;`), pools());
+    s.play(`begin; ${one} commit;`);
+    return [halfway, pools()];
+  };
+
+  it('a waiting pool comes home by itself when the last Spin ends, and not before', () => {
+    expect(finish(OWN)).toEqual(['1250|200|0|0|0', '0|0|1250|0|1250']);
+  });
+
+  it("a return the ledger refuses undoes only itself: the players' game stays finished", () => {
+    const real = newestFunction('smarter_private.spin_pool_goes_home');
+    s.play(real.replace("ELSE 'club_treasury' END,", "ELSE 'promo_wallet' END,"));
+    try {
+      expect(finish(OWN)).toEqual(['1250|200|0|0|0', '1250|200|0|0|0']);
+      expect(s.play(`select count(*) from tournaments where status = 'COMPLETED'`)).toBe('2');
+    } finally {
+      s.play(real);
+    }
   });
 });

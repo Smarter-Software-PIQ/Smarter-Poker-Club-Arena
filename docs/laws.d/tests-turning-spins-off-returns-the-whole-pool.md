@@ -1,3 +1,3 @@
 # tests/turning-spins-off-returns-the-whole-pool.law.test.ts
 
-Turning Spins off gives a club in no union its whole pool, seed and winnings, also when the pool is below its seed: the seed to the wallet it came from and the rest to the club bank, each in the journal once. A running Spin keeps the chips until it ends, and a union's pool is as it was. Each case is played first as production was on 2027-01-01.
+Turning Spins off in a club in no union cancels the Spins nobody has entered, then returns the whole pool: the seed to the wallet it came from, promo included, and the winnings to the club bank, each with its own journal row that the real ledger check accepts. A Spin with a player in it is left alone and the pool comes home by itself when the last one ends. A return the ledger refuses undoes only itself, never the finished game. A union's pool, its winnings and its games are as they were. Each case is played first as production was on 2027-01-01.

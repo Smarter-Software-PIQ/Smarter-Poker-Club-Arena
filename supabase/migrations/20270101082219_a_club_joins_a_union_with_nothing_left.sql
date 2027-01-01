@@ -11,6 +11,8 @@
 -- chip_pool) and says in plain words what to do, in order. The same check runs when a union_clubs
 -- row is changed to name another club or union. clubs.union_id follows a membership: it cannot name
 -- a union the club has no union_clubs row in.
+-- The check also counts prize money an event still owes and waits for a hand that is still settling.
+-- A join takes the club's settlement lane first, so its clean-up can cancel more than one waiting game.
 -- WHO IS TOUCHED. No club in a union: a rate change, and the same pair written again, pass without
 -- a check, and no row is written by this file. On 2027-01-01 no club that could join was refused
 -- by this: every club with a Spins pool also held chips that were counted already.
@@ -19,8 +21,8 @@
 -- Horses keep their chips (Dan, 2026-08-26): their wallets, cashouts and tickets never block.
 -- @replaces-md5: public.fn_club_union_join_blockers(uuid)=1231e7223d37d07fa5f50d4501418acc
 -- @replaces-md5: public.fn_enforce_club_enters_union_empty()=e9364155aefe5105d8e2ac9bcfecdd9b
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '2ea958802502756430d752d4815c4c4a'
--- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '4496b9f54ead125efac47c77e1035644'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = 'b3507d80364428c345a62486c844e99b'
+-- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '4198827f6b92e241dbd88f4a54c0196e'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_union_needs_its_membership()'::regprocedure)) = 'e113d8fdfe430ebda03f11cef58a1c94'
 -- @live-proof: (SELECT count(*) FROM pg_trigger WHERE tgenabled = 'O' AND ((tgrelid = 'public.union_clubs'::regclass AND tgname = 'trg_club_enters_a_union_empty' AND tgtype = 23) OR (tgrelid = 'public.clubs'::regclass AND tgname = 'trg_club_union_needs_its_membership' AND tgtype = 23))) = 2
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_union_join_blockers(uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_club_union_join_blockers(uuid)','EXECUTE') AND has_function_privilege('service_role','public.fn_club_union_join_blockers(uuid)','EXECUTE')
@@ -66,6 +68,8 @@ DECLARE
   v_tickets_n   int     := 0;
   v_insurance   numeric := 0;
   v_other       numeric := 0;
+  v_prizes      numeric := 0;
+  v_hands       int     := 0;
   v_total       numeric := 0;
   v_steps       text[]  := '{}';
 BEGIN
@@ -146,12 +150,31 @@ BEGIN
     LEFT JOIN profiles p ON p.id = k.holder_id
    WHERE k.club_id = p_club_id AND k.status = 'issued' AND NOT COALESCE(p.is_horse, false);
 
+  -- Prize money an event of this club still owes, and prize money the club set aside for a leaderboard.
+  SELECT COALESCE(SUM(COALESCE(e.prize_balance, 0) + COALESCE(e.bounty_balance, 0) + COALESCE(e.fee_balance, 0)), 0)
+    INTO v_prizes
+    FROM tournament_escrow e JOIN tournaments t ON t.id = e.tournament_id
+   WHERE t.club_id = p_club_id;
+  v_prizes := v_prizes + COALESCE((SELECT SUM(o.leaderboard_seed_remaining) FROM club_opening_setups o WHERE o.club_id = p_club_id), 0);
+
+  -- A hand whose money has not all landed. What it still moves is not a balance yet, so it is a count.
+  SELECT (SELECT COUNT(*) FROM cash_rake_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
+       + (SELECT COUNT(*) FROM hand_bank_obligation_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
+       + (SELECT COUNT(*) FROM hand_wallet_return_pending w WHERE w.club_id = p_club_id)
+    INTO v_hands;
+
   v_total := v_treasury + v_club_promo + v_people + v_agents + v_felt + v_bbj
-           + v_spins + v_waiting + v_tickets + v_insurance + v_other;
+           + v_spins + v_waiting + v_tickets + v_insurance + v_other + v_prizes;
 
   -- What to do, in the order that works: players first, the club's own money last.
   IF v_felt <> 0 THEN
     v_steps := v_steps || format('%s Chips Are On Your Tables. Ask Every Player To Leave, Then Close The Tables.', to_char(v_felt, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_hands > 0 THEN
+    v_steps := v_steps || 'The Last Hand Is Still Being Settled. Try Again In A Minute.'::text;
+  END IF;
+  IF v_prizes <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are Prize Money Not Paid Yet. Finish Or Cancel The Events That Owe It.', to_char(v_prizes, 'FM999,999,999,990.00'));
   END IF;
   IF v_waiting <> 0 THEN
     v_steps := v_steps || format('%s Chips Are In Cash Outs Waiting For An Answer. Approve Or Decline Each One.', to_char(v_waiting, 'FM999,999,999,990.00'));
@@ -177,7 +200,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'club_id',         p_club_id,
-    'is_empty',        (v_total = 0),
+    'is_empty',        (v_total = 0 AND v_hands = 0),
     'total',           v_total,
     'club_treasury',   v_treasury,
     'club_promo',      v_club_promo,
@@ -198,6 +221,9 @@ BEGIN
     'ticket_count',    v_tickets_n,
     'insurance_bank',  v_insurance,
     'other_stores',    v_other,
+    'prizes_owed',     v_prizes,
+    'hands_settling',  v_hands,
+    'rake_this_week',  smarter_private.club_rake_recorded(p_club_id, NULL, public.fn_union_week_start(now()), 'infinity'),
     'steps',           to_jsonb(v_steps)
   );
 END;
@@ -222,9 +248,19 @@ BEGIN
     IF NEW.club_id IS NOT DISTINCT FROM OLD.club_id AND NEW.union_id IS NOT DISTINCT FROM OLD.union_id THEN
       RETURN NEW;
     END IF;
-  ELSIF EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.club_id = NEW.club_id AND uc.union_id = NEW.union_id) THEN
-    RETURN NEW;
+  ELSE
+    -- Held until this commits, so the membership cannot end while it is taken as read.
+    PERFORM 1 FROM public.union_clubs uc
+     WHERE uc.club_id = NEW.club_id AND uc.union_id = NEW.union_id FOR SHARE;
+    IF FOUND THEN
+      RETURN NEW;
+    END IF;
   END IF;
+
+  -- THE CLUB'S OWN LANE, BEFORE ANY ROW. The next step of a join cancels the games nobody has
+  -- entered. Each cancellation took one event's lane and the second was refused inside the first
+  -- (CANCELLATION_EVENT_AUTHORITY_INCOMPLETE), so a club with two waiting games could not join.
+  PERFORM public.fn_ca_lock_settlement_lane_for_club(NEW.club_id);
 
   -- Match the mint's row lock before checking the balances the union receives.
   -- @lifecycle-exclusive-lock: nothing may reach the club's balances between this check and the join.
@@ -296,11 +332,11 @@ GRANT EXECUTE ON FUNCTION public.fn_club_union_needs_its_membership() TO service
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM '2ea958802502756430d752d4815c4c4a' THEN
+     IS DISTINCT FROM 'b3507d80364428c345a62486c844e99b' THEN
     RAISE EXCEPTION 'FENCE_POSTIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure))
-     IS DISTINCT FROM '4496b9f54ead125efac47c77e1035644' THEN
+     IS DISTINCT FROM '4198827f6b92e241dbd88f4a54c0196e' THEN
     RAISE EXCEPTION 'FENCE_POSTIMAGE_MISMATCH: public.fn_enforce_club_enters_union_empty()';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_union_needs_its_membership()'::regprocedure))
