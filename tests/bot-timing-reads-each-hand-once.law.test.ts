@@ -17,6 +17,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { installNewest } from './helpers/newestFunctionText';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -163,6 +164,8 @@ beforeAll(() => {
   psql(HOURS);
   slowHours = slowRuns(2);
   psql(NEW);
+  // And the body a later migration leaves, so a rewrite that loses the progress is refused here.
+  psql(installNewest('detect_bot_timing_v2'));
   psql(`DO $$ BEGIN EXECUTE replace(replace(pg_get_functiondef(
     'public.detect_bot_timing_v2(timestamptz,timestamptz,integer)'::regprocedure),
     'public.detect_bot_timing_v2', 'public.new_everyone'), 'std_ms < 150', 'std_ms < 1e9'); END $$;`);
