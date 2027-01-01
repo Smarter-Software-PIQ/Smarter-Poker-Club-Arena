@@ -70,7 +70,7 @@ export default function ClubShowLocationsSwitch({ clubId }: { clubId: string }) 
               : shown === null
                 ? 'Checking Current Setting'
                 : shown
-                  ? 'Player Management Shows Which Page Each Online Member Is On'
+                  ? 'Player Management And The Agent Desk Show Which Page Each Online Member Is On'
                   : 'No Member Location Is Shown To Anyone In This Club'}
           </span>
         </div>

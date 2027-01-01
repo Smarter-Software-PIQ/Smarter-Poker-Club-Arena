@@ -613,7 +613,7 @@ export const rpcFixtures: Record<string, unknown> = {
         ['m-4', 'KingFish', 'owner', null, '1', '4846.18', false, true, 0],
         ['m-3', 'JoeMama', 'player', 'KingFish', '1038669', '30.50', false, true, 0],
         ['m-5', 'jddev81', 'player', 'ChrisMorgan21', '1041980', '27.06', false, true, 0],
-        ['m-10', 'AcesUpAnna', 'player', 'ChrisMorgan21', '1043310', '0.00', false, true, 0],
+        ['m-10', 'AcesAnna', 'player', 'ChrisMorgan21', '1043310', '0.00', false, true, 0],
         ['m-6', 'iwishudcall', 'player', 'KingFish', '1044834', '0.00', false, false, 5],
         ['m-11', 'NitNate', 'player', 'KingFish', '1039004', '64.20', false, false, 190],
       ] as const
