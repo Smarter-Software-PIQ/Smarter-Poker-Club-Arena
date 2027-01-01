@@ -305,6 +305,10 @@
     "smarter_private.weekly_payout_owner_notify_tick": {
       "kind": "money_past_the_door",
       "why": "Monday milestones, one of them that invoices differ from club data."
+    },
+    "smarter_private.empty_club_nudge_tick": {
+      "kind": "business",
+      "why": "Tells an owner once that the club has no players yet, and him where new clubs stall. No money."
     }
   }
 }
