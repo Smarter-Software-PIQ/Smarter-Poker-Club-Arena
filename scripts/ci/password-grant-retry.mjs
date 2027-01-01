@@ -104,6 +104,21 @@ export async function fetchPasswordGrantWithRetry({
   }
 }
 
+/** True only for the password sign-in itself, never a token refresh or any other request. */
+export function isPasswordGrantRequest(input) {
+  try {
+    const url = new URL(typeof input === 'string' ? input : (input?.href ?? input?.url ?? ''));
+    return url.pathname.endsWith('/auth/v1/token') && url.searchParams.get('grant_type') === 'password';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A Supabase client sends every request through this function. Only the password sign-in is
+ * retried or rewritten: a write that was answered late or with a 5xx may have happened, so
+ * sending it again is not safe (alert 371597, 2027-01-01).
+ */
 export function createPasswordGrantFetchMjs({
   fetchImpl = globalThis.fetch,
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -111,6 +126,7 @@ export function createPasswordGrantFetchMjs({
   requestTimeoutMs = 20_000,
 } = {}) {
   return async (input, init) => {
+    if (!isPasswordGrantRequest(input)) return fetchImpl(input, init);
     for (let attempt = 0; ; attempt += 1) {
       let res;
       try {
