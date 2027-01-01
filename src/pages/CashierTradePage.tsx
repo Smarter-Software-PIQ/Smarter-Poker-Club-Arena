@@ -125,14 +125,18 @@ import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
 import '../components/club/PlayerCards.css';
 import { useClubLiveSeats, useLoadedPresence } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import {
+  WATCH_CLOSED_MESSAGE,
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
   watchMemberTable,
 } from '../components/club/watchMemberTable';
+const NO_CARD_LOCATIONS: OnlineLocations = new Map();
 import { clubLevel, roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
@@ -3355,6 +3359,17 @@ function CashierTradeWorkspace() {
   const { openMessage, composer } = usePlayerMessage(user?.id, clubUuid);
   const cardSeats = useClubLiveSeats(cardClub);
   const cardPresence = useLoadedPresence(cardClub ? visibleIds : []);
+  /* Where each listed member is (2026-12-31): it rides in the live answer
+     this page already watches for its table strips, so it costs no request.
+     A club that hides locations answers none. */
+  const [cardLocations, setCardLocations] = useState<OnlineLocations>(NO_CARD_LOCATIONS);
+  useEffect(() => {
+    setCardLocations(NO_CARD_LOCATIONS);
+    if (!cardClub) return;
+    return watchClubOnlineLocations(cardClub, (answer, showLocations) =>
+      setCardLocations(showLocations ? answer : NO_CARD_LOCATIONS)
+    );
+  }, [cardClub]);
   const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
   const cardWeek = useScopedRosterWinLoss(
     cardClub,
@@ -3380,7 +3395,11 @@ function CashierTradeWorkspace() {
       watching.current = null;
     };
   }, [user?.id, clubParam, cardClub, tab]);
-  const watchRecipient = async (table: LiveSeat, row: Pick<DownlineRow, 'userId' | 'name'>) => {
+  const watchRecipient = async (
+    table: Pick<LiveSeat, 'table_id' | 'tournament_id'>,
+    row: Pick<DownlineRow, 'userId' | 'name'>,
+    leftMessage: string = WATCH_LEFT_MESSAGE
+  ) => {
     if (!cardClub || !user?.id) {
       toast.error(WATCH_ERROR_MESSAGE);
       return;
@@ -3402,7 +3421,7 @@ function CashierTradeWorkspace() {
       );
       if (!watchCurrent()) return;
       if (result.status === 'left') {
-        toast.error(WATCH_LEFT_MESSAGE);
+        toast.error(leftMessage);
         recheckClubLiveSeats(cardClub);
       } else if (result.status === 'refused') toast.error(result.message);
       else if (result.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
@@ -7488,6 +7507,11 @@ function CashierTradeWorkspace() {
                     const hasResults =
                       playerValue !== null && !!week && !!today && week.fees !== undefined;
                     const table = cardClub && cardSeats.byUser.get(r.userId)?.[0];
+                    const reported = cardClub ? cardLocations.get(r.userId) : undefined;
+                    const where =
+                      !table && reported?.online && cardPresence.get(r.userId)
+                        ? reported
+                        : undefined;
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -7584,6 +7608,22 @@ function CashierTradeWorkspace() {
                           <PlayerTableButton
                             table={table}
                             onWatch={() => void watchRecipient(table, r)}
+                          />
+                        ) : where ? (
+                          /* A watcher is not seated at the table, so the door
+                             is asked about the table alone. */
+                          <PlayerLocationStrip
+                            location={where}
+                            onWatch={
+                              where.tableId
+                                ? () =>
+                                    void watchRecipient(
+                                      { table_id: where.tableId as string, tournament_id: null },
+                                      { userId: '', name: '' },
+                                      WATCH_CLOSED_MESSAGE
+                                    )
+                                : undefined
+                            }
                           />
                         ) : null}
                         {cardClub && !r.isSelf ? (

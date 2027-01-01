@@ -39,19 +39,43 @@ import {
 } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import {
-  currentLocationLabel,
+  type MemberLocation,
   type OnlineLocations,
   watchClubOnlineLocations,
 } from '../lib/clubOnlineLocations';
+import {
+  ATTENTION_LABEL,
+  ATTENTION_TONE,
+  attentionFlags,
+  attentionFromKey,
+  attentionKey,
+} from '../lib/rosterAttention';
+import {
+  LIVE_FILTERS,
+  LIVE_FILTER_LABEL,
+  SESSION_SORT_LABEL,
+  type LiveFilter,
+  type SessionSort,
+  cashRollup,
+  filterByLive,
+  liveFilterCounts,
+  orderBySessionResult,
+  resultTone,
+  seenParts,
+  seenWithLastLocation,
+} from '../lib/rosterLiveView';
 import LiveNowStrip from '../components/club/LiveNowStrip';
+import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
 import {
+  WATCH_CLOSED_MESSAGE,
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
   watchMemberTable,
 } from '../components/club/watchMemberTable';
 import { useSharedMinuteTick } from '../hooks/useSharedMinuteTick';
+import { useJustSatClock } from '../hooks/useJustSatClock';
 import { lastSeenIsWithinADay, memberLastSeenLabel } from '../utils/memberLastSeen';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
@@ -236,6 +260,12 @@ export const REALTIME_INTERRUPTION_NOTICE_MS = 10_000;
 /** The roster rows are never selectable here; one stable handler keeps memo(MemberRow) whole. */
 const NO_SELECTION = () => {};
 const NO_LOCATIONS: OnlineLocations = new Map();
+const NO_ATTENTION: ReadonlyMap<string, string> = new Map();
+const SESSION_SORTS = Object.keys(SESSION_SORT_LABEL) as SessionSort[];
+const chipFigure = (value: number): string =>
+  value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signedChipFigure = (value: number): string =>
+  (value > 0 ? '+' : value < 0 ? '-' : '') + chipFigure(Math.abs(value));
 type SummaryFreshness = 'loading' | 'fresh' | 'stale' | 'failed';
 type RosterLoadOptions = { forceSummary?: boolean; preserveWindow?: boolean };
 
@@ -378,8 +408,45 @@ export default function ClubMembersPage() {
   useEffect(() => {
     setOnlineLocations(NO_LOCATIONS);
     if (!resolvedClubId || !directoryAvailable) return;
-    return watchClubOnlineLocations(resolvedClubId, setOnlineLocations);
+    // A club whose owner turned locations off answers an empty map, so
+    // nothing about where a member is reaches a card.
+    return watchClubOnlineLocations(resolvedClubId, (answer, showLocations) =>
+      setOnlineLocations(showLocations ? answer : NO_LOCATIONS)
+    );
   }, [resolvedClubId, directoryAvailable]);
+  /* WHO NEEDS A LOOK, AND THE LIVE KEYS (2026-12-31). Read from what the page
+     already holds (src/lib/rosterAttention.ts, src/lib/rosterLiveView.ts):
+     nothing is requested, sent or saved. The keys and the session sort work
+     on the loaded rows only; the server cursor is untouched. */
+  const attentionNow = useJustSatClock(liveSeats.seats);
+  const attention = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const member of members) {
+      const state = liveStates.get(member.user_id);
+      const flags = attentionFlags({
+        tables: state?.tables ?? [],
+        location:
+          state && !state.seated && state.online ? onlineLocations.get(member.user_id) : undefined,
+        wallet: member.player_wallet,
+        canViewFinancials: member.can_view_financials === true,
+        now: attentionNow,
+      });
+      if (flags.length) out.set(member.user_id, attentionKey(flags));
+    }
+    return out.size ? out : NO_ATTENTION;
+  }, [members, liveStates, onlineLocations, attentionNow]);
+  const [liveFilter, setLiveFilter] = useState<LiveFilter | null>(null);
+  const [sessionSort, setSessionSort] = useState<SessionSort | null>(null);
+  const liveCounts = useMemo(
+    () => liveFilterCounts(members, liveStates, attention),
+    [members, liveStates, attention]
+  );
+  const shownMembers = useMemo(() => {
+    const kept = filterByLive(orderedMembers, liveFilter, liveStates, attention);
+    return sessionSort && !searchQuery.trim()
+      ? orderBySessionResult(kept, liveStates, sessionSort)
+      : (kept as RosterMember[]);
+  }, [orderedMembers, liveFilter, liveStates, attention, sessionSort, searchQuery]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -1406,7 +1473,7 @@ export default function ClubMembersPage() {
     scheduleStructuralRefresh,
   ]);
 
-  const virtual = useRosterWindow(orderedMembers, {
+  const virtual = useRosterWindow(shownMembers, {
     itemHeight: rowHeight,
     viewportHeight: 696,
     buffer: 5,
@@ -1447,7 +1514,7 @@ export default function ClubMembersPage() {
     const screenRows = Math.ceil(viewportHeight / rowHeight);
     const pixelRows = Math.ceil((position.viewportTop + viewportHeight) / rowHeight);
     const players = position.players ?? [];
-    const anchor = rosterAnchorIndex(orderedMembers, players);
+    const anchor = rosterAnchorIndex(shownMembers, players);
     // Far enough for the saved player and a screen below them. While they are
     // missing keep reading, but never past the depth the list was left at.
     const requiredRows = anchor ? anchor.index + screenRows : pixelRows;
@@ -1483,7 +1550,7 @@ export default function ClubMembersPage() {
     loadedQuery,
     loading,
     members.length,
-    orderedMembers,
+    shownMembers,
     restoreVirtual,
     rowHeight,
     searchQuery,
@@ -1606,8 +1673,12 @@ export default function ClubMembersPage() {
     },
     [watchScope]
   );
-  const watchTable = useCallback(
-    async (table: LiveSeat, member: { userId: string; name: string }) => {
+  const runWatch = useCallback(
+    async (
+      table: Pick<LiveSeat, 'table_id' | 'tournament_id'>,
+      member: { userId: string; name: string },
+      leftMessage: string
+    ) => {
       if (pendingWatch.current === watchScope) {
         toast.info('Checking Table Access');
         return;
@@ -1618,7 +1689,7 @@ export default function ClubMembersPage() {
       try {
         const outcome = await watchMemberTable(navigate, table, member, isCurrent);
         if (outcome.status === 'left') {
-          toast.error(WATCH_LEFT_MESSAGE);
+          toast.error(leftMessage);
           if (resolvedClubId) recheckClubLiveSeats(resolvedClubId);
         } else if (outcome.status === 'refused') toast.error(outcome.message);
         else if (outcome.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
@@ -1627,6 +1698,23 @@ export default function ClubMembersPage() {
       }
     },
     [navigate, resolvedClubId, toast, watchScope]
+  );
+  const watchTable = useCallback(
+    (table: LiveSeat, member: { userId: string; name: string }) =>
+      runWatch(table, member, WATCH_LEFT_MESSAGE),
+    [runWatch]
+  );
+  /* A member who is WATCHING a table is not seated at it, so the same door
+     (fn_get_table_watch_access) is asked about the table alone: no seated
+     member is named, and the viewer's own right to watch still decides. */
+  const watchLocationTable = useCallback(
+    (tableId: string) =>
+      void runWatch(
+        { table_id: tableId, tournament_id: null },
+        { userId: '', name: '' },
+        WATCH_CLOSED_MESSAGE
+      ),
+    [runWatch]
   );
 
   const openMember = useCallback(
@@ -1893,6 +1981,26 @@ export default function ClubMembersPage() {
             )}
           </div>
         }
+        <div className="arena-switch members-live-keys" role="group" aria-label="Live Views">
+          {LIVE_FILTERS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              data-live-key={value}
+              data-flagged={value === 'attention' && liveCounts.attention > 0 ? '' : undefined}
+              disabled={!workspaceReady || (liveCounts[value] === 0 && liveFilter !== value)}
+              aria-pressed={liveFilter === value}
+              aria-label={`${LIVE_FILTER_LABEL[value]}, ${liveCounts[value].toLocaleString()}`}
+              onClick={() => {
+                setLiveFilter(liveFilter === value ? null : value);
+                resetVirtual();
+              }}
+            >
+              <b>{liveCounts[value].toLocaleString()}</b>
+              <span>{LIVE_FILTER_LABEL[value]}</span>
+            </button>
+          ))}
+        </div>
         {(loadSlow ||
           connectionState === 'offline' ||
           connectionState === 'stale' ||
@@ -1955,9 +2063,10 @@ export default function ClubMembersPage() {
         <button
           type="button"
           className="members-group-role"
-          aria-pressed={!searchQuery.trim() && sortKey === 'hierarchy'}
+          aria-pressed={!searchQuery.trim() && !sessionSort && sortKey === 'hierarchy'}
           disabled={!workspaceReady || Boolean(searchQuery.trim())}
           onClick={() => {
+            setSessionSort(null);
             if (sortKey === 'hierarchy') {
               setSortKey(sortBeforeGroupingRef.current ?? DEFAULT_ROSTER_SORT);
               return;
@@ -1988,18 +2097,36 @@ export default function ClubMembersPage() {
         )}
         <label className="members-sort">
           <span className="members-sort__label" aria-hidden="true">
-            {searchQuery.trim() ? 'Matches' : SORT_LABEL[sortKey]}
+            {searchQuery.trim()
+              ? 'Matches'
+              : sessionSort
+                ? SESSION_SORT_LABEL[sessionSort]
+                : SORT_LABEL[sortKey]}
           </span>
           <select
             aria-label="Sort Players"
             disabled={!workspaceReady || Boolean(searchQuery.trim())}
-            value={searchQuery.trim() ? 'search' : sortKey}
-            onChange={(event) => setSortKey(event.target.value as RosterSort)}
+            value={searchQuery.trim() ? 'search' : sessionSort ? `session:${sessionSort}` : sortKey}
+            onChange={(event) => {
+              /* Biggest Loss and Biggest Win re-order the loaded rows by their
+                 open cash session; the roster's own sort stays as it was. */
+              const session = SESSION_SORTS.find(
+                (value) => `session:${value}` === event.target.value
+              );
+              setSessionSort(session ?? null);
+              if (session) resetVirtual();
+              else setSortKey(event.target.value as RosterSort);
+            }}
           >
             {searchQuery.trim() && <option value="search">Player Name Matches</option>}
             {sorts.map((value) => (
               <option key={value} value={value}>
                 {SORT_LABEL[value]}
+              </option>
+            ))}
+            {SESSION_SORTS.map((value) => (
+              <option key={value} value={`session:${value}`}>
+                {SESSION_SORT_LABEL[value]}
               </option>
             ))}
           </select>
@@ -2083,6 +2210,10 @@ export default function ClubMembersPage() {
           <div role="listitem">
             <EmptyRoster filter={filter} searchQuery={searchQuery} />
           </div>
+        ) : shownMembers.length === 0 ? (
+          <div role="listitem">
+            <EmptyRoster filter={filter} searchQuery="" liveView />
+          </div>
         ) : (
           <div
             ref={virtual.containerRef}
@@ -2117,8 +2248,10 @@ export default function ClubMembersPage() {
                 onMessage={openMessage}
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
-                location={currentLocationLabel(onlineLocations.get(member.user_id))}
+                where={onlineLocations.get(member.user_id)}
+                attention={attention.get(member.user_id)}
                 onWatch={watchTable}
+                onWatchLocation={watchLocationTable}
               />
             ))}
             <div aria-hidden="true" style={{ height: virtual.paddingBottom }} />
@@ -2166,8 +2299,10 @@ export const MemberRow = memo(function MemberRow({
   viewerId,
   onMessage,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
-  location,
+  where,
+  attention,
   onWatch = () => {},
+  onWatchLocation,
 }: {
   simpleMode?: boolean;
   showColumns?: boolean;
@@ -2194,9 +2329,13 @@ export const MemberRow = memo(function MemberRow({
   viewerId?: string;
   onMessage?: OpenPlayerMessage;
   live?: LiveState;
-  /** Where an online member said they are, e.g. "World Hub · Trivia". */
-  location?: string;
+  /** Where the member said they are, current or last; absent when the club hides it. */
+  where?: MemberLocation;
+  /** The card's Needs Attention tags (src/lib/rosterAttention.ts), as one key. */
+  attention?: string;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
+  /** Opens the table an online member is watching. */
+  onWatchLocation?: (tableId: string) => void;
 }) {
   const winLossTone = winLossToneOf(winLoss);
   const secondaryTone = winLossToneOf(secondaryWinLoss);
@@ -2220,9 +2359,11 @@ export const MemberRow = memo(function MemberRow({
      The seat answer is read on the same clock (src/lib/clubLiveSeats.ts). */
   const seated = live.seated;
   const online = live.online;
-  const table = live.tables[0];
+  const tables = live.tables;
+  const rollup = cashRollup(tables);
+  const flags = attentionFromKey(attention);
   const status = seated ? 'At A Table' : online ? 'Online' : 'Offline';
-  const viewing = !seated && online ? location : undefined;
+  const viewing = !seated && online && where?.online ? where : undefined;
   /* Inside the last day the last-seen label counts minutes and hours, so the
      row re-reads it on the shared minute clock (Dan, 2026-10-31). */
   const showsLastSeen = !seated && !online && columns.has('activity') && !!member.last_login;
@@ -2302,29 +2443,71 @@ export const MemberRow = memo(function MemberRow({
               </span>
             )}
             {showsLastSeen && member.last_login && (
-              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
+              <MemberSeen label={memberLastSeenLabel(member.last_login, seenNow)} where={where} />
             )}
           </span>
           <span className="member-subline">
             {member.home_club_name && (
               <span className="member-club">{highlight(member.home_club_name, query)}</span>
             )}
+            {flags.length > 0 && (
+              <span className="member-flags">
+                {flags.map((flag) => (
+                  <i key={flag} className="player-tag" data-tone={ATTENTION_TONE[flag]}>
+                    {ATTENTION_LABEL[flag]}
+                  </i>
+                ))}
+              </span>
+            )}
+            {rollup && (
+              <span
+                className="member-rollup"
+                aria-label={`${rollup.tables.toLocaleString()} Cash Tables, Total Stack ${chipFigure(rollup.stack)}, Total In For ${chipFigure(rollup.inFor)}, Total Result ${signedChipFigure(rollup.result)}`}
+              >
+                <span>
+                  <small>Tables</small>
+                  {rollup.tables.toLocaleString()}
+                </span>
+                <span>
+                  <small>Total Stack</small>
+                  {chipFigure(rollup.stack)}
+                </span>
+                <span>
+                  <small>Total In For</small>
+                  {chipFigure(rollup.inFor)}
+                </span>
+                <span data-tone={resultTone(rollup.result)}>
+                  <small>Total Result</small>
+                  {signedChipFigure(rollup.result)}
+                </span>
+              </span>
+            )}
             {seated ? (
-              table ? (
+              tables.length > 0 ? (
                 /* Separate native controls preserve both keyboard actions.
-                   The record hit area is a sibling, never an ancestor. */
-                <PlayerTableButton
-                  table={table}
-                  onWatch={() => onWatch(table, { userId: member.user_id, name: member.alias })}
-                />
+                   The record hit area is a sibling, never an ancestor. A
+                   member on several tables gets a strip for each; the first
+                   carries the card's lit Watch Table key. */
+                tables.map((table, index) => (
+                  <PlayerTableButton
+                    key={table.table_id}
+                    table={table}
+                    watchKey={index === 0}
+                    onWatch={() => onWatch(table, { userId: member.user_id, name: member.alias })}
+                  />
+                ))
               ) : (
                 <span className="member-seated">At A Table</span>
               )
             ) : viewing ? (
-              <span className="member-location" aria-label={`Currently Viewing ${viewing}`}>
-                <small>Currently Viewing</small>
-                <strong>{viewing}</strong>
-              </span>
+              <PlayerLocationStrip
+                location={viewing}
+                onWatch={
+                  onWatchLocation && viewing.tableId
+                    ? () => onWatchLocation(viewing.tableId as string)
+                    : undefined
+                }
+              />
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (
@@ -2442,6 +2625,27 @@ export const MemberRow = memo(function MemberRow({
   );
 });
 
+/**
+ * "Seen 5 Mins Ago", and an offline member's last page after a middle dot.
+ * The two parts wrap as whole units and a wrapped line never opens on the dot.
+ */
+function MemberSeen({ label, where }: { label: string; where?: MemberLocation }) {
+  const parts = seenParts(label, where);
+  if (parts.length < 2) return <span className="member-seen">{label}</span>;
+  return (
+    <span
+      className="member-seen member-seen--located"
+      aria-label={seenWithLastLocation(label, where)}
+    >
+      <span className="member-seen__parts" aria-hidden="true">
+        {parts.map((part) => (
+          <span key={part}>{part}</span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 function Metric({
   label,
   value,
@@ -2461,7 +2665,16 @@ function Metric({
   );
 }
 
-function EmptyRoster({ filter, searchQuery }: { filter: RosterFilter; searchQuery: string }) {
+function EmptyRoster({
+  filter,
+  searchQuery,
+  liveView = false,
+}: {
+  filter: RosterFilter;
+  searchQuery: string;
+  /** A pressed live key kept none of the listed players. */
+  liveView?: boolean;
+}) {
   const searching = searchQuery.trim().length > 0;
   const copy: Partial<Record<RosterFilter, [string, string]>> = {
     agents: ['No Agents Yet', 'No Agent Roles Match This View.'],
@@ -2479,7 +2692,9 @@ function EmptyRoster({ filter, searchQuery }: { filter: RosterFilter; searchQuer
   };
   const [heading, body] = searching
     ? ['No Results Found', `No Results For "${searchQuery}".`]
-    : (copy[filter] ?? ['No Members Found', 'Invite Players To Grow Your Club.']);
+    : liveView
+      ? ['No Players Found', 'No Listed Players Match This View.']
+      : (copy[filter] ?? ['No Members Found', 'Invite Players To Grow Your Club.']);
   return (
     <div className="members-empty">
       <span className="members-empty__mark" aria-hidden="true">
