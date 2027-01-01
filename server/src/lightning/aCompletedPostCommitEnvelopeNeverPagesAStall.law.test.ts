@@ -72,7 +72,8 @@ describe('an already-completed Lightning post-commit envelope never pages a stal
   it('LightningHandBackend.oldestPendingPostCommit throws on query error so null unambiguously means zero pending rows', () => {
     const backendSrc = readFileSync(join(__dirname, 'LightningHandBackend.ts'), 'utf8');
     const start = backendSrc.indexOf('async oldestPendingPostCommit(');
-    const slice = backendSrc.slice(start, start + 900);
+    const nextMethod = backendSrc.indexOf('\n  async ', start + 1);
+    const slice = backendSrc.slice(start, nextMethod > start ? nextMethod : undefined);
     expect(slice).toContain('if (error) throw new Error(');
     expect(slice).not.toContain('if (error || !data');
   });
