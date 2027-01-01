@@ -2243,7 +2243,9 @@ export class OpponentHudStore {
       if (!this.activePersist && !q.microtaskScheduled) {
         q.microtaskScheduled = true;
         this.persistRun ??= q.promise;
-        void Promise.resolve().then(() => this.drainQueuedPersist());
+        void Promise.resolve()
+          .then(() => this.drainQueuedPersist())
+          .catch(() => undefined);
       }
       return q.promise;
     } catch {

@@ -6698,10 +6698,10 @@ export abstract class ServerTableEngineBase {
     }
 
     this.recordLifecycleDiagnostic('owned_work_joined');
-    if (this.seatedPlayers.length > 0) {
+    if (Array.isArray(this.seatedPlayers) && this.seatedPlayers.length > 0) {
       flushOpponentHudPlayers(
         this.seatedPlayers.map((p) => p.user_id),
-        this.activeHandVariant()
+        this.activeHandVariant?.()
       );
     }
 
@@ -8362,7 +8362,7 @@ export abstract class ServerTableEngineBase {
     this.timeBankMeta.delete(userId);
     this.clearPrewarmedTimeBankForUser(userId);
     this.horseSimulatedPresence?.clearPlayer(userId);
-    flushOpponentHudPlayers([userId], this.activeHandVariant());
+    flushOpponentHudPlayers([userId], this.activeHandVariant?.());
   }
 
   /**
