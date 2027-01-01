@@ -13,7 +13,7 @@ export function clubBankFixture() {
     const stubs = {
       useAuthUser: `const user={id:'owner'};export const useAuthUser=()=>({user});`,
       ClubWorkspaceContext: `const w={clubUUID:'d1000000-0000-4000-8000-000000000003',routeClubId:'fixture',canControlClub:true,loading:false,error:null};export const useClubWorkspace=()=>w;`,
-      clubIdResolver: `export const resolveClubUUID=async()=>'d1000000-0000-4000-8000-000000000003';export const resolveClubIdFilter=(id)=>({column:'id',value:id});export const isUUID=()=>true;`,
+      clubIdResolver: `export const resolveClubUUID=async()=>'d1000000-0000-4000-8000-000000000003';export const resolveClubIdFilter=(id)=>({column:'id',value:id});export const isUUID=()=>true;export const CLUB_UUID_MAP_KEY='x';export const clearClubUUIDCache=()=>{};export const readFormerSlugClubId=()=>null;export const resolveClubUUIDSync=()=>'d1000000-0000-4000-8000-000000000003';`,
       retryFetch: `export const retryFetch=(read)=>read();`,
       errorReporter: `export const reportError=()=>{};`,
       useUserStore: `const s={user:{id:'owner'}};export const useUserStore=(pick)=>pick?pick(s):s;useUserStore.getState=()=>s;`,
@@ -40,7 +40,7 @@ export function clubBankFixture() {
           q.maybeSingle=q.single=()=>ok(table==='clubs'?club:table==='club_members'?{role:'owner'}:{player_number:12345});q.then=(y)=>ok([]).then(y);return q;};
         export const supabase={rpc,from,auth:{getSession:async()=>({data:{session:{access_token:'x',user:{id:'owner'}}},error:null}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},channel:()=>{const c={on:()=>c,subscribe:()=>c};return c}};
         const on=at.get('spins')==='on';const pool={ok:true,owner_id:club.id,owner_kind:'club',is_active:on,activated_at:on?'2027-01-01T00:00:00Z':null,balance:on?1250.4:0,offered_max_stake:on?1:0,required_seed:on?200:0,seeded_amount:0,seed_source_wallet:null,seed_returned_amount:on?200:0,seed_repayable_in:0,seed_is_repayable:true,repay_floor:200,repay_trigger_at:250,next_instalment:0,collected_from_play:on?1810:0,total_drawn:on?560:0,spin_count:on?412:0,bonus_count:0};
-        window.fetch=async()=>new Response(JSON.stringify({success:true,state:pool,ownerKind:'club',canManage:true}),{status:200,headers:{'Content-Type':'application/json'}});`,
+        export const getAuthUser=async()=>({data:{user:{id:'owner'}},error:null});window.fetch=async()=>new Response(JSON.stringify({success:true,state:pool,ownerKind:'club',canManage:true}),{status:200,headers:{'Content-Type':'application/json'}});`,
     };
     const result = await build({
       stdin: {
