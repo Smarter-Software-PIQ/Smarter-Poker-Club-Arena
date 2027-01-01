@@ -369,6 +369,22 @@ for (const width of [390, 1440]) {
       await page.goto(LOBBY, { waitUntil: 'domcontentloaded' });
       await prepareCashLobbyActions(page);
       await expect(promotions).toBeVisible({ timeout: 45_000 });
+      // The rotating Smarter.Poker ad: the slim strip right under it, its picture really drawn.
+      const ad = page.getByTestId('smarter-poker-ad');
+      await expect(ad).toBeVisible();
+      await expect(ad).toHaveAttribute('href', /\/hub\/[a-z]/);
+      await expect
+        .poll(() =>
+          ad
+            .locator('img')
+            .first()
+            .evaluate((img) => (img as HTMLImageElement).naturalWidth)
+        )
+        .toBe(1080);
+      const [pill, strip] = [await promotions.boundingBox(), await ad.boundingBox()];
+      expect(strip!.width / strip!.height).toBeCloseTo(8, 0);
+      expect(strip!.y - (pill!.y + pill!.height)).toBeLessThan(24);
+      expect(strip!.y).toBeGreaterThanOrEqual(pill!.y + pill!.height - 1);
       await settleDiamondSpinsOffer(page, offer);
       await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
       const watch = page.getByRole('button', { name: 'Watch Tutorial', exact: true });
