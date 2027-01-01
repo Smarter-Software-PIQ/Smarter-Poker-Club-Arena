@@ -5,8 +5,15 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { bombFinish, ownsFinishes, DEFAULT_FINISH } from '../src/lib/bombFinish';
 import { readBombFinish, saveBombFinish } from '../src/services/BombFinishService';
 import Settings from '../src/pages/club/TableBombSettingsPage';
-const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), error: vi.fn(), success: vi.fn() }));
+const db = vi.hoisted(() => ({
+  from: vi.fn(),
+  details: vi.fn(),
+  rpc: vi.fn(),
+  error: vi.fn(),
+  success: vi.fn(),
+}));
 vi.mock('../src/lib/supabase', () => ({ supabase: db }));
+vi.mock('../src/services/clubPrivateDetails', () => ({ readClubPrivateDetails: db.details }));
 vi.mock('../src/stores/useUserStore', () => ({
   useUserStore: (select: (state: { user: { id: string } }) => string) =>
     select({ user: { id: 'owner' } }),
@@ -30,9 +37,19 @@ const query = {
   maybeSingle: vi.fn(),
 };
 const row = (data: unknown) => query.maybeSingle.mockResolvedValueOnce({ data });
+/** The settings of one read, at their revision. */
+const settingsOf = (data: typeof club | null) =>
+  db.details.mockResolvedValueOnce(
+    data && { club_id: data.id, settings: data.settings, updated_at: data.updated_at }
+  );
+const reads = (data: any) => {
+  row(data && { ...data, settings: undefined, updated_at: undefined });
+  settingsOf(data);
+};
 beforeEach(() => {
   vi.clearAllMocks();
   query.maybeSingle.mockReset();
+  db.details.mockReset();
   db.from.mockReturnValue(query);
 });
 afterEach(cleanup);
@@ -46,7 +63,7 @@ describe('Bomb Pot finishes', () => {
       null,
     ]) {
       expect(ownsFinishes(restricted, 'owner')).toBe(false);
-      row(restricted);
+      reads(restricted);
       await expect(saveBombFinish('c', 'owner', 'g', 'midnight', 'magma')).rejects.toThrow();
     }
     expect(query.update).not.toHaveBeenCalled();
@@ -55,15 +72,26 @@ describe('Bomb Pot finishes', () => {
     expect(DEFAULT_FINISH).toBe('midnight');
     expect(bombFinish({}, 'g')).toBe('midnight');
     expect(bombFinish({ bomb_pot_finishes: { g: 'bad' } }, 'g')).toBe('midnight');
-    row(club);
+    reads(club);
     await expect(saveBombFinish('c', 'owner', 'neighbor', 'satin', 'forged')).rejects.toThrow();
     expect(query.update).not.toHaveBeenCalled();
   });
   it('lets the standalone owner choose any of five, saves per game without changing template rules, and reads it back for a player', async () => {
-    row({ id: 't', club_id: 'c', club, union_id: null, cluster_id: 'g', bomb_pot_enabled: true });
+    // The table read embeds who owns the club, and nothing it says to its members.
+    const embedded = { ...club, settings: undefined, updated_at: undefined };
+    row({
+      id: 't',
+      club_id: 'c',
+      club: embedded,
+      union_id: null,
+      cluster_id: 'g',
+      bomb_pot_enabled: true,
+    });
     const settings = { other: 1, bomb_pot_finishes: { neighbor: 'onyx', g: 'magma' } };
-    row(club);
-    row({ ...club, settings });
+    settingsOf(club);
+    reads(club);
+    row({ id: 'c' });
+    reads({ ...club, settings });
     render(
       <MemoryRouter initialEntries={['/clubs/c/tables/t']}>
         <Routes>
@@ -81,13 +109,13 @@ describe('Bomb Pot finishes', () => {
     expect(db.rpc).not.toHaveBeenCalled();
     expect(query.eq).toHaveBeenCalledWith('updated_at', 'r1');
     expect(query.update).toHaveBeenCalledWith({ settings });
-    row({ ...club, settings });
+    reads({ ...club, settings });
     expect(await readBombFinish('c', 'g')).toBe('magma');
   });
   it('checks a lost response without duplicating the update', async () => {
-    row(club);
+    reads(club);
     row(null);
-    row({ ...club, settings: { bomb_pot_finishes: {} } });
+    reads({ ...club, settings: { bomb_pot_finishes: {} } });
     await saveBombFinish('c', 'owner', 'neighbor', 'onyx', 'midnight');
     expect(query.update).toHaveBeenCalledTimes(1);
     expect(query.update).toHaveBeenCalledWith({ settings: { other: 1, bomb_pot_finishes: {} } });
