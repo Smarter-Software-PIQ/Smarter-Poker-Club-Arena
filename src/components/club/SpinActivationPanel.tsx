@@ -207,10 +207,15 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
         toast.success(`Spins Activated With A Seed Of ${chips(request.seed)} Chips`);
       } else {
         const returned = Number(result.result.seed_returned ?? 0);
+        const won = Number(result.result.winnings_returned ?? 0);
         toast.success(
-          returned > 0
-            ? `Spins Deactivated. ${chipsBack(returned)} Seed Chips Returned To ${walletLabel(state.owner_kind, state.seed_source_wallet)}.`
-            : 'Spins Deactivated. The Reserve Remains Locked Until Every Live Spin Is Settled.'
+          won > 0
+            ? `Spins Deactivated. ${chipsBack(returned + won)} Chips Returned, ${chipsBack(won)} Of Them To The Club Bank.`
+            : returned > 0
+              ? `Spins Deactivated. ${chipsBack(returned)} Seed Chips Returned To ${walletLabel(state.owner_kind, state.seed_source_wallet)}.`
+              : isUnionOwned
+                ? 'Spins Deactivated. The Reserve Remains Locked Until Every Live Spin Is Settled.'
+                : 'Spins Deactivated. The Wallet Comes Back By Itself When The Last Live Spin Ends.'
         );
       }
       await load();
@@ -279,6 +284,12 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
         </div>
       </dl>
 
+      {!state.is_active && !isUnionOwned && state.balance > 0 && (
+        <p className="sap-note">
+          {formatWalletChips(state.balance)} Chips Are Still In This Wallet. They Come Back By
+          Themselves When The Last Live Spin Ends.
+        </p>
+      )}
       {!state.is_active && state.seeded_amount > 0 && (
         <p className="sap-note">
           Seed Of {chipsBack(state.seeded_amount)} Is Still In This Wallet From Before.{' '}
@@ -343,7 +354,8 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
           ) : (
             <p className="sap-note">
               Seed Of {compactChips(state.seed_returned_amount)} Has Been Returned. Every Chip
-              Collected Now Stays Here To Fund Multipliers.
+              Collected Now Stays Here To Fund Multipliers
+              {isUnionOwned ? '' : ', And Goes To The Club Bank When You Turn Spins Off'}.
             </p>
           )}
 
@@ -368,8 +380,10 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
         <>
           <p className="sap-note">
             Seed The Wallet To Open Spins. The Seed Is A Loan, Not A Fee. It Comes Back Once Play
-            Has Collected As Much On Its Own. Turning Spins Off Also Returns Any Outstanding Seed As
-            Soon As Every Live Spin Is Settled. Net Spin Proceeds Stay Here To Pay Multipliers.
+            Has Collected As Much On Its Own.{' '}
+            {isUnionOwned
+              ? 'Turning Spins Off Also Returns Any Outstanding Seed As Soon As Every Live Spin Is Settled. Net Spin Proceeds Stay Here To Pay Multipliers.'
+              : 'Turning Spins Off Returns This Whole Wallet Once No Spin Is Running: The Seed To Where It Came From, And What Spins Have Won To The Club Bank.'}
           </p>
 
           <div className="sap-fields">
@@ -432,7 +446,8 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
             How It Comes Back. Once The Wallet Reaches{' '}
             {chips(requiredSeedForStake(maxStake) * 1.25)}, Half Of Everything Above{' '}
             {chips(required)} Returns To Your Wallet On Each Spin, Until The Seed Is Repaid. Then
-            Every Chip Stays In The Pool To Fund Multipliers.
+            Every Chip Stays In The Pool To Fund Multipliers
+            {isUnionOwned ? '' : ', Until You Turn Spins Off'}.
           </p>
           <p className="sap-note">
             Required Seed {chips(required)} Chips. That Is Two Top Multiplier Jackpots At A Stake Of{' '}
