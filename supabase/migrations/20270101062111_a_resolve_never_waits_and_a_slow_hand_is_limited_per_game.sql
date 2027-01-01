@@ -181,6 +181,7 @@ EXCEPTION
   RAISE WARNING 'fn_ca_alert_resolution_reaches_the_incident failed: %', v_msg;
   RETURN NULL;
 END $function$;
+REVOKE EXECUTE ON FUNCTION public.fn_ca_alert_resolution_reaches_the_incident() FROM PUBLIC, anon, authenticated;
 
 -- A held or reopened tournament day. The stage write never waits for its alert
 -- and never fails with it.
@@ -207,6 +208,7 @@ EXCEPTION WHEN OTHERS THEN
   RETURN NULL;
 END
 $function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_tournament_day_held_trigger() FROM PUBLIC, anon, authenticated;
 
 -- The same queue files both.
 SELECT pg_temp.ca_resolve_subst('smarter_private.ca_incident_raise_file(bigint)'::regprocedure,

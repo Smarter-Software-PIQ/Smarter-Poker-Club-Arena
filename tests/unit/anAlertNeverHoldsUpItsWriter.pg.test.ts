@@ -145,6 +145,8 @@ it('BEFORE: a financial alert waits for its cause group, and a page waits for th
 it('installs whole, sends nothing and keeps what was already handled handled', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
+  // What the bodies before it wrote down when they lost a deadlock.
+  db.sql('TRUNCATE public.ca_incident_file_failures;');
   installed = true;
   await drain();
   expect([sent(), db.one('SELECT count(*) FROM public.notifications')]).toEqual(before);
