@@ -31,3 +31,9 @@ and pass after, which is the point of keeping them.
 
 It stays a warning and never blocks. A full disk is bad; a hook that refuses to
 let someone save their work because a disk is nearly full is worse.
+
+2027-01-01: the pre-push rewrite of 2026-12-27 dropped the only call, so nobody
+was warned while the boot disk fell from 117 to 27 GiB. The call is back
+(`tests/a-push-runs-no-tests.law.test.ts` runs the hook and looks for it), the
+boot disk has its own floor of 100 GiB, and the script is silent when every disk
+has room: a count of registered trees above 150 had made it speak on every push.
