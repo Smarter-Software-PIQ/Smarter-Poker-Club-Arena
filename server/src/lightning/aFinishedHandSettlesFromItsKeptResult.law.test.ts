@@ -159,6 +159,16 @@ describe('the cluster pass settles the hands it names', () => {
     }
   });
 
+  it('learns the stored row the settlement names, which is not always the hand id', async () => {
+    const learn = vi.fn();
+    const answer = async () => ({
+      data: { ok: true, hand_id: A, hand_history_id: B },
+      error: null,
+    });
+    expect(await settleKeptLightningHands(pass([A]), answer, () => {}, learn)).toEqual([A]);
+    expect(learn.mock.calls).toEqual([[B]]);
+  });
+
   it('never asks twice at once, and an unreachable database never throws', async () => {
     let answer!: (v: { data: unknown; error: unknown }) => void;
     const slow = vi.fn(() => new Promise<{ data: unknown; error: unknown }>((r) => (answer = r)));

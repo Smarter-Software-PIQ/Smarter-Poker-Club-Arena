@@ -49,12 +49,19 @@ export async function settleKeptLightningHands(
       const { data, error } = await runInBackgroundDbLane('lightning_kept_hand', async () =>
         rpc(settleKeptHandRpcName, { p_hand_id: handId })
       );
-      const out = data as { ok?: unknown; again?: unknown; reason?: unknown } | null;
+      const out = data as {
+        ok?: unknown;
+        again?: unknown;
+        reason?: unknown;
+        hand_history_id?: unknown;
+      } | null;
       if (error) {
         log(`[LightningKeptHand] ${handId} not answered; the next pass names it again`);
       } else if (out?.ok === true) {
         settled.push(handId);
-        learn(handId);
+        // The stored row has the hand's own id only when its stats facts were complete
+        // (fn_lightning_settle_hand); the answer names the row either way.
+        learn(typeof out.hand_history_id === 'string' ? out.hand_history_id : handId);
         log(`[LightningKeptHand] ${handId} settled from its kept result`);
       } else if (out?.again !== true) {
         reportError(
