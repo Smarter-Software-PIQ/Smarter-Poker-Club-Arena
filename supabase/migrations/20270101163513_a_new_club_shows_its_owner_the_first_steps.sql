@@ -105,20 +105,21 @@ BEGIN
    WHERE c.lifecycle_status = 'active' AND c.opening_checklist_started_at IS NOT NULL
      AND NOT COALESCE(c.is_union, false) AND NOT COALESCE(c.is_platform, false)
    ORDER BY c.created_at DESC LIMIT 1;
-  IF public.fn_club_first_steps(COALESCE(v_club, gen_random_uuid())) IS NOT NULL THEN
-    RAISE EXCEPTION 'somebody outside the club was answered';
+  v_answer := public.fn_club_first_steps(COALESCE(v_club, gen_random_uuid()));
+  IF v_answer IS NOT NULL THEN
+    RAISE EXCEPTION 'somebody outside the club was answered %', v_answer;
   END IF;
+  v_sub := COALESCE(v_sub, gen_random_uuid()::text);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_sub, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_sub, true);
+  v_answer := public.fn_club_first_steps(COALESCE(v_club, gen_random_uuid()));
   -- A copy of production without rows has no club to ask as its owner.
-  IF v_club IS NOT NULL THEN
-    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_sub, 'role', 'authenticated')::text, true);
-    PERFORM set_config('request.jwt.claim.sub', v_sub, true);
-    v_answer := public.fn_club_first_steps(v_club);
-    IF v_answer ->> 'clubId' IS DISTINCT FROM v_club::text
+  IF v_club IS NOT NULL AND (
+       v_answer ->> 'clubId' IS DISTINCT FROM v_club::text
        OR jsonb_typeof(v_answer -> 'invited') IS DISTINCT FROM 'boolean'
        OR jsonb_typeof(v_answer -> 'chipsSent') IS DISTINCT FROM 'boolean'
-       OR jsonb_typeof(v_answer -> 'gamePlayed') IS DISTINCT FROM 'boolean' THEN
-      RAISE EXCEPTION 'the owner was answered %', v_answer;
-    END IF;
+       OR jsonb_typeof(v_answer -> 'gamePlayed') IS DISTINCT FROM 'boolean') THEN
+    RAISE EXCEPTION 'the owner was answered %', v_answer;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN

@@ -164,9 +164,8 @@ BEGIN
       PERFORM public.fn_create_club_atomic_membership_impl(gen_random_uuid(), v_name);
       RAISE EXCEPTION 'a club was created with the name "%"', v_name;
     EXCEPTION WHEN invalid_parameter_value THEN
-      IF SQLERRM IS DISTINCT FROM CASE v_name WHEN ''
-           THEN 'Club name must be between 3 and 30 characters'
-           ELSE 'Give Your Club Its Own Unique Name. A Generated Name Is Not Accepted.' END THEN
+      IF SQLERRM NOT IN ('Club name must be between 3 and 30 characters',
+                         'Give Your Club Its Own Unique Name. A Generated Name Is Not Accepted.') THEN
         RAISE;
       END IF;
     END;

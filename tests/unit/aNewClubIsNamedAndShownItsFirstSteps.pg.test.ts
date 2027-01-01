@@ -92,7 +92,8 @@ it('refuses a made-up club name, and ticks a first step only for what happened',
       CREATE TABLE public.clubs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), club_id int, name text, slug text,
         description text, color_theme text, is_public boolean, requires_approval boolean, owner_id uuid, level int,
         logo_url text, avatar_url text, lifecycle_status text DEFAULT 'active', is_union boolean, is_platform boolean,
-        union_id uuid, opening_checklist_started_at timestamptz DEFAULT now());
+        union_id uuid, opening_checklist_started_at timestamptz DEFAULT now(),
+        created_at timestamptz DEFAULT now());
       CREATE TABLE public.club_members(club_id uuid, user_id uuid, role text, status text, chip_balance numeric);
       CREATE TABLE public.club_creation_requests(user_id uuid, request_id uuid, club_id uuid);
       CREATE TABLE public.unions(id uuid, owner_id uuid);
@@ -107,7 +108,8 @@ it('refuses a made-up club name, and ticks a first step only for what happened',
       CREATE FUNCTION public.fn_club_membership_cap() RETURNS int LANGUAGE sql AS $$ SELECT 10 $$;
       CREATE FUNCTION public.fn_club_creation_open(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;`);
     sql(NAMES);
-    // Each migration proves its function before it commits: here with a club to ask about.
+    // Each migration proves its function before it commits, with no club and with one.
+    sql(STEPS.replace('\nCOMMIT;', '\nROLLBACK;'));
     sql(`INSERT INTO public.clubs(id,name,owner_id) VALUES('${id(70)}','Probe','${STRANGER}')`);
     sql(STEPS);
     sql(`DELETE FROM public.clubs WHERE id='${id(70)}'`);
