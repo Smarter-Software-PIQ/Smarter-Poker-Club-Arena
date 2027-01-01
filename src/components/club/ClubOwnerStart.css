@@ -111,11 +111,3 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* One owner strip at a time on a phone. While a strip is up, its place is the one
-   Edit Lobby Design has afterwards (Settings keeps the same door), so the games
-   move down by less than one row. */
-@media (max-width: 600px) {
-  .lobby-top:has(.club-owner-start) .club-membership-design {
-    display: none;
-  }
-}

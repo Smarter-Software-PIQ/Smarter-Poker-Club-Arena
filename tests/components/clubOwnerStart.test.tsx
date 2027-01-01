@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -125,4 +127,18 @@ describe('the first steps of a new club', () => {
     expect(h.rpc).not.toHaveBeenCalled();
     expect(title()).toBeNull();
   });
+});
+
+/* January 1, 2027: the strips once hid Edit Lobby Design on a phone to save a row. The
+   owner of every new club lost the button, and the certificate could not press it. */
+it('dresses only the strips, and hides nothing else on the lobby', () => {
+  const css = readFileSync(
+    resolve(__dirname, '../../src/components/club/ClubOwnerStart.css'),
+    'utf8'
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((rule) => rule[1].trim());
+  expect(selectors.length).toBeGreaterThan(10);
+  for (const selector of selectors)
+    expect(selector).toMatch(/^\.arena-workspace.*club-owner-start/);
+  expect(css).not.toMatch(/display:\s*none|:has\(/);
 });
