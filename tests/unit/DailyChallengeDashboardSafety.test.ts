@@ -185,9 +185,9 @@ describe('Daily Challenge dashboard safety boundary', () => {
       },
     ],
     [
-      'wrong tier count',
+      'period with no mission',
       (payload: ReturnType<typeof dashboardPayload>) => {
-        payload.missions.pop();
+        payload.missions = payload.missions.filter((mission) => mission.tier !== 'monthly');
       },
     ],
     [
@@ -252,21 +252,9 @@ describe('Daily Challenge dashboard safety boundary', () => {
       },
     ],
     [
-      'freeze inventory above its server cap',
-      (payload: ReturnType<typeof dashboardPayload>) => {
-        payload.streak.freezesAvailable = 4;
-      },
-    ],
-    [
       'freeze usage without a frozen date',
       (payload: ReturnType<typeof dashboardPayload>) => {
         payload.streak.usedFreeze = true;
-      },
-    ],
-    [
-      'full freeze inventory with a next reward distance',
-      (payload: ReturnType<typeof dashboardPayload>) => {
-        payload.streak.freezesAvailable = 3;
       },
     ],
   ])('rejects a %s instead of partially repainting the dashboard', async (_label, mutate) => {
@@ -276,6 +264,21 @@ describe('Daily Challenge dashboard safety boundary', () => {
 
     await expect(dailyChallengeService.getDashboard(USER_ID)).rejects.toThrow(/invalid/i);
     expect(mocks.reportError).toHaveBeenCalled();
+  });
+
+  /* How many missions a period deals and how many freezes a streak may bank are
+     the server's settings. The page used to refuse the whole dashboard when
+     either was not the number typed here (2026-12-31). */
+  it('takes the mission counts and the freeze limit the server sends', async () => {
+    const payload = dashboardPayload();
+    payload.missions.pop();
+    payload.streak.freezesAvailable = 5;
+    mocks.rpc.mockResolvedValue({ data: payload, error: null });
+
+    const dashboard = await dailyChallengeService.getDashboard(USER_ID);
+
+    expect(dashboard.missions).toHaveLength(payload.missions.length);
+    expect(dashboard.streak.freezesAvailable).toBe(5);
   });
 
   it('accepts lifetime unclaimed totals that include an expired reward outside the claimable vault', async () => {
