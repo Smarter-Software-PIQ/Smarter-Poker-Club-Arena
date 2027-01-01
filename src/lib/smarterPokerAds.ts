@@ -58,7 +58,7 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
   {
     id: 'personal-assistant',
     title: 'Personal Assistant',
-    line: 'Your Own Poker Assistant',
+    line: 'Watches You Play And Finds Your Leaks',
     path: '/hub/personal-assistant',
     image: personalAssistant,
   },

@@ -4,103 +4,91 @@
 # 2026-09-07: the Mac reached 100% of a 926 GiB disk with 224 registered
 # worktrees. The symptom was not "disk full" - it was vitest dying with
 # "No space left on device" mid-run, git behaving strangely, and a push hook
-# failing for a reason that had nothing to do with the diff. The cause had been
-# building for days behind a prune that could not run (see the core.bare note
-# in prune-stale-worktrees.sh).
+# failing for a reason that had nothing to do with the diff.
 #
-# Nothing in CI can see this: the worktrees are on Dan's Mac and the runners are
+# Nothing in CI can see this: the worktrees are on the Mac and the runners are
 # not. So the reader has to be the person pushing, which is every agent, on
 # every push. This WARNS and never blocks - a full disk is bad, a hook that
 # refuses to let you save your work because the disk is nearly full is worse.
+#
+# IT SAID NOTHING FOR FIVE DAYS (2027-01-01). The pre-push rewrite of 2026-12-27
+# (#14771) took out the only line that ran this file. From December 31 new trees
+# of 1.7 to 2.1 GiB each went to ~/ca-agent-trees on the boot disk, which fell
+# from 117 to 27 GiB free in about a day, and no push said so. The call is back and
+# tests/worktree-pressure-measures-the-worktree-disk.law.test.ts runs the hook.
+#
+# IT SPEAKS ONLY WHEN SOMETHING IS WRONG. It used to speak on every push above
+# 150 registered trees; there were 643, so it could never be quiet, and a
+# warning that is always there is not read. The count that matters is trees on
+# the boot disk, where the storage rule allows none.
 set -uo pipefail
 
+# One floor per kind of disk. A tree is about 2 GiB and agents make dozens a
+# day, so 25 GiB is hours. The boot disk also holds macOS, its swap and every
+# app, and had not been under 100 GiB in the month before December 31.
 FREE_GIB_FLOOR="${WORKTREE_FREE_GIB_FLOOR:-25}"
-TREE_CEILING="${WORKTREE_COUNT_CEILING:-150}"
+BOOT_GIB_FLOOR="${WORKTREE_BOOT_FREE_GIB_FLOOR:-100}"
 
-# THE DISK IT MEASURED WAS NOT THE DISK THE WORKTREES WERE ON (2026-09-19).
-#
-# This read `df -g "$HOME"` because in 2026-09-07 the worktrees were on the
-# internal disk. They are not any more: AGENTS.md puts them under
-# /Volumes/SmarterWork/agent-work, an APFS volume whose quota is far smaller
-# than the device it sits on. On 2026-09-19 that volume reached 99.9% of its
-# 274.9 GB quota with 313 MiB left, `npm ci` died with ENOSPC inside a
-# pre-push gate, and this reader printed "110 GiB free" - a true statement
-# about $HOME and a useless one about the disk that had actually filled.
-#
-# So measure the filesystems the worktrees are really on, report the tightest
-# one, and name it. A free-space number with no filesystem attached is what
-# let this hide: every agent read "110 GiB free" and believed it.
-free_gib() {
-  local wt free mount best best_fs seen
-  seen=" "; best=""; best_fs=""
-  # Ask df about each worktree, plus $HOME. No path-shape guessing: df knows
-  # which mount a path is on, and the answer is deduped by the mount df
-  # reports, so three volumes cost three comparisons no matter how many trees
-  # sit on them. A few hundred df calls is milliseconds inside a hook that
-  # already runs a test suite.
-  while IFS= read -r wt; do
-    [ -n "$wt" ] && [ -d "$wt" ] || continue
-    read -r free mount <<< "$(df -g "$wt" 2>/dev/null | awk 'NR==2 { print $4, $NF }')"
-    case "${free:-}" in ''|*[!0-9]*) continue ;; esac
-    case "$seen" in *" ${mount:-$wt} "*) continue ;; esac
-    seen="$seen${mount:-$wt} "
-    if [ -z "$best" ] || [ "$free" -lt "$best" ]; then
-      best="$free"; best_fs="${mount:-$wt}"
-    fi
-  done <<< "$( { git worktree list --porcelain 2>/dev/null \
-                   | awk '/^worktree /{ print substr($0, 10) }'
-                 printf '%s\n' "$HOME"; } )"
-  # Printed as one line, never assigned to a global: this runs inside $( ),
-  # so a variable set here would die with the subshell.
-  printf '%s %s' "$best" "$best_fs"
+# THE DISKS THE WORKTREES ARE REALLY ON (2026-09-19): one answer about $HOME
+# hid a full SSD. One df call for every tree and $HOME (it was one call per
+# tree, 5.6 seconds for 643), deduped by the mount df names. Mount names here
+# hold spaces ("/Volumes/SmarterWork 1"). Prints "<free GiB>\t<trees>\t<mount>"
+# per disk; the disk holding $HOME is first and $HOME is not counted as a tree.
+disks() {
+  {
+    printf '%s\0' "$HOME"
+    git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' |
+      while IFS= read -r wt; do [ -d "$wt" ] && printf '%s\0' "$wt"; done
+  } | xargs -0 df -Pk 2>/dev/null | awk '
+    $1 == "Filesystem" || $4 !~ /^[0-9]+$/ { next }
+    {
+      m = $6; for (i = 7; i <= NF; i++) m = m " " $i
+      if (!(m in free)) { free[m] = int($4 / 1048576); order[++n] = m; trees[m] = 0 }
+      if (seen++) trees[m]++
+    }
+    END { for (i = 1; i <= n; i++) printf "%d\t%d\t%s\n", free[order[i]], trees[order[i]], order[i] }'
 }
 
-
-tree_count() {
-  git worktree list 2>/dev/null | wc -l | tr -d ' '
-}
-
-read -r FREE TIGHTEST_FS <<< "$(free_gib)"
-TREES="$(tree_count)"
-
-# WHERE THIS TREE LIVES (2026-09-29). 490 of the 659 trees on this machine were
-# on the boot disk, because scripts/agent-workspace.sh defaulted there while
-# AGENTS.md said the SSD. The default is fixed; this says so to anyone still
-# pushing from a tree that was made before it was.
-THIS_TREE="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-case "${THIS_TREE:-}" in
-  /Volumes/*) ;;
-  "") ;;
-  *)
-    if [ -d /Volumes/SmarterWork/agent-work ]; then
-      echo "[worktree-pressure] this tree is on the boot disk ($THIS_TREE); new trees go to /Volumes/SmarterWork/agent-work (scripts/agent-workspace.sh does that now)." >&2
-    fi
-    ;;
-esac
-
+DISKS="$(disks)"
 # "Could not tell" is its own outcome and is never reported as healthy.
-if [ -z "${FREE:-}" ] || [ -z "${TREES:-}" ] || [ "${TREES:-0}" = "0" ]; then
+if [ -z "$DISKS" ]; then
   echo "[worktree-pressure] could not read free space or the worktree list; not judging." >&2
   exit 0
 fi
 
-if [ "$FREE" -lt "$FREE_GIB_FLOOR" ] || [ "$TREES" -gt "$TREE_CEILING" ]; then
-  cat >&2 <<MSG
-[worktree-pressure] ${FREE} GiB free on ${TIGHTEST_FS:-the worktree filesystem}, ${TREES} worktrees registered.
-  Floor is ${FREE_GIB_FLOOR} GiB, ceiling is ${TREE_CEILING} trees. A full disk
-  does not announce itself: it arrives as a test runner that cannot write a
-  temp file, or a git command that fails for no reason you can see.
+BOOT="$(printf '%s\n' "$DISKS" | head -1 | cut -f3)"
+LOW=""; BOOT_LOW=0
+while IFS=$'\t' read -r free trees mount; do
+  floor="$FREE_GIB_FLOOR"; [ "$mount" = "$BOOT" ] && floor="$BOOT_GIB_FLOOR"
+  [ "$free" -lt "$floor" ] || continue
+  [ "$mount" = "$BOOT" ] && BOOT_LOW=1
+  LOW="${LOW}[worktree-pressure] ${free} GiB free on ${mount} (floor ${floor}), ${trees} worktrees on it.
+"
+done <<< "$DISKS"
 
-    bash scripts/prune-stale-worktrees.sh --dry-run   # what would go
-    bash scripts/prune-stale-worktrees.sh             # clean, pushed, idle 72h
-    bash scripts/agent-tree-janitor.sh                # and the weight inside
-    bash scripts/agent-tree-janitor.sh --apply        # trees that keep their files
+# WHERE THIS TREE LIVES (2026-09-29). Asked of df, not of the path: a folder
+# under /Volumes can be a stand-in on the boot disk (docs/agent-policy/OWNER-POLICY.md).
+THIS_TREE="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "$THIS_TREE" ] && [ -d /Volumes/SmarterWork/agent-work ] &&
+  [ "$(df -Pk "$THIS_TREE" 2>/dev/null | awk 'NR == 2 { m = $6; for (i = 7; i <= NF; i++) m = m " " $i; print m }')" = "$BOOT" ]; then
+  echo "[worktree-pressure] this tree is on the boot disk ($THIS_TREE). Make the next one with scripts/agent-workspace.sh, which puts it on an external drive." >&2
+fi
 
-  Trees held as (dirty) or (unpushed!) are somebody's unsaved work and are
-  never removed. Push them, or say why they are staying. The janitor above is
-  for exactly those: it takes node_modules and dist out of a tree nobody has
-  touched for days, which is what the disk is actually full of, and leaves
-  every file the agent wrote where it is.
+[ -n "$LOW" ] || exit 0
+printf '%s' "$LOW" >&2
+cat >&2 <<'MSG'
+  A full disk does not announce itself: it arrives as a test runner that cannot
+  write a temp file, or a git command that fails for no reason you can see.
+
+    bash scripts/prune-stale-worktrees.sh --dry-run   # clean, pushed, idle 72h
+    bash scripts/agent-tree-janitor.sh                # build folders in idle trees, and
+                                                      # trees git has lost track of
+  Finished with a tree of your own? git worktree remove <path>
+MSG
+if [ "$BOOT_LOW" = 1 ]; then
+  cat >&2 <<'MSG'
+  Make no new tree on the boot disk. A tree idle three days moves to an external
+  drive, copied and verified first: ~/Documents/ssd-tools/ssd-move.sh --dry-run <tree> <folder on that drive>
 MSG
 fi
 exit 0
