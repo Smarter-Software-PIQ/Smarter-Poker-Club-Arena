@@ -16,7 +16,14 @@ import {
 } from '../../src/lib/clubDropoffReport';
 
 const page = { area: 'Club Arena', page: 'Cashier', visits: 12, ended_here: 4, share: 0.4 };
-const answer = { show_locations: true, days: 7, history_hours: 24, sessions: 10, pages: [page] };
+const answer = {
+  show_locations: true,
+  days: 7,
+  history_hours: 720,
+  since: '2027-01-01T16:00:00+00:00',
+  sessions: 10,
+  pages: [page],
+};
 
 beforeEach(() => rpc.mockReset());
 
@@ -54,7 +61,8 @@ describe('parseClubDropoffReport', () => {
     expect(parseClubDropoffReport({ ...answer, pages: [page, {}] })).toEqual({
       showLocations: true,
       days: 7,
-      historyHours: 24,
+      historyHours: 720,
+      since: '2027-01-01T16:00:00+00:00',
       sessions: 10,
       pages: [{ area: 'Club Arena', page: 'Cashier', visits: 12, endedHere: 4, share: 0.4 }],
     });

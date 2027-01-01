@@ -1,7 +1,7 @@
 /**
- * Where Sessions End on the Club Data page (2027-01-01): a Last 24 Hours
- * report with two readouts and a ledger of pages. It asks for one day, has no
- * window switch, and prints nothing unless the answer holds sessions or pages.
+ * Where Sessions End on the Club Data page (2027-01-01): two readouts and a
+ * ledger of pages over 24 hours, 7 days or 30 days. It opens on 24 hours and
+ * prints nothing unless that answer holds sessions or pages.
  */
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -18,7 +18,12 @@ vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: h.report }));
 
 import ClubDropoffCase from '../../src/components/club/ClubDropoffCase';
-import { DROPOFF_DAYS, dropoffHasContent, sharePercent } from '../../src/lib/clubDropoffView';
+import {
+  DROPOFF_DAYS,
+  countedSince,
+  dropoffHasContent,
+  sharePercent,
+} from '../../src/lib/clubDropoffView';
 
 const page = (name: string, visits: number, endedHere: number, share: number) => ({
   area: 'Club Arena',
@@ -30,7 +35,8 @@ const page = (name: string, visits: number, endedHere: number, share: number) =>
 const answer = (pages = [page('Lobby', 412, 66, 0.306), page('Cashier', 118, 41, 0.19)]) => ({
   showLocations: true,
   days: 1,
-  historyHours: 24,
+  historyHours: 720,
+  since: null as string | null,
   sessions: 216,
   pages,
 });
@@ -66,8 +72,45 @@ it('prints the readouts and a ledger row per page, for the last 24 hours', async
     'Club Arena \u00b7 CashierVisits118Ended Here41Share19.0%',
   ]);
   for (const row of rows) expect(row).toHaveClass('arena-ledger-row');
-  // A 24 hour report has no window to choose.
-  expect(within(section).queryByRole('button')).toBeNull();
+  const windows = within(within(section).getByRole('group', { name: 'Sessions Window' }));
+  expect(windows.getAllByRole('button').map((key) => key.textContent)).toEqual([
+    '24 Hours',
+    '7 Days',
+    '30 Days',
+  ]);
+  expect(windows.getByRole('button', { name: '24 Hours' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('asks for the window chosen, keeps the last figures until it answers, and survives a failure', async () => {
+  h.read.mockResolvedValue(answer());
+  await open();
+  let settle!: (value: unknown) => void;
+  h.read.mockReturnValue(new Promise((done) => (settle = done)));
+  fireEvent.click(screen.getByRole('button', { name: '30 Days' }));
+  expect(h.read).toHaveBeenLastCalledWith('club-1', 30);
+  const section = screen.getByRole('region', { name: 'Where Sessions End' });
+  expect(section).toHaveAttribute('aria-busy', 'true');
+  // The title names the figures on screen, never the ones still on their way.
+  expect(within(section).getByRole('heading', { level: 2 })).toHaveTextContent('Last 24 Hours');
+  const began = new Date(Date.now() - 86_400_000).toISOString();
+  await act(async () => settle({ ...answer([]), days: 30, since: began, sessions: 0 }));
+  expect(within(section).getByText(/^Counted Since /)).toBeVisible();
+  // An empty window keeps the section and its switch.
+  expect(within(section).getByRole('heading', { level: 2 })).toHaveTextContent('Last 30 Days');
+  expect(section).not.toHaveAttribute('aria-busy');
+  h.read.mockRejectedValue(new Error('timeout'));
+  fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
+  await act(async () => {});
+  expect(screen.getByRole('alert')).toHaveTextContent('That Window Could Not Be Loaded');
+  expect(within(section).getByRole('heading', { level: 2 })).toHaveTextContent('Last 30 Days');
+});
+
+it('says when counting began only while that is later than the window', () => {
+  const now = Date.parse('2027-01-05T18:00:00Z');
+  const since = '2027-01-01T16:00:00+00:00';
+  expect(countedSince({ ...answer(), days: 7, since }, now)).toBe('Counted Since Jan 1, 2027');
+  expect(countedSince({ ...answer(), days: 1, since: '2027-01-04T18:00:00Z' }, now)).toBeNull();
+  expect(countedSince({ ...answer(), days: 1, since: null }, now)).toBeNull();
 });
 
 it('prints nothing for a club that hides locations, an empty answer or a failed read', async () => {
