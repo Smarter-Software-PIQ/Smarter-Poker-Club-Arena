@@ -24,9 +24,8 @@ import {
 import LobbyFilterLabel from '../components/lobby/LobbyFilterLabel';
 import LobbyGameSections from '../components/lobby/LobbyGameSections';
 import {
-  isLateRegistrationTournament,
-  isStartingSoonTournament,
   prioritizeTournamentFavorites,
+  withinAllTabCap,
   withoutFavoritesBeyondHorizon,
 } from '../components/lobby/tournamentFavoriteOrder';
 import {
@@ -5602,13 +5601,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       // Rank before the cap so today's host pins, late-reg, and starting-soon
       // tournaments can never disappear beyond row ten (Dan 2026-12-26).
       const prioritized = prioritizeTournamentFavorites(candidates, favoriteGameIds);
-      const urgentCount = prioritized.filter(
-        (e) =>
-          (e.kind !== 'cash' && e.featured) ||
-          isLateRegistrationTournament(e) ||
-          isStartingSoonTournament(e)
-      ).length;
-      const selectedTourns = prioritized.slice(0, Math.max(ALL_TAB_MTT_CAP, urgentCount));
+      const selectedTourns = withinAllTabCap(prioritized, ALL_TAB_MTT_CAP);
 
       return [...selectedTourns, ...cash];
     }

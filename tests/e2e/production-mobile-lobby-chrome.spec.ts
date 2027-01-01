@@ -31,6 +31,7 @@ import {
   requireCustomizationCertificationEnvironment,
   requireMembershipWindow,
   type TemporaryCustomizationAccount,
+  withCauses,
 } from './support/temporaryCustomizationAccount';
 import { recordNonVerdict } from './support/nonVerdict';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
@@ -691,7 +692,10 @@ test.describe('the mobile lobby chrome on production', () => {
       }
     }
     if (failures.length > 1)
-      throw new AggregateError(failures, 'Cold return and preference restoration failed');
+      throw new AggregateError(
+        failures,
+        withCauses('Cold return and preference restoration failed:', failures)
+      );
     if (failures.length === 1) throw failures[0];
   });
 
@@ -2066,7 +2070,7 @@ test.describe('the mobile lobby chrome on production', () => {
     if (journeyError && cleanupFailure)
       throw new AggregateError(
         [journeyError, cleanupFailure],
-        'Favorite Journey And Cleanup Failed'
+        withCauses('Favorite Journey And Cleanup Failed:', [journeyError, cleanupFailure])
       );
     if (journeyError) throw journeyError;
     if (cleanupFailure) throw cleanupFailure;
@@ -2360,7 +2364,10 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
           } catch (attachmentError) {
             throw new AggregateError(
               [error, attachmentError],
-              'Preference setup and evidence attachment failed.'
+              withCauses('Preference setup and evidence attachment failed:', [
+                error,
+                attachmentError,
+              ])
             );
           }
           throw error;

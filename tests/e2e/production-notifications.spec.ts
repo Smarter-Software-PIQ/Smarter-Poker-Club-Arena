@@ -8,6 +8,7 @@ import {
   readServiceRows,
   requireCustomizationCertificationEnvironment,
   updateServiceRows,
+  withCauses,
 } from './support/temporaryCustomizationAccount';
 import {
   diamondInvitation,
@@ -634,6 +635,9 @@ test('published club entry never opens a club message popup for new or updated m
     }
   }
   if (failures.length)
-    throw new AggregateError(failures, 'Published club-news proof or isolated cleanup failed.');
+    throw new AggregateError(
+      failures,
+      withCauses('Published club-news proof or isolated cleanup failed:', failures)
+    );
   await standDownIfReplaced(testInfo, 'club-news proof', clientSha, served);
 });

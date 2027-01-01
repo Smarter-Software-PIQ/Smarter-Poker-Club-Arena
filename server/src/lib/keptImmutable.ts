@@ -30,9 +30,24 @@ const kept = new WeakMap<object, KeptImmutable>();
 function freezePlain(value: unknown, depth: number): boolean {
   if (value === null || typeof value !== 'object') return true;
   if (depth > MAX_DEPTH) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
-  for (const item of Object.values(value)) if (!freezePlain(item, depth + 1)) return false;
+  if (Array.isArray(value)) {
+    // A list is its entries. One with a hole or a named property would be counted, copied and written differently by
+    // the walks that reuse what is remembered here.
+    if (Object.values(value).length !== value.length) return false;
+    for (let i = 0; i < value.length; i++) {
+      const item: unknown = value[i];
+      if (item === undefined ? !Object.hasOwn(value, i) : !freezePlain(item, depth + 1))
+        return false;
+    }
+  } else {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    for (const key of Object.keys(value)) {
+      // A getter answers by running code, so freezing it freezes nothing. It is refused here and never run.
+      const held = Object.getOwnPropertyDescriptor(value, key)!;
+      if (!('value' in held) || !freezePlain(held.value, depth + 1)) return false;
+    }
+  }
   Object.freeze(value);
   return true;
 }

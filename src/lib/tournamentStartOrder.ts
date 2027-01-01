@@ -26,12 +26,10 @@
  * star: none of them may move a scheduled event off the clock, and a realtime
  * update to an entry count can never reorder the list.
  *
- * The one thing that stands above this order is the owner's own tier of
- * 2026-10-31 and 2026-12-26: today's locked host pins (Nightly 35K, 100 Chip
- * Mystery Bounty) lead a board, then seat-first favourites. That tier is
- * applied by its callers (`prioritizeTournamentFavorites`,
- * `compareTournamentLobbyRow`); inside it and below it, this order decides. A comparator
- * never answers 0 for two different rows, so the order never depends on the
+ * No host pin stands above it for a scheduled event: this order of 2027-01-01
+ * ended the pin tier of 2026-10-31. Only games with no start time (a featured
+ * or starred Spin or Sit N Go) float (`prioritizeTournamentFavorites`). A
+ * comparator never answers 0 for two different rows, so the order never depends on the
  * order the rows were fetched in, on the order a realtime message arrived in,
  * or on the sort being stable.
  *
