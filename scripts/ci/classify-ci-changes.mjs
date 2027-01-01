@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
@@ -108,6 +108,14 @@ export function cssBeatJobInputs(root = REPO_ROOT) {
       visit(name);
     }
     if (specs.size === 0) return null;
+    // A script that a case imports is part of that case (2027-01-01): the live
+    // proof of the private match page shares its taps with the page's own cases,
+    // and a change to the tap alone ran none of them.
+    for (const spec of [...specs]) {
+      if (!existsSync(resolve(root, spec))) continue;
+      for (const [, path] of read(spec).matchAll(/from '(?:\.\.\/)+(scripts\/[\w./-]+)'/g))
+        specs.add(path);
+    }
     // A `.md` companion is documentation and admits nothing (see below).
     return (p) =>
       !p.endsWith('.md') &&

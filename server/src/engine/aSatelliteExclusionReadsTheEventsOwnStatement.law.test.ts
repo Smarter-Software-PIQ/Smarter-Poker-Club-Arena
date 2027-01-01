@@ -5,9 +5,10 @@
  * `trustedTournamentContext(gs)` is undefined for a context that is not complete, and a satellite's context is not
  * complete until its entry closes. So `trustedTournamentContext(gs)?.satellite === true` is false in every satellite
  * hand dealt before that, although gs.tournament.satellite is true: the rule that meant to leave satellites alone
- * priced them. Four sites were written that way; none of the options behind them is on. They are listed here by the
- * function that holds them and the list only shrinks: a new rule asks gs.tournament (or a checked context) whether the
- * event SAYS it is not a satellite.
+ * priced them. Four sites remain listed here by the function that holds them (all off, one closed by its next
+ * condition) and the list only shrinks: a new rule asks gs.tournament (or a checked context) whether the event SAYS it
+ * is not a satellite. Local aliases (`const stage = trustedTournamentContext(gs); if (stage?.satellite === true) ...`)
+ * are caught the same way so splitting the check across two lines never hides a silent exclusion.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,8 +16,6 @@ import { describe, expect, it } from 'vitest';
 
 /** function -> why it is still here. Only shrinks; each option closes its own before it may act. */
 const KNOWN: Readonly<Record<string, string>> = {
-  holdemThreeBettorAllInFourBetReference:
-    'holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange, off: a satellite before entry closes is priced',
   holdemJammersShownJamsReference:
     'holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, off: a satellite before entry closes is priced',
   holdemOpponentJamRateReference:
@@ -27,16 +26,29 @@ const KNOWN: Readonly<Record<string, string>> = {
     "closed by the next test in the same condition: the payout of an incomplete context reads 'unknown'",
 };
 const SILENT = /trustedTournamentContext\(\s*\w+\s*\)\?\.satellite/;
+const ALIAS_DECL = /\b(?:const|let|var)\s+(\w+)\s*=\s*trustedTournamentContext\(\s*\w+\s*\)\s*;?/;
 
-/** The functions of a source whose code holds the pattern (comments are not code). */
+/** The functions of a source whose code holds the pattern, directly or through a local alias (comments are not code). */
 export function silentExclusions(text: string): string[] {
   let owner = '?';
+  const aliases = new Set<string>();
   return text.split('\n').flatMap((line) => {
     const m =
       /^(?:export )?(?:async )?function (\w+)/.exec(line) ??
       /^ {2}(?:private |public )?static (?:async )?(\w+)\(/.exec(line);
-    if (m) owner = m[1]!;
-    return SILENT.test(line) && !/^\s*(\*|\/\/|\/\*)/.test(line) ? [owner] : [];
+    if (m) {
+      owner = m[1]!;
+      aliases.clear();
+    }
+    if (/^\s*(\*|\/\/|\/\*)/.test(line)) return [];
+    const decl = ALIAS_DECL.exec(line);
+    if (decl) aliases.add(decl[1]!);
+    if (SILENT.test(line)) return [owner];
+    if (line.trimStart().startsWith('satellite:')) return [];
+    for (const alias of aliases) {
+      if (new RegExp(`\\b${alias}\\?\\.satellite\\b`).test(line)) return [owner];
+    }
+    return [];
   });
 }
 
@@ -49,7 +61,7 @@ describe('a rule that leaves satellites alone reads the event itself', () => {
     expect(found.length, 'one site each').toBe(Object.keys(KNOWN).length);
   });
 
-  it('the reader sees the pattern in code and not in a comment', () => {
+  it('the reader sees the pattern in code, directly or through a local alias, and not in a comment', () => {
     const src = [
       'function aNewRule(gs: X) {',
       '  // trustedTournamentContext(gs)?.satellite in a sentence',
@@ -57,6 +69,22 @@ describe('a rule that leaves satellites alone reads the event itself', () => {
       '}',
     ].join('\n');
     expect(silentExclusions(src)).toEqual(['aNewRule']);
+    const aliased = [
+      'function anAliasedRule(gs: X) {',
+      '  const publicStage = trustedTournamentContext(gs);',
+      '  if (publicStage?.satellite === true) return null;',
+      '}',
+    ].join('\n');
+    expect(silentExclusions(aliased)).toEqual(['anAliasedRule']);
+    const checked = [
+      'function aCheckedRule(gs: X) {',
+      '  if (gs.tournament?.satellite === true) return null;',
+      '  const publicStage = trustedTournamentContext(gs);',
+      '  if (!publicStage || publicStage.satellite === true) return null;',
+      '  return true;',
+      '}',
+    ].join('\n');
+    expect(silentExclusions(checked)).toEqual([]);
     expect(silentExclusions('  if (gs.tournament?.satellite !== false) return null;')).toEqual([]);
   });
 });

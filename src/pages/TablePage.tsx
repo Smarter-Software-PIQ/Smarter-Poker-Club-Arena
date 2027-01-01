@@ -28093,11 +28093,20 @@ function LiveTablePage({
     const offer = liveCashSeatOffer(arrival, tableId, userId);
     const offerKey = offer ? cashSeatOfferKey(offer) : null;
     const freshOffer = offerKey !== null && !consumedSeatOffersRef.current.has(offerKey);
-    if (autoBuyInFiredRef.current && !freshOffer) return;
+    // A Join pressed in the lobby (cashSeatJoinArrival) is its own invitation,
+    // once per press. Pressing again while the chair is still held refreshes
+    // the SAME offer, which the listener never delivers twice.
+    const join = location.pathname.endsWith(`/table/${tableId}`)
+      ? location.state?.cashSeatJoin
+      : undefined;
+    const joinKey = typeof join === 'string' ? `join:${join}` : null;
+    const freshJoin = joinKey !== null && !consumedSeatOffersRef.current.has(joinKey);
+    const freshArrival = freshOffer || freshJoin;
+    if (autoBuyInFiredRef.current && !freshArrival) return;
     // A deep-link invitation was consumed by the seat we have now left.
-    // Only a new committed offer can authorize another automatic arrival.
-    if (leftSeatPendingRef.current && !freshOffer) return;
-    let wantsBuyIn = openBuyInOnArrival || acceptedChair > 0 || freshOffer;
+    // Only a new committed offer or Join can authorize another automatic arrival.
+    if (leftSeatPendingRef.current && !freshArrival) return;
+    let wantsBuyIn = openBuyInOnArrival || acceptedChair > 0 || freshArrival;
     try {
       wantsBuyIn ||=
         arrival === undefined &&
@@ -28135,8 +28144,9 @@ function LiveTablePage({
     );
     const openIdx = tableState.players.findIndex((p, index) => !p && !occupied.has(index + 1));
     if (openIdx < 0) return;
-    if (freshOffer && offerKey) {
-      consumedSeatOffersRef.current.add(offerKey);
+    if (freshArrival) {
+      if (offerKey) consumedSeatOffersRef.current.add(offerKey);
+      if (joinKey) consumedSeatOffersRef.current.add(joinKey);
       setShowMustMoveLobby(false);
     }
     autoBuyInFiredRef.current = true;
@@ -38061,7 +38071,7 @@ function LiveTablePage({
               zIndex: 45,
               pointerEvents: 'none',
               background: 'rgba(12, 18, 28, 0.88)',
-              border: '1px solid rgba(250, 204, 21, 0.55)',
+              border: '1px solid rgba(134, 218, 255, 0.55)',
               borderRadius: '999px',
               padding: '8px 18px',
               textAlign: 'center',
@@ -38074,7 +38084,7 @@ function LiveTablePage({
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: '#facc15',
+                color: '#86daff',
                 letterSpacing: '0.02em',
               }}
             >

@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scratchPostgresListenOptions, scratchPostgresSocket } from '../helpers/scratchPostgres';
+import { postgresBin } from '../helpers/postgresBin';
 
 const fnMigration = readFileSync(
   'supabase/migrations/20261215024523_optimize_players_management_fee_win_loss_and_rls_helpers.sql',
@@ -13,14 +14,7 @@ const idxMigration = readFileSync(
   'utf8'
 );
 
-const bin = [
-  process.env.PG_BIN,
-  process.env.PG17_BINDIR,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((tool) => existsSync(join(dir, tool))));
+const bin = postgresBin();
 
 describe('Players Management performance migrations (native PostgreSQL)', () => {
   it.skipIf(!bin || process.getuid?.() === 0)(

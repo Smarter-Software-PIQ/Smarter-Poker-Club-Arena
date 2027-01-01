@@ -1052,6 +1052,8 @@ jobs:
         id: live
         env:
           SUPABASE_DB_URL: ${{ secrets.DATABASE_URL }}
+          # Read only: a file whose sender or installer is still running is not missing (install-in-progress.mjs).
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Audit 52719806105 sampled 16s before install 52719777487 finished.
           # Confirm missing objects once. No grace pass, dispatch or database write.

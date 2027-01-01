@@ -181,4 +181,21 @@ expect "$(gap_status "$change")" resolved "matching complete inventory absorbs t
 expect "$(su "SELECT payload->>'resolved_by_run_id' FROM public.operational_alert_events WHERE id=$id")" "$witness" "next run preserves original proof"
 "${PG[@]}" -f "$HERE/coverage.sql"
 
+# 12. A rule our own account made stricter is recorded; anything else is critical.
+RULE='{"repo":"o/r","target":"branch","enforcement":"active","bypass_actors":[],"rules":[{"type":"deletion"}'
+RCOV='{"complete":["github:ruleset"],"alert_on_removal":["github:ruleset"],"events_complete":[]}'
+ruleset() { echo '[{"provider":"github","kind":"ruleset","key":"o/r#1","fingerprint":"'$1'","detail":'"$RULE$2]}"',"made_by":[{"at":"'$(su "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")'","actor":"'$3'"},{"at":"2026-01-01T00:00:00Z","actor":"User:254329056"}]}]'; }
+severity() { su "SELECT severity FROM public.operational_alert_events WHERE payload->>'key'='o/r#1' AND event_key LIKE '%:$1'"; }
+observe "$(ruleset a '' User:254329056)" '[]' "$RCOV" >/dev/null
+observe "$(ruleset b ',{"type":"non_fast_forward"}' User:254329056)" '[]' "$RCOV" >/dev/null
+expect "$(severity b)" critical "before: our own stricter rule is a critical alert"
+"${PG[@]}" -f "$MIGRATIONS/20270101194500_a_rule_our_own_account_made_stricter_is_recorded.sql"
+observe "$(ruleset c ',{"type":"non_fast_forward"},{"type":"creation"}' User:254329056)" '[]' "$RCOV" >/dev/null
+expect "$(severity c)" warning "our own stricter rule is recorded for the agents"
+observe "$(ruleset d ',{"type":"non_fast_forward"},{"type":"creation"},{"type":"update"}' User:1)" '[]' "$RCOV" >/dev/null
+expect "$(severity d)" critical "the same by an unknown account is critical"
+observe "$(ruleset e '' User:254329056)" '[]' "$RCOV" >/dev/null
+expect "$(severity e)" critical "a rule our own account loosened is critical"
+"${PG[@]}" -f "$HERE/our-own-ruleset.sql"
+
 echo "PASS: provider account watch native proof"

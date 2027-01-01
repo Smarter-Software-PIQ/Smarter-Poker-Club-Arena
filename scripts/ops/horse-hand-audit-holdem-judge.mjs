@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { exactEquity, preflopMatrix } from './horse-hand-audit-holdem-eval.mjs';
+import { measurePeople } from './horse-hand-audit-holdem-curves.mjs';
 import {
   REALISATION,
   allInLuck,
@@ -22,12 +23,14 @@ import {
   fmtClass,
   gradeExactHand,
   judgeCell,
+  lineOf,
   makeModel,
   mayJudgeFormat,
   measureBluffShares,
   measureFrequencies,
   measureStakeRake,
   parseHand,
+  posGroup,
 } from './horse-hand-audit-holdem-lib.mjs';
 import { capTop } from './horse-hand-audit-omaha-judge-fit.mjs';
 import { judgeCalibration } from './horse-calibration-lib.mjs';
@@ -37,8 +40,14 @@ export const MAX_CELL = 15000;
 const hashOf = (id, i) => createHash('sha256').update(`${id}|${i}`).digest('hex');
 
 /** The price model of the daily audit, measured on these hands. */
-export function modelOf(hands, matrix) {
+export function modelOf(hands, matrix, { curves = undefined } = {}) {
   const here = dirname(fileURLToPath(import.meta.url));
+  const rawCurves =
+    curves === null
+      ? null
+      : (curves ??
+        JSON.parse(readFileSync(join(here, 'horse-hand-audit-holdem-curves.json'), 'utf8')));
+  const curveTable = rawCurves ? (rawCurves.table ?? rawCurves) : null;
   return makeModel({
     matrix:
       matrix ??
@@ -47,6 +56,8 @@ export function modelOf(hands, matrix) {
     bluffs: measureBluffShares(hands),
     nash: JSON.parse(readFileSync(join(here, 'horse-hand-audit-holdem-nash.json'), 'utf8')),
     rake: measureStakeRake(hands),
+    curves: curveTable,
+    people: curveTable ? measurePeople(hands, { lineOf, posGroup }) : null,
   });
 }
 /** One row per action taken by a Horse with known cards: price, result, cell. The equity too where every live card is known. */

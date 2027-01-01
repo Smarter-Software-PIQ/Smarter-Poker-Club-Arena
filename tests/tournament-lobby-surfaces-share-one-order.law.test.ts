@@ -3,7 +3,7 @@
  *
  * 1. `/tournaments` (`TournamentLobbyPage`) uses `compareTournamentLobbyRow` and
  *    `isClosedRunningTournamentRow`, ranking:
- *      Locked Pins (today) → Late Reg Open (start time ASC) → Starting Soon
+ *      Late Reg Open (start time ASC) → Starting Soon
  *      (start time ASC) → Registering/Announced (start time ASC) → Closed
  *      Running / Bagged at the very bottom under the `Running` group.
  * 2. The Club Lobby `ALL` tab refreshes tournament cache entries whenever
@@ -13,8 +13,8 @@
  * 3. The `ALL` tab 10-MTT cap (`ALL_TAB_MTT_CAP`) never slices off an active
  *    pinned, Late Reg, or Starting Soon tournament.
  * 4. The live production E2E filter audit (`production-lobby-filter-audit.spec.ts`)
- *    enforces the same `late_reg (0) -> starting_soon (1) -> registering (2) -> running (3)`
- *    rank contract so future drift fails production audits too.
+ *    enforces the same `late_reg (0) -> scheduled by start (1) -> no start time (2) ->
+ *    running (3)` rank contract so future drift fails production audits too.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,9 +25,8 @@ import {
   type TournamentLobbyOrderRow,
 } from '../src/pages/tournament/tournamentLobbyOrder';
 import {
-  isLateRegistrationTournament,
-  isStartingSoonTournament,
   prioritizeTournamentFavorites,
+  withinAllTabCap,
 } from '../src/components/lobby/tournamentFavoriteOrder';
 import { tournamentEntry, type LobbyTournamentRow } from '../src/components/lobby/lobbyEntries';
 import { sliceBlockAfter } from './helpers/sourceWindow';
@@ -68,7 +67,7 @@ function lobbyRow(
 }
 
 describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order', () => {
-  it('ranks locked pins, then Late Reg (time ASC), then Starting Soon (time ASC), then Registering (time ASC), then closed Running/Bagged at the bottom', () => {
+  it('ranks Late Reg (time ASC), then Starting Soon (time ASC), then Registering (time ASC) with a pinned event in its own place, then closed Running/Bagged at the bottom', () => {
     const pinned35k = lobbyRow('nightly-35k', { isPinned: true, startsInMs: 300 * MINUTE });
     const pinned100 = lobbyRow('100-chip-bounty', { isPinned: true, startsInMs: 420 * MINUTE });
     const lateRegEarlier = lobbyRow('late-reg-earlier', {
@@ -126,13 +125,13 @@ describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order',
     rows.sort((a, b) => compareTournamentLobbyRow(a, b, NOW));
 
     expect(rows.map((r) => r.id)).toEqual([
-      'nightly-35k',
-      '100-chip-bounty',
       'late-reg-earlier',
       'late-reg-later',
       'afternoon-deep-stack-15',
       'starting-soon-25m',
       'registering-3h',
+      'nightly-35k',
+      '100-chip-bounty',
       'multi-day-bagged',
       'closed-running-even-if-pinned',
     ]);
@@ -171,14 +170,7 @@ describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order',
     );
 
     const prioritized = prioritizeTournamentFavorites([...later, ...urgent], new Set());
-    const urgentCount = prioritized.filter(
-      (e) =>
-        (e.kind !== 'cash' && e.featured) ||
-        isLateRegistrationTournament(e) ||
-        isStartingSoonTournament(e)
-    ).length;
-    expect(urgentCount).toBe(12);
-    const selected = prioritized.slice(0, Math.max(10, urgentCount));
+    const selected = withinAllTabCap(prioritized, 10);
     expect(selected).toHaveLength(12);
     expect(selected.every((e) => e.id.startsWith('starting-soon-'))).toBe(true);
   });
@@ -195,9 +187,11 @@ describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order',
     const clubHome = readFileSync('src/pages/ClubHomePage.tsx', 'utf8');
     expect(clubHome).toContain('const liveStatusKey = tournamentStatus(row, scheduleNow).key;');
     const allBranch = sliceBlockAfter(clubHome, "if (gameType === 'ALL') {");
-    expect(allBranch).toContain('Math.max(ALL_TAB_MTT_CAP, urgentCount)');
+    expect(allBranch).toContain('withinAllTabCap(prioritized, ALL_TAB_MTT_CAP)');
 
     const e2eAudit = readFileSync('tests/e2e/production-lobby-filter-audit.spec.ts', 'utf8');
-    expect(e2eAudit).toContain('const startingSoonRank = lateOpen(row)');
+    // 2027-01-01: the audit's Recommended and Starting Time expectation is the
+    // shared start order (src/lib/tournamentStartOrder.ts), one rank for both.
+    expect(e2eAudit).toContain('const startOrderRank = lateOpen(row)');
   });
 });

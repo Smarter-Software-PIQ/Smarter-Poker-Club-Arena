@@ -45,7 +45,7 @@ const DOORS: Record<string, string[]> = {
 
 /**
  * These create a member whose upline is not a join decision: a person adding a
- * player to a named agent, the club or union owner's own row, or a chip credit
+ * player to a named agent, the club or union owner's own row, a Horse on loan, or a chip credit
  * that the membership source guard refuses for a new member.
  */
 const NOT_A_JOIN = new Set([
@@ -58,6 +58,8 @@ const NOT_A_JOIN = new Set([
   'fn_ca_horse_club_split_execute',
   'fn_ca_deleted_account_leaves_every_club',
   'preserve_historical_rakeback_wallet',
+  // A Horse the club's own bank lends for one visit: nobody referred it, and the owner is its upline.
+  'club_horse_lend',
 ]);
 
 const strip = (s: string) => s.replace(/--[^\n]*/g, ' ');

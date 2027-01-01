@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/an-owner-empties-the-club-bank",
+  "functions": ["fn_club_bank_emptying_state", "fn_club_empties_its_bank"]
+}

@@ -23,6 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { handPathGuardSQL } from '../../scripts/ci/hand-path-shared-writes.mjs';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '../..');
 const MIGRATION_PATH = resolve(
@@ -39,24 +40,7 @@ function extractBlock(sql: string, marker: string, endMarker: string): string {
   return sql.slice(start, end + endMarker.length);
 }
 
-function findPgBin(): string | null {
-  for (const dir of [
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/bin',
-  ]) {
-    try {
-      execFileSync(join(dir, 'initdb'), ['--version'], { stdio: 'ignore' });
-      return dir;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
-const PG_BIN = findPgBin();
+const PG_BIN = postgresBin();
 const maybeDescribe = PG_BIN ? describe : describe.skip;
 
 maybeDescribe('20261203051228 bankroll challenge off-hand-path (native PG17 proof)', () => {

@@ -406,6 +406,11 @@ export function getClubArenaNavigation({
           description: 'Platform And Club Operations',
         },
         {
+          label: 'Platform Analytics',
+          path: '/analytics',
+          description: 'New Club Progress, Hands, Rake, And Diamonds',
+        },
+        {
           label: 'House Ads',
           path: '/house-ads',
           description: 'Platform Campaign Controls',

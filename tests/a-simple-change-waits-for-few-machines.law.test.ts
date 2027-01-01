@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 
 const ROOT = resolve(__dirname, '..');
 const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
@@ -271,7 +272,9 @@ describe('a required name', () => {
 
   it('is one text in the workflow for each job that can carry it', () => {
     for (const name of [SERVER, BROWSER, TYPES])
-      expect(Object.values(jobs).filter((job) => job.name === name)).toHaveLength(1);
+      expect(Object.values(jobs).filter((job) => checkName(job.name ?? '') === name)).toHaveLength(
+        1
+      );
     // GitHub shows the text of a matrix job that never started as it stands.
     for (const id of ['unit_shards', 'build']) {
       expect(jobs[id].strategy.matrix, id).toBeTruthy();

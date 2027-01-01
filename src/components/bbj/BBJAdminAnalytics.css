@@ -157,7 +157,7 @@
 /* "Could not read" never wears the same face as "nothing was refused". */
 .bbj-admin__misses-empty.is-unknown {
   opacity: 0.95;
-  color: #fbbf24;
+  color: #86daff;
 }
 
 .bbj-admin__miss {

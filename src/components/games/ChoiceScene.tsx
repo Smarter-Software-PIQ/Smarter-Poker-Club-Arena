@@ -48,6 +48,8 @@ export type CrossingMoment = 'landed' | 'hit' | 'booked';
 interface Props {
   game: ChoiceGame;
   pendingMine?: number | null;
+  /** Mines: the game has to be won on Diamond Spins before it can be played. */
+  notWon?: boolean;
   picked: number[];
   mines: number[] | null;
   phase: 'idle' | 'open' | 'cashed' | 'lost';

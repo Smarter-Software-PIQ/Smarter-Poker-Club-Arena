@@ -641,12 +641,12 @@
 
 .rowCost {
   grid-area: cost;
-  color: #ffd700;
-  -webkit-text-fill-color: #ffd700;
+  color: #86daff;
+  -webkit-text-fill-color: #86daff;
   text-align: right;
   text-shadow:
-    0 0 calc(1 * var(--rake-unit, 1cqw)) rgb(255 215 0 / 70%),
-    0 0 calc(2 * var(--rake-unit, 1cqw)) rgb(255 215 0 / 30%),
+    0 0 calc(1 * var(--rake-unit, 1cqw)) rgb(134 218 255 / 70%),
+    0 0 calc(2 * var(--rake-unit, 1cqw)) rgb(134 218 255 / 30%),
     0 calc(0.25 * var(--rake-unit, 1cqw)) 0 rgb(0 0 0 / 70%);
 }
 

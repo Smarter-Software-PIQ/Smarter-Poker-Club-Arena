@@ -84,6 +84,11 @@ import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 import './LobbyTable.css';
 import './LobbySortBar.css';
 import './CompactLobbyRows.css';
+import { formatCardStartTime } from './cardStartTime';
+import {
+  compareTournamentEntriesByStart,
+  compareTournamentEntriesTieBreak,
+} from '../../lib/tournamentStartOrder';
 import './PremiumMttRows.css';
 import { useFitText } from './game-cards/useFitText';
 
@@ -166,22 +171,43 @@ interface ColumnDef {
  * structure). The phrase itself is mttPhaseText in lobbyEntries — pure and
  * pinned by tests.
  */
-function ClockFace({ text }: { text: string }) {
+function ClockFace({ text, startLabel }: { text: string; startLabel?: string | null }) {
   const parts = /^(.*?)(\d+(?::\d{2}){1,2}|\d+d \d+h)$/.exec(text.trim());
   if (!parts) return <>{text}</>;
   const phase = parts[1].trim();
-  const label = phase === 'Late Reg Ends In' ? 'Late Reg Ends' : phase;
+  /* The countdown's label says when, in the viewer's current time zone
+     (cardStartTime.ts; owner 2027-01-01). The countdown sits centred under
+     it, untouched and still ticking. */
+  const label =
+    phase === 'Late Reg Ends In'
+      ? 'Late Reg Ends'
+      : phase === 'Starts In' && startLabel
+        ? `Starts ${startLabel}`
+        : phase;
   return (
     <span
       className="premium-lobby-clock"
       data-clock-tone={
         label.startsWith('Late Reg') || label.startsWith('Add-On') ? 'late' : 'start'
       }
+      data-start-label={label !== phase && phase === 'Starts In' ? 'true' : undefined}
     >
       <span className="premium-lobby-clock__label">{label}</span>{' '}
       <strong className="premium-lobby-clock__value">{parts[2]}</strong>
     </span>
   );
+}
+
+/**
+ * The local start time of a card that is still counting down to its start, or
+ * null. A running event counts its late registration instead, and a Spin or a
+ * Sit N Go starts on its last seat, so neither prints one (cardStartTime.ts).
+ */
+function cardStartTimeText(entry: LobbyEntry, now: number): string | null {
+  if (entry.kind !== 'mtt') return null;
+  const phase = mttPhaseText(entry, now);
+  if (!phase || !phase.startsWith('Starts In ')) return null;
+  return formatCardStartTime(entry.startTime, now);
 }
 
 function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
@@ -197,6 +223,7 @@ function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
     ? new Date(startMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
     : null;
   const phase = mttPhaseText(entry, now);
+  const localStart = cardStartTimeText(entry, now);
 
   const parts: { node: React.ReactNode; cls?: string }[] = [];
 
@@ -256,7 +283,7 @@ function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
               </strong>
             </time>
           ) : (
-            <ClockFace text={phase} />
+            <ClockFace text={phase} startLabel={localStart} />
           )}
         </button>
       ),
@@ -916,10 +943,7 @@ function LobbyFlagChips({ entry }: { entry: LobbyEntry }) {
         </span>
       )}
       {showFeatured && (
-        <span
-          className="lt-flag lt-flag--featured"
-          title="Featured By The Host. Pinned To The Top Unless You Choose A Sort"
-        >
+        <span className="lt-flag lt-flag--featured" title="Featured By The Host">
           FEATURED
         </span>
       )}
@@ -1019,6 +1043,7 @@ function TournamentHeadingRow({
   compact = false,
   notedCtx,
   inviteCode,
+  clubId,
   onInviteFailed,
   onSelect,
   onActivate,
@@ -1030,6 +1055,7 @@ function TournamentHeadingRow({
      leaving the body row's numbers clear. */
   notedCtx?: LobbyRowContext;
   inviteCode?: string | null;
+  clubId?: string | null;
   onInviteFailed?: (url: string, label: string) => void;
   onSelect: (entry: LobbyEntry) => void;
   onActivate: (entry: LobbyEntry) => void;
@@ -1207,7 +1233,12 @@ function TournamentHeadingRow({
                 <span className="lt-payout__cash">{spinPrizeLabel(entry)}</span>
               </span>
             ) : inviteInHeading ? (
-              <InviteRowButton entry={entry} inviteCode={inviteCode} onFailed={onInviteFailed} />
+              <InviteRowButton
+                entry={entry}
+                inviteCode={inviteCode}
+                clubId={clubId}
+                onFailed={onInviteFailed}
+              />
             ) : (
               <CashStyleLine text={plate} />
             )}
@@ -1500,10 +1531,12 @@ const STATUS_RANK: Record<LobbyStatusKey, number> = {
 function InviteRowButton({
   entry,
   inviteCode,
+  clubId,
   onFailed,
 }: {
   entry: LobbyEntry;
   inviteCode?: string | null;
+  clubId?: string | null;
   onFailed?: (url: string, label: string) => void;
 }) {
   const [feedback, setFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
@@ -1539,6 +1572,8 @@ function InviteRowButton({
           buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
           buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
           started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+          inviteCode,
+          clubId,
         })
         .then((taken) => {
           if (!taken) shareRowLink();
@@ -1647,7 +1682,12 @@ const COL_STATUS: ColumnDef = {
         {!inviteOnly && <LobbyStatusBadge status={e.status} label={e.statusLabel} />}
         {inviteOnly && <SpinJoinRowButton entry={e} ctx={ctx} />}
         {showInvite && (
-          <InviteRowButton entry={e} inviteCode={ctx.inviteCode} onFailed={ctx.onInviteFailed} />
+          <InviteRowButton
+            entry={e}
+            inviteCode={ctx.inviteCode}
+            clubId={ctx.clubId}
+            onFailed={ctx.onInviteFailed}
+          />
         )}
       </span>
     );
@@ -1936,7 +1976,7 @@ const COL_ACTIONS: ColumnDef = {
                   <span
                     className="lt-waitlist-spawn-hint"
                     data-testid="lobby-waitlist-spawn-callout"
-                    style={{ fontSize: '0.68rem', color: '#fbbf24', fontWeight: 700 }}
+                    style={{ fontSize: '0.68rem', color: '#86daff', fontWeight: 700 }}
                   >
                     {formatWaitlistTableSpawnCallout(e.waitingCount)}
                   </span>
@@ -2173,6 +2213,7 @@ const LobbyRow = memo(function LobbyRow({
         colSpan={visibleColumnCount}
         notedCtx={ctx}
         inviteCode={ctx.inviteCode}
+        clubId={ctx.clubId}
         onInviteFailed={ctx.onInviteFailed}
         onSelect={onSelect}
         onActivate={onActivate}
@@ -2452,8 +2493,8 @@ export default function LobbyTable({
   );
   /* Owner update October 31: only today's top events float above the schedule.
      Future nightly and weekly editions remain ordinary rows. Rows that lose the pin
-     lose the FEATURED chip too, since the chip says "Pinned To The Top Of The
-     Board". Unchanged rows keep their identity. See src/lib/featuredOnItsDay.ts. */
+     lose the FEATURED chip too. Since 2027-01-01 the chip marks a scheduled
+     event and never moves it. Unchanged rows keep their identity. See src/lib/featuredOnItsDay.ts. */
   const entries = useMemo(() => {
     const keep = featuredNow(liveEntries, (e) => ({
       pinned: e.kind !== 'cash' && e.featured,
@@ -2610,8 +2651,7 @@ export default function LobbyTable({
           r.status !== 'closed' &&
           r.status !== 'completed';
         if (!seatFirstJoinable(r)) gone.push(r);
-        else if (r.featured && r.kind === 'mtt') pinned.push(r);
-        else if (r.featured && enterable && !orderObeyed) pinned.push(r);
+        else if (r.kind !== 'mtt' && r.featured && enterable && !orderObeyed) pinned.push(r);
         else if (r.kind === 'cash' && (r.players || 0) === 0) empty.push(r);
         else open.push(r);
       }
@@ -2718,20 +2758,23 @@ export default function LobbyTable({
       }
       return String(va).localeCompare(String(vb)) * dir;
     };
+    /* A CHOSEN SORT NEVER LEAVES TWO TOURNAMENTS IN ARRIVAL ORDER (owner
+       2027-01-01: "they should never be in a random order"). Two events at one
+       buy-in, or with the same entries, used to rank equal, so their order was
+       whatever order the page had fetched them in and could change when a
+       realtime update arrived. They now meet by start time, then name, then
+       id. Cash games keep their own tie rules above and are not touched. */
+    const compareChosen = (a: LobbyEntry, b: LobbyEntry): number =>
+      compare(a, b) ||
+      (a.kind !== 'cash' && b.kind !== 'cash' ? compareTournamentEntriesTieBreak(a, b) : 0);
     if (!grouped) {
       if (!sv && category === 'MTT' && !preferPageOrder) {
-        const rank = (e: LobbyEntry) =>
-          (
-            ({ late_reg: 0, starting_soon: 1, registering: 2, running: 3 }) as Partial<
-              Record<LobbyStatusKey, number>
-            >
-          )[e.status] ?? 4;
-        return runningLast(
-          sink([...entries].sort((a, b) => rank(a) - rank(b) || a.startValue - b.startValue))
-        );
+        /* The default MTT board is the shared start order: late registration
+           on top, then strictly by start time, ties by name then id. */
+        return runningLast(sink([...entries].sort(compareTournamentEntriesByStart)));
       }
       if (!sv) return runningLast(sink(entries));
-      return runningLast(sink([...entries].sort(compare)));
+      return runningLast(sink([...entries].sort(compareChosen)));
     }
     /* Sink only inside a variant run, also bounded by stake when stakes
        leads. An empty game must not cross either selected grouping. */
@@ -2960,6 +3003,7 @@ export default function LobbyTable({
                   compact
                   notedCtx={rowCtx}
                   inviteCode={rowCtx.inviteCode}
+                  clubId={rowCtx.clubId}
                   onInviteFailed={rowCtx.onInviteFailed}
                   onSelect={onSelect}
                   onActivate={onActivate}

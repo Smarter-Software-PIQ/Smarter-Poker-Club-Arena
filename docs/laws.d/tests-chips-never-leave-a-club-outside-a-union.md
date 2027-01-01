@@ -1,0 +1,3 @@
+# tests/chips-never-leave-a-club-outside-a-union.law.test.ts
+
+The owner of a club outside every union may turn Diamonds into regular chips, because those chips cannot leave that club. Ten chips in any one place the club keeps them stop every way into a union: the insert the join, approval and admin routes make, a union row changed to name the club, and the union written on the club itself. Six of those were open on 2027-01-01 and are played both ways. No table or event elsewhere charges the club, a send reaches its own members only, and nobody mints into a club of a union. A club already in a union is left alone.

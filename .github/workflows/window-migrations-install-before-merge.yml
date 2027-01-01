@@ -71,7 +71,14 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Draft rehearsa
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    # NOT ready_for_review (2027-01-01). This workflow does the same whole work for a
+    # draft as for a finished pull request, so the answer a draft's commit has is the
+    # answer. Marking it ready used to cancel that run and start it again on the same
+    # commit: the second stood pending until the first had ended, and the cancelled one
+    # had written "The files of this pull request could not be listed (cancelled)" in red
+    # under the three required names (runs 53162101729, 53161791254, 53162457041).
+    # A commit always has its run: a draft opens and is pushed to with the events below.
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       ref:
@@ -88,6 +95,11 @@ on:
   workflow_run:
     workflows: [Money Trigger Merge Group Request]
     types: [requested]
+    # Only main's queue (2027-01-01). GitHub runs a workflow_run listener on the
+    # default branch whichever branch's queue made the request; this filter is on
+    # the REQUEST's branch, so a queue that is not main's starts no run here at
+    # all. The job conditions below refuse such a request as well.
+    branches: ['gh-readonly-queue/main/**']
 
 permissions:
   contents: read
@@ -407,7 +419,11 @@ jobs:
     # answer only: the list was read and holds no migration (2026-12-27; it took a machine
     # on every pull request to say so). A list that failed or never ran turns this red
     # (its first step).
-    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -582,7 +598,11 @@ jobs:
     # answer only: the list was read and holds no migration (2026-12-27; it took a machine
     # on every pull request to say so). A list that failed or never ran turns this red
     # (its first step).
-    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -844,7 +864,11 @@ jobs:
     # answer only: the list was read and holds no migration (2026-12-27; it took a machine
     # on every pull request to say so). A list that failed or never ran turns this red
     # (its first step).
-    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

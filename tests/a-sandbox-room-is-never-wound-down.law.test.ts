@@ -8,11 +8,12 @@
  * registers into (alerts 466665, 466666, 466667).
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isNonEngineMigration } from '../scripts/ci/non-engine-migration.mjs';
+import { postgresBin } from './helpers/postgresBin';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -145,14 +146,7 @@ describe('a sandbox room is never wound down as retired', () => {
     expect(newest).toMatch(/pv\.is_sandbox IS TRUE AND pv\.retired_at IS NULL/);
   });
 
-  const bin = [
-    '/opt/homebrew/opt/postgresql@17/bin',
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/18/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/bin',
-  ].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`)));
+  const bin = postgresBin();
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
   describe.skipIf(!bin || asRoot)('on scratch PostgreSQL', () => {

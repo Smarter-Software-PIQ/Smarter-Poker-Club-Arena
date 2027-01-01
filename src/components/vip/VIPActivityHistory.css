@@ -1,6 +1,6 @@
 .vip-activity-history {
   --activity-blue: #45adff;
-  --activity-gold: #ffd700;
+  --activity-gold: #f4f8ff;
   display: flex;
   flex-direction: column;
   gap: 18px;

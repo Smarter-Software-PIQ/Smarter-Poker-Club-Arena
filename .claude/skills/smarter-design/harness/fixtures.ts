@@ -285,6 +285,104 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
   },
 });
 export const rpcFixtures: Record<string, unknown> = {
+  fn_ca_new_club_progress: {
+    ok: true,
+    weeks_shown: 12,
+    weeks: [
+      {
+        week: '2026-12-28',
+        kind: 'standalone',
+        created: 3,
+        joined: 1,
+        played: 1,
+        second_week: 0,
+        second_week_waiting: 3,
+      },
+      {
+        week: '2026-12-21',
+        kind: 'standalone',
+        created: 6,
+        joined: 2,
+        played: 1,
+        second_week: 1,
+        second_week_waiting: 1,
+      },
+      {
+        week: '2026-12-07',
+        kind: 'standalone',
+        created: 2,
+        joined: 0,
+        played: 0,
+        second_week: 0,
+        second_week_waiting: 0,
+      },
+      {
+        week: '2026-10-19',
+        kind: 'union',
+        created: 1,
+        joined: 1,
+        played: 0,
+        second_week: 0,
+        second_week_waiting: 0,
+      },
+    ],
+    clubs: [
+      {
+        id: 'new-1',
+        name: 'Poker Club 5e9f70c0',
+        kind: 'standalone',
+        created_at: '2027-01-01T18:00:00Z',
+        open: true,
+        step: 1,
+        waiting: true,
+      },
+      {
+        id: 'new-2',
+        name: 'River Rats',
+        kind: 'standalone',
+        created_at: '2026-12-30T18:00:00Z',
+        open: true,
+        step: 3,
+        waiting: true,
+      },
+      {
+        id: 'new-3',
+        name: 'Poker Club 41aabfe0',
+        kind: 'standalone',
+        created_at: '2026-12-29T18:00:00Z',
+        open: true,
+        step: 1,
+        waiting: true,
+      },
+      {
+        id: 'new-4',
+        name: 'The Thursday Night Deep Stack Society Of Lake Geneva',
+        kind: 'standalone',
+        created_at: '2026-12-22T18:00:00Z',
+        open: true,
+        step: 2,
+        waiting: true,
+      },
+      {
+        id: 'new-5',
+        name: 'Poker Club 473ad000',
+        kind: 'standalone',
+        created_at: '2026-12-21T18:00:00Z',
+        open: false,
+        step: 1,
+        waiting: false,
+      },
+      {
+        id: 'new-6',
+        name: 'Savage Players',
+        kind: 'union',
+        created_at: '2026-10-20T18:00:00Z',
+        open: true,
+        step: 2,
+        waiting: false,
+      },
+    ],
+  },
   /* The routed tournament page's "Not Today" control (FavoriteReminderToday):
      the REGISTERING event is starred. localStorage `harness_reminder_skipped`
      = '1' (HARNESS_STORAGE) renders today's edition as already skipped. */
@@ -614,37 +712,139 @@ export const rpcFixtures: Record<string, unknown> = {
   },
   ca_club_tournaments: { live: [], recent: [] },
   ca_club_members: [],
-  /* Player Management: a seated tournament player, a seated cash player, three
-     members who are only online, and one who left (2026-12-31). */
-  ca_club_members_page: {
-    items: [
-      ['m-1', 'bigJohnM', 'player', 'ChrisMorgan21', '1041996', '109.14', true, true],
-      ['m-2', 'Brian358', 'player', 'KingFish', '1037617', '0.40', true, true],
-      ['m-3', 'JoeMama', 'player', 'KingFish', '1038669', '30.50', false, true],
-      ['m-4', 'KingFish', 'owner', null, '1', '4846.18', false, true],
-      ['m-5', 'jddev81', 'player', 'ChrisMorgan21', '1041980', '27.06', false, true],
-      ['m-6', 'iwishudcall', 'player', 'KingFish', '1044834', '0.00', false, false],
-    ].map(([user_id, alias, role, upline_name, player_number, wallet, is_seated, is_online]) => ({
-      user_id,
-      alias,
-      username: String(alias).toLowerCase(),
-      role,
-      upline_name,
-      player_number,
-      player_wallet: Number(wallet),
-      player_wallet_text: wallet,
+  /* Player Management, every live card state at once (2026-12-31): a
+     tournament seat; cash seats up, stuck, just sat and sitting out; a member
+     on two cash tables; members watching a table, on a page with a detail,
+     idle and at the Cashier with an empty wallet; and two who left, one with
+     a last page stored. The summary makes the viewer the owner. */
+  ca_club_members_summary: {
+    viewer_role: 'owner',
+    capabilities: {
       can_view_financials: true,
-      can_view_notes: false,
-      downline_total: null,
-      total_fees: null,
-      is_seated,
-      is_online,
-      last_login: '2026-12-31T19:09:00Z',
-      joined_at: '2026-11-01T00:00:00Z',
-    })),
+      can_export: true,
+      can_manage_members: true,
+      can_view_notes: true,
+    },
+    counts: { total: 174, online: 9, seated: 5, agents: 12, admins: 2 },
+    data_version: 'harness',
+    page_size: 80,
+  },
+  ca_club_members_page: {
+    items: (
+      [
+        ['m-1', 'bigJohnM', 'player', 'ChrisMorgan21', '1041996', '109.14', true, true, 0],
+        ['m-2', 'Brian358', 'player', 'KingFish', '1037617', '0.40', true, true, 0],
+        ['m-7', 'RiverRita', 'player', 'ChrisMorgan21', '1040112', '12.00', true, true, 0],
+        ['m-8', 'TiltProof', 'player', 'KingFish', '1042207', '250.00', true, true, 0],
+        ['m-9', 'ChrisMorgan21', 'agent', 'KingFish', '1030045', '1840.75', true, true, 0],
+        ['m-4', 'KingFish', 'owner', null, '1', '4846.18', false, true, 0],
+        ['m-3', 'JoeMama', 'player', 'KingFish', '1038669', '30.50', false, true, 0],
+        ['m-5', 'jddev81', 'player', 'ChrisMorgan21', '1041980', '27.06', false, true, 0],
+        ['m-10', 'AcesAnna', 'player', 'ChrisMorgan21', '1043310', '0.00', false, true, 0],
+        ['m-12', 'OldTabOtto', 'player', 'KingFish', '1036120', '18.75', false, true, 0],
+        ['m-6', 'iwishudcall', 'player', 'KingFish', '1044834', '0.00', false, false, 5],
+        ['m-11', 'NitNate', 'player', 'KingFish', '1039004', '64.20', false, false, 190],
+      ] as const
+    ).map(
+      ([user_id, alias, role, upline_name, player_number, wallet, is_seated, is_online, ago]) => ({
+        user_id,
+        alias,
+        username: String(alias).toLowerCase(),
+        role,
+        upline_name,
+        player_number,
+        player_wallet: Number(wallet),
+        player_wallet_text: wallet,
+        can_view_financials: true,
+        can_view_notes: false,
+        downline_total: role === 'agent' ? 14 : role === 'owner' ? 173 : 0,
+        total_fees: null,
+        is_seated,
+        is_online,
+        last_login: new Date(Date.now() - (ago || 1) * 60_000).toISOString(),
+        joined_at: '2026-11-01T00:00:00Z',
+      })
+    ),
     next_cursor: null,
     has_more: false,
-    filtered_total: 6,
+    filtered_total: 12,
+  },
+  /* The Agent Desk's player list: the same members as Player Management, so
+     its cards show the same table and location strips. */
+  fn_club_cashier_members_page_v3: (
+    [
+      ['m-2', 'Brian358', 'player', 1037617, 0.4],
+      ['m-7', 'RiverRita', 'player', 1040112, 12],
+      ['m-8', 'TiltProof', 'player', 1042207, 250],
+      ['m-9', 'ChrisMorgan21', 'agent', 1030045, 1840.75],
+      ['m-4', 'KingFish', 'owner', 1, 4846.18],
+      ['m-3', 'JoeMama', 'player', 1038669, 30.5],
+      ['m-5', 'jddev81', 'player', 1041980, 27.06],
+      ['m-10', 'AcesAnna', 'player', 1043310, 0],
+      ['m-12', 'OldTabOtto', 'player', 1036120, 18.75],
+      ['m-6', 'iwishudcall', 'player', 1044834, 0],
+    ] as const
+  ).map(([user_id, name, role, player_number, chip_balance], index) => ({
+    user_id,
+    name,
+    username: name.toLowerCase(),
+    avatar_url: null,
+    role,
+    role_rank: role === 'owner' ? 0 : 6,
+    depth: role === 'owner' ? 0 : 1,
+    player_number,
+    chip_balance,
+    chip_balance_text: chip_balance.toFixed(2),
+    agent_balance: 0,
+    sort_index: index,
+  })),
+  /* Club Settings, Show Where Members Are (owner switch). */
+  fn_ca_club_show_locations: true,
+  fn_ca_set_club_show_locations: (args: unknown) => ({
+    ok: true,
+    show_locations: (args as { p_on?: boolean } | undefined)?.p_on === true,
+  }),
+  /* Club Settings, Member Attention Alerts (owner switch, off by default). */
+  fn_ca_club_attention_alerts: { ok: true, enabled: false, stuck_threshold: 100 },
+  fn_ca_set_club_attention_alerts: (args: unknown) => {
+    const sent = (args ?? {}) as { p_enabled?: boolean; p_threshold?: number };
+    return { ok: true, enabled: sent.p_enabled === true, stuck_threshold: sent.p_threshold ?? 100 };
+  },
+  /* The roster cards' period figures (Today and This Week W/L, Fees). */
+  ca_club_members_period_summary: (args: unknown) => {
+    const { p_user_ids = [], p_period = 'week' } = (args ?? {}) as {
+      p_user_ids?: string[];
+      p_period?: string;
+    };
+    const week: Record<string, [number, number]> = {
+      'm-1': [-42.5, 6.1],
+      'm-2': [88.25, 11.4],
+      'm-7': [-611.9, 24.75],
+      'm-8': [0, 0],
+      'm-9': [240.6, 31.05],
+      'm-4': [12, 1.2],
+      'm-3': [-18.4, 2.35],
+      'm-5': [64.1, 4.8],
+      'm-10': [-250, 9.6],
+      'm-6': [-75.5, 3.3],
+      'm-11': [31.2, 2.1],
+    };
+    const scale =
+      p_period === 'today' ? 0.4 : p_period === 'month' ? 3 : p_period === 'overall' ? 9 : 1;
+    return p_user_ids.map((user_id) => {
+      const [net, fees] = (week[user_id] ?? [0, 0]).map((v) => Math.round(v * scale * 100) / 100);
+      return {
+        user_id,
+        net,
+        net_text: net.toFixed(2),
+        hands: 120,
+        fees,
+        fees_text: fees.toFixed(2),
+        downline_fees: 0,
+        downline_fees_text: '0.00',
+        as_of: new Date().toISOString(),
+      };
+    });
   },
   /* Player Management's one live answer (migration 20261231232220): seats
      with a cash seat's own figures, and where the members are. The page reads
@@ -670,76 +870,168 @@ export const rpcFixtures: Record<string, unknown> = {
         is_sitting_out: null,
         hands_played: null,
       },
-      {
-        user_id: 'm-2',
-        table_id: 't-2',
+      ...(
+        [
+          // user, table, name, stakes, stack, in for, minutes seated, big blind, sitting out, hands
+          ['m-2', 't-2', 'PLO Madness', '0.50/1', 434.5, 400, 72, 1, false, 118],
+          ['m-7', 't-3', 'NLH Classic', '1/2', 126.4, 400, 141, 2, false, 203],
+          ['m-8', 't-2', 'PLO Madness', '0.50/1', 100, 100, 1, 1, true, 0],
+          ['m-9', 't-3', 'NLH Classic', '1/2', 512.25, 400, 95, 2, false, 164],
+          ['m-9', 't-4', 'PLO5 Action', '2/5', 918.5, 1000, 38, 5, false, 57],
+        ] as const
+      ).map(([user_id, table_id, name, stakes, stack, buyIn, minutes, bigBlind, out, hands]) => ({
+        user_id,
+        table_id,
         tournament_id: null,
-        name: 'PLO Madness',
-        stakes: '0.50/1',
+        name,
+        stakes,
         is_tournament: false,
-        alias: 'Brian358',
-        username: 'brian358',
+        alias: user_id,
+        username: user_id,
         avatar_url: null,
-        joined_at: '2026-12-31T18:02:56Z',
-        stack: 263.19,
-        buy_in_total: 400,
-        seated_at: new Date(Date.now() - 72 * 60_000).toISOString(),
-        big_blind: 1,
-        is_sitting_out: false,
-        hands_played: 118,
-      },
+        joined_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+        stack,
+        buy_in_total: buyIn,
+        seated_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+        big_blind: bigBlind,
+        is_sitting_out: out,
+        hands_played: hands,
+      })),
     ],
-    locations: [
-      {
-        user_id: 'm-3',
-        area: 'World Hub',
-        page: 'Trivia',
-        detail: '1v1 Match',
-        table_id: null,
-        table_name: null,
-        table_stakes: null,
-        idle_seconds: 0,
-        online: true,
-        seen_at: new Date(Date.now() - 20_000).toISOString(),
-      },
-      {
-        user_id: 'm-4',
-        area: 'Club Arena',
-        page: 'Watching A Table',
-        detail: null,
-        table_id: 't-2',
-        table_name: 'PLO Madness',
-        table_stakes: '0.50/1',
-        idle_seconds: 0,
-        online: true,
-        seen_at: new Date(Date.now() - 45_000).toISOString(),
-      },
-      {
-        user_id: 'm-5',
-        area: 'Club Arena',
-        page: 'Tournament Lobby',
-        detail: null,
-        table_id: null,
-        table_name: null,
-        table_stakes: null,
-        idle_seconds: 260,
-        online: true,
-        seen_at: new Date(Date.now() - 30_000).toISOString(),
-      },
-      {
-        user_id: 'm-6',
-        area: 'Club Arena',
-        page: 'Cashier',
-        detail: null,
-        table_id: null,
-        table_name: null,
-        table_stakes: null,
-        idle_seconds: 0,
-        online: false,
-        seen_at: new Date(Date.now() - 5 * 60_000).toISOString(),
-      },
-    ],
+    locations: (
+      [
+        // user, area, page, detail, table, table name, stakes, idle seconds, online, seconds ago
+        [
+          'm-4',
+          'Club Arena',
+          'Watching A Table',
+          null,
+          't-2',
+          'PLO Madness',
+          '0.50/1',
+          0,
+          true,
+          45,
+        ],
+        ['m-3', 'World Hub', 'Trivia', '1v1 Match', null, null, null, 0, true, 20],
+        ['m-5', 'Club Arena', 'Tournament Lobby', null, null, null, null, 260, true, 30],
+        ['m-10', 'Club Arena', 'Cashier', null, null, null, null, 0, true, 15],
+        ['m-6', 'Club Arena', 'Cashier', null, null, null, null, 0, false, 300],
+      ] as const
+    ).map(
+      ([user_id, area, page, detail, table_id, table_name, table_stakes, idle, online, ago]) => ({
+        user_id,
+        area,
+        page,
+        detail,
+        table_id,
+        table_name,
+        table_stakes,
+        idle_seconds: idle,
+        online,
+        seen_at: new Date(Date.now() - ago * 1000).toISOString(),
+      })
+    ),
     show_locations: true,
+  },
+  /* Activity Trail (ca_member_location_trail): where one member has been in
+     the last 24 hours, newest first; `seconds` is null on the newest row.
+     m-6 left before any page was kept, so their dialog shows the empty state. */
+  ca_member_location_trail: (args: unknown) => {
+    const { p_user_id } = (args ?? {}) as { p_user_id?: string };
+    if (p_user_id === 'm-6') return { show_locations: true, rows: [] };
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    return {
+      show_locations: true,
+      rows: (
+        [
+          // area, page, detail, table, table name, minutes ago, seconds stayed
+          ['World Hub', 'Trivia', '1v1 Match', null, null, 1, null],
+          ['Club Arena', 'Lobby', null, null, null, 6, 300],
+          ['Club Arena', 'Watching A Table', null, 't-2', 'PLO Madness', 19, 780],
+          ['Club Arena', 'Cashier', null, null, null, 21, 95],
+          ['Club Arena', 'Tournament Lobby', 'Nightly 35K', null, null, 64, 2580],
+          ['Club Arena', 'Player Stats', null, null, null, 69, 40],
+          ['World Hub', 'Video Library', null, null, null, 171, 6120],
+          ['Club Arena', 'Promotions', null, null, null, 1310, 410],
+        ] as const
+      ).map(([area, page, detail, table_id, table_name, ago, seconds]) => ({
+        area,
+        page,
+        detail,
+        table_id,
+        table_name,
+        at: minutesAgo(ago),
+        seconds,
+      })),
+    };
+  },
+  /* Club Data (route data): the viewer reads the whole club, with three
+     games in the window. */
+  fn_ca_club_data_scope: 'club',
+  ca_club_data_screen: (args: unknown) => {
+    const { p_start = '2026-12-31', p_end = '2026-12-31' } = (args ?? {}) as {
+      p_start?: string;
+      p_end?: string;
+    };
+    return {
+      range: { start: p_start, end: p_end, days: 1 },
+      scope: 'club',
+      club_name: 'Kings Club',
+      reporting_scope: 'club',
+      summary: { games: 3, total_winnings: -412.35, mtt_winnings: 180, fee: 96.4, players: 41 },
+      rows: (
+        [
+          ['CASH', 't-2', 'PLO Madness', 'PLO', '0.50/1', 41.2, -188.1, 14],
+          ['CASH', 't-3', 'NLH Classic', 'NLH', '1/2', 33.7, -404.25, 11],
+          ['MTT', 'ev-1', 'Midday Free Buy', 'NLH', null, 21.5, 180, 180],
+        ] as const
+      ).map(([kind, id, name, variant, blinds, fee, winnings, players]) => ({
+        kind,
+        id,
+        name,
+        variant,
+        blinds,
+        started_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        activity_at: new Date(Date.now() - 600_000).toISOString(),
+        status: 'running',
+        fee,
+        winnings,
+        players,
+        live: kind === 'CASH',
+      })),
+      generated_at: new Date().toISOString(),
+    };
+  },
+  /* Where Sessions End (ca_club_dropoff_report): the pages members were on
+     when their session ended; `share` is ended_here / sessions. */
+  ca_club_dropoff_report: (args: unknown) => {
+    const pages = (
+      [
+        ['Club Arena', 'Lobby', 412, 66],
+        ['Club Arena', 'Cashier', 118, 41],
+        ['Club Arena', 'Tournament Lobby', 302, 28],
+        ['World Hub', 'Trivia', 141, 24],
+        ['Club Arena', 'Promotions', 96, 21],
+        ['Club Arena', 'Player Stats', 87, 13],
+        ['World Hub', 'Video Library', 63, 9],
+        ['Club Arena', 'Leaderboard', 71, 7],
+        ['Club Arena', 'Rewards', 34, 4],
+        ['Club Arena', 'Hand History', 27, 3],
+      ] as const
+    ).map(([area, page, visits, ended_here]) => ({ area, page, visits, ended_here }));
+    const sessions = pages.reduce((sum, page) => sum + page.ended_here, 0);
+    return {
+      show_locations: true,
+      days: (args as { p_days?: number } | undefined)?.p_days ?? 1,
+      history_hours: 720,
+      since: '2027-01-01T16:00:00+00:00',
+      sessions,
+      pages: pages.map((page) => ({
+        ...page,
+        share: Math.round((page.ended_here / sessions) * 1000) / 1000,
+      })),
+    };
   },
   /* The field of the one tournament seat above (Avg Stack, Players Left). */
   fn_tournament_hud_summary: (args: unknown) =>
@@ -796,10 +1088,9 @@ export const rpcFixtures: Record<string, unknown> = {
     { user_id: 'm-5', area: 'Club Arena', page: 'Tournament Lobby' },
   ],
   fn_profile_presence: [
-    { user_id: 'm-3', is_online: true },
-    { user_id: 'm-4', is_online: true },
-    { user_id: 'm-5', is_online: true },
-    { user_id: 'm-6', is_online: false },
+    // m-12 is online from a tab that has never said a page (Page Not Reported Yet).
+    ...['m-3', 'm-4', 'm-5', 'm-10', 'm-12'].map((user_id) => ({ user_id, is_online: true })),
+    ...['m-6', 'm-11'].map((user_id) => ({ user_id, is_online: false })),
   ],
   /* The Settlement Center's retained ledger (contract ca_club_chip_ledger.v2). */
   ca_club_chip_ledger: {
@@ -1049,7 +1340,11 @@ export const fixtures = {
         current_players: 64,
         prize_pool: 1800,
         prize_pool_finalized: true,
-        payout_structure: Array.from({ length: 27 }, (_, i) => ({ place: i + 1, percent: 1 })),
+        payout_structure: Array.from({ length: 27 }, (_, i) => ({
+          place: i + 1,
+          percent: 1,
+          percentage: 1,
+        })),
       }),
       tournamentRow('7d000000-0000-4000-8000-000000000001', 'REGISTERING', {}),
       tournamentRow('7d000000-0000-4000-8000-000000000002', 'LATE_REG', {

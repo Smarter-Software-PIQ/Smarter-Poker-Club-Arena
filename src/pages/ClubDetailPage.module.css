@@ -332,8 +332,8 @@
 
 .announcementsButton {
   background: transparent;
-  border: 2px solid #ffd700;
-  color: #ffd700;
+  border: 2px solid #86daff;
+  color: #86daff;
 }
 
 .settingsButton {
@@ -622,7 +622,7 @@
 }
 
 .tableStakes {
-  color: #ffd700;
+  color: #f4f8ff;
   font-size: 0.8rem;
   font-family: 'Rajdhani', monospace;
 }
@@ -1043,11 +1043,11 @@
 
 .agentRole {
   font-size: 0.7rem;
-  color: #ffd700;
+  color: #86daff;
   text-transform: uppercase;
   font-weight: 700;
   letter-spacing: 0.5px;
-  background: rgba(255, 215, 0, 0.15);
+  background: rgba(134, 218, 255, 0.15);
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
   display: inline-block;

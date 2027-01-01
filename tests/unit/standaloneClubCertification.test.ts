@@ -9,12 +9,14 @@ import {
   seatGameRefusal,
   standaloneSeatGame,
   endStandaloneTournament,
+  play,
   standaloneRefusal,
   standaloneTournament,
   tournamentBooks,
 } from '../../scripts/ci/standalone-club-case.mjs';
 import { parse } from 'yaml';
 import {
+  PAYOUTS,
   asOwnersEvent,
   differentTerms,
   midwayCashKinds,
@@ -23,6 +25,7 @@ import {
 // @ts-expect-error untyped CI module
 import { decide } from '../../scripts/ci/certification-failure-streak.mjs';
 import {
+  CASHES_OUT,
   CASH_OUT,
   GUARANTEE,
   LOGO_PNG,
@@ -46,7 +49,14 @@ import {
   standingClub,
   standingEmail,
 } from '../../scripts/ci/standing-certification-club.mjs';
-import { clearPrizes, spinBooks, spinPaid } from '../../scripts/ci/standalone-club-prize-case.mjs';
+import { closingBooks } from '../../scripts/ci/standalone-club-close-case.mjs';
+import {
+  bonusPaid,
+  clearPrizes,
+  spinBooks,
+  spinPaid,
+} from '../../scripts/ci/standalone-club-prize-case.mjs';
+import { CERTIFICATE_LIMIT_MIN } from '../../scripts/ci/club-certificate-due.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
@@ -59,18 +69,43 @@ beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-31T18:00:00Z'), toFak
 afterEach(() => vi.useRealTimers());
 
 describe('one standalone club is certified from start to finish', () => {
-  it('starts after every engine update and every daily run, with no timer of its own', () => {
+  it('starts once every cutover cycle and after every daily run, with no timer of its own', () => {
     const wf = parse(workflow);
     expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
     // Heard when it ends: a run's title is not settled when it is requested, and
     // the first engine update after this workflow shipped was skipped for it.
     expect(wf.on.workflow_run.types).toEqual(['completed']);
-    const condition = String(wf.jobs.certify.if);
+    const condition = String(wf.jobs.due.if);
     expect(condition).not.toContain('github.event.action');
     // The names it listens for are the ones really carried, and the title is
     // the one a sealed engine update really gives its Backup run.
     const backup = parse(readFileSync('.github/workflows/backup-engine.yml', 'utf8'));
-    expect(wf.on.workflow_run.workflows).toEqual([backup.name, 'Rabbit Hunt Certification']);
+    const stage = parse(readFileSync('.github/workflows/stage-engine-release.yml', 'utf8'));
+    expect(wf.on.workflow_run.workflows).toEqual([
+      backup.name,
+      stage.name,
+      'Rabbit Hunt Certification',
+    ]);
+    expect(condition).toContain("path == '.github/workflows/stage-engine-release.yml'");
+    // Only an owed cycle, the daily run or a person starts it.
+    expect(String(wf.jobs.certify.if)).toContain("needs.due.outputs.due == 'true'");
+    expect(String(wf.jobs.certify.if)).not.toContain('stage-engine-release');
+    // One question at a time, and the cycle is taken before the next is asked.
+    expect(wf.jobs.due.concurrency).toEqual({
+      group: 'standalone-club-certificate-due',
+      'cancel-in-progress': false,
+    });
+    expect(wf.jobs.due.steps.at(-1).with.name).toBe('${{ steps.ask.outputs.cycle }}');
+    expect(JSON.stringify(wf.jobs.due)).not.toContain('secrets.');
+    expect(wf.jobs.certify['timeout-minutes']).toBe(CERTIFICATE_LIMIT_MIN);
+    // What passed is kept only for a real pass, by the word the certificate itself says.
+    const word = verdict({ gate: { carries: true }, steps: [{ ok: true }] } as never).conclusion;
+    const kept = wf.jobs.certify.steps.filter((step: { if?: string }) =>
+      step.if?.includes('needs.due.outputs.passed')
+    );
+    expect(kept).toHaveLength(2);
+    for (const step of kept)
+      expect(step.if).toContain(`steps.club.outputs.conclusion == '${word}'`);
     expect(backup['run-name']).toContain("format('Backup after seal {0}'");
     expect(backup.on.repository_dispatch.types).toContain('run-post-deploy-e2e');
     expect(condition).toContain(
@@ -535,7 +570,11 @@ describe('every run plays in one club with the same accounts', () => {
     const settled = await emptyStandingClub({
       svc: async (path: string) => {
         const table = path.split('?')[0];
-        const rows = state[table] ?? [];
+        let rows = path.includes('tournament_type=in.')
+          ? (state.boards ?? [])
+          : (state[table] ?? []);
+        if (path.includes('membership_lifecycle_status=eq.active'))
+          rows = rows.filter((row) => !(row as { ended?: boolean }).ended);
         // A seat, a table and a game are gone once they have been dealt with.
         if (['table_seats', 'tables', 'cash_games'].includes(table)) state[table] = [];
         return rows;
@@ -555,6 +594,7 @@ describe('every run plays in one club with the same accounts', () => {
       endTournament: async (id: string) => void done.push(`end ${id}`),
       settleCashOuts: async () => void done.push('cash outs'),
       clearPrizes: async () => void done.push('prizes'),
+      putRolesBack: async () => void done.push('roles'),
       note: (name: string, ok: boolean) => notes.push([name, ok]),
       sleep: async () => {},
     });
@@ -580,6 +620,7 @@ describe('every run plays in one club with the same accounts', () => {
       'leave a',
       'cash outs',
       'prizes',
+      'roles',
       'fn_club_wallet_claim_back',
       'close table x',
     ]);
@@ -587,7 +628,18 @@ describe('every run plays in one club with the same accounts', () => {
 
   it('changes nothing in an empty club', async () => {
     const { settled, done } = await empty({});
-    expect([settled, done]).toEqual([true, ['cash outs', 'prizes']]);
+    expect([settled, done]).toEqual([true, ['cash outs', 'prizes', 'roles']]);
+  });
+
+  it('is not stopped by the record a Horse leaves behind when its visit has ended', async () => {
+    const { settled, done } = await empty({
+      club_members: [
+        { user_id: 'horse', chip_balance: 0, ended: true },
+        { user_id: 'a', chip_balance: 3 },
+      ],
+    });
+    expect(settled).toBe(true);
+    expect(done).toContain('fn_club_wallet_claim_back');
   });
 
   it("never takes the chips of somebody who is not one of the run's players", async () => {
@@ -617,6 +669,38 @@ describe('every run plays in one club with the same accounts', () => {
     expect(books()).toBe(true);
     expect(books({}, [{ amount: 0.3 }])).toBe(false);
     for (const key of Object.keys(open).slice(1)) expect(books({ [key]: 6 }), key).toBe(false);
+  });
+
+  // The first live run (2026-12-31) closed every waiting board, the engine
+  // posted them again, and the run failed for the club being open.
+  it('a board nobody has sat at is the club being open, and nothing else is', () => {
+    const withBoards = (boards: number, change = {}) =>
+      standingBooks({
+        before: { chips: 100000 },
+        after: {
+          chips: open.wallet_chips,
+          boards,
+          open: {
+            ...open,
+            running_tables: 12,
+            active_tournaments: 12,
+            open_obligations: 17,
+            ...change,
+          },
+        },
+        retired: [{ amount: 0.43 }],
+      }).ok;
+    expect(withBoards(12)).toBe(true);
+    expect(withBoards(11)).toBe(false);
+    expect(withBoards(12, { running_tables: 13 })).toBe(false);
+  });
+
+  it('leaves a waiting board alone, and ends every other event', async () => {
+    const { done } = await empty({
+      tournaments: [{ id: 't' }, { id: 'b' }],
+      boards: [{ id: 'b' }],
+    });
+    expect(done.filter((step) => step.startsWith('end '))).toEqual(['end t']);
   });
 
   it('reads again while the last rake is still on its way, and then says so', async () => {
@@ -664,6 +748,12 @@ describe('Diamond Spins and a promo are counted back', () => {
     expect(
       spinPaid({ outcome: { kind: 'diamonds', amount: 2, cards: { award_id: 'c' } } })
     ).toEqual({ chips: 0, card: 'c', bonus: null });
+  });
+
+  it('reads what a bonus paid where each game says it, and never takes silence for nothing', () => {
+    expect(bonusPaid({ ok: true, outcome: { payout_chips: 0.03 } })).toBe(3);
+    expect(bonusPaid({ ok: true, outcome: null, payout_chips: 0 })).toBe(0);
+    expect(() => bonusPaid({ ok: true, outcome: null })).toThrow('did not say');
   });
 
   const spin = {
@@ -785,6 +875,18 @@ describe('a standalone club opens everything Midway runs', () => {
     expect(event).toMatchObject({ type: 'progressive_bounty', gameVariant: 'NLH', ...start });
     expect(Object.keys(event).filter((key) => /midway|horse/i.test(key))).toEqual([]);
     expect(() => assertTournamentRpcConfig(event, { surface: 'create' })).not.toThrow();
+    // Midway's schedules name their payouts; the door takes the places themselves.
+    const engine = readFileSync('server/src/services/ScheduledTournamentService.ts', 'utf8');
+    for (const [name, shares] of Object.entries(PAYOUTS)) {
+      const preset = engine.slice(engine.indexOf(`  ${name}: [`)).split('],')[0];
+      expect([...preset.matchAll(/percentage: ([\d.]+)/g)].map((m) => Number(m[1]))).toEqual(
+        shares
+      );
+      const named = asOwnersEvent({ ...config, payoutPreset: name }, start);
+      expect(named.payoutStructure.map((row: { percentage: number }) => row.percentage)).toEqual(
+        shares
+      );
+    }
     const satellite = asOwnersEvent(
       { ...config, type: 'satellite', satelliteTargetName: 'x', satelliteSeats: 1 },
       { ...start, satelliteTargetId: 'target' }
@@ -829,6 +931,10 @@ describe('a standalone club opens everything Midway runs', () => {
   const midwayEvent = { buy_in_amount: 9, buy_in_fee: 1 };
   it('passes the same tournament on the same terms', () => {
     expect(differentTerms(config, own, midwayEvent)).toEqual([]);
+    // A repeated blind level is counted once, for Midway's own events as well.
+    const stored = { ...own, late_reg_levels: 9 };
+    expect(differentTerms(config, stored, { ...midwayEvent, late_reg_levels: 9 })).toEqual([]);
+    expect(differentTerms(config, stored, { ...midwayEvent, late_reg_levels: 8 })).toHaveLength(1);
   });
   it.each([
     ['half the guarantee', { guaranteed_prize: 500 }],
@@ -845,5 +951,124 @@ describe('a standalone club opens everything Midway runs', () => {
     const uses = source.split('\n').filter((line) => line.includes('${MIDWAY}'));
     expect(uses).toHaveLength(2);
     expect(source.match(/p_club_id: (\w+)/g)).toEqual(['p_club_id: clubId']);
+  });
+});
+
+describe('the player who cashes out never plays on promo chips', () => {
+  // A player given any promo chip waits 14 days to cash out (the owner's rule),
+  // and these accounts are kept, so one promo would fail every later run.
+  it('is not the one who spins, and not the one who is paid a promo', () => {
+    const prizes = readFileSync('scripts/ci/standalone-club-prize-case.mjs', 'utf8');
+    expect(CASHES_OUT).toBe('C');
+    expect(prizes).not.toMatch(/players\.C|'C'/);
+  });
+});
+
+describe('the certificate closes a club for good', () => {
+  const closed = {
+    closed: 99999.9,
+    club: { lifecycle_status: 'retired', chip_treasury: 0 },
+    retired: [{ amount: 0.1 }, { amount: '99999.90' }],
+    tables: [] as unknown[],
+    events: [] as unknown[],
+  };
+  it('passes only when the whole opening grant is out of circulation and nothing came back', () => {
+    expect(closingBooks(closed).ok).toBe(true);
+    for (const change of [
+      { retired: [{ amount: 99999.9 }] },
+      { retired: [...closed.retired, { amount: 0.01 }] },
+      { club: { lifecycle_status: 'active', chip_treasury: 0 } },
+      { club: { lifecycle_status: 'retired', chip_treasury: 5 } },
+      { tables: [{ id: 't' }] },
+      { events: [{ id: 'e' }] },
+      // No fee was taken: the game that makes it a played club was never played.
+      { closed: 100000, retired: [{ amount: 100000 }] },
+    ])
+      expect(closingBooks({ ...closed, ...change }).ok, JSON.stringify(change)).toBe(false);
+  });
+
+  it('closes through the door the owner has, and never through a service door', () => {
+    const source = readFileSync('scripts/ci/standalone-club-close-case.mjs', 'utf8');
+    expect(source).toContain("rpc(owner.token, 'fn_close_played_club'");
+    expect(source).not.toMatch(/svcRpc|fn_ca_retire/);
+    expect(readFileSync('src/services/ClubsService.ts', 'utf8')).toContain(
+      "rpc('fn_close_played_club'"
+    );
+  });
+});
+
+describe('every part of the certificate is run by it', () => {
+  // Written here and called from nowhere, a case proves nothing.
+  it.each([
+    ['runIsolationCase', './standalone-club-isolation-case.mjs'],
+    ['runStandaloneRoleCases', './standalone-club-roles-case.mjs'],
+    ['createClubThroughTheScreens', './standalone-club-create-case.mjs'],
+    ['createGamesThroughTheScreens', './standalone-club-create-case.mjs'],
+    ['runClosingCase', './standalone-club-close-case.mjs'],
+    ['runMessengerChipsCase', './standalone-club-messenger-case.mjs'],
+  ])('%s', (name, file) => {
+    expect(caseSource).toContain(`import('${file}')`);
+    expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
+  });
+
+  it('puts the roles back before the club is emptied, and keeps no picture', () => {
+    expect(runner).toContain('putRolesBack: (note) =>');
+    expect(runner).toContain('/storage/v1/object/club-assets');
+    expect(caseSource).toContain('remove: removePictures');
+  });
+
+  it('a club the screen could not make is still made, played in and closed', () => {
+    const source = readFileSync('scripts/ci/standalone-club-close-case.mjs', 'utf8');
+    expect(source.indexOf('openClub({ owner, name')).toBeLessThan(
+      source.indexOf("rpc(owner.token, 'fn_create_club_atomic'")
+    );
+    expect(source).toContain('clubId: error.clubId');
+  });
+});
+
+describe('the players of the certificate', () => {
+  // January 1, 2027: a player who closed one street and opened the next within a quarter
+  // second was told 429 and never asked again, so the clock played his hands.
+  it('asks again with the same key when the engine says too soon, and stops at any other answer', async () => {
+    class Socket {
+      static all: Socket[] = [];
+      onmessage?: (event: { data: string }) => Promise<void>;
+      constructor() {
+        Socket.all.push(this);
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    try {
+      const answers = [
+        { status: 429, body: { success: false } },
+        { status: 429, body: { success: false } },
+        { status: 400, body: { success: false } },
+        { status: 200, body: { success: true } },
+      ];
+      const asked: { action: string; idempotencyKey: string }[] = [];
+      const engine = vi.fn(async (_token, _path, body) => {
+        asked.push(body);
+        return answers[asked.length - 1];
+      });
+      const game = play({
+        tableId: 't',
+        players: [{ userId: 'A', token: 'x' }],
+        engine,
+        patch: { applyPatch: () => {} },
+        actions: ['check', 'call'],
+      });
+      const state = { current_player: 'A', action_context: 'c1', hand_number: 7 };
+      await Socket.all[0].onmessage!({ data: JSON.stringify({ type: 'SNAPSHOT', state }) });
+      game.stop();
+      expect(asked.map(({ action }) => action)).toEqual(['check', 'check', 'check', 'call']);
+      expect(new Set(asked.slice(0, 3).map((one) => one.idempotencyKey)).size).toBe(1);
+      expect(asked[3].idempotencyKey).not.toBe(asked[0].idempotencyKey);
+      expect(game.hands).toEqual([7]);
+      game.check();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

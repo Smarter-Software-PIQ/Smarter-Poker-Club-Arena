@@ -1,0 +1,7 @@
+{
+  "_owner": "The running Diamond supply is compared every hour (2027-01-01). Promised by 20270101081506, not installed until that migration is.",
+  "functions": [
+    "smarter_private.fn_ca_diamond_running_supply_check",
+    "smarter_private.fn_ca_diamond_supply_fold"
+  ]
+}

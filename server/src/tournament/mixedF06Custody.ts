@@ -3,6 +3,7 @@ import {
   bindToProcessRoot,
   runWithTournamentDataAuthority,
 } from '../services/supabase/dataActorContext.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 
 export interface MixedF06Transfer {
   readonly transferId: string;
@@ -134,12 +135,14 @@ export const admitMixedF06Transfer = bindToProcessRoot(
     const { data, error } = await runWithTournamentDataAuthority(
       { tournamentId, leaseGeneration },
       () =>
-        supabase.rpc('fn_f06_admit_mixed_manager_custody', {
-          p_tournament_id: tournamentId,
-          p_lease_generation: leaseGeneration,
-          p_transfer_id: transfer.transferId,
-          p_expected: transfer.receipt,
-        })
+        runWithEventDbPriority('high', () =>
+          supabase.rpc('fn_f06_admit_mixed_manager_custody', {
+            p_tournament_id: tournamentId,
+            p_lease_generation: leaseGeneration,
+            p_transfer_id: transfer.transferId,
+            p_expected: transfer.receipt,
+          })
+        )
     );
     if (
       error ||
@@ -204,11 +207,13 @@ export const disposeDeadOriginMixedF06Originals = bindToProcessRoot(
     const { data, error } = await runWithTournamentDataAuthority(
       { tournamentId, leaseGeneration },
       () =>
-        supabase.rpc('fn_f06_dispose_dead_origin_originals', {
-          p_tournament_id: tournamentId,
-          p_lease_generation: leaseGeneration,
-          p_transfer_id: transfer.transferId,
-        })
+        runWithEventDbPriority('high', () =>
+          supabase.rpc('fn_f06_dispose_dead_origin_originals', {
+            p_tournament_id: tournamentId,
+            p_lease_generation: leaseGeneration,
+            p_transfer_id: transfer.transferId,
+          })
+        )
     );
     if (
       error ||
@@ -294,13 +299,15 @@ export async function retainMixedF06Intent(
   current: () => void
 ): Promise<void> {
   current();
-  const { data, error } = await supabase.rpc('fn_f06_mixed_custody_intent', {
-    p_tournament_id: tournamentId,
-    p_lease_generation: generation,
-    p_transfer_id: transfer.transferId,
-    p_key: key,
-    p_payload: payload,
-  });
+  const { data, error } = await runWithEventDbPriority('high', () =>
+    supabase.rpc('fn_f06_mixed_custody_intent', {
+      p_tournament_id: tournamentId,
+      p_lease_generation: generation,
+      p_transfer_id: transfer.transferId,
+      p_key: key,
+      p_payload: payload,
+    })
+  );
   current();
   if (
     error ||
@@ -319,12 +326,14 @@ export async function completeMixedF06Transfer(
   current: () => void
 ): Promise<Readonly<Record<string, unknown>>> {
   current();
-  const { data, error } = await supabase.rpc('fn_f06_complete_mixed_manager_custody', {
-    p_tournament_id: tournamentId,
-    p_lease_generation: generation,
-    p_transfer_id: transfer.transferId,
-    p_expected: transfer.receipt,
-  });
+  const { data, error } = await runWithEventDbPriority('high', () =>
+    supabase.rpc('fn_f06_complete_mixed_manager_custody', {
+      p_tournament_id: tournamentId,
+      p_lease_generation: generation,
+      p_transfer_id: transfer.transferId,
+      p_expected: transfer.receipt,
+    })
+  );
   current();
   if (
     error ||
