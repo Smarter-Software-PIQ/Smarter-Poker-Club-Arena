@@ -31,6 +31,7 @@ CREATE FUNCTION public.fn_club_retirement_impact(uuid) RETURNS jsonb LANGUAGE sq
   SELECT jsonb_build_object('wallet_chips', chip_treasury + coalesce(chip_pool, 0) + coalesce(promo_balance, 0) + coalesce(insurance_balance, 0)) FROM public.clubs WHERE id = $1 $$;
 CREATE FUNCTION public.fn_retire_settled_club(p_club uuid, text, text) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
   UPDATE public.clubs SET lifecycle_status = 'retired', retired_at = now() WHERE id = p_club; RETURN '{"success": true}'::jsonb; END $$;
+CREATE FUNCTION public.fn_seat_club_for_user_membership_unchecked(uuid, uuid, uuid) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT $3 $$;
 CREATE UNIQUE INDEX ON public.cash_player_session (player_id, scope_type, scope_id) WHERE closed_at IS NULL;
 CREATE UNIQUE INDEX ON public.table_seats (table_id, seat_number) WHERE left_at IS NULL;
 DO $$ DECLARE c record; BEGIN

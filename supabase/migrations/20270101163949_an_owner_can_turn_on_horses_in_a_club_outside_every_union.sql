@@ -29,7 +29,7 @@
 -- @replaces-md5: public.fn_ca_horse_split_return_late_credit()=27fca4fa5d11de27b118ae56d54eded4
 -- @replaces-md5: public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)=ba8fb886a9e5f80f729fe78531fa1980
 -- @replaces-md5: public.fn_seed_horses_to_floor(uuid,numeric)=9ee5b5fe84a6866c1c7c9dbab0c9ba6b
--- @replaces-md5: public.fn_club_union_join_blockers(uuid)=70b3ab26af3a9617c39d3d25ad62b5a6
+-- @replaces-md5: public.fn_enforce_club_enters_union_empty()=4198827f6b92e241dbd88f4a54c0196e
 -- @replaces-md5: public.fn_close_played_club(uuid,text,text)=915b914c72927f93b78f34b546301074
 -- @replaces-md5: smarter_private.played_club_close_reason(uuid)=87157bfab47c23e59f86985125b753fd
 -- @replaces-md5: public.fn_require_explicit_club_membership_source()=ea458fa4c9177544002cb8f40fdcbd73
@@ -38,21 +38,21 @@
 -- @replaces-md5: public.fn_note_human_seat_seen()=e076918bb9c42284b47ac0670e970cf8
 -- @replaces-md5: public.fn_ca_horse_roster_seat_guard()=4eded0ca95258105ccd1356770ee2062
 -- @replaces-md5: public.trg_fn_close_session_when_seat_vacated()=0d2b0960664b52d4581d1b07a0fd1c8a
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)'::regprocedure)) = '9cf34c15d7fc88e92017b83754249e89'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_reject_automated_user_club_row()'::regprocedure)) = 'a31528928f60f01a7c870393e897e867'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_now(uuid,uuid)'::regprocedure)) = '47cc1bfb19e150f00f7cc59d9072e57c'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_late_credit()'::regprocedure)) = 'c5d2b90809771d7399ef0062f22200a7'
--- @live-proof: md5(pg_get_functiondef('public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)'::regprocedure)) = '1cf9aa6546564e934cc73838b365aaca'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)'::regprocedure)) = '5074b67a7c72ea8040162ff6bd224952'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_reject_automated_user_club_row()'::regprocedure)) = '14c68bbf04efe0b99679595217a6a8a1'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_now(uuid,uuid)'::regprocedure)) = 'd2fc17f71a53b0640d1c05e23984a8a6'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_late_credit()'::regprocedure)) = 'a09a797890c5d1e654dd2c11256794bc'
+-- @live-proof: md5(pg_get_functiondef('public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)'::regprocedure)) = '858bd81598d4d274a464e7559a8b4309'
 -- @live-proof: md5(pg_get_functiondef('public.fn_seed_horses_to_floor(uuid,numeric)'::regprocedure)) = '0e711045098dcca9ad15e56c05c463d8'
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '7c693e7c8b58feed40f8c2e80d188bac'
+-- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '626cd5267ab3fcf5509ee14e04448696'
 -- @live-proof: md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) = '827e43fc7cc35053e98ac3fe80f3c982'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.played_club_close_reason(uuid)'::regprocedure)) = 'ce9c628ace7cb704e2deaffc2f25bc3b'
 -- @live-proof: md5(pg_get_functiondef('public.fn_require_explicit_club_membership_source()'::regprocedure)) = '06eb487b1f2315506f39633e511597dd'
 -- @live-proof: md5(pg_get_functiondef('public.fn_capture_club_messenger_admission()'::regprocedure)) = 'a7770f3c5e9c3715bf6d0d112b06134b'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_refuse_restricted_transfer()'::regprocedure)) = '9aeb97dbc2319d9f70829f4874ecbe55'
--- @live-proof: md5(pg_get_functiondef('public.fn_note_human_seat_seen()'::regprocedure)) = '6092d026216fce5a9a4a6fe6c74f016b'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_roster_seat_guard()'::regprocedure)) = 'ffac5182fe4562ed043b65458df044d7'
--- @live-proof: md5(pg_get_functiondef('public.trg_fn_close_session_when_seat_vacated()'::regprocedure)) = '6b49b1be9f2049db7a341c31653ffe92'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_refuse_restricted_transfer()'::regprocedure)) = '67bd8deb2f00f412f4e88e0cbd094e62'
+-- @live-proof: md5(pg_get_functiondef('public.fn_note_human_seat_seen()'::regprocedure)) = '4aa27918c38ba91d252633c25a8dcfdc'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_roster_seat_guard()'::regprocedure)) = '9adf6f359ea241c747d6e6090c6b1c2f'
+-- @live-proof: md5(pg_get_functiondef('public.trg_fn_close_session_when_seat_vacated()'::regprocedure)) = 'feaf71bd600309f9bb1ab2e7acd15744'
 -- @live-proof: to_regprocedure('public.fn_club_horses_arrive(uuid[])') IS NOT NULL AND to_regclass('smarter_private.club_horse_visits_one_open') IS NOT NULL
 -- @live-proof: NOT has_function_privilege('authenticated','public.fn_club_horses_arrive(uuid[])','EXECUTE') AND NOT has_function_privilege('anon','public.fn_club_horses_set(uuid,boolean,integer,numeric)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_horses_set(uuid,boolean,integer,numeric)','EXECUTE') AND has_function_privilege('service_role','public.fn_club_horses_arrive(uuid[])','EXECUTE')
 -- @live-proof: (SELECT count(*) FROM smarter_private.club_horse_stage) = 1
@@ -80,8 +80,8 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_seed_horses_to_floor(uuid,numeric)'::regprocedure)) IS DISTINCT FROM '9ee5b5fe84a6866c1c7c9dbab0c9ba6b' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_seed_horses_to_floor(uuid,numeric)';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) IS DISTINCT FROM '70b3ab26af3a9617c39d3d25ad62b5a6' THEN
-    RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
+  IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) IS DISTINCT FROM '4198827f6b92e241dbd88f4a54c0196e' THEN
+    RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_enforce_club_enters_union_empty()';
   END IF;
   IF md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '915b914c72927f93b78f34b546301074' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_close_played_club(uuid,text,text)';
@@ -163,7 +163,8 @@ REVOKE ALL ON smarter_private.club_horse_stage, smarter_private.club_horse_setti
 
 INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
   ('club_horse_lend', 'approved', 'Horses in a club outside a union (owner 2027-01-01): club treasury to a lent Horse''s wallet, horse_funding, under the club''s own limit, settings row locked.'),
-  ('club_horse_return', 'approved', 'The whole wallet of a lent Horse back to the club treasury when its visit ends, and a late credit after it; club_bank_claim.'),
+  ('club_horse_bank', 'approved', 'The whole wallet of a lent Horse back to the club treasury when its visit ends, and a late credit after it; club_bank_claim, NOWAIT on the bank row.'),
+  ('club_horses_end_memberships', 'approved', 'Ends the membership of a Horse whose visit is over and whose wallet is empty; moves chips only through club_horse_bank.'),
   ('club_horses_send_home', 'approved', 'Asks lent Horses to leave through the forced departure request; moves no chips itself.'),
   ('fn_club_horses_arrive', 'approved', 'Service-only arrival door: lends one Horse and seats it through atomic_table_buyin in one transaction.')
 ON CONFLICT (proname) DO NOTHING;
@@ -331,19 +332,19 @@ BEGIN
 END
 $function$;
 
--- HOME. The whole wallet goes back to the club's bank. For an open visit it also ends the visit and the membership;
--- after that, it returns a late credit. Busy rows raise 55P03 unless p_wait.
-CREATE FUNCTION smarter_private.club_horse_return(p_club uuid, p_horse uuid, p_wait boolean DEFAULT false)
+-- HOME. The whole wallet goes back to the club's bank. With a visit open and no chair left it also ends the visit; after
+-- that it returns a late credit. It can be reached from a hand, so it never waits on the bank row: busy raises 55P03 and
+-- the caller decides. It writes nothing else a whole club shares.
+CREATE FUNCTION smarter_private.club_horse_bank(p_club uuid, p_horse uuid)
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   c_keys constant text[] := ARRAY['app.ledger_category', 'app.ledger_counterparty', 'app.ledger_counterparty_entity',
     'app.ledger_counterparty_label', 'app.ledger_settlement', 'app.ledger_idempotency_key', 'app.ledger_correlation',
-    'app.ledger_autoskip_clubs', 'app.ledger_autoskip_club_members', 'app.club_membership_source',
-    'app.club_membership_lifecycle_write'];
+    'app.ledger_autoskip_clubs', 'app.ledger_autoskip_club_members', 'app.club_membership_lifecycle_write'];
   v_saved text[] := ARRAY[]::text[];
-  v_open uuid;
   v_visit uuid;
+  v_open boolean;
   m public.club_members%ROWTYPE;
   v_chips numeric;
   v_promo numeric;
@@ -353,98 +354,85 @@ DECLARE
   v_key uuid := gen_random_uuid();
   i integer;
 BEGIN
-  IF p_wait THEN
-    SELECT * INTO m FROM public.club_members WHERE club_id = p_club AND user_id = p_horse FOR NO KEY UPDATE;
-  ELSE
-    SELECT * INTO m FROM public.club_members WHERE club_id = p_club AND user_id = p_horse FOR NO KEY UPDATE NOWAIT;
-  END IF;
+  SELECT * INTO m FROM public.club_members WHERE club_id = p_club AND user_id = p_horse FOR NO KEY UPDATE NOWAIT;
   IF m.user_id IS NULL THEN RETURN 0; END IF;
-  SELECT v.id, CASE WHEN v.status = 'open' THEN v.id END INTO v_visit, v_open FROM smarter_private.club_horse_visits v
+  SELECT v.id, v.status = 'open' INTO v_visit, v_open FROM smarter_private.club_horse_visits v
    WHERE v.club_id = p_club AND v.horse_id = p_horse ORDER BY (v.status = 'open') DESC, v.opened_at DESC LIMIT 1;
-  IF v_visit IS NULL OR (v_open IS NULL AND m.membership_lifecycle_status IS DISTINCT FROM 'departed') THEN RETURN 0; END IF;
-  IF EXISTS (SELECT 1 FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id
+  IF v_visit IS NULL OR EXISTS (SELECT 1 FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id
               WHERE s.user_id = p_horse AND s.left_at IS NULL AND t.club_id = p_club) THEN RETURN 0; END IF;
   v_chips := greatest(coalesce(m.chip_balance, 0), 0);
-  v_promo := CASE WHEN v_open IS NULL THEN 0 ELSE greatest(coalesce(m.promo_balance, 0), 0) END;
-  IF v_open IS NULL AND v_chips = 0 THEN RETURN 0; END IF;
-
-  FOR i IN 1 .. array_length(c_keys, 1) LOOP
-    v_saved := v_saved || coalesce(current_setting(c_keys[i], true), '');
-  END LOOP;
-  PERFORM set_config('app.ledger_autoskip_club_members', '', true);
-  PERFORM set_config('app.ledger_settlement', '', true);
-  -- The record of a Horse that has gone home is closed to everybody but this door.
-  PERFORM set_config('app.club_membership_lifecycle_write', 'depart', true);
-  PERFORM set_config('app.club_membership_source', 'club_horse_visit', true);
+  -- Promo chips go back to the promo bank. A record that has been closed can receive none.
+  v_promo := CASE WHEN m.membership_lifecycle_status = 'departed' THEN 0 ELSE greatest(coalesce(m.promo_balance, 0), 0) END;
 
   IF v_chips > 0 OR v_promo > 0 THEN
-    IF p_wait THEN
-      SELECT coalesce(c.chip_treasury, 0) INTO v_bank FROM public.clubs c WHERE c.id = p_club FOR NO KEY UPDATE;
-    ELSE
-      SELECT coalesce(c.chip_treasury, 0) INTO v_bank FROM public.clubs c WHERE c.id = p_club FOR NO KEY UPDATE NOWAIT;
-    END IF;
+    FOR i IN 1 .. array_length(c_keys, 1) LOOP
+      v_saved := v_saved || coalesce(current_setting(c_keys[i], true), '');
+    END LOOP;
+    PERFORM set_config('app.ledger_autoskip_club_members', '', true);
+    PERFORM set_config('app.ledger_settlement', '', true);
+    -- The record of a Horse that has gone home is closed to everybody but the doors that say so.
+    PERFORM set_config('app.club_membership_lifecycle_write', 'depart', true);
+    SELECT coalesce(c.chip_treasury, 0) INTO v_bank FROM public.clubs c WHERE c.id = p_club FOR NO KEY UPDATE NOWAIT;
     IF v_bank IS NULL THEN RAISE EXCEPTION 'CLUB_HORSE_CLUB_MISSING: %', p_club USING ERRCODE = '55000'; END IF;
-  END IF;
-  IF v_chips > 0 THEN
-    PERFORM public.fn_ca_declare_ledger('club_bank_claim', 'club_treasury', p_club, NULL,
-      'club_bank_claim:' || v_key::text, ARRAY['clubs']);
-    PERFORM set_config('app.ledger_correlation', v_key::text, true);
-    UPDATE public.club_members SET chip_balance = chip_balance - v_chips, updated_at = now()
-     WHERE club_id = p_club AND user_id = p_horse RETURNING chip_balance INTO v_left;
-    UPDATE public.clubs SET chip_treasury = coalesce(chip_treasury, 0) + v_chips, updated_at = now()
-     WHERE id = p_club RETURNING chip_treasury INTO v_bank_after;
-    IF v_left IS DISTINCT FROM 0 OR v_bank_after IS DISTINCT FROM v_bank + v_chips THEN
-      RAISE EXCEPTION 'CLUB_HORSE_CONSERVATION: wallet left %, bank % to %, returned %', v_left, v_bank, v_bank_after, v_chips
-        USING ERRCODE = '23514';
+    IF v_chips > 0 THEN
+      PERFORM public.fn_ca_declare_ledger('club_bank_claim', 'club_treasury', p_club, NULL,
+        'club_bank_claim:' || v_key::text, ARRAY['clubs']);
+      PERFORM set_config('app.ledger_correlation', v_key::text, true);
+      UPDATE public.club_members SET chip_balance = chip_balance - v_chips, updated_at = now()
+       WHERE club_id = p_club AND user_id = p_horse RETURNING chip_balance INTO v_left;
+      UPDATE public.clubs SET chip_treasury = coalesce(chip_treasury, 0) + v_chips, updated_at = now()
+       WHERE id = p_club RETURNING chip_treasury INTO v_bank_after;
+      IF v_left IS DISTINCT FROM 0 OR v_bank_after IS DISTINCT FROM v_bank + v_chips THEN
+        RAISE EXCEPTION 'CLUB_HORSE_CONSERVATION: wallet left %, bank % to %, returned %', v_left, v_bank, v_bank_after, v_chips
+          USING ERRCODE = '23514';
+      END IF;
+      INSERT INTO public.chip_transactions (club_id, from_user_id, to_user_id, amount, transaction_type, notes, metadata, balance_after)
+      VALUES (p_club, p_horse, NULL, v_chips, 'club_bank_claim',
+              CASE WHEN v_open THEN 'A Horse Went Home And Brought Its Chips Back To The Club Bank'
+                   ELSE 'A Horse Brought A Late Credit Back To The Club Bank' END,
+              jsonb_build_object('op_id', v_key, 'operation', 'club-horse-visit', 'visit_id', v_visit, 'source', 'player_wallet',
+                'destination', 'club_bank', 'bank_before', v_bank, 'bank_after', v_bank_after,
+                'holder_balance_before', v_chips, 'holder_balance_after', v_left), v_bank_after);
+      IF NOT v_open THEN
+        UPDATE smarter_private.club_horse_visits SET late_returned = late_returned + v_chips WHERE id = v_visit;
+        -- The weekly rakeback close reads this record to know that the credit it just paid has already moved on.
+        INSERT INTO public.ca_horse_club_split_late_returns (club_id, horse_id, amount, op_id, bank_before, bank_after)
+        VALUES (p_club, p_horse, v_chips, v_key, v_bank, v_bank_after);
+      END IF;
     END IF;
-    INSERT INTO public.chip_transactions (club_id, from_user_id, to_user_id, amount, transaction_type, notes, metadata, balance_after)
-    VALUES (p_club, p_horse, NULL, v_chips, 'club_bank_claim',
-            CASE WHEN v_open IS NULL THEN 'A Horse Brought A Late Credit Back To The Club Bank'
-                 ELSE 'A Horse Went Home And Brought Its Chips Back To The Club Bank' END,
-            jsonb_build_object('op_id', v_key, 'operation', 'club-horse-visit', 'visit_id', v_visit, 'source', 'player_wallet',
-              'destination', 'club_bank', 'bank_before', v_bank, 'bank_after', v_bank_after,
-              'holder_balance_before', v_chips, 'holder_balance_after', v_left), v_bank_after);
+    IF v_promo > 0 THEN
+      PERFORM public.fn_ca_declare_ledger('promo', 'promo_wallet', p_club, NULL, '', ARRAY['clubs']);
+      PERFORM set_config('app.ledger_counterparty_label', 'clubs.promo_balance', true);
+      UPDATE public.club_members SET promo_balance = promo_balance - v_promo, updated_at = now()
+       WHERE club_id = p_club AND user_id = p_horse;
+      UPDATE public.clubs SET promo_balance = coalesce(promo_balance, 0) + v_promo, updated_at = now() WHERE id = p_club;
+    END IF;
+    FOR i IN 1 .. array_length(c_keys, 1) LOOP
+      PERFORM set_config(c_keys[i], v_saved[i], true);
+    END LOOP;
   END IF;
-  IF v_promo > 0 THEN
-    PERFORM public.fn_ca_declare_ledger('promo', 'promo_wallet', p_club, NULL, '', ARRAY['clubs']);
-    PERFORM set_config('app.ledger_counterparty_label', 'clubs.promo_balance', true);
-    UPDATE public.club_members SET promo_balance = promo_balance - v_promo, updated_at = now()
-     WHERE club_id = p_club AND user_id = p_horse;
-    UPDATE public.clubs SET promo_balance = coalesce(promo_balance, 0) + v_promo, updated_at = now() WHERE id = p_club;
+  IF v_open THEN
+    UPDATE smarter_private.club_horse_visits SET status = 'closed', closed_at = clock_timestamp(), returned = v_chips WHERE id = v_visit;
   END IF;
-
-  IF v_open IS NOT NULL THEN
-    UPDATE smarter_private.club_horse_visits SET status = 'closed', closed_at = clock_timestamp(), returned = v_chips
-     WHERE id = v_open;
-    UPDATE public.club_members SET status = 'suspended', is_active = false, membership_lifecycle_status = 'departed',
-           departed_at = clock_timestamp(), departed_by = NULL, departure_reason = 'A Horse''s Visit Ended', updated_at = clock_timestamp()
-     WHERE club_id = p_club AND user_id = p_horse;
-  ELSE
-    UPDATE smarter_private.club_horse_visits SET late_returned = late_returned + v_chips WHERE id = v_visit;
-    -- The weekly rakeback close reads this record to know a departed Horse's credit has already gone to the bank.
-    INSERT INTO public.ca_horse_club_split_late_returns (club_id, horse_id, amount, op_id, bank_before, bank_after)
-    VALUES (p_club, p_horse, v_chips, v_key, v_bank, v_bank_after);
-  END IF;
-  FOR i IN 1 .. array_length(c_keys, 1) LOOP
-    PERFORM set_config(c_keys[i], v_saved[i], true);
-  END LOOP;
   RETURN v_chips;
 END
 $function$;
 
--- A CHAIR WAS GIVEN UP. Called in the transaction that gave it up. A hand never waits on the bank: inside one, a
--- busy bank leaves the return to the table's own next step. Anywhere else the leave is refused whole and asked again,
--- so no chip is ever left behind.
-CREATE FUNCTION smarter_private.club_horse_goes_home(p_club uuid, p_horse uuid)
+-- A CHAIR WAS GIVEN UP, or a credit came late. Called in the transaction that did it, and only ever for the Horse whose
+-- chips these are. A hand never waits on the bank: inside one, a busy bank leaves the return to the table's own next step.
+-- With no patience it does not wait either: the visit stays open, its chips stay counted, and the arrival door takes them
+-- home within a cycle. So no chair is ever held for the bank. Only a late credit brings patience: it asks again until that
+-- has passed, then refuses its own payment whole, so no chip is left on a closed record.
+CREATE FUNCTION smarter_private.club_horse_goes_home(p_club uuid, p_horse uuid, p_patience interval)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_deadline timestamptz := clock_timestamp() + interval '200 milliseconds';
+  v_deadline timestamptz := clock_timestamp() + p_patience;
   v_table uuid;
 BEGIN
   LOOP
     BEGIN
-      PERFORM smarter_private.club_horse_return(p_club, p_horse, false);
+      PERFORM smarter_private.club_horse_bank(p_club, p_horse);
       RETURN;
     EXCEPTION WHEN lock_not_available THEN
       v_table := public.fn_ca_hand_context_table();
@@ -453,9 +441,48 @@ BEGIN
         VALUES (v_table, p_club, p_horse, 'horse_split_late_credit') ON CONFLICT DO NOTHING;
         RETURN;
       END IF;
+      IF p_patience IS NULL THEN RETURN; END IF;
       IF clock_timestamp() >= v_deadline THEN RAISE; END IF;
     END;
     PERFORM pg_sleep(0.02);
+  END LOOP;
+END
+$function$;
+
+-- TIDY UP. A Horse without a chair takes its chips home if its cash-out met a busy bank, and then its membership ends. Its
+-- own step, asked by the arrival door and by off: ending a membership rewrites the club's member count, a row every table
+-- of the club shares, and a chair can be given up inside a hand. It waits for nothing: a busy bank is asked next cycle.
+CREATE FUNCTION smarter_private.club_horses_end_memberships(p_club uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  r record;
+  v_mine boolean := false;
+  v_source text := coalesce(current_setting('app.club_membership_source', true), '');
+  v_life text := coalesce(current_setting('app.club_membership_lifecycle_write', true), '');
+BEGIN
+  FOR r IN
+    SELECT DISTINCT v.horse_id FROM smarter_private.club_horse_visits v
+      JOIN public.club_members m ON m.club_id = v.club_id AND m.user_id = v.horse_id AND m.membership_lifecycle_status = 'active'
+     WHERE v.club_id = p_club AND NOT EXISTS (
+       SELECT 1 FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id
+        WHERE s.user_id = v.horse_id AND s.left_at IS NULL AND t.club_id = v.club_id)
+     ORDER BY v.horse_id
+  LOOP
+    IF NOT v_mine THEN
+      PERFORM 1 FROM public.clubs WHERE id = p_club FOR NO KEY UPDATE SKIP LOCKED;
+      IF NOT FOUND THEN RETURN; END IF;
+      v_mine := true;
+    END IF;
+    PERFORM smarter_private.club_horse_goes_home(p_club, r.horse_id, NULL);
+    PERFORM set_config('app.club_membership_source', 'club_horse_visit', true);
+    PERFORM set_config('app.club_membership_lifecycle_write', 'depart', true);
+    UPDATE public.club_members SET status = 'suspended', is_active = false, membership_lifecycle_status = 'departed',
+           departed_at = clock_timestamp(), departed_by = NULL, departure_reason = 'A Horse''s Visit Ended', updated_at = clock_timestamp()
+     WHERE club_id = p_club AND user_id = r.horse_id AND chip_balance = 0 AND promo_balance = 0
+       AND NOT smarter_private.club_horse_lent(p_club, r.horse_id);
+    PERFORM set_config('app.club_membership_source', v_source, true);
+    PERFORM set_config('app.club_membership_lifecycle_write', v_life, true);
   END LOOP;
 END
 $function$;
@@ -479,9 +506,11 @@ BEGIN
        ORDER BY v.opened_at DESC LIMIT p_count) q
      ORDER BY q.table_id, q.seat_id
   LOOP
-    -- The table before the seat, as every leave door takes them.
-    PERFORM 1 FROM public.tables WHERE id = r.table_id FOR NO KEY UPDATE;
-    PERFORM 1 FROM public.table_seats WHERE id = r.seat_id AND left_at IS NULL FOR NO KEY UPDATE;
+    -- The table before the seat, as every leave door takes them, and waiting for neither: a table or a chair somebody is
+    -- already moving is left to them, and the arrival door asks again within a cycle.
+    PERFORM 1 FROM public.tables WHERE id = r.table_id FOR NO KEY UPDATE SKIP LOCKED;
+    CONTINUE WHEN NOT FOUND;
+    PERFORM 1 FROM public.table_seats WHERE id = r.seat_id AND left_at IS NULL FOR NO KEY UPDATE SKIP LOCKED;
     CONTINUE WHEN NOT FOUND;
     INSERT INTO public.seat_departure_requests (occupancy_id, user_id, table_id, seat_number, leave_mode)
     SELECT s.occupancy_id, s.user_id, s.table_id, s.seat_number, 'forced' FROM public.table_seats s WHERE s.id = r.seat_id
@@ -495,7 +524,9 @@ $function$;
 
 -- NO HORSE-ONLY GAME. Whenever a person leaves, asks to leave or sits out, the table is looked at in that same
 -- transaction: nobody left, every Horse goes; only people sitting out, one Horse waits for them, and one cannot be
--- dealt a hand alone.
+-- dealt a hand alone. The caller already holds the table row, and the chairs are taken SKIP LOCKED, so a person's own leave
+-- never waits for a Horse; and whatever goes wrong here is undone and said, never passed on to the person. The arrival
+-- door looks at the same table again within a cycle.
 CREATE FUNCTION smarter_private.club_horses_follow_people(p_table uuid)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -517,16 +548,17 @@ BEGIN
    WHERE v.club_id = v_club AND v.status = 'open' AND NOT coalesce(s.leave_pending, false);
   v_horses := v_horses - CASE WHEN v_present > 0 THEN 1 ELSE 0 END;
   IF v_horses > 0 THEN PERFORM smarter_private.club_horses_send_home(v_club, p_table, v_horses); END IF;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'club Horses at table % were not asked to leave: % %', p_table, SQLSTATE, SQLERRM;
 END
 $function$;
 
--- OFF MEANS OFF. No new Horse, everybody asked to leave, and any Horse without a chair goes home here and now.
--- Returns how many are still on their way.
+-- OFF MEANS OFF. No new Horse, everybody asked to leave, and any Horse without a chair goes home here and now. Past the
+-- club's own setting row it waits for nothing. Returns how many are still on their way.
 CREATE FUNCTION smarter_private.club_horses_stop(p_club uuid, p_reason text)
  RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  r record;
   v_left integer;
 BEGIN
   UPDATE smarter_private.club_horse_settings SET enabled = false, stopped_at = clock_timestamp(), stopped_reason = p_reason,
@@ -534,11 +566,7 @@ BEGIN
    WHERE club_id = p_club AND enabled;
   BEGIN
     PERFORM smarter_private.club_horses_send_home(p_club, NULL, 1000);
-    FOR r IN SELECT v.horse_id FROM smarter_private.club_horse_visits v WHERE v.club_id = p_club AND v.status = 'open'
-               AND NOT EXISTS (SELECT 1 FROM public.table_seats s WHERE s.user_id = v.horse_id AND s.left_at IS NULL)
-             ORDER BY v.horse_id LOOP
-      PERFORM smarter_private.club_horse_return(p_club, r.horse_id, true);
-    END LOOP;
+    PERFORM smarter_private.club_horses_end_memberships(p_club);
   EXCEPTION WHEN SQLSTATE '55006' THEN
     NULL; -- The platform is on its break. The setting is off; the arrival door asks again when play resumes.
   END;
@@ -670,9 +698,10 @@ $function$;
 -- in the engine's order (on duty, not playing), or the cash roster when none are named; always idle, with nothing
 -- booked, and a Horse that has been to this club before first.
 CREATE FUNCTION public.fn_club_horses_arrive(p_candidates uuid[] DEFAULT NULL)
- RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' SET lock_timeout TO '2s'
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' SET lock_timeout TO '100ms'
 AS $function$
 DECLARE
+  v_start timestamptz := clock_timestamp();
   s record;
   t record;
   h record;
@@ -701,14 +730,29 @@ BEGIN
 
   FOR s IN SELECT x.club_id, x.enabled, x.max_horses, smarter_private.club_horses_refusal(x.club_id) AS refusal
              FROM smarter_private.club_horse_settings x
-            WHERE x.enabled OR EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = x.club_id AND v.status = 'open')
-            ORDER BY x.club_id
+            WHERE x.enabled OR EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v
+                    LEFT JOIN public.club_members m ON m.club_id = v.club_id AND m.user_id = v.horse_id
+                   WHERE v.club_id = x.club_id AND (v.status = 'open' OR m.membership_lifecycle_status = 'active'))
+            ORDER BY x.enabled, random()
   LOOP
+    -- What this call touches is held to its end, so the call is short. The order is drawn afresh each time, so a club it
+    -- did not reach is reached soon.
+    EXIT WHEN clock_timestamp() > v_start + interval '400 milliseconds';
     BEGIN
       IF NOT s.enabled OR s.refusal IS NOT NULL THEN
         PERFORM smarter_private.club_horses_stop(s.club_id, CASE WHEN s.enabled THEN 'club' ELSE 'owner' END);
         CONTINUE;
       END IF;
+      PERFORM smarter_private.club_horses_end_memberships(s.club_id);
+      -- A table whose people have gone, or only sit out: whatever was busy when they left is asked again here.
+      FOR t IN SELECT DISTINCT ts.table_id AS id FROM smarter_private.club_horse_visits v
+                 JOIN public.table_seats ts ON ts.user_id = v.horse_id AND ts.left_at IS NULL AND NOT coalesce(ts.leave_pending, false)
+                WHERE v.club_id = s.club_id AND v.status = 'open' ORDER BY 1 LOOP
+        IF (SELECT p.active FROM smarter_private.club_horse_people(t.id) p) = 0 THEN
+          PERFORM 1 FROM public.tables WHERE id = t.id FOR NO KEY UPDATE SKIP LOCKED;
+          IF FOUND THEN PERFORM smarter_private.club_horses_follow_people(t.id); END IF;
+        END IF;
+      END LOOP;
     EXCEPTION WHEN OTHERS THEN
       v_refused := v_refused || jsonb_build_object('club_id', s.club_id, 'error', left(SQLERRM, 200));
       CONTINUE;
@@ -729,11 +773,7 @@ BEGIN
                       WHERE ts.table_id = tb.id AND ts.left_at IS NULL AND p.is_horse IS DISTINCT FROM true)
        ORDER BY (SELECT count(*) FROM public.table_seats ts WHERE ts.table_id = tb.id AND ts.left_at IS NULL), tb.id
     LOOP
-      -- The chair lock every buyer takes, then the table, then the setting and the bank.
-      CONTINUE WHEN NOT pg_try_advisory_xact_lock(hashtextextended('table_seat:' || t.id::text, 0));
-      PERFORM 1 FROM public.tables WHERE id = t.id FOR NO KEY UPDATE SKIP LOCKED;
-      CONTINUE WHEN NOT FOUND;
-      PERFORM smarter_private.club_horses_follow_people(t.id);
+      -- Read first, with no lock: a table nothing is done to is never held.
       SELECT p.active, p.present INTO v_people FROM smarter_private.club_horse_people(t.id) p;
       SELECT count(*) INTO v_taken FROM public.table_seats ts WHERE ts.table_id = t.id AND ts.left_at IS NULL;
       SELECT count(*) FILTER (WHERE w.status = 'notified'), count(*) INTO v_held, v_waiting
@@ -789,6 +829,12 @@ BEGIN
          WHERE NOT EXISTS (SELECT 1 FROM public.table_seats ts WHERE ts.table_id = t.id AND ts.seat_number = g AND ts.left_at IS NULL)
          ORDER BY md5(g::text || h.horse_id::text) LIMIT 1;
         EXIT WHEN v_seat IS NULL;
+        -- The chair lock every buyer takes, then the table, then the setting and the bank. Somebody else there: next time.
+        v_need := NULL;
+        EXIT WHEN NOT pg_try_advisory_xact_lock(hashtextextended('table_seat:' || t.id::text, 0));
+        PERFORM 1 FROM public.tables WHERE id = t.id FOR NO KEY UPDATE SKIP LOCKED;
+        EXIT WHEN NOT FOUND;
+        v_need := 'horse';
         -- LENT AND SEATED TOGETHER, OR NOT AT ALL.
         BEGIN
           PERFORM smarter_private.club_horse_lend(s.club_id, h.horse_id, t.id, v_amount);
@@ -847,7 +893,9 @@ BEGIN
   END IF;
   -- A CLUB OUTSIDE EVERY UNION BORROWS HORSES (owner order, 2027-01-01): while it is on loan, a Horse is a member
   -- of that club too, and plays there only with that club's chips.
-  IF smarter_private.club_horse_lent(p_host, p_horse) AND (p_wallet IS NULL OR p_wallet = p_host) THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM public.clubs c WHERE c.id = p_host AND c.union_id IS NULL AND NOT coalesce(c.is_union, false)) THEN
+    IF smarter_private.club_horse_lent(p_host, p_horse) AND (p_wallet IS NULL OR p_wallet = p_host) THEN RETURN NULL; END IF;
+  END IF;
   v_home := public.fn_ca_horse_assigned_club(p_horse);
   IF v_home IS NULL THEN
     RETURN 'HORSE_HAS_NO_ASSIGNED_CLUB: This Horse Is Not On The Club Manifest';
@@ -912,10 +960,15 @@ BEGIN
   v_automated := v_automated OR v_is_horse;
 
   -- A Horse this club has borrowed (owner order, 2027-01-01) may hold its membership and a cash chair here. Nothing
-  -- else: no agent record and no tournament entry.
-  IF v_automated AND NOT public.fn_ca_house_board_allows_automation(v_club_id)
-     AND NOT (v_is_horse AND TG_TABLE_NAME IN ('club_members', 'table_seats') AND NOT v_tournament_seat
-              AND smarter_private.club_horse_lent(v_club_id, v_user_id)) THEN
+  -- else: no agent record and no tournament entry. Asked only where the answer was always no.
+  IF v_automated AND NOT public.fn_ca_house_board_allows_automation(v_club_id) THEN
+    IF v_is_horse AND TG_TABLE_NAME IN ('club_members', 'table_seats') AND NOT v_tournament_seat THEN
+      v_automated := NOT smarter_private.club_horse_lent(v_club_id, v_user_id);
+    END IF;
+  ELSE
+    v_automated := false;
+  END IF;
+  IF v_automated THEN
     RAISE EXCEPTION 'AUTOMATED_PLAYER_HOUSE_BOARD_ONLY: Automated Players Cannot Enter A User-Created Club'
       USING ERRCODE = '42501';
   END IF;
@@ -961,8 +1014,8 @@ DECLARE
 BEGIN
   -- A Horse a club borrowed (owner order, 2027-01-01) has its own way home; this is also how the table's next step
   -- finishes a return that met a busy bank inside a hand.
-  IF smarter_private.club_horse_was_lent(p_club, p_user) THEN
-    RETURN smarter_private.club_horse_return(p_club, p_user, false);
+  IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = p_club AND v.horse_id = p_user) THEN
+    RETURN smarter_private.club_horse_bank(p_club, p_user);
   END IF;
   SELECT coalesce(m.chip_balance, 0), m.membership_lifecycle_status INTO v_amount, v_status
     FROM public.club_members m WHERE m.club_id = p_club AND m.user_id = p_user FOR NO KEY UPDATE NOWAIT;
@@ -1033,9 +1086,9 @@ BEGIN
     RETURN NULL;
   END IF;
   -- A BORROWED HORSE'S LATE CREDIT REACHES THE BANK WITH THE CREDIT OR NOT AT ALL (owner order, 2027-01-01). Outside
-  -- a hand it waits for the bank like any cashier move. Inside one it takes the same path as every other below.
-  IF smarter_private.club_horse_was_lent(NEW.club_id, NEW.user_id) AND public.fn_ca_hand_context_table() IS NULL THEN
-    PERFORM smarter_private.club_horse_return(NEW.club_id, NEW.user_id, true);
+  -- a hand it waits a few seconds for the bank, then the payment is refused whole and its payer asks again.
+  IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = NEW.club_id AND v.horse_id = NEW.user_id) THEN
+    PERFORM smarter_private.club_horse_goes_home(NEW.club_id, NEW.user_id, interval '5 seconds');
     RETURN NULL;
   END IF;
   -- A HAND NEVER WAITS ON THE CLUB BANK (20261118161644). The return takes the
@@ -1212,7 +1265,7 @@ BEGIN
   -- the treasury actually pays.
   -- A BORROWED HORSE REBUYS INSIDE THE OWNER'S LIMIT (owner order, 2027-01-01). The club's setting row is locked
   -- before its bank, as the lending door locks them. Past the limit the bank has nothing more for this Horse.
-  IF v_from_treasury > 0 AND smarter_private.club_horse_lent(v_fund_club, p_user_id)
+  IF v_from_treasury > 0 AND EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = v_fund_club AND v.horse_id = p_user_id AND v.status = 'open')
      AND NOT smarter_private.club_horse_may_borrow(v_fund_club, v_from_treasury) THEN
     RETURN jsonb_build_object(
       'success', false,
@@ -1326,7 +1379,7 @@ BEGIN
            updated_at = NOW()
      WHERE id = v_fund_club;
     PERFORM set_config('app.ledger_autoskip_clubs', v_skip, true);
-    IF smarter_private.club_horse_lent(v_fund_club, p_user_id) THEN
+    IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = v_fund_club AND v.horse_id = p_user_id AND v.status = 'open') THEN
       PERFORM smarter_private.club_horse_borrowed(v_fund_club, p_user_id, v_from_treasury);
     END IF;
   END IF;
@@ -1498,221 +1551,75 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_club_union_join_blockers(p_club_id uuid)
- RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.fn_enforce_club_enters_union_empty()
+ RETURNS trigger
  LANGUAGE plpgsql
- STABLE SECURITY DEFINER
+ SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_treasury    numeric := 0;
-  v_club_promo  numeric := 0;
-  v_people      numeric := 0;
-  v_people_n    int     := 0;
-  v_horses      numeric := 0;
-  v_horses_n    int     := 0;
-  v_agents      numeric := 0;
-  v_agents_n    int     := 0;
-  v_felt        numeric := 0;
-  v_felt_n      int     := 0;
-  v_bbj         numeric := 0;
-  v_spins       numeric := 0;
-  v_waiting     numeric := 0;
-  v_waiting_n   int     := 0;
-  v_tickets     numeric := 0;
-  v_tickets_n   int     := 0;
-  v_insurance   numeric := 0;
-  v_other       numeric := 0;
-  v_prizes      numeric := 0;
-  v_hands       int     := 0;
-  v_addons      numeric := 0;
-  v_old_cover   numeric := 0;
-  v_lent        numeric := 0;
-  v_total       numeric := 0;
-  v_steps       text[]  := '{}';
+  b jsonb;
 BEGIN
-  SELECT COALESCE(chip_treasury, 0), COALESCE(promo_balance, 0), COALESCE(insurance_balance, 0), COALESCE(chip_pool, 0)
-    INTO v_treasury, v_club_promo, v_insurance, v_other
-    FROM clubs WHERE id = p_club_id;
-  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(w.chip_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
-  v_old_cover := COALESCE((SELECT SUM(w.insurance_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
-  v_insurance := COALESCE(v_insurance, 0) + v_old_cover;
-
-  SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
-    INTO v_people, v_people_n
-    FROM (
-      SELECT COALESCE(cm.chip_balance,0) + COALESCE(cm.held_chips,0)
-           + COALESCE(cm.locked_chips,0) + COALESCE(cm.promo_balance,0) AS bal
-        FROM club_members cm
-        LEFT JOIN profiles p ON p.id = cm.user_id
-       WHERE cm.club_id = p_club_id
-         AND NOT COALESCE(cm.is_bot, false)
-         AND NOT COALESCE(p.is_horse, false)
-    ) s;
-
-  -- Reported, never blocking. Dan 2026-08-26: "horses keep all there chips."
-  SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
-    INTO v_horses, v_horses_n
-    FROM (
-      SELECT COALESCE(cm.chip_balance,0) + COALESCE(cm.held_chips,0)
-           + COALESCE(cm.locked_chips,0) + COALESCE(cm.promo_balance,0) AS bal
-        FROM club_members cm
-        LEFT JOIN profiles p ON p.id = cm.user_id
-       WHERE cm.club_id = p_club_id
-         AND (COALESCE(cm.is_bot, false) OR COALESCE(p.is_horse, false))
-    ) s;
-
-  SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
-    INTO v_agents, v_agents_n
-    FROM (
-      SELECT COALESCE(a.business_balance,0) + COALESCE(a.player_balance,0)
-           + COALESCE(a.promo_balance,0) AS bal
-        FROM agents a WHERE a.club_id = p_club_id
-    ) s;
-
-  -- Chips on the felt still block: a hand in progress is a player's money.
-  -- A horse's seat is excluded along with the rest of its bankroll.
-  SELECT COALESCE(SUM(ts.stack), 0), COUNT(*)
-    INTO v_felt, v_felt_n
-    FROM table_seats ts
-    JOIN tables t ON t.id = ts.table_id
-    LEFT JOIN profiles p ON p.id = ts.user_id
-   WHERE t.club_id = p_club_id
-     AND ts.left_at IS NULL
-     AND COALESCE(ts.stack, 0) <> 0
-     AND NOT COALESCE(p.is_horse, false);
-
-  SELECT COALESCE(SUM(COALESCE(main_balance,0) + COALESCE(backup_balance,0)
-                    + COALESCE(promo_balance,0)), 0)
-    INTO v_bbj
-    FROM bbj_pools WHERE club_id = p_club_id AND union_id IS NULL;
-
-  -- v_horses is deliberately absent from this sum.
-  -- The join pays this pool into the club's main bank, so it is the club's money.
-  SELECT COALESCE(SUM(s.balance), 0) INTO v_spins
-    FROM spin_bonus_pools s WHERE s.club_id = p_club_id;
-
-  -- A cashout nobody answered left the wallet, and goes back to it if it is refused.
-  SELECT COALESCE(SUM(w.amount), 0), COUNT(*) INTO v_waiting, v_waiting_n
-    FROM (
-      SELECT e.amount, e.player_id FROM chip_escrow e
-        JOIN cashout_requests r ON r.id = e.cashout_request_id
-       WHERE r.club_id = p_club_id AND e.released_at IS NULL
-      UNION ALL
-      SELECT h.amount, h.user_id FROM chip_escrow_holds h
-       WHERE h.club_id = p_club_id AND h.status = 'held'
-    ) w
-    LEFT JOIN profiles p ON p.id = w.player_id
-   WHERE NOT COALESCE(p.is_horse, false);
-
-  SELECT COALESCE(SUM(k.value), 0), COUNT(*) INTO v_tickets, v_tickets_n
-    FROM tournament_tickets k
-    LEFT JOIN profiles p ON p.id = k.holder_id
-   WHERE k.club_id = p_club_id AND k.status = 'issued' AND NOT COALESCE(p.is_horse, false);
-
-  -- Chips a player has paid in at a table, for the next hand. They left the wallet and are on no stack.
-  SELECT COALESCE(SUM(a.amount), 0) INTO v_addons
-    FROM table_pending_addons a JOIN tables t ON t.id = a.table_id
-    LEFT JOIN profiles p ON p.id = a.user_id
-   WHERE t.club_id = p_club_id AND a.resolved_at IS NULL AND NOT COALESCE(p.is_horse, false);
-
-  -- Prize money an event of this club still owes, and prize money the club set aside for a leaderboard.
-  SELECT COALESCE(SUM(COALESCE(e.prize_balance, 0) + COALESCE(e.bounty_balance, 0) + COALESCE(e.fee_balance, 0)), 0)
-    INTO v_prizes
-    FROM tournament_escrow e JOIN tournaments t ON t.id = e.tournament_id
-   WHERE t.club_id = p_club_id;
-  v_prizes := v_prizes + COALESCE((SELECT SUM(o.leaderboard_seed_remaining) FROM club_opening_setups o WHERE o.club_id = p_club_id), 0);
-
-  -- A hand whose money has not all landed. What it still moves is not a balance yet, so it is a count.
-  SELECT (SELECT COUNT(*) FROM cash_rake_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
-       + (SELECT COUNT(*) FROM hand_bank_obligation_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
-       + (SELECT COUNT(*) FROM hand_wallet_return_pending w WHERE w.club_id = p_club_id)
-    INTO v_hands;
-
-  -- CHIPS A CLUB HAS LENT TO HORSES ARE THE CLUB'S OWN (owner order, 2027-01-01). They come back to its bank before it
-  -- joins. A Horse that belongs to a union club keeps its chips, as before.
-  SELECT COALESCE(SUM(COALESCE(cm.chip_balance, 0) + COALESCE(cm.promo_balance, 0)
-           + COALESCE((SELECT SUM(ts.stack) FROM table_seats ts JOIN tables t ON t.id = ts.table_id
-                        WHERE ts.user_id = v.horse_id AND ts.left_at IS NULL AND t.club_id = v.club_id), 0)
-           + COALESCE((SELECT SUM(a.amount) FROM table_pending_addons a JOIN tables t ON t.id = a.table_id
-                        WHERE a.user_id = v.horse_id AND a.resolved_at IS NULL AND t.club_id = v.club_id), 0)), 0)
-    INTO v_lent
-    FROM smarter_private.club_horse_visits v
-    LEFT JOIN club_members cm ON cm.club_id = v.club_id AND cm.user_id = v.horse_id
-   WHERE v.club_id = p_club_id AND v.status = 'open';
-
-  v_total := v_treasury + v_club_promo + v_people + v_agents + v_felt + v_bbj
-           + v_spins + v_waiting + v_tickets + v_insurance + v_other + v_prizes + v_addons + v_lent;
-
-  -- What to do, in the order that works: players first, the club's own money last.
-  IF v_lent <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are Out With Your Horses. Turn Horses Off In Club Settings. They Finish Their Hand And Bring Them Back.', to_char(v_lent, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_felt <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are On Your Tables. Ask Every Player To Leave, Then Close The Tables.', to_char(v_felt, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_addons <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are Add Ons Waiting For The Next Hand. They Go Back To The Player When The Table Closes.', to_char(v_addons, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_hands > 0 THEN
-    v_steps := v_steps || 'The Last Hand Is Still Being Settled. Try Again In A Minute.'::text;
-  END IF;
-  IF v_prizes <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are Prize Money Not Paid Yet. Finish Or Cancel The Events That Owe It.', to_char(v_prizes, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_waiting <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are In Cash Outs Waiting For An Answer. Approve Or Decline Each One.', to_char(v_waiting, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_tickets <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are In Unused Tournament Tickets. Redeem Or Cancel Each One.', to_char(v_tickets, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_people <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are In Player Wallets, Yours Included. Claim Them Back To The Club Bank.', to_char(v_people, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_agents <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are In Agent Wallets. Claim Them Back To The Club Bank.', to_char(v_agents, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_spins <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are In The Spins Wallet. Turn Spins Off When No Spin Is Running.', to_char(v_spins, 'FM999,999,999,990.00'));
-  END IF;
-  IF v_treasury + v_club_promo + v_bbj + v_insurance + v_other <> 0 THEN
-    v_steps := v_steps || format('%s Chips Are The Club''s Own: Bank %s, Promo %s, Jackpot %s, Insurance %s. The Club Cannot Join While It Holds Them.',
-      to_char(v_treasury + v_club_promo + v_bbj + v_insurance + v_other, 'FM999,999,999,990.00'),
-      to_char(v_treasury + v_other, 'FM999,999,999,990.00'), to_char(v_club_promo, 'FM999,999,999,990.00'),
-      to_char(v_bbj, 'FM999,999,999,990.00'), to_char(v_insurance, 'FM999,999,999,990.00'));
+  IF NEW.club_id = NEW.union_id THEN
+    RETURN NEW;
   END IF;
 
-  RETURN jsonb_build_object(
-    'club_id',         p_club_id,
-    'is_empty',        (v_total = 0 AND v_hands = 0),
-    'total',           v_total,
-    'club_treasury',   v_treasury,
-    'club_promo',      v_club_promo,
-    'member_wallets',  v_people,
-    'member_count',    v_people_n,
-    'horse_wallets',   v_horses,
-    'horse_count',     v_horses_n,
-    'horses_block',    false,
-    'horse_loans',     v_lent,
-    'agent_wallets',   v_agents,
-    'agent_count',     v_agents_n,
-    'chips_on_felt',   v_felt,
-    'open_seats',      v_felt_n,
-    'bbj_pool',        v_bbj,
-    'spins_pool',      v_spins,
-    'cashouts_waiting', v_waiting,
-    'cashout_count',   v_waiting_n,
-    'open_tickets',    v_tickets,
-    'ticket_count',    v_tickets_n,
-    'insurance_bank',  v_insurance,
-    'old_wallet_insurance', v_old_cover,
-    'other_stores',    v_other,
-    'prizes_owed',     v_prizes,
-    'hands_settling',  v_hands,
-    'addons_waiting',  v_addons,
-    'rake_this_week',  smarter_private.club_rake_recorded(p_club_id, NULL, public.fn_union_week_start(now()), 'infinity'),
-    'steps',           to_jsonb(v_steps)
-  );
+  -- A row that names the same club in the same union is a membership already accepted:
+  -- a rate change, or the World Hub writing the same pair again after half a join.
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.club_id IS NOT DISTINCT FROM OLD.club_id AND NEW.union_id IS NOT DISTINCT FROM OLD.union_id THEN
+      RETURN NEW;
+    END IF;
+  ELSE
+    -- Held until this commits, so the membership cannot end while it is taken as read.
+    PERFORM 1 FROM public.union_clubs uc
+     WHERE uc.club_id = NEW.club_id AND uc.union_id = NEW.union_id FOR SHARE;
+    IF FOUND THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  -- THE CLUB'S OWN LANE, BEFORE ANY ROW. The next step of a join cancels the games nobody has
+  -- entered. Each cancellation took one event's lane and the second was refused inside the first
+  -- (CANCELLATION_EVENT_AUTHORITY_INCOMPLETE), so a club with two waiting games could not join.
+  PERFORM public.fn_ca_lock_settlement_lane_for_club(NEW.club_id);
+
+  -- Match the mint's row lock before checking the balances the union receives.
+  -- @lifecycle-exclusive-lock: nothing may reach the club's balances between this check and the join.
+  PERFORM 1 FROM public.clubs WHERE id = NEW.club_id FOR UPDATE;
+
+  -- ONE WEEK, ONE BOOK. The rakeback book holds one row per player per week and
+  -- refuses a week whose rake was recorded under two books, and that refusal stops
+  -- the union's whole close. A club that took rake on its own this week joins
+  -- once the week has turned.
+  IF smarter_private.club_rake_recorded(NEW.club_id, NULL, public.fn_union_week_start(now()), 'infinity') THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'check_violation',
+      MESSAGE = 'This club has taken rake of its own this week and cannot join a union until the week turns.',
+      HINT    = 'The accounting week turns Monday at 12:00 AM Pacific. Join after that, before the club deals a raked game.';
+  END IF;
+
+  -- CHIPS OUT WITH THE CLUB'S HORSES ARE THE CLUB'S OWN (owner order, 2027-01-01). Asking to join sent them home; the
+  -- join waits for the last of them to bring its chips back to the bank.
+  IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = NEW.club_id AND v.status = 'open') THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'check_violation',
+      MESSAGE = 'This Club''s Horses Are Still Out With Its Chips.',
+      HINT    = 'They Finish Their Hand And Bring Them Back To The Club Bank. Turn Horses Off In Club Settings, Then Try Again In A Minute.';
+  END IF;
+
+  b := public.fn_club_union_join_blockers(NEW.club_id);
+
+  IF (b->>'is_empty')::boolean THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION USING
+    ERRCODE = 'check_violation',
+    MESSAGE = 'This Club Still Holds Chips And Cannot Join A Union Yet.',
+    DETAIL  = format('It Must Hold None. It Holds %s.', to_char((b->>'total')::numeric, 'FM999,999,999,990.00')),
+    HINT    = (SELECT string_agg(format('%s. %s', s.n, s.step), ' ' ORDER BY s.n)
+                 FROM jsonb_array_elements_text(b->'steps') WITH ORDINALITY s(step, n));
 END;
 $function$;
 
@@ -2110,7 +2017,7 @@ BEGIN
   IF TG_TABLE_NAME='chip_transactions' THEN
     -- A borrowed Horse is paid by the lending door alone, or the owner's limit would not be the limit.
     IF NEW.transaction_type='club_bank_send' AND NEW.to_user_id IS NOT NULL
-       AND smarter_private.club_horse_lent(NEW.club_id,NEW.to_user_id) THEN
+       AND EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = NEW.club_id AND v.horse_id = NEW.to_user_id AND v.status = 'open') THEN
       RAISE EXCEPTION 'The Bank Already Pays For Your Horses. Change Their Limit In Club Settings.' USING ERRCODE='P0001';
     END IF;
     IF NEW.transaction_type IN ('transfer','peer_transfer','user_transfer') AND NEW.amount>0 THEN
@@ -2143,7 +2050,11 @@ BEGIN
     UPDATE public.tables SET last_human_seen_at = now() WHERE id = tid;
     -- NO HORSE-ONLY GAME in a club outside a union (owner order, 2027-01-01): a person leaving or sitting out takes
     -- the club's borrowed Horses with them, in this transaction.
-    IF TG_OP <> 'INSERT' THEN PERFORM smarter_private.club_horses_follow_people(tid); END IF;
+    -- Looked for first, by index: almost every table on the platform has no borrowed Horse in its club.
+    IF TG_OP <> 'INSERT' AND EXISTS (SELECT 1 FROM public.tables t JOIN smarter_private.club_horse_visits v
+         ON v.club_id = t.club_id AND v.status = 'open' WHERE t.id = tid AND t.tournament_id IS NULL AND t.union_id IS NULL) THEN
+      PERFORM smarter_private.club_horses_follow_people(tid);
+    END IF;
   END IF;
   RETURN COALESCE(NEW, OLD);
 END;
@@ -2181,9 +2092,14 @@ BEGIN
   END IF;
   -- A CLUB OUTSIDE A UNION (owner order, 2027-01-01): only a Horse its bank has lent, only while its owner has Horses
   -- on, and only where a person is. A move inside one game still needs a person where it lands.
-  PERFORM smarter_private.club_horse_seat_check(NEW.table_id, NEW.user_id, NEW.active_game_scope IS NOT NULL AND EXISTS (
-    SELECT 1 FROM public.table_seats s WHERE s.user_id=NEW.user_id AND s.left_at IS NULL
-      AND s.active_game_scope=NEW.active_game_scope AND s.table_id IS DISTINCT FROM NEW.table_id));
+  -- A union table, and the Diamond Arena (the platform's own club, in Diamonds), never reach it.
+  IF EXISTS (SELECT 1 FROM public.tables t JOIN public.clubs c ON c.id=t.club_id
+      WHERE t.id=NEW.table_id AND t.union_id IS NULL AND c.union_id IS NULL AND NOT coalesce(c.is_union,false)
+        AND NOT coalesce(c.is_platform,false) AND c.asset IS NOT DISTINCT FROM 'chips') THEN
+    PERFORM smarter_private.club_horse_seat_check(NEW.table_id, NEW.user_id, NEW.active_game_scope IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.table_seats s WHERE s.user_id=NEW.user_id AND s.left_at IS NULL
+        AND s.active_game_scope=NEW.active_game_scope AND s.table_id IS DISTINCT FROM NEW.table_id));
+  END IF;
   -- Diamond cash is a distinct asset, never inferred from a caller's club id.
   -- A malformed platform/union identity cannot widen the Club Arena roster.
   IF EXISTS (
@@ -2260,33 +2176,51 @@ BEGIN
        AND scope_id=NEW.table_id AND closed_at IS NULL;
     -- A BORROWED HORSE TAKES ITS CHIPS HOME AS IT LEAVES (owner order, 2027-01-01), in the transaction that paid it;
     -- and a person's empty chair is read for the Horses still sitting there.
-    SELECT t.club_id INTO v_club FROM public.tables t WHERE t.id=NEW.table_id;
-    IF smarter_private.club_horse_lent(v_club, NEW.user_id) THEN
-      PERFORM smarter_private.club_horse_goes_home(v_club, NEW.user_id);
-    ELSE
-      PERFORM smarter_private.club_horses_follow_people(NEW.table_id);
+    -- Looked for first, by index, so a table whose club has borrowed nobody does nothing more.
+    SELECT t.club_id INTO v_club FROM public.tables t WHERE t.id=NEW.table_id AND t.union_id IS NULL
+      AND EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id=t.club_id AND v.status='open');
+    IF v_club IS NOT NULL THEN
+      IF smarter_private.club_horse_lent(v_club, NEW.user_id) THEN
+        PERFORM smarter_private.club_horse_goes_home(v_club, NEW.user_id, NULL);
+      ELSE
+        PERFORM smarter_private.club_horses_follow_people(NEW.table_id);
+      END IF;
     END IF;
   END IF;
   RETURN NULL;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION
-  smarter_private.club_horse_lent(uuid, uuid), smarter_private.club_horse_was_lent(uuid, uuid),
-  smarter_private.club_horses_stage_includes(uuid), smarter_private.club_horses_refusal(uuid),
-  smarter_private.club_horse_figures(uuid), smarter_private.club_horse_people(uuid),
-  smarter_private.club_horse_may_borrow(uuid, numeric), smarter_private.club_horse_lend(uuid, uuid, uuid, numeric),
-  smarter_private.club_horse_borrowed(uuid, uuid, numeric), smarter_private.club_horse_return(uuid, uuid, boolean),
-  smarter_private.club_horse_goes_home(uuid, uuid), smarter_private.club_horses_send_home(uuid, uuid, integer),
-  smarter_private.club_horses_follow_people(uuid), smarter_private.club_horses_stop(uuid, text),
-  smarter_private.club_horse_seat_check(uuid, uuid, boolean), smarter_private.club_horses_state(uuid),
-  smarter_private.club_horses_stop_on_application()
-  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_lent(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_was_lent(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_stage_includes(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_refusal(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_figures(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_people(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_may_borrow(uuid, numeric) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_lend(uuid, uuid, uuid, numeric) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_borrowed(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_bank(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_goes_home(uuid, uuid, interval) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_end_memberships(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_send_home(uuid, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_follow_people(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_stop(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horse_seat_check(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_state(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.club_horses_stop_on_application() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.played_club_close_reason(uuid) FROM PUBLIC, anon, authenticated;
+-- The same rights these three hold on production already, said again for the check that reads this file.
+REVOKE ALL ON FUNCTION public.fn_ca_horse_split_return_now(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid, uuid, numeric, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_seed_horses_to_floor(uuid, numeric) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_club_horses_state(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_club_horses_set(uuid, boolean, integer, numeric) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_club_horses_arrive(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
 -- fn_ca_horse_club_refusal runs with its caller's rights, and service_role may call it directly.
 GRANT EXECUTE ON FUNCTION smarter_private.club_horse_lent(uuid, uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_club_horses_state(uuid), public.fn_club_horses_set(uuid, boolean, integer, numeric),
-  public.fn_club_horses_arrive(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fn_club_horses_state(uuid), public.fn_club_horses_set(uuid, boolean, integer, numeric) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_club_horses_state(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_club_horses_set(uuid, boolean, integer, numeric) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_club_horses_arrive(uuid[]) TO service_role;
 
 -- THE FIRST STAGE: the club certificate's own clubs, and nobody else.

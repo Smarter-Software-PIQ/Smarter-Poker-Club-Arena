@@ -34,7 +34,7 @@ BEGIN
   UPDATE public.profiles SET is_horse = true, horse_status = 'available' WHERE id = ANY (h);
   INSERT INTO public.ca_horse_fleet_register (horse_id) SELECT unnest(h) ON CONFLICT DO NOTHING;
   INSERT INTO public.ca_horse_active_roster (horse_id, rank, hands, chosen_at) SELECT q.id, q.n, 1000, now() FROM unnest(h) WITH ORDINALITY q(id, n);
-  INSERT INTO public.ca_horse_club_assignments (horse_id, club_id) SELECT unnest(h), dss;
+  INSERT INTO public.ca_horse_club_assignments (horse_id, club_id, manifest_version) SELECT unnest(h), dss, 'verify';
   INSERT INTO public.clubs (id, club_id, name, owner_id, chip_treasury) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Club', o, 10000);
   INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES
     (c, o, 'active', 'owner', 0, now() - interval '1 day'), (c, p, 'active', 'player', 1000, now() - interval '1 day');
@@ -81,6 +81,7 @@ BEGIN
   -- One Horse leaves and its chips go home with it.
   SELECT * INTO x FROM public.table_seats WHERE user_id = a AND left_at IS NULL;
   PERFORM public.fn_cashout_seat_occupancy(a, t, x.seat_number, x.occupancy_id, 'voluntary');
+  PERFORM public.fn_club_horses_arrive('{}'::uuid[]);
   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   IF (SELECT membership_lifecycle_status FROM public.club_members WHERE club_id = c AND user_id = a) IS DISTINCT FROM 'departed'
      OR (SELECT chip_treasury FROM public.clubs WHERE id = c) <> 9800 THEN RAISE EXCEPTION 'VERIFY FAILED a Horse left and its chips did not go home'; END IF;
@@ -96,7 +97,8 @@ BEGIN
   -- Back again: the same membership, ended and begun.
   PERFORM set_config('app.club_membership_lifecycle_write', '', true);
   PERFORM smarter_private.club_horse_lend(c, a, t, 120);
-  PERFORM smarter_private.club_horse_goes_home(c, a);
+  PERFORM smarter_private.club_horse_goes_home(c, a, NULL);
+  PERFORM public.fn_club_horses_arrive('{}'::uuid[]);
   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 
   -- A late credit after the visit.
@@ -112,7 +114,6 @@ BEGIN
      OR (SELECT sum(chip_balance) FROM public.club_members WHERE club_id = c AND user_id = ANY (h)) <> 0
      OR EXISTS (SELECT 1 FROM smarter_private.club_horse_visits WHERE club_id = c AND status = 'open') THEN
     RAISE EXCEPTION 'VERIFY FAILED chips did not all come home: total % state %', total, smarter_private.club_horses_state(c); END IF;
-  IF (public.fn_club_union_join_blockers(c) ->> 'horse_loans')::numeric <> 0 THEN RAISE EXCEPTION 'VERIFY FAILED a loan still blocks the club'; END IF;
   SELECT string_agg(DISTINCT kind_, ', ') INTO m FROM (SELECT from_type || ' to ' || to_type || ' ' || category AS kind_ FROM public.chip_ledger WHERE club_id = c) q;
   RAISE EXCEPTION 'VERIFY PASSED Horses in a club outside a union, on every production trigger. Legs: %', m;
 END

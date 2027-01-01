@@ -155,6 +155,7 @@ type Club = ReturnType<typeof club>;
 
 /** Nothing of a Horse is left in the club, and no chip was made or lost. */
 const allHome = (c: Club, chips: string) => {
+  c.arrive(`'{}'::uuid[]`); // the floor's next look ends the memberships
   expect(c.state()).toMatchObject({ playing: 0, chips_out: 0 });
   expect(c.seated()).toEqual([]);
   expect(c.members()).toBe(0);
@@ -572,7 +573,7 @@ describe('off means off', () => {
     allHome(c, chips);
   });
 
-  it('a busy bank is waited for; a cash-out never strands a chip', async () => {
+  it('a busy bank holds nobody up and strands no chip: the floor takes them home at its next look', async () => {
     const c = club();
     const chips = c.chips();
     c.set(true);
@@ -583,12 +584,12 @@ describe('off means off', () => {
       `BEGIN; SELECT 1 FROM public.clubs WHERE id = '${CLUB}' FOR UPDATE; SELECT pg_sleep(2); COMMIT;`
     );
     await new Promise((done) => setTimeout(done, 600));
-    const leave = `SELECT public.fn_cashout_seat_occupancy(user_id, table_id, seat_number, occupancy_id, 'voluntary')
-      FROM public.table_seats WHERE user_id = '${horse}' AND left_at IS NULL;`;
-    expect(c.refusal(leave)).toContain('could not obtain lock');
+    c.leave(horse); // not refused and not held up: its chips are still counted as out
+    expect(c.seated()).toEqual([]);
+    expect(c.state()).toMatchObject({ playing: 1, chips_out: 200, at_risk: 200 });
+    c.arrive(`'{}'::uuid[]`); // still busy
     expect(c.state()).toMatchObject({ playing: 1, chips_out: 200 });
     await new Promise((done) => holder.on('close', done));
-    c.engine(leave);
     allHome(c, chips);
   });
 
@@ -597,11 +598,17 @@ describe('off means off', () => {
     c.set(true);
     c.sit(ANN, 1);
     const horse = c.arrive().seated[0].horse_id;
-    c.leave(horse);
-    c.engine(`BEGIN;
+    const credit = (amount: number) =>
+      c.engine(`BEGIN;
       SELECT public.fn_ca_declare_ledger('refund','table_stack','${TABLE}');
-      UPDATE public.club_members SET chip_balance = chip_balance + 12.34 WHERE user_id = '${horse}' AND club_id = '${CLUB}';
+      UPDATE public.club_members SET chip_balance = chip_balance + ${amount} WHERE user_id = '${horse}' AND club_id = '${CLUB}';
       COMMIT;`);
+    c.leave(horse);
+    credit(2); // before the floor has looked again: it goes home with the membership
+    c.arrive(`'{}'::uuid[]`);
+    expect(c.bank()).toBe(10002);
+    expect(c.members()).toBe(0);
+    credit(10.34);
     expect(c.bank()).toBe(10012.34);
     expect(c.state()).toMatchObject({ result: 12.34, playing: 0 });
     expect(c.members()).toBe(0);
@@ -609,7 +616,7 @@ describe('off means off', () => {
     // The weekly rakeback close reads this row to balance a credit that has already moved on.
     expect(
       c.engine(
-        `SELECT amount FROM public.ca_horse_club_split_late_returns WHERE horse_id = '${horse}';`
+        `SELECT sum(amount) FROM public.ca_horse_club_split_late_returns WHERE horse_id = '${horse}';`
       )
     ).toMatch(/^12\.34/);
   });
@@ -655,35 +662,34 @@ describe('off means off', () => {
 });
 
 describe('a club is never stuck with Horses in it', () => {
-  it("asking to join a union sends them home, and lent chips count as the club's until they are", () => {
+  it('asking to join a union sends them home, and the join waits for the last of them', () => {
     const c = club();
     const chips = c.chips();
     c.set(true);
     c.sit(ANN, 1);
     c.arrive();
-    const blockers = () =>
-      JSON.parse(c.engine(`SELECT public.fn_club_union_join_blockers('${CLUB}');`));
-    expect(blockers()).toMatchObject({ horse_loans: 200 });
-    expect(blockers().steps[0]).toContain('Turn Horses Off');
+    const join = `INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${CLUB}');`;
     c.engine(
       `INSERT INTO public.union_applications(union_id, club_id, status) VALUES ('${UNION}','${CLUB}','pending');`
     );
     expect(c.state()).toMatchObject({ enabled: false, stopped_reason: 'union' });
     expect(c.set(true)).toMatchObject({ success: false });
+    expect(c.refusal(join)).toContain("This Club's Horses Are Still Out With Its Chips");
     c.sweep();
-    expect(blockers()).toMatchObject({ horse_loans: 0 });
     allHome(c, chips);
+    // From here the club's own chips are all that is in the way, as for any club.
+    expect(c.refusal(join)).toContain('This Club Still Holds Chips');
   });
 
-  it('a club that joined another way loses them too', () => {
+  it('a club that may no longer have Horses loses them without being asked', () => {
     const c = club();
     c.set(true);
     c.sit(ANN, 1);
     c.arrive();
-    c.engine(`INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${CLUB}');`);
+    c.engine(`UPDATE public.clubs SET status = 'suspended' WHERE id = '${CLUB}';`);
     expect(c.arrive().seated).toEqual([]);
     expect(c.leaving()).toBe(1);
-    expect(c.state()).toMatchObject({ enabled: false });
+    expect(c.state()).toMatchObject({ enabled: false, stopped_reason: 'club' });
   });
 
   it('closing the club sends them home first, then closes', () => {
@@ -705,6 +711,203 @@ describe('a club is never stuck with Horses in it', () => {
       `SELECT set_config('app.ledger_autoskip_club_members','1',false); UPDATE public.club_members SET chip_balance = 0 WHERE club_id = '${CLUB}';`
     );
     expect(close()).toMatchObject({ success: true, chips_retired: 10000 });
+  });
+});
+
+/** One session of its own: what it said, and how long it took. */
+const session = (c: Club, text: string) =>
+  new Promise<{ said: string; ms: number }>((done) => {
+    const from = Date.now();
+    const child = spawn(`${bin}/psql`, ['-X', '-At', '-q'], { env: environment(c.db) });
+    let said = '';
+    child.stdout.on('data', (part) => (said += part));
+    child.stderr.on('data', (part) => (said += part));
+    child.on('close', () => done({ said, ms: Date.now() - from }));
+    child.stdin.end(text);
+  });
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const cashOut = (who: string) =>
+  `SELECT public.fn_cashout_seat_occupancy(user_id, table_id, seat_number, occupancy_id, 'voluntary')
+     FROM public.table_seats WHERE user_id = '${who}' AND left_at IS NULL;`;
+
+describe("a person's own leave is never refused or held up because of a Horse", () => {
+  it("with the bank busy, the setting busy and the Horse in somebody else's hands", async () => {
+    const c = club();
+    c.set(true);
+    c.sit(ANN, 1);
+    const horse = c.arrive().seated[0].horse_id;
+    const hold = session(
+      c,
+      `BEGIN; SELECT 1 FROM public.clubs WHERE id = '${CLUB}' FOR UPDATE;
+       SELECT 1 FROM smarter_private.club_horse_settings FOR UPDATE;
+       SELECT 1 FROM public.table_seats WHERE user_id = '${horse}' FOR UPDATE; SELECT pg_sleep(4); COMMIT;`
+    );
+    await pause(700);
+    const left = await session(c, ENGINE + cashOut(ANN));
+    expect(left.said).not.toMatch(/ERROR/);
+    expect(left.ms).toBeLessThan(2000);
+    expect(
+      c.engine(
+        `SELECT count(*) FROM public.table_seats WHERE user_id = '${ANN}' AND left_at IS NULL;`
+      )
+    ).toBe('0');
+    await hold;
+    c.arrive();
+    expect(c.leaving()).toBe(1); // the chair that was busy is asked at the next look
+  });
+
+  it('whatever goes wrong with the Horse is said, and the person has still left', async () => {
+    const c = club();
+    c.set(true);
+    c.sit(ANN, 1);
+    c.arrive();
+    c.engine(`CREATE OR REPLACE FUNCTION smarter_private.club_horses_send_home(p_club uuid, p_table uuid, p_count integer)
+      RETURNS integer LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''broken''; END';`);
+    const left = await session(c, ENGINE + cashOut(ANN));
+    expect(left.said).toContain('were not asked to leave');
+    expect(left.said).not.toMatch(/ERROR/);
+  });
+
+  it('a person leaving, an arrival and the owner pressing off, at once, again and again: no deadlock', async () => {
+    const c = club();
+    const chips = c.chips();
+    for (let round = 0; round < 12; round++) {
+      c.engine(`DELETE FROM public.cash_rejoin_constraints;`);
+      c.set(true, 3, 100000);
+      c.sit(ANN, 1);
+      c.arrive();
+      if (round % 2) c.sit(BOB, 6);
+      c.engine(
+        `UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '10 minutes';`
+      );
+      const [horse] = c.seated();
+      const said = await Promise.all([
+        session(c, ENGINE + cashOut(ANN)),
+        session(c, `${ENGINE}SELECT public.fn_club_horses_arrive();`),
+        session(
+          c,
+          `${person(OWNER)}SELECT public.fn_club_horses_set('${CLUB}', false, 3, 100000);`
+        ),
+        session(c, ENGINE + cashOut(horse)),
+      ]);
+      for (const { said: words } of said) expect(words).not.toMatch(/deadlock|ERROR/);
+      expect(c.state()).toMatchObject({ enabled: false });
+      c.arrive();
+      c.sweep();
+      if (round % 2) c.leave(BOB);
+      allHome(c, chips);
+    }
+  }, 60_000);
+});
+
+describe('a union table, the Diamond Arena and a tournament never reach any of it', () => {
+  const [ARENA, HUB] = [id(110), 'fade0000-0000-0000-0000-000000000001'];
+  const [UNION_TABLE, ARENA_TABLE, EVENT_TABLE, EVENT] = [id(210), id(211), id(212), id(310)];
+  const estate = () => {
+    const c = club();
+    c.set(true);
+    c.sit(CAT, 1);
+    c.arrive(); // one Horse really is on loan here, so nothing below is quiet only because nobody is
+    c.engine(`SET session_replication_role = replica;
+      INSERT INTO public.unions(id, name, owner_id) VALUES ('${HUB}','Midway','${STRANGER}');
+      INSERT INTO public.clubs(id, name, owner_id, chip_treasury, union_id, is_union, asset, is_platform) VALUES
+        ('${HUB}','Midway Union','${STRANGER}',0,'${HUB}',true,'chips',false),
+        ('${DEEP_STACK}','Deep Stack Society','${STRANGER}',9000,'${HUB}',false,'chips',false),
+        ('${ARENA}','Diamond Arena','${STRANGER}',0,NULL,false,'diamonds',true);
+      INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${HUB}','${DEEP_STACK}');
+      INSERT INTO public.club_members(club_id, user_id, role, status, chip_balance, is_bot) VALUES
+        ('${DEEP_STACK}','${HORSES[10]}','player','active',500,true), ('${DEEP_STACK}','${BOB}','player','active',500,false),
+        ('${ARENA}','${HORSES[11]}','player','active',0,true);
+      INSERT INTO public.tournaments(id, club_id, name, status) VALUES ('${EVENT}','${CLUB}','Nightly','RUNNING');
+      INSERT INTO public.tables(id, club_id, union_id, tournament_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant) VALUES
+        ('${UNION_TABLE}','${HUB}','${HUB}',NULL,'Midway','waiting',1,2,80,200,6,'nlh'),
+        ('${ARENA_TABLE}','${ARENA}',NULL,NULL,'Arena','waiting',1,2,80,200,6,'nlh'),
+        ('${EVENT_TABLE}','${CLUB}',NULL,'${EVENT}','Event','running',1,2,80,200,6,'nlh');
+      SET session_replication_role = origin;`);
+    // Every function of this feature now fails the moment it is called.
+    c.engine(`DO $p$ DECLARE f record; BEGIN
+      FOR f IN SELECT p.oid, p.proname, pg_get_function_arguments(p.oid) a, pg_get_function_result(p.oid) r FROM pg_proc p
+                WHERE p.pronamespace = 'smarter_private'::regnamespace AND p.proname ~ '^club_horse' LOOP
+        EXECUTE format('CREATE OR REPLACE FUNCTION smarter_private.%I(%s) RETURNS %s LANGUAGE plpgsql AS $b$BEGIN RAISE EXCEPTION ''REACHED %s''; END$b$',
+          f.proname, f.a, f.r, f.proname);
+      END LOOP; END $p$;`);
+    return c;
+  };
+  const sit = (who: string, table: string, seat: number, where: string) =>
+    `INSERT INTO public.table_seats(table_id, user_id, club_id, seat_number, stack) VALUES ('${table}','${who}','${where}',${seat},100);`;
+  const sitOut = (who: string, table: string) =>
+    `UPDATE public.table_seats SET is_sitting_out = true WHERE user_id = '${who}' AND table_id = '${table}';
+     UPDATE public.table_seats SET is_sitting_out = false, leave_pending = true WHERE user_id = '${who}' AND table_id = '${table}';`;
+
+  it('the trap is real: the same chair in a club outside a union falls into it', () => {
+    const c = estate();
+    expect(c.refusal(sit(HORSES[12], TABLE, 4, CLUB))).toContain('REACHED');
+    expect(
+      c.refusal(`UPDATE public.table_seats SET is_sitting_out = true WHERE user_id = '${CAT}';`)
+    ).toContain('REACHED');
+  });
+
+  it('a union table: a Horse and a person sit, sit out, rebuy and leave', () => {
+    const c = estate();
+    for (const [who, seat] of [
+      [HORSES[10], 2],
+      [BOB, 3],
+    ] as const)
+      c.engine(sit(who, UNION_TABLE, seat, DEEP_STACK));
+    c.engine(`UPDATE public.table_seats SET stack = 0 WHERE user_id = '${HORSES[10]}';
+      UPDATE public.club_members SET chip_balance = 0 WHERE user_id = '${HORSES[10]}' AND club_id = '${DEEP_STACK}';`);
+    expect(
+      JSON.parse(
+        c.engine(
+          `SELECT public.fn_horse_fund_from_treasury('${UNION_TABLE}','${HORSES[10]}',200,'${id(450)}');`
+        )
+      )
+    ).toMatchObject({ success: true });
+    for (const who of [HORSES[10], BOB]) {
+      c.engine(sitOut(who, UNION_TABLE));
+      c.engine(cashOut(who));
+    }
+    expect(
+      c.engine(
+        `SELECT count(*) FROM public.table_seats WHERE table_id = '${UNION_TABLE}' AND left_at IS NULL;`
+      )
+    ).toBe('0');
+    // A late prize on a Horse that left a Midway club keeps its own way home too.
+    c.engine(`SELECT set_config('app.club_membership_lifecycle_write','depart',false);
+      UPDATE public.club_members SET chip_balance = 0 WHERE user_id = '${HORSES[10]}' AND club_id = '${DEEP_STACK}';
+      UPDATE public.club_members SET membership_lifecycle_status = 'departed', status = 'suspended', is_active = false, departed_at = now()
+       WHERE user_id = '${HORSES[10]}' AND club_id = '${DEEP_STACK}';
+      UPDATE public.club_members SET chip_balance = 7 WHERE user_id = '${HORSES[10]}' AND club_id = '${DEEP_STACK}';`);
+  });
+
+  it('the Diamond Arena: its Horses keep sitting beside people, and both leave', () => {
+    const c = estate();
+    // The live row, read on 2027-01-01: asset diamonds, is_platform, no union, not a union.
+    expect(c.engine(`SELECT public.fn_ca_house_board_allows_automation('${ARENA}');`)).toBe('t');
+    for (const [who, seat] of [
+      [HORSES[11], 2],
+      [HORSES[13], 3],
+      [BOB, 4],
+    ] as const)
+      c.engine(sit(who, ARENA_TABLE, seat, ARENA));
+    for (const who of [HORSES[11], HORSES[13], BOB]) {
+      c.engine(sitOut(who, ARENA_TABLE));
+      c.engine(
+        `UPDATE public.table_seats SET left_at = now() WHERE user_id = '${who}' AND table_id = '${ARENA_TABLE}';`
+      );
+    }
+  });
+
+  it('a tournament, even in a club that has Horses on loan', () => {
+    const c = estate();
+    c.engine(sit(BOB, EVENT_TABLE, 2, CLUB));
+    c.engine(sitOut(BOB, EVENT_TABLE));
+    c.engine(
+      `UPDATE public.table_seats SET left_at = now() WHERE user_id = '${BOB}' AND table_id = '${EVENT_TABLE}';`
+    );
+    expect(c.refusal(sit(HORSES[14], EVENT_TABLE, 3, CLUB))).toContain(
+      'AUTOMATED_PLAYER_HOUSE_BOARD_ONLY'
+    );
   });
 });
 

@@ -18,3 +18,4 @@ CREATE TRIGGER zz_freeze_guard BEFORE INSERT OR DELETE OR UPDATE ON public.table
 CREATE TRIGGER zz_note_human_seat_seen AFTER INSERT OR DELETE OR UPDATE OF leave_pending, is_sitting_out ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_note_human_seat_seen();
 CREATE TRIGGER zzz_stamp_seat_occupancy BEFORE INSERT OR UPDATE ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_stamp_seat_occupancy();
 CREATE TRIGGER zzzzzz_horse_roster_seat_guard BEFORE INSERT OR UPDATE OF user_id, table_id, left_at ON public.table_seats FOR EACH ROW WHEN (new.left_at IS NULL) EXECUTE FUNCTION public.fn_ca_horse_roster_seat_guard();
+CREATE TRIGGER trg_club_enters_a_union_empty BEFORE INSERT OR UPDATE ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_club_enters_union_empty();

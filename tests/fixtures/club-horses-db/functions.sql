@@ -2609,3 +2609,205 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+-- md5 fn_club_union_join_blockers(uuid) 70b3ab26af3a9617c39d3d25ad62b5a6
+CREATE OR REPLACE FUNCTION public.fn_club_union_join_blockers(p_club_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_treasury    numeric := 0;
+  v_club_promo  numeric := 0;
+  v_people      numeric := 0;
+  v_people_n    int     := 0;
+  v_horses      numeric := 0;
+  v_horses_n    int     := 0;
+  v_agents      numeric := 0;
+  v_agents_n    int     := 0;
+  v_felt        numeric := 0;
+  v_felt_n      int     := 0;
+  v_bbj         numeric := 0;
+  v_spins       numeric := 0;
+  v_waiting     numeric := 0;
+  v_waiting_n   int     := 0;
+  v_tickets     numeric := 0;
+  v_tickets_n   int     := 0;
+  v_insurance   numeric := 0;
+  v_other       numeric := 0;
+  v_prizes      numeric := 0;
+  v_hands       int     := 0;
+  v_addons      numeric := 0;
+  v_old_cover   numeric := 0;
+  v_total       numeric := 0;
+  v_steps       text[]  := '{}';
+BEGIN
+  SELECT COALESCE(chip_treasury, 0), COALESCE(promo_balance, 0), COALESCE(insurance_balance, 0), COALESCE(chip_pool, 0)
+    INTO v_treasury, v_club_promo, v_insurance, v_other
+    FROM clubs WHERE id = p_club_id;
+  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(w.chip_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_old_cover := COALESCE((SELECT SUM(w.insurance_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_insurance := COALESCE(v_insurance, 0) + v_old_cover;
+
+  SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
+    INTO v_people, v_people_n
+    FROM (
+      SELECT COALESCE(cm.chip_balance,0) + COALESCE(cm.held_chips,0)
+           + COALESCE(cm.locked_chips,0) + COALESCE(cm.promo_balance,0) AS bal
+        FROM club_members cm
+        LEFT JOIN profiles p ON p.id = cm.user_id
+       WHERE cm.club_id = p_club_id
+         AND NOT COALESCE(cm.is_bot, false)
+         AND NOT COALESCE(p.is_horse, false)
+    ) s;
+
+  -- Reported, never blocking. Dan 2026-08-26: "horses keep all there chips."
+  SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
+    INTO v_horses, v_horses_n
+    FROM (
+      SELECT COALESCE(cm.chip_balance,0) + COALESCE(cm.held_chips,0)
+           + COALESCE(cm.locked_chips,0) + COALESCE(cm.promo_balance,0) AS bal
+        FROM club_members cm
+        LEFT JOIN profiles p ON p.id = cm.user_id
+       WHERE cm.club_id = p_club_id
+         AND (COALESCE(cm.is_bot, false) OR COALESCE(p.is_horse, false))
+    ) s;
+
+  SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
+    INTO v_agents, v_agents_n
+    FROM (
+      SELECT COALESCE(a.business_balance,0) + COALESCE(a.player_balance,0)
+           + COALESCE(a.promo_balance,0) AS bal
+        FROM agents a WHERE a.club_id = p_club_id
+    ) s;
+
+  -- Chips on the felt still block: a hand in progress is a player's money.
+  -- A horse's seat is excluded along with the rest of its bankroll.
+  SELECT COALESCE(SUM(ts.stack), 0), COUNT(*)
+    INTO v_felt, v_felt_n
+    FROM table_seats ts
+    JOIN tables t ON t.id = ts.table_id
+    LEFT JOIN profiles p ON p.id = ts.user_id
+   WHERE t.club_id = p_club_id
+     AND ts.left_at IS NULL
+     AND COALESCE(ts.stack, 0) <> 0
+     AND NOT COALESCE(p.is_horse, false);
+
+  SELECT COALESCE(SUM(COALESCE(main_balance,0) + COALESCE(backup_balance,0)
+                    + COALESCE(promo_balance,0)), 0)
+    INTO v_bbj
+    FROM bbj_pools WHERE club_id = p_club_id AND union_id IS NULL;
+
+  -- v_horses is deliberately absent from this sum.
+  -- The join pays this pool into the club's main bank, so it is the club's money.
+  SELECT COALESCE(SUM(s.balance), 0) INTO v_spins
+    FROM spin_bonus_pools s WHERE s.club_id = p_club_id;
+
+  -- A cashout nobody answered left the wallet, and goes back to it if it is refused.
+  SELECT COALESCE(SUM(w.amount), 0), COUNT(*) INTO v_waiting, v_waiting_n
+    FROM (
+      SELECT e.amount, e.player_id FROM chip_escrow e
+        JOIN cashout_requests r ON r.id = e.cashout_request_id
+       WHERE r.club_id = p_club_id AND e.released_at IS NULL
+      UNION ALL
+      SELECT h.amount, h.user_id FROM chip_escrow_holds h
+       WHERE h.club_id = p_club_id AND h.status = 'held'
+    ) w
+    LEFT JOIN profiles p ON p.id = w.player_id
+   WHERE NOT COALESCE(p.is_horse, false);
+
+  SELECT COALESCE(SUM(k.value), 0), COUNT(*) INTO v_tickets, v_tickets_n
+    FROM tournament_tickets k
+    LEFT JOIN profiles p ON p.id = k.holder_id
+   WHERE k.club_id = p_club_id AND k.status = 'issued' AND NOT COALESCE(p.is_horse, false);
+
+  -- Chips a player has paid in at a table, for the next hand. They left the wallet and are on no stack.
+  SELECT COALESCE(SUM(a.amount), 0) INTO v_addons
+    FROM table_pending_addons a JOIN tables t ON t.id = a.table_id
+    LEFT JOIN profiles p ON p.id = a.user_id
+   WHERE t.club_id = p_club_id AND a.resolved_at IS NULL AND NOT COALESCE(p.is_horse, false);
+
+  -- Prize money an event of this club still owes, and prize money the club set aside for a leaderboard.
+  SELECT COALESCE(SUM(COALESCE(e.prize_balance, 0) + COALESCE(e.bounty_balance, 0) + COALESCE(e.fee_balance, 0)), 0)
+    INTO v_prizes
+    FROM tournament_escrow e JOIN tournaments t ON t.id = e.tournament_id
+   WHERE t.club_id = p_club_id;
+  v_prizes := v_prizes + COALESCE((SELECT SUM(o.leaderboard_seed_remaining) FROM club_opening_setups o WHERE o.club_id = p_club_id), 0);
+
+  -- A hand whose money has not all landed. What it still moves is not a balance yet, so it is a count.
+  SELECT (SELECT COUNT(*) FROM cash_rake_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
+       + (SELECT COUNT(*) FROM hand_bank_obligation_pending o JOIN tables t ON t.id = o.table_id WHERE t.club_id = p_club_id)
+       + (SELECT COUNT(*) FROM hand_wallet_return_pending w WHERE w.club_id = p_club_id)
+    INTO v_hands;
+
+  v_total := v_treasury + v_club_promo + v_people + v_agents + v_felt + v_bbj
+           + v_spins + v_waiting + v_tickets + v_insurance + v_other + v_prizes + v_addons;
+
+  -- What to do, in the order that works: players first, the club's own money last.
+  IF v_felt <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are On Your Tables. Ask Every Player To Leave, Then Close The Tables.', to_char(v_felt, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_addons <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are Add Ons Waiting For The Next Hand. They Go Back To The Player When The Table Closes.', to_char(v_addons, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_hands > 0 THEN
+    v_steps := v_steps || 'The Last Hand Is Still Being Settled. Try Again In A Minute.'::text;
+  END IF;
+  IF v_prizes <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are Prize Money Not Paid Yet. Finish Or Cancel The Events That Owe It.', to_char(v_prizes, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_waiting <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are In Cash Outs Waiting For An Answer. Approve Or Decline Each One.', to_char(v_waiting, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_tickets <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are In Unused Tournament Tickets. Redeem Or Cancel Each One.', to_char(v_tickets, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_people <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are In Player Wallets, Yours Included. Claim Them Back To The Club Bank.', to_char(v_people, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_agents <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are In Agent Wallets. Claim Them Back To The Club Bank.', to_char(v_agents, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_spins <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are In The Spins Wallet. Turn Spins Off When No Spin Is Running.', to_char(v_spins, 'FM999,999,999,990.00'));
+  END IF;
+  IF v_treasury + v_club_promo + v_bbj + v_insurance + v_other <> 0 THEN
+    v_steps := v_steps || format('%s Chips Are The Club''s Own: Bank %s, Promo %s, Jackpot %s, Insurance %s. The Club Cannot Join While It Holds Them.',
+      to_char(v_treasury + v_club_promo + v_bbj + v_insurance + v_other, 'FM999,999,999,990.00'),
+      to_char(v_treasury + v_other, 'FM999,999,999,990.00'), to_char(v_club_promo, 'FM999,999,999,990.00'),
+      to_char(v_bbj, 'FM999,999,999,990.00'), to_char(v_insurance, 'FM999,999,999,990.00'));
+  END IF;
+
+  RETURN jsonb_build_object(
+    'club_id',         p_club_id,
+    'is_empty',        (v_total = 0 AND v_hands = 0),
+    'total',           v_total,
+    'club_treasury',   v_treasury,
+    'club_promo',      v_club_promo,
+    'member_wallets',  v_people,
+    'member_count',    v_people_n,
+    'horse_wallets',   v_horses,
+    'horse_count',     v_horses_n,
+    'horses_block',    false,
+    'agent_wallets',   v_agents,
+    'agent_count',     v_agents_n,
+    'chips_on_felt',   v_felt,
+    'open_seats',      v_felt_n,
+    'bbj_pool',        v_bbj,
+    'spins_pool',      v_spins,
+    'cashouts_waiting', v_waiting,
+    'cashout_count',   v_waiting_n,
+    'open_tickets',    v_tickets,
+    'ticket_count',    v_tickets_n,
+    'insurance_bank',  v_insurance,
+    'old_wallet_insurance', v_old_cover,
+    'other_stores',    v_other,
+    'prizes_owed',     v_prizes,
+    'hands_settling',  v_hands,
+    'addons_waiting',  v_addons,
+    'rake_this_week',  smarter_private.club_rake_recorded(p_club_id, NULL, public.fn_union_week_start(now()), 'infinity'),
+    'steps',           to_jsonb(v_steps)
+  );
+END;
+$function$;
