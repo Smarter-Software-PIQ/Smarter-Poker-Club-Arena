@@ -54,7 +54,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-        run: node scripts/ci/certify-private-match-wait.mjs
+        # exec: a cancelled job signals this step's process, and that process must be the script, whose
+        # handler closes the matches and retires the club.
+        run: exec node scripts/ci/certify-private-match-wait.mjs
       - name: Keep what the reserved player saw
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

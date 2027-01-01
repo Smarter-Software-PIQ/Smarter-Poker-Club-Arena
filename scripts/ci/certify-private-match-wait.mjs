@@ -37,6 +37,7 @@ import {
 import {
   HEADS_UP_CERT_CLUB_NAME_PREFIX,
   certificationBrowser,
+  closeWaitingPrivateMatches,
   inSitAndGoWindow,
   verdict,
 } from './certify-heads-up-rematch.mjs';
@@ -98,6 +99,25 @@ const ALERT_TABLES = [
   ['operational_alert_events', 'last_received_at', 'received_at'],
   ['ca_drift_incidents', 'last_seen_at', 'created_at'],
 ];
+/**
+ * The newest private matches that the game's own ending refunded, not their creator. Until 2027-01-01 such
+ * a match stayed 'open', like every match still waiting or already played, so the event's own status decides
+ * and every row is walked until `want` are found.
+ */
+export async function refundedBySweep(rows, want = 20) {
+  const found = [];
+  for (let offset = 0; found.length < want; offset += 100) {
+    const page = await rows('private_seat_first_matches?status=in.(open,cancelled)&select=tournament_id,created_at' +
+      `&order=created_at.desc,tournament_id.asc&limit=100&offset=${offset}`);
+    if (!page.length) break;
+    const ended = await rows(`tournaments?id=in.(${page.map((m) => m.tournament_id).join(',')})&status=eq.CANCELLED&select=id`);
+    const ids = new Set(ended.map((t) => t.id));
+    found.push(...page.filter((m) => ids.has(m.tournament_id)));
+    if (page.length < 100) break;
+  }
+  return found.slice(0, want);
+}
+
 /** Every alert between two instants that names one of `ids`. An unreadable list is an error, not silence. */
 export async function alertsNaming(svc, ids, since, until = Date.now()) {
   const iso = (ms) => encodeURIComponent(new Date(ms).toISOString());
@@ -300,13 +320,8 @@ async function main() {
     try {
       // A failed case can leave a match open. Its creator closes it, which refunds it. The club is
       // asked, not this run's memory: an answer lost on the way still opened a match.
-      const open = S.clubId && player
-        ? await rows(`private_seat_first_matches?club_id=eq.${S.clubId}&status=eq.open&select=tournament_id`)
-        : [];
-      for (const { tournament_id: id } of open) {
-        await thawed();
-        const r = await closeDoor(id);
-        note(`close private match ${id}`, r.body?.ok === true, r.body);
+      if (S.clubId && player) {
+        await closeWaitingPrivateMatches({ c, clubId: S.clubId, identities: [S.accounts.player], note });
       }
       const outcome = S.clubId
         ? await settleRabbitHuntClub({
@@ -460,19 +475,16 @@ async function main() {
     step('no alert names either match', !alerts.length, alerts);
 
     // ---- the timeout, from production's own records, read only ----
-    const open = await rows('private_seat_first_matches?status=eq.open&select=tournament_id,created_at&order=created_at.desc&limit=20');
-    const timedOut = open.length
-      ? await rows(`tournaments?id=in.(${open.map((m) => m.tournament_id).join(',')})&status=eq.CANCELLED&select=id`)
-      : [];
+    const timedOut = await refundedBySweep(rows);
     const owed = [];
-    for (const { id } of timedOut) {
+    for (const { tournament_id: id, created_at: openedAt } of timedOut) {
       const tables = await rows(`tables?tournament_id=eq.${id}&select=id,status`);
       const wrong = unsettled({
         escrow: (await rows(`tournament_escrow?tournament_id=eq.${id}&select=*`))[0],
         seats: tables.length ? await rows(`table_seats?table_id=in.(${tables.map((t) => t.id).join(',')})&select=left_at`) : [],
         tables,
       });
-      const opened = Date.parse(open.find((m) => m.tournament_id === id).created_at);
+      const opened = Date.parse(openedAt);
       const named = await alertsNaming(svc, [id, ...tables.map((t) => t.id)], opened, opened + 6 * 60 * MINUTE);
       if (named.length) wrong.push('an alert names it');
       if (wrong.length) owed.push({ id, wrong });

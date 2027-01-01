@@ -89,6 +89,10 @@ describe('a certification club that closed a private match', () => {
     expect(
       JSON.parse(s.play(`SELECT fn_ca_retire_heads_up_fixture(NULL, 'check availability');`))
     ).toEqual({ available: true, private_matches: true });
+    // One more entry than the receipt refunded.
+    refusedWhile(
+      `INSERT INTO tournament_players(tournament_id,user_id,status) VALUES ('${MATCH}',${PLAYER},'registered')`
+    );
     refusedWhile(
       `UPDATE tournament_cancellation_receipts SET total_refunded=0.5 WHERE tournament_id='${MATCH}'`
     );

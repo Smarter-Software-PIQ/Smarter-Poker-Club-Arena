@@ -6,13 +6,13 @@
 -- the club the run opened could never be retired after it.
 --
 -- WHAT CHANGES. A private match that was cancelled before it started, and whose receipt returned
--- every buy-in and every seat, is over like a finished game. The door still proves its escrow
+-- every buy-in and every seat, for every entry it has, is over like a finished game. The door still proves its escrow
 -- holds nothing. Anything short of that refuses as before, and so does every club that is not a
 -- reserved "Cert HU" fixture. The availability answer says the door can do this, so a run creates
 -- nothing until this is installed. No balance, club or match is touched here.
 --
 -- @replaces-md5: public.fn_ca_retire_heads_up_fixture(uuid,text)=5317d7454ec70d954ee78f4db7da5eec
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure)) = '9f2a6d31d2c9144acd88bebe10251fc1'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure)) = '9a61a1536deb8d1463339c56fca7d7ad'
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -37,6 +37,7 @@ BEGIN
       AND EXISTS(SELECT FROM public.tournament_escrow e WHERE e.tournament_id=t.id)
       AND EXISTS(SELECT FROM public.tournament_cancellation_receipts r WHERE r.tournament_id=t.id
         AND r.source_player_count>0 AND r.refunded_count=r.source_player_count
+        AND r.source_player_count=(SELECT count(*) FROM public.tournament_players p WHERE p.tournament_id=t.id)
         AND r.total_refunded=r.source_player_count*(t.buy_in_amount+t.buy_in_fee)
         AND r.released_seat_count=r.source_seat_count)))) INTO matches;$n$),
     ($o$ IF EXISTS(SELECT FROM public.tournaments t WHERE t.id=ANY(matches) AND$o$,
@@ -48,7 +49,7 @@ BEGIN
     v_def := replace(v_def, edit.was, edit.becomes);
   END LOOP;
   EXECUTE v_def;
-  IF md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure)) IS DISTINCT FROM '9f2a6d31d2c9144acd88bebe10251fc1' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure)) IS DISTINCT FROM '9a61a1536deb8d1463339c56fca7d7ad' THEN
     RAISE EXCEPTION 'post-image mismatch on fn_ca_retire_heads_up_fixture(uuid,text): %',
       md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure));
   END IF;

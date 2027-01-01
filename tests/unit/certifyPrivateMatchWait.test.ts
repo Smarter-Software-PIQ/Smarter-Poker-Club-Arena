@@ -8,6 +8,7 @@ import {
   expectedRefundAt,
   nextNightlyClose,
   proofGate,
+  refundedBySweep,
   unsettled,
   // @ts-expect-error untyped CI module
 } from '../../scripts/ci/certify-private-match-wait.mjs';
@@ -82,6 +83,30 @@ describe('the live proof of the private match waiting page', () => {
     expect(unsettled({ ...settled, escrow: { ...escrow, gross_in: 2 } })).toHaveLength(1);
   });
 
+  it('finds a refunded match under any number of newer waiting and played ones, old mark or new', async () => {
+    const all = Array.from({ length: 260 }, (_, i) => ({
+      tournament_id: `t${i}`,
+      created_at: `${i}`,
+    }));
+    const refunded = new Set(['t150', 't255']);
+    const rows = async (path: string) => {
+      if (path.startsWith('private_seat_first_matches')) {
+        expect(path).toContain('status=in.(open,cancelled)');
+        const offset = Number(/offset=(\d+)/.exec(path)![1]);
+        return all.slice(offset, offset + 100);
+      }
+      return /id=in\.\(([^)]*)\)/
+        .exec(path)![1]
+        .split(',')
+        .filter((id) => refunded.has(id))
+        .map((id) => ({ id }));
+    };
+    expect(
+      (await refundedBySweep(rows)).map((m: { tournament_id: string }) => m.tournament_id)
+    ).toEqual(['t150', 't255']);
+    expect(await refundedBySweep(rows, 1)).toHaveLength(1);
+  });
+
   it('finds an alert on any page, and never reads an error as silence', async () => {
     const asked: string[] = [];
     const svc = async (path: string) => {
@@ -125,6 +150,11 @@ describe('the live proof of the private match waiting page', () => {
     const wf = parse(readFileSync('.github/workflows/private-match-wait-proof.yml', 'utf8'));
     expect(Object.keys(wf.on)).toEqual(['workflow_dispatch']);
     expect(wf.concurrency['cancel-in-progress']).toBe(false);
+    // The runner signals the step's own process: it must be the script, not a shell around it.
+    const run = wf.jobs.prove.steps
+      .map((step: { run?: string }) => step.run ?? '')
+      .find((line: string) => line.includes('certify-private'));
+    expect(run.trim()).toBe('exec node scripts/ci/certify-private-match-wait.mjs');
     const script = readFileSync('scripts/ci/certify-private-match-wait.mjs', 'utf8');
     for (const needed of [
       'createProductionE2EAccount',
