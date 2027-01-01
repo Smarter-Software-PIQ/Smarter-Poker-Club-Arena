@@ -35,7 +35,7 @@
 -- @replaces-md5: public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)=ba8fb886a9e5f80f729fe78531fa1980
 -- @replaces-md5: public.fn_seed_horses_to_floor(uuid,numeric)=9ee5b5fe84a6866c1c7c9dbab0c9ba6b
 -- @replaces-md5: public.fn_enforce_club_enters_union_empty()=4198827f6b92e241dbd88f4a54c0196e
--- @replaces-md5: public.fn_close_played_club(uuid,text,text)=915b914c72927f93b78f34b546301074
+-- @replaces-md5: public.fn_close_played_club(uuid,text,text)=d6638e209bb6b5d94e042c9b5cfa5da5
 -- @replaces-md5: smarter_private.played_club_close_reason(uuid)=87157bfab47c23e59f86985125b753fd
 -- @replaces-md5: public.fn_require_explicit_club_membership_source()=ea458fa4c9177544002cb8f40fdcbd73
 -- @replaces-md5: public.fn_capture_club_messenger_admission()=6a7c88099dd60096544a16e39ddcbbf6
@@ -53,7 +53,7 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)'::regprocedure)) = '858bd81598d4d274a464e7559a8b4309'
 -- @live-proof: md5(pg_get_functiondef('public.fn_seed_horses_to_floor(uuid,numeric)'::regprocedure)) = '0e711045098dcca9ad15e56c05c463d8'
 -- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '2e3d417f8f203400a1d70686a6f7d82d'
--- @live-proof: md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) = '827e43fc7cc35053e98ac3fe80f3c982'
+-- @live-proof: md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) = '70833c6303263ec1f5ab8343c0fcf50e'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.played_club_close_reason(uuid)'::regprocedure)) = 'ce9c628ace7cb704e2deaffc2f25bc3b'
 -- @live-proof: md5(pg_get_functiondef('public.fn_require_explicit_club_membership_source()'::regprocedure)) = '06eb487b1f2315506f39633e511597dd'
 -- @live-proof: md5(pg_get_functiondef('public.fn_capture_club_messenger_admission()'::regprocedure)) = 'a7770f3c5e9c3715bf6d0d112b06134b'
@@ -100,7 +100,7 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) IS DISTINCT FROM '4198827f6b92e241dbd88f4a54c0196e' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_enforce_club_enters_union_empty()';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '915b914c72927f93b78f34b546301074' THEN
+  IF md5(pg_get_functiondef('public.fn_close_played_club(uuid,text,text)'::regprocedure)) IS DISTINCT FROM 'd6638e209bb6b5d94e042c9b5cfa5da5' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_close_played_club(uuid,text,text)';
   END IF;
   IF md5(pg_get_functiondef('smarter_private.played_club_close_reason(uuid)'::regprocedure)) IS DISTINCT FROM '87157bfab47c23e59f86985125b753fd' THEN
@@ -1883,7 +1883,9 @@ BEGIN
       INSERT INTO public.chip_transactions (id, club_id, amount, transaction_type, notes, balance_after, metadata)
       VALUES (gen_random_uuid(), c.id, v_jackpot, 'bbj_promo_sweep',
               'Jackpot returned to the club bank before its owner closed the club', v_after,
-              jsonb_build_object('reason', 'played_club_closed', 'operation_id', v_op, 'pool_id', v_pool.id));
+              jsonb_build_object('reason', 'played_club_closed', 'operation_id', v_op, 'pool_id', v_pool.id,
+                                 'bbj_main', COALESCE(v_pool.main_balance, 0), 'bbj_backup', COALESCE(v_pool.backup_balance, 0),
+                                 'bbj_promo', COALESCE(v_pool.promo_balance, 0)));
     END IF;
     UPDATE public.bbj_pools SET main_balance = 0, backup_balance = 0, promo_balance = 0, status = 'retired', updated_at = now()
      WHERE id = v_pool.id;

@@ -526,7 +526,9 @@ BEGIN
       INSERT INTO public.chip_transactions (id, club_id, amount, transaction_type, notes, balance_after, metadata)
       VALUES (gen_random_uuid(), c.id, v_jackpot, 'bbj_promo_sweep',
               'Jackpot returned to the club bank before its owner closed the club', v_after,
-              jsonb_build_object('reason', 'played_club_closed', 'operation_id', v_op, 'pool_id', v_pool.id));
+              jsonb_build_object('reason', 'played_club_closed', 'operation_id', v_op, 'pool_id', v_pool.id,
+                                 'bbj_main', COALESCE(v_pool.main_balance, 0), 'bbj_backup', COALESCE(v_pool.backup_balance, 0),
+                                 'bbj_promo', COALESCE(v_pool.promo_balance, 0)));
     END IF;
     UPDATE public.bbj_pools SET main_balance = 0, backup_balance = 0, promo_balance = 0, status = 'retired', updated_at = now()
      WHERE id = v_pool.id;
