@@ -3369,12 +3369,12 @@ function CashierTradeWorkspace() {
   }, [clubUuid]);
   const activeLiveFilter = cardClub ? deskLiveFilter : null;
   const deskLiveCounts = useMemo(
-    () => liveFilterCountsBy(rosterList, deskRowId, deskStates, deskFlags),
-    [rosterList, deskStates, deskFlags]
+    () => liveFilterCountsBy(rosterList, deskRowId, deskStates),
+    [rosterList, deskStates]
   );
   const list = useMemo(
-    () => filterByLiveBy(rosterList, deskRowId, activeLiveFilter, deskStates, deskFlags),
-    [rosterList, activeLiveFilter, deskStates, deskFlags]
+    () => filterByLiveBy(rosterList, deskRowId, activeLiveFilter, deskStates),
+    [rosterList, activeLiveFilter, deskStates]
   );
 
   /* Sort keys for the WHOLE roster (fn_cashier_roster_sort_keys): the agent
