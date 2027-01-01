@@ -177,7 +177,7 @@ export function readCatalog(): Promise<Catalog> {
         if (
           !Array.isArray(catalog.index) ||
           !Array.isArray(catalog.arena) ||
-          catalog.arena.length !== 28
+          catalog.arena.length === 0
         ) {
           throw new Error('Reward Collection Could Not Be Loaded');
         }

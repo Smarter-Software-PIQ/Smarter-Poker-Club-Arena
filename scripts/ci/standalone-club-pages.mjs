@@ -23,7 +23,8 @@ export const OWNER_PAGES = Object.freeze([
   { path: '/dashboard-full' },
   { path: '/lobby' },
   { path: '/tournaments' },
-  { path: '/messages', leads: null },
+  // The Messenger is its own app.
+  { path: '/messages', leads: null, elsewhere: true },
   { path: '/settlement' },
   { path: '/data' },
   { path: '/data/advanced', leads: null },
@@ -111,6 +112,72 @@ export const stillLoading = (text) =>
     .match(/^\s*(?:Loading\b.*|(?:Checking|Preparing)[ \t]+\S.*|Opening\b.*(?:\.{3}|…))$/im)?.[0]
     .trim() ?? (text.trim().length < 40 ? 'a blank page' : null);
 
+export const PHONE = Object.freeze({ width: 393, height: 852 });
+export const DESKTOP = Object.freeze({ width: 1440, height: 900 });
+
+/** A browser page in which this account is signed in, as the app keeps a sign-in. */
+export async function signedInPage(browser, { session, origin, browserId, viewport = PHONE }) {
+  const context = await browser.newContext({
+    viewport,
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin,
+          localStorage: [
+            { name: 'ca_device_id', value: browserId(session.userId) },
+            {
+              name: 'smarter-poker-auth',
+              value: JSON.stringify({
+                access_token: session.token,
+                refresh_token: session.refresh,
+                token_type: 'bearer',
+                expires_in: 3600,
+                expires_at: Math.floor(Date.now() / 1000) + 3600,
+                user: session.user,
+              }),
+            },
+            { name: 'club_arena_welcome_accepted', value: 'true' },
+          ],
+        },
+      ],
+    },
+  });
+  const page = await context.newPage();
+  await page.addLocatorHandler(
+    page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
+    async () => {
+      await page
+        .getByRole('checkbox', {
+          name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
+          exact: true,
+        })
+        .check();
+      await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+    }
+  );
+  return page;
+}
+
+/** How a page says, properly, that it is not this person's. */
+const NOT_YOURS =
+  /(?:Access Denied|Not Authorized|Do Not Have Access|Staff Only|Owners? Only|Only The Club Owner|Club Staff|Not Available To You)/i;
+
+/**
+ * What is wrong with a page a PLAYER opened. He may be told it is not his, or be
+ * taken somewhere else in his club; he may never be left waiting, shown nothing,
+ * or shown an error, and no page may ask the server for what he cannot have.
+ */
+export function playerPageProblems(seen) {
+  const problems = pageProblems({ ...seen, leads: null });
+  return [
+    ...(/^https?:/.test(seen.landed) && !seen.elsewhere
+      ? [`it left the club for ${seen.landed}`]
+      : []),
+    ...problems.filter((line) => !(line.startsWith('it says: ') && NOT_YOURS.test(line))),
+  ];
+}
+
 /** Open every page and return what each one showed. */
 export async function openOwnerPages({
   page,
@@ -118,6 +185,7 @@ export async function openOwnerPages({
   clubId,
   ids,
   pages = OWNER_PAGES,
+  judge = pageProblems,
   log = () => {},
 }) {
   const base = `${origin}/hub/club-arena`;
@@ -178,7 +246,13 @@ export async function openOwnerPages({
       result = { landed: path, headings: [], text: '', loading: null };
       crashes.push(String(error?.message ?? error).split('\n')[0]);
     }
-    const problems = pageProblems({ path, ...result, failed: [...failed], crashes: [...crashes] });
+    const problems = judge({
+      path,
+      ...result,
+      elsewhere: entry.elsewhere,
+      failed: [...failed],
+      crashes: [...crashes],
+    });
     const name = entry.path ?? entry.full;
     log(name || '/', { problems, landed: result.landed, headings: result.headings.slice(0, 3) });
     seen.push({ name, problems, headings: result.headings });

@@ -121,7 +121,7 @@ describe('satellite targets belong to a finite current-club read', () => {
     fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
       target: { value: 'Current Club Satellite' },
     });
-    fireEvent.submit(mounted.container.querySelector('form')!);
+    fireEvent.submit(mounted.baseElement.querySelector('form')!);
     await flush();
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(mocks.create.mock.calls[0][1].satelliteTarget.tournamentId).toBe(target.id);
@@ -140,7 +140,7 @@ describe('satellite targets belong to a finite current-club read', () => {
     fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
       target: { value: 'Current Club Satellite' },
     });
-    fireEvent.submit(mounted.container.querySelector('form')!);
+    fireEvent.submit(mounted.baseElement.querySelector('form')!);
     await flush();
     expect(mocks.create).not.toHaveBeenCalled();
   });
