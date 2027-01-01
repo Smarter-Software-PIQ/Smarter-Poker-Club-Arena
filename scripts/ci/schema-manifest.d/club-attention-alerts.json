@@ -1,0 +1,10 @@
+{
+  "_owner": "Migration 20270101040854: a club owner can be alerted when a member needs attention (off by default).",
+  "tables": ["ca_club_attention_alert_settings", "ca_club_attention_alerts_sent"],
+  "functions": [
+    "fn_ca_club_attention_alerts",
+    "fn_ca_set_club_attention_alerts",
+    "fn_ca_club_attention_evaluate",
+    "fn_ca_club_attention_alerts_tick"
+  ]
+}

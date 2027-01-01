@@ -9,6 +9,7 @@ Use this runbook when any of these alerts fires:
 - `TournamentManagerWakeRealtimeDisconnected`
 - `TournamentBountyOutboxBacklogStuck`
 - `EngineCoreOutOfHeadroom`
+- `EngineMainThreadFull`
 - `EngineCoreSaturated`
 
 The first two rules are diagnostic: do not restart the engine simply because
@@ -154,3 +155,18 @@ serialization spikes before they cascade into `fn_ca_hand_gap_watch` or
    hot-path work.
 2. Check whether `nextHandGap.over` or `poker_tournament_gap_balance_park_dwell_ms` is
    climbing concurrently.
+
+## Engine Main Thread Full
+
+`EngineMainThreadFull` fires when `poker_event_loop_delay_recent_p95_ms`, averaged
+over five minutes, stays above 80 ms for ten minutes outside a break. Every table
+waits for this thread, so cash hands start late while the database answers at its
+usual speed. December 31, 2026 is the example: the thread was 98% busy, and the
+delay was first put down to the database.
+
+1. Compare the database's own time per call with the time the engine records for the
+   same call. If only the engine's is long, the thread is the cause.
+2. Read `rate(poker_engine_gc_pause_duration_ms_total[5m]) / 10`: the percentage of
+   the thread spent on garbage collection. About 5 is usual; December 31 showed 9 to 11
+   for minor collections alone.
+3. Take a CPU profile while it lasts, and reduce the largest share.

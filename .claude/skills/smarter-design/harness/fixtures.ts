@@ -706,6 +706,12 @@ export const rpcFixtures: Record<string, unknown> = {
     ok: true,
     show_locations: (args as { p_on?: boolean } | undefined)?.p_on === true,
   }),
+  /* Club Settings, Member Attention Alerts (owner switch, off by default). */
+  fn_ca_club_attention_alerts: { ok: true, enabled: false, stuck_threshold: 100 },
+  fn_ca_set_club_attention_alerts: (args: unknown) => {
+    const sent = (args ?? {}) as { p_enabled?: boolean; p_threshold?: number };
+    return { ok: true, enabled: sent.p_enabled === true, stuck_threshold: sent.p_threshold ?? 100 };
+  },
   /* The roster cards' period figures (Today and This Week W/L, Fees). */
   ca_club_members_period_summary: (args: unknown) => {
     const { p_user_ids = [], p_period = 'week' } = (args ?? {}) as {

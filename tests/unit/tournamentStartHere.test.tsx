@@ -196,19 +196,33 @@ describe('TournamentStartHere', () => {
       '/tournaments/Prime Time Free Buy (NLH)',
       '/tournaments/3 Chip Turbo (NLH)',
     ]);
-    expect(screen.getByText('Buy-In 3 · Starts 10:00 PM')).toBeTruthy();
+    expect(
+      document.querySelector('[data-start-here="paid"] .arena-ops-row__copy small')?.textContent
+    ).toBe('Buy-In 3 · Starts 10:00 PM');
     expect(document.querySelector('.arena-case .arena-section-title')).toBeTruthy();
     expect(document.querySelector('[class*="sc-"], .spade-console')).toBeNull();
   });
 
-  it("uses the page's register action and its dismiss", () => {
+  it("each row carries its own Register key, and the close key uses the page's dismiss", () => {
     const { onRegister, onDismiss } = mount();
+    const rows = Array.from(document.querySelectorAll('li.tl-start-here__row'));
+    expect(rows).toHaveLength(2);
+    // One key per row, beside the link and never inside it; the free row's is lit.
+    for (const row of rows) {
+      expect(row.querySelectorAll('button')).toHaveLength(1);
+      expect(row.querySelector('a button')).toBeNull();
+      expect(row.querySelector('button')?.textContent).toBe('Register');
+    }
+    expect(rows[0].querySelector('.arena-ops-primary')).toBeTruthy();
+    expect(rows[1].querySelector('.arena-ops-primary')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Register For 3 Chip Turbo (NLH)' }));
     expect(onRegister).toHaveBeenCalledWith('3 Chip Turbo (NLH)');
     fireEvent.click(screen.getByRole('button', { name: 'Register For Prime Time Free Buy (NLH)' }));
     expect(onRegister).toHaveBeenLastCalledWith('Prime Time Free Buy (NLH)');
-    fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Start Here' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Not Now')).toBeNull();
   });
 
   it('offers no Register key for an event already entered, or when the answer is unknown', () => {
@@ -223,7 +237,22 @@ describe('TournamentStartHere', () => {
       never
     )!;
     mount(picks);
-    expect(screen.queryAllByRole('button').map((b) => b.textContent)).toEqual(['Not Now']);
+    expect(screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Dismiss Start Here',
+    ]);
     expect(screen.getByText('Registered')).toBeTruthy();
+  });
+
+  it('lights the paid key when the free row offers none', () => {
+    const picks = selectStartHere(
+      board.map((row) => (row.buyIn === 0 ? { ...row, isRegistered: true } : row)),
+      never
+    )!;
+    mount(picks);
+    const lit = document.querySelectorAll('.tl-start-here__key.arena-ops-primary');
+    expect(lit).toHaveLength(1);
+    expect(lit[0].querySelector('button')?.getAttribute('aria-label')).toBe(
+      'Register For 3 Chip Turbo (NLH)'
+    );
   });
 });

@@ -13,6 +13,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import { pathToFileURL } from 'url';
 import { gitFixtureEnvironment } from './helpers/gitFixtureEnvironment';
 
 const dir = 'operations/ops-mac';
@@ -68,7 +69,7 @@ describe('the git maintenance guard', () => {
           ...['commit', '-q', '--allow-empty', '-m', message]
         );
       const repo = path.join(root, 'repo');
-      git(root, ...make, '-q', `file://${from}`, repo);
+      git(root, ...make, '-q', pathToFileURL(from).href, repo);
       after(repo);
       const log = path.join(root, 'guard.log');
       execFileSync('bash', [`${dir}/git-maintenance-guard.sh`], {

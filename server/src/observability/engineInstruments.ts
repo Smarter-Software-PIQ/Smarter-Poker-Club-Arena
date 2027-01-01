@@ -124,6 +124,7 @@ const WALLET_SEAT_RPCS = new Set([
   'fn_nit_enforce',
   'fn_ca_operator_floor_state',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_withdraw',
   'fn_cash_hourly_table_drain_candidate',
 ]);
 

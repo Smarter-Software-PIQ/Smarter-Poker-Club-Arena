@@ -187,6 +187,13 @@ describe('the whole 4x, in one piece', () => {
   });
 
   it('the daily report still counts the steps that were freed before the change', () => {
+    // The report refuses a day more than a year old, and a part-unlock cannot be dated after
+    // December 26, 2026. So the report is asked as it was on December 28, 2026.
+    s.play(`do $$ declare body text := pg_get_functiondef('public.fn_ca_promo_daily_digest(date)'::regprocedure);
+      begin
+        if position('clock_timestamp()' in body) = 0 then raise exception 'the report no longer reads this clock'; end if;
+        execute replace(body, 'clock_timestamp()', '(timestamptz ''2026-12-28 12:00:00-06'')');
+      end $$;`);
     const unlocked = (day: string) =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)

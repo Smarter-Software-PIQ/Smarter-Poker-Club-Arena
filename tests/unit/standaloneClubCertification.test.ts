@@ -49,7 +49,12 @@ import {
   standingEmail,
 } from '../../scripts/ci/standing-certification-club.mjs';
 import { closingBooks } from '../../scripts/ci/standalone-club-close-case.mjs';
-import { clearPrizes, spinBooks, spinPaid } from '../../scripts/ci/standalone-club-prize-case.mjs';
+import {
+  bonusPaid,
+  clearPrizes,
+  spinBooks,
+  spinPaid,
+} from '../../scripts/ci/standalone-club-prize-case.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
@@ -703,6 +708,12 @@ describe('Diamond Spins and a promo are counted back', () => {
     expect(
       spinPaid({ outcome: { kind: 'diamonds', amount: 2, cards: { award_id: 'c' } } })
     ).toEqual({ chips: 0, card: 'c', bonus: null });
+  });
+
+  it('reads what a bonus paid where each game says it, and never takes silence for nothing', () => {
+    expect(bonusPaid({ ok: true, outcome: { payout_chips: 0.03 } })).toBe(3);
+    expect(bonusPaid({ ok: true, outcome: null, payout_chips: 0 })).toBe(0);
+    expect(() => bonusPaid({ ok: true, outcome: null })).toThrow('did not say');
   });
 
   const spin = {

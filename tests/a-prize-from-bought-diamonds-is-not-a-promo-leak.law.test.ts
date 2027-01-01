@@ -5,6 +5,10 @@
  * regular chips. The ledger stopped recording play-through for those prizes, and the
  * leak check, which was not told, reported each one as a critical leak. The two must
  * agree, and a prize that really lost its play-through must still be reported.
+ *
+ * Ruling 27 (December 31) writes the split of every prize. The check reads that first
+ * (tests/chips-follow-the-diamonds-that-paid.law.test.ts), and this rule is what it keeps for a
+ * prize from before the split was written, so the ledger rule of its own day is played here.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { newestFunction, promoRulesToday } from './helpers/promoRulesToday';
@@ -12,6 +16,8 @@ import type { PromoStory } from './helpers/promoStory';
 
 const FILE = '_a_prize_from_bought_diamonds_is_not_a_promo_leak.sql';
 const VERSION = '20261231171047';
+/** The split of a prize is written from this migration on. */
+const RULING_27 = '20270101034500';
 const CHECK = 'public.fn_ca_promo_untracked_leak_check';
 
 let s: PromoStory;
@@ -77,7 +83,7 @@ beforeAll(() => {
     alter table chip_ledger add column if not exists correlation_id uuid;
     alter table chip_ledger add column if not exists from_label text;
     alter table chip_ledger add column if not exists idempotency_key text;
-    ${newestFunction('public.fn_ca_promo_play_through_on_ledger')}
+    ${newestFunction('public.fn_ca_promo_play_through_on_ledger', RULING_27)}
     ${newestFunction(CHECK, VERSION)}
   `);
 }, 240_000);
@@ -142,7 +148,7 @@ describe('the leak check and the ruling on bought Diamonds agree', () => {
       /\('wheel_prize', 'plinko_prize', 'crash_prize', 'mines_prize', 'crossing_prize'\)/;
     expect(check).toMatch(games);
     expect(newestFunction('public.fn_ca_promo_prize_was_bought')).toMatch(games);
-    expect(newestFunction('public.fn_ca_promo_play_through_on_ledger')).toMatch(
+    expect(newestFunction('public.fn_ca_promo_play_through_on_ledger', RULING_27)).toMatch(
       new RegExp(games.source + "\\s+AND current_setting\\('app.diamond_prize_unrestricted'")
     );
   });

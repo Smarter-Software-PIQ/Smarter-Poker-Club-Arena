@@ -106,10 +106,10 @@ All of it pinned by `tests/unit/nativeBinaryConfig.test.ts`.
 
 ## Store products (phase 3)
 
-Create these EXACT ids in App Store Connect (consumables + auto-renewable
-subscriptions) and the Play Console (one-time products + subscriptions), then
-attach them to a RevenueCat offering. The database and the client derive the
-same ids (`select product_id, kind, price_usd from iap_products`):
+Create these EXACT ids in App Store Connect (consumables) and the Play Console
+(one-time products), then attach them to a RevenueCat offering. The database
+and the client derive the same ids
+(`select product_id, kind, price_usd from iap_products`):
 
 ```
 poker.smarter.clubarena.diamonds.micro      1.00   100 diamonds
@@ -120,13 +120,43 @@ poker.smarter.clubarena.diamonds.large     50.00  5000
 poker.smarter.clubarena.diamonds.value    100.00 10000 + 500 bonus
 poker.smarter.clubarena.diamonds.premium  250.00 25000 + 1250 bonus
 poker.smarter.clubarena.diamonds.whale    500.00 50000 + 2500 bonus
-poker.smarter.clubarena.vip.monthly         9.99  auto-renewing, 1 month
-poker.smarter.clubarena.vip.yearly         99.99  auto-renewing, 1 year
 ```
 
 Store prices are set in the store consoles in tiers; the database records
 what the webhook reports and the `price_usd` above is the catalogue price.
 The webhook: `https://smarter.poker/api/store/webhooks/revenuecat`.
+
+### VIP Membership (not on sale in the app yet)
+
+VIP costs $1 for the first month and $20 for each month after it, in the app
+as on the website. There is no yearly plan. Do not create the product or sell it until Dan
+says to open app VIP sales. When he does, create exactly one subscription:
+
+```
+poker.smarter.clubarena.vip.monthly        20.00  auto-renewing, 1 month
+    introductory offer:                     1.00  pay up front, 1 month, new subscribers only
+```
+
+- No free trial, no second plan, no Family Sharing. A free month earns no awards.
+- Use the nearest store tier to $1 and $20. In Google Play, the base plan can
+  have any id: the settlement reads only the part before the colon.
+- The settlement (`fn_iap_settle_event`) gives each paid month the same awards
+  as the website: 500 Diamonds and 25 promo chips, once per player for the $1
+  month and once per store transaction for a $20 month. A refund holds what is
+  still owed. A paid month that matches no rule raises
+  `IAP:vip_month_not_awarded`.
+
+Sales stay off until all three of these change, and each is Dan's decision:
+
+1. The `iap_products` row for the product above (the table accepts only monthly
+   at $20).
+2. `NATIVE_MARKETPLACE_PAYMENTS_READY` in
+   `src/pages/marketplace/marketplaceShared.ts`.
+3. `purchaseNative`, which refuses to start a VIP purchase.
+
+Before opening them, buy the first month and let one renewal arrive in the
+store's sandbox, then check that the membership is given. A sandbox month earns
+no Diamonds or chips, so the first real purchase is the proof of the awards.
 
 Worth saying plainly, from the audit: revenue through Stripe costs ~3%;
 through the stores it costs 15-30%. On a native build that is not optional

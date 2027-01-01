@@ -549,7 +549,10 @@ export async function createTemporaryCustomizationAccount(
       } catch (cleanupError) {
         throw new AggregateError(
           [error, cleanupError],
-          `Temporary account setup failed and cleanup was incomplete for ${userId}.`
+          withCauses(`Temporary account setup failed and cleanup was incomplete for ${userId}:`, [
+            error,
+            cleanupError,
+          ])
         );
       }
     }

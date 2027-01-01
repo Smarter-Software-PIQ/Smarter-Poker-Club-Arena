@@ -13,8 +13,15 @@ const playingATable = () => Number(document.body?.getAttribute('data-ca-live-tab
 /**
  * UP NEXT, ON THE RESULT CARD (2026-12-31). A knocked-out player was handed a
  * place and a way back to the club's front page. These are up to two events of
- * the same club or union they can enter now, as lines inside the card that is
- * already open, never a popup of their own.
+ * the same club or union they can enter now, under the card that is already
+ * open, never a popup of their own.
+ *
+ * CHROME ROWS, NOT LINK TEXT (2027-01-01). The first version copied the Earn
+ * Diamonds line (underlined blue text on a bare strip). Each event is now a
+ * chrome ledger row in a thin chrome case, the same arena chrome family as the
+ * HUD recap under the same card: the whole row is the tap target and its right
+ * end carries a chrome key with a chevron.
+ * Law: tests/up-next-and-start-here-wear-chrome.law.test.tsx.
  *
  * It offers. It never registers, never spends and never opens anything by
  * itself: the only way out of here is the player's own tap, through `onOpen`,
@@ -79,23 +86,29 @@ export default function UpNextEvents({
   const shown = offers.filter((o) => o.lateRegistration || (o.startsAtMs ?? 0) > now);
   if (shown.length === 0) return null;
   return (
-    <div className="up-next" role="group" aria-label="Up Next">
-      <span className="up-next__title">Up Next</span>
-      {shown.map((offer) => (
-        <button
-          key={offer.id}
-          type="button"
-          className="up-next__event"
-          onClick={() => onOpen(upNextPath(offer))}
-        >
-          <b>{titleCase(formatTournamentTitle(offer.name))}</b>
-          <span>
-            {offer.price <= 0 ? FREE_BUY_LABEL : `Buy-In ${formatPrice(offer.price)}`}
-            {' \u00b7 '}
-            {upNextTimeWords(offer, now)}
-          </span>
-        </button>
-      ))}
-    </div>
+    <section className="up-next" role="group" aria-label="Up Next">
+      <h3 className="up-next__title">Up Next</h3>
+      <ul className="up-next__rows">
+        {shown.map((offer) => (
+          <li key={offer.id}>
+            <button
+              type="button"
+              className="up-next__row"
+              onClick={() => onOpen(upNextPath(offer))}
+            >
+              <span className="up-next__copy">
+                <strong>{titleCase(formatTournamentTitle(offer.name))}</strong>
+                <small>
+                  {offer.price <= 0 ? FREE_BUY_LABEL : `Buy-In ${formatPrice(offer.price)}`}
+                  {' \u00b7 '}
+                  {upNextTimeWords(offer, now)}
+                </small>
+              </span>
+              <span className="up-next__go" aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
