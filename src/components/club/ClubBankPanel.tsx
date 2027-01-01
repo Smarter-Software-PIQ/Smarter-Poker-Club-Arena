@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ClubBankRefusedError,
   emptyClubBank,
   readClubBankHoldings,
   type ClubBankHoldings,
@@ -33,6 +34,8 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
   const [refused, setRefused] = useState<string | null>(null);
   const generation = useRef(0);
   const inFlight = useRef(false);
+  /** One decision about one total. It is kept until the database has answered it. */
+  const decision = useRef<{ id: string; total: number } | null>(null);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -52,6 +55,7 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
     setAsking(false);
     setName('');
     setRefused(null);
+    decision.current = null;
     void load();
     return () => {
       generation.current++;
@@ -66,12 +70,20 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
     inFlight.current = true;
     setBusy(true);
     setRefused(null);
+    const asked = (decision.current ??= { id: crypto.randomUUID(), total: holds.total });
     try {
-      const gone = await emptyClubBank(clubId, name.trim());
+      const gone = await emptyClubBank(clubId, name.trim(), asked.total, asked.id);
+      decision.current = null;
       toast.success(`The Club Bank Is Empty. ${formatWalletChips(gone)} Chips Went Back.`);
       setAsking(false);
       setName('');
     } catch (error) {
+      // Refused: nothing moved, and the next try is a new decision about what the page shows then.
+      // Anything else may have gone through, so the next press asks about this same one.
+      if (error instanceof ClubBankRefusedError) {
+        decision.current = null;
+        setName('');
+      }
       setRefused(error instanceof Error ? error.message : 'The Club Bank Could Not Be Emptied');
     } finally {
       inFlight.current = false;

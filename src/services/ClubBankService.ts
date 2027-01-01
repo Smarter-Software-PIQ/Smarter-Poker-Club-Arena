@@ -42,15 +42,29 @@ export async function readClubBankHoldings(clubId: string): Promise<ClubBankHold
   };
 }
 
-/** The chips that went back to the Mint. */
-export async function emptyClubBank(clubId: string, confirmedName: string): Promise<number> {
+/** The database answered and said no, so nothing moved. */
+export class ClubBankRefusedError extends Error {}
+
+/**
+ * The chips that went back to the Mint. `total` is the figure the owner read: the database refuses if
+ * it is no longer true. `requestId` names this one decision, so asking again after a lost answer is
+ * answered from its receipt and gives nothing back twice.
+ */
+export async function emptyClubBank(
+  clubId: string,
+  confirmedName: string,
+  total: number,
+  requestId: string
+): Promise<number> {
   const { data, error } = await supabase.rpc('fn_club_empties_its_bank', {
     p_club_id: clubId,
     p_confirm_name: confirmedName,
+    p_total: total,
+    p_request_id: requestId,
   });
   if (error) throw error;
   const answer = data as { success?: boolean; error?: string; chips_retired?: unknown } | null;
   if (answer?.success !== true)
-    throw new Error(answer?.error || 'The Club Bank Could Not Be Emptied');
+    throw new ClubBankRefusedError(answer?.error || 'The Club Bank Could Not Be Emptied');
   return amount(answer.chips_retired, 'Total');
 }
