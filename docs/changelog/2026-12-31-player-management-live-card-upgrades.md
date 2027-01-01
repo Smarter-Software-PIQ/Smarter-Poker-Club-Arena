@@ -48,3 +48,13 @@ Owner only, under Privacy. Reads `fn_ca_club_show_locations`, saves on the tap
 with `fn_ca_set_club_show_locations`; a refused or failed save puts the switch
 back and shows the page's error toast (`src/lib/clubShowLocations.ts`,
 `src/components/club/ClubShowLocationsSwitch.tsx`).
+
+## Agent Desk (its own commit)
+
+The Agent Desk's player cards (`src/pages/CashierTradePage.tsx`) already
+printed the table strip through `PlayerTableButton`, so they gain the cash
+strip's second row and the Sitting Out tag with no change. They now also print
+the location strip (`PlayerLocationStrip`) for an online member who is not at a
+table, from the live answer the page already watches: no new request. The desk
+still prints one table strip per member (the first), and has no roll-up, keys
+or tags.

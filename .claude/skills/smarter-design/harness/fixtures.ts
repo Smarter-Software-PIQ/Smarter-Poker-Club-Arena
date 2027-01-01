@@ -641,6 +641,32 @@ export const rpcFixtures: Record<string, unknown> = {
     has_more: false,
     filtered_total: 11,
   },
+  /* The Agent Desk's player list: the same members as Player Management, so
+     its cards show the same table and location strips. */
+  fn_club_cashier_members_page_v3: (
+    [
+      ['m-2', 'Brian358', 'player', 1037617, 0.4],
+      ['m-7', 'RiverRita', 'player', 1040112, 12],
+      ['m-8', 'TiltProof', 'player', 1042207, 250],
+      ['m-4', 'KingFish', 'owner', 1, 4846.18],
+      ['m-3', 'JoeMama', 'player', 1038669, 30.5],
+      ['m-5', 'jddev81', 'player', 1041980, 27.06],
+      ['m-6', 'iwishudcall', 'player', 1044834, 0],
+    ] as const
+  ).map(([user_id, name, role, player_number, chip_balance], index) => ({
+    user_id,
+    name,
+    username: name.toLowerCase(),
+    avatar_url: null,
+    role,
+    role_rank: role === 'owner' ? 0 : 6,
+    depth: role === 'owner' ? 0 : 1,
+    player_number,
+    chip_balance,
+    chip_balance_text: chip_balance.toFixed(2),
+    agent_balance: 0,
+    sort_index: index,
+  })),
   /* Club Settings, Show Where Members Are (owner switch). */
   fn_ca_club_show_locations: true,
   fn_ca_set_club_show_locations: (args: unknown) => ({
