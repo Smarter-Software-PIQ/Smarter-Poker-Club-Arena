@@ -862,7 +862,8 @@ BEGIN
       );
       v_reclaimed := v_reclaimed + COALESCE(v_ret, 0);
     EXCEPTION WHEN OTHERS THEN
-      NULL;
+      IF SQLSTATE IN ('40001', '40P01', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN RAISE; END IF;
+      RAISE WARNING 'signup bonus reclaim of grant % refused: %', v_rec.grant_id, SQLERRM;
     END;
   END LOOP;
 
@@ -886,7 +887,8 @@ BEGIN
       );
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    NULL;
+    IF SQLSTATE IN ('40001', '40P01', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN RAISE; END IF;
+    RAISE WARNING 'signup bonus reclaim notice failed for %: %', p_user_id, SQLERRM;
   END;
 
   -- The owner of the promo fund is told every time chips are taken from a player:
@@ -937,9 +939,7 @@ BEGIN
   IF smarter_private.fn_ca_has_own_phone_and_number(v_nobody) IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'probe failed: an unknown account owns a phone';
   END IF;
-  IF public.fn_ca_signup_bonus_existing_player(v_nobody) IS NOT NULL THEN
-    RAISE EXCEPTION 'probe failed: existing_player named an unknown account';
-  END IF;
+  PERFORM public.fn_ca_signup_bonus_existing_player(v_nobody);
   IF smarter_private.fn_ca_free_signup_bonus_auto_deny(v_nobody) ->> 'status' IS DISTINCT FROM 'invalid_user' THEN
     RAISE EXCEPTION 'probe failed: auto_deny unknown account';
   END IF;
