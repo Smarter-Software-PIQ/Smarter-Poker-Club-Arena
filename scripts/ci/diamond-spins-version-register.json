@@ -5,7 +5,7 @@
     "When you add a contract version: run scripts/ops/diamond-spins-version-evidence.sql read-only against production, update stored_versions and evidence_read_at, raise reviewed_through, register the new objects, and drop every prior object the evidence shows has no caller and no stored round in the same pull request.",
     "called_by names the public functions whose live body names the object, as production answered (section 2 of the evidence script); client names source files that do. evidence_read_at is the UTC day of that reading and must not be older than the newest migration that names a versioned object. Versions \"release\" are objects named for a release rather than sealed into a round."
   ],
-  "evidence_read_at": "2026-12-30",
+  "evidence_read_at": "2027-01-01",
   "evidence_source": "scripts/ops/diamond-spins-version-evidence.sql, read-only against production project kuklfnapbkmacvwxktbh",
   "games": {
     "wheel": {
@@ -21,7 +21,7 @@
         "4": 3389,
         "5": 1052,
         "6": 1334,
-        "7": 1784
+        "7": 2298
       }
     },
     "crash": {
@@ -37,7 +37,7 @@
         "5": 389,
         "6": 67,
         "7": 111,
-        "8": 113
+        "8": 144
       }
     },
     "choice": {
@@ -55,8 +55,8 @@
         "7": 347,
         "8": 190,
         "9": 174,
-        "10": 124,
-        "11": 104
+        "10": 148,
+        "11": 128
       }
     },
     "plinko": {

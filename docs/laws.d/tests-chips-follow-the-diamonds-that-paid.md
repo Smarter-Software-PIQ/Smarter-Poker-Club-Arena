@@ -1,0 +1,3 @@
+# tests/chips-follow-the-diamonds-that-paid.law.test.ts
+
+Ruling 27: a chip prize is regular in the share purchased Diamonds paid and promo in the rest, rounded up to the cent once for the whole prize or game, whichever bank paid it, and the play-through record is exactly the promo part. A returned entry returns as what it was, a conversion spends reward Diamonds only, and a lot never counts Diamonds the wallet no longer holds. Every case runs production's own functions before and after the migration, then random play is checked step by step against an independent model (`SPLIT_SPINS` sets how long).

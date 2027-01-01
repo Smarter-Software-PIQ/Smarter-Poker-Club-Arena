@@ -1,0 +1,181 @@
+/**
+ * LAW: CHIPS FOLLOW THE DIAMONDS THAT PAID FOR THEM (Ruling 27, 2026-12-31).
+ *
+ * Purchased Diamonds win regular chips and every other Diamond wins promo chips, each in the
+ * share it paid. The promo part is rounded up to the cent over the whole prize or the whole game,
+ * whichever bank paid it, and is exactly what the play-through record holds.
+ *
+ * Every spin, game, claim, refund and conversion here runs through production's own functions
+ * (tests/fixtures/diamond-prize-splits). The same cases are played before the migration, where
+ * they show what was wrong, and after it, where all of them hold.
+ *
+ * Set SPLIT_SPINS to play more than the default number of random spins. 5,859 were played with no
+ * difference on a copy of production's functions when this was written.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PromoStory } from './helpers/promoStory';
+
+const MIGRATION = '_chips_follow_the_diamonds_that_paid_for_them.sql';
+const fixture = (name: string) =>
+  readFileSync(join(__dirname, 'fixtures', 'diamond-prize-splits', name), 'utf8');
+
+let s: PromoStory;
+let before: Map<string, string>;
+let after: Map<string, string>;
+
+/** Each case's own line, by its name. */
+const play = () =>
+  new Map(
+    s
+      .play(fixture('cases.sql'))
+      .split('\n')
+      .filter((line) => /^(PASS|FAIL) /.test(line))
+      .map((line) => [line.slice(5).split(':')[0], line] as const)
+  );
+
+beforeAll(() => {
+  s = PromoStory.empty();
+  for (const file of ['production-2026-12-31.sql', 'world.sql', 'play.sql']) s.play(fixture(file));
+  before = play();
+  s.migrate(MIGRATION);
+  after = play();
+}, 600_000);
+afterAll(() => s?.stop());
+
+describe('a chip prize is split by the Diamonds that paid', () => {
+  /** Wrong under the December 30 rule, and right now. */
+  const CHANGED = [
+    'wheel 1000+500',
+    'wheel 500+1000',
+    'wheel exact half',
+    'wheel 1 purchased in 1000',
+    'wheel 1 reward in 1000',
+    'wheel prize under 1 chip',
+    'several banks 1000+500',
+    'several banks all reward',
+    'club bank pays an all reward prize',
+    'plinko 1000+500',
+    'crash 1000+500',
+    'donkey cross 1000+500',
+    'mines 1000+500',
+    'super crash 700+1300',
+    'plinko drop by drop 10+90',
+    'plinko drop by drop 700+300',
+    'plinko drop all 700+300',
+    'waited prize claimed twice',
+    'replayed request',
+    'conversion covered by rewards',
+    'conversion not covered by rewards',
+    'refunded entry',
+    'refunded twice',
+    'tournament entry returned',
+    'card refund after a mixed spin',
+    'a refund of a spent pack leaves no purchased Diamonds behind',
+    'failed lot write claims nothing',
+    'arena held',
+  ];
+  /** Right before, and still right. */
+  const KEPT = [
+    'wheel all purchased',
+    'wheel all reward',
+    'welcome with 1000 purchased in the wallet',
+    'daily with 1000 purchased still in the wallet',
+    'plinko all purchased drop by drop',
+    'reward kind vip_daily',
+    'reward kind vip_stipend',
+    'reward kind vip_membership',
+    'gift received',
+    'won cards',
+    'unproven refund is reward',
+    'frozen Diamonds are neither purchased available nor giftable',
+  ];
+  const find = (from: Map<string, string>, name: string) =>
+    from.get(name) ?? [...from].find(([key]) => key.startsWith(name))?.[1] ?? `MISSING ${name}`;
+
+  it.each(CHANGED)('%s', (name) => {
+    expect(find(before, name), 'the old functions').toMatch(/^FAIL /);
+    expect(find(after, name), 'the new functions').toMatch(/^PASS /);
+  });
+  it.each(KEPT)('%s, as before', (name) => {
+    expect(find(before, name), 'the old functions').toMatch(/^PASS /);
+    expect(find(after, name), 'the new functions').toMatch(/^PASS /);
+  });
+  it('plays no case that this file does not name', () => {
+    const named = [...CHANGED, ...KEPT];
+    expect([...after.keys()].filter((key) => !named.some((name) => key.startsWith(name)))).toEqual(
+      []
+    );
+  });
+});
+
+describe('the record of a prize is exactly what it owes', () => {
+  const leak = (change: string) =>
+    Number(
+      s
+        .play(
+          `begin; select lab.fund(1e6, 0, 0); select lab.hold(lab.u(5), 1000, 500) is null;
+           select lab.spin(lab.u(5), 1500, 2) ->> 'ok'; set constraints all immediate;
+           set local session_replication_role = replica; ${change}
+           select lab.act(null); select fn_ca_promo_untracked_leak_check() ->> 'leak_count'; rollback;`
+        )
+        .split('\n')
+        .at(-1)
+    );
+  it('a short promo record is a leak, and so is promo on a purchased share', () => {
+    const grant = 'update ca_promo_play_through_grants set amount =';
+    const who = 'where user_id = lab.u(5);';
+    expect(leak('')).toBe(0);
+    expect(leak(`${grant} 4.99, remaining = 4.99 ${who}`)).toBe(1);
+    expect(leak(`${grant} 15, remaining = 15 ${who}`)).toBe(1);
+    expect(leak(`delete from ca_promo_play_through_grants ${who}`)).toBe(1);
+  });
+});
+
+describe('an open tab never promises more than the server pays', () => {
+  const preview = (purchased: number, reward: number) =>
+    JSON.parse(
+      s
+        .play(
+          `begin; select lab.hold(lab.u(5), ${purchased}, ${reward}) is null; select lab.act(lab.u(5));
+           select fn_ca_my_diamond_spin_funding_preview(${purchased + reward}); rollback;`
+        )
+        .split('\n')
+        .at(-1)!
+    );
+  it('the one word an older page reads is true only when every chip is regular', () => {
+    expect(preview(1000, 500).payout_unrestricted).toBe(false);
+    expect(preview(999, 1).payout_unrestricted).toBe(false);
+    expect(preview(1000, 0).payout_unrestricted).toBe(true);
+  });
+  it('the largest regular entry an older page names is one purchased Diamonds cover', () => {
+    for (const purchased of [1, 2, 3, 80, 999, 1000]) {
+      const old = preview(purchased, 500).purchased_diamonds * 2 - 1;
+      expect(Math.floor(old / 2) * 2).toBeLessThanOrEqual(purchased);
+      expect(preview(purchased, 500).purchased_available).toBe(purchased);
+    }
+  });
+});
+
+describe('random play', () => {
+  it('holds after every step, with every kind of movement mixed in', () => {
+    const target = Number(process.env.SPLIT_SPINS ?? 200);
+    s.play(fixture('random.sql') + `select setseed(0.31);`);
+    const spins = () =>
+      Number(s.play(`select coalesce((select n from lab.tally where k = 'spin'), 0);`));
+    for (let batch = 0; spins() < target; batch += 1) {
+      const steps = Array.from({ length: 200 }, (_, i) => `select lab.safe(${batch * 200 + i});`);
+      s.play(
+        `set client_min_messages = error; select setseed(${(batch % 97) / 100});\n${steps.join('\n')}`
+      );
+    }
+    expect(spins()).toBeGreaterThanOrEqual(target);
+    expect(
+      s
+        .play(`select lab.act(null); select fn_ca_promo_untracked_leak_check() ->> 'leak_count';`)
+        .split('\n')
+        .at(-1)
+    ).toBe('0');
+  }, 3_600_000);
+});

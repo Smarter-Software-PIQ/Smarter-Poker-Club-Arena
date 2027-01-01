@@ -340,3 +340,21 @@ Ruling 21 stands: a budget shared between players refuses nobody.
 ## Monthly reward plans from measured issuance (2026-12-23; docs/changelog/2026-12-23-a-reward-budget-line-shows-what-was-spent.md)
 
 `diamond_reward_budgets.spent_diamonds` is now `issued_before_ledger`: the figure from before the append-only ledger, never the spending. The spending is `fn_ca_diamond_engine_spent`. The December and January plans are set from what the engines issued in October, November and December. Ruling 21 is unchanged: a line over its plan reports and refuses nobody.
+
+## Ruling 27 (decided by Claude on Dan's delegation, 2026-12-31): chips follow the Diamonds that paid for them (migration 20270101034500; docs/changelog/2027-01-01-chips-follow-the-diamonds-that-paid-for-them.md)
+
+Dan, 2026-12-31: "Yes diamons purchased should deliver regular unrestricted chips. but diamonds received in a $1 vip or vip renewal are restricted". Asked about a spin that mixes the two: "thats on you to decide... you need to figure out exactly how you want to track and what counts and what doesn't and finalize a system".
+
+**This replaces the rule of 2026-12-30** (migration 20261230201000), under which the larger share decided the whole prize. That rule let 501 purchased Diamonds turn 499 reward ones into regular chips, and turned 500 purchased ones into promo chips at an even split.
+
+1. **Two kinds.** PURCHASED is every Diamond in a pack paid for by card, its bonus included. REWARD is every other Diamond: VIP months and renewals, missions, logins, referrals, surveys, gifts received, Diamonds won, the first purchase reward and staff credits. What nothing proves is REWARD.
+2. **One record.** `diamond_purchase_lots` is the only proof of PURCHASED. REWARD is the balance less what is left in the lots. Only `settle_diamond_card_purchase_atomic` writes a lot, and `fn_ca_purchased_diamonds` is the one answer to how much is left. A lot never counts Diamonds the wallet no longer holds.
+3. **Order.** PURCHASED is spent first, oldest pack first (ruling 1). A conversion and a gift spend REWARD only.
+4. **A chip prize is split.** It is regular in the share PURCHASED paid and promo (4x play-through) in the rest, for the spin and for any game it won. The promo part is rounded up to the cent once, over the whole prize or the whole game. Welcome and daily spins pay promo. The promo part is recorded whichever bank paid the prize.
+5. **Won and given Diamonds are REWARD**, whatever paid for the spin.
+6. **A conversion (Earn Diamonds to chips)** pays promo and spends REWARD only. When REWARD does not cover it, it is refused and nothing is taken.
+7. **A returned entry goes back as what it was.** Its purchased Diamonds return to the packs they came from, once, and never more than it took. A part refund returns them in the share they paid. When nothing links a refund to its entry, it is REWARD.
+8. **A card refund or dispute** works as before. When it takes Diamonds that another pack still counts, that pack counts fewer. Its alert counts the regular part of every spin purchased Diamonds helped to pay for.
+9. **Every chip prize says what it is.** `diamond_chip_prize_splits` holds the prize, the regular part, the promo part and the Diamonds of each kind. The player reads the split before the spin and on the result.
+
+**Open.** `fn_mint_chips_from_diamonds` funds a club's own bank and is not a prize, but any player can own a standalone club, and it turns any Diamonds into that club's regular chips. Nothing has used it that way.

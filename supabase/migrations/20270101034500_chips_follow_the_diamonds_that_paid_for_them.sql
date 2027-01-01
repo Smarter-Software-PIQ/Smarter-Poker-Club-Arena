@@ -914,6 +914,9 @@ REVOKE ALL ON FUNCTION public.fn_diamond_award_split(uuid) FROM PUBLIC, anon, au
 REVOKE ALL ON FUNCTION public.fn_ca_promo_add_daily_prize(uuid,numeric,text,uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_prize_leg(text,numeric) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_prize_split_gap(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_wheel_purchased_available(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_giftable_balance(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_consume_purchase_lots(uuid,bigint) FROM PUBLIC, anon, authenticated;
 
 DO $post$
 DECLARE r record;
