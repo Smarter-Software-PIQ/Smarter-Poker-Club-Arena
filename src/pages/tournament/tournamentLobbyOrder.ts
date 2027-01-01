@@ -3,6 +3,11 @@ import {
   type TournamentEntryWindowRow,
 } from '../../utils/tournamentEntryWindow';
 import { STARTING_SOON_WINDOW_MINUTES } from '../../utils/tournamentFilters';
+import {
+  compareTournamentStartOrder,
+  compareTournamentText,
+  type TournamentStartOrderKey,
+} from '../../lib/tournamentStartOrder';
 
 export interface TournamentLobbyOrderRow extends TournamentEntryWindowRow {
   isPinned: boolean;
@@ -56,40 +61,42 @@ export function isClosedRunningTournamentRow(
 }
 
 /**
- * Canonical comparator for `/tournaments` (`TournamentLobbyPage`):
- *   1. Today's locked host pins (`isPinned`, already gated by `featuredNow`)
- *   2. Phase rank: Late Reg (0) → Starting Soon (1) → Registering (2) → Closed Running/Bagged (3) → Completed/Cancelled (4)
- *   3. Start time ascending (soonest first)
- *   4. Name, then id (2026-12-31). The comparator used to answer 0 for two events on
- *      the same minute, so their order was whatever order the reads returned them in
- *      and could differ between two loads of the same board.
+ * Canonical comparator for `/tournaments` (`TournamentLobbyPage`) and the club
+ * tournaments page:
+ *   1. Today's locked host pins (`isPinned`, already gated by `featuredNow`;
+ *      owner 2026-10-31 and 2026-12-26), unless nobody can enter them
+ *   2. The shared start order of `src/lib/tournamentStartOrder.ts` (owner,
+ *      2027-01-01: "always make sure that the 'recommended' are in order from
+ *      starting time ... kept up at the top during 'late register' they should
+ *      never be in a random order"): late registration open, soonest start
+ *      first; then everything else that can be entered, strictly by start
+ *      time; closed Running / Bagged at the bottom; Completed / Cancelled last
+ *   3. Ties: start time, then name, then id
  */
 export function compareTournamentLobbyRow(
   a: TournamentLobbyOrderRow,
   b: TournamentLobbyOrderRow,
   now: number = Date.now()
 ): number {
-  const pa = tournamentLobbyPhaseRank(a, now);
-  const pb = tournamentLobbyPhaseRank(b, now);
+  const ka = orderKey(a, now);
+  const kb = orderKey(b, now);
   // Registration-closed Running/Bagged events always sink to the bottom, even if pinned.
-  const aClosed = pa >= 3;
-  const bClosed = pb >= 3;
-  if (aClosed !== bClosed) return aClosed ? 1 : -1;
-  if (!aClosed && a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-  if (pa !== pb) return pa - pb;
-  const sa = Date.parse(a.startTime);
-  const sb = Date.parse(b.startTime);
-  if (Number.isFinite(sa) && Number.isFinite(sb) && sa !== sb) return sa - sb;
-  if (Number.isFinite(sa) !== Number.isFinite(sb)) return Number.isFinite(sa) ? -1 : 1;
-  const byName = compareText(a.name, b.name);
-  return byName !== 0 ? byName : compareText(a.id, b.id);
+  const aPinned = a.isPinned && !ka.closed && !ka.finished;
+  const bPinned = b.isPinned && !kb.closed && !kb.finished;
+  if (aPinned !== bPinned) return aPinned ? -1 : 1;
+  return compareTournamentStartOrder(ka, kb);
 }
 
-/** Code-unit order, never the browser's locale, so every device agrees. */
-function compareText(a: string | null | undefined, b: string | null | undefined): number {
-  const left = String(a ?? '');
-  const right = String(b ?? '');
-  return left < right ? -1 : left > right ? 1 : 0;
+function orderKey(row: TournamentLobbyOrderRow, now: number): TournamentStartOrderKey {
+  const rank = tournamentLobbyPhaseRank(row, now);
+  return {
+    lateRegOpen: rank === 0,
+    closed: rank === 3,
+    finished: rank === 4,
+    startMs: Date.parse(row.startTime),
+    name: row.name,
+    id: row.id,
+  };
 }
 
 /* ── The board's sections ─────────────────────────────────────────────── */
@@ -159,6 +166,6 @@ export function compareStartsWhenFullRow(
   const pa = Number.isFinite(a.buyIn) ? a.buyIn : Infinity;
   const pb = Number.isFinite(b.buyIn) ? b.buyIn : Infinity;
   if (pa !== pb) return pa < pb ? -1 : 1;
-  const byName = compareText(a.name, b.name);
-  return byName !== 0 ? byName : compareText(a.id, b.id);
+  const byName = compareTournamentText(a.name, b.name);
+  return byName !== 0 ? byName : compareTournamentText(a.id, b.id);
 }

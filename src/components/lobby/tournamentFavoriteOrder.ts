@@ -1,5 +1,6 @@
 import type { LobbyEntry } from './lobbyEntries';
 import { featuredNow } from '../../lib/featuredOnItsDay';
+import { compareTournamentEntriesByStartWithinOrder } from '../../lib/tournamentStartOrder';
 
 /**
  * TOURNAMENT FAVORITES NEVER JUMP THE CLOCK (Dan 2026-11-05).
@@ -65,25 +66,24 @@ export function isStartingSoonTournament(entry: LobbyEntry): boolean {
   return entry.kind !== 'cash' && entry.status === 'starting_soon';
 }
 
-function byStartTimeAsc(a: LobbyEntry, b: LobbyEntry): number {
-  const sa = Number.isFinite(a.startValue) ? a.startValue : Infinity;
-  const sb = Number.isFinite(b.startValue) ? b.startValue : Infinity;
-  if (sa === sb) return 0;
-  return sa === Infinity ? 1 : sb === Infinity ? -1 : sa - sb;
-}
-
 /**
  * Stable priority over an already sorted schedule; cash stars never rank rows.
  *
  * Tier order (Dan 2026-11-05, 2026-12-26):
- *   1. Today's locked host pins (`pinned` — e.g. Nightly 35K, 100 Chip Mystery Bounty)
+ *   1. Today's locked host pins (`pinned`, e.g. Nightly 35K, 100 Chip Mystery Bounty)
  *   2. Seat-first favorites (`favorites`)
- *   3. Tournaments in late registration (`lateReg`), in start-time order — always
+ *   3. Tournaments in late registration (`lateReg`), in start-time order: always
  *      at the top under pins/favorites until late reg closes (when `status`
  *      becomes `'running'` and `runningLast` sinks them to the bottom)
- *   4. Tournaments starting soon (`startingSoon`), in start-time order — never
+ *   4. Tournaments starting soon (`startingSoon`), in start-time order, never
  *      buried below higher buy-in or later-starting events
  *   5. Remaining rows in their sorted order (`rest`)
+ *
+ * Both timed tiers sort by start with the shared module
+ * (src/lib/tournamentStartOrder.ts, owner 2027-01-01: "they should never be in
+ * a random order"). Two events on the same minute keep the order of the list
+ * they came from, which the board and the page have already made deterministic
+ * (start, name, id), so a sort the player chose still decides between them.
  */
 export function prioritizeTournamentFavorites(
   rows: LobbyEntry[],
@@ -111,8 +111,8 @@ export function prioritizeTournamentFavorites(
     else if (isStartingSoonTournament(entry)) startingSoon.push(entry);
     else rest.push(entry);
   }
-  if (lateReg.length > 1) lateReg.sort(byStartTimeAsc);
-  if (startingSoon.length > 1) startingSoon.sort(byStartTimeAsc);
+  if (lateReg.length > 1) lateReg.sort(compareTournamentEntriesByStartWithinOrder);
+  if (startingSoon.length > 1) startingSoon.sort(compareTournamentEntriesByStartWithinOrder);
   return pinned.length || favorites.length || lateReg.length || startingSoon.length
     ? pinned.concat(favorites, lateReg, startingSoon, rest)
     : rows;
