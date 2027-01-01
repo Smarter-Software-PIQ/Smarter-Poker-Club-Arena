@@ -41,6 +41,7 @@ import { withClubContext } from '../utils/clubScopedPath';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import { retryFetch } from '../utils/retryFetch';
 import { sanitizeInput } from '../utils/sanitizeInput';
+import { clubNameProblem } from '../utils/clubName';
 import { reportError } from '../utils/errorReporter';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { fetchAllRows } from '../utils/fetchAllRows';
@@ -980,6 +981,11 @@ export default function ClubDetailPage() {
         allow_run_it_twice: settingsForm.allowRunItTwice,
         allow_rabbit_hunt: settingsForm.allowRabbitHunt,
       };
+      const nameProblem = updates.name === club.name ? null : clubNameProblem(updates.name);
+      if (nameProblem) {
+        toast.error(nameProblem);
+        return;
+      }
       await ClubsService.updateClub(clubId, updates);
       toast.success('Settings saved successfully!');
       masterBus.emit('CLUB_UPDATED', { clubId });

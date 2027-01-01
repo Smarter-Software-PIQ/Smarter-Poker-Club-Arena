@@ -119,6 +119,10 @@ import ClubLaunchProgress, {
   useClubLaunchSkips,
 } from '../components/club/ClubLaunchProgress';
 import ClubOpeningWizard from '../components/club/ClubOpeningWizard';
+import ClubNamePrompt from '../components/club/ClubNamePrompt';
+import ClubFirstSteps from '../components/club/ClubFirstSteps';
+import { useClubFirstSteps } from '../hooks/useClubFirstSteps';
+import { isGeneratedClubName } from '../utils/clubName';
 import ClubWelcomePackage from '../components/club/ClubWelcomePackage';
 import { clubOpeningSetupService } from '../services/ClubOpeningSetupService';
 import {
@@ -1411,6 +1415,20 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     club,
     unionIdForCreate,
     launchSkips.completedAt
+  );
+  /* The first steps of a new club, for its owner or co-owner. A club from before
+     the opening marker is never asked about. The server decides again. */
+  const clubNeedsName = isOwner && !isAutomaticArena && isGeneratedClubName(club?.name);
+  const firstSteps = useClubFirstSteps(
+    club?.opening_checklist_started_at &&
+      club.is_union !== true &&
+      !isAutomaticArena &&
+      !clubNeedsName &&
+      currentUserId &&
+      (isOwner || userRole === 'co_owner')
+      ? club.id
+      : null,
+    `${currentUserId}:${isVisible}:${club?.member_count}:${Boolean(playersPlaying)}`
   );
   const toast = useToast();
   useEffect(() => {
@@ -6146,6 +6164,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     );
   };
 
+  /* The first game is on the board already for most new clubs (the welcome package
+     opens them), so the step shows the tables to sit at, empty ones included. A
+     club with none that runs its own games goes to the create screen. */
+  const startFirstGame = () => {
+    if (canCreateClubGames && tables.length === 0) {
+      openCreationFor('HOLDEM');
+      return;
+    }
+    setGameSection('cash');
+    selectGameType('ALL');
+    setShowEmptyTables(true);
+    requestAnimationFrame(() =>
+      homeRef.current?.querySelector('.club-home__games')?.scrollIntoView({ block: 'center' })
+    );
+  };
+
   const hasCashCategory = (category: 'HOLDEM' | 'OMAHA' | 'LIMIT') =>
     tables.some((table) => cashKind(table) === category);
   const tournamentKinds = tournaments.map((tournament) =>
@@ -6547,6 +6581,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               </button>
             )}
           </div>
+
+          {clubNeedsName && (
+            <ClubNamePrompt
+              key={club.id}
+              clubId={club.id}
+              onNamed={(name) =>
+                setClub((previous) => (previous ? { ...previous, name } : previous))
+              }
+            />
+          )}
+          <ClubFirstSteps
+            steps={firstSteps}
+            onInvite={() => setShowShareSheet(true)}
+            onSendChips={() => navigate(`/clubs/${clubId}/cashier`)}
+            onStartGame={startFirstGame}
+          />
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
             Dan 2026-08-25 asked for the search-by-name field to be removed
