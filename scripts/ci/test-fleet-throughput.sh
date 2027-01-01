@@ -27,6 +27,9 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # fires SeatOperationNearTimeout.
 # table-count-follows-the-schedule.test.yml (2026-12-23) proves a big event that
 # ends at its daily hour does not page as a lost shard and a real drop still does.
+# Since 2027-01-01 it also replays two nights of production's own counts (5 tables to
+# 2 stays quiet), proves a small floor that dies is heard by HorseFleetCollapsed and one
+# that loses four in five tables by this alert after 40 minutes.
 # release-gate-daily-window.test.yml (2026-12-24) proves the release gate alarm
 # stays quiet between daily openings and fires when a whole day is missed.
 # cash-pass-after-a-break.test.yml (2026-12-25) proves a cash pass lost right
