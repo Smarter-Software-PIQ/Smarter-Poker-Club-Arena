@@ -178,6 +178,23 @@ export const clubPictures = (club) =>
     .filter((url) => typeof url === 'string' && url.includes(STORED))
     .map((url) => decodeURIComponent(url.split(STORED)[1].split('?')[0]));
 
+/**
+ * Takes a club's own pictures off it, and then out of the store. The row first:
+ * a closed club is kept and read-only, and until 2027-01-01 each one still named
+ * files that were gone, so its players' Messenger asked for them for ever.
+ */
+export async function takePicturesOff({ club, owner, remove }) {
+  const pictures = clubPictures(club);
+  if (!pictures.length) return;
+  const answer = await owner.patch(`clubs?id=eq.${club.id}`, {
+    logo_url: null,
+    avatar_url: null,
+    card_image_url: null,
+  });
+  if (!answer.ok) throw Error(`the club kept its pictures (${answer.status})`);
+  await remove(pictures);
+}
+
 /** The one row of this name in this club, or what was found instead. */
 async function oneGame({ svc, table, clubId, name, select }) {
   const rows = rowsOf(
