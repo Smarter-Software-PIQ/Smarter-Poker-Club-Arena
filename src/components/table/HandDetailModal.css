@@ -1039,6 +1039,16 @@
   }
 }
 
+/* Inside a table slot, .hdm-overlay already starts directly below the top
+   action bar (which owns env(safe-area-inset-top)), so use a compact top pad
+   instead of double-paying the notch inset (Dan 2027-01-01). Specificity (0,2,0)
+   beats the (0,1,0) standalone floor below without changing standalone behavior
+   on HandHistoryPage. */
+.multi-table-page__table-slot .hdm-header {
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+
 /* THE APP-MODE FLOOR, LAST IN THE FILE.
    env(safe-area-inset-top) resolves to 0 in the installed app on some devices,
    which silently deletes the phone rule above and puts the top of the sheet
