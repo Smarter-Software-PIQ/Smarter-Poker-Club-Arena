@@ -59,6 +59,10 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (rabbit-hunt-certification.yml resolved verdict)"
     },
+    "club-arena.club-pages-after-publish": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (club-pages-after-publish.yml resolved verdict)"
+    },
     "club-arena.standalone-club-certification": {
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (standalone-club-certification.yml resolved verdict)"
@@ -193,7 +197,7 @@
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
-      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files"
+      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files; its clone is neither shallow nor partial"
     },
     "meta-oauth-canary": {
       "kind": "twin-event",

@@ -185,8 +185,8 @@ describe('the inventory is per active workflow, not one noisy global window', ()
     expect(calls.some((path) => path.includes('/actions/runs?'))).toBe(false);
   });
 
-  /* Alert 467002, 2027-01-01. The collector threw on the first workflow with no verdict, so a merge
-     queue check that only ever skips on main hid every other workflow from the hourly audit. */
+  /* Alert 467002, 2027-01-01. The collector threw on the first workflow with no verdict, so one merge
+     queue listener that had only skipped hid every other workflow from the hourly audit. */
   const estate = (histories: Record<string, unknown[]>) => {
     const names = Object.keys(histories);
     return async (path: string) => {
@@ -209,8 +209,10 @@ describe('the inventory is per active workflow, not one noisy global window', ()
       'owner/repo',
       'main'
     );
-    expect(inventory.unanswered.map((workflow) => workflow.name)).toEqual(['Ended Early']);
-    expect(inventory.onlySkipped.map((workflow) => workflow.name)).toEqual(['Only Skips']);
+    expect(inventory.unanswered.map((workflow) => workflow.name)).toEqual([
+      'Ended Early',
+      'Only Skips',
+    ]);
     expect(redWorkflows(inventory.runs, NOW).map((verdict) => verdict.name)).toEqual(['Red Main']);
   });
 
@@ -248,15 +250,12 @@ describe('the inventory is per active workflow, not one noisy global window', ()
     const early = { 'Ended Early': [at('cancelled', 1, 'Ended Early')] };
     const red = { 'Red Main': [at('failure', 9, 'Red Main')] };
 
-    it('is green, and says so by name, when the only silent workflow is one that skips', async () => {
-      const { code, text } = await audit({ ...green, ...skips });
-      expect(text).toContain('not applicable either: Merge Queue Window');
-      expect(code).toBe(0);
-    });
-
-    it('is never green while a workflow has no answer', async () => {
-      const { code, text } = await audit({ ...green, ...early });
-      expect(text).toContain('COULD NOT TELL: no completed verdict on main for Ended Early');
+    it.each([
+      ['Merge Queue Window', skips],
+      ['Ended Early', early],
+    ])('is never green while a workflow has no answer (%s)', async (name, silent) => {
+      const { code, text } = await audit({ ...green, ...silent });
+      expect(text).toContain(`COULD NOT TELL: no completed verdict on main for ${name}`);
       expect(text).not.toContain("every workflow's latest VERDICT");
       expect(code).toBe(3);
     });

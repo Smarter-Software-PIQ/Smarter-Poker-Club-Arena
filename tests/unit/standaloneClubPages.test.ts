@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { VISITS, visit } from '../../scripts/ci/check-club-pages.mjs';
 import {
   NOT_THE_OWNERS,
   OWNER_PAGES,
   openOwnerPages,
   pageProblems,
+  playerPageProblems,
   stillLoading,
 } from '../../scripts/ci/standalone-club-pages.mjs';
 
@@ -77,6 +80,7 @@ describe('the club certificate opens every page of a club', () => {
         goto: async (to: string) => void (url = to.replace('/the-id', `/${nameFor(visits++)}`)),
         waitForTimeout: async () => {},
         locator: () => locator,
+        getByRole: () => ({ isVisible: async () => false }),
         url: () => url,
       },
       origin: 'https://x',
@@ -95,5 +99,129 @@ describe('the club certificate opens every page of a club', () => {
     const source = readFileSync('scripts/ci/standalone-club-case.mjs', 'utf8');
     expect(source).toMatch(/opened without a fault`,\s*!wrong\.length,/);
     expect(source).not.toContain('PAGES_ARE_JUDGED');
+  });
+});
+
+describe('every app update opens every club page', () => {
+  const workflow = readFileSync('.github/workflows/club-pages-after-publish.yml', 'utf8');
+  it('follows a publish that succeeded, one at a time, and alerts a fault that repeats', () => {
+    const wf = parse(workflow);
+    const publisher = parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8'));
+    expect(wf.on.workflow_run).toEqual({
+      workflows: [publisher.name],
+      types: ['completed'],
+      branches: ['main'],
+    });
+    expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
+    expect(String(wf.jobs.pages.if)).toContain("workflow_run.conclusion == 'success'");
+    expect(wf.jobs.pages.concurrency).toEqual({
+      group: 'club-pages-after-publish',
+      'cancel-in-progress': false,
+    });
+    expect(workflow).toContain('WORKFLOW_FILE: club-pages-after-publish.yml');
+    expect(workflow).toContain('ALERT_SOURCE: club-arena.club-pages-after-publish');
+  });
+
+  it('looks as the owner on a phone and a desktop, and as a player', () => {
+    expect(VISITS.map(({ who, size }) => `${who} ${size}`)).toEqual([
+      'Owner phone',
+      'Owner desktop',
+      'A phone',
+    ]);
+    // It only looks: no door that changes anything, and none of the engine's.
+    const source = readFileSync('scripts/ci/check-club-pages.mjs', 'utf8');
+    expect(source.match(/svcRpc\('(\w+)'/g)).toEqual(["svcRpc('fn_platform_frozen'"]);
+    expect(source).not.toMatch(/\brpc\(|engine\(|method: '/);
+  });
+
+  it('counts a fault only when it is there the second time', async () => {
+    const pages = [{ path: '/a' }, { path: '/b' }, { path: '/c' }];
+    const asked: string[][] = [];
+    const wrong = await visit({
+      pages,
+      open: async (list: Array<{ path: string }>) => {
+        asked.push(list.map((page) => page.path));
+        const bad = asked.length === 1 ? ['/a', '/b'] : ['/b'];
+        return list.map(({ path }) => ({
+          name: path,
+          problems: bad.includes(path) ? ['it is empty'] : [],
+          headings: [],
+        }));
+      },
+    });
+    expect(asked).toEqual([
+      ['/a', '/b', '/c'],
+      ['/a', '/b'],
+    ]);
+    expect(wrong.map((page: { name: string }) => page.name)).toEqual(['/b']);
+  });
+
+  it('lets a page tell a player it is not his, and nothing worse', () => {
+    const seen = {
+      path: '/anti-cheat',
+      landed: '/anti-cheat',
+      headings: ['Anti-Cheat'],
+      text: 'You Do Not Have Access To This Page '.repeat(9),
+      loading: null,
+      failed: [] as string[],
+      crashes: [] as string[],
+    };
+    expect(playerPageProblems(seen)).toEqual([]);
+    expect(playerPageProblems({ ...seen, landed: '' })).toEqual([]);
+    expect(playerPageProblems({ ...seen, landed: '/invite/club' })).toEqual([]);
+    for (const change of [
+      { text: 'Members Could Not Be Loaded '.repeat(9) },
+      { loading: 'Loading...' },
+      { headings: [], text: '' },
+      { failed: ['403 POST /rest/v1/rpc/x'] },
+      { landed: 'https://smarter.poker/login' },
+      { headings: ['Terms Of Service', 'The Club'] },
+    ])
+      expect(
+        playerPageProblems({ ...seen, ...change }).length,
+        JSON.stringify(change)
+      ).toBeGreaterThan(0);
+  });
+});
+
+describe('opening a page behind the terms window', () => {
+  // The first live run read that window fifty-six times and passed every page behind it.
+  it('agrees to the terms first, and an invitation is a page of this club', async () => {
+    let terms = true;
+    const did: string[] = [];
+    const words = 'A page of the club with plenty to say. '.repeat(9);
+    const part = (name: string) => ({
+      isVisible: async () => terms,
+      waitFor: async () => {
+        if (terms) throw Error('still in front');
+      },
+      check: async () => void did.push(`tick ${name}`),
+      click: async () => {
+        did.push(name);
+        terms = false;
+      },
+      innerText: async () => (terms ? 'Terms Of Service ' : '') + words,
+      allInnerTexts: async () => (terms ? ['Terms Of Service'] : ['The Club']),
+      count: async () => 3,
+    });
+    let url = '';
+    const page = {
+      on: () => {},
+      goto: async (to: string) => void (url = to),
+      waitForTimeout: async () => {},
+      url: () => url,
+      locator: part,
+      getByRole: (_role: string, { name }: { name: string }) => part(name),
+    };
+    const seen = await openOwnerPages({
+      page,
+      origin: 'https://app',
+      clubId: 'club',
+      ids: { clubId: 'club' },
+      pages: [{ path: '/rules' }, { full: '/invite/:clubId', leads: null }],
+      judge: playerPageProblems,
+    });
+    expect(did).toEqual([expect.stringMatching(/^tick I Have Read/), 'Accept & Continue']);
+    expect(seen.map(({ problems }) => problems)).toEqual([[], []]);
   });
 });

@@ -30,6 +30,7 @@ import { MONEY, SIGN_IN } from './change-tier.mjs';
 import { accountingPlan, accountingSteps, sources } from './accounting-suites.mjs';
 import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
+import { runsEveryClockTest } from './clock-tests.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
 
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -328,7 +329,8 @@ export function plan(root, files) {
     why: `client: ${client.why}; engine: ${server.why}`,
     unit_shards: machines(
       client.tests.reduce((sum, path) => sum + secondsOf(path), 0),
-      8
+      8,
+      runsEveryClockTest(files.map((file) => file.path)) ? 8 : 1
     ),
     // Two at least: the second machine also compiles the engine and proves the named regressions.
     engine_shards: machines(engine + cost.fixed('SERVER_TEST_SHARD'), 14, 2),

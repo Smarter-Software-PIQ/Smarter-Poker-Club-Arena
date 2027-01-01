@@ -46,6 +46,8 @@ export interface Avatar {
    * a gallery paints 74 of them at 48px.
    */
   thumbUrl?: string;
+  /** The catalog's own words for this avatar (tags and kind), for search. */
+  keywords?: string;
   /** A current membership is required, even when an unlock row exists. */
   vipOnly?: boolean;
   category: 'free' | 'vip' | 'custom';
@@ -574,6 +576,9 @@ class AvatarServiceClass {
           name: entry.name,
           imageUrl: entry.image,
           thumbUrl,
+          keywords: [...(Array.isArray(entry.tags) ? entry.tags : []), entry.category]
+            .filter(Boolean)
+            .join(' '),
           vipOnly,
           category: tierLower === 'vip' ? 'vip' : 'free',
           /* Placeholder. Real ownership is decided per-player in

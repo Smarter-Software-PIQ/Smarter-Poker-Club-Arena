@@ -731,6 +731,7 @@ export async function leaveClub(clubId: string): Promise<void> {
       !/^(0|[1-9]\d*)\.\d{2}$/.test(row.amount) ||
       !Number.isFinite(amount) ||
       amount <= 0 ||
+      // server-limit-ok: past this a chip amount is no longer exact to the cent.
       amount > 1e9 ||
       amount.toFixed(2) !== row.amount
     ) {
@@ -1053,7 +1054,9 @@ export async function getClubLeaderboard(
 export async function retireClub(
   clubId: string,
   confirmedName: string,
-  reason?: string
+  reason?: string,
+  /** A club that has played closes through its own door, which retires its own chips. */
+  hasPlayed = false
 ): Promise<void> {
   const { data: user } = await getAuthUser();
   if (!user.user) throw new Error('Authentication required');
@@ -1064,11 +1067,14 @@ export async function retireClub(
 
   /* The preview is guidance. The RPC re-authorizes the current owner and
      repeats every check under locks before changing lifecycle state. */
-  const { data, error } = await supabase.rpc('fn_retire_settled_club', {
+  const args = {
     p_club_id: resolvedId,
     p_confirm_name: confirmedName,
     p_reason: reason ?? null,
-  });
+  };
+  const { data, error } = hasPlayed
+    ? await supabase.rpc('fn_close_played_club', args)
+    : await supabase.rpc('fn_retire_settled_club', args);
   if (error) {
     reportError(error, 'ClubsService.Retire_club_failed');
     throw error;
@@ -1092,6 +1098,10 @@ export async function retireClub(
     console.warn('[ClubsService] retireClub: bus emit failed (non-critical):', e);
   }
 }
+
+/** Close a club outside every union that has been played in: its own chips go with it. */
+export const closePlayedClub = (clubId: string, confirmedName: string): Promise<void> =>
+  retireClub(clubId, confirmedName, undefined, true);
 
 /** @deprecated Use retireClub; owner-facing hard deletion no longer exists. */
 export const deleteClub = retireClub;
@@ -1441,6 +1451,7 @@ export const ClubsService = {
   redeemStoredInviteCode,
   leave: leaveClub,
   retire: retireClub,
+  closePlayed: closePlayedClub,
   delete: deleteClub,
   getUserMemberships,
   getMembers: getClubMembers,

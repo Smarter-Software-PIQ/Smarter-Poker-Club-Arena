@@ -3025,7 +3025,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   override stop(): Promise<void> {
     this.settleCashBreachSpan('aborted', 'table_stopped');
     this.clearPreparedOperatorFloor();
-    this.clearPreparedTimeBankReads();
+    this.clearPreparedTimeBankReads(true);
     this.clearPreparedNitStatus();
     return super.stop();
   }
@@ -3034,7 +3034,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const discarded = super.discardPreparedHandForPause();
     if (discarded) {
       this.clearPreparedOperatorFloor();
-      this.clearPreparedTimeBankReads();
+      this.clearPreparedTimeBankReads(this.terminalCloseoutPaused || this.maintenancePaused);
       this.clearPreparedNitStatus();
     }
     return discarded;
@@ -3054,7 +3054,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           .replace(/[^a-z0-9_:]/g, '_')
           .slice(0, 80)
     );
-    this.clearPreparedTimeBankReads();
+    this.clearPreparedTimeBankReads(true);
     this.clearPreparedNitStatus();
     super.killForRestart(reason, notifyOwner, recoveryEventClass, recoveryDetail);
   }
@@ -3794,6 +3794,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.preparedHandNumberValue = outcome;
   }
 
+  protected static readonly PREWARMED_TIME_BANK_MAX_AGE_MS = 60_000;
+
   private preparedTimeBankExtras: {
     userIds: ReadonlySet<string>;
     at: number;
@@ -3804,6 +3806,31 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     at: number;
     result: Promise<Map<string, boolean> | null>;
   } | null = null;
+  private prewarmedTimeBankExtras = new Map<
+    string,
+    {
+      at: number;
+      result: Promise<
+        | {
+            ok: true;
+            value: Awaited<ReturnType<ServerTableEngineBase['fetchTimeBankExtras']>> extends Map<
+              string,
+              infer V
+            >
+              ? V | undefined
+              : never;
+          }
+        | { ok: false }
+      >;
+    }
+  >();
+  private prewarmedAutoTimeBankPreferences = new Map<
+    string,
+    {
+      at: number;
+      result: Promise<{ ok: true; value: boolean } | { ok: false }>;
+    }
+  >();
 
   /**
    * Never ask whether a method is the instance's own to detect a test: every production dealer is
@@ -3824,9 +3851,130 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return tid;
   }
 
-  protected clearPreparedTimeBankReads(): void {
+  protected clearPreparedTimeBankReads(clearPrewarmed = false): void {
     this.preparedTimeBankExtras = null;
     this.preparedAutoTimeBankPreferences = null;
+    if (clearPrewarmed) {
+      this.prewarmedTimeBankExtras?.clear();
+      this.prewarmedAutoTimeBankPreferences?.clear();
+    }
+  }
+
+  protected override clearPrewarmedTimeBankForUser(userId: string): void {
+    this.prewarmedTimeBankExtras?.delete(userId);
+    this.prewarmedAutoTimeBankPreferences?.delete(userId);
+  }
+
+  private hasFreshPrewarmedTimeBankExtras(userId: string, now: number): boolean {
+    const entry = this.prewarmedTimeBankExtras?.get(userId);
+    if (!entry) return false;
+    if (now - entry.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS) return true;
+    this.prewarmedTimeBankExtras?.delete(userId);
+    return false;
+  }
+
+  private hasFreshPrewarmedAutoTimeBankPreference(userId: string, now: number): boolean {
+    const entry = this.prewarmedAutoTimeBankPreferences?.get(userId);
+    if (!entry) return false;
+    if (now - entry.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS) return true;
+    this.prewarmedAutoTimeBankPreferences?.delete(userId);
+    return false;
+  }
+
+  /**
+   * Non-blocking pre-warm of time-bank extras and auto-activate preferences for
+   * arriving or moved tournament players. Runs when a seat move is announced or
+   * adopted on the destination table so `deal_time_bank_reads` resolves in 0 ms
+   * on the dealing critical path. Idempotent, fire-and-forget, never throws,
+   * and respects engine lifecycle (`running && isCurrentEngine()`).
+   */
+  public override prewarmTimeBankReadsForArrivals(userIds: readonly string[]): void {
+    try {
+      if (
+        !this.running ||
+        !this.isCurrentEngine() ||
+        !this.lifecycleCanMutate() ||
+        this.terminalCloseoutPaused ||
+        !this.timeBankEngine ||
+        typeof this.timeBankEngine.getPlayerBank !== 'function' ||
+        typeof this.timeBankEngine.hasAutoActivatePreference !== 'function' ||
+        userIds.length === 0
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const seen = new Set<string>();
+      const tbNewIds: string[] = [];
+      const prefIds: string[] = [];
+      for (const id of userIds) {
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        if (
+          !this.timeBankEngine.getPlayerBank(this.tableId, id) &&
+          !this.hasFreshPrewarmedTimeBankExtras(id, now)
+        ) {
+          tbNewIds.push(id);
+        }
+        if (
+          !this.timeBankEngine.hasAutoActivatePreference(this.tableId, id) &&
+          !this.hasFreshPrewarmedAutoTimeBankPreference(id, now)
+        ) {
+          prefIds.push(id);
+        }
+      }
+      if (tbNewIds.length === 0 && prefIds.length === 0) return;
+      const cacheTid = this.canUseTournamentTimeBankCache();
+      if (tbNewIds.length > 0) {
+        const extrasCall = this.readTimeBankExtrasCached(cacheTid, tbNewIds);
+        if (extrasCall) {
+          const settled = extrasCall.then(
+            (map) => ({ ok: true as const, map }),
+            () => ({ ok: false as const })
+          );
+          const extrasMap = (this.prewarmedTimeBankExtras ??= new Map());
+          for (const id of tbNewIds) {
+            const entry = {
+              at: now,
+              result: settled.then((res) => {
+                if (!res.ok) {
+                  if (this.prewarmedTimeBankExtras?.get(id) === entry) {
+                    this.prewarmedTimeBankExtras?.delete(id);
+                  }
+                  return { ok: false as const };
+                }
+                return { ok: true as const, value: res.map.get(id) };
+              }),
+            };
+            extrasMap.set(id, entry);
+          }
+        }
+      }
+      if (prefIds.length > 0) {
+        const prefsCall = this.readAutoTimeBankPrefsCached(cacheTid, prefIds, false);
+        const settled = prefsCall.then(
+          (map) => ({ ok: true as const, map }),
+          () => ({ ok: false as const })
+        );
+        const prefsMap = (this.prewarmedAutoTimeBankPreferences ??= new Map());
+        for (const id of prefIds) {
+          const entry = {
+            at: now,
+            result: settled.then((res) => {
+              if (!res.ok) {
+                if (this.prewarmedAutoTimeBankPreferences?.get(id) === entry) {
+                  this.prewarmedAutoTimeBankPreferences?.delete(id);
+                }
+                return { ok: false as const };
+              }
+              return { ok: true as const, value: res.map.get(id) === true };
+            }),
+          };
+          prefsMap.set(id, entry);
+        }
+      }
+    } catch {
+      /* pre-warm is strictly best-effort and must never disturb seat moves */
+    }
   }
 
   /**
@@ -3850,17 +3998,25 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.clearPreparedTimeBankReads();
       return;
     }
+    const now = Date.now();
     const tbNewIds: string[] = [];
     const prefIds: string[] = [];
     for (const p of players) {
       if (!p.user_id) continue;
-      if (!this.timeBankEngine.getPlayerBank(this.tableId, p.user_id)) tbNewIds.push(p.user_id);
-      if (!this.timeBankEngine.hasAutoActivatePreference(this.tableId, p.user_id)) {
+      if (
+        !this.timeBankEngine.getPlayerBank(this.tableId, p.user_id) &&
+        !this.hasFreshPrewarmedTimeBankExtras(p.user_id, now)
+      ) {
+        tbNewIds.push(p.user_id);
+      }
+      if (
+        !this.timeBankEngine.hasAutoActivatePreference(this.tableId, p.user_id) &&
+        !this.hasFreshPrewarmedAutoTimeBankPreference(p.user_id, now)
+      ) {
         prefIds.push(p.user_id);
       }
     }
     const cacheTid = this.canUseTournamentTimeBankCache();
-    const now = Date.now();
     const existingExtras = this.preparedTimeBankExtras;
     const reuseExtras =
       existingExtras !== null &&
@@ -3990,15 +4146,48 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.preparedTimeBankExtras = null;
     const cacheTid = this.canUseTournamentTimeBankCache();
     if (!userIds.length) return cacheTid ? new Map() : this.fetchTimeBankExtras(userIds);
+    const now = Date.now();
     if (
       prepared &&
-      Date.now() - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
+      now - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
       userIds.every((id) => prepared.userIds.has(id))
     ) {
       const resolved = await prepared.result;
       if (resolved) return resolved;
     }
-    return this.readTimeBankExtrasCached(cacheTid, userIds) ?? this.fetchTimeBankExtras(userIds);
+    const combined: Awaited<ReturnType<ServerTableEngineBase['fetchTimeBankExtras']>> = new Map();
+    const missing: string[] = [];
+    const preparedMap =
+      prepared && now - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS
+        ? await prepared.result
+        : null;
+    for (const id of userIds) {
+      if (preparedMap && prepared?.userIds.has(id)) {
+        const val = preparedMap.get(id);
+        if (val !== undefined) combined.set(id, val);
+        continue;
+      }
+      const prewarmed = this.prewarmedTimeBankExtras?.get(id);
+      if (
+        prewarmed &&
+        now - prewarmed.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS
+      ) {
+        this.prewarmedTimeBankExtras?.delete(id);
+        const res = await prewarmed.result;
+        if (res.ok) {
+          if (res.value !== undefined) combined.set(id, res.value);
+          continue;
+        }
+      } else if (prewarmed) {
+        this.prewarmedTimeBankExtras?.delete(id);
+      }
+      missing.push(id);
+    }
+    if (!missing.length) return combined;
+    const fetched = await (this.readTimeBankExtrasCached(cacheTid, missing) ??
+      this.fetchTimeBankExtras(missing));
+    for (const [id, val] of fetched) combined.set(id, val);
+    return combined;
   }
 
   protected async takePreparedAutoTimeBankPreferences(
@@ -4007,15 +4196,50 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const prepared = this.preparedAutoTimeBankPreferences;
     this.preparedAutoTimeBankPreferences = null;
     if (!userIds.length) return new Map();
+    const now = Date.now();
     if (
       prepared &&
-      Date.now() - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
+      now - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS &&
       userIds.every((id) => prepared.userIds.has(id))
     ) {
       const resolved = await prepared.result;
       if (resolved) return resolved;
     }
-    return this.readAutoTimeBankPrefsCached(this.canUseTournamentTimeBankCache(), userIds, true);
+    const combined = new Map<string, boolean>();
+    const missing: string[] = [];
+    const preparedMap =
+      prepared && now - prepared.at <= ServerTableEngineDealing.PREPARED_HAND_NUMBER_MAX_AGE_MS
+        ? await prepared.result
+        : null;
+    for (const id of userIds) {
+      if (preparedMap && prepared?.userIds.has(id)) {
+        combined.set(id, preparedMap.get(id) === true);
+        continue;
+      }
+      const prewarmed = this.prewarmedAutoTimeBankPreferences?.get(id);
+      if (
+        prewarmed &&
+        now - prewarmed.at <= ServerTableEngineDealing.PREWARMED_TIME_BANK_MAX_AGE_MS
+      ) {
+        this.prewarmedAutoTimeBankPreferences?.delete(id);
+        const res = await prewarmed.result;
+        if (res.ok) {
+          combined.set(id, res.value);
+          continue;
+        }
+      } else if (prewarmed) {
+        this.prewarmedAutoTimeBankPreferences?.delete(id);
+      }
+      missing.push(id);
+    }
+    if (!missing.length) return combined;
+    const fetched = await this.readAutoTimeBankPrefsCached(
+      this.canUseTournamentTimeBankCache(),
+      missing,
+      true
+    );
+    for (const [id, val] of fetched) combined.set(id, val);
+    return combined;
   }
 
   protected override invalidatePreparedAllocatorValue(): void {

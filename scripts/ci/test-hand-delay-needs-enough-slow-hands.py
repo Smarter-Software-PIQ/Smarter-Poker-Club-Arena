@@ -123,6 +123,9 @@ try:
     check('grants', run(f"SELECT has_function_privilege('service_role','{SIG}','execute'), has_function_privilege('authenticated','{SIG}','execute'),"
                         f" has_function_privilege('anon','{SIG}','execute')"), 't|f|f')
 
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        run(Path(os.environ['PLAY_BODY']).read_text())
     after = replay()
     for r in after:
         print(f"  incident {r[0]:>2}  {r[1]}Z  {r[2]} {r[3]:<22} slow {r[4]:<11} of {r[5]:<11} -> {r[6]}")

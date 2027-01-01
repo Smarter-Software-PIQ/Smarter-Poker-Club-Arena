@@ -119,6 +119,9 @@ try:
 
     run(MIGRATION)
     run(MIGRATION)
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        run(Path(os.environ['PLAY_BODY']).read_text())
     check('it installs twice, with one job and one class', run("SELECT (SELECT count(*) FROM cron.job), (SELECT count(*) FROM smarter_private.reliability_alert_classes)"), '1|1')
     check('grants', run("SELECT string_agg(has_function_privilege(r, 'public.fn_ca_private_close_refused_watch(timestamptz)', 'execute')::text, ',' ORDER BY r)"
                         " FROM unnest(ARRAY['anon','authenticated','service_role']) r"), 'false,false,true')
