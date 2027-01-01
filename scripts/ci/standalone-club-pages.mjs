@@ -148,8 +148,16 @@ export async function signedInPage(browser, { session, origin, browserId, viewpo
   });
   const page = await context.newPage();
   await page.addLocatorHandler(termsWindow(page), () => acceptTerms(page));
+  // The server shows each account the tour once, the first time it opens the app,
+  // over whatever it was about to press. A new reserved account gets it too.
+  const tour = page.getByRole('dialog', { name: TOUR, exact: true });
+  await page.addLocatorHandler(tour, () =>
+    tour.getByRole('button', { name: 'Skip Tour', exact: true }).click()
+  );
   return page;
 }
+
+const TOUR = 'Poker Arena Tutorial';
 
 const TERMS = 'Terms Of Service';
 const termsWindow = (page) => page.getByRole('heading', { name: TERMS, exact: true });
