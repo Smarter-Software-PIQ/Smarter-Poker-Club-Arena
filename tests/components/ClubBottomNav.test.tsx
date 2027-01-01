@@ -232,7 +232,7 @@ describe('ClubBottomNav approved footer contract', () => {
   it('uses real top-level fallbacks when no club can be resolved', async () => {
     await renderAt('/stats');
 
-    expect(hrefs()).toEqual(['/clubs', '/players', '/cashier', '/clubs', '/stats']);
+    expect(hrefs()).toEqual(['/clubs', '/cashier', '/clubs', '/stats']);
     expect(hrefs().some((href) => href?.includes('/clubs//'))).toBe(false);
   });
 
@@ -253,11 +253,11 @@ describe('ClubBottomNav approved footer contract', () => {
    * PLAYER ACCOUNTS DONT SEE THE DATA BUTTON OR PAGES."
    */
   describe('the Data door is for the owner, admins and agents', () => {
-    it('a player gets five doors on the member art, and no Data', async () => {
+    it('a player gets four doors on the member art, and no Data', async () => {
       scopeState.scope = null;
       await renderAt(`/clubs/${CLUB}/members`, CLUB);
 
-      expect(labels()).toEqual(['Diamond Spins', 'Players', 'Cashier', 'Game Lobby', 'Stats']);
+      expect(labels()).toEqual(['Diamond Spins', 'Cashier', 'Game Lobby', 'Stats']);
       expect(hrefs().some((href) => href?.endsWith('/data'))).toBe(false);
       const art = screen
         .getAllByRole('presentation')

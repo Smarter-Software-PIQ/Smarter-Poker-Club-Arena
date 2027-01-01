@@ -34,6 +34,17 @@ const DAY = 86_400_000;
 const CHILDREN = 'scripts/ci/clock-children.cjs';
 const CLOCK = 'scripts/ci/moved-clock.c';
 const OWN = ['scripts/ci/clock-tests.mjs', CHILDREN, CLOCK];
+/** Such a change needs every client machine: on three, 2027-01-01, the hours took over their 20 minutes. */
+export const runsEveryClockTest = (paths) => paths.some((path) => OWN.includes(path));
+
+const chicagoHour = (at) =>
+  Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(at)
+  );
 
 /** The hours, as UTC instants after `now`. Chicago and Pacific differ from UTC by date there. */
 export function moments(now) {
@@ -43,11 +54,22 @@ export function moments(now) {
   };
   return [
     { name: 'the evening in Chicago, already tomorrow in UTC', at: at(0, 30) },
+    // The product's own day ends here, and no hour stood at it until 2027-01-01: the favorite
+    // reminder test put an event 20 minutes ahead, which is tomorrow from 23:40 on, and stopped
+    // two client publications (alert 467027). 4:56 UTC in summer, 5:56 in winter.
+    {
+      name: 'the last minutes before midnight in Chicago',
+      at: [at(4, 56), at(5, 56)].find((time) => chicagoHour(time) === 23),
+    },
     { name: 'the last minutes before midnight Pacific in winter', at: at(7, 58, 30) },
     { name: 'the last minutes before midnight UTC', at: at(23, 58, 30) },
+    // The first hour of a UTC month, when "an hour ago" is last month's. Until
+    // 2026-12-31 this was 3:00 UTC on January 1 of the next year: a fixture that
+    // failed from midnight to 1:00 passed it, and the evening the UTC year turned
+    // it moved twelve months away, where fixed dates fail for being a year old.
     {
-      name: 'the last evening of the year in Chicago',
-      at: new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1, 3, 0)),
+      name: 'the last evening of the month in Chicago, the first minutes of the next in UTC',
+      at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 20)),
     },
     // A fixed date in a fixture, read by a page that takes the past 90 days.
     {
@@ -68,7 +90,7 @@ export const readsTheClock = (source) =>
  * failed for everybody at midnight on December 28.
  */
 export const startsADatabase = (source) =>
-  /\b(?:initdb|pg_ctl|PromoStory|scratchPostgres\w*)\b/.test(source);
+  /\b(?:initdb|pg_ctl|PromoStory|MoneyBook|scratchPostgres\w*)\b/.test(source);
 
 /**
  * A file keeps the real time it was written, whatever the clock says, so a test
@@ -89,7 +111,7 @@ export function everyClockTest(root) {
 
 /** The files to run: `changed` is null when every clock test is due. */
 export function chooseClockTests(root, changed) {
-  const every = changed === null || changed.some((path) => OWN.includes(path));
+  const every = changed === null || runsEveryClockTest(changed);
   const files = every ? everyClockTest(root) : changed.filter(isClientTest);
   return files
     .filter((path) => existsSync(join(root, path)))

@@ -135,12 +135,15 @@ async function main(){
    // main: a group ahead of this one merging mid-run must not change the set.
    const base=proof?.mergeGroup?.baseSha;
    if(/^[a-f0-9]{40}$/.test(base||'')&&base!==state.head){
-    const {fixedBaseMigrationFiles}=await import('./money-trigger-merge-group-files.mjs');
-    const changed=fixedBaseMigrationFiles(await api(`compare/${base}...${state.head}`));
+    // DEEP QUEUES (2026-12-31): the same tree reading as the producer, never a
+    // compare file list (capped at 300 files). A cut or unreadable tree throws.
+    const {readGroupMigrationFiles,assertTreeBlob}=await import('./money-trigger-merge-group-files.mjs');
+    const data=(q,a)=>api(q,'GET',undefined,a);
+    const changed=await readGroupMigrationFiles(data,base,state.head);
     const {readMigrationContent}=await import('./read-migration-content.mjs');
     const {sha256}=await import('./money-trigger-recovery.mjs');
     const read=[];
-    for(const p of changed.content)read.push(`${p}:${sha256(await readMigrationContent((q,a)=>api(q,'GET',undefined,a),p,state.head))}`);
+    for(const p of changed.content){const sql=await readMigrationContent(data,p,state.head);assertTreeBlob(changed,p,sql);read.push(`${p}:${sha256(sql)}`);}
     for(const p of changed.removed)read.push(`${p}:removed`);
     finalSet=read;
    }

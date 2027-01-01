@@ -70,6 +70,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { admission } from './helpers/ciShards';
 
 const ROOT = path.resolve(__dirname, '..');
 const MIGRATIONS = path.join(ROOT, 'supabase', 'migrations');
@@ -709,8 +710,9 @@ describe('Phase 4 remediation: it proves what it says, and says nothing CI does 
     expect(needs, 'the required check no longer needs the accounting job').toContain(
       'accounting_postgres'
     );
-    expect(SERVER).toContain('name: Server Engine (typecheck + tests)');
-    expect(SERVER).toMatch(/^ {4}if: always\(\)$/m);
+    expect(SERVER).toMatch(/^ {4}name: .*'Server Engine \(typecheck \+ tests\)' \}\}$/m);
+    // Not on the cancelled run of a draft, which reports no required name (2027-01-01).
+    expect(admission(SERVER.match(/^ {4}if: (.*)$/m)?.[1])).toBe('always()');
     expect(SERVER).toContain('ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}');
     expect(SERVER, 'the gate no longer fails on a bad accounting result').toContain('exit 1');
     // The header quotes the historical needs list; every job it claims must

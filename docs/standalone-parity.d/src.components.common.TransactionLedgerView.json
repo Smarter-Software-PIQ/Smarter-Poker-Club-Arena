@@ -1,0 +1,9 @@
+{
+  "path": "src/components/common/TransactionLedgerView.tsx",
+  "why": "Filters a ledger by union when one is given.",
+  "standaloneGets": "The same screen and the same data, read from its own club instead of a union.",
+  "asks": {
+    "scope.unionId": 1,
+    "unionId": 2
+  }
+}

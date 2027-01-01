@@ -1,3 +1,4 @@
+import { parseWeeklyCollection } from '../../src/utils/unionStatementBoard';
 import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -251,7 +252,7 @@ describe('Union Statements request identity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
     const csv = testState.downloadCsv.mock.calls[0][1] as string;
     expect(csv).toContain('weekly_collectible_before_advances_positive_club_owes');
-    expect(csv).toMatch(/150.25,120.25$/);
+    expect(csv).toMatch(/150.25,120.25,0.00,0.00$/);
   });
 
   it('renders explicit legacy payment uncertainty without hiding valid invoices or inventing zero', async () => {
@@ -1020,4 +1021,26 @@ describe('a credited invoice and an invoice with the cash and tournament split',
     );
     expect(screen.queryByText(/Cash And Tournament Player Split Was Not Recorded/)).toBeNull();
   });
+});
+
+it('credits sponsor principal once, separately from rakeback and advances', () => {
+  const row = {
+    players_won: -100,
+    rakeback_due: 20,
+    presettled: 5,
+    weekly_collection: {
+      version: 1,
+      basis: 'player_result_plus_rakeback',
+      player_win_loss: -100,
+      rakeback_credit: 20,
+      union_promo_credit: 85,
+      promo_credit_carried: 2,
+      net_before_advances: -7,
+      prior_advance_to_union: 5,
+      net_after_advances: -12,
+    },
+  };
+  expect(parseWeeklyCollection(row)?.net_after_advances).toBe(-12);
+  row.weekly_collection.union_promo_credit *= 2;
+  expect(() => parseWeeklyCollection(row)).toThrow(/reconcile/);
 });

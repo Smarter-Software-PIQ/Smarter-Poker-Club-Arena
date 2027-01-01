@@ -169,10 +169,45 @@ const allReady = (store: OpponentHudStore, family: HudFamily, n: number) => {
 };
 
 describe('opponent HUD boot: every family loads on its own chain', () => {
-  it('the production arming boots PLO4, PLO5 and NLH', () => {
+  it('the production arming boots PLO4, PLO5 and NLH, and adds PLO6 on its own chain when six-card shared record is kept', async () => {
     const w = world(productionShape(), BYTES);
     const store = boot(w);
     expect([...store.bootFamilies()].sort()).toEqual(['nlh', 'plo4', 'plo5']);
+
+    // Shown-jam reader alone also includes NLH in bootFamilies
+    const sjWorld = world(productionShape(), BYTES);
+    const sjStore = new OpponentHudStore(sjWorld.deps);
+    sjStore.setShownJamConsumer(true);
+    sjStore.setArmed(true);
+    expect([...sjStore.bootFamilies()].sort()).toEqual(['nlh', 'plo4', 'plo5']);
+
+    // With sixCardRecordOn and database keeping 'plo6', 'plo6' loads on its own independent chain without delaying PLO4/PLO5/NLH
+    const plo6User = '60000000-0000-4000-8000-000000000001';
+    const fourStored: Record<string, HudStoredRow[]> = {
+      ...productionShape(),
+      plo6: [
+        {
+          user_id: plo6User,
+          family: 'plo6',
+          version: 1,
+          hands: 12,
+          wm_ms: T0 - 3_600_000,
+          rev: 1,
+          profile: emptyHudProfile(plo6User, 'plo6'),
+        },
+      ],
+    };
+    const w4 = world(fourStored, { ...BYTES, plo6: 48_000 }, { hang: ['plo6'] });
+    w4.deps.storeFamilies = async () => ['plo6'];
+    const s4 = new OpponentHudStore(w4.deps);
+    s4.setOmahaConsumer(true);
+    s4.setNlhRiverConsumer(true);
+    s4.setSixCardRecordConsumer(true);
+    s4.setArmed(true);
+    await w4.drain();
+    expect([...s4.bootFamilies()].sort()).toEqual(['nlh', 'plo4', 'plo5', 'plo6']);
+    for (const f of FAMILIES) expect(allReady(s4, f, PRODUCTION[f].rows)).toBe(true);
+    expect(s4.ready(plo6User, 'plo6')).toBe(false);
   });
 
   it.each(FAMILIES.map((f) => [f]))(

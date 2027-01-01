@@ -10,6 +10,7 @@
  * - Agent assigns: credit limit → Sub-Agent
  */
 
+import { cutFixed } from '../utils/format';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { playerNumberForReferralId } from '../lib/referralId';
 import { readPresence } from '../lib/ownProfile';
@@ -482,7 +483,7 @@ class AgentServiceClass {
     const profileMap: Record<string, NameableProfile & { avatar_url?: string }> = {};
     if (allUserIds.size > 0) {
       const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', [...allUserIds]);
       if (profilesError) throw profilesError;
@@ -496,14 +497,16 @@ class AgentServiceClass {
       }
     }
 
-    return agents.map((agent) => ({
-      ...agent,
-      parentAgentName: agent.parentAgentId
-        ? playerDisplayName(profileMap[parentMap[agent.parentAgentId]])
-        : undefined,
-      displayName: playerDisplayName(profileMap[agent.userId]),
-      avatarUrl: profileMap[agent.userId]?.avatar_url,
-    }));
+    return agents
+      .filter((agent) => profileMap[agent.userId])
+      .map((agent) => ({
+        ...agent,
+        parentAgentName: agent.parentAgentId
+          ? playerDisplayName(profileMap[parentMap[agent.parentAgentId]])
+          : undefined,
+        displayName: playerDisplayName(profileMap[agent.userId]),
+        avatarUrl: profileMap[agent.userId]?.avatar_url,
+      }));
   }
 
   /**
@@ -532,7 +535,7 @@ class AgentServiceClass {
       const expectedProfile = new Set([agent.userId]);
       {
         const { data: profile, error: profileError } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .eq('id', agent.userId)
           .maybeSingle();
@@ -560,7 +563,7 @@ class AgentServiceClass {
           }
           const parentUserId = uuidValue(parentRow.user_id, 'parent.user_id');
           const { data: parentProfile, error: parentProfileError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .eq('id', parentUserId)
             .maybeSingle();
@@ -1115,7 +1118,7 @@ class AgentServiceClass {
       (async () => {
         try {
           const { data: profiles, error: profilesError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
             .in('id', userIds);
           if (profilesError) throw profilesError;
@@ -1124,7 +1127,7 @@ class AgentServiceClass {
           }
         } catch (e) {
           reportError(e, 'AgentService.map');
-          /* non-critical */
+          throw e;
         }
       })(),
       readPresence(userIds).catch((e) => {
@@ -1133,17 +1136,19 @@ class AgentServiceClass {
       }),
     ]);
 
-    return data.map((m) => ({
-      id: `${m.club_id}:${m.user_id}`,
-      userId: m.user_id,
-      displayName: playerDisplayName(profileMap[m.user_id]),
-      avatarUrl: profileMap[m.user_id]?.avatar_url,
-      role: m.role || 'player',
-      chipBalance: m.chip_balance || 0,
-      rakebackPercent: 0, // rakeback_percent column does not exist yet
-      joinedAt: m.joined_at,
-      isOnline: presence.get(m.user_id) === true,
-    }));
+    return data
+      .filter((m) => profileMap[m.user_id])
+      .map((m) => ({
+        id: `${m.club_id}:${m.user_id}`,
+        userId: m.user_id,
+        displayName: playerDisplayName(profileMap[m.user_id]),
+        avatarUrl: profileMap[m.user_id]?.avatar_url,
+        role: m.role || 'player',
+        chipBalance: m.chip_balance || 0,
+        rakebackPercent: 0, // rakeback_percent column does not exist yet
+        joinedAt: m.joined_at,
+        isOnline: presence.get(m.user_id) === true,
+      }));
   }
 
   // Assigning a player to an agent lives in UnionOpsService.assignPlayerToAgent(),
@@ -1465,6 +1470,6 @@ export const AgentService = new AgentServiceClass();
  * agent as "0.4%" on the Agent Team tree and the club page's agent list.
  */
 export function formatAgentRate(rate: number): string {
-  return `${(rate * 100).toFixed(1)}%`;
+  return `${cutFixed(rate * 100, 1)}%`;
 }
 export default AgentService;

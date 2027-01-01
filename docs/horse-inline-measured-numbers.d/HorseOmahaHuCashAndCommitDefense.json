@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaHuCashAndCommitDefense.ts",
+  "rules": {
+    "HU_OMAHA_CASH_MIN_SHAPE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_TOURNEY_COMMIT_MIN_EFFECTIVE_INVESTED": "design minimum voluntary effective-stack investment share (0.075, e.g. 2bb open at 25bb) entering tournament pot-limit 3-bet defense pricing"
+  }
+}

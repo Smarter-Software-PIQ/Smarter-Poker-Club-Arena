@@ -292,6 +292,10 @@ describe('the stale worktree pruner keeps a tree a process is using', () => {
     const idle = path.join(root, 'idle');
     g(repo, 'worktree', 'add', '-q', '--detach', busy, 'main');
     g(repo, 'worktree', 'add', '-q', '--detach', idle, 'main');
+    // Neither tree was made just now: the pruner also asks when HEAD last moved.
+    const long = new Date('2020-01-01T00:00:00Z');
+    for (const t of ['busy', 'idle'])
+      fs.utimesSync(path.join(repo, '.git/worktrees', t, 'logs/HEAD'), long, long);
     holdOpen(busy);
     const empty = path.join(root, 'empty');
     fs.mkdirSync(empty);

@@ -1,0 +1,5 @@
+{
+  "_owner": "fix/jackpot-pools-and-meter. Migration 20261230231616_a_jackpot_pool_is_read_once_and_retires_with_its_club: installed after merge through apply-merged-migration.",
+  "tables": [],
+  "functions": ["fn_bbj_read_pool_banks"]
+}

@@ -8,6 +8,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { drainFires, enableBrainTelemetry, withDecisionFireScope } from './BrainTelemetry.js';
 import { seedFastRandom } from './HorseEval.js';
@@ -375,23 +376,28 @@ describe('LAW: NLH cash Burls and Wave-2 parity options are cheap where they app
         decisionTimeMs: T0,
         holdemFacingBetIsTwoSidedAndRecencyPriced: false,
       };
-      const cost = measureRelativeCost(
-        () => {
-          for (const s of facingSpots) {
-            seedFastRandom(7);
-            HorseLogic.decide(s.hero, s.gs, 'balanced', {}, onOpts as never);
-          }
-        },
-        () => {
-          for (const s of facingSpots) {
-            seedFastRandom(7);
-            HorseLogic.decide(s.hero, s.gs, 'balanced', {}, offOpts as never);
-          }
-        },
-        { warmupRounds: 1, rounds: 3 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => {
+            for (const s of facingSpots) {
+              seedFastRandom(7);
+              HorseLogic.decide(s.hero, s.gs, 'balanced', {}, onOpts as never);
+            }
+          },
+          () => {
+            for (const s of facingSpots) {
+              seedFastRandom(7);
+              HorseLogic.decide(s.hero, s.gs, 'balanced', {}, offOpts as never);
+            }
+          },
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[holdemFacingBetIsTwoSidedAndRecencyPriced telemetry ${telemetry ? 'on' : 'off'}] ${facingSpots.length} decisions: on ${(cost.subjectMs / facingSpots.length).toFixed(2)} ms, off ${(cost.referenceMs / facingSpots.length).toFixed(2)} ms, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        medianCostLine(
+          `holdemFacingBetIsTwoSidedAndRecencyPriced telemetry ${telemetry ? 'on' : 'off'}`,
+          cost
+        )
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);
@@ -434,23 +440,28 @@ describe('LAW: NLH cash Burls and Wave-2 parity options are cheap where they app
         holdemTurnBluffIsPricedOnPeople: true,
         holdemCashAdaptationParityIsPriced: false,
       };
-      const cost = measureRelativeCost(
-        () => {
-          for (const s of paritySpots) {
-            seedFastRandom(19);
-            HorseLogic.decide(s.hero, s.gs, 'balanced', {}, onOpts as never);
-          }
-        },
-        () => {
-          for (const s of paritySpots) {
-            seedFastRandom(19);
-            HorseLogic.decide(s.hero, s.gs, 'balanced', {}, offOpts as never);
-          }
-        },
-        { warmupRounds: 1, rounds: 3 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => {
+            for (const s of paritySpots) {
+              seedFastRandom(19);
+              HorseLogic.decide(s.hero, s.gs, 'balanced', {}, onOpts as never);
+            }
+          },
+          () => {
+            for (const s of paritySpots) {
+              seedFastRandom(19);
+              HorseLogic.decide(s.hero, s.gs, 'balanced', {}, offOpts as never);
+            }
+          },
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[holdemCashAdaptationParityIsPriced telemetry ${telemetry ? 'on' : 'off'}] ${paritySpots.length} decisions: on ${(cost.subjectMs / paritySpots.length).toFixed(2)} ms, off ${(cost.referenceMs / paritySpots.length).toFixed(2)} ms, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        medianCostLine(
+          `holdemCashAdaptationParityIsPriced telemetry ${telemetry ? 'on' : 'off'}`,
+          cost
+        )
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);

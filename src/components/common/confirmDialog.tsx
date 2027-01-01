@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  confirmDialog — Promise-based imperative confirmation
@@ -17,8 +18,23 @@
  * (often very large) page components.
  */
 
-import { useEffect, useState } from 'react';
-import { ConfirmModal } from './ConfirmModal';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { importWithRetry, lazyWithRetry } from '../../utils/lazyWithRetry';
+import type { ConfirmModal as ConfirmModalType } from './ConfirmModal';
+
+/**
+ * THE QUEUE IS IN THE FIRST DOWNLOAD, THE DRAWING IS NOT (2026-12-31). ConfirmHost is mounted from
+ * the first render, so a question is never refused for want of a host. The window it draws is
+ * fetched right after the first screen and is drawn without a wait once it is here. If it cannot
+ * load, lazyWithRetry retries and then recovers the page; the question stays unanswered, never yes.
+ */
+let ReadyModal: typeof ConfirmModalType | null = null;
+const loadModal = () =>
+  import('./ConfirmModal').then((m) => {
+    ReadyModal = m.ConfirmModal;
+    return { default: m.ConfirmModal };
+  });
+const LateModal = lazyWithRetry(loadModal);
 
 export interface ConfirmOptions {
   title?: string;
@@ -26,28 +42,38 @@ export interface ConfirmOptions {
   confirmText?: string;
   cancelText?: string;
   variant?: 'default' | 'danger';
+  /** Optional countdown in seconds before the Confirm button unlocks. */
+  cooldownSeconds?: number;
+  /** Optional third action button label (used by confirmDialogChoice). */
+  extraActionLabel?: string;
 }
+
+export type ConfirmChoice = 'confirm' | 'extra' | 'cancel';
 
 interface ConfirmRequest {
   id: number;
   opts: ConfirmOptions;
-  resolve: (value: boolean) => void;
+  resolve: (value: ConfirmChoice) => void;
 }
 
 // Module-level bridge between the imperative API and the mounted host.
 let enqueue: ((req: ConfirmRequest) => void) | null = null;
 let counter = 0;
 
+/** Returns true when <ConfirmHost /> is mounted at the app root. */
+export function isConfirmHostMounted(): boolean {
+  return enqueue !== null;
+}
+
 /**
- * Show a themed confirmation dialog. Resolves true on confirm, false otherwise.
- * If the host isn't mounted yet (shouldn't happen in-app), resolves false rather
- * than falling back to the native dialog we're intentionally replacing.
+ * Show a themed confirmation dialog with an optional third action (e.g.
+ * "Skip Duplicates & Send Rest"). Resolves 'confirm', 'extra', or 'cancel'.
  */
-export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
+export function confirmDialogChoice(opts: ConfirmOptions): Promise<ConfirmChoice> {
   return new Promise((resolve) => {
     if (!enqueue) {
-      console.warn('[confirmDialog] ConfirmHost not mounted - resolving false');
-      resolve(false);
+      console.warn('[confirmDialog] ConfirmHost not mounted - resolving cancel');
+      resolve('cancel');
       return;
     }
     enqueue({ id: ++counter, opts, resolve });
@@ -55,39 +81,87 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
 }
 
 /**
+ * Show a themed confirmation dialog. Resolves true on confirm, false otherwise.
+ * If the host isn't mounted yet (shouldn't happen in-app), resolves false rather
+ * than falling back to the native dialog we're intentionally replacing.
+ */
+export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
+  return confirmDialogChoice(opts).then((choice) => choice === 'confirm');
+}
+
+/**
  * Mount ONCE at the app root. Renders the active confirm and drains the queue.
  */
 export function ConfirmHost() {
   const [queue, setQueue] = useState<ConfirmRequest[]>([]);
+  const queueRef = useRef<ConfirmRequest[]>([]);
 
   useEffect(() => {
-    enqueue = (req: ConfirmRequest) => setQueue((q) => [...q, req]);
+    enqueue = (req: ConfirmRequest) => {
+      queueRef.current = [...queueRef.current, req];
+      setQueue(queueRef.current);
+    };
     return () => {
       enqueue = null;
+      const pending = queueRef.current;
+      queueRef.current = [];
+      for (const req of pending) {
+        req.resolve('cancel');
+      }
     };
+  }, []);
+
+  useEffect(() => {
+    // A failure here costs nothing: opening a question asks again, and that one recovers.
+    if (!ReadyModal) importWithRetry(loadModal).catch(() => undefined);
   }, []);
 
   const current = queue[0] || null;
 
-  const settle = (result: boolean) => {
-    setQueue((q) => {
-      const [head, ...rest] = q;
-      if (head) head.resolve(result);
-      return rest;
-    });
-  };
+  const settle = useCallback((result: ConfirmChoice) => {
+    const [head, ...rest] = queueRef.current;
+    if (!head) return;
+    queueRef.current = rest;
+    setQueue(rest);
+    head.resolve(result);
+  }, []);
+
+  const handleConfirm = useCallback(() => settle('confirm'), [settle]);
+  const handleCancel = useCallback(() => settle('cancel'), [settle]);
+  const handleExtra = useCallback(() => settle('extra'), [settle]);
+
+  // Chosen once per question: changing it while one is open would remount the window.
+  const drawn = useRef<{ id: number; Modal: typeof ConfirmModalType | typeof LateModal } | null>(
+    null
+  );
+  if (!current) {
+    drawn.current = null;
+    return null;
+  }
+  if (drawn.current?.id !== current.id)
+    drawn.current = { id: current.id, Modal: ReadyModal ?? LateModal };
+  const { Modal } = drawn.current;
 
   return (
-    <ConfirmModal
-      isOpen={!!current}
-      title={current?.opts.title}
-      message={current?.opts.message || ''}
-      confirmText={current?.opts.confirmText}
-      cancelText={current?.opts.cancelText}
-      variant={current?.opts.variant}
-      onConfirm={() => settle(true)}
-      onCancel={() => settle(false)}
-    />
+    <Suspense fallback={null}>
+      <Modal
+        key={current.id}
+        isOpen
+        title={current.opts.title}
+        message={current.opts.message || ''}
+        confirmText={current.opts.confirmText}
+        cancelText={current.opts.cancelText}
+        variant={current.opts.variant}
+        cooldownSeconds={current.opts.cooldownSeconds}
+        extraAction={
+          current.opts.extraActionLabel
+            ? { label: current.opts.extraActionLabel, onClick: handleExtra }
+            : undefined
+        }
+        onConfirm={handleConfirm}
+        onCancel={handleCancel}
+      />
+    </Suspense>
   );
 }
 

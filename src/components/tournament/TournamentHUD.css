@@ -12,7 +12,7 @@
 .table-page--tournament,
 .table-page--tournament > .table-page__stage {
   --sp-tdock-gap: calc(2px * var(--sp-table-menu-scale, 1) / var(--sp-desktop-fit-scale, 1));
-  --sp-tdock-clearance: var(--sp-tdock-gap);
+  --sp-tdock-clearance: calc(var(--sp-tdock-gap) + var(--sp-final-badge-h, 0px));
   --sp-action-reserve: calc(
     var(--sp-bottom-row-h, 96px) + var(--sp-tdock-clearance) + var(--sp-tdock-reserve)
   );
@@ -583,7 +583,7 @@
 @media (prefers-reduced-motion: reduce) {
   .tournament-dock,
   .tournament-dock * {
-    transition-duration: 1ms !important;
+    transition-duration: 0s !important;
   }
 }
 

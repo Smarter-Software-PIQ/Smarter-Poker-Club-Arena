@@ -119,7 +119,13 @@ CREATE TABLE fullsize.fee AS
     FROM fullsize.member m CROSS JOIN LATERAL generate_series(1, CASE WHEN m.busy THEN 1500 WHEN m.horse THEN 30 ELSE 2 END) n
    ORDER BY random();
 INSERT INTO rake_attributions (hand_id, player_id, club_id, rake_amount, weighted_rake_credit, created_at)
-  SELECT hand, player, fullsize.id('club'), 2, 2, at FROM fullsize.fee;
+  -- The four payoff accounts have 45 spent credits of 40 plus one open 25.
+  -- 1,500 fees of 5 cover their cumulative 7,300 requirement. Keep the same
+  -- hands, dates, clocks and histories for both sides of the comparison.
+  SELECT hand, player, fullsize.id('club'), fee, fee, at
+    FROM fullsize.fee
+    CROSS JOIN LATERAL (SELECT CASE WHEN player IN (fullsize.u(101), fullsize.u(102), fullsize.u(103), fullsize.u(104))
+                                    THEN 5 ELSE 2 END AS fee) credit;
 INSERT INTO ca_promo_cash_hand_clocks (hand_id, table_id, hand_number, accepted_at)
   SELECT hand, fullsize.id('cash'), 1000 + row_number() OVER (), at FROM fullsize.fee;
 
@@ -208,6 +214,22 @@ INSERT INTO engine_tournament_leases (tournament_id, instance_id, lease_generati
 INSERT INTO smarter_private.f06_hand_permits (custody_id, permit_id, tournament_id, table_id, lifecycle, hand_number, generation)
   SELECT fullsize.id('custody'), fullsize.id('permit' || tbl), event, fullsize.id(k || tbl), 1, 2000000 + tbl, fullsize.id('lease')
     FROM fullsize.chair WHERE k = 'rebuy' GROUP BY event, k, tbl;
+-- The generic fill repeats member keys with NULL dates. NULLS NOT DISTINCT
+-- collapses those rows below the sample needed to measure a leaderboard read.
+DO $sample$
+DECLARE inserted integer;
+BEGIN
+  INSERT INTO public.member_record_daily_facts
+    (club_id, user_id, played_on, game_variant, is_mtt, hands, wins, vpip_hands, pfr_hands)
+    SELECT fullsize.id('club'), m.id, current_date - d, 'nlh', false,
+           100, 10, 20 + m.g % 30, 10 + m.g % 10
+      FROM fullsize.member m CROSS JOIN generate_series(0, 3) d;
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+  IF inserted < 4000 THEN
+    RAISE EXCEPTION 'Insufficient daily member records for leaderboard measurements: %', inserted;
+  END IF;
+END $sample$;
+
 CALL fullsize.bulk(false);
 
 -- The request the engine sends for one hand: the first chair wins p_won from the second.

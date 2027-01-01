@@ -155,6 +155,25 @@ describe('a pause arriving during prepared-hand rest', () => {
     }
   });
 
+  it.each([
+    { budget: 2, dealt: 1, allowed: true },
+    { budget: 2, dealt: 2, allowed: false },
+    { budget: 0, dealt: 0, allowed: false },
+    { budget: null, dealt: 300, allowed: true },
+  ])(
+    'enforces the final deal at the dealer boundary ($budget, $dealt)',
+    async ({ budget, dealt, allowed }) => {
+      const { engine } = loopAtRest(() => {});
+      engine.riverCertificationLimit = budget;
+      engine.handsDealtThisSession = dealt;
+      engine.handCount = 63688957;
+      await engine.dealingLoop();
+      expect(engine.dealHand).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      expect(engine.adminPauseLock).toBe(!allowed);
+      if (!allowed) expect(engine.sleep).toHaveBeenCalledWith(3000);
+    }
+  );
+
   it('honors an operator pause before dealing', async () => {
     const { engine } = loopAtRest((e) => e.adminPause());
     await engine.dealingLoop();

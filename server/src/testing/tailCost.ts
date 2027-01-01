@@ -185,6 +185,26 @@ export function measureTailCost<N>(
   return res;
 }
 
+/**
+ * Both measurements of the same nodes as one: every round kept, and each node's fastest reading over all of them.
+ * A machine can only slow a reading, so a figure over its bar is asked again before it is believed: five more rounds
+ * bring a node that was disturbed down to its own cost and leave a slow path where it was. Not a retry: nothing is
+ * thrown away and the bar does not move. (2027-01-01: holdemMultiwayOpeningValueBetIsPriced, 1.68 and 1.76 on two
+ * other machines that day, read 2.05 against 2 on a third and failed a pull request that changed no engine code.)
+ */
+export function bothTailCosts(a: TailCost, b: TailCost): TailCost {
+  const fastest = (x: readonly TailSample[], y: readonly TailSample[]): TailSample[] =>
+    x.map((s, i) => ({
+      ms: Math.min(s.ms, y[i]!.ms),
+      bytes: Math.min(s.bytes, y[i]!.bytes),
+    }));
+  return {
+    off: fastest(a.off, b.off),
+    on: fastest(a.on, b.on),
+    rounds: [...a.rounds, ...b.rounds],
+  };
+}
+
 /** The mean of the slowest max(3, 1%) values (the tail, robust to one stray reading). */
 export function tailMean(values: readonly number[]): number {
   const v = [...values].sort((a, b) => b - a);

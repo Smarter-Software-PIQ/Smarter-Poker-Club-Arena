@@ -1,0 +1,3 @@
+# server/src/benchmark/aReplayedTournamentDecisionReachesThePrizeStep.law.test.ts
+
+A replayed tournament decision reaches the prize arbiter and answers or refuses there as the live one did. The replayed state holds the pots by the engine's own calculation, side pots included; they are made again when the seats' ids change; a player the decision record names as sitting out is marked; and a cash node is unchanged. Held on 24 recorded decisions chosen by hash inside each class of what the live step did. Guards the Dec 28 finding that every tournament replay ran without the step (docs/horse-root-causes.d/a-replayed-tournament-decision-had-no-pots.md).

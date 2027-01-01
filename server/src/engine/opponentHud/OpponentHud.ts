@@ -59,6 +59,8 @@ export const HUD_K_MIN = 2;
 export const HUD_K_MAX = 400;
 /** L2 recall cells shipped per opponent (most observed first); L0 cells are all shipped, L1 for the current street */
 export const HUD_PACKET_MAX_FINE_CELLS = 24;
+/** Postflop big-bet polarity threshold: wagers of at least 65% of the pot (>= 0.65) vs small and medium wagers. */
+export const HUD_BIG_BET_POT_RATIO = 0.65;
 
 /** stat -> [prior p, k] */
 export type HudPriors = Record<string, [number, number]>;
@@ -142,11 +144,11 @@ export function buildHudPacketOpponent(
     ? { hands: p.hands, eff, rc, lc }
     : { hands: p.hands, eff, rc };
   if (p.xc) {
-    // the decision street's exact counters only (preflop: the pf.* table-size split, pf.lr, pf.bvo)
+    // the decision street's exact counters plus preflop pf.* counters so postflop shared reads retain raw vs 7d tiers
     const prefix = street === 'preflop' ? 'pf.' : `${street[0]}.`;
     const xc: Record<string, number> = {};
     for (const k of Object.keys(p.xc).sort())
-      if (k.startsWith(prefix) && p.xc[k] > 0) xc[k] = p.xc[k];
+      if ((k.startsWith(prefix) || k.startsWith('pf.')) && p.xc[k] > 0) xc[k] = p.xc[k];
     out.xc = xc;
   }
   if (p.ses) {
@@ -254,6 +256,264 @@ export function decisionHudOpponent(
   if (!installed || installed.family !== family) return undefined;
   const o = installed.opp[opponentId];
   return o ? { eff: o.eff, lc: o.lc } : undefined;
+}
+
+const POST_KEYS = ['f', 't', 'r'] as const;
+const POLARITY_PLAYERS = ['hu', 'mw'] as const;
+const POLARITY_LINES = ['stab', 'lead'] as const;
+const BSZ_BANDS = ['s', 'm', 'l', 'o'] as const;
+
+function validPair(c: HudCount | undefined): readonly [number, number] {
+  if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1]) || !(c[0] > 0))
+    return [0, 0];
+  return [c[0], Math.min(c[0], Math.max(0, c[1]))];
+}
+
+/**
+ * Deduplicated postflop bet-size counts on one street from `bsz.{s,m,l,o}` (each wager increments `opps` on all four
+ * bands, so denominator is max band opps or sum of hits, never sum of band opps). `big` counts `l` + `o` (>= 75% pot),
+ * plus `m` when all bets sit in `m` and `stabsz` establishes average wager >= 65% pot.
+ */
+function streetBszPolarity(
+  counts: Readonly<Record<string, HudCount>> | undefined,
+  sk: (typeof POST_KEYS)[number]
+): readonly [number, number] {
+  if (!counts) return [0, 0];
+  let maxOpps = 0;
+  let sumHits = 0;
+  const hitsByBand: Record<(typeof BSZ_BANDS)[number], number> = { s: 0, m: 0, l: 0, o: 0 };
+  for (const b of BSZ_BANDS) {
+    const [n, h] = validPair(counts[`${sk}.bsz.${b}`]);
+    if (n > maxOpps) maxOpps = n;
+    hitsByBand[b] = h;
+    sumHits += h;
+  }
+  const opps = Math.max(maxOpps, sumHits);
+  if (!(opps > 0)) return [0, 0];
+  let big = hitsByBand.l + hitsByBand.o;
+  if (hitsByBand.m > 0 && hitsByBand.s === 0 && big === 0) {
+    const stabHu = validPair(counts[`${sk}.stab.hu`])[1];
+    const stabMw = validPair(counts[`${sk}.stab.mw`])[1];
+    const szHu = validPair(counts[`${sk}.stabsz.hu`])[1];
+    const szMw = validPair(counts[`${sk}.stabsz.mw`])[1];
+    const stabBets = stabHu + stabMw;
+    const ratioSum = 2 * (szHu + szMw);
+    if (stabBets > 0 && ratioSum / stabBets >= HUD_BIG_BET_POT_RATIO - 1e-6) {
+      big += hitsByBand.m;
+    }
+  }
+  return [opps, Math.min(opps, big)];
+}
+
+/**
+ * Exact first-wager size-bin polarity on street `sk` from `xc` (`<s>.fw.<stab|lead>.<hu|mw>.b00..b13`).
+ * Bins b00..b07 (<= 0.565 pot) are < 65% pot; bins b09..b13 (> 0.656 pot) are >= 65% pot; bin b08 ((0.565, 0.656])
+ * contains 0.65 (65% pot) and is disambiguated for stabs via `stabsz` when all stabs sit in b08.
+ */
+function streetXcFirstWagerPolarity(
+  xc: Readonly<Record<string, number>> | undefined,
+  lc: Readonly<Record<string, HudCount>> | undefined,
+  eff: Readonly<Record<string, HudCount>> | undefined,
+  sk: (typeof POST_KEYS)[number]
+): readonly [total: number, big65: number, big75: number] {
+  if (!xc) return [0, 0, 0];
+  let totalBets = 0;
+  let bigBets = 0;
+  let big75Bets = 0;
+  for (const ln of POLARITY_LINES) {
+    for (const pl of POLARITY_PLAYERS) {
+      let cellTotal = 0;
+      let cellLow = 0;
+      let cellB08 = 0;
+      let cellHigh = 0;
+      for (let i = 0; i < HUD_FW_BINS; i++) {
+        const v = xc[`${sk}.fw.${ln}.${pl}.b${String(i).padStart(2, '0')}`] ?? 0;
+        if (!(v > 0)) continue;
+        cellTotal += v;
+        if (i < 8) cellLow += v;
+        else if (i === 8) cellB08 += v;
+        else cellHigh += v;
+      }
+      if (!(cellTotal > 0)) continue;
+      totalBets += cellTotal;
+      bigBets += cellHigh;
+      big75Bets += cellHigh;
+      if (cellB08 > 0) {
+        if (ln === 'stab' && cellLow === 0 && cellHigh === 0) {
+          const szPair = lc?.[`${sk}.stabsz.${pl}`] ?? eff?.[`${sk}.stabsz.${pl}`];
+          const szHits = validPair(szPair)[1];
+          if (szHits > 0) {
+            const avgRatio = (2 * szHits) / cellB08;
+            if (avgRatio >= HUD_BIG_BET_POT_RATIO - 1e-6) bigBets += cellB08;
+          } else {
+            bigBets += cellB08;
+          }
+        } else {
+          bigBets += cellB08;
+        }
+      }
+    }
+  }
+  return [totalBets, Math.min(totalBets, bigBets), Math.min(totalBets, big75Bets)];
+}
+
+/**
+ * Postflop bet-size polarity counts (`>= 65%` pot vs small/medium bets) for `opponentId` from the installed packet:
+ *  - `raw`: exact street `xc` first-wager bins (>= 65% pot) where present, plus any non-opening raises on that street
+ *  - `blended`: 7-day recency-blended `eff` bet-size counts across postflop streets (aligned with exact `xc` on raw-only streets)
+ *  - `session` / `live`: live-session `ss.st` bet-size counts when `atMs` is within `HUD_SESSION_GAP_MS` of `ss.at`.
+ * Pure read; never throws.
+ */
+export function hudBigBetShareCounts(
+  opponentId: string,
+  family: HudFamily,
+  atMs: number
+): {
+  raw: readonly [number, number];
+  blended: readonly [number, number];
+  session: readonly [number, number];
+  live: boolean;
+} | null {
+  try {
+    const o = installed && installed.family === family ? installed.opp[opponentId] : undefined;
+    if (!o) return null;
+    let rawOpps = 0;
+    let rawBig = 0;
+    let blendedOpps = 0;
+    let blendedBig = 0;
+    for (const sk of POST_KEYS) {
+      const [xcOpps, xcBig, xcBig75] = streetXcFirstWagerPolarity(o.xc, o.lc, o.eff, sk);
+      const [lcOpps, lcBig] = streetBszPolarity(o.lc, sk);
+      const [effOpps, effBig] = streetBszPolarity(o.eff, sk);
+      if (xcOpps > 0) {
+        // `xc` counts unopened first wagers (stab + lead); `bsz` (in `lc` or undecayed `eff`) counts all wagers
+        // including raises. Add any raises beyond `xcOpps` without double-counting first wagers.
+        const bszSourceOpps =
+          lcOpps > 0 ? lcOpps : Math.round(effOpps) >= xcOpps ? Math.round(effOpps) : 0;
+        const bszSourceBig =
+          lcOpps > 0 ? lcBig : Math.round(effOpps) >= xcOpps ? Math.round(effBig) : 0;
+        const extraRaiseOpps = Math.max(0, bszSourceOpps - xcOpps);
+        const extraRaiseBig = Math.min(extraRaiseOpps, Math.max(0, bszSourceBig - xcBig75));
+        rawOpps += xcOpps + extraRaiseOpps;
+        rawBig += xcBig + extraRaiseBig;
+      } else if (lcOpps > 0) {
+        rawOpps += lcOpps;
+        rawBig += lcBig;
+      }
+      if (effOpps > 0) {
+        const b08BigDelta = Math.max(0, xcBig - xcBig75);
+        blendedOpps += effOpps;
+        blendedBig += Math.min(effOpps, effBig + b08BigDelta);
+      } else if (xcOpps > 0) {
+        blendedOpps += xcOpps;
+        blendedBig += xcBig;
+      }
+    }
+    const ss = o.ss;
+    const live =
+      !!ss && Number.isFinite(atMs) && atMs >= ss.at - 60_000 && atMs - ss.at <= HUD_SESSION_GAP_MS;
+    let sesOpps = 0;
+    let sesBig = 0;
+    if (ss && live) {
+      for (const sk of POST_KEYS) {
+        const [sN, sH] = streetBszPolarity(ss.st, sk);
+        sesOpps += sN;
+        sesBig += sH;
+      }
+    }
+    return {
+      raw: [rawOpps, Math.min(rawOpps, rawBig)] as const,
+      blended: [blendedOpps, Math.min(blendedOpps, blendedBig)] as const,
+      session: [sesOpps, Math.min(sesOpps, sesBig)] as const,
+      live,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Postflop fold-to-big-bet counts (`[f,t,r].fb.bg.[hu,mw]`) from the installed packet (`raw`, `blended`, `session`).
+ * Pure read; never throws.
+ */
+export function hudFoldToBigBetCounts(
+  opponentId: string,
+  family: HudFamily,
+  atMs: number
+): {
+  raw: readonly [number, number];
+  blended: readonly [number, number];
+  session: readonly [number, number];
+  live: boolean;
+} | null {
+  try {
+    const o = installed && installed.family === family ? installed.opp[opponentId] : undefined;
+    if (!o) return null;
+    const keys = POST_KEYS.flatMap((s) => POLARITY_PLAYERS.map((pl) => `${s}.fb.bg.${pl}`));
+    let rawN = 0;
+    let rawH = 0;
+    let effN = 0;
+    let effH = 0;
+    for (const k of keys) {
+      const [ln, lh] = validPair(o.lc?.[k]);
+      rawN += ln;
+      rawH += lh;
+      const [en, eh] = validPair(o.eff?.[k]);
+      effN += en;
+      effH += eh;
+    }
+    const ses = hudSessionKeysRecord(opponentId, family, keys, atMs);
+    return {
+      raw: [rawN, Math.min(rawN, rawH)] as const,
+      blended: [effN, Math.min(effN, effH)] as const,
+      session: ses ? ses.session : ([0, 0] as const),
+      live: ses?.live ?? false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Postflop check-raise counts (`[f,t,r].xr`) from the installed packet (`raw`, `blended`, `session`).
+ * Pure read; never throws.
+ */
+export function hudCheckRaiseCounts(
+  opponentId: string,
+  family: HudFamily,
+  atMs: number
+): {
+  raw: readonly [number, number];
+  blended: readonly [number, number];
+  session: readonly [number, number];
+  live: boolean;
+} | null {
+  try {
+    const o = installed && installed.family === family ? installed.opp[opponentId] : undefined;
+    if (!o) return null;
+    const keys = POST_KEYS.map((s) => `${s}.xr`);
+    let rawN = 0;
+    let rawH = 0;
+    let effN = 0;
+    let effH = 0;
+    for (const k of keys) {
+      const [ln, lh] = validPair(o.lc?.[k]);
+      rawN += ln;
+      rawH += lh;
+      const [en, eh] = validPair(o.eff?.[k]);
+      effN += en;
+      effH += eh;
+    }
+    const ses = hudSessionKeysRecord(opponentId, family, keys, atMs);
+    return {
+      raw: [rawN, Math.min(rawN, rawH)] as const,
+      blended: [effN, Math.min(effN, effH)] as const,
+      session: ses ? ses.session : ([0, 0] as const),
+      live: ses?.live ?? false,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface HudRead {
@@ -750,6 +1010,48 @@ export function hudSessionRecord(
       prior: { n: n - ss.n, f: f - ss.f },
       live: true,
     };
+  } catch {
+    return null;
+  }
+}
+/**
+ * Live-session `[opportunities, hits]` summed over `keys` from the installed packet's `ss.st` map
+ * when `atMs` lies within `HUD_SESSION_GAP_MS` of `ss.at`. Returns `live: false` with `[0, 0]` once
+ * the session gap has elapsed or when `ss` is absent; returns `null` when no matching packet or
+ * opponent entry is installed. Pure read; never throws.
+ */
+export function hudSessionKeysRecord(
+  opponentId: string,
+  family: HudFamily,
+  keys: readonly string[],
+  atMs: number
+): {
+  session: readonly [number, number];
+  live: boolean;
+} | null {
+  try {
+    const o = installed && installed.family === family ? installed.opp[opponentId] : undefined;
+    if (!o || !Array.isArray(keys)) return null;
+    const ss = o.ss;
+    const live =
+      !!ss && Number.isFinite(atMs) && atMs >= ss.at - 60_000 && atMs - ss.at <= HUD_SESSION_GAP_MS;
+    if (!ss || !live) return { session: [0, 0] as const, live: false };
+    let opps = 0;
+    let hits = 0;
+    for (const k of keys) {
+      const c = ss.st?.[k];
+      if (
+        Array.isArray(c) &&
+        Number.isFinite(c[0]) &&
+        Number.isFinite(c[1]) &&
+        c[0] > 0 &&
+        c[1] >= 0
+      ) {
+        opps += c[0];
+        hits += Math.min(c[0], c[1]);
+      }
+    }
+    return { session: [opps, hits] as const, live: true };
   } catch {
     return null;
   }

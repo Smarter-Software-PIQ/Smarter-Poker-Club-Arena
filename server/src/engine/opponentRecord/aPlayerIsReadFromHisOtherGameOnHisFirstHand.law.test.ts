@@ -160,18 +160,42 @@ describe('bar G: his first hand in a game is read from his record in his other g
         ).toEqual(people);
       }
   });
+  /**
+   * Nodes where the Horse's own bar already called a heads-up Omaha cash tiny bet (under 0.15 of pot and stack):
+   * tokenCallBarCallStandsInOmahaCash keeps the bar's call before omahaFacingBetEvRule runs OWF or writes any
+   * owf2_* receipt. Listed explicitly (never silently dropped): proved silent with tokenCallPrice on and still
+   * reading his other game with tokenCallPrice: false.
+   */
+  const TINY_PRICE_BAR_CALLS = new Set(['plo4-turn-bet-l2f']);
   const applicable = FIX.nodes.filter((n) => n.expect !== 'untouched');
   it('the real nodes cover PLO4, PLO5, NLH and Lightning', () => {
     for (const g of ['plo4', 'plo5', 'nlh'])
       expect(
-        applicable.some((n) => n.game === g),
+        applicable.some((n) => n.game === g && !TINY_PRICE_BAR_CALLS.has(n.tag)),
         g
       ).toBe(true);
-    expect(applicable.some((n) => n.lightning)).toBe(true);
+    expect(applicable.some((n) => n.lightning && !TINY_PRICE_BAR_CALLS.has(n.tag))).toBe(true);
   });
   for (const n of applicable)
     it(`${n.tag}: first decision in ${n.game} with a record only in ${OTHER[n.game]}`, () => {
       const on = { ...PROD, [OPTION]: true };
+      if (TINY_PRICE_BAR_CALLS.has(n.tag)) {
+        const guarded = run(n, { [OTHER[n.game]]: bluffer(200) }, on);
+        expect(guarded.kinds).toEqual(['call']);
+        expect(owf2(guarded.receipts)).toEqual({});
+        const unguarded = run(
+          n,
+          { [OTHER[n.game]]: bluffer(200) },
+          { ...on, tokenCallPrice: false }
+        );
+        expect(
+          unguarded.receipts.owf2_evidence_other_game ?? 0,
+          JSON.stringify(owf2(unguarded.receipts))
+        ).toBeGreaterThan(0);
+        expect(unguarded.receipts.owf2_evidence_people ?? 0).toBe(0);
+        expect(unguarded.receipts.owf2_evidence_own_shown ?? 0).toBe(0);
+        return;
+      }
       const other = run(n, { [OTHER[n.game]]: bluffer(200) }, on);
       // read from his other game: the evidence receipt names it, never people's
       expect(

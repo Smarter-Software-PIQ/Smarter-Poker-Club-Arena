@@ -1,0 +1,27 @@
+{
+  "source": "src/engine/HorseOmahaSharedAggressorWidth.ts",
+  "rules": {
+    "OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION": "upper bound (2.2x) on arriving value-width expansion against a wide shared-memory aggressor",
+    "OMAHA_SHARED_AGGRESSOR_MIN_EXPANSION": "lower bound (0.62x) on arriving value-width contraction against a selective low-aggression shared-memory bettor",
+    "OMAHA_SHARED_AGGRESSOR_MAX_BLUFF_MULT": "upper bound (1.8x) on bluff-share multiplier derived from shared-memory aggressor width expansion",
+    "OMAHA_SHARED_AGGRESSOR_MIN_BLUFF_MULT": "lower bound (0.5x) on bluff-share multiplier derived from shared-memory aggressor width contraction",
+    "OMAHA_SHARED_AGGRESSOR_WIDE_THRESHOLD": "minimum width expansion ratio (1.25x) classifying an aggressor as wide for non-nut raise-to-call protection",
+    "OMAHA_SHARED_AGGRESSOR_SELECTIVE_THRESHOLD": "maximum width contraction ratio (0.86x) classifying a bettor as selective / value-dense",
+    "OMAHA_SHARED_PF_PFR_PRIOR_CASH": "baseline PFR shrinkage anchor (0.18) handed to decisionOpponentKnowledge for PLO4/5 cash preflop opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_PFR_PRIOR_TOURNEY": "baseline PFR shrinkage anchor (0.19) handed to decisionOpponentKnowledge for PLO4/5 tournament preflop opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_PFR_PRIOR_PLO6_CASH": "baseline PFR shrinkage anchor (0.22) handed to decisionOpponentKnowledge for PLO6 cash preflop opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_PFR_PRIOR_PLO6_TOURNEY": "baseline PFR shrinkage anchor (0.20) handed to decisionOpponentKnowledge for PLO6 tournament preflop opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_VPIP_PRIOR_PLO45": "baseline VPIP shrinkage anchor (0.38) handed to decisionOpponentKnowledge for PLO4/5 shared-memory limper/opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_CASH": "baseline VPIP shrinkage anchor (0.56) handed to decisionOpponentKnowledge for PLO6 cash shared-memory limper/opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_TOURNEY": "baseline VPIP shrinkage anchor (0.52) handed to decisionOpponentKnowledge for PLO6 tournament shared-memory limper/opener profiling (inactive when tier === 'prior')",
+    "OMAHA_SHARED_PF_TIGHT_PFR_SHARE": "maximum PFR share (0.62 of prior) classifying an Omaha opener's raising range as selective / premium-weighted",
+    "OMAHA_SHARED_PF_WIDE_PFR_MULT": "minimum PFR multiplier (1.90x prior) classifying an Omaha opener's raising range as credibly wide / maniac",
+    "OMAHA_SHARED_PF_MIN_Z": "minimum z-score (1.75) required before shared-memory tight opener tightening or loose-passive limper isolation engages",
+    "OMAHA_SHARED_PF_WIDE_MIN_Z": "minimum z-score (1.90) required before shared-memory wide opener defense engages",
+    "OMAHA_SHARED_PF_TIGHT_MIN_CALL_BUMP": "lower bound (0.03) on preflop call-threshold bump against a selective low-PFR Omaha opener",
+    "OMAHA_SHARED_PF_TIGHT_MAX_CALL_BUMP": "upper bound (0.09) on preflop call-threshold bump against an extreme low-PFR Omaha opener",
+    "OMAHA_SHARED_PF_LIMP_MIN_GAP": "minimum VPIP - PFR spread (0.30) classifying a high-VPIP Omaha limper as passive for wider isolation",
+    "OMAHA_SHARED_PF_LIMP_MAX_ISO_WIDEN": "upper bound (0.07) on isolation bar reduction against a verified loose-passive Omaha limper",
+    "aggrIndex": "design blend weights combining PFR, 3-bet, and bet-when-checked-to ratios into a normalized aggression index"
+  }
+}

@@ -39,6 +39,8 @@ export type AutoRepairStatus =
   | 'not_applicable';
 
 export interface GatePanelData {
+  fee_audit?: { checked_at: unknown; counts: unknown } | null;
+  overdue_criticals?: unknown;
   gate: {
     run_at: string;
     pass: boolean;
@@ -347,7 +349,7 @@ function normalizeGatePanel(value: unknown): GatePanelData {
     };
   }
 
-  if (!Array.isArray(row.supply_series) || row.supply_series.length > 48) {
+  if (!Array.isArray(row.supply_series)) {
     throw new Error('Burn-in chip supply series could not be verified');
   }
   const supplySeries = row.supply_series.map((value, index) => {
@@ -371,7 +373,7 @@ function normalizeGatePanel(value: unknown): GatePanelData {
     };
   });
 
-  if (!Array.isArray(row.diamond_series) || row.diamond_series.length > 48) {
+  if (!Array.isArray(row.diamond_series)) {
     throw new Error('Burn-in diamond supply series could not be verified');
   }
   const diamondSeries = row.diamond_series.map((value, index) => {
@@ -422,6 +424,18 @@ function normalizeGatePanel(value: unknown): GatePanelData {
     supply_series: supplySeries,
     diamond_series: diamondSeries,
     open_counts: openCounts,
+    ...(row.fee_audit === undefined
+      ? {}
+      : {
+          fee_audit:
+            row.fee_audit === null
+              ? null
+              : {
+                  checked_at: objectValue(row.fee_audit, 'Fee audit').checked_at,
+                  counts: objectValue(row.fee_audit, 'Fee audit').counts,
+                },
+          overdue_criticals: row.overdue_criticals,
+        }),
     generated_at: generatedAt,
   };
 }

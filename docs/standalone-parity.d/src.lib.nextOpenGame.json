@@ -1,0 +1,8 @@
+{
+  "path": "src/lib/nextOpenGame.ts",
+  "why": "Looks for the next open game across the union, or in the club.",
+  "standaloneGets": "The next open game in its own club.",
+  "asks": {
+    "origin.union_id": 1
+  }
+}

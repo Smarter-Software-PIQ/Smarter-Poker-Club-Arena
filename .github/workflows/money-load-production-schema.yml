@@ -1,0 +1,56 @@
+name: Money under load on production's schema
+
+# Production's own money functions over twenty connections for twenty seconds, with repeats and
+# killed sessions, on a schema-only copy; then every chip is counted. It runs when its files change.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/ci/money-load/**
+      - scripts/ci/test-money-load-on-production-schema.py
+      - .github/workflows/money-load-production-schema.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: money-load-production-schema-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    name: Money under load keeps every chip (PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17
+        run: |
+          set -euo pipefail
+          PG_PACKAGES="postgresql-17 postgresql-client-17" \
+            bash .github/actions/install-postgres-17/install.sh
+      - name: Fetch the newest capture of production's schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/actions/artifacts?name=window-rehearsal-schema&per_page=30" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "::error::COULD NOT TELL: no unexpired window-rehearsal-schema artifact exists"; exit 3
+          fi
+          mkdir -p "$RUNNER_TEMP/capture"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/capture/capture.zip"
+          unzip -q -o "$RUNNER_TEMP/capture/capture.zip" -d "$RUNNER_TEMP/capture"
+          test -s "$RUNNER_TEMP/capture/schema.dump"
+          echo "capture artifact $id"
+      - name: Move money, then count every chip
+        run: |
+          set -euo pipefail
+          npm ci --prefix scripts/ci/probes/chip-journal-atomicity/postgres-runtime --ignore-scripts --no-audit --no-fund
+          python3 -B scripts/ci/test-money-load-on-production-schema.py \
+            --dump "$RUNNER_TEMP/capture/schema.dump" \
+            --pg-module "$PWD/scripts/ci/probes/chip-journal-atomicity/postgres-runtime/node_modules/pg/lib/index.js"

@@ -26,6 +26,7 @@ import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
 import { withFrozenDecisionClock } from './testing/frozenDecisionClock.js';
 import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
+import { decisionBeforeLateAnswers } from './horseDecision/lateAnswer.js';
 import { horseDecisionReceiptRefusalForGates } from './horseDecision/responseValidation.js';
 import { qualifyHorseDecisionIndependently } from './horseDecision/replay/independentQualification.js';
 import {
@@ -38,7 +39,7 @@ import {
 } from './HorseHoldemTournamentRaiseDefence.spots.js';
 
 const BB = 100;
-type Node = Omit<RaiseDefenceSpotSpec, 'bb' | 'heroCards'>;
+type Node = Omit<RaiseDefenceSpotSpec, 'bb' | 'heroCards'> & { satOut?: number[] };
 const even = (seats: number[], bb: number, over: Record<number, number> = {}) =>
   Object.fromEntries(seats.map((s) => [s, (over[s] ?? bb) * BB]));
 const TWO = [1, 2];
@@ -98,6 +99,25 @@ const NODES: Node[] = [
     3,
     1
   ),
+  // the small blind first in, the big blind a seat the engine is acting for
+  {
+    ...node(
+      SIX,
+      1,
+      2,
+      even(SIX, 16),
+      [
+        [4, 'fold', 0],
+        [5, 'fold', 0],
+        [6, 'fold', 0],
+        [1, 'fold', 0],
+      ],
+      'bba',
+      60,
+      9
+    ),
+    satOut: [3],
+  },
   // six-handed in a field: first in, facing one open, an all-in, a re-raise
   ...(
     [
@@ -278,6 +298,21 @@ const NO_NODE_YET: ReadonlySet<string> = new Set(Object.keys(LISTS.noNodeYet));
 const NOT_TYPED_YET_AT_MOST = 16;
 /** Options whose decisions the live client would refuse, each with the reason. It may only shrink. */
 const KNOWN_REFUSED: ReadonlySet<string> = new Set(Object.keys(LISTS.knownRefused));
+/**
+ * Options that explicitly stand aside (`HorseLogic.firstInShoveNearTheMoneyFactor` one-owner gate)
+ * when a superseding owner is live in `docs/horse-option-switch-state.json`. Disabling active
+ * superseding owners while testing the option keeps its route-gate check non-vacuous after a
+ * successor goes ON, while coexistence with `PROD` untouched is also checked for zero refusals.
+ */
+const STANDS_ASIDE_WHEN_ON: Readonly<Record<string, readonly string[]>> = {
+  holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize: [
+    'nashPushFoldIcm',
+    'holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved',
+    'holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost',
+    'holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen',
+    'holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen',
+  ],
+};
 const SWITCH_ROWS = (
   JSON.parse(
     readFileSync(new URL('../../../docs/horse-option-switch-state.json', import.meta.url), 'utf8')
@@ -304,6 +339,7 @@ beforeAll(async () => {
 
 function decide(n: Node, heroCards: string, extra: Record<string, unknown>) {
   const { gs, player } = buildRaiseDefenceSpot({ ...n, bb: BB, heroCards });
+  for (const p of gs.players) if (n.satOut?.includes(p.seat)) p.is_sitting_out = true;
   const opts = {
     ...PROD,
     ...extra,
@@ -317,10 +353,17 @@ function decide(n: Node, heroCards: string, extra: Record<string, unknown>) {
     HorseLogic.decide(player, gs, BASE_STYLE as never, BASE_MODS as never, opts)
   );
   const either = [false, true];
+  // as the live client: an option that answered after the graph says so, and the checks read the decision before it
+  const late = decisionBeforeLateAnswers(d, {
+    player: snapshot.player,
+    gameState: snapshot.gameState,
+    optionMayBeOn: (o) => (opts as Record<string, unknown>)[o] === true,
+  });
   const refused =
+    late.refusal ??
     horsePhase6AttributionMismatch(d, snapshot as never) ??
     horseDecisionReceiptRefusalForGates(
-      d,
+      late.decision,
       gs.gameVariant,
       {
         player: snapshot.player,
@@ -375,18 +418,32 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
       const companions = Object.fromEntries(
         (option.shadowStage?.companions ?? []).map((c) => [c, true])
       );
-      // an option production already runs is compared with itself off
-      const own = Object.keys(companions).length > 0 || PROD[option.name] === true;
+      const standAsideOwners = STANDS_ASIDE_WHEN_ON[option.name] ?? [];
+      const hasStandAsideActive = standAsideOwners.some((o) => PROD[o] === true);
+      const standAsideOff = Object.fromEntries(standAsideOwners.map((o) => [o, false]));
+      // an option production already runs (or whose superseding owner is on) is compared with itself off
+      const own =
+        Object.keys(companions).length > 0 || hasStandAsideActive || PROD[option.name] === true;
       // an option that is silent on the grid is still run on a third of it: it may not be refused either
       const step = NO_NODE_YET.has(option.name) ? 3 : 1;
+      const baseExtra = hasStandAsideActive ? { ...standAsideOff, ...companions } : companions;
       let changed = 0;
       let refusedHere = 0;
       NODES.forEach((n, i) =>
         HANDS.forEach((h, j) => {
           if ((i + j) % step !== 0) return;
-          const on = decide(n, h, { ...companions, [option.name]: true });
-          const off = own ? decide(n, h, { ...companions, [option.name]: false }) : base[i][j];
+          const on = decide(n, h, { ...baseExtra, [option.name]: true });
+          const off = own ? decide(n, h, { ...baseExtra, [option.name]: false }) : base[i][j];
           if (on.answer !== off.answer || on.route !== off.route) changed++;
+          if (hasStandAsideActive && (i + j) % 3 === 0) {
+            const co = decide(n, h, { ...companions, [option.name]: true });
+            if (co.refused && !KNOWN_REFUSED.has(option.name) && refusedHere <= 3) {
+              refusedHere++;
+              refusals.push(
+                `${option.name} (coexisting): node ${i} ${h} ${co.answer} ${co.route}: ${co.refused}`
+              );
+            }
+          }
           if (!on.refused) return;
           refusedHere++;
           if (!KNOWN_REFUSED.has(option.name) && refusedHere <= 3)

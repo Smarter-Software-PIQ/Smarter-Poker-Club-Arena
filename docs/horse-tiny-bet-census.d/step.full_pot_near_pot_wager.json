@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a bet or a raise only: it sets its size",
+  "file": "HorseRiverNuts.ts",
+  "fn": "fullPotNearPotWager",
+  "quote": "(decision.action !== 'bet' && decision.action !== 'raise') ||"
+}

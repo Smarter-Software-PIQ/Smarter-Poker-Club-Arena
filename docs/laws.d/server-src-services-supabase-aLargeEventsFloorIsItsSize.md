@@ -1,0 +1,3 @@
+# server/src/services/supabase/aLargeEventsFloorIsItsSize.law.test.ts
+
+The bound a troubled tournament settles at in the event database bulkhead, and what it may still hold once the other tournaments' calls have reached the all-events bound, is the square root of its live table count: six up to 36 tables, ten at 83 to 100, never more than twelve of the full sixteen. One large event can neither starve the small ones nor be starved by them, and no ceiling moves: the pool (40), the per-event bound (16), the all-events bound (24), its overflow (36) and the ceiling on the wire (72) are what they were. On December 30 2026 the 83-table Nightly 35K was held at the six measured for events half its size and could not record its own knockouts.

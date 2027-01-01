@@ -156,7 +156,7 @@ export const MembershipService = {
     const profileMap: Record<string, NameableProfile & { avatar_url?: string }> = {};
     for (let offset = 0; offset < data.length; offset += 200) {
       const query = supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in(
           'id',
@@ -168,21 +168,23 @@ export const MembershipService = {
       for (const profile of profiles) profileMap[profile.id] = profile;
     }
 
-    return data.map((m) => ({
-      id: `${m.club_id}:${m.user_id}`,
-      clubId: m.club_id,
-      userId: m.user_id,
-      role: m.role as MemberRole,
-      status: m.status as MemberStatus,
-      joinedAt: m.joined_at,
-      invitedBy: m.invited_by,
-      agentId: m.agent_id,
-      notes: m.notes,
-      membershipLifecycleStatus: m.membership_lifecycle_status as 'active' | 'departed',
-      departedAt: m.departed_at,
-      displayName: playerDisplayName(profileMap[m.user_id]),
-      avatarUrl: profileMap[m.user_id]?.avatar_url,
-    }));
+    return data
+      .filter((m) => profileMap[m.user_id])
+      .map((m) => ({
+        id: `${m.club_id}:${m.user_id}`,
+        clubId: m.club_id,
+        userId: m.user_id,
+        role: m.role as MemberRole,
+        status: m.status as MemberStatus,
+        joinedAt: m.joined_at,
+        invitedBy: m.invited_by,
+        agentId: m.agent_id,
+        notes: m.notes,
+        membershipLifecycleStatus: m.membership_lifecycle_status as 'active' | 'departed',
+        departedAt: m.departed_at,
+        displayName: playerDisplayName(profileMap[m.user_id]),
+        avatarUrl: profileMap[m.user_id]?.avatar_url,
+      }));
   },
 
   /**
@@ -396,7 +398,7 @@ export const MembershipService = {
     const profileMap: Record<string, NameableProfile & { avatar_url?: string }> = {};
     try {
       const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', userIds);
       if (profilesError) throw profilesError;
@@ -405,19 +407,21 @@ export const MembershipService = {
       }
     } catch (e) {
       reportError(e, 'MembershipService.map');
-      /* non-critical */
+      throw e;
     }
 
-    return data.map((m) => ({
-      id: `${m.club_id}:${m.user_id}`,
-      clubId: m.club_id,
-      userId: m.user_id,
-      role: m.role as MemberRole,
-      status: m.status as MemberStatus,
-      joinedAt: m.joined_at,
-      displayName: playerDisplayName(profileMap[m.user_id]),
-      avatarUrl: profileMap[m.user_id]?.avatar_url,
-    }));
+    return data
+      .filter((m) => profileMap[m.user_id])
+      .map((m) => ({
+        id: `${m.club_id}:${m.user_id}`,
+        clubId: m.club_id,
+        userId: m.user_id,
+        role: m.role as MemberRole,
+        status: m.status as MemberStatus,
+        joinedAt: m.joined_at,
+        displayName: playerDisplayName(profileMap[m.user_id]),
+        avatarUrl: profileMap[m.user_id]?.avatar_url,
+      }));
   },
 
   // ─────────────────────────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@
  *   full    the poker engine, money, sign-in, the database, what every page shares, and how the
  *           client is built and checked. The jobs classify-ci-changes.mjs admits all run.
  *   simple  pictures, styles, words and screens. One compile, one build, one machine with the tests
- *           that read what changed, and one browser machine when the table can look different.
+ *           that read what changed, and focused browser tests. Shared seat geometry needs both browser matrices.
  *
  * A change that cannot be read is full.
  */
@@ -26,12 +26,12 @@ const SEEN =
 const CODE = /\.[cm]?[jt]sx?$/;
 const word = (words) =>
   new RegExp(`(?:^|[/._-]|[a-z](?=[A-Z]))(?:${words})(?:s|ed|ing)?(?:[/._-]|[A-Z]|$)`, 'i');
-const MONEY = word(
+export const MONEY = word(
   'cashier|wallet|pay|payment|payout|deposit|withdraw|withdrawal|cashout|checkout|purchase|store|diamond|chip|rake|rakeback|commission|bonus|jackpot|bbj|buy-?in|rebuy|add-?on|insurance|credit|debit|ledger|settle|settlement|invoice|treasury|refund|promo|promotion|vip|staking|bank|transfer'
 );
 /** "useClubMessageStore" keeps state in the browser; "store" is money when it sells something. */
 const nameOf = (file) => file.replace(/^src\/stores\//, 'src/').replace(/Store(?=\.[jt]sx?$)/, '');
-const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
+export const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
 /** Layout and motion of the table: "wagerSettlement.ts" moves chips across the felt, not between wallets. */
 const PICTURED =
   /^src\/components\/(?:table\/(?!.*(?:buy-?in|rebuy|add-?on|cashier|insurance|bank|wallet|store))|.*(?:Artwork|Icon|Frame|Skeleton)\.tsx$)/i;
@@ -98,15 +98,42 @@ export const playfieldCanChange = (files) =>
     )
   );
 
+// THE FILES THAT PLACE A SEAT, A CARD, THE BUTTON OR A BET (2026-12-30). #15179 changed them, ran one
+// browser machine of sixteen and merged; the others then failed for every pull request until #15178
+// repaired main two hours later. A change to one runs both browser matrices, and no more unit or
+// engine tests than before. The list is not trusted to memory: tests/not-every-change-is-the-same
+// walks what useProtectedCardLayout.ts imports and fails on a placement file that is missing here.
+const sharedGeometry =
+  /^src\/(?:components\/table\/(?:SeatSlot|DealerButton|seatPortrait|generatedPortrait|portraitRail|topChairRail|opponentAvatarLayout|tableGeometry|tableScalerContext|villainFanSpec|heroPrivateReservations|avatarCrownBounds|mobileAvatar(?:Size|Enlargement|Reservations)|(?:board|dealerButton|wager)Clearance|wagerSettlement)|hooks\/(?:useProtectedCardLayout|layoutPassBudget|tablePicture)|lib\/(?:tableSeatGeometry|desktopTableFit|seatOwnership|retainedWagerAnchor|protected(?:Card|Wager)Placement)|pages\/TablePage)\.(?:css|tsx?)$/;
+export const placesTheTable = (file) => sharedGeometry.test(file);
+
+// A SUITE THAT OPENS THE BUILT CLIENT RUNS WHEN IT CHANGES (2027-01-01). Words in tests/ decide nothing, so a pull
+// request that changed only tests/live-turn/ was green without one case of it having run: the built client is
+// opened on full runs alone. Its faults would have met the next person to change a page. #15638 was that close.
+// The phone layout has its own place on the component machine (movesAllIn). The list of what the suites import is not
+// trusted to memory: tests/not-every-change-is-the-same reads their imports.
+export const opensTheBuiltClient = (file) =>
+  /^(?:tests\/live-turn\/(?!phone-table-layout)|tests\/stale-client\/mock-backend\.|tests\/e2e\/support\/lightning[A-Z]|playwright\.live-turn\.config\.)/.test(
+    file
+  );
+
 /** The jobs a simple change needs, as GitHub reads them. */
 export function jobsFor({ complete, paths }, diffOf, bodyOf) {
   const files = complete ? paths : [];
   const { tier, why } = tierOf(files, diffOf, bodyOf);
+  const geometry = files.find(placesTheTable);
+  const suite = files.find(opensTheBuiltClient);
+  const browserTier = geometry || suite ? 'full' : tier;
   return {
     tier,
-    why,
-    all_in: tier === 'simple' && files.some(movesAllIn),
-    component_shards: tier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],
+    why: geometry
+      ? `${why}. Shared table layout in ${geometry} requires both browser matrices`
+      : suite
+        ? `${why}. ${suite} opens the built client, which only the full browser run does`
+        : why,
+    browser_tier: browserTier,
+    all_in: browserTier === 'simple' && files.some(movesAllIn),
+    component_shards: browserTier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],
     playfield: tier === 'full' && playfieldCanChange(files),
     images:
       !files.length || files.some((file) => /\.(?:png|webp|jpe?g|avif|gif|svg)$|matte/i.test(file)),
@@ -159,6 +186,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.env.GITHUB_OUTPUT,
       Object.entries({
         tier: jobs.tier,
+        browser_tier: jobs.browser_tier,
         images: jobs.images,
         all_in: jobs.all_in,
         playfield: jobs.playfield,

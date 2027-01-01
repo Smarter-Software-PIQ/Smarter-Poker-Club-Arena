@@ -14,6 +14,39 @@ function source(path: string) {
 }
 
 describe('Daily Missions production certification', () => {
+  it('covers a just-missed turn of every deployed outbox shard, including hour rollover', () => {
+    const rows = source('docs/attestation/cron-roster.tsv')
+      .split(/\r?\n/)
+      .filter((row) => row.startsWith('daily-missions-outbox-minute'));
+    expect(rows).toHaveLength(4);
+    const spec = source('tests/e2e/production-daily-missions.spec.ts');
+    const cadence = spec.match(
+      /const DAILY_MISSIONS_OUTBOX_DRAIN_TIMEOUT = (\d+) \* 60_000 \+ 45_000 \+ 5_000;/
+    );
+    expect(cadence).not.toBeNull();
+    const turns = new Set<number>();
+    rows.forEach((row, shard) => {
+      const [name, schedule] = row.split('\t');
+      expect(name).toBe('daily-missions-outbox-minute' + (shard ? '-s' + shard : ''));
+      const match = schedule.match(/^(\d+)-(\d+)\/(\d+) \* \* \* \*$/);
+      expect(match).not.toBeNull();
+      const [first, last, step] = match!.slice(1).map(Number);
+      expect(step).toBeGreaterThan(0);
+      expect(last).toBeLessThan(60);
+      const minutes = Array.from({ length: 60 }, (_, m) => m).filter(
+        (m) => m >= first && m <= last && (m - first) % step === 0
+      );
+      expect(minutes.length).toBeGreaterThan(0);
+      minutes.forEach((minute, index) => {
+        const next = minutes[index + 1] ?? minutes[0] + 60;
+        expect(next - minute).toBe(Number(cadence![1]));
+        expect(turns.has(minute)).toBe(false);
+        turns.add(minute);
+      });
+    });
+    expect(turns.size).toBe(60);
+  });
+
   it('runs the isolated certification after every successful production publish', () => {
     const workflow = source('.github/workflows/post-deploy-e2e.yml');
     expect(workflow).toContain("DAILY_MISSIONS_CERTIFICATION: '1'");
@@ -67,9 +100,30 @@ describe('Daily Missions production certification', () => {
       /expect\(\s*advanced\.length,\s*'the catch-all mission event must advance at least one contract'\s*\)\.toBeGreaterThan\(0\)/
     );
     expect(spec).not.toContain('expect(advanced.length).toBeGreaterThanOrEqual(10)');
-    expect(spec.indexOf('expect(completed.every((row) => row.completed)).toBe(true)')).toBeLessThan(
-      spec.indexOf('No Daily Mission revision frame crossed the routed socket')
-    );
+    // Run 52821736199 armed while the link was already down: the completion was
+    // sent 0.7 seconds before the replacement socket opened. Every revision this
+    // step sends starts from a confirmed subscription, a live one must deliver,
+    // and only a drop seen after the send may explain an absent frame.
+    const missed = spec.slice(spec.indexOf('a missed realtime completion still opens the vault'));
+    const inOrder = [
+      'await expectMissionJoined();\n        blockedRevisionFrames = 0;',
+      'cursorLifecycle.begin();',
+      "while (probes.at(-1) !== 'suppressed')",
+      'sendRevision(() => advanceAssignedMissions(environment, account!))',
+      'await completeEveryAssignedMission(environment, account!);',
+      'expect(completed.every((row) => row.completed)).toBe(true)',
+      'await page.waitForTimeout(NO_POLL_QUIET_WINDOW_MS)',
+      'routedRealtimeServers.splice(0)',
+    ].map((text) => missed.indexOf(text));
+    expect(inOrder.every((at) => at > 0)).toBe(true);
+    expect(inOrder).toEqual([...inOrder].sort((x, y) => x - y));
+    expect(missed).toContain('expect(probes.length');
+    expect(missed).toContain('.toBeLessThan(3)');
+    expect(missed).toContain(".not.toBe('missing')");
+    expect(missed).toContain('No Daily Mission revision frame crossed the routed socket');
+    expect(spec).toContain('cursorLifecycle.socketClosed(socketGeneration, code)');
+    expect(spec).toContain('void socket.close({ code, reason })');
+    expect(spec).toContain('void server.close({ code, reason })');
     // The page owns no repair timer. The missed-frame step must prove that a
     // healthy socket with suppressed frames issues no revision cursor read,
     // then interrupt the socket itself so the reconnect lifecycle owns the

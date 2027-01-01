@@ -5,6 +5,7 @@
  * (src/testing/relativeCost.ts).
  */
 import { describe, expect, it } from 'vitest';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { loadValueRollNodes, valueRollDecide } from './HorseOmahaValueRollIsPriced.test-support.js';
 
@@ -16,18 +17,18 @@ describe('LAW: the value-roll price is cheap', () => {
   const nodes = loadValueRollNodes();
   for (const telemetry of [false, true])
     it(`telemetry ${telemetry ? 'on' : 'off'}: on costs a bounded multiple of off`, () => {
-      const cost = measureRelativeCost(
-        () => {
-          for (const n of nodes) valueRollDecide(n, ON, 1, false, telemetry);
-        },
-        () => {
-          for (const n of nodes) valueRollDecide(n, BASE, 1, false, telemetry);
-        },
-        { warmupRounds: 1, rounds: 3 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => {
+            for (const n of nodes) valueRollDecide(n, ON, 1, false, telemetry);
+          },
+          () => {
+            for (const n of nodes) valueRollDecide(n, BASE, 1, false, telemetry);
+          },
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
-      console.info(
-        `[value roll price telemetry ${telemetry ? 'on' : 'off'}] ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
-      );
+      console.info(medianCostLine(`value roll price telemetry ${telemetry ? 'on' : 'off'}`, cost));
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);
 });

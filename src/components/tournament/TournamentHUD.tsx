@@ -1,4 +1,6 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../../server/src/tournament/addOnBreakLength';
+import { LEVEL_HELD_CLOCK_TEXT, levelIsHeld } from './heldLevelClock';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 import { STANDINGS_TTL_CACHE_MS } from '../../services/tournamentStandingsCache';
 import { maintenanceClockFrozen } from '../../utils/maintenanceLevelClock';
@@ -7,6 +9,7 @@ import {
   formatBigBlinds,
   formatPrizeCentsAtUnit,
   moneySuffixAtUnit,
+  cutNumberFormat,
 } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -755,7 +758,7 @@ function fmtClock(totalSeconds: number): string {
 }
 
 // Only the bottom dock's average is approximate; blinds and prizes stay exact.
-const dockAverage = new Intl.NumberFormat('en-US', { notation: 'compact' });
+const dockAverage = cutNumberFormat('en-US', { notation: 'compact' });
 
 function fmtChips(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '-';
@@ -1825,6 +1828,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const latestFieldRef = useRef<HudField | null>(null);
   const lastBoundarySigRef = useRef<string>('');
   const lastSnapshotRef = useRef<{ sig: string; endsAtMs: number | null } | null>(null);
+  /** When this dock first read zero for the running level; null while it counts. */
+  const levelZeroSinceRef = useRef<number | null>(null);
   const readClockRef = useRef<() => HudClockSnapshot>(() => ({
     clockText: '--:--',
     clockColor: '#9aa5b3',
@@ -2650,6 +2655,24 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       running &&
       ((livePaused && livePauseSeconds !== null && livePauseSeconds <= 0) ||
         (!livePaused && liveRemaining <= 0));
+    /* A level that is due but held says so (2026-12-30, heldLevelClock). The
+       fallback past the end of a structure that carries no persisted level
+       reads zero for good and is not a hold. */
+    const levelDue =
+      running &&
+      !livePaused &&
+      !isSyncingClock &&
+      liveRemaining <= 0 &&
+      (freshEngineHud?.levelEndsAtMs
+        ? true
+        : typeof (row as { current_level?: unknown }).current_level === 'number');
+    if (!levelDue) levelZeroSinceRef.current = null;
+    else levelZeroSinceRef.current ??= liveNow;
+    const levelHeld = levelIsHeld({
+      levelEndsAtMs: freshEngineHud?.levelEndsAtMs,
+      zeroSinceMs: levelZeroSinceRef.current,
+      nowMs: liveNow,
+    });
     const clockText = !running
       ? '--:--'
       : stalledAtZero
@@ -2658,10 +2681,12 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
           ? livePauseSeconds === null
             ? 'Last Hand'
             : fmtClock(livePauseSeconds)
-          : fmtClock(liveRemaining);
+          : levelHeld
+            ? LEVEL_HELD_CLOCK_TEXT
+            : fmtClock(liveRemaining);
     const clockColor = !running
       ? '#9aa5b3'
-      : stalledAtZero || livePaused || liveFrozen || handForHand === true
+      : stalledAtZero || livePaused || liveFrozen || levelHeld || handForHand === true
         ? 'var(--cobalt-accent)'
         : timerColor;
     const breakWaitBanner = waitingForOtherTables
@@ -2688,7 +2713,10 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       clockText,
       clockColor,
       paused: livePaused,
-      isWordClock: clockText === 'Last Hand' || clockText === 'Syncing...',
+      isWordClock:
+        clockText === 'Last Hand' ||
+        clockText === 'Syncing...' ||
+        clockText === LEVEL_HELD_CLOCK_TEXT,
       windowBanner,
     };
   };
@@ -2710,7 +2738,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
      for hand, the add-on period) above the full row. */
   const stackOrPrizeText =
     spinPrizePool !== undefined
-      ? fmtChips(spinPrizePool)
+      ? fmtChips(wholePrizePool(spinPrizePool))
       : shownAvg === undefined
         ? null
         : Number.isFinite(shownAvg) && shownAvg > 0

@@ -190,6 +190,13 @@ const DELIBERATE_OVERLOADS: Record<string, string[]> = {
     'text,boolean,integer,jsonb',
     'uuid,text,boolean,integer,jsonb',
   ],
+  // Service-only diamond debit pair in production: integer overload uses named
+  // parameter p_amount (delegating to bigint) and bigint overload uses p_wide_amount.
+  // Kept disjoint by named argument so existing p_amount => callers keep working.
+  deduct_diamonds: [
+    'uuid,integer,text,text,text,jsonb,text,integer',
+    'uuid,bigint,text,text,text,jsonb,text,integer',
+  ],
 };
 const deliberatePair = (name: string, a: string, b: string): boolean =>
   (DELIBERATE_OVERLOADS[name] ?? []).includes(a) && (DELIBERATE_OVERLOADS[name] ?? []).includes(b);

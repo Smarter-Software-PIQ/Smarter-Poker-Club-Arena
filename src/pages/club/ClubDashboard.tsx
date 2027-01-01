@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { titleCase } from '../../utils/titleCase';
 import { getTournamentEntryCapacity } from '../../utils/tournamentPresentation';
@@ -33,6 +34,7 @@ import { useReturnToPlace } from '../../hooks/useReturnToPlace';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useCanCreateClubGames } from '../../hooks/useCanCreateClubGames';
 import { useMasterBusChannel } from '../../hooks/useMasterBusChannel';
 import { getLocalStorage, setLocalStorage } from '../../lib/storage';
 import ClubStatsCards, { DashboardStats } from '../../components/club/ClubStatsCards';
@@ -278,6 +280,7 @@ export default function ClubDashboard() {
   const { clubId: routeClubId } = useParams<{ clubId?: string }>();
   const clubId = routeClubId || searchParams.get('club') || undefined;
   const { user } = useAuthUser();
+  const canCreateGames = useCanCreateClubGames(clubId, user?.id);
   const toast = useToast();
   // A tab return asks the coalescer (declared below) for a quiet read; this
   // listener is registered first so a return costs one read, not two.
@@ -1258,7 +1261,7 @@ export default function ClubDashboard() {
         className={`arena-switch arena-ops-keys ${styles.quickActions}`}
         aria-label="Club Quick Actions"
       >
-        <Link to={`/clubs/${clubId}/create-table`}>New Table</Link>
+        {canCreateGames && <Link to={`/clubs/${clubId}/create-table`}>New Table</Link>}
         <Link to={`/clubs/${clubId}/financials`}>Financials</Link>
         <Link to={`/clubs/${clubId}/disputes`}>Disputes</Link>
         <Link to={`/clubs/${clubId}/announcements`}>Announce</Link>
@@ -1610,15 +1613,24 @@ export default function ClubDashboard() {
                 </small>
               )}
             </h2>
-            <div className="arena-switch arena-ops-primary">
-              <Link to={`/clubs/${clubId}/create-table`}>+ Create Table</Link>
-            </div>
+            {canCreateGames && (
+              <div className="arena-switch arena-ops-primary">
+                <Link to={`/clubs/${clubId}/create-table`}>+ Create Table</Link>
+              </div>
+            )}
             {tablesFailed && !tablesMeta ? (
               <ArenaState tone="error" title="The Table List Could Not Be Loaded" />
             ) : !tablesMeta ? (
               <ArenaState tone="loading" title="Loading Tables..." />
             ) : tablesMeta.totalCount === 0 ? (
-              <ArenaState tone="empty" title="No Tables Yet. Create One To Get The Club Playing." />
+              <ArenaState
+                tone="empty"
+                title={
+                  canCreateGames
+                    ? 'No Tables Yet. Create One To Get The Club Playing.'
+                    : 'No Tables Yet.'
+                }
+              />
             ) : (
               <>
                 <h3 className={styles.subTitle}>
@@ -1812,7 +1824,7 @@ export default function ClubDashboard() {
                 <small>
                   {formatInt(tournaments.summary.completed_in_window)} Finished In Last{' '}
                   {formatInt(tournaments.summary.window_days)}D {'•'}{' '}
-                  {formatChips(tournaments.summary.prize_pool_in_window)} In Prizes
+                  {formatChips(wholePrizePool(tournaments.summary.prize_pool_in_window))} In Prizes
                 </small>
               )}
             </h2>
@@ -1885,7 +1897,7 @@ export default function ClubDashboard() {
                           <span className={styles.playerStats}>
                             {(t.variant || 'NLH').toUpperCase()} {'•'} {formatInt(t.players)}{' '}
                             Entered
-                            {'•'} Prize Pool {formatChips(t.prize_pool)}
+                            {'•'} Prize Pool {formatChips(wholePrizePool(t.prize_pool))}
                           </span>
                         </div>
                       </Link>

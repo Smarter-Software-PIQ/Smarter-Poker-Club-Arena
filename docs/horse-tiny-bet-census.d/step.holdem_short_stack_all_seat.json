@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call before the flop",
+  "why": "Hold'em tournaments before the flop: the short stack's fold, call or all-in by table",
+  "reads": ["HorseLogic.ts#holdemShortStackAllSeatReference"],
+  "read": "016b0273abe4",
+  "option": "holdemTournamentShortStackAndBountyIsPriced"
+}

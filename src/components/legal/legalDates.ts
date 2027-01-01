@@ -14,20 +14,34 @@
  */
 
 /** The Terms of Service page and the acceptance modal that summarises them. */
-export const TERMS_LAST_UPDATED = 'December 27, 2026';
+export const TERMS_LAST_UPDATED = 'December 30, 2026';
 
 /**
- * Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. Its date only
- * puts revisions in order (coversPublishedTerms), so it is later than the one before it
- * (2026-12-31-e4384b1d0f6d5a65). The date players read is the one above.
+ * The Terms revision a player accepts, recorded by the acceptance endpoint. Its date only puts
+ * revisions in order (coversPublishedTerms), so a new one is dated later than this one. The date
+ * players read is the one above.
+ *
+ * A NEW REVISION PUTS THE TERMS SCREEN IN FRONT OF EVERY PLAYER. Move it only when the Terms
+ * themselves change, never for the promo rules printed inside them (promoPlayThroughTerms.ts):
+ * eleven promo edits between December 23 and 29, 2026 each moved it, and players were stopped at
+ * the Terms again and again. The promo rules have their own page and date (/legal/promotions).
+ * tests/legal-dates-move-with-the-words.law.test.tsx holds this.
  */
-export const TERMS_REVISION = '2027-01-01-f0c8d82ff7328c13';
+export const TERMS_REVISION = '2027-01-02-2235ec105d11709c';
+
+/**
+ * The date of the first revision holding the Terms in force today, promo rules aside. Whoever
+ * accepted it, or any later one, has accepted these Terms and is not asked again. When the Terms
+ * themselves change, set this to the date in the new TERMS_REVISION. A date and not a revision:
+ * World Hub's player check and the client undo read the one revision this file ships.
+ */
+export const TERMS_ASKED_SINCE = '2026-12-23';
 
 const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
 
 /**
- * Whether an acceptance on file still opens the door: the revision this client
- * shows, or one dated later.
+ * Whether an acceptance on file still opens the door: the revision that first
+ * held today's Terms, or one dated later.
  *
  * 2026-12-24: the December 24 terms were published, accepted by players, then
  * rolled back. Matching only the exact revision would have asked those players
@@ -36,15 +50,12 @@ const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
  * a reason to be locked out by an older client.
  */
 export function coversPublishedTerms(accepted: string | null | undefined): boolean {
-  if (!accepted) return false;
-  if (accepted === TERMS_REVISION) return true;
-  const held = REVISION_FORM.exec(accepted)?.[1];
-  const shown = REVISION_FORM.exec(TERMS_REVISION)?.[1];
-  return Boolean(held && shown && held > shown);
+  const held = REVISION_FORM.exec(accepted ?? '')?.[1];
+  return Boolean(held && held >= TERMS_ASKED_SINCE);
 }
 
 /** The Privacy Policy page. */
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
 
 /** The Promotion Rules page (/legal/promotions). */
-export const PROMOTIONS_LAST_UPDATED = 'December 27, 2026';
+export const PROMOTIONS_LAST_UPDATED = 'December 30, 2026';

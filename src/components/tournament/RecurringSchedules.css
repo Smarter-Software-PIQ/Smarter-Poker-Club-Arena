@@ -1,0 +1,40 @@
+/* The recurring tournaments of a club or a union. Both pages draw this list,
+   so it carries its own words and never borrows either page's. */
+.arena-workspace .recurring {
+  margin-top: 12px;
+}
+
+.arena-workspace .recurring__rows,
+.arena-workspace .recurring__row,
+.arena-workspace .recurring__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arena-workspace .recurring__row {
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+
+.arena-workspace .recurring__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.arena-workspace .recurring__on {
+  color: #c8ffd2;
+}
+
+.arena-workspace .recurring__off {
+  color: #ff5b6e;
+}
+
+.arena-workspace .recurring__note {
+  margin: 0;
+  color: #9fbacc;
+  font:
+    13px/1.45 Arial,
+    sans-serif;
+}

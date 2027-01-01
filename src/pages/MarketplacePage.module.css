@@ -1150,7 +1150,7 @@
     sans-serif;
 }
 .planCardFeatured .planPrice {
-  color: #f1d58f;
+  color: #f4f8ff;
 }
 .planPeriod,
 .pkgLabel {
@@ -1619,7 +1619,7 @@
 }
 
 :global([data-theme='light']) .planCardFeatured .planPrice {
-  color: #73520b;
+  color: #0c2635;
 }
 
 :global([data-theme='light']) .grantBadge,
@@ -2475,7 +2475,7 @@
   text-align: center;
 }
 
-/* "Cancel Anytime." is its own line, so the offer never breaks mid-phrase. */
+/* The cancellation terms are their own line, so the offer never breaks mid-phrase. */
 .planOfferTerms {
   display: block;
   color: #9aa5b3;

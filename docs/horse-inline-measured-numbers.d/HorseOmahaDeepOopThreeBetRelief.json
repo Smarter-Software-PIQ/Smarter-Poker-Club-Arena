@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaDeepOopThreeBetRelief.ts",
+  "rules": {
+    "OMAHA_OOP_THREE_BET_PLO4_PRIOR": "equilibrium-anchored PLO4 cash 3-bet baseline prior bound (0.06) for shared-memory 3-bet ratio relief",
+    "OMAHA_OOP_THREE_BET_PLO5_PRIOR": "equilibrium-anchored PLO5 cash 3-bet baseline prior bound (0.07, matching HorseOmahaSharedAggressorWidth) for shared-memory 3-bet ratio relief"
+  }
+}

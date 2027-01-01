@@ -3274,6 +3274,66 @@
       "liveVerdict": "Read 2026-12-28 07:06 UTC: row security is on for signup_page_attributions, growth_referral_holds and growth_city_welcome, and only postgres and service_role hold any grant. The four functions are executable by postgres and service_role only; md5(pg_get_functiondef) is 07508029c0ff0bcbc4bd40f2f8bc7d96, 552fca52ff82a707042181239e7fc65b, 43ac7ab94be17f5be3ed266e4308ed12 and 1465005955a2a9308665c51e99907bdd for the fraud verdict, attribution, report and home city functions."
     },
     {
+      "version": "20261228180517",
+      "nullableColumns": [
+        "commander_chip_runner_tickets.idempotency_key",
+        "commander_front_money_ledger.idempotency_key"
+      ],
+      "name": "commander_phase5_enterprise_and_indexes",
+      "file": "supabase/migrations/20261228180517_commander_phase5_enterprise_and_indexes.sql",
+      "md5": "84bee2f96c61d6dafaeff77c2d42c8f3",
+      "appliedToProductionAt": "2026-12-28T18:05:17Z",
+      "recoveredOn": "2026-12-29",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against public.fn_ca_migration_text on 2026-12-29.",
+      "issue": "Issue 14951. Commander already installed this file. Its original text lacks the timeouts required for new migrations. Never replay it.",
+      "refusedBy": [
+        "Commander check-sql-migration-laws: missing-lock-timeout and missing-statement-timeout"
+      ],
+      "liveVerdict": "Production 2026-12-29 06:42 UTC. Verified both indexed idempotency_key columns nullable at 06:51 UTC via information_schema.columns. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
+    },
+    {
+      "version": "20261229003747",
+      "name": "commander_phase6_toke_seals_and_dead_stacks",
+      "file": "supabase/migrations/20261229003747_commander_phase6_toke_seals_and_dead_stacks.sql",
+      "md5": "9e5755eb9c9b37d0457ae45233ffb931",
+      "appliedToProductionAt": "2026-12-29T00:37:47Z",
+      "recoveredOn": "2026-12-29",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against public.fn_ca_migration_text on 2026-12-29.",
+      "issue": "Issue 14951. Commander already installed this file. Its original text lacks the timeouts required for new migrations. Never replay it.",
+      "refusedBy": [
+        "Commander check-sql-migration-laws: missing-lock-timeout and missing-statement-timeout"
+      ],
+      "liveVerdict": "Production 2026-12-29 06:42 UTC. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
+    },
+    {
+      "version": "20261231234220",
+      "name": "facebook_signups_prove_their_email_before_free_chips",
+      "file": "supabase/migrations/20261231234220_facebook_signups_prove_their_email_before_free_chips.sql",
+      "md5": "ecdcff8548c389cc9ac10767ed884cec",
+      "appliedToProductionAt": "2026-12-31T23:42:20Z",
+      "recoveredOn": "2027-01-01",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against the stored text on 2027-01-01.",
+      "issue": "Pull request #15551. Installed from the pushed file before the merge. Never replay it.",
+      "refusedBy": [
+        "scripts/ci/check-new-migration-law-invariants.mjs: statement_timeout of 15 s is over the 12 s install budget"
+      ],
+      "liveVerdict": "Production 2027-01-01 00:06 UTC. public.fn_ca_signup_bonus(uuid) is baf84bba681c11825fe61ed365f7af87 with its grants unchanged (postgres, service_role). fn_signup_chips_waiting_on_verification(integer) runs for service_role only; facebook_email_unproven(uuid) runs for no browser role. owed_signup_chips was put back by 20270101000526. It installed in under a second."
+    },
+    {
+      "version": "20270101000526",
+      "name": "owed_signup_chips_keeps_its_body_for_the_single_offer_truth",
+      "file": "supabase/migrations/20270101000526_owed_signup_chips_keeps_its_body_for_the_single_offer_truth.sql",
+      "md5": "57d83a6154d8afec5766dc6491295dcb",
+      "appliedToProductionAt": "2027-01-01T00:05:26Z",
+      "recoveredOn": "2027-01-01",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against the stored text on 2027-01-01.",
+      "issue": "Pull request #15551. Installed from the pushed file before the merge. Never replay it.",
+      "refusedBy": [
+        "Installed from the pushed file before the merge, so its first line names that file and it must not be installed again"
+      ],
+      "liveVerdict": "Production 2027-01-01 00:06 UTC. smarter_private.owed_signup_chips(uuid) is d5b4fe0a0371404903771d1ef5ad15fc, the body 20261231183500 installed, and only postgres may run it."
+    },
+    {
       "version": "20260909180615",
       "name": "maintenance_ownership_fits_process_lifetime",
       "file": "supabase/migrations/20260909180615_maintenance_ownership_fits_process_lifetime.sql",

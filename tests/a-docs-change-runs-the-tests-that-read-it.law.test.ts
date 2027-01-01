@@ -130,6 +130,28 @@ describe('a docs change runs the tests that read it', () => {
     expect(users.filter((f) => !plan.includes(f))).toEqual([]);
   });
 
+  // 2026-12-31 (alert 466703): 35 timing laws ran beside 34 other tests here, and one
+  // stopped with "a reading of the machine, not of the code".
+  it('measures the timing laws alone, and every other engine test apart from them', async () => {
+    const { serverReaderRuns } = await load('scripts/ci/run-docs-readers.mjs');
+    const runs = serverReaderRuns(['server/src/engine/a.test.ts', 'server/src/engine/b.test.ts']);
+    expect(runs.map((r: { env: Record<string, string> }) => r.env.SERVER_TIMING_LAWS)).toEqual([
+      'alone',
+      'apart',
+    ]);
+    for (const { args } of runs) {
+      expect(args).toEqual([
+        'vitest',
+        'run',
+        '--passWithNoTests',
+        'src/engine/a.test.ts',
+        'src/engine/b.test.ts',
+      ]);
+    }
+    const source = readFileSync(resolve(ROOT, 'scripts/ci/run-docs-readers.mjs'), 'utf8');
+    expect(source.match(/run\('npx', [^\n]*server/g)).toEqual(["run('npx', args, server"]);
+  });
+
   it('runs in the ungated compile job behind the required TypeScript Check', () => {
     const ci = readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8');
     const job = (name: string) => {

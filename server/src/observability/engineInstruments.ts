@@ -124,6 +124,7 @@ const WALLET_SEAT_RPCS = new Set([
   'fn_nit_enforce',
   'fn_ca_operator_floor_state',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_withdraw',
   'fn_cash_hourly_table_drain_candidate',
 ]);
 
@@ -1714,6 +1715,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'parked_for_pause',
   'tournament_move_pause',
   'terminal_closeout_pause',
+  'adopt_moved_presence',
   'apply_arrival_sitout_intents',
   'rebuy_pause',
   'mystery_bounty_hold',
@@ -1722,6 +1724,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'post_hand_hold',
   'idle_not_enough_players',
   'seat_move_planned_under_rest',
+  'deal_error_backoff',
 ]);
 
 export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
@@ -1809,6 +1812,7 @@ export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
   'sit_out_eviction',
   'allocate_hand_number',
   'refresh_blinds',
+  'deal_error_backoff',
 ]);
 
 export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(

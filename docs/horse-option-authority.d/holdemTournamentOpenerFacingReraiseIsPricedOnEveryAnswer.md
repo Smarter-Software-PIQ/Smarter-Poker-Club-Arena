@@ -75,4 +75,4 @@ Before the grade: development replay only (Dec 14 hands, every one already seen 
 
 ## Off Status
 
-- Off status: dead. Its one grade (2026-12-18) failed B2 and B4; superseded by holdemTournamentReraisedOpenerIsPricedBySize.
+- Off status: dead. Its one grade (2026-12-18) failed B2 and B4; superseded by holdemTournamentReraisedOpenerAllInIsRobustlyPriced.

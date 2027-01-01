@@ -1,0 +1,3 @@
+# tests/the-lobby-ad-stays-as-dan-approved-it.law.test.tsx
+
+The lobby's rotating Smarter.Poker ad (Dan, 2027-01-01) sits right under the Bad Beat Jackpot as an 8 to 1 strip, exactly as long as the other lobby frames, wears the approved pictures (pinned by hash) with nothing sweeping across them, carries every feature with what the player has not tried first, cannot be closed and is there when nothing can be read, moves on only at a new visit and never when the app restarts itself, never closes a running table, counts every view and tap, prints only lines that are still current, and follows the newest magazine issue. New pictures or a new size need Dan to see them; the hashes move in the same commit.

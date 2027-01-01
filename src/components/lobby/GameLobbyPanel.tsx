@@ -1,5 +1,5 @@
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
-import { payoutSharePercent } from '../../utils/tournamentPrizeFunding';
+import { payoutSharePercent, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1563,7 +1563,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                         <div>
                           <dt>Prize Pool</dt>
                           <dd className="glp__mono">
-                            {Math.round(
+                            {wholePrizePool(
                               effectivePrizePool(
                                 tournament.prize_pool,
                                 tournament.guaranteed_prize,
@@ -1579,7 +1579,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                       <div>
                         <dt>Bounty Pool</dt>
                         <dd className="glp__mono">
-                          {Math.round(Number(tournament.bounty_pool)).toLocaleString()}
+                          {wholePrizePool(tournament.bounty_pool).toLocaleString()}
                         </dd>
                       </div>
                     )}

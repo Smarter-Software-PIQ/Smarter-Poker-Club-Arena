@@ -1,12 +1,33 @@
+import { COMPRESSED_TOURNAMENT_FELT_RATIO } from '../../../src/components/table/tableGeometry';
 import { expect, type Page } from '@playwright/test';
-import { readMobileTableLayout, waitForMobileAvatarGrowth } from './mobileLiveTableLayout';
+import {
+  readLiveMobileTableLayout,
+  readMobileTableLayout,
+  waitForMobileAvatarGrowth,
+} from './mobileLiveTableLayout';
 import {
   NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
   PHONE_AVATAR_MIN_HEIGHT_PX,
+  SIX_SEAT_PHONE_HERO_RATIO,
 } from '../../../src/components/table/mobileAvatarSize';
 
 export const FIXED_MOBILE_ARTWORK_CASES = [
+  // Physical WebKit profiles and their observed, fixed-width layout canvases.
+  {
+    seats: '6',
+    spectator: 'true',
+    cards: '5',
+    occupiedSeats: '',
+    phone: { width: 430, height: 852, canvas: 1188 },
+  },
+  {
+    seats: '9',
+    spectator: 'true',
+    cards: '2',
+    occupiedSeats: '',
+    phone: { width: 390, height: 664, canvas: 1021 },
+  },
   // These existing cash cases qualify the 600px reference viewport. Their
   // original viewport resizes also made screen.width 600; preserve that exact
   // media contract and its size floors, now explicitly named. The tournament
@@ -88,8 +109,16 @@ export async function checkFixedMobileArtwork(
   // Start the mobile candidate in the same notched-phone geometry used by
   // its approval screenshots, without the preceding test's injected poses.
   const shortPhone = 'shortPhone' in settings;
-  const shortHeight = 'layoutHeight' in settings ? settings.layoutHeight : 1065;
-  if (shortPhone) {
+  const shortHeight =
+    'phone' in settings
+      ? settings.phone.canvas
+      : 'layoutHeight' in settings
+        ? settings.layoutHeight
+        : 1065;
+  if ('phone' in settings) {
+    expect(page.viewportSize()).toEqual({ width: 600, height: settings.phone.canvas });
+    expect(await page.evaluate(() => screen.width)).toBe(settings.phone.width);
+  } else if (shortPhone) {
     expect(page.viewportSize()).toEqual({ width: 600, height: shortHeight });
     expect(
       await page.evaluate(() => ({
@@ -114,13 +143,13 @@ export async function checkFixedMobileArtwork(
         style.textContent = (style.textContent || '')
           .replace(
             /env\(\s*safe-area-inset-top\s*(?:,[^()]*)?\)/g,
-            'shortPhone' in settings ? '0px' : '72px'
+            'shortPhone' in settings || 'phone' in settings ? '0px' : '72px'
           )
           .replace(
             /env\(\s*safe-area-inset-bottom\s*(?:,[^()]*)?\)/g,
-            'shortPhone' in settings ? '0px' : '52px'
+            'shortPhone' in settings || 'phone' in settings ? '0px' : '52px'
           );
-      if ('shortPhone' in settings)
+      if ('shortPhone' in settings || 'phone' in settings)
         document.documentElement.style.setProperty(
           '--sp-table-stable-viewport-h',
           `${shortHeight}px`
@@ -312,7 +341,12 @@ export async function checkFixedMobileArtwork(
         })
         .toBe(true);
     }
-    if (settings.seats === '9' && settings.spectator === 'true' && !shortPhone) {
+    if (
+      settings.seats === '9' &&
+      settings.spectator === 'true' &&
+      !shortPhone &&
+      !('phone' in settings)
+    ) {
       const plate = page.locator('.seat[data-seat-num="6"] > .seat__info');
       const resting = (await plate.boundingBox())!;
       await page.evaluate(() => {
@@ -332,6 +366,28 @@ export async function checkFixedMobileArtwork(
       await settle();
       expect((await plate.boundingBox())!.y).toBeCloseTo(resting.y, 0);
     }
+    if ('phone' in settings && settings.seats === '6') {
+      // Recreate the incoming caption position from production job 163512913338.
+      // Each lower player's tag started halfway across the balance above it.
+      // Leave translate to the real placement code.
+      await page.evaluate(() => {
+        for (const [lower, upper] of [
+          [2, 3],
+          [6, 5],
+        ]) {
+          const chair = document.querySelector<HTMLElement>(`.seat[data-seat-num="${lower}"]`)!;
+          const plate = document
+            .querySelector(`.seat[data-seat-num="${upper}"] .seat__info`)!
+            .getBoundingClientRect();
+          const r = chair.getBoundingClientRect();
+          const scale = r.width / chair.offsetWidth;
+          const bottom = (plate.bottom - r.top) / scale;
+          const rule = document.createElement('style');
+          rule.textContent = `.seat[data-seat-num="${lower}"] > .seat__action { top: calc(${bottom}px - var(--sp-tag-h, 20px) / 2) !important; }`;
+          document.head.appendChild(rule);
+        }
+      });
+    }
     for (const actionCaption of ['check', 'fold', 'raise']) {
       await page.evaluate((caption) => {
         document.documentElement.dataset.actionPills = 'true';
@@ -344,7 +400,21 @@ export async function checkFixedMobileArtwork(
         (await read()).anchors,
         `${actionCaption} cannot move the locked chair anchors`
       ).toEqual(withoutCaptions.anchors);
-      const violations = await page.evaluate(readMobileTableLayout, {});
+      const violations =
+        'phone' in settings
+          ? await readLiveMobileTableLayout(page)
+          : await page.evaluate(readMobileTableLayout, {});
+      if ('phone' in settings) {
+        await expect(page.locator('.community-area')).toBeVisible();
+        expect(violations.violations.filter((v) => v.includes('Covers Board'))).toEqual([]);
+        if (settings.seats === '6') {
+          for (const seat of [2, 6]) {
+            await expect(
+              page.locator(`.seat[data-seat-num="${seat}"] > .seat__action`)
+            ).toBeVisible();
+          }
+        }
+      }
       if (settings.seats === '9')
         expect(
           violations.violations.filter((v: string) => v.includes('Nine-Max')),
@@ -365,6 +435,7 @@ export async function checkFixedMobileArtwork(
         `${actionCaption} cannot resize the locked portraits`
       ).toEqual(withoutCaptions.paint.map((p) => p[0]));
     }
+    if ('phone' in settings) return;
     if (settings.seats === '6' && shortPhone && 'tournament' in settings) {
       // This is the same explicit user preference consumed by Review's real
       // geometry. Hand/action changes above keep it stable; collapse alone
@@ -395,11 +466,17 @@ export async function checkFixedMobileArtwork(
           captions.map((caption) => (caption as HTMLElement).style.translate)
         );
         if (collapsed) {
-          await expect(table).not.toHaveAttribute('data-tournament-side-lanes', 'true');
           expect(next.width * next.height).toBeGreaterThan(expanded.width * expanded.height);
-          expect(offsets, 'collapse releases every tournament-owned side offset').toEqual(
-            offsets.map(() => '')
-          );
+          // A touch phone reserves more headroom, so this short page can keep
+          // its compressed felt, and with it the lanes, after the collapse.
+          if (next.height < next.width * COMPRESSED_TOURNAMENT_FELT_RATIO)
+            await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');
+          else {
+            await expect(table).not.toHaveAttribute('data-tournament-side-lanes', 'true');
+            expect(offsets, 'collapse places the side captions for its own layout').not.toEqual(
+              expandedOffsets
+            );
+          }
         } else {
           await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');
           expect(next.x).toBeCloseTo(expanded.x, 1);
@@ -564,6 +641,7 @@ export async function checkFixedMobileArtwork(
         headBottom: number;
         foldFilter: string;
         foldOpacity: string;
+        foldFrame: string[] | null;
         foldSeatOpacity: string;
         foldImageOpacity: string;
         foldWinnerFilter: string;
@@ -614,6 +692,22 @@ export async function checkFixedMobileArtwork(
         const foldOpacity = foldedStyle.opacity;
         const foldedImage = avatar.querySelector('.seat__avatar-img')!;
         const foldTable = seat.closest('.table-page')!;
+        const plate = seat.querySelector('.seat__info')!;
+        const border = getComputedStyle(
+          plate,
+          plate.hasAttribute('style') && plate.getAttribute('style')?.includes('--sp-frame-w')
+            ? '::before'
+            : null
+        );
+        const foldFrame =
+          foldTable.matches("[data-seats='6'],[data-seats='9']") &&
+          !seat.matches('.seat--active,.seat--winner')
+            ? [
+                border.borderTopColor,
+                getComputedStyle(plate).filter,
+                getComputedStyle(plate).opacity,
+              ]
+            : null;
         const hadWinnerFlash = foldTable.classList.contains('table-page--winner-flash');
         foldTable.classList.add('table-page--winner-flash');
         getComputedStyle(foldedImage).getPropertyValue('filter');
@@ -716,6 +810,7 @@ export async function checkFixedMobileArtwork(
           spotlight,
           foldFilter,
           foldOpacity,
+          foldFrame,
           foldSeatOpacity,
           foldImageOpacity,
           foldWinnerFilter,
@@ -738,11 +833,12 @@ export async function checkFixedMobileArtwork(
         expect(r.spotlight, 'acting portrait retains its spotlight').toContain('brightness(1.18)');
       expect(r.foldFilter, 'folded portraits have no clipping parent filter').toBe('none');
       expect(r.foldOpacity, 'fold dimming belongs to the painted image').toBe('1');
+      if (r.foldFrame) expect(r.foldFrame).toEqual(['rgb(255, 211, 61)', 'none', '1']);
       expect(r.foldSeatOpacity, 'folded seat cannot clip its grown portrait').toBe('1');
       expect(
         Number(r.foldImageOpacity),
-        'folded dimming retains the composed leaf opacity'
-      ).toBeCloseTo(0.4875, 4);
+        'folded portraits retain their silhouette against the rail'
+      ).toBeCloseTo(0.94, 4);
       for (const filter of ['brightness(0.73)', 'brightness(0.8)', 'saturate(0.55)'])
         expect(r.foldWinnerFilter, 'winner flash composes with folded artwork dimming').toContain(
           filter
@@ -802,22 +898,27 @@ export async function checkFixedMobileArtwork(
     }
     // The displayed height of every grown portrait (the table renders at its
     // layout size here, so viewport px are layout px).
-    const { heights, heroHeight } = await page.evaluate(() => {
+    const { heights, caps, heroHeight } = await page.evaluate((sixMax) => {
       const avatars = Array.from(document.querySelectorAll<HTMLElement>('.seat__avatar')).filter(
         (a) => a.style.getPropertyValue('--sp-mobile-art-scale')
       );
       const h = (a: HTMLElement) =>
         a.querySelector('.seat__avatar-img')!.getBoundingClientRect().height;
-      const hero = avatars.find((a) => a.closest('.seat--hero'));
+      const hero =
+        avatars.find((a) => a.closest('.seat--hero')) ??
+        (sixMax ? avatars.find((a) => a.closest('.seat-wrapper--hero')) : undefined);
       return {
-        heights: avatars.filter((a) => a !== hero).map(h),
+        heights: avatars.filter((a) => a !== hero && !a.closest('.seat-wrapper--cap')).map(h),
+        caps: avatars.filter((a) => a.closest('.seat-wrapper--cap')).map(h),
         heroHeight: hero ? h(hero) : null,
       };
-    });
+    }, settings.seats === '6');
     const peerHeight = Math.max(...heights);
-    expect(peerHeight - Math.min(...heights), 'one displayed size for opponents').toBeLessThan(1);
+    expect(peerHeight - Math.min(...heights), 'one displayed size for side opponents').toBeLessThan(
+      1
+    );
     if (heroHeight !== null) {
-      const ratio = settings.seats === '9' ? 4 / 3 : 1;
+      const ratio = settings.seats === '9' ? 1 : SIX_SEAT_PHONE_HERO_RATIO;
       expect(
         Math.abs(heroHeight - peerHeight * ratio),
         'painted hero retains its base-slot ratio'
@@ -833,12 +934,22 @@ export async function checkFixedMobileArtwork(
         : settings.spectator === 'true'
           ? PHONE_AVATAR_MIN_HEIGHT_PX.sixSeatSpectator
           : PHONE_AVATAR_MIN_HEIGHT_PX.sixSeat;
+    // Six-max has a single cap below the tabs. Its original height fills that
+    // opening. The four sides and bottom use the additional vertical room.
+    const sideToCap = settings.seats === '9' ? 1 : shortPhone ? 1.08 : 1.33;
+    for (const cap of caps) {
+      expect(cap, 'top portrait preserves its original size').toBeGreaterThanOrEqual(floor);
+      expect(
+        Math.abs(cap * sideToCap - peerHeight),
+        'rail and side portrait proportions'
+      ).toBeLessThan(1);
+    }
     expect(peerHeight, 'opponent portraits keep the approved phone size').toBeGreaterThanOrEqual(
       floor
     );
     if (heroHeight !== null)
       expect(heroHeight, 'the hero keeps the approved phone size').toBeGreaterThanOrEqual(
-        settings.seats === '9' ? PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatHero : floor
+        settings.seats === '9' ? floor : floor * SIX_SEAT_PHONE_HERO_RATIO
       );
     for (const p of before.paint)
       if (p[0])

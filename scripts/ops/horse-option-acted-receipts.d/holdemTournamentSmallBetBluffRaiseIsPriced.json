@@ -1,0 +1,20 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentSmallBetBluffRaiseIsPriced (do not edit by hand)",
+  "option": "holdemTournamentSmallBetBluffRaiseIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "holdem_small_bet_raise_beyond_value_share",
+      "holdem_small_bet_raise_board_not_ours",
+      "holdem_small_bet_raise_maniac_stands_aside",
+      "holdem_small_bet_raise_payout_unpriced",
+      "holdem_small_bet_raise_priced_out",
+      "holdem_small_bet_raise_unpriced",
+      "holdem_tournament_small_bet_bluff_raise_made"
+    ],
+    "prefixes": ["holdem_tournament_small_bet_bluff_raise_made"],
+    "unlessOn": ["holdemCashSmallBetBluffRaiseIsPriced"]
+  }
+}

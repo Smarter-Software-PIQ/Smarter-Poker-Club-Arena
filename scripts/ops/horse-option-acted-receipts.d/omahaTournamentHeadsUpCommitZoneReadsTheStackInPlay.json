@@ -1,0 +1,18 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (do not edit by hand)",
+  "option": "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "omaha_tournament_hu_commit_zone_stack_in_play_continued",
+      "omaha_tournament_hu_commit_zone_stack_in_play_entered",
+      "omaha_tournament_hu_commit_zone_stack_in_play_seen",
+      "omaha_tournament_hu_price_gate_stack_in_play_decided",
+      "omaha_tournament_hu_price_gate_stack_in_play_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   classifyCutoverPollState,
   isPastScheduledBreakEndGrace,
   keepAnOpenTable,
+  refreshIdleSpectator,
   keptServingNotObservedRecord,
   SPECTATOR_OUTCOME_KEPT_SERVING,
   spectatorMayChooseAgain,
@@ -193,5 +194,80 @@ describe('the spectator watches a table that is open (2026-12-26)', () => {
     expect(spectatorMayChooseAgain(health(PREDECESSOR, true), PREDECESSOR)).toBe(false);
     expect(spectatorMayChooseAgain(health(TARGET, false), PREDECESSOR)).toBe(false);
     expect(spectatorMayChooseAgain({}, PREDECESSOR)).toBe(false);
+  });
+});
+
+describe('predecessor transport proof before the announcement', () => {
+  const idle = {
+    releaseSha: PREDECESSOR,
+    instanceId: '1-1234abcd',
+    maintenance: { active: false, phase: 'idle' },
+  };
+  const frames = ['SUBSCRIBE', 'SUBSCRIBED', 'SNAPSHOT'].map((type, i) => ({
+    at: 101 + i,
+    socketId: 3,
+    direction: i === 0 ? ('sent' as const) : ('received' as const),
+    message: { type },
+  }));
+  function setup() {
+    const journal = {
+      transportIdsOpenAt: vi.fn(() => [3]),
+      openTransportUrls: () => ['wss://engine.smarter.poker/ws/multi'],
+      areTransportsClosed: vi.fn(() => true),
+      matchingFrames: vi.fn(() => frames),
+    };
+    const state = {
+      tableId: 'cash',
+      armedAt: 100,
+      armedPhase: 'idle',
+      initial: { ...frames[2], socketId: 2 },
+      before: idle,
+    };
+    const identity = vi.fn(async () => idle);
+    const verify = vi.fn(async () => {});
+    return { journal, state, identity, verify };
+  }
+  it('binds socket 3 only after socket 2 closed and the same authenticated table resubscribed', async () => {
+    const x = setup();
+    const fresh = await refreshIdleSpectator(x);
+    expect(fresh?.initial).toEqual(frames[2]);
+    expect(fresh?.armedAt).toBeGreaterThan(103);
+    expect(x.journal.matchingFrames).toHaveBeenCalledWith({ tableId: 'cash', since: 100 });
+    expect(x.journal.areTransportsClosed).toHaveBeenCalledWith([2]);
+    expect(x.verify).toHaveBeenCalledOnce();
+    expect(x.identity).toHaveBeenCalledOnce();
+    expect(x.state.initial.socketId).toBe(2);
+  });
+  it('never changes the witness across a break, a new release or a different instance', async () => {
+    for (const next of [
+      { ...idle, maintenance: { active: true, phase: 'last_hand' } },
+      { ...idle, releaseSha: TARGET },
+      { ...idle, instanceId: '1-99999999' },
+    ]) {
+      const x = setup();
+      x.identity.mockResolvedValue(next);
+      expect(await refreshIdleSpectator(x)).toBeNull();
+    }
+    const x = setup();
+    x.state.armedPhase = 'last_hand';
+    expect(await refreshIdleSpectator(x)).toBeNull();
+  });
+  it('rejects gaps, mixed sockets, stale frames, missing authentication and a second reconnect', async () => {
+    for (const broken of [
+      frames.slice(1),
+      frames.slice().reverse(),
+      [frames[0], { ...frames[1], socketId: 2 }, frames[2]],
+      [{ ...frames[0], at: 80 }, ...frames.slice(1)],
+    ]) {
+      const x = setup();
+      x.journal.matchingFrames.mockReturnValue(broken);
+      expect(await refreshIdleSpectator(x)).toBeNull();
+    }
+    const x = setup();
+    x.journal.transportIdsOpenAt.mockReturnValueOnce([3]).mockReturnValue([4]);
+    expect(await refreshIdleSpectator(x)).toBeNull();
+    const y = setup();
+    y.verify.mockRejectedValue(new Error('identity changed'));
+    await expect(refreshIdleSpectator(y)).rejects.toThrow('identity changed');
   });
 });

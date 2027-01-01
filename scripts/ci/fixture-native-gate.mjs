@@ -39,6 +39,7 @@ export function requireFixtureNativeResult({
   sourceSha,
   nativeSourceSha,
   changeTier,
+  lightDeferred,
 }) {
   // A queued merge group is checked exactly like its pull request (merge queue, 2026-11-11).
   assert.ok(
@@ -62,8 +63,14 @@ export function requireFixtureNativeResult({
   assert.equal(credentialResult, 'success', 'FIXTURE_GATE_CREDENTIAL_SCAN_REQUIRED');
   assert.equal(compileResult, 'success', 'FIXTURE_GATE_COMPILATION_REQUIRED');
   // The two engine probes do not run for a picture, a style or a screen (change-tier.mjs, 2026-12-27).
+  // On a light pull request run they are held back as a draft holds them back, and run on the
+  // merge-group commit (scripts/ci/pull-request-run-mode.mjs, 2026-12-31). Only the exact word true,
+  // beside a checked diff on a pull request, and only for a probe that was skipped: one that failed or
+  // was cancelled is judged as ever.
+  const deferred =
+    lightDeferred === 'true' && eventName === 'pull_request' && diffResult === 'success';
   const probe = (result) =>
-    diffResult === 'success' && changeTier === 'simple' && result === 'skipped'
+    diffResult === 'success' && (changeTier === 'simple' || deferred) && result === 'skipped'
       ? 'success'
       : result;
   assert.equal(probe(chipJournalResult), 'success', 'FIXTURE_GATE_CHIP_JOURNAL_REQUIRED');
@@ -103,12 +110,23 @@ function runFromEnvironment() {
     sourceSha: process.env.SOURCE_SHA,
     nativeSourceSha: process.env.NATIVE_SOURCE_SHA,
     changeTier: process.env.CHANGE_TIER,
+    lightDeferred: process.env.LIGHT_DEFERRED,
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     console.log(runFromEnvironment());
+    const { LIGHT_DEFERRED, CHANGE_TIER, CHIP_JOURNAL_RESULT, FLEET_THROUGHPUT_RESULT } =
+      process.env;
+    if (
+      LIGHT_DEFERRED === 'true' &&
+      CHANGE_TIER !== 'simple' &&
+      [CHIP_JOURNAL_RESULT, FLEET_THROUGHPUT_RESULT].includes('skipped')
+    )
+      console.log(
+        "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The two engine runtime probes did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+      );
   } catch (error) {
     if (error instanceof FixtureGateNoVerdict) {
       console.log(`::notice title=NO VERDICT (CANCELLED)::${error.message}`);

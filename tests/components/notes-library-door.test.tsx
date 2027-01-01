@@ -73,7 +73,7 @@ vi.mock('../../src/lib/supabase', async () => {
     supabase: {
       from: (table: string) => {
         fake.tables.player_notes = db.list.map((row) => ({ user_id: 'me', ...row }));
-        fake.tables.profiles = [{ id: 'villain-7', username: 'the_bandit' }];
+        fake.tables.ca_listed_profiles = [{ id: 'villain-7', username: 'the_bandit' }];
         fake.fail = (call) => {
           // One page read of the list is one "list read".
           if (call.table === 'player_notes' && call.op === 'select' && call.range) {

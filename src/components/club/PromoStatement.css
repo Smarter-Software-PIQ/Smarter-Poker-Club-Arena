@@ -1,0 +1,69 @@
+.promo-statement {
+  min-width: 0;
+  font:
+    13px/1.45 Inter,
+    sans-serif;
+  color: #f1f5fc;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.promo-statement p,
+.promo-statement small,
+.promo-statement dt {
+  margin: 4px 0;
+  color: #b6c8d6;
+  font-size: 12px;
+}
+.promo-statement .promo-statement__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 6px;
+}
+.promo-statement .promo-statement__actions > button {
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+  flex: 1 1 100px;
+  font-size: 12px;
+}
+.promo-statement button:disabled {
+  opacity: 0.55;
+}
+.promo-statement input {
+  display: block;
+  color-scheme: dark;
+  max-width: 100%;
+  min-height: 44px;
+}
+.promo-statement ol,
+.promo-statement dl,
+.promo-statement dd {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.promo-statement summary {
+  padding-block: 8px;
+  cursor: pointer;
+  color: #92dfff;
+  border-top: 1px solid #34414e;
+}
+.promo-statement small {
+  display: block;
+}
+.promo-statement dl > div {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 8px;
+}
+.promo-statement dd {
+  text-align: right;
+}
+.promo-statement a {
+  color: #92dfff;
+  text-decoration: underline;
+}

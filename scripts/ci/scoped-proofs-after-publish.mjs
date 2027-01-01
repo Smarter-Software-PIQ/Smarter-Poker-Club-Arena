@@ -11,9 +11,10 @@
  * fails that run, and a failing proof fails its own run on main; both are read
  * by check-main-is-green (production-integrity-audit.yml).
  *
- * decide(jobsPayload, headSha, servedShas) -> { dispatch, sha, reason }
+ * decide(jobsPayload, headSha, servedShas, source) -> { dispatch, sha, reason }
  *   dispatch=true only when the publisher run's one publish-to-origin job ran
- *   and succeeded AND both public build-info endpoints serve headSha now.
+ *   and succeeded AND both endpoints serve the same revision from that run.
+ *   The caller verifies any carried tip against protected main.
  *   Anything else is a named stand-down (nothing published by this run, or a
  *   newer publish is already serving and its own run sends the proofs).
  *   An unreadable input throws: it is never read as "nothing to do".
@@ -39,10 +40,13 @@ export function proofDispatches(sha) {
     // cashier-ui-proof.yml: admitDispatch accepts only an empty payload; it pins
     // the published client itself before and after its cases.
     { event_type: 'verify-cashier-ui', client_payload: {} },
+    // heads-up-rematch-certification.yml: certifies the losing player's card and
+    // Play Again only when this release changed that path (its first job decides).
+    { event_type: 'run-loss-card-certification', client_payload: { client_sha: sha } },
   ];
 }
 
-export function decide(jobsPayload, headSha, servedShas) {
+export function decide(jobsPayload, headSha, servedShas, source) {
   if (!SHA.test(headSha ?? '')) throw new Error('The publisher run has no full head SHA.');
   if (!Array.isArray(jobsPayload?.jobs))
     throw new Error('The publisher jobs response is malformed.');
@@ -66,6 +70,25 @@ export function decide(jobsPayload, headSha, servedShas) {
       sha: headSha,
       reason: `publish-to-origin ended ${job.conclusion ?? job.status}`,
     };
+  // The publisher can build a newer protected tip than the triggering push.
+  // Attribute that bundle only to its actual origin writer. The workflow also
+  // proves protected ancestry before it exposes either output to the sender.
+  if (source) {
+    const { runId, attempt, writers } = source;
+    if (!/^[1-9]\d*$/.test(runId) || !/^[1-9]\d*$/.test(attempt) ||
+        String(job.run_id) !== runId || String(job.run_attempt) !== attempt || job.head_sha !== headSha)
+      throw new Error('Origin job does not match this publisher attempt.');
+    if (writers.length !== 2 || writers.some((id) => typeof id !== 'string' || !/^[1-9]\d*$/.test(id)))
+      throw new Error('Both endpoints must identify their publisher.');
+    if (writers.some((id) => id !== runId))
+      return { dispatch: false, sha: headSha, reason: 'a different run owns the served client' };
+    if (servedShas[0] !== servedShas[1])
+      throw new Error('One publisher cannot attest two different served revisions.');
+    if (!['Publish through the host-owned immutable transaction', 'Verify the origin serves this bundle']
+      .every((name) => job.steps.some((step) => step.name === name && step.conclusion === 'success')))
+      return { dispatch: false, sha: headSha, reason: 'this attempt did not write and verify the origin' };
+    return { dispatch: true, sha: servedShas[0], reason: 'both endpoints identify this verified publisher' };
+  }
   if (servedShas.some((s) => s !== headSha))
     return {
       dispatch: false,
@@ -78,7 +101,12 @@ export function decide(jobsPayload, headSha, servedShas) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // node scoped-proofs-after-publish.mjs <jobs.json> <head_sha> <static-build-info> <public-build-info>
   const [jobsFile, headSha, staticFile, publicFile] = process.argv.slice(2);
-  const served = [staticFile, publicFile].map((f) => readBuildInfoSha(readFileSync(f, 'utf8')));
-  const verdict = decide(JSON.parse(readFileSync(jobsFile, 'utf8')), headSha, served);
+  const files = [staticFile, publicFile].map((f) => readFileSync(f, 'utf8'));
+  const served = files.map(readBuildInfoSha);
+  const verdict = decide(JSON.parse(readFileSync(jobsFile, 'utf8')), headSha, served, {
+    runId: process.env.SOURCE_RUN_ID,
+    attempt: process.env.SOURCE_RUN_ATTEMPT,
+    writers: files.map((raw) => JSON.parse(raw).run_id),
+  });
   console.log(JSON.stringify(verdict));
 }

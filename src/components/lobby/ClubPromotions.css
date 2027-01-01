@@ -348,39 +348,102 @@
   transform: none;
 }
 
-.club-offers-list .promo-receipt,
-.club-offers-list .promo-task-link {
+.club-offers-list .promo-picture {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
+  flex-direction: column;
+  justify-content: center;
   align-items: center;
-  gap: 10px;
-  padding: 10px;
-  text-align: left;
-  color: #fff;
-  background: linear-gradient(145deg, #102a43, #030b14);
-  border: 1px solid #839db6;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 87px;
+  gap: 3px;
+  padding: 5px 19%;
+  border: 1px solid #8ac8ff;
   border-radius: 10px;
+  background: #041327;
+  color: white;
+  text-align: center;
+  text-shadow:
+    0 2px 3px #00142b,
+    0 0 12px #007cff;
+  cursor: pointer;
+  container-type: inline-size;
 }
 .club-offers-list .promo-task-link {
-  cursor: pointer;
+  min-height: 74px;
 }
-.club-offers-list .promo-task-link:focus-visible {
+.promo-picture img,
+.promo-picture::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  pointer-events: none;
+}
+.promo-picture::before {
+  content: '';
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    transparent 12%,
+    #00102a99 27%,
+    #00102a55 50%,
+    #00102a99 73%,
+    transparent 88%
+  );
+  box-shadow:
+    inset 0 1px 2px #fff6,
+    inset 0 -4px 9px #0007;
+}
+.promo-picture .promo-card__name {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  letter-spacing: 0;
+  text-transform: none;
+  font:
+    700 clamp(12px, 5cqw, 19px)/1.05 'Roboto Condensed',
+    Arial,
+    sans-serif;
+}
+.promo-picture strong {
+  font:
+    italic 900 clamp(15px, 6.5cqw, 25px)/1.05 'Roboto Condensed',
+    Arial,
+    sans-serif;
+  color: #a1eeff;
+  text-transform: uppercase;
+}
+.promo-task-link strong {
+  color: white;
+  font-size: clamp(20px, 8cqw, 29px);
+}
+.promo-picture__action {
+  border: 1px solid #73dfff;
+  border-radius: 16px;
+  padding: 2px 14px;
+  background: linear-gradient(#127cff, #012980);
+  font:
+    800 clamp(12px, 4cqw, 15px)/1.1 'Roboto Condensed',
+    Arial,
+    sans-serif;
+}
+.promo-picture:focus-visible {
   outline: 2px solid #8adcff;
+  outline-offset: 2px;
 }
-.club-offers-list .promo-task-link img {
-  width: clamp(52px, 16vw, 88px);
-  object-fit: cover;
-  border-radius: 6px;
-}
-.club-offers-list .promo-receipt span,
-.club-offers-list .promo-task-link b {
-  display: block;
-  color: #74dfff;
-}
-.club-offers-list .promo-task-link b {
-  margin-left: auto;
-}
-.club-offers-list .promo-task-link small {
-  display: block;
+@media (prefers-reduced-motion: no-preference) {
+  .promo-picture img {
+    transition: transform 0.25s ease;
+  }
+  .promo-picture:is(:focus-visible, :active) img {
+    transform: scale(1.06);
+  }
 }
 
 /* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */

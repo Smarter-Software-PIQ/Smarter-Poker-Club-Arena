@@ -381,13 +381,17 @@ export const HAND_COMPLETION = {
    * a second past their landing point. This remains the gate for ordinary streets.
    */
   ALL_IN_STREET_REVEAL_MS: 1750,
+  // A live single-card turn takes at most 350ms. Allow another 350ms for
+  // delivery, then keep the full second to read the updated percentages.
+  // 700 + 3400 = the old 1750 + 1750 + 600 turn-to-settlement budget.
+  ALL_IN_TURN_REVEAL_MS: 700,
   /**
    * One shared clock for the last card of a called, single-board all-in.
-   * Five seconds of input plus the reveal reserve. No seat acknowledgements
-   * and no changes to the completion-to-next-deal budget. Insurance may
-   * finalize immediately after this gate, without the ordinary 600ms pause.
+   * Three seconds of input plus the reveal reserve. No seat acknowledgements
+   * and no changes to the completion-to-next-deal budget. Final equity and
+   * settlement follow this gate directly, without another pause.
    */
-  ALL_IN_RIVER_REVEAL_MS: 5400,
+  ALL_IN_RIVER_REVEAL_MS: 3400,
   /*
    * Dan 2026-11-06: "PLAYERS ARE ALSO COMPLAINING ABOUT THE AMOUNT OF TIME ITS
    * TAKING INBETWEEN HANDS DURING THE TOURNAMENTS ... HANDS NEED TO START A

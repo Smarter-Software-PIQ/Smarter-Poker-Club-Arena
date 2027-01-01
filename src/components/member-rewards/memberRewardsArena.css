@@ -18,12 +18,6 @@
   color: #dce5ef;
   text-align: center;
 }
-.arena-workspace.mr-arena .mr-arena__emblem {
-  position: relative;
-  width: 62%;
-  height: 62%;
-  object-fit: contain;
-}
 .arena-workspace.mr-arena .mr-arena__case > * {
   position: relative;
   z-index: 2;
@@ -61,7 +55,7 @@
 @media (max-width: 480px) {
   /* "Club Arena Check-In" stays on one line beside the medallion. */
   .arena-workspace.mr-arena .arena-workspace-mast h1 {
-    font-size: 22px;
+    font-size: 1.375rem;
   }
 }
 
@@ -100,11 +94,6 @@
 .arena-workspace.mr-arena .mr-hero {
   margin: 8px 0;
   padding: 8px 10px;
-  border: 5px solid transparent;
-  border-image: var(--arena-stat) 11 / 6px stretch;
-  border-radius: 0;
-  background: var(--arena-tile);
-  box-shadow: none;
 }
 .arena-workspace.mr-arena .mr-hero strong {
   margin: 3px 0;
@@ -130,10 +119,6 @@
 }
 .arena-workspace.mr-arena .mr-meters > div {
   padding: 5px 2px;
-  border: 5px solid transparent;
-  border-image: var(--arena-stat) 11 / 6px stretch;
-  border-radius: 0;
-  background: var(--arena-tile);
   text-align: center;
 }
 .arena-workspace.mr-arena .mr-meters b {
@@ -153,11 +138,6 @@
   box-sizing: border-box;
   min-height: 44px;
   padding: 8px 12px;
-  border: 5px solid transparent;
-  border-image: var(--arena-stat) 11 / 6px stretch;
-  border-radius: 0;
-  background: linear-gradient(#152639, #06111e 65%);
-  box-shadow: none;
   color: #dce5ef;
   font:
     700 14px/1.2 'Arial Narrow',
@@ -174,8 +154,9 @@
   margin: 7px 0;
 }
 .arena-workspace.mr-arena .mr-arena__case :is(button, a).mr-cta {
-  border-image-source: var(--arena-active);
-  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+  background:
+    var(--vip-light) padding-box,
+    var(--vip-rim) border-box;
   color: white;
   font-size: 16px;
 }
@@ -195,8 +176,9 @@
   justify-content: center;
 }
 .arena-workspace.mr-arena .mr-arena__case .mr-choice button[aria-pressed='true'] {
-  border-image-source: var(--arena-active);
-  background: #084397;
+  background:
+    var(--vip-light) padding-box,
+    var(--vip-rim) border-box;
   color: white;
 }
 
@@ -206,10 +188,6 @@
   min-height: 44px;
   margin: 4px 0;
   padding: 6px 10px !important;
-  border: 4px solid transparent;
-  border-image: var(--arena-row) 13 / 6px stretch;
-  border-radius: 0;
-  background: linear-gradient(108deg, #13253a, #060e18 72%);
   color: #dce5ef;
   font:
     700 14px/1.25 'Arial Narrow',
@@ -223,7 +201,7 @@
   color: #74dfff;
 }
 .arena-workspace.mr-arena .mr-row:disabled b {
-  color: #c8ffd2;
+  color: #ccecff;
 }
 .arena-workspace.mr-arena .mr-task textarea {
   border: 1px solid #476079;
@@ -237,13 +215,11 @@
 }
 .arena-workspace.mr-arena .mr-calendar > div {
   padding: 4px;
-  border: 5px solid transparent;
-  border-image: var(--arena-stat) 11 / 6px stretch;
-  border-radius: 0;
-  background: var(--arena-tile);
 }
 .arena-workspace.mr-arena .mr-calendar > .mr-now {
-  border-image-source: var(--arena-active);
+  background:
+    var(--vip-light) padding-box,
+    var(--vip-rim) border-box;
 }
 .arena-workspace.mr-arena .mr-arena__case .mr-calendar > div > .mr-object {
   border: 0;
@@ -253,10 +229,14 @@
 
 /* Doors */
 .arena-workspace.mr-arena .mr-links {
-  gap: 4px;
+  gap: 8px;
 }
 .arena-workspace.mr-arena .mr-links a {
-  color: #74dfff;
+  flex: 1;
+  text-align: center;
+  display: grid;
+  place-items: center;
+  color: #eaf6ff;
 }
 .arena-workspace.mr-arena .arena-switch > a {
   display: grid;
@@ -266,8 +246,7 @@
 }
 .arena-workspace.mr-arena .mr-error {
   padding: 8px 10px;
-  border: 1px solid #f02849;
-  border-radius: 0;
+  border: 1px solid #98c4ff;
   background: #040d17;
 }
 

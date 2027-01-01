@@ -1,8 +1,10 @@
+import { RewardReady } from '../member-rewards/WornRewards';
+import { DepositBadge, UnreadDepositBadge } from './DepositBadge';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
-import { IS_NATIVE_BUILD } from '../../lib/appBase';
+import { IS_NATIVE_BUILD, webAppUrl } from '../../lib/appBase';
 import { useVipMenuOffer } from '../../hooks/useVipMenuOffer';
 import { vipDollarOfferOpen, vipSignupRowCopy, vipSignupRowVisible } from '../../lib/vipMenuOffer';
 import {
@@ -44,7 +46,9 @@ import {
   phoneWords,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
-import { freeBuyBanner, promoBannerUrl, promoIconUrl, showFallbackArt } from '../../lib/promoArt';
+import surveyAd from '../../assets/player-survey-ad.webp';
+import tasksAd from '../../assets/micro-tasks-ad.webp';
+import { freeBuyBanner, promoIconUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   NO_TASKS,
   newerTasks,
@@ -70,8 +74,12 @@ interface Props {
   onTournament: (id: string) => void;
   /** How many cards each view shows: open now, still to open, and micro tasks (null: not read). */
   onSummary?: (summary: { active: number; upcoming: number; micro: number | null }) => void;
+  onReferralOffer?: (
+    offer: { clubId: string; amount: number; playersOnly: boolean } | null
+  ) => void;
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
+  announcedPanel?: ReactElement | false;
   diamondSpins?: ReactElement;
   view?: PromoView;
   /** Lights another pill: the Micro Tasks door opens the Micro Tasks view. */
@@ -124,7 +132,12 @@ type Loaded = {
   feed: EarnFeedState;
 };
 
-export default function ClubPromotions({
+// Never reuse a previous account's receipt, host number or cached offer on a failed refresh.
+export default function ClubPromotions(props: Props) {
+  return <PromotionsPanel key={props.userId + ':' + props.clubId} {...props} />;
+}
+
+function PromotionsPanel({
   clubId,
   userId,
   onInvite,
@@ -132,7 +145,9 @@ export default function ClubPromotions({
   tracked,
   onTournament,
   onSummary,
+  onReferralOffer,
   diamondSpins,
+  announcedPanel,
   view = 'all',
   onView,
   openTask = null,
@@ -153,6 +168,7 @@ export default function ClubPromotions({
   const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [hostUnread, setHostUnread] = useState(false);
   const [asksUnread, setAsksUnread] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [resultsUnread, setResultsUnread] = useState(false);
   /* THE OWNER'S TOOLS HAVE THEIR OWN SIDE (Dan, 2026-12-24). They sat in the
      middle and at the foot of a player's page. The server decides who has any. */
@@ -382,17 +398,6 @@ export default function ClubPromotions({
   // Staff can share an invitation. The club's chip bonus is for players.
   const staffInvite = referral?.closed === 'players_only';
   const showInvite = staffInvite || (tracked && referral?.offered);
-  const receipt =
-    !survey &&
-    staffInvite &&
-    feed.completedOffers.find(
-      (entry) =>
-        entry.id === 'smarterpoker:player-survey' &&
-        entry.provider === 'smarterpoker' &&
-        entry.status === 'credited' &&
-        (!entry.stage || entry.stage === 'paid') &&
-        entry.payoutDiamonds > 0
-    );
   const openSurvey = (task: EarnOffer) => {
     setSelectedSurvey(task.id);
     onView?.('micro');
@@ -404,7 +409,13 @@ export default function ClubPromotions({
       type="button"
       className="promo-card"
       data-action="View"
-      onClick={go('vip', VIP_MEMBERSHIP_PURCHASE_PATH)}
+      onClick={() => {
+        recordOfferTap(clubId, 'vip');
+        if (native) return navigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+        const lobby = new URL(webAppUrl('/clubs/' + encodeURIComponent(clubId) + '/lobby'))
+          .pathname;
+        window.location.assign('/hub/vip-membership/monthly?next=' + encodeURIComponent(lobby));
+      }}
     >
       <PromoArt banner="header" icon="claim-reward" />
       <span className="promo-card__name">{copy.label}</span>
@@ -436,89 +447,45 @@ export default function ClubPromotions({
       </small>
     </button>
   );
-  const first = [
-    waiting.includes('verify_phone') && (
-      <a
-        key="verify_phone"
-        data-find="verify_phone"
-        className="promo-card promo-card--strip"
-        data-action="Verify"
-        href={
-          '/hub/verify-phone?next=' +
-          encodeURIComponent(window.location.pathname + window.location.search)
-        }
-        onClick={() => recordOfferTap(clubId, 'verify_phone')}
-      >
-        <PromoArt banner="fallback" icon="claim-reward" />
-        <span className="promo-card__name">Verify Your Phone</span>
-        <small>Get 500 Diamonds</small>
-      </a>
-    ),
+  const phoneCard = waiting.includes('verify_phone') && (
+    <a
+      key="verify_phone"
+      data-find="verify_phone"
+      className="promo-card promo-card--strip"
+      data-action="Verify"
+      href={
+        '/hub/verify-phone?next=' +
+        encodeURIComponent(window.location.pathname + window.location.search)
+      }
+      onClick={() => recordOfferTap(clubId, 'verify_phone')}
+    >
+      <img
+        className="promo-card__banner"
+        src={`${import.meta.env.BASE_URL}images/welcome-phone.webp`}
+        alt=""
+      />
+      <img className="promo-card__icon" src={promoIconUrl('claim-reward')} alt="" />
+      <span className="promo-card__name">Verify Your Phone</span>
+      <small>Get 500 Diamonds</small>
+    </a>
+  );
+  const surveyCards = [
     survey && (
       <button
         key="survey"
         data-find="survey"
         type="button"
-        className="promo-card"
-        data-action="Start"
+        className="promo-picture promo-picture--survey"
         onClick={() => openSurvey(survey)}
       >
-        {/* The survey wears its own picture from the feed, as its Micro Tasks
-            card does, so it never repeats the Micro Tasks door's painting. */}
-        <img
-          className="promo-card__banner"
-          src={survey.image || promoBannerUrl('fallback')}
-          alt=""
-          width={1600}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          onError={showFallbackArt}
-        />
-        <img
-          className="promo-card__icon"
-          src={promoIconUrl('claim-reward')}
-          alt=""
-          width={512}
-          height={512}
-          loading="lazy"
-          decoding="async"
-        />
+        <img src={surveyAd} alt="" onError={showFallbackArt} />
         <span className="promo-card__name">Smarter.Poker Player Survey</span>
-        <small>
-          <b className="promo-card__live">
-            Earn {survey.payoutDiamonds.toLocaleString('en-US')} Diamonds
-          </b>
-          Answer Our Poker Player Survey. Paid As Soon As You Finish
-        </small>
+        <strong>Earn {survey.payoutDiamonds.toLocaleString('en-US')} Diamonds</strong>
+        <span className="promo-picture__action">Start Survey</span>
       </button>
-    ),
-    receipt && (
-      <div key="survey" data-find="survey" className="promo-receipt">
-        <img src={promoIconUrl('claim-reward')} alt="" width={56} height={56} />
-        <div>
-          <strong>Smarter.Poker Player Survey</strong>
-          <span>{receipt.payoutDiamonds.toLocaleString('en-US')} Diamonds Credited</span>
-          <small>Completed On This Account</small>
-        </div>
-      </div>
     ),
   ].filter(Boolean);
   const standing = [
-    triviaHref && (
-      <a
-        key="trivia"
-        data-find="trivia"
-        className="promo-card"
-        data-action="Play"
-        href={triviaHref}
-        onClick={() => recordOfferTap(clubId, 'trivia')}
-      >
-        <PromoArt banner="club-trivia" icon="free-buy-ticket" />
-        <span className="promo-card__name">Club Trivia Freerolls</span>
-        <small>Private Club Trivia Nights, Free To Enter</small>
-      </a>
-    ),
     <button
       key="daily_bonus"
       data-find="daily_bonus"
@@ -530,7 +497,9 @@ export default function ClubPromotions({
       <PromoArt banner="daily-bonus" icon="daily-bonus" />
       <span className="promo-card__name">Daily Check-In</span>
       <small>
-        Check In Every Day For Diamonds That Build Over 7 Days, Plus A Club Arena Reward
+        <RewardReady member={userId} lane="arena">
+          Claim A Reward Every Day And Open Six Mystery Chests In A 30-Day Collection
+        </RewardReady>
       </small>
     </button>,
     <button
@@ -545,7 +514,9 @@ export default function ClubPromotions({
       <span className="promo-card__name">Daily Challenges</span>
       <small>
         {live('challenges')}
-        Complete Daily, Weekly And Monthly Missions For Rewards
+        <RewardReady member={userId} lane="missions">
+          Finish Any Two Missions For Your Daily Chest
+        </RewardReady>
       </small>
     </button>,
     ready?.bankrollChallenge && (
@@ -631,6 +602,20 @@ export default function ClubPromotions({
       </small>
     </button>,
   ].filter(Boolean);
+  const trivia = triviaHref && (
+    <a
+      key="trivia"
+      data-find="trivia"
+      className="promo-card"
+      data-action="Play"
+      href={triviaHref}
+      onClick={() => recordOfferTap(clubId, 'trivia')}
+    >
+      <PromoArt banner="club-trivia" icon="free-buy-ticket" />
+      <span className="promo-card__name">Club Trivia Freerolls</span>
+      <small>Private Club Trivia Nights, Free To Enter</small>
+    </a>
+  );
   /* THE ONE SEARCH BOX knows every card by the name printed on it. */
   const cardNames: Record<string, string> = {
     verify_phone: 'Verify Your Phone',
@@ -638,6 +623,7 @@ export default function ClubPromotions({
     refer: 'Refer A Friend',
     survey: 'Smarter.Poker Player Survey',
     trivia: 'Club Trivia Freerolls',
+    spins: 'Diamond Spins',
     daily_bonus: 'Daily Check-In',
     challenges: 'Daily Challenges',
     bankroll_challenge: `${BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge`,
@@ -651,9 +637,10 @@ export default function ClubPromotions({
     verify_email: 'Verify Your Email',
   };
   const shownCards = [
-    ...[vipCard, inviteCard, ...first, ...standing]
+    ...[phoneCard, vipCard, inviteCard, ...surveyCards, ...standing, trivia]
       .filter(Boolean)
       .map((el) => String((el as ReactElement).key)),
+    ...(diamondSpins ? ['spins'] : []),
     ...waiting.filter((id) => id !== 'verify_phone'),
   ]
     // In the Micro Tasks view the survey is already in the list under the box.
@@ -687,11 +674,29 @@ export default function ClubPromotions({
     // The survey is a micro task, counted once on that pill.
     Number(Boolean(copy && offer)) +
     Number(Boolean(showInvite)) +
+    Number(Boolean(diamondSpins)) +
+    Number(Boolean(trivia)) +
     standing.length;
   useEffect(() => {
     if (data) onSummary?.({ active, upcoming, micro: tasksUnread ? null : microCount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, active, upcoming, microCount, tasksUnread]);
+
+  useEffect(() => {
+    onReferralOffer?.(
+      referral ? { clubId, amount: referral.amount, playersOnly: staffInvite } : null
+    );
+  }, [clubId, referral, staffInvite, onReferralOffer]);
+
+  const hasStartHere = Boolean(
+    phoneCard ||
+    vipCard ||
+    inviteCard ||
+    diamondSpins ||
+    lead.length > 0 ||
+    surveyCards.length > 0 ||
+    microCount > 0
+  );
 
   return (
     <>
@@ -702,6 +707,11 @@ export default function ClubPromotions({
           </button>
           <button type="button" aria-pressed={showTools} onClick={() => setTools(true)}>
             {allowed.engine || allowed.referral ? 'Owner Tools' : 'Agent Tools'}
+            {showTools ? (
+              <DepositBadge count={unreadCount} />
+            ) : (
+              <UnreadDepositBadge key={userId + clubId} clubId={clubId} />
+            )}
           </button>
         </div>
       )}
@@ -714,7 +724,15 @@ export default function ClubPromotions({
           onAllowed={allow.host}
           onSaved={() => void reload()}
         />
-        <DepositRequestsPanel clubId={clubId} round={round} onRead={setAsksUnread} />
+        {showTools && (
+          <DepositRequestsPanel
+            key={userId + clubId}
+            clubId={clubId}
+            round={round}
+            onRead={setAsksUnread}
+            onCount={setUnreadCount}
+          />
+        )}
         <PromoEngine
           clubId={clubId}
           round={round}
@@ -752,25 +770,34 @@ export default function ClubPromotions({
         )}
         {/* Introductory offers leave independently when the account or
             campaign reports use. Keep later reloads eligible. */}
-        {showNow && vipCard && (
-          <section className="arena-case arena-ops-case club-offers-list" aria-label="VIP Intro">
-            <div className="promo-grid">{vipCard}</div>
-          </section>
-        )}
-        {showNow && lead.length > 0 && (
-          <section
-            className="arena-case arena-ops-case club-offers-list"
-            aria-label="First Deposit Bonus"
-          >
-            {lead.map(card)}
-          </section>
-        )}
-        {showNow && (inviteCard || diamondSpins || first.length > 0) && (
+        {showNow && hasStartHere && (
           <section className="arena-case arena-ops-case club-offers-list" aria-label="Start Here">
             <div className="promo-grid">
+              {phoneCard}
+              {vipCard && <section aria-label="VIP Intro">{vipCard}</section>}
               {inviteCard}
-              {diamondSpins}
-              {first}
+              {diamondSpins && <div data-find="spins">{diamondSpins}</div>}
+              {lead.length > 0 && (
+                <section aria-label="First Deposit Bonus">{lead.map(card)}</section>
+              )}
+              {surveyCards}
+              {/* Active links to the separate task list. Only All Offers includes its card. */}
+              {view === 'active' && microCount > 0 && (
+                <button
+                  type="button"
+                  className="promo-picture promo-task-link"
+                  onClick={() => onView?.('micro')}
+                >
+                  <img src={tasksAd} alt="" onError={showFallbackArt} />
+                  <strong>Micro Tasks</strong>
+                  <span className="promo-picture__action">
+                    Browse ({microCount.toLocaleString('en-US')})
+                  </span>
+                </button>
+              )}
+              {view === 'all' && microCount > 0 && (
+                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
+              )}
             </div>
           </section>
         )}
@@ -839,47 +866,9 @@ export default function ClubPromotions({
           >
             <h2 className="arena-section-title">More Ways To Earn</h2>
             <div className="promo-grid">
-              {/* Active links to the separate task list. Only All Offers includes its card. */}
-              {view === 'active' && microCount > 0 && (
-                <button type="button" className="promo-task-link" onClick={() => onView?.('micro')}>
-                  <img
-                    src={promoBannerUrl('micro-tasks')}
-                    alt=""
-                    width={88}
-                    height={52}
-                    onError={showFallbackArt}
-                  />
-                  <span>
-                    <strong>Micro Tasks</strong>
-                    <small>Check Device Requirements And Rewards</small>
-                  </span>
-                  <b>Browse ({microCount.toLocaleString('en-US')})</b>
-                </button>
-              )}
-              {view === 'all' && microCount > 0 && (
-                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
-              )}
+              {showNow && standing}
               {showNow && openNow.map(card)}
               {showEvents && opening.map(card)}
-              {showEvents &&
-                data?.events.map((t) => (
-                  <button
-                    type="button"
-                    key={t.id}
-                    data-find={t.id}
-                    className="promo-card"
-                    data-action="Register"
-                    onClick={() => {
-                      recordOfferTap(clubId, 'freeroll');
-                      onTournament(t.id);
-                    }}
-                  >
-                    <PromoArt banner={freeBuyBanner(t.name)} icon="free-buy-ticket" />
-                    <span className="promo-card__name">{titleCase(t.name)}</span>
-                    <small>{freerollLine(t)}</small>
-                  </button>
-                ))}
-              {showNow && standing}
             </div>
             {showNow && referral && <ReferralProgress referral={referral} />}
             {(data?.partial ||
@@ -898,6 +887,33 @@ export default function ClubPromotions({
           </section>
         )}
         {showNow && <RecentPayouts clubId={clubId} round={round} />}
+        {!showNow && diamondSpins && <div data-find="spins">{diamondSpins}</div>}
+        {announcedPanel}
+        {((showNow && trivia) || (showEvents && eventCount > 0)) && (
+          <section className="arena-case arena-ops-case club-offers-list" aria-label="Freerolls">
+            <div className="promo-grid">
+              {showNow && trivia}
+              {showEvents &&
+                data?.events.map((t) => (
+                  <button
+                    type="button"
+                    key={t.id}
+                    data-find={t.id}
+                    className="promo-card"
+                    data-action="Register"
+                    onClick={() => {
+                      recordOfferTap(clubId, 'freeroll');
+                      onTournament(t.id);
+                    }}
+                  >
+                    <PromoArt banner={freeBuyBanner(t.name)} icon="free-buy-ticket" />
+                    <span className="promo-card__name">{titleCase(t.name)}</span>
+                    <small>{freerollLine(t)}</small>
+                  </button>
+                ))}
+            </div>
+          </section>
+        )}
         {view === 'micro' && (
           <MicroTasksSection
             userId={userId}
@@ -917,7 +933,7 @@ export default function ClubPromotions({
           </MicroTasksSection>
         )}
       </div>
-      {!showNow && diamondSpins}
+
       <ClubBBJModal
         isOpen={showBBJInfo}
         onClose={() => setShowBBJInfo(false)}

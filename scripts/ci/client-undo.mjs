@@ -30,10 +30,18 @@ const SHA = /^[0-9a-f]{40}$/;
 
 /** The request, exactly as the operator sent it. Refuses anything unclear. */
 export function readRequest(payload) {
-  const { undo_to: to, undo_by: by, undo_reason: reason, undo_mode: mode } = payload || {};
+  const {
+    undo_to: to,
+    undo_from: from = null,
+    undo_by: by,
+    undo_reason: reason,
+    undo_mode: mode,
+  } = payload || {};
   if (mode !== 'apply' && mode !== 'rehearse') throw new Error('undo_mode is apply or rehearse');
   if (to !== 'last-good' && !SHA.test(to || ''))
     throw new Error('undo_to is last-good or one full SHA');
+  if (from !== null && !SHA.test(from))
+    throw new Error('undo_from is the full SHA of the client players had when this was asked');
   for (const [name, value, least] of [
     ['undo_by', by, 3],
     ['undo_reason', reason, 10],
@@ -45,21 +53,33 @@ export function readRequest(payload) {
       /[\r\n]/.test(value)
     )
       throw new Error(`${name} is one line that says ${name === 'undo_by' ? 'who' : 'why'}`);
-  return { to, by: by.trim(), reason: reason.trim(), mode };
+  return { to, from, by: by.trim(), reason: reason.trim(), mode };
 }
 
-/** Retained releases older than the served one, newest first; or the one named. */
-export function candidates(inspected, to) {
-  const served = inspected.releases.find((r) => r.sha === inspected.current);
+/**
+ * Retained releases older than the client the undo is about, newest first; or the one named.
+ *
+ * An undo waits its turn behind a publication that is already going out. Until 2026-12-30 it then took the
+ * newest release older than the one that had just gone out, and that was the very client players were locked out
+ * of. `bad` is the client they had when the operator asked, so everything from it on is passed over.
+ */
+export function candidates(inspected, to, bad = null) {
+  const held = (sha) => inspected.releases.find((r) => r.sha === sha);
+  const served = held(inspected.current);
   if (!served) throw new Error('the origin does not describe the release it serves');
+  const about = bad ? held(bad) : served;
+  if (!about) throw new Error(`the origin no longer holds ${bad}, the client this undo is about`);
+  if (served.built_at < about.built_at)
+    throw new Error(`players already have an older client than ${bad}, which this undo is about`);
+  const before = to === 'last-good' ? about : served;
   const older = inspected.releases
-    .filter((r) => r.sha !== served.sha && r.built_at < served.built_at)
+    .filter((r) => r.sha !== served.sha && r.built_at < before.built_at)
     .sort((a, b) => (a.built_at < b.built_at ? 1 : -1));
   const chosen = to === 'last-good' ? older : older.filter((r) => r.sha === to);
   if (chosen.length === 0)
     throw new Error(
       to === 'last-good'
-        ? 'the origin holds no release older than the one it serves'
+        ? `the origin holds no release older than ${bad ? about.sha : 'the one it serves'}`
         : `the origin holds no older release ${to}`
     );
   return { served, older: chosen };
@@ -91,8 +111,8 @@ const since = (builtAt) =>
   new Date(Date.parse(builtAt) - 3_600_000).toISOString().replace(/\D/g, '').slice(0, 14);
 
 /** The first candidate the live database accepts, with why the newer ones were not. */
-export async function choose(client, inspected, to) {
-  const { served, older } = candidates(inspected, to);
+export async function choose(client, inspected, to, bad = null) {
+  const { served, older } = candidates(inspected, to, bad);
   const refused = [];
   for (const release of older) {
     const problems = [];
@@ -187,8 +207,17 @@ async function main([command, first, second]) {
       const request = readRequest(JSON.parse(process.env.UNDO_PAYLOAD || '{}'));
       const decision = {
         ...request,
-        ...(await choose(client, JSON.parse(readFileSync(first, 'utf8')), request.to)),
+        ...(await choose(
+          client,
+          JSON.parse(readFileSync(first, 'utf8')),
+          request.to,
+          request.from
+        )),
       };
+      if (request.from && request.from !== decision.from)
+        console.log(
+          `players had ${request.from.slice(0, 10)} when this was asked and have ${decision.from.slice(0, 10)} now; going back past both`
+        );
       writeFileSync(second, JSON.stringify(decision));
       for (const r of decision.refused)
         console.log(`passed over ${r.sha.slice(0, 10)}: ${r.problems.join('; ')}`);

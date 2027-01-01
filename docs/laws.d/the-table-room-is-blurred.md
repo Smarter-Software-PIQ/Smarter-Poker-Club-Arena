@@ -1,3 +1,3 @@
 # tests/the-table-room-is-blurred.law.test.ts
 
-Dan 2026-11-13: the room background behind every table is blurred (12px blur, 1.3 saturation, 2% wash) on one full-page layer under the felt, continuous behind the tournament dock, so the room never shows at full detail and the felt, cards and controls are never filtered.
+The December 30, 2026 request for sharper artwork keeps one continuous room layer behind the tournament dock and reduces diffusion to 1px. Only the skin image receives the detail filter. Cards, controls and text stay clear.

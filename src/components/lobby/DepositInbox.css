@@ -1,0 +1,180 @@
+.deposit-unread {
+  display: inline-grid;
+  place-items: center;
+  min-width: 21px;
+  min-height: 21px;
+  margin-inline-start: 5px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: #b61932;
+  color: white;
+  font:
+    700 13px/1.2 Inter,
+    sans-serif;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.deposit-inbox {
+  overflow-wrap: anywhere;
+  color: #eef6ff;
+}
+.deposit-inbox fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.deposit-inbox :is(button, a, summary, select, input, textarea) {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  color: #f6faff;
+  font:
+    600 14px/1.25 Inter,
+    sans-serif;
+}
+.club-offers-owner.deposit-inbox :is(select, input, textarea),
+.deposit-inbox button {
+  padding: 8px 10px;
+  border: 1px solid #748ea8;
+  background: #04101e;
+  border-radius: 8px;
+}
+.club-offers-owner.deposit-inbox :is(select, input, textarea) {
+  color-scheme: dark;
+  font-size: 16px;
+  text-align: start;
+  width: 100%;
+}
+.deposit-inbox :is(textarea, input)::placeholder {
+  color: #b7c9dc;
+}
+.deposit-inbox :is(button, a, summary, select) {
+  cursor: pointer;
+}
+.deposit-inbox button:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.deposit-inbox :is(button, a, summary, select, input, textarea):focus-visible {
+  outline: 2px solid #8adbff;
+  outline-offset: 2px;
+}
+.deposit-inbox .deposit-refresh {
+  align-self: flex-end;
+  margin-inline-start: 5px;
+  border-color: transparent;
+  color: #9ae5ff;
+  background: transparent;
+}
+.deposit-inbox .deposit-settings summary {
+  padding: 12px 0;
+  color: #a8e0ff;
+}
+.deposit-inbox .deposit-filter,
+.deposit-inbox .deposit-search {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-block: 6px;
+  clear: both;
+}
+.deposit-inbox .deposit-search {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.club-offers-owner.deposit-inbox li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(85px, 28%);
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid #364e66;
+}
+.deposit-inbox .deposit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 6px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.deposit-inbox .deposit-summary:only-child {
+  grid-column: 1 / -1;
+}
+.deposit-summary :is(small, span) {
+  color: #bed0e3;
+  font-size: 13px;
+}
+.deposit-summary small {
+  width: 100%;
+}
+.deposit-summary .deposit-status,
+.deposit-summary small:last-child,
+.deposit-inbox .deposit-details > a {
+  color: #95deff;
+}
+.deposit-summary .deposit-unread {
+  color: white;
+}
+.deposit-inbox .deposit-message,
+.deposit-inbox .deposit-search button {
+  background: linear-gradient(#135cbf, #062d60);
+  border-color: #95c2e5;
+}
+.deposit-inbox .deposit-details {
+  grid-column: 1 / -1;
+  background: #04111f;
+  padding: 10px;
+  border-radius: 8px;
+}
+.deposit-inbox .deposit-details > a {
+  display: inline-flex;
+  align-items: center;
+}
+.club-offers-owner.deposit-inbox label {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.deposit-inbox .arena-switch {
+  margin-block: 6px;
+}
+.deposit-inbox .arena-switch :is(a, button) {
+  white-space: normal;
+  text-align: center;
+}
+.deposit-inbox .deposit-details textarea {
+  resize: vertical;
+}
+.deposit-inbox [role='alert'] {
+  color: #f4f9ff;
+  border-inline-start: 3px solid #ff637e;
+  padding-inline-start: 8px;
+}
+@media (max-width: 380px) {
+  .deposit-inbox .deposit-filter select {
+    padding-inline: 5px;
+    font-size: 14px;
+  }
+  .deposit-inbox .deposit-message {
+    padding-inline: 5px;
+  }
+}
+
+/* WebKit's native popup styling can shrink selects below the tap target. */
+.club-offers-owner.deposit-inbox select {
+  appearance: none;
+  height: 44px;
+  padding-right: 22px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #dbeeff 50%),
+    linear-gradient(135deg, #dbeeff 50%, transparent 50%);
+  background-position:
+    right 12px center,
+    right 7px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}

@@ -12,7 +12,7 @@ export const PROMO_RULES_PATH = '/legal/promo-chips';
 
 /** One copy of the rules: this file is in the first load, and two copies had both gone stale. */
 const RULES =
-  ' Are Promo Chips. You Can Play With Them Right Away. Pay 4 Times Their Amount In Fees To Cash Them Out, Then 2 Times What You Win With Them In Fees. You Cannot Request Any Cashout While Promo Chips Need Fees, Unless You Deposited More Than The Promo Chips You Received. Cashouts Open 14 Days After Signup. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
+  ' Are Promo Chips. You Can Play With Them Right Away. Pay 4 Times Their Amount In Fees To Cash Them Out, Then 2 Times What You Win With Them In Fees. You Cannot Request Any Cashout While Promo Chips Need Fees. Every Promo Credit Adds 4 Times Its Amount To The Total. Deposits Do Not Bypass This Rule. Cashouts Open 14 Days After Signup. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
 
 export const FREEROLL_PROMO_DISCLOSURE = 'Freeroll Winnings' + RULES;
 

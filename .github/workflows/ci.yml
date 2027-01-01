@@ -3,6 +3,12 @@ name: CI — Build & Type Safety
 on:
   pull_request:
     branches: [main]
+    # A DRAFT IS TESTED ONCE, WHEN IT IS READY (2026-12-30). While a pull request is
+    # a draft only the quick part runs; ready_for_review starts the complete run on
+    # the same commit. The rule is `changes.outputs.draft`, below. Without this list
+    # GitHub starts nothing when a draft is marked ready, and the draft's red
+    # required checks would stay the last word on the commit.
+    types: [opened, synchronize, reopened, ready_for_review]
   # MERGE QUEUE (2026-11-11): every required job below also runs on the
   # queued merge-group commit, so a required check is evaluated against the
   # exact tree that will land on main. merge_group carries base_sha and
@@ -110,9 +116,26 @@ on:
 # key here is unchanged, so nothing can ever cancel the run for the current
 # head, and the heavy jobs below are `!cancelled()` so that a cancelled run
 # actually stops. tests/superseded-ci-stops-at-the-push.law.test.ts.
+#
+# ── A DRAFT RUN HAS A GROUP AND CHECK NAMES OF ITS OWN (2027-01-01) ────────
+#
+# From December 30 a draft's run and the complete run that `ready_for_review`
+# starts shared this group, so that no draft result could land on top of a
+# complete one. A push to a draft followed seconds later by `gh pr ready` is the
+# ordinary way to work, so the complete run stood pending behind a run nobody
+# needed, for as long as that run's jobs waited for machines: 15 to 30 minutes
+# on January 1 (pull requests 15629, 15660, 15685, 15696).
+#
+# The order of the two results no longer matters, because they no longer share a
+# name. A run that began as a draft reports the five checks that wait for other
+# jobs as "Draft run of <check>", which no rule
+# requires. Until the complete run reports, the required names do not exist on
+# the commit, and GitHub refuses a merge whose required check is missing. Marking
+# the pull request ready cancels the draft run from ci-supersede.yml.
+# tests/a-finished-run-never-waits-for-a-draft-run.law.test.ts.
 # ═══════════════════════════════════════════════════════════════════════════
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: false
 
 # A FETCH THAT GOES SILENT IS ABANDONED AND ASKED FOR AGAIN (2026-12-25).
@@ -181,14 +204,35 @@ jobs:
       fixture: ${{ steps.f.outputs.fixture }}
       instructions_only: ${{ steps.f.outputs.instructions_only }}
       native_image: ${{ steps.f.outputs.native_image }}
-      unit_shards: ${{ steps.tier.outputs.unit_shards }}
+      # affected-tests.mjs: machines for the tests this change can break. Empty: all of them.
+      unit_shards: ${{ steps.plan.outputs.unit_shards || steps.tier.outputs.unit_shards }}
+      engine_shards: ${{ steps.plan.outputs.engine_shards }}
+      reader_shards: ${{ steps.plan.outputs.reader_shards }}
+      # 'false' only when the change is ordinary engine code that no accounting proof reads.
+      accounting: ${{ steps.plan.outputs.accounting }}
+      # accounting-suites.mjs: the shards with a proof this change can break, and the steps
+      # of those shards it cannot. Empty: all ten, whole.
+      accounting_shards: ${{ steps.plan.outputs.accounting_shards }}
+      accounting_not_due: ${{ steps.plan.outputs.accounting_not_due }}
       # change-tier.mjs: 'simple' is a picture, a style, words or a screen.
       tier: ${{ steps.tier.outputs.tier }}
       images: ${{ steps.tier.outputs.images }}
       playfield: ${{ steps.tier.outputs.playfield }}
+      browser_tier: ${{ steps.tier.outputs.browser_tier }}
       all_in: ${{ steps.tier.outputs.all_in }}
       component_shards: ${{ steps.tier.outputs.component_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
+      # 'true' only while the pull request is a draft. Every heavy job but the
+      # native fixture stays out of a draft run, and no required check excuses that: each one that was due reads a
+      # skipped suite as "did not execute" and is red until the complete run reports.
+      draft: ${{ steps.head.outputs.draft }}
+      # 'true' only for a finished pull request while main has a merge queue (pull-request-run-mode.mjs).
+      # The jobs a draft holds back are held back, and each required check that was due says so and is
+      # green: the merge-group run of the same change runs them. Empty, as it is while the queue is off
+      # and on every other event, changes nothing anywhere in this file.
+      light: ${{ steps.mode.outputs.light }}
+      # heavy-slots.mjs: in a burst, the turn each heavy shard waits for. Empty: nobody waits.
+      heavy_slots: ${{ steps.slots.outputs.heavy_slots }}
     steps:
       - name: Check out the code
         id: source
@@ -235,6 +279,36 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/change-tier.mjs
+      # How long this run waited for a machine, plus the checkout, is how heavy-slots.mjs
+      # knows a burst. The slots themselves are given at the end, when the plan is known.
+      - name: When this job had its machine
+        id: began
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+      # THE TESTS THIS CHANGE CAN BREAK (2026-12-28). All 5,700 client tests and 3,300 engine tests
+      # ran for nearly every change, on 22 machines, while 550 jobs waited for one. The first line
+      # says how many can notice this change, or why all of them run. No answer runs all of them.
+      - id: plan
+        if: steps.tier.outputs.tier == 'full'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: node scripts/ci/affected-tests.mjs plan
+      # IN A BURST THE HEAVY SHARDS TAKE TURNS (2026-12-30), so a publication finds a machine.
+      # After the plan, because a slot is given to a shard that will start and to no other
+      # (2026-12-31). No answer: nobody waits.
+      - id: slots
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          PUSHED_AT: ${{ github.event.pull_request.updated_at }}
+          STARTED_AT: ${{ steps.began.outputs.at }}
+          CHANGED: ${{ toJSON(steps.f.outputs) }}
+          TIER: ${{ toJSON(steps.tier.outputs) }}
+          PLAN: ${{ toJSON(steps.plan.outputs) }}
+        run: node scripts/ci/heavy-slots.mjs
       # ── IS THIS RUN STILL THE ONE THAT WILL BE MERGED? (2026-09-18) ──────
       #
       # The concurrency group above is keyed on the HEAD SHA on purpose, and
@@ -273,9 +347,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -u
-          current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${CI_PR_NUMBER}" --jq .head.sha 2>/dev/null || echo '')
+          answer=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${CI_PR_NUMBER}" --jq '"\(.head.sha) \(.draft)"' 2>/dev/null || echo '')
+          current=${answer%% *}
+          # A run started for a finished pull request is always complete. One started for a
+          # draft stays quick even when the draft was marked ready while this job waited for a
+          # machine: marking it ready started a complete run, and that one comes next. #15266
+          # was tested twice over that way (2026-12-30). Re-running this run after the pull
+          # request is ready makes it complete, so no order of events can strand a commit.
+          if [ "$CI_DRAFT" = true ] && { [ "${answer##* }" != false ] || [ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ]; }; then
+            echo "draft=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=DRAFT: NOT TESTED YET::Only the quick checks run for a draft. When the work is finished run 'gh pr ready ${CI_PR_NUMBER}': that starts the complete run."
+          else
+            echo "draft=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ -z "$current" ]; then
             echo "could not read the pull request head; running everything"
             echo "head_current=true" >> "$GITHUB_OUTPUT"
@@ -286,6 +373,33 @@ jobs:
             echo "superseded: this run is $CI_HEAD_SHA, the pull request head is now $current"
             echo "head_current=false" >> "$GITHUB_OUTPUT"
           fi
+      # ── LIGHT PULL REQUESTS, HEAVY MERGE GROUPS (2026-12-31) ─────────────
+      #
+      # With a merge queue the heavy matrix runs on the merge-group commit, the exact
+      # commit that lands. Running it on every push as well would double it, so while
+      # main has a queue a finished pull request runs what a draft runs and its
+      # required checks say the rest runs in the queue.
+      #
+      # THE SWITCH is the repository variable MAIN_MERGE_QUEUE ('on' or 'off'), written
+      # by the ruleset writer alone. While it is not exactly 'on' this step does not
+      # start, `light` is empty and every condition below reads as it did before the
+      # step existed. When it is 'on' the script still asks GitHub whether main really
+      # has a merge queue rule, and any answer but a fully read yes is a complete run:
+      # the switch cannot make a run light for a queue that is not there.
+      # docs/MERGE-QUEUE-READINESS.md section 6; the law is
+      # tests/a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts.
+      - id: mode
+        if: github.event_name == 'pull_request' && vars.MAIN_MERGE_QUEUE == 'on'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SWITCH_VALUE: ${{ vars.MAIN_MERGE_QUEUE }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_DRAFT: ${{ steps.head.outputs.draft }}
+          CI_HEAD_CURRENT: ${{ steps.head.outputs.head_current }}
+        run: node scripts/ci/pull-request-run-mode.mjs
 
   # Keep always() failure-reporting gates intact. Normal cancellation can
   # leave their old jobs queued; this one event retires only proven older
@@ -490,6 +604,15 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Does this change touch an incident class proof input?
         id: relevant
         env:
@@ -502,7 +625,9 @@ jobs:
             scripts/ci/test-spin-entry-net-paid-postgres.py
             scripts/ci/test-orphaned-checks-and-sms-registry-scrub-postgres.py
             scripts/ci/test-commander-chip-count-postgres.py
+            scripts/ci/test-bbj-switch-retired-and-snapshot-postgres.py
             operations/ops-mac/**
+            scripts/ops/lead-watcher/**
             scripts/ci/test-ssd-watch-postgres.mjs
             scripts/ci/fixtures/reliability-controller-production-objects.sql
             scripts/ci/test-window-queue-rehearsal.sh
@@ -552,6 +677,7 @@ jobs:
           python3 -B operations/ops-mac/test_heartbeat_snapshot.py
           python3 -B operations/ops-mac/test_env_credentials.py
           python3 -B operations/ops-mac/test_credential_watch.py
+          python3 -B operations/ops-mac/test_lead_watcher_watch.py
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17
@@ -585,6 +711,12 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-commander-chip-count-postgres.py
+      - name: Club BBJ switch single source, retired clubs, and hand-time snapshot (2026-12-29)
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-bbj-switch-retired-and-snapshot-postgres.py
       - name: Use the production Node major
         if: steps.relevant.outputs.run == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -686,6 +818,15 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Does this change touch a promo play-through input?
         id: relevant
         env:
@@ -693,6 +834,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PROMO_PATHS: |
             supabase/migrations/**
+            scripts/ci/newest_function_text.py
+            scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+            scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
             supabase/migrations/*_promo_play_through_*.sql
             supabase/migrations/*_signup_promo_*.sql
             supabase/migrations/*_promo_winnings_retain_*.sql
@@ -709,6 +853,7 @@ jobs:
             supabase/migrations/*_promo_expiry_keeps_*.sql
             supabase/migrations/*_a_spin_fee_source_agrees_*.sql
             supabase/migrations/*_a_refunded_entry_keeps_its_promo_*.sql
+            scripts/ci/test-a-tournament-counts-in-the-week-it-starts.py
             scripts/ci/test-signup-promo-identity.py
             tests/fixtures/signup-promo-identity/**
             scripts/ci/test-promo-play-through.py
@@ -778,6 +923,7 @@ jobs:
             scripts/ci/test-freeroll-winnings-promo-chips.py
             scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py
             scripts/ci/test-kings-club-rakeback-promo-chips.py
+            scripts/ci/test-union-promo-carryover-and-accounting-ops.py
             tests/hot-path-never-scans-promo-history.law.test.ts
             tests/freeroll-winnings-are-promo-chips.law.test.ts
             tests/promo-zero-untracked-leak-and-hardening.law.test.ts
@@ -835,6 +981,13 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-tournament-earning-generation.py --output artifacts/promo-tournament-earning-generation
+      # 2026-12-31: both run the newest text of each function, whichever migration writes it.
+      - name: An event's add-on batches sell side by side and a finished event takes nothing
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+      - name: A purchase proves its promo balance once
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
       - name: Promo principal follows wallet and table custody
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -983,6 +1136,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-kings-club-rakeback-promo-chips.py --output artifacts/kings-club-rakeback-promo-chips
+      - name: Union promo 100-chip voluntary carryover ceiling, single consumption, and weekly accounting ops hardening
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-union-promo-carryover-and-accounting-ops.py
       - name: Phase 2 Track B operator cash-out caps, stale TTL, rescue escalation, forensic drawer, farming guard, ROI and presets
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -1030,6 +1189,12 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-bounty-proof-reads-its-unit-once.py --output artifacts/bounty-proof-unit-once
+      - name: A tournament counts in the week it starts, once, with two weeks adding up to the same
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-tournament-counts-in-the-week-it-starts.py
       - name: Retain the regression evidence
         if: always() && steps.relevant.outputs.run == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -1138,6 +1303,15 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Does this change touch a weekly refusal cover input?
         id: relevant
         env:
@@ -1165,12 +1339,27 @@ jobs:
             scripts/ci/test-rakeback-cascade-funding-postgres.py
             scripts/ci/test-rakeback-cascade-real-guards-postgres.py
             scripts/ci/test-rakeback-cascade-real-runner-postgres.py
+            scripts/ci/test-monday-payout-with-a-running-event-postgres.py
             scripts/ci/fixtures/rakeback-cascade*/**
             scripts/ci/test-owner-routing-wallet-postgres.py
             scripts/ci/fixtures/owner-routing-wallet/**
             tests/superseded-certificates-never-fund.law.test.ts
             .github/workflows/ci.yml
             tests/the-weekly-refusal-check-reads-the-receipt-cover.law.test.ts
+            scripts/ci/test-weekly-cron-cadence-and-freeze.py
+            tests/the-monday-payout-keeps-its-minute.law.test.ts
+            scripts/dev/probe-rebuy-format-money-pg17.*
+            scripts/dev/probe-blind-overflow-ante-pg17.*
+            scripts/dev/fixtures/blind-overflow-ante/**
+            server/src/tournament/BlindOverflowAnte.guard.test.ts
+            scripts/dev/probe-lease-heartbeat-keyshare-pg17.*
+            server/src/services/LeaseHeartbeatKeyShare.guard.test.ts
+            scripts/dev/test-shared-hands-postgres.sh
+            scripts/dev/shared-hands/**
+            tests/a-shared-hand-link-reads-without-writing.law.test.ts
+            scripts/dev/fixtures/rebuy-format-money/**
+            server/src/tournament/RebuyFormatMoney.guard.test.ts
+            tests/a-postgres-proof-is-never-skipped-in-ci.law.test.ts
         shell: bash
         run: |
           set -uo pipefail
@@ -1197,12 +1386,46 @@ jobs:
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17
+        with:
+          packages: postgresql-17 postgresql-17-cron
       # Runs as the runner user (non-root), exactly as the ci.yml step would.
       - name: Weekly refusal receipt cover
         if: steps.relevant.outputs.run == 'true'
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-weekly-refusal-cover-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"
+      # Five proofs that only ever ran on a developer's machine (2026-12-31): their tests looked for
+      # PostgreSQL 17 or pg_cron on a runner that has neither and passed without running, or read the
+      # text of a script nothing started.
+      - name: The Monday payout keeps its minute on a real pg_cron
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-weekly-cron-cadence-and-freeze.py --pg-bin "$PG_BIN" --require-pg-cron
+      - name: A rebuy, re-entry or add-on conserves every chip on every format
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/probe-rebuy-format-money-pg17.sh
+      - name: A blind level past the structure keeps the ante its ladder gives
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/probe-blind-overflow-ante-pg17.sh
+      - name: A lease heartbeat never waits behind a foreign key check
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/probe-lease-heartbeat-keyshare-pg17.sh
+      - name: A shared hand link reads without writing
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/test-shared-hands-postgres.sh
       - name: Cash refusal pointer batch preserves the original refusal owner
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -1278,6 +1501,25 @@ jobs:
           set -o pipefail
           python3 -B scripts/ci/test-rakeback-cascade-real-runner-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}" | tee "$VERDICT_LOG"
           tail -n 1 "$VERDICT_LOG" | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("status")=="passed" and isinstance(v.get("cases"),int) and v["cases"]>0 else "the harness printed no passed verdict with cases")'
+      # The weekly rules together: the union booked first, and an event that runs
+      # over the cutoff. It loads the whole schema (about two minutes), so a
+      # migration that names nothing of the weekly payout does not run it.
+      - name: The Monday payout, with an event that runs over the cutoff
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          VERDICT_LOG: ${{ runner.temp }}/monday-payout-with-a-running-event.log
+        run: |
+          set -o pipefail
+          if changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" 2>/dev/null) && [ -n "$changed" ] &&
+            ! grep -qE '^(\.github/workflows/ci\.yml|supabase/bootstrap/|scripts/ci/(test-monday-payout-with-a-running-event|fixtures/rakeback-cascade))' <<<"$changed" &&
+            ! grep '^supabase/migrations/' <<<"$changed" | xargs -r grep -lsE 'weekly_|rakeback|commission|settle_tournament_rake|tournament_fee|union_pnl|earned_plan' | grep -q .; then
+            echo "No changed migration names the weekly payout."; exit 0
+          fi
+          python3 -B scripts/ci/test-monday-payout-with-a-running-event-postgres.py --pg-bin "$PG_BIN" | tee "$VERDICT_LOG"
+          tail -n 1 "$VERDICT_LOG" | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("status")=="passed" and v.get("checks",0)>0 else "the proof printed no passed verdict")'
 
   # ── A LIVE CREDENTIAL NEVER LANDS (2026-12-02) ──────────────────────────
   #
@@ -1347,7 +1589,7 @@ jobs:
   # Keep the existing required check name, but never allow a skipped native
   # prerequisite to masquerade as successful verification of affected source.
   typecheck:
-    name: TypeScript Check
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of TypeScript Check' || 'TypeScript Check' }}
     needs:
       [
         typecheck_compile,
@@ -1357,7 +1599,7 @@ jobs:
         fixture_native,
         credential_gate,
       ]
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    if: always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -1387,6 +1629,10 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/fixture-native-gate.mjs
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
       # Required-check carrier for credential_gate, compilation, runtime probes, and native
       # fixture verification. Fails closed (exit 1) on real failure/skip/missing result, and
       # reports exit 3 (NO VERDICT (CANCELLED)) on cancelled superseded runs without failing
@@ -1405,6 +1651,8 @@ jobs:
           NATIVE_VERIFIED: ${{ needs.fixture_native.outputs.native_verified }}
           NATIVE_SOURCE_SHA: ${{ needs.fixture_native.outputs.source_sha }}
           SOURCE_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: node scripts/ci/fixture-native-gate.mjs
 
   typecheck_compile:
@@ -1474,6 +1722,7 @@ jobs:
           # needs more than the single commit a default checkout brings.
           fetch-depth: 0
           filter: blob:none
+
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -1482,6 +1731,16 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
 
       - name: Bind the merge group base for the diff gates
         if: github.event_name == 'merge_group'
@@ -1539,14 +1798,6 @@ jobs:
           node docs/agent-policy/agent-policy.mjs check
           node --test docs/agent-policy/agent-policy.test.mjs
 
-      - name: Native fixture gate rejects missing and skipped proof
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/fixture-required-ci.test.mjs
-
-      - name: Domain registration digest preserves expiry and DNS uncertainty
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/domain-registration-readiness.test.mjs
-
       # A bad booking cannot merge (2026-11-10): 0440z passed its PR checks
       # while its 04:20Z notice was still ahead, merged at 04:43:28Z, and the
       # after-merge check below went red on every pull request. The booking PR
@@ -1567,36 +1818,19 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
         run: node scripts/ci/check-owner-window-notice-after-merge.mjs
 
-      - name: Local dependency preflight refuses incomplete or stale installs
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/local-dependency-policy.test.mjs
-
-      - name: Heavy-job queue serializes, recovers stale slots, holds on load and stays in one place
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/heavy-queue.test.mjs
-
-      - name: Money-trigger CI caller preserves independent authority
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/money-trigger-ci-caller.test.mjs
-
-      - name: Phase14 publication preserves generation floors and withdrawal tombstones
-        if: steps.tier.outputs.tier != 'simple'
-        env:
-          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
-        run: |
-          node --test tests/operations/phase14-generation-publication.test.mjs
-          node scripts/ci/check-phase14-generation-ledger.mjs
-
       # 2026-09-01 (cost audit): cache the installed tree, skip npm ci on a
-      # hit. `nm-lite` is deliberately a DIFFERENT key from the full-install
-      # jobs: this install runs --ignore-scripts, and a scripts-less tree must
-      # never be restored into a job that relies on postinstall artifacts.
+      # hit. The tree of the CSS Beat jobs, which install in the same way
+      # (--ignore-scripts) and keep it on main. Until 2026-12-31 this job, which
+      # never runs on main, asked for a key of its own that nobody had ever
+      # saved there: every pull request installed again, 62 s. Restore only: the
+      # kept tree has a warm build in it, this one never would. Never `nm-full`:
+      # a tree without scripts is not one that relies on postinstall artifacts.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
-          key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install Dependencies
         if: steps.nm-cache.outputs.cache-hit != 'true'
@@ -1618,6 +1852,13 @@ jobs:
       # after the positive immutable presentation proof succeeds.
       - name: Every source pin is bounded by a structure
         run: npx vitest run tests/unit/noFixedSizeSourceWindows.test.ts
+
+      # A STANDALONE CLUB IS A 1:1 CLONE OF A UNION CLUB (owner, 2026-12-31).
+      # Here because a screen, a migration or an engine change can each give it
+      # less, and no other job runs for all three. See
+      # docs/laws.d/a-standalone-club-does-whatever-a-union-club-does.md.
+      - name: A standalone club does whatever a union club does
+        run: node scripts/ci/standalone-parity.mjs
 
       # ── NO ASSET SHIPS A WHITE MATTE (2026-09-11) ─────────────────────────
       # Four painted shells reached production with their glow exported as a
@@ -1677,59 +1918,6 @@ jobs:
           CI_HEAD_SHA: ${{ github.sha }}
           CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/graded-code-touch.mjs
-
-      - name: UI selection proves presentation boundaries and retains unknown readers
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
-      - name: Actual client runtime retention refuses incomplete and changed inputs
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/client-runtime-retention.test.mjs
-
-      - name: Record Start Time
-        id: timer
-        run: echo "start=$(date +%s)" >> $GITHUB_OUTPUT
-
-      - name: TypeScript Check
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: |
-          npx tsc --noEmit
-          npx tsc -p tsconfig.node.json --noEmit
-
-      # ONE TABLE'S ASYNC FAILURE IS NEVER THE PROCESS'S (2026-11-26).
-      # server/src/index.ts treats an unhandledRejection as fatal: the engine
-      # drains and every hand in flight on every table is voided. A promise in
-      # the engine is awaited, returned, caught or marked `void` on purpose;
-      # server/eslint.promises.config.mjs refuses anything else. Type-aware,
-      # so it needs the server's own dependencies; skipped when no engine
-      # source changed. The type-aware program over all of server/src peaks
-      # above Node's default 2 GB heap on the runner (it aborted with "heap
-      # out of memory" on #12123); measured locally it finishes at 4 GB, so
-      # the step gives it 6 GB of the runner's 16.
-      - name: Restore server node_modules for engine promise lint
-        id: nm-server-cache
-        if: steps.compile_scope.outputs.instructions_only != 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: server/node_modules
-          key: nm-server-lite-${{ runner.os }}-node20-${{ hashFiles('server/package-lock.json') }}
-
-      - name: Engine promises are never dropped by accident
-        if: steps.compile_scope.outputs.instructions_only != 'true'
-        env:
-          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
-          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: |
-          base=$(node scripts/ci/tested-base.mjs)
-          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
-            echo "No engine source changed; nothing to lint."
-            exit 0
-          fi
-          if [ "${{ steps.nm-server-cache.outputs.cache-hit }}" != "true" ]; then
-            npm ci --prefix server --ignore-scripts --no-audit --no-fund
-          fi
-          npm run -s lint:engine-promises
 
       # BLOCKING (2026-08-15 incident): the server ships as ESM, so a CommonJS
       # require() in server/src throws ReferenceError at runtime and tsc cannot
@@ -1955,15 +2143,6 @@ jobs:
             exit 1
           fi
           echo "All $TOTAL invariant guards passed." >> "$GITHUB_STEP_SUMMARY"
-      - name: Evaluate real SLO alert durations, thresholds and recovery
-        if: steps.tier.outputs.tier != 'simple'
-        run: bash scripts/ci/test-slo-stall-duration.sh
-      - name: Report Typecheck Time
-        if: always()
-        run: |
-          END=$(date +%s)
-          ELAPSED=$(( END - ${{ steps.timer.outputs.start }} ))
-          echo "## ⏱️ Typecheck Duration: ${ELAPSED}s" >> $GITHUB_STEP_SUMMARY
 
       # ── Commit Message Lint ──────────────────────────────────────────────
 
@@ -2232,14 +2411,15 @@ jobs:
       # author who had no way to know the rule existed. That is what this step
       # is for.
       # These rules read only the migrations a change adds. They ran before a push until
-      # 2026-12-27; no test runs there now.
+      # 2026-12-27; no test runs there now. --house-rules also runs the migration laws that need no
+      # database, so a draft or a first push hears every reason at once and not from a shard.
       - name: Supabase Invariants - A New Migration Keeps The House Rules
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           base=$(node scripts/ci/tested-base.mjs)
-          node scripts/ci/check-new-migration-law-invariants.mjs --no-vitest --base "${base:-HEAD^1}"
+          node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --base "${base:-HEAD^1}"
 
       - name: Supabase Invariants — Definer Authorization
         run: |
@@ -2467,6 +2647,106 @@ jobs:
             exit 1
           fi
 
+      # ══ THE LONG PART COMES LAST (2026-12-31) ═════════════════════════════
+      # Everything above judges the change itself and answers in seconds. It
+      # used to run after the four minutes below, so on December 31 the 25
+      # pull requests it refused heard of it 7 to 13 minutes in, with 40 other
+      # jobs already running (2,157 machine minutes). Nothing below decides
+      # anything above. tests/a-simple-change-waits-for-few-machines.law.test.ts
+      - name: Native fixture gate rejects missing and skipped proof
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/fixture-required-ci.test.mjs
+
+      - name: Domain registration digest preserves expiry and DNS uncertainty
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/domain-registration-readiness.test.mjs
+
+      - name: Local dependency preflight refuses incomplete or stale installs
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/local-dependency-policy.test.mjs
+
+      - name: Heavy-job queue serializes, recovers stale slots, holds on load and stays in one place
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/heavy-queue.test.mjs
+
+      - name: Money-trigger CI caller preserves independent authority
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/money-trigger-ci-caller.test.mjs
+
+      - name: Phase14 publication preserves generation floors and withdrawal tombstones
+        if: steps.tier.outputs.tier != 'simple'
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+        run: |
+          node --test tests/operations/phase14-generation-publication.test.mjs
+          node scripts/ci/check-phase14-generation-ledger.mjs
+
+      - name: UI selection proves presentation boundaries and retains unknown readers
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
+
+      - name: Actual client runtime retention refuses incomplete and changed inputs
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/client-runtime-retention.test.mjs
+
+      - name: Record Start Time
+        id: timer
+        run: echo "start=$(date +%s)" >> $GITHUB_OUTPUT
+
+      - name: TypeScript Check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          npx tsc --noEmit
+          npx tsc -p tsconfig.node.json --noEmit
+
+      # ONE TABLE'S ASYNC FAILURE IS NEVER THE PROCESS'S (2026-11-26).
+      # server/src/index.ts treats an unhandledRejection as fatal: the engine
+      # drains and every hand in flight on every table is voided. A promise in
+      # the engine is awaited, returned, caught or marked `void` on purpose;
+      # server/eslint.promises.config.mjs refuses anything else. Type-aware,
+      # so it needs the server's own dependencies; skipped when no engine
+      # source changed. The type-aware program over all of server/src peaks
+      # above Node's default 2 GB heap on the runner (it aborted with "heap
+      # out of memory" on #12123); measured locally it finishes at 4 GB, so
+      # the step gives it 6 GB of the runner's 16.
+      - name: Restore server node_modules for engine promise lint
+        id: nm-server-cache
+        if: steps.compile_scope.outputs.instructions_only != 'true'
+        # The tree the engine shards keep on main. Restore only: this install has no scripts.
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: server/node_modules
+          key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
+
+      - name: Engine promises are never dropped by accident
+        if: steps.compile_scope.outputs.instructions_only != 'true'
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          base=$(node scripts/ci/tested-base.mjs)
+          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
+            echo "No engine source changed; nothing to lint."
+            exit 0
+          fi
+          if [ "${{ steps.nm-server-cache.outputs.cache-hit }}" != "true" ]; then
+            npm ci --prefix server --ignore-scripts --no-audit --no-fund
+          fi
+          npm run -s lint:engine-promises
+
+      - name: Evaluate real SLO alert durations, thresholds and recovery
+        if: steps.tier.outputs.tier != 'simple'
+        run: bash scripts/ci/test-slo-stall-duration.sh
+
+      - name: Report Typecheck Time
+        if: always() && steps.timer.outputs.start != ''
+        run: |
+          END=$(date +%s)
+          ELAPSED=$(( END - ${{ steps.timer.outputs.start }} ))
+          echo "## ⏱️ Typecheck Duration: ${ELAPSED}s" >> $GITHUB_STEP_SUMMARY
+
       # LAST ON PURPOSE (2026-12-25). It was the third step: a missing
       # "Security review:" section ended this job, and with it the run, about
       # eighty seconds in, before its author could have read anything. It cost
@@ -2511,7 +2791,8 @@ jobs:
     needs: changes
     # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Chip journal)
     runs-on: ubuntu-latest
@@ -2569,6 +2850,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Bind the merge group base for the diff gates
         if: github.event_name == 'merge_group'
         run: |
@@ -2584,10 +2874,10 @@ jobs:
 
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
-          key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install Dependencies
         if: steps.nm-cache.outputs.cache-hit != 'true'
@@ -2617,7 +2907,8 @@ jobs:
     needs: changes
     # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Fleet throughput)
     runs-on: ubuntu-latest
@@ -2675,6 +2966,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Bind the merge group base for the diff gates
         if: github.event_name == 'merge_group'
         run: |
@@ -2690,10 +2990,10 @@ jobs:
 
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
-          key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install Dependencies
         if: steps.nm-cache.outputs.cache-hit != 'true'
@@ -2763,12 +3063,17 @@ jobs:
     # green" pass, and change detection is meaningless there because there is
     # no diff to detect - the question is about the whole branch.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || needs.changes.outputs.src == 'true' || needs.changes.outputs.tests == 'true')))
-    name: Client Unit Tests shard ${{ matrix.shard }}
+    # A simple change has one machine of tests, and that machine reports under the required
+    # name itself (2026-12-31, see `unit`). GitHub reads a name only when the job really
+    # starts: skipped, or cancelled before it, a matrix job shows this text as it stands,
+    # which is no required name, and `unit` answers instead.
+    # A narrowed run says so: publish-club-arena.yml counts only "shard 8" as every test having run.
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && needs.changes.outputs.tier == 'simple' && 'Draft run of Client Unit Tests (vitest)' || needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || format('Client Unit Tests shard {0}{1}', matrix.shard, needs.changes.outputs.engine_shards != '' && ' (chosen)' || '') }}
     # Use up to eight workers; Vitest clamps this to the actual VM CPU budget.
     env:
       VITEST_MAX_THREADS: 8
@@ -2788,6 +3093,11 @@ jobs:
     # first failing test, so a change with five broken tests learned of them in five
     # rounds of fifteen minutes. 51 of the 58 changes that took over an hour on
     # December 27 had been pushed more than once.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').unit_shards[matrix.shard] || format('unit_shards-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -2844,6 +3154,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -2872,6 +3191,7 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           CHANGE_TIER: ${{ needs.changes.outputs.tier }}
+          CHOSEN_TESTS: ${{ needs.changes.outputs.engine_shards != '' }}
         run: node scripts/ci/ui-test-selection.mjs unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # A test about dates passes all day and fails for a few hours. The tests
@@ -2909,14 +3229,32 @@ jobs:
   # required check as satisfied, and the `if:` on unit_shards deliberately skips
   # when the diff touches neither src nor tests - so this runs on `always()`
   # and only fails on a real failure, never on a skip.
+  #
+  # ── WHERE ONE JOB IS ENOUGH THERE IS ONE JOB (2026-12-31) ─────────────────
+  #
+  # A picture, a style, words or a screen has one machine of tests. It ran as
+  # "shard 1", and this job then queued for another machine to say in one second
+  # what the first had just said. #15365, #15357 and #15333 used 11 to 13 machine
+  # minutes and took 33 to 37, nearly all of it queueing. So that one machine has
+  # the required name, and this job stands aside, but only when it answered:
+  # success or failure. Cancelled, skipped or never started, this job keeps the
+  # name and is red. It never stands aside under the required name, because a
+  # ruleset counts a skipped check as passed.
+  # tests/a-simple-change-waits-for-few-machines.law.test.ts holds every case.
   unit:
     needs: [changes, unit_shards]
-    if: always()
-    name: Client Unit Tests (vitest)
+    if: >-
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure'))
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of Client Unit Tests (vitest)' || needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure') && 'Client unit tests answered by their one machine' || 'Client Unit Tests (vitest)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every shard passed
+        env:
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           RESULT="${{ needs.unit_shards.result }}"
           echo "## Client Unit Tests" >> $GITHUB_STEP_SUMMARY
@@ -2930,6 +3268,11 @@ jobs:
                 if [ "${{ needs.changes.result }}" != success ] ||
                    [ "${{ needs.changes.outputs.src }}" != false ] ||
                    [ "${{ needs.changes.outputs.tests }}" != false ]; then
+                  if [ "$LIGHT_DEFERRED" = true ]; then
+                    echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The client unit tests did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+                    echo "Not run here: the client unit tests run on the merge-group commit." >> $GITHUB_STEP_SUMMARY
+                    exit 0
+                  fi
                   echo '::error::Required unit coverage did not execute; missing/empty matrix is not passing.'
                   exit 1
                 fi
@@ -2943,18 +3286,23 @@ jobs:
               echo "::error title=CLIENT UNIT TESTS FAILED::A required vitest shard did not pass ($RESULT). The failing test is in the shard job, not here."
               exit 1 ;;
           esac
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # Real transaction/constraint tests run on a disposable PostgreSQL 17 server.
   # No production credentials or production SQL probes are used by this job.
   accounting_postgres:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' ||
          (needs.changes.outputs.server == 'true' &&
+          needs.changes.outputs.accounting != 'false' &&
           (needs.changes.outputs.listed_client_only != 'true' ||
            needs.changes.outputs.engine != 'false')))))
     name: Accounting transactions (PostgreSQL 17) shard ${{ matrix.shard }}/10
@@ -3071,13 +3419,27 @@ jobs:
     # whole on shard 3, and Certified V31 (~540s) budgeted on shard 7.
     # tests/ci-tells-the-truth-faster.law.test.ts pins the split:
     # every suite step belongs to exactly one shard.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').accounting_postgres[matrix.shard] || format('accounting_postgres-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
+      # The shards that are due and no others. No shard has a condition of its own, so the
+      # result the aggregate `server` reads is success only when every due one ran and passed.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(needs.changes.outputs.accounting_shards || '[1,2,3,4,5,6,7,8,9,10]') }}
     permissions:
       contents: read
       actions: read
+    # Which steps of its shard this change cannot break (accounting-suites.mjs). The shell below
+    # leaves out exactly those and runs every other step as GitHub's own `bash -e` does.
+    env:
+      ACCOUNTING_NOT_DUE: ${{ needs.changes.outputs.accounting_not_due }}
+    defaults:
+      run:
+        shell: bash ${{ github.workspace }}/scripts/ci/accounting-step.sh {0}
     steps:
       - name: Checkout
         id: source
@@ -3481,9 +3843,19 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-owner-alert-finding.py
+      # The scheduled runs on main keep these for every pull request; the base image is pinned.
+      - name: Restore the kept packages of the native qualification image
+        if: matrix.shard == 9
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        with:
+          path: ~/native-image-debs
+          key: native-image-debs-${{ hashFiles('scripts/verification-harness/leaderboard-native-function-batch.Dockerfile') }}
       - name: Native Leaderboard Metadata Batching Retains Exact Export And Restore
         if: matrix.shard == 9
         timeout-minutes: 8
+        env:
+          NATIVE_IMAGE_DEBS: /home/runner/native-image-debs
         run: bash scripts/verification-harness/leaderboard-native-function-batch-build.sh "${{ runner.temp }}"
       - name: Isolated leaderboard restore retains custom extension-table triggers
         if: matrix.shard == 9
@@ -5533,7 +5905,7 @@ jobs:
     #
     # `schedule` runs it unconditionally - see the note on the unit job.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -5541,11 +5913,16 @@ jobs:
          needs.changes.outputs.engine == 'true' ||
          (needs.changes.outputs.engine != 'false' &&
           needs.changes.outputs.server == 'true'))))
-    name: Server Engine shard ${{ matrix.shard }}/14
+    name: Server Engine shard ${{ matrix.shard }}/${{ strategy.job-total }}
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.
     runs-on: ubuntu-latest
     timeout-minutes: 80
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').server_shards[matrix.shard] || format('server_shards-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       max-parallel: 14
@@ -5556,7 +5933,9 @@ jobs:
         # shard 2's named work alone is already the longest. The release qualification keeps
         # its own eight.
         # Law: tests/engine-tests-are-dealt-by-time.law.test.ts
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        #
+        # Since 2026-12-28 a change starts as many as its tests fill; all fourteen when all run.
+        shard: ${{ fromJSON(needs.changes.outputs.engine_shards || '[1,2,3,4,5,6,7,8,9,10,11,12,13,14]') }}
 
     defaults:
       run:
@@ -5686,6 +6065,18 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B -m unittest discover -s scripts -p 'test_*public215*.py'
 
+      # The files, one to a line, when the change can break only some (scripts/ci/affected-tests.mjs).
+      - name: The engine tests this change can break
+        id: chosen
+        if: needs.changes.outputs.engine_shards != ''
+        working-directory: .
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: |
+          node scripts/ci/affected-tests.mjs list server > "$RUNNER_TEMP/engine-tests"
+          echo "SERVER_TEST_FILES=$RUNNER_TEMP/engine-tests" >> "$GITHUB_ENV"
+
       # 2026-11-29: the loaded census proof holds an unchanged 30-second production
       # deadline over a 35,000,000-object heap. It runs alone, before the sharded
       # suite's workers compete for the runner's cores (prequalification run
@@ -5702,19 +6093,22 @@ jobs:
         timeout-minutes: 27
         env:
           SERVER_TEST_SHARD: ${{ matrix.shard }}
+          SERVER_TEST_SHARDS: ${{ strategy.job-total }}
         run: |
           [[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]
+          SERVER_TEST_SHARDS="${SERVER_TEST_SHARDS:-14}"
+          [[ "$SERVER_TEST_SHARDS" =~ ^([2-9]|1[0-4])$ ]]
           # Match release qualification: measure all HUD CPU and payload budgets
           # before the shared suite starts competing workers on this runner.
-          if [ "$SERVER_TEST_SHARD" = 8 ]; then
+          if [ "$SERVER_TEST_SHARD" = "$(( SERVER_TEST_SHARDS < 8 ? 1 : 8 ))" ]; then
             npm test -- src/handlers/playerHudLoad.test.ts
           fi
           # Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are
           # measured first, one file at a time in one worker, and left out of the parallel run that follows.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/14"
+          npm test -- --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS"
           export SERVER_TIMING_LAWS=apart
-          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
+          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
       # Guards the single highest-impact line of the freeze fix. The all-in
       # dead-buttons bug (production hand #1315: 30.1s between a river shove
@@ -5739,22 +6133,28 @@ jobs:
     needs: changes
     # Fails closed like the shards: an undetermined diff runs the shards instead.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.server == 'true' &&
       needs.changes.outputs.engine == 'false' &&
       needs.changes.outputs.listed_client_only != 'true'
-    name: Engine tests that read the repository ${{ matrix.shard }}/5
+    name: Engine tests that read the repository ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').server_repository_readers[matrix.shard] || format('server_repository_readers-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
         # Five since 2026-12-26: two took 22 and 15 minutes, the longest wait of a
         # database or test change. The fixed drivers stay on the first two.
-        shard: [1, 2, 3, 4, 5]
+        # Fewer since 2026-12-28 when fewer can notice the change.
+        shard: ${{ fromJSON(needs.changes.outputs.reader_shards || '[1,2,3,4,5]') }}
     steps:
       - name: Checkout
         id: source
@@ -5814,6 +6214,16 @@ jobs:
           cd server
           python3 -B -m unittest discover -s scripts -p 'test_*public215*.py'
 
+      - name: The engine tests this change can break
+        id: chosen
+        if: needs.changes.outputs.reader_shards != ''
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: |
+          node scripts/ci/affected-tests.mjs list server > "$RUNNER_TEMP/engine-tests"
+          echo "SERVER_TEST_FILES=$RUNNER_TEMP/engine-tests" >> "$GITHUB_ENV"
+
       # Alone first, as shard 2 runs them: both measure a native database.
       - name: The two native qualifications, before competing workloads
         if: matrix.shard == 2
@@ -5827,14 +6237,18 @@ jobs:
         working-directory: server
         env:
           SERVER_TEST_SCOPE: repository-readers
+          # Its own row of the recorded times: this job does not do the full suite's named work.
+          REPOSITORY_READER_SHARD: ${{ matrix.shard }}
           SERVER_TEST_SHARD: ${{ matrix.shard }}
+          SERVER_TEST_SHARDS: ${{ strategy.job-total }}
         run: |
           [[ "$SERVER_TEST_SHARD" =~ ^[1-5]$ ]]
+          [[ "$SERVER_TEST_SHARDS" =~ ^[2-5]$ ]]
           # Timing laws first and alone, then the rest, as the shards do.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/5" --passWithNoTests
+          npm test -- --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS" --passWithNoTests
           export SERVER_TIMING_LAWS=apart
-          npm test -- --shard="$SERVER_TEST_SHARD/5" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
+          npm test -- --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
   # A LISTED CLIENT FILE RUNS THE SERVER TESTS THAT READ IT (2026-12-25).
   #
@@ -5856,7 +6270,7 @@ jobs:
   server_listed_client_tests:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
@@ -5926,7 +6340,7 @@ jobs:
   native_qualification_image:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
@@ -5955,8 +6369,17 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      # The scheduled runs on main keep these for every pull request; the base image is pinned.
+      - name: Restore the kept packages of the native qualification image
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        with:
+          path: ~/native-image-debs
+          key: native-image-debs-${{ hashFiles('scripts/verification-harness/leaderboard-native-function-batch.Dockerfile') }}
       - name: Native Leaderboard Metadata Batching Retains Exact Export And Restore
         timeout-minutes: 8
+        env:
+          NATIVE_IMAGE_DEBS: /home/runner/native-image-debs
         run: bash scripts/verification-harness/leaderboard-native-function-batch-build.sh "${{ runner.temp }}"
 
   # ═══════════════════════════════════════════════════════════════════════════
@@ -5970,7 +6393,7 @@ jobs:
   server_dockerfile_smoke:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
@@ -6043,8 +6466,8 @@ jobs:
         native_qualification_image,
         server_dockerfile_smoke,
       ]
-    if: always()
-    name: Server Engine (typecheck + tests)
+    if: always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false')
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of Server Engine (typecheck + tests)' || 'Server Engine (typecheck + tests)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -6060,6 +6483,9 @@ jobs:
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
+          ACCOUNTING_CAN_NOTICE: ${{ needs.changes.outputs.accounting }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           # A client file a server test reads, and nothing else server-bound:
           # the tests that read it stand in for the shards AND for accounting,
@@ -6078,7 +6504,12 @@ jobs:
                 echo "Only client files that server tests read changed; exactly those tests ran and passed."
                 echo "Accounting, the shards and the repository readers were not needed: no client file is their input."
                 exit 0 ;;
-              skipped) echo "::error::The engine tests that read the changed client file were unexpectedly skipped."; exit 1 ;;
+              skipped)
+                if [ "$LIGHT_DEFERRED" = true ]; then
+                  echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The engine tests that read the changed client file did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+                  exit 0
+                fi
+                echo "::error::The engine tests that read the changed client file were unexpectedly skipped."; exit 1 ;;
               *) echo "::error::The engine tests that read the changed client file did not pass ($LISTED_RESULT)."; exit 1 ;;
             esac
           fi
@@ -6094,8 +6525,12 @@ jobs:
           if [ "$MATRIX_RESULT" = skipped ] && [ "$DIFF_RESULT" = success ] &&
             [ "$SERVER_CHANGED" = true ] && [ "$ENGINE_CHANGED" = false ] && [ "$HEAD_CURRENT" != false ]; then
             MATRIX_RESULT="$READERS_RESULT"
-            [ "$MATRIX_RESULT" != skipped ] || { echo "::error::The engine tests that read this diff were unexpectedly skipped."; exit 1; }
-            echo "Nothing under server/ changed; the engine tests that read the repository answered: $MATRIX_RESULT."
+            if [ "$LIGHT_DEFERRED" = true ] && [ "$MATRIX_RESULT" = skipped ]; then
+              echo "Nothing under server/ changed; the engine tests that read the repository run in the merge queue."
+            else
+              [ "$MATRIX_RESULT" != skipped ] || { echo "::error::The engine tests that read this diff were unexpectedly skipped."; exit 1; }
+              echo "Nothing under server/ changed; the engine tests that read the repository answered: $MATRIX_RESULT."
+            fi
           fi
           for dependency in "server:$MATRIX_RESULT" "accounting:$ACCOUNTING_RESULT"; do
             suite="${dependency%%:*}"
@@ -6105,6 +6540,8 @@ jobs:
               skipped)
                 if { [ "$CI_EVENT_NAME" = pull_request ] || [ "$CI_EVENT_NAME" = merge_group ]; } && [ "$DIFF_RESULT" = success ] && [ "$SERVER_CHANGED" = false ]; then
                   echo "$suite checks skipped: the checked diff does not change the server."
+                elif [ "$suite" = accounting ] && [ "${ACCOUNTING_CAN_NOTICE:-}" = false ] && [ "$DIFF_RESULT" = success ]; then
+                  echo "accounting checks skipped: ordinary engine code changed, and no accounting proof reads it."
                 elif { [ "$CI_EVENT_NAME" = pull_request ] || [ "$CI_EVENT_NAME" = merge_group ]; } && [ "$HEAD_CURRENT" = false ]; then
                   # A superseded sha. This run verifies a commit nobody will
                   # merge; the run for the head that replaced it carries the
@@ -6112,6 +6549,8 @@ jobs:
                   # because a skip that explains nothing is what this whole
                   # block exists to refuse.
                   echo "::notice title=SUPERSEDED::$suite checks skipped: this sha is no longer the pull request head, so the heavy matrix ran for the head that replaced it."
+                elif [ "$LIGHT_DEFERRED" = true ]; then
+                  echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The $suite checks did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
                 else
                   echo "::error::Required $suite checks were unexpectedly skipped."
                   exit 1
@@ -6126,6 +6565,8 @@ jobs:
           IMAGE_CHANGED: ${{ needs.changes.outputs.native_image }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           case "$IMAGE_RESULT" in
             success) echo "The native qualification image built and passed its fixture." ;;
@@ -6136,6 +6577,8 @@ jobs:
                 echo "Native image check skipped: the checked diff does not change an input of the image."
               elif [ "$HEAD_CURRENT" = false ]; then
                 echo "::notice title=SUPERSEDED::native image check skipped: this sha is no longer the pull request head."
+              elif [ "$LIGHT_DEFERRED" = true ]; then
+                echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The native qualification image was not built for this commit. Main has a merge queue, so it is built once, on the merge-group commit."
               else
                 echo "::error::The native qualification image check was unexpectedly skipped."
                 exit 1
@@ -6151,6 +6594,8 @@ jobs:
           ENGINE_CHANGED: ${{ needs.changes.outputs.engine }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           case "$DOCKER_SMOKE_RESULT" in
             success) echo "Server Dockerfile built and passed offline hist215 native smoke." ;;
@@ -6163,12 +6608,18 @@ jobs:
                 echo "Server Dockerfile smoke check skipped: only client files that server tests read changed, and the image holds no client file."
               elif [ "$HEAD_CURRENT" = false ]; then
                 echo "::notice title=SUPERSEDED::server Dockerfile smoke check skipped: this sha is no longer the pull request head."
+              elif [ "$LIGHT_DEFERRED" = true ]; then
+                echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The server Dockerfile smoke check did not run for this commit. Main has a merge queue, so it runs once, on the merge-group commit."
               else
                 echo "::error::Server Dockerfile smoke check was unexpectedly skipped."
                 exit 1
               fi ;;
             *) echo "::error::Server Dockerfile build or hist215 native smoke check did not pass ($DOCKER_SMOKE_RESULT)."; exit 1 ;;
           esac
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # ═══════════════════════════════════════════════════════════════════════════
   #  WHAT DID THIS RUN ACTUALLY VERIFY?
@@ -6189,11 +6640,18 @@ jobs:
   # loud which suites ran and which did not. A warning is an ANNOTATION, so it
   # surfaces in the run header without anyone thinking to open the logs.
   verdict:
-    name: What this run verified
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of What this run verified' || 'What this run verified' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    if: always()
-    needs: [changes, typecheck, typecheck_compile, fixture_native, unit, server]
+    # A simple change that passed has nothing left to say: its tests ran in the job named
+    # after them, and "What changed" says which suites it does not reach. This was the
+    # fourth machine it queued for in a row (2026-12-31).
+    if: >-
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      needs.typecheck.result == 'success' && needs.unit_shards.result == 'success' &&
+      (needs.server.result == 'success' || needs.server.result == 'skipped'))
+    needs: [changes, typecheck, typecheck_compile, fixture_native, unit_shards, unit, server]
     steps:
       - name: Check out the code
         id: source
@@ -6218,13 +6676,16 @@ jobs:
         run: node docs/agent-policy/agent-policy.mjs ci-report >> "$GITHUB_STEP_SUMMARY"
       - name: Say what ran, and what did not
         run: |
-          UNIT='${{ needs.unit.result }}'
+          # `unit` stands aside when the one machine of a simple change answered itself.
+          UNIT='${{ needs.unit.result == 'skipped' && needs.unit_shards.result || needs.unit.result }}'
           SERVER='${{ needs.server.result }}'
           TYPECHECK='${{ needs.typecheck.result }}'
           COMPILE='${{ needs.typecheck_compile.result }}'
           NATIVE='${{ needs.fixture_native.result }}'
           CHANGES='${{ needs.changes.result }}'
           HEAD_CURRENT='${{ needs.changes.outputs.head_current }}'
+          DRAFT='${{ needs.changes.outputs.draft }}'
+          LIGHT_DEFERRED='${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}'
 
           {
             echo "## What this run verified"
@@ -6251,8 +6712,12 @@ jobs:
               echo "fast gates ran; the heavy matrix ran for the head that"
               echo "replaced it. Required checks are evaluated against that head."
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DRAFT" = "true" ]; then
+            echo "::notice title=DRAFT: NOT TESTED YET::This pull request is a draft, so only the quick checks ran. A required check that is red here was not tested. Marking the pull request ready starts the complete run."
           elif [ "$UNIT" = "failure" ] || [ "$SERVER" = "failure" ] || [ "$TYPECHECK" = "failure" ]; then
             echo "::notice title=NOT VERIFIED::A required suite did not pass. When a required job fails the rest of the run is cancelled, so a suite shown as failed here may only have been stopped: the jobs marked failed, not those marked cancelled, are the cause."
+          elif [ "$LIGHT_DEFERRED" = true ]; then
+            echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::Main has a merge queue, so this pull request run is the quick part. A required check that is green here has not run its heavy suites: they run once, on the merge-group commit. To run everything on this commit first, add the line 'CI: full' to the pull request description and re-run this run."
           elif [ "$UNIT" = "skipped" ] && [ "$SERVER" = "skipped" ]; then
             echo "::warning title=NO TESTS RAN::This run executed neither test suite. It is green because nothing was checked, not because everything passed. On a push to main that is expected - every job here is gated on pull_request - and it is exactly why the daily scheduled run against main exists."
             {
@@ -6270,9 +6735,9 @@ jobs:
       # not passed) while some other job's failure is what turned the run red
       # is easy to lose in a long job list; naming it here is free.
       - name: Fail if a suite that ran did not pass
-        if: needs.unit.result == 'failure' || needs.server.result == 'failure' || needs.typecheck.result == 'failure'
+        if: needs.unit.result == 'failure' || needs.unit_shards.result == 'failure' || needs.server.result == 'failure' || needs.typecheck.result == 'failure'
         run: |
-          echo "::error title=A suite that ran did not pass::unit=${{ needs.unit.result }} server=${{ needs.server.result }} typecheck=${{ needs.typecheck.result }}"
+          echo "::error title=A suite that ran did not pass::unit=${{ needs.unit.result }} shards=${{ needs.unit_shards.result }} server=${{ needs.server.result }} typecheck=${{ needs.typecheck.result }}"
           exit 1
 
   build:
@@ -6302,10 +6767,17 @@ jobs:
     # required name and `always()` moved to `build_gate` below, which reads
     # this job's result and is red when it was cancelled or skipped.
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
-    name: Client build, bundle and performance checks
+    # For a simple change this is the whole of `Production Build` and says so itself; see
+    # `build_gate`. The matrix of one is for the name: GitHub shows a matrix job that never
+    # started under this text as it stands, never under the required name.
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && needs.changes.outputs.tier == 'simple' && matrix.machine == 1 && 'Draft run of Production Build' || needs.changes.outputs.tier == 'simple' && matrix.machine == 1 && 'Production Build' || 'Client build, bundle and performance checks' }}
+    strategy:
+      matrix:
+        machine: [1]
     # Its locked performance-browser installer also requires the proven image.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -6529,15 +7001,21 @@ jobs:
         run: npm run test:a11y
 
   # The required check `Production Build`. It carries the name and the verdict
-  # of `build` above, admitted exactly when that job is, and stays on
-  # `always()` so that a stopped run reports red here, never skipped-as-green.
+  # of `build` above, stays on `always()` so that a stopped run reports red
+  # here (never skipped-as-green), and runs on non-`src` pull requests too so
+  # GitHub never posts the raw unread `${{ ... }}` job name when skipped
+  # (non-matrix jobs skipped by `if:` keep `${{ ... }}` un-evaluated in `name:`).
+  # The build of a simple change has the required name itself (2026-12-31), and
+  # this job stands aside once it answered, exactly as `unit` does.
   build_gate:
     needs: [changes, build]
     if: >-
-      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
-    name: Production Build
+      !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      (needs.build.result == 'success' || needs.build.result == 'failure'))
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of Production Build' || needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.build.result == 'success' || needs.build.result == 'failure') && 'Production build answered by the build' || 'Production Build' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -6545,12 +7023,28 @@ jobs:
       - name: The client build and its budgets passed
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SRC_CHANGED: ${{ needs.changes.outputs.src }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           echo "Client build, bundle and performance checks: $BUILD_RESULT"
+          if [ "$BUILD_RESULT" = skipped ] && [ "$CHANGES_RESULT" = success ] && [ "$SRC_CHANGED" = false ]; then
+            echo "Intentionally omitted by complete component classification (src=false)."
+            exit 0
+          fi
+          if [ "$LIGHT_DEFERRED" = true ] && [ "$BUILD_RESULT" = skipped ]; then
+            echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The client build did not run for this commit. Main has a merge queue, so it runs once, on the merge-group commit. To run it here first, add the line 'CI: full' to the pull request description and re-run this run."
+            exit 0
+          fi
           if [ "$BUILD_RESULT" != success ]; then
             echo "::error title=Production Build::the client build did not pass ($BUILD_RESULT). Open the job 'Client build, bundle and performance checks'."
             exit 1
           fi
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # ═══════════════════════════════════════════════════════════════════════════
   #  A RUN THAT CAN NO LONGER PASS ENDS AT ONCE (2026-12-25)
@@ -6813,6 +7307,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -7052,10 +7555,11 @@ jobs:
     # main has no changes output, so it never builds here: the beats build
     # their own bundle, as they always do without a server change.
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.browser_tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
     name: Browser harness build
     outputs:
       artifact_name: ${{ steps.browser_build.outputs.artifact_name }}
@@ -7113,10 +7617,9 @@ jobs:
       # it later to "tidy up". `nm-full` belongs to `unit` and `build`, which
       # install with a plain `npm ci`; this job uses `--ignore-scripts`, so that
       # tree is NOT interchangeable - the same class of mistake as reusing a
-      # Node 20 cache in a Node 22 job. `nm-lite` (typecheck) DOES install
-      # identically, but typecheck never builds, so its tree carries no warm
-      # `.vite` or `.tsbuildinfo` - which is the entire point here. Separate key,
-      # so this job restores a tree that has already built once.
+      # Node 20 cache in a Node 22 job. Typecheck installs identically and
+      # never builds, so it restores this tree and never saves one: it would
+      # carry no warm `.vite` or `.tsbuildinfo`, the entire point here.
       - name: Restore node_modules (vite + tsbuildinfo ride along)
         id: nm-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -7256,10 +7759,11 @@ jobs:
     # Until 2026-12-17 main never ran them: a WebKit case that timed out on
     # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple'))))
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.browser_tier != 'simple'))))
     # TWO HALVES, ONE GATE (2026-10-01). The required check named
     # "CSS Beat E2E (multi-table + animations)" is now `css-beats-gate`, at the
     # end of this file, and it passes only when this job AND
@@ -7268,14 +7772,19 @@ jobs:
     # 36886817861); it builds its own bundle and needs neither this build nor
     # the shared preview, so it runs beside this job instead of after it.
     name: CSS Beat built client shard ${{ matrix.shard }}/5 (multi-table, animations, Table Studio)
-    # Five machines, one step group each, balanced on the measured step times of
-    # runs 52014557951, 52024771570 and 52036750432 (2026-12-26): 1 Studio,
-    # Lightning and rebuy cards (345 s); 2 the moved seat, push opt-in and the
-    # cash street (290 s); 2, 3 and 4 a third each of the phone table except the dealer button;
-    # 4 the beats that open the built client and the 375px decisions (280 s);
-    # 5 the phone table's dealer button, eight sizes at 43 s each (340 s).
+    # Five machines, one step group each, balanced on the median step times of five runs
+    # of 2026-12-31. Before that day's move, machine 4 had 682 s of cases and 3 had 286.
+    # 1 the moved seat, the 375px decisions and the rebuy cards (449 s); 2, 3 and 4 a
+    # third each of the phone table except the dealer button, and with it 2 the beats
+    # that open the built client (465 s), 3 the Lightning cards (457 s), 4 the cash
+    # street (474 s); 5 the phone table's dealer button, Studio and push opt-in (473 s).
     # 3 and 5 are one spec cut by one phrase, run here and skipped there, so a
     # case added to it always lands on exactly one of them.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}')['css-beats-e2e'][matrix.shard] || format('css-beats-e2e-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -7361,10 +7870,9 @@ jobs:
       # it later to "tidy up". `nm-full` belongs to `unit` and `build`, which
       # install with a plain `npm ci`; this job uses `--ignore-scripts`, so that
       # tree is NOT interchangeable - the same class of mistake as reusing a
-      # Node 20 cache in a Node 22 job. `nm-lite` (typecheck) DOES install
-      # identically, but typecheck never builds, so its tree carries no warm
-      # `.vite` or `.tsbuildinfo` - which is the entire point here. Separate key,
-      # so this job restores a tree that has already built once.
+      # Node 20 cache in a Node 22 job. Typecheck installs identically and
+      # never builds, so it restores this tree and never saves one: it would
+      # carry no warm `.vite` or `.tsbuildinfo`, the entire point here.
       - name: Restore node_modules (vite + tsbuildinfo ride along)
         id: nm-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -7572,7 +8080,7 @@ jobs:
 
       - name: Run the beats against this commit's CSS
         timeout-minutes: 18
-        if: matrix.shard == 4
+        if: matrix.shard == 2
         id: css-beats
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
@@ -7594,7 +8102,7 @@ jobs:
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/footer-route.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/showdown-beats.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/footer-route.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.
@@ -7622,7 +8130,7 @@ jobs:
       # Its dedicated route redirects unless the test-harness flag is enabled -
       # which the shared build below now carries, so this needs no server.
       - name: Table Studio real-component purchase, sync, and accessibility gate
-        if: matrix.shard == 1
+        if: matrix.shard == 5
         id: table-studio
         env:
           ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
@@ -7641,7 +8149,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Insurance and Rabbit Hunt 375px decision gate
-        if: matrix.shard == 4
+        if: matrix.shard == 1
         env:
           ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
         run: npm run test:e2e:financial-decisions
@@ -7651,13 +8159,13 @@ jobs:
       # login and no production data. Guards the shared /push/ registration,
       # the Not Now cool-down and the owner receipt exception (2026-09-27).
       - name: Push enrollment opt-in browser gate
-        if: matrix.shard == 2
+        if: matrix.shard == 5
         run: npm run test:e2e:push-enrollment
 
       # Reuse this exact build for the isolated cash action/card regression.
       # It never reaches a live service or uses a player's account.
       - name: Cash street decision and board image gate
-        if: matrix.shard == 2
+        if: matrix.shard == 4
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts
@@ -7667,7 +8175,7 @@ jobs:
       # delivery before the page knows its player, and a lost delivery
       # (2026-11-09, Lightning hand 58167350). Answered in the browser.
       - name: Lightning hero cards gate
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/lightning-hero-cards.pw.ts
@@ -7708,7 +8216,7 @@ jobs:
       # tournament and a must-move game, whichever answer lands first
       # (2026-12-22, TheRake). Answered in the browser.
       - name: Moved seat never flashes gate
-        if: matrix.shard == 2
+        if: matrix.shard == 1
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium
@@ -7742,11 +8250,17 @@ jobs:
   css-beats-components:
     needs: changes
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.component_shards != '[]'))))
     name: CSS Beat components shard ${{ matrix.shard }} (real components, no client build)
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}')['css-beats-components'][matrix.shard] || format('css-beats-components-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -7886,7 +8400,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
-          CHANGE_TIER: ${{ needs.changes.outputs.tier }}
+          CHANGE_TIER: ${{ needs.changes.outputs.browser_tier }}
           # Nothing answers here. A case that needs the built client fails
           # instead of testing the deployed site, which is these specs' default.
           ARENA_BASE_URL: http://127.0.0.1:9/hub/club-arena
@@ -7941,7 +8455,7 @@ jobs:
         # two deliberate redesigns old, raise-panel-covers-chat lost the
         # stylesheet its anchor moved into - and every one had been failing
         # invisibly. The remaining orphans (mobile-fit-audit, smoke,
-        # tournament-watch, the routes/ suite, showdown-beats,
+        # tournament-watch, the routes/ suite,
         # mobile-chrome-occlusion, mobile-input-zoom, mobile-tap-targets,
         # club-lobby, tournament-buy-in-dialog) need a login or a deployed URL
         # and belong to the post-deploy tier, not this gate.
@@ -7968,11 +8482,17 @@ jobs:
         # uppercase transform, AA contrast. Self-contained in this gate's sense:
         # no login, no deployed site, no network. It runs in Chromium and in
         # WebKit (webkit-footer), the Safari proxy.
+        #
+        # css/a-private-match-waits-on-its-own-page.spec.ts (2026-12-31) mounts
+        # the real TablePage offline and closes, leaves and refunds a private
+        # match through it: two exits used to take the result page away.
+        # css/every-button-of-the-waiting-page-takes-a-tap.spec.ts (2027-01-01)
+        # taps every button of that page at five phone heights, in both engines.
         run: |
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/css/the-chips-hold-still-on-the-felt.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/roster-return-position.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts tests/e2e/css/an-action-caption-covers-no-seat.spec.ts tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts tests/e2e/css/every-button-of-the-waiting-page-takes-a-tap.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.
@@ -8012,12 +8532,18 @@ jobs:
     # Until 2026-12-17 main never ran them: a WebKit case that timed out on
     # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.playfield != 'false'))))
     name: Diamond playfield shard ${{ matrix.shard }}/3 (software WebGL)
     # Separate VMs retain one software-WebGL worker each and the complete cases.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}')['diamond-playfield-e2e'][matrix.shard] || format('diamond-playfield-e2e-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -8146,19 +8672,21 @@ jobs:
   # FAILS CLOSED, for the reason css-beats-e2e spells out. `always()` makes it
   # evaluate even when a half failed, was cancelled or was skipped by `needs:`;
   # without it a failed half would skip this job, and a ruleset counts a
-  # skipped required check as SATISFIED. Its admission is the halves' own, so
-  # it is skipped exactly when they are meant to be (no src change, a
-  # superseded head) and runs, and judges, whenever they were meant to run.
+  # skipped required check as SATISFIED. It runs, and judges, on every current
+  # head. Until 2027-01-01 it was skipped when no client file changed; its name is
+  # now an expression (a draft's run answers under a name of its own), and a skipped
+  # job publishes an expression unread, which would leave the required name missing
+  # (build_gate met this on December 31). So it starts and says that nothing was due.
   # tests/the-css-beat-gate-requires-both-halves.law.test.ts pins all of it.
   # ───────────────────────────────────────────────────────────────────────────
   css-beats-gate:
     needs: [changes, css-beats-e2e, css-beats-components, diamond-playfield-e2e]
     if: >-
-      always() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-        needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
-    name: CSS Beat E2E (multi-table + animations)
+        needs.changes.outputs.head_current != 'false'))
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of CSS Beat E2E (multi-table + animations)' || 'CSS Beat E2E (multi-table + animations)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -8168,18 +8696,38 @@ jobs:
           COMPONENTS_RESULT: ${{ needs.css-beats-components.result }}
           PLAYFIELD_RESULT: ${{ needs.diamond-playfield-e2e.result }}
           # "skipped" is an answer only where the job "What changed" said so (change-tier.mjs).
-          BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.tier != 'simple' }}
+          BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.browser_tier != 'simple' }}
           COMPONENTS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}
           PLAYFIELD_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}
+          # The one answer that lets all three be skipped: the diff was read and holds no client file.
+          NO_CLIENT_FILE: ${{ needs.changes.result == 'success' && needs.changes.outputs.src == 'false' }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           echo "CSS Beat suites: $BEATS_RESULT"
           echo "CSS Beat components: $COMPONENTS_RESULT"
           echo "Diamond playfield: $PLAYFIELD_RESULT"
+          if [ "${NO_CLIENT_FILE:-}" = true ] && [ "$BEATS_RESULT$COMPONENTS_RESULT$PLAYFIELD_RESULT" = skippedskippedskipped ]; then
+            echo "Intentionally omitted by complete component classification (src=false)."
+            exit 0
+          fi
           passed() { [ "$1" = success ] || { [ "$2" = false ] && [ "$1" = skipped ]; }; }
+          if [ "$LIGHT_DEFERRED" = true ]; then
+            # Held back is "skipped" and nothing else: a part that failed or was cancelled is judged below.
+            held_back() { [ "$1" = success ] || [ "$1" = skipped ]; }
+            if held_back "$BEATS_RESULT" && held_back "$COMPONENTS_RESULT" && held_back "$PLAYFIELD_RESULT"; then
+              echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The browser suites did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+              exit 0
+            fi
+          fi
           if ! passed "$BEATS_RESULT" "$BEATS_DUE" || ! passed "$COMPONENTS_RESULT" "$COMPONENTS_DUE" || ! passed "$PLAYFIELD_RESULT" "$PLAYFIELD_DUE"; then
             echo "::error title=CSS Beat E2E::every part must pass (CSS Beat suites: $BEATS_RESULT, components: $COMPONENTS_RESULT, Diamond playfield: $PLAYFIELD_RESULT)"
             exit 1
           fi
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # ═══════════════════════════════════════════════════════════════════════════
   #  PLAYWRIGHT BROWSERS ARE INSTALLED ONCE A WEEK, ON MAIN (2026-11-19)

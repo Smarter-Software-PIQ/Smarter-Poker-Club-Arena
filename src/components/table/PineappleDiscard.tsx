@@ -31,6 +31,8 @@ import { TapHaptic } from '../haptics/TapHaptic';
 
 export interface PineappleDiscardProps {
   isOpen: boolean;
+  /** Hero is all in: a missed clock throws a card for them and never folds the hand. */
+  allIn?: boolean;
   /** Hero's three hole cards, in the order the engine holds them. */
   cards: Card[];
   /**
@@ -67,6 +69,7 @@ export interface PineappleDiscardProps {
 
 export function PineappleDiscard({
   isOpen,
+  allIn = false,
   cards,
   onDiscard,
   deadline,
@@ -198,7 +201,9 @@ export function PineappleDiscard({
         </div>
 
         <p className="pineapple-discard__hint">
-          Pick The Card To Throw Away. Miss The Timer And Your Hand Is Folded.
+          {allIn
+            ? 'You Are All In. Pick The Card To Throw Away Before The Timer Ends.'
+            : 'Pick The Card To Throw Away. Miss The Timer And Your Hand Is Folded.'}
         </p>
 
         <div className="pineapple-discard__cards">

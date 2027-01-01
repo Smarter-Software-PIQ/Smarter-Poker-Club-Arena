@@ -79,6 +79,43 @@ import { sharedPopupFixture } from './helpers/shared-popup-fixture.mjs';
 import { stackedLobbyDoorsFixture } from './helpers/stacked-lobby-doors-fixture.mjs';
 import { dismissClubEntryMessage } from './global-setup';
 
+import { blockLobbyAdmissions } from './support/blockLobbyAdmissions';
+
+test('read-only lobby checks stop admission before it reaches the server and keep reads', async ({
+  page,
+}) => {
+  const delivered: string[] = [];
+  await page.route('https://lobby.invalid/**', async (route) => {
+    delivered.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ body: 'ok', contentType: 'text/html' });
+  });
+  await page.goto('https://lobby.invalid/');
+  const attempts = await blockLobbyAdmissions(page);
+  for (const method of [
+    'fn_cash_game_join',
+    'atomic_table_buyin',
+    'fn_lightning_join',
+    'fn_lightning_buy_in',
+    'fn_cash_effective_buyin',
+  ]) {
+    const path = '/rest/v1/rpc/' + method;
+    const result = await page.evaluate(async (path) => {
+      try {
+        return await (await fetch(path + '?select=*', { method: 'POST' })).text();
+      } catch {
+        return 'blocked';
+      }
+    }, path);
+    if (method === 'fn_cash_effective_buyin') expect(result).toBe('ok');
+    else {
+      expect(result).toBe('blocked');
+      expect(attempts.at(-1)).toBe(path);
+    }
+  }
+  expect(delivered).toEqual(['/', '/rest/v1/rpc/fn_cash_effective_buyin']);
+  expect(attempts).toHaveLength(4);
+});
+
 const css = (p: string) => readFileSync(p, 'utf8');
 
 test('Every tournament tab has a complete tappable chrome face', async ({ page }) => {
@@ -1462,7 +1499,7 @@ test('Phone membership offers fit on one line and player groups have one frame',
   page,
 }) => {
   const styles = [
-    'src/components/lobby/TriviaLiveBanner.css',
+    'src/components/lobby/ClubPromotionsPill.css',
     'src/components/lobby/ClubMembershipCard.css',
     'src/pages/ClubMembersPage.css',
     'src/components/lobby/ArenaWorkspace.css',

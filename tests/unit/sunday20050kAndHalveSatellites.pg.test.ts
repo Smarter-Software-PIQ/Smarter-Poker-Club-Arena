@@ -10,7 +10,7 @@
  *      occurrences unchanged and keeping the guarantee lock enforced afterward.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,6 +20,7 @@ import {
   scratchPostgresSocket,
   showServerLogWhenStartFails,
 } from '../helpers/scratchPostgres';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = join(__dirname, '..', '..');
 const MIG = readFileSync(
@@ -41,22 +42,7 @@ const NIGHTLY_SAT_2 = 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4';
 const MYSTERY_SAT_1 = 'a70c1028-2100-4000-9000-0000000000a1';
 const MYSTERY_SAT_2 = 'a70c1028-2100-4000-9000-0000000000a2';
 
-function pgBin(): string | null {
-  for (const dir of [
-    '/opt/homebrew/opt/postgresql@17/bin',
-    '/opt/homebrew/opt/postgresql@16/bin',
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/lib/postgresql/15/bin',
-    '/usr/bin',
-  ]) {
-    if (existsSync(join(dir, 'initdb')) && existsSync(join(dir, 'pg_ctl'))) return dir;
-  }
-  return null;
-}
-
-const PG = pgBin();
+const PG = postgresBin();
 const suite = PG ? describe : describe.skip;
 
 suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native PostgreSQL)', () => {

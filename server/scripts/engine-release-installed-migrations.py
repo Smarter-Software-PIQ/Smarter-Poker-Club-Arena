@@ -170,12 +170,13 @@ INERT_CALLS = (
                + _MIGRATION + r"\);"),
     re.compile(r"SELECT public\.fn_ca_horse_option_unlock\(" + _OPTION + r", ARRAY\[" + _MIGRATION
                + r"(?:, " + _MIGRATION + r")*\], " + _MIGRATION + r"\);"),
+    re.compile(r"SELECT public\.fn_ca_horse_option_unregister\(" + _OPTION + r", " + _MIGRATION + r"\);"),
 )
 INERT_FRAME = (re.compile(r'BEGIN;'), re.compile(r"SET LOCAL lock_timeout = '[0-9]{1,3}s';"), re.compile(r'COMMIT;'))
 # Narrows the files engine_inert() reads; a file without one of these names cannot be inert.
 # POSIX ERE (git grep -E): use plain (...) groups, never (?:...).
 INERT_HINT = (
-    r'fn_ca_horse_option_(register|allow_shadow|unlock)\('
+    r'fn_ca_horse_option_(register|allow_shadow|unlock|unregister)\('
     r'|public\.(training_|social_|ui_|cosmetic_|analytics_|club_announcements\b)'
     r'|(public|smarter_private)\.(commander_home_|home_game_|fn_home_game_|fn_enforce_home_game_|trg_home_game_|hg_'
     r'|referrals?\b|referral_|fn_referral_|fn_ca_referral_|fn_claim_referral_|fn_settle_signup_referral|fn_club_invite_|club_invite_|signup_record_referrer'
@@ -798,7 +799,13 @@ _ROWS_ONLY = re.compile(
     r'^(?:BEGIN|COMMIT|START\s+TRANSACTION|SET\s+(?:LOCAL\s+)?(?:lock_timeout|statement_timeout|search_path|timezone|ca\.\w+)\b'
     r'|SET\s+CONSTRAINTS|SELECT|INSERT|UPDATE|DELETE|WITH|NOTIFY|ANALYZE)\b', _A)
 _WRITES_OBJECTS = re.compile(
-    r'\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE)\s', _A)
+    r'\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP)\s+'
+    r'(?:OR\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED|CONSTRAINT|RECURSIVE|'
+    r'GLOBAL|LOCAL|TABLE|VIEW|INDEX|FUNCTION|PROCEDURE|ROUTINE|AGGREGATE|TRIGGER|EVENT|'
+    r'POLICY|RULE|SEQUENCE|TYPE|DOMAIN|SCHEMA|ROLE|USER|GROUP|EXTENSION|PUBLICATION|'
+    r'SUBSCRIPTION|DATABASE|SYSTEM|DEFAULT|STATISTICS|COLLATION|CONVERSION|CAST|OPERATOR|'
+    r'SERVER|FOREIGN|LANGUAGE|TRUSTED|TRANSFORM|TABLESPACE|TEXT|ACCESS|OWNED|LARGE)'
+    r'\b|\b(?:GRANT|REVOKE|TRUNCATE)\s', _A)
 _RELEASE_MACHINERY = re.compile(
     r'^(?:engine_|maintenance_|fn_engine_|fn_ca_engine_|fn_ca_(?:break_window|release_freeze|installed_migration|'
     r'migration_applier|manual_ddl|merge_window)|fn_platform_|fn_thaw_|fn_freeze_|fn_\w*maintenance)', re.ASCII)

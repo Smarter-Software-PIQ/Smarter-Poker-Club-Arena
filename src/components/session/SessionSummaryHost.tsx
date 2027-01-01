@@ -36,6 +36,7 @@ import { createPortal } from 'react-dom';
 import { reportError } from '../../utils/errorReporter';
 import { useNavigate } from 'react-router-dom';
 import HouseAdRotator from '../ads/HouseAdRotator';
+import SmarterPokerAd from '../lobby/SmarterPokerAd';
 import { useUserStore } from '../../stores/useUserStore';
 import {
   dismissSessionSummary,
@@ -762,6 +763,7 @@ export function SessionSummaryHost() {
             }}
           />
           {hudRecap}
+          <SmarterPokerAd userId={currentUserId ?? null} clubId={currentClubId} onOpen={close} />
         </div>
       </div>,
       document.body

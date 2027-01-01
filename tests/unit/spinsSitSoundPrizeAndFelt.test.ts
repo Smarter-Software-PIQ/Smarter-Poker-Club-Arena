@@ -112,10 +112,10 @@ describe('the wheel is anchored to the instant the engine chose', () => {
 });
 
 /* ─────────────────────────────────────────────────────────────────────────
-   3. "THE TOTAL PRIZE OR MULTIPLIER FOR THE SPIN NEEDS TO BE PRESENT ON THE
-       FELT AFTER THE SPIN RUNS."
+   3. Keep the prize in the Spin HUD. All tournament felts show only
+      Smarter.Poker, the event title and current hand (owner 2026-12-30).
    ───────────────────────────────────────────────────────────────────────── */
-describe('the badge outlives the wheel', () => {
+describe('tournament felt and Spin prize state', () => {
   it('the live SPIN_REVEAL path writes the multiplier into table state', () => {
     const i = TABLE_PAGE.indexOf("case 'SPIN_REVEAL':");
     expect(i).toBeGreaterThan(0);
@@ -127,11 +127,20 @@ describe('the badge outlives the wheel', () => {
     expect(window).toContain('prize_pool');
   });
 
-  it('the felt masthead names the prize without the top multiplier badge', () => {
-    expect(TABLE_PAGE).toContain('table-brand__prize');
-    expect(TABLE_PAGE).not.toContain('spinMultiplierBadge');
-    expect(TABLE_PAGE).toContain('(tableState.spinPrizePool ?? 0) > 0');
-    expect(TABLE_CSS).toContain('.table-brand__prize');
+  it('uses one title and hand layout for every tournament format', () => {
+    const brand = TABLE_PAGE.slice(
+      TABLE_PAGE.indexOf('className="table-brand"'),
+      TABLE_PAGE.indexOf('// Cash tables keep the two-line masthead.')
+    );
+    expect(brand).toContain('className="table-brand__logo"');
+    expect(brand).not.toMatch(/&& \(\s*<img/);
+    const event = brand.slice(brand.indexOf('if (tableState.isTournament)'));
+    expect(event).toContain('{tournamentEventName}</span>');
+    expect(event).toContain('(tableState.handNumber ?? 0) > 0');
+    expect(event).toContain('Hand #{tableState.handNumber}');
+    expect(event.match(/className="table-brand__line /g)).toHaveLength(2);
+    expect(event).not.toMatch(/tournamentFormat|clubName|unionName|tableName|BuyIn|TypeLine|Prize/);
+    expect(TABLE_CSS).not.toContain('.table-brand__prize');
   });
 
   it('resolves the entered club on a cold union-table reload before reading its name', () => {

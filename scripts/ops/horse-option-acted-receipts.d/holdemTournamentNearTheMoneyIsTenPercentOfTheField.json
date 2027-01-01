@@ -1,0 +1,16 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentNearTheMoneyIsTenPercentOfTheField (do not edit by hand)",
+  "option": "holdemTournamentNearTheMoneyIsTenPercentOfTheField",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_near_the_money_field_band_fold",
+      "holdem_tournament_near_the_money_field_band_mixed_fold_seen",
+      "holdem_tournament_near_the_money_field_band_priced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

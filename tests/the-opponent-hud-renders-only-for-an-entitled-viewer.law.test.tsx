@@ -26,7 +26,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HudSeatPlate } from '../src/components/hud/HudSeatPlate';
 import { PlayerHudDock } from '../src/components/hud/PlayerHudDock';
 import {
@@ -38,6 +38,12 @@ import {
 import { hudPlateLabel, hudStatLabel } from '../src/services/playerHud/playerHudText';
 import { OPPONENT_ID, standInEngine } from './helpers/playerHudTestKit';
 import { HudHarness } from './helpers/PlayerHudTestHarness';
+
+// The engine's `locked` is offered VIP only when the server says there is none.
+vi.mock('../src/hooks/useVIP', async (load) => ({
+  ...(await load<object>()),
+  useVIPStatus: () => ({ known: true, isVIP: false }),
+}));
 
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');

@@ -1,9 +1,13 @@
 import { SUPERSEDED } from '../lib/abortedWork.js';
 import { ownTurnArmRefusal } from '../engine/PreActionOnOwnTurn.js';
 import { confirmedHuman } from '../engine/HorseConfirmedSeatRole.js';
-import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
+import {
+  warmOpponentHudSeats,
+  warmOpponentHudSeatsAndAwait,
+} from '../services/OpponentHudStore.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import { withoutValueSizeStamp } from '../engine/HorseOmahaValueSizeBand.js';
+import { computeRemainingThinkDelayMs } from '../engine/horseDecisionGravity.js';
 import { noteLightningHandForBankTheWin } from './LightningBankTheWin.js';
 import { horseCashStackCeilingChips } from '../services/HorseCashStackCeiling.js';
 import { horseCashStackCeilingBBFrom } from '../engine/runtimeSettings/apply.js';
@@ -621,8 +625,8 @@ export interface LightningHandHostDeps {
    * The settlement COMMITTED: the database has released this hand's pool
    * reservations, the players this boundary frees are released here, and the
    * Cluster may match them again now (2026-10-26). Called once, right after
-   * the commit and before the post-commit drain, the settled-boundary report
-   * (auto-rebuy and horse top-up asks) and the hand-history receipt.
+   * history receipt, boundary asks and VPIP decision. The independent
+   * post-commit drain never gates this wake.
    */
   onSettled?(host: LightningHandHost): void;
   /** Per-step start timing (LightningStartTiming); injected for tests. */
@@ -1055,8 +1059,19 @@ export class LightningHandHost {
         });
       }
       // Asked above for the matcher's list, which the formation check has
-      // just proved is exactly these participants.
-      const [, blindOffIds] = await Promise.all([banksP, blindOffP]);
+      // just proved is exactly these participants. Run bounded Hand-1 shared
+      // memory await in parallel so newly entered pool players are warm before hc.start().
+      const [, blindOffIds] = await Promise.all([
+        banksP,
+        blindOffP,
+        warmOpponentHudSeatsAndAwait(
+          [...this.participants.keys()],
+          this.rules?.game_variant,
+          false,
+          150,
+          'lightning'
+        ),
+      ]);
       timing.mark('time_banks');
       if (this.state !== 'starting') {
         outcome = 'aborted_while_reading';
@@ -1213,6 +1228,7 @@ export class LightningHandHost {
       rakePercent: number | null;
       rakeCapBB: number | null;
       unionId?: string | null;
+      bbjRakeEnabled?: boolean | null;
     } | null;
     const rakePercent = pick(rules.rake_percent, club?.rakePercent);
     const rakeCapBB = pick(rules.rake_cap_bb, club?.rakeCapBB);
@@ -1247,13 +1263,15 @@ export class LightningHandHost {
         entryBigBlindSeats.length > 0 ? entryBigBlindSeats.map((seat) => ({ seat })) : undefined,
       rakeConfig: {
         cashPolicy: { version: 1, scope: cashRakeScope(rules.union_id, club?.unionId) },
+        bbj_rake_enabled: club?.bbjRakeEnabled !== false,
         percent: full.rakePercent,
         cap: full.rakeCap,
         noFlopNoDrop: true,
         playerCountCaps: getPlayerCountCaps(full.rakeCap, Number(rules.max_players) || null),
       },
       bbjConfig: {
-        enabled: full.bbjEnabled && (rules.bbj_percent ?? 100) > 0,
+        enabled:
+          full.bbjEnabled && club?.bbjRakeEnabled !== false && (rules.bbj_percent ?? 100) > 0,
         feeBB: full.bbjFeeBB,
         minPotBB: full.rules.minPotBB,
         minPlayersDealt: full.rules.minPlayersDealt,
@@ -1388,7 +1406,12 @@ export class LightningHandHost {
       hand_number: this.handNumber,
       dealerSeatFallback: state.dealerSeat,
       hand_variant: String(this.rules.game_variant || 'nlh'),
-      boardExtras: this.anteFields(),
+      boardExtras: {
+        ...this.anteFields(),
+        ...(this.runoutRevealActive && (state.communityCards?.length ?? 0) === 5
+          ? { river_deadline_ms: 0 }
+          : {}),
+      },
       winnerIds: this.winners.map((w) => w.userId),
       winners: this.winners,
       bettingStructure: this.bettingFields(state),
@@ -3039,7 +3062,16 @@ export class LightningHandHost {
               emptyPool: !hasHumanParticipant && !hasRoomViewer && !hasPublicViewer,
             })
           : baseThink;
-      const delay = Math.max(0, think - (this.now() - decisionAt));
+      const wallElapsedMs = Math.max(0, this.now() - decisionAt);
+      const reportedComputeMs =
+        typeof decision.fast?.computeMs === 'number' && Number.isFinite(decision.fast.computeMs)
+          ? Math.max(0, decision.fast.computeMs)
+          : 0;
+      const delay = computeRemainingThinkDelayMs(
+        think,
+        Math.max(wallElapsedMs, reportedComputeMs),
+        0
+      );
       if (this.horseTimer) clearTimeout(this.horseTimer);
       this.horseTimer = setTimeout(() => {
         this.horseTimer = null;
@@ -4281,6 +4313,7 @@ export class LightningHandHost {
         leaseGeneration: lease.generation,
       });
       if (out.ok) {
+        const acceptedAt = this.now();
         this.state = 'complete';
         const committedActorIds = new Set<string>();
         for (const action of handRow.actions as ReadonlyArray<{ userId?: unknown }>) {
@@ -4406,30 +4439,41 @@ export class LightningHandHost {
           hand_id: out.value.handHistoryId,
           timestamp: savedAt,
         });
-        // LIGHTNING PHASE 10: the settled boundary, before anyone is released:
-        // every auto-rebuy and horse top-up ask of this boundary has been
-        // answered before its players can be matched again (the database
-        // refuses a rebuy IN_HAND, and one attempt is all a boundary gets).
-        await this.reportSettledBoundary(results);
-        // LIGHTNING POOL VPIP FLOOR JUDGE: committed hands only, humans and
-        // Horses alike, warn before boot, between-hands eviction before
-        // releasing players back to the matcher.
-        const vpipEvicted = await this.evaluatePoolVpipFloor();
-        // SETTLED IS FREE (2026-10-26). The commit released this hand's pool
-        // reservations, so the players it frees are freed HERE - their banks
-        // handed back first, so a hand they are dealt next reads what this one
-        // left - and the Cluster is woken now, not after the post-commit drain
-        // (which may retry for up to POST_COMMIT_BUDGET_MS). The drain resolves
-        // the host table's pending add-ons and records the hand's BBJ
-        // contributions; neither is a condition of matching (a Lightning top-up
-        // is its own intent, applied by the settlement's own trigger).
-        this.releaseAtHandEnd(vpipEvicted);
-        try {
-          this.deps.onSettled?.(this);
-        } catch (err) {
-          this.logger.error(`[LightningHost:${this.instanceId}] settled wake failed`, err);
+        // The old serial path kept this hand's durable envelope (and every
+        // successor behind it) waiting on seat reads, top-ups and VPIP. A
+        // committed envelope already runs independently in recovery. Start
+        // the same receipt-protected work here while the boundary is open.
+        // Receipts still precede all asks. Only the boundary releases players.
+        const releasePlayers = async () => {
+          await this.reportSettledBoundary(results);
+          const vpipEvicted = await this.evaluatePoolVpipFloor();
+          this.releaseAtHandEnd(vpipEvicted);
+          try {
+            this.deps.onSettled?.(this);
+          } catch (err) {
+            this.logger.error(`[LightningHost:${this.instanceId}] settled wake failed`, err);
+          }
+          return this.now() - acceptedAt;
+        };
+        const boundary = releasePlayers();
+        const dispatchedAt = this.now();
+        const [released, drained] = await Promise.allSettled([
+          boundary,
+          this.drainPostCommit(out.value.handHistoryId).then((applied) => ({
+            elapsed: this.now() - dispatchedAt,
+            applied,
+          })),
+        ]);
+        // Observe both outcomes before finalization even when one side throws.
+        if (released.status === 'rejected') throw released.reason;
+        if (drained.status === 'rejected') throw drained.reason;
+        if (this.now() - acceptedAt >= 2_000) {
+          this.logger.warn(
+            `[LightningHost:${this.instanceId}] slow accepted hand ${this.hostTableId}#${this.handNumber} ` +
+              `ackToDispatchMs=${dispatchedAt - acceptedAt} ackToWakeMs=${released.value} ` +
+              `drainMs=${drained.value.elapsed} applied=${drained.value.applied}`
+          );
         }
-        await this.drainPostCommit(out.value.handHistoryId);
         this.metrics.recordHand('settled');
         // Captured before finish() clears who is watching: the jackpot is
         // every participant's, folded or not (the table share is the dealt-in).
@@ -4555,14 +4599,69 @@ export class LightningHandHost {
       const backoffMs = Math.min(150 * 2 ** Math.min(attempt - 1, 5), 5_000);
       await this.sleep(Math.min(backoffMs, Math.max(0, limit - now)));
     }
-    // Queued past the budget. Name the table's oldest open hand, read fresh
-    // when the backend can (an envelope older than 20261118073646 does not
-    // name it); unknown means this hand.
-    try {
-      const fresh = await this.deps.backend.oldestPendingPostCommit?.(this.hostTableId);
-      if (fresh) oldest = fresh;
-    } catch {
-      /* the last answer's oldest (or this hand) still names it */
+    // A single RPC transport timeout (e.g. 15 s = POST_COMMIT_BUDGET_MS during
+    // a concurrent tournament finish) can spend the whole initial budget on
+    // attempt 1 without ever retrying once the lock releases. When only one
+    // attempt ran and we still hold the host table lease, run one bounded
+    // confirmation attempt before declaring a stall (alerts 465779, 465789).
+    if (attempt === 1 && lastError !== null && Boolean(this.deps.leaseFor(this.hostTableId))) {
+      attempt++;
+      let failure: string | null = null;
+      try {
+        const out = await this.deps.backend.postCommit(handHistoryId, {
+          waitAtMostMs: POST_COMMIT_HANDOVER_MS,
+          shouldContinue: () => Boolean(this.deps.leaseFor(this.hostTableId)),
+        });
+        const kind = classifyPostCommitAnswer(out);
+        if (kind === 'applied') {
+          stalls.applied(this.hostTableId, wasQueued);
+          return true;
+        }
+        lastReason = out?.reason ?? 'unknown';
+        lastError = new Error(`post-commit obligations refused (${lastReason})`);
+        if (out?.oldest) oldest = out.oldest;
+        if (kind === 'failed') failure = lastReason;
+      } catch (err) {
+        lastError = err;
+        lastReason = describeError(err);
+        if (classifyPostCommitError(lastReason) === 'failed') failure = lastReason;
+      }
+      if (failure !== null) {
+        this.filePostCommitAlert(handHistoryId, attempt, lastError, {
+          kind: 'refused',
+          reason: failure,
+        });
+        return false;
+      }
+    }
+    // Queued past the budget. Read the table's oldest open hand fresh when the
+    // backend supports it. Because oldestPendingPostCommit throws on a read
+    // error, a resolved null proves no post-commit envelope is pending on this
+    // table (our timed-out call already committed on the database, alert 465789),
+    // and an oldest pending hand_number strictly greater than this.handNumber
+    // proves every hand up through this.handNumber already completed while a
+    // newer hand is now in flight (alert 465779: #63811832 paged behind #63811906
+    // open 1 s). Neither case is a stall of this hand.
+    if (this.deps.backend.oldestPendingPostCommit) {
+      try {
+        const fresh = await this.deps.backend.oldestPendingPostCommit(this.hostTableId);
+        if (fresh === null) {
+          stalls.applied(this.hostTableId, false);
+          return true;
+        }
+        if (
+          Number.isSafeInteger(fresh.handNumber) &&
+          Number.isSafeInteger(this.handNumber) &&
+          this.handNumber > 0 &&
+          fresh.handNumber > this.handNumber
+        ) {
+          stalls.applied(this.hostTableId, true);
+          return true;
+        }
+        oldest = fresh;
+      } catch {
+        /* the last answer's oldest (or this hand) still names it */
+      }
     }
     const oldestHandId = oldest?.handId ?? handHistoryId;
     const ageMs = oldestPendingAgeMs(oldest, this.now());
@@ -4683,11 +4782,13 @@ export class LightningHandHost {
   /** What the jackpot check reads: the settled hand's facts, every participant's room. */
   private jackpotHand(state: GameState) {
     const rules = this.rules!;
+    const club = rules.club_rake_defaults as { bbjRakeEnabled?: boolean | null } | null | undefined;
     return {
       hostTableId: this.hostTableId,
       clubId: (rules.club_id as string | null | undefined) ?? null,
       asset: (rules.arena?.asset as string | undefined) ?? null,
       bbjPercent: rules.bbj_percent as number | null | undefined,
+      clubBbjRakeEnabled: club?.bbjRakeEnabled ?? null,
       handNumber: this.handNumber,
       variant: String(rules.game_variant || 'nlh'),
       smallBlind: Number(rules.small_blind),

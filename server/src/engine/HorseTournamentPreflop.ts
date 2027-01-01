@@ -193,6 +193,23 @@ export interface TournamentDepthBracket {
   weight: number;
 }
 
+/**
+ * DOES THIS CONTEXT SAY ITSELF THAT IT IS NOT TO BE TRUSTED (2026-12-28, bbcall3; docs/horse-root-causes.d/
+ * a-replayed-tournament-context-carried-no-incomplete-mark.md). The one question every trusted reader asks. A stated
+ * status decides, whatever the schema; a schema-1 context without a status is refused; a stored stage (the replay's
+ * shape, which carries `status`) is refused unless it was captured. A bare captured stage says nothing against itself
+ * and stays readable. Live always states schema 1 and a status, so for a live decision this is what it was before.
+ */
+export function tournamentContextRefusesItself(t: {
+  readonly schemaVersion?: unknown;
+  readonly contextStatus?: unknown;
+}): boolean {
+  if (t.contextStatus !== undefined) return t.contextStatus !== 'complete';
+  if (t.schemaVersion === 1) return true;
+  const stage = (t as { readonly status?: unknown }).status;
+  return stage !== undefined && stage !== 'captured';
+}
+
 export interface TournamentPreflopPolicyInput {
   gameFamily: TournamentGameFamily;
   contextStatus: TournamentContextStatus;

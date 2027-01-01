@@ -350,3 +350,47 @@ describe('certified observer review at a physical or projected table', () => {
     ).rejects.toMatchObject({ message: 'Review Unavailable' });
   });
 });
+
+it('reads only the exact committed knockout hand through viewer entitlements', async () => {
+  const hand = { id: A, players: [], pots: [], table_id: 'one', tournament_id: 'event' };
+  const select = vi.fn().mockResolvedValue({ data: [hand], error: null });
+  state.rpc.mockImplementation(() => ({ select }));
+  expect(await handHistoryService.getKnockoutHand(A)).toEqual(hand);
+  expect(state.rpc).toHaveBeenCalledWith('ca_table_review_hands', {
+    p_hand_ids: [A],
+    p_limit: 1,
+    p_game_mode: 'tournament',
+  });
+  expect(select).toHaveBeenCalledWith('id, table_id, tournament_id, players, pots');
+  expect(await handHistoryService.getKnockoutHand('different')).toBeNull();
+  select.mockResolvedValue({ data: [], error: null });
+  expect(await handHistoryService.getKnockoutHand(A)).toBeNull();
+});
+
+it('recovers only recent committed tournament hands for the original table, oldest first', async () => {
+  const now = Date.now();
+  const saved = (id: string, table_id: string, age: number) => ({
+    id,
+    table_id,
+    created_at: new Date(now - age).toISOString(),
+  });
+  const select = vi.fn().mockResolvedValue({
+    data: [
+      saved(A, POOL, 200),
+      saved(OTHER, 'another-table', 300),
+      saved(B, POOL, 400),
+      saved('old', POOL, 61000),
+    ],
+    error: null,
+  });
+  state.rpc.mockImplementation(() => ({ select }));
+  expect(
+    (await handHistoryService.getRecentKnockoutHands(POOL, now - 60000)).map((h) => h.id)
+  ).toEqual([B, A]);
+  expect(state.rpc).toHaveBeenCalledWith('ca_table_review_hands', {
+    p_table_id: POOL,
+    p_limit: 50,
+    p_game_mode: 'tournament',
+  });
+  expect(select).toHaveBeenCalledWith('id, table_id, tournament_id, players, pots, created_at');
+});

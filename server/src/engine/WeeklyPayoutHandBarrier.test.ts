@@ -345,13 +345,15 @@ describe('the real live hand is retained across the original weekly financial ed
       ALL_IN_STREET_REVEAL_MS,
       ALL_IN_STREET_PAUSE_MS,
       ALL_IN_RIVER_REVEAL_MS,
-      ALL_IN_PRE_SHOWDOWN_PAUSE_MS,
+      ALL_IN_TURN_REVEAL_MS,
     } = HAND_COMPLETION;
-    await vi.advanceTimersByTimeAsync(2 * (ALL_IN_STREET_REVEAL_MS + ALL_IN_STREET_PAUSE_MS));
+    await vi.advanceTimersByTimeAsync(
+      ALL_IN_STREET_REVEAL_MS + ALL_IN_TURN_REVEAL_MS + 2 * ALL_IN_STREET_PAUSE_MS
+    );
     expect(hand.getCommunityCards()).toHaveLength(5);
     await vi.advanceTimersByTimeAsync(ALL_IN_RIVER_REVEAL_MS - 1);
     expect(completed).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1 + ALL_IN_PRE_SHOWDOWN_PAUSE_MS);
+    await vi.advanceTimersByTimeAsync(1);
     expect(completed).toHaveBeenCalledTimes(1);
     await original;
     expect(hand.getCommunityCards()).toHaveLength(5);

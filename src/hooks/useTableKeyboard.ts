@@ -62,6 +62,7 @@ import { useEffect, useRef } from 'react';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { lightningShortcut } from '../lightning/lightningShortcuts';
 import { wasRecentFullscreenExit } from '../lib/desktopTableFit';
+import { KEYBOARD_OWNER_SELECTOR } from '../lib/actionLane';
 
 export interface UseTableKeyboardOptions {
   /**
@@ -227,7 +228,7 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       const key = e.key.toLowerCase();
 
       // ── Open DOM modal check (blocks hotkeys & pre-action disarm behind ANY modal) ──
-      const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+      const domModalOpen = Boolean(document.querySelector(KEYBOARD_OWNER_SELECTOR));
 
       // ── Escape: always works (disarms armed pre-action when no modal/sizing panel is open) ──
       // Ignore pre-action disarm when Escape was already consumed by a capture-phase

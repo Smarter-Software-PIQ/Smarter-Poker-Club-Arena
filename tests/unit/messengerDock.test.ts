@@ -199,15 +199,19 @@ it('routes a managed alias only for the verified viewer and matching account', (
   const dm = {
     pokerAlias: 'Ace',
     otherUser: { id: id(4), username: 'Ace' },
-    kingsManager: { viewerId: id(1), playerId: id(4) },
   };
-  expect(dockAccount(dm, id(1))).toHaveProperty(
-    'adminPath',
-    '/hub/club-arena/clubs/kings-club/members/' + id(4)
-  );
-  expect(dockAccount(dm, id(2))).not.toHaveProperty('adminPath');
-  expect(dockAccount({ ...dm, is_group: true }, id(1))).not.toHaveProperty('adminPath');
-  expect(dockAccount({ ...dm, otherUser: { id: id(5) } }, id(1))).not.toHaveProperty('adminPath');
+  const at = (row: object, viewer = id(1), club: object | null = chosen) =>
+    dockAccount(row, viewer, undefined, club);
+  const chosen = { viewerId: id(1), playerId: id(4), clubId: id(21) };
+  expect(at(dm)).toHaveProperty('adminPath', `/hub/club-arena/clubs/${id(21)}/members/${id(4)}`);
+  expect(at(dm, id(1), { ...chosen, clubId: id(22) }).adminPath).toContain(id(22));
+  expect(at(dm, id(1), null)).not.toHaveProperty('adminPath');
+  expect(at(dm, id(2))).not.toHaveProperty('adminPath');
+  expect(at({ ...dm, is_group: true })).not.toHaveProperty('adminPath');
+  expect(at({ ...dm, otherUser: { id: id(5) } })).not.toHaveProperty('adminPath');
+  // World Hub's old flag for one club opens nothing.
+  const flagged = { ...dm, kingsManager: { viewerId: id(1), playerId: id(4) } };
+  expect(at(flagged, id(1), null)).not.toHaveProperty('adminPath');
 });
 
 it('excludes official Smarter.Poker platform accounts from Kings Club admin paths and relationship clutter, and guards mobile dock scrolling', () => {
@@ -223,10 +227,10 @@ it('excludes official Smarter.Poker platform accounts from Kings Club admin path
         username: 'smarterpoker',
         display_name: 'Smarter.Poker Official',
       },
-      kingsManager: { viewerId: id(1), playerId: officialId },
     };
     expect(isOfficialMessengerAccount(officialDm)).toBe(true);
-    expect(dockAccount(officialDm, id(1))).not.toHaveProperty('adminPath');
+    const chosen = { viewerId: id(1), playerId: officialId, clubId: id(21) };
+    expect(dockAccount(officialDm, id(1), undefined, chosen)).not.toHaveProperty('adminPath');
   }
 
   expect(

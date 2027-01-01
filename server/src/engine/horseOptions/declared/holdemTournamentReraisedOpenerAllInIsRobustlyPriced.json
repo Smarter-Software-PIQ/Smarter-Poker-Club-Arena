@@ -148,11 +148,16 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": "the generated re-raise ranges, the Horses' answer to an all-in 4-bet, the people's measured fold and the call hurdle (server/scripts/holdem-tournament-reraised-opener-fit/refit7.py) the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced reads; read only through HorseHoldemTournamentReraisedOpenerAllIn.ts",
-    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.ts": "the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the all-in 4-bet priced at the worse of the Horses' and the people's measured answers, run by HorseLogic.holdemOpenerReraiseFinal"
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.ts": "the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the all-in 4-bet priced at the worse of the Horses' and the people's measured answers, run by HorseLogic.holdemOpenerReraiseFinal",
+    "src/engine/HorseLateAnswer.ts": "how an option that answers after the policy graph hands back its action with everything the decision carried (huopen3, 2026-12-28); shared by the six options it lists",
+    "src/engine/HorseHoldemTournamentReraisedOpener.data.ts": "the generated table whose measured 4-bet line the default-off all-in price of a re-raised opener reads (server/scripts/holdem-tournament-reraised-opener-fit/fit3.py: each player once, a dominated cell refused); read only through HorseHoldemTournamentOpenerReraise.ts"
   },
   "measuredTables": {
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
-      "options": ["holdemTournamentReraisedOpenerAllInIsRobustlyPriced"],
+      "options": [
+        "holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables",
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
+      ],
       "whose": "horses",
       "measures": "Horse re-raisers' hand class behind one non-all-in re-raise of a first-in open in no-limit hold'em tournaments, their answer to an all-in 4-bet and the opener's call realisation, both players Horses; plus one people's rate (folds to a 4-bet, 10 of 172, public actions)",
       "fitWindow": {

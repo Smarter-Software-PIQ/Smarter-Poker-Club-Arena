@@ -9,6 +9,8 @@ export function formatPromoGrantSourceLabel(
   sourceRef?: string | null
 ): string {
   const ref = (sourceRef ?? '').trim().toLowerCase();
+  if (ref.startsWith('weekly_rakeback:')) return 'Weekly Rakeback';
+  if (ref.startsWith('referral_rakeback:')) return 'Referral Rakeback';
   if (ref.startsWith('freeroll_win')) return 'Freeroll Winnings';
   if (ref.startsWith('leaderboard_win')) return 'Leaderboard Promo';
 

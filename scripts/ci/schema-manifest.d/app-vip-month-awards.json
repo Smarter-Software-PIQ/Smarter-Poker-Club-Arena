@@ -1,0 +1,8 @@
+{
+  "_owner": "Installed by 20270101050752_a_vip_month_bought_in_the_app_earns_what_the_website_gives.sql. The one reader of a paid store VIP month and the step that gives its awards; called only by fn_iap_settle_event and the VIP award functions.",
+  "functions": [
+    "smarter_private.iap_vip_month_award",
+    "smarter_private.iap_vip_paid_month",
+    "smarter_private.iap_vip_refunded"
+  ]
+}

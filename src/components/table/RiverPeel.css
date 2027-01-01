@@ -1,6 +1,14 @@
 /* One private pop-up per focused all-in river. Its box alone receives
    gestures, leaving other tables and their action controls reachable. */
 .river-peel {
+  --rim: #cde8ff;
+  --reflection: #bcdeff;
+  --rail: #173862;
+  --bloom: #6ee7ff;
+  --river-safe-left: env(safe-area-inset-left, 0px);
+  --river-safe-right: env(safe-area-inset-right, 0px);
+  --river-safe-top: env(safe-area-inset-top, 0px);
+  --river-safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
   z-index: 9900;
   translate: -50% -50%;
@@ -17,6 +25,34 @@
     700 14px/1.2 system-ui,
     sans-serif;
   text-align: center;
+}
+/* The body portal is outside the felt, so use the placing table's palette. */
+.river-peel:is([data-felt='carbon_red'], [data-felt='crimson']) {
+  --reflection: #ffc2b2;
+  --rail: #642736;
+  --bloom: #ff7a6b;
+}
+.river-peel:is([data-felt='golden_sand'], [data-felt='final_table']) {
+  --reflection: #dbeafe;
+  --rail: #173a64;
+  --bloom: #93c5fd;
+}
+.river-peel:is([data-felt='jade_city'], [data-felt='green']) {
+  --reflection: #4dc660;
+  --rail: #105045;
+  --bloom: #4dc660;
+}
+.river-peel[data-felt='amethyst_cavern'] {
+  --reflection: #c8e5ff;
+  --rail: #294169;
+  --bloom: #a78bfa;
+}
+[data-theme='light'] .river-peel {
+  --rim: #fff;
+}
+[data-theme='light'] .river-peel :is(.river-peel__caption, .river-peel__action) {
+  background: #f8fbff;
+  color: #102846;
 }
 .river-peel * {
   pointer-events: none;
@@ -56,7 +92,12 @@
   --bottom: calc((var(--travel) - max(0, var(--lean))) * 100%);
   --far-edge: 100%;
   --mirror: 1;
-  --bend: clamp(0, min(var(--peel, 0), 1 - var(--peel, 0)) * 8, 1);
+  /* Keep the largest arc at mid-drag. Both edges lie flat at rest. */
+  --bend: clamp(0, 4 * var(--peel, 0) * (1 - var(--peel, 0)), 1);
+  /* Lift grows from flat stock toward a wider arc on a quick pull. Keep
+     the crease directly under the pointer and the release threshold fixed. */
+  --curve: calc((1 + var(--spread) * 0.6 + var(--peel-velocity, 0) * 0.18) * var(--bend));
+  --touch: calc(15% + var(--peel-contact, 0.5) * 70%);
   --spring: 235ms cubic-bezier(0.19, 0.78, 0.24, 1);
   -webkit-user-select: none;
 }
@@ -67,14 +108,68 @@
   --far-edge: 0%;
   --mirror: -1;
 }
+.river-peel__backdrop {
+  position: absolute;
+  left: calc(50% + var(--peel-stage-x, -50vw));
+  top: calc(50% + var(--peel-stage-y, -50vh));
+  width: var(--peel-stage-w, 0px);
+  height: var(--peel-stage-h, 0px);
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse 58% 54% at var(--peel-spot-x, 50%) var(--peel-spot-y, 48%),
+    rgba(2, 10, 24, 0.56) 0%,
+    rgba(2, 10, 24, 0.34) 48%,
+    rgba(2, 10, 24, 0) 82%
+  );
+  opacity: 1;
+  transition: opacity 180ms ease-out;
+}
+.river-peel[data-state='released'] .river-peel__backdrop {
+  opacity: 0;
+}
 .river-peel__paper {
   box-shadow:
-    0 0 0 2px #cde8ff,
-    0 0 0 5px #173862,
-    0 14px 50px 12px #020c20e6;
+    0 0 0 2px var(--rim),
+    0 0 0 5px var(--rail),
+    0 18px 56px 14px #020c20eb,
+    0 0 36px 2px rgba(140, 200, 255, 0.16);
   background: #fff;
   --start: calc(100% - var(--far-edge) + var(--mirror) * var(--top));
   --end: calc(100% - var(--far-edge) + var(--mirror) * var(--bottom));
+}
+.river-peel__bloom {
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    0 0 0 2.5px var(--bloom),
+    0 0 28px 6px var(--bloom);
+}
+/* Keep the colorblind rank, canvas and face-deck glint below the moving
+   cover through the last frames of release, even with positive z-indices. */
+.river-peel__paper > .card-image {
+  isolation: isolate;
+}
+/* A straight horizontal pull used to expose every pip at the same time.
+   Sweep from the chosen corner, reversible without a timer. At half travel
+   the player has the complete group hint, never the rank. */
+.river-peel .river-peel__column {
+  --hidden: clamp(0%, 125% - var(--peel, 0) * 250%, 100%);
+  clip-path: inset(0 0 var(--hidden));
+}
+.river-peel[data-corner='bottom'] .river-peel__column {
+  clip-path: inset(var(--hidden) 0 0);
+}
+.river-peel__court {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: #304566;
+  opacity: clamp(0, (var(--peel, 0) - 0.18) * 6, 1);
 }
 .river-peel__cover {
   background: #112c53;
@@ -91,11 +186,11 @@
      a missing section of the edge in Chromium on diagonal pulls. */
   perspective: 650px;
   transform-style: flat;
-  opacity: var(--bend);
+  opacity: min(1, calc(2 * var(--bend)));
   transition:
     transform var(--spring),
     opacity 150ms;
-  --radius: calc((6cqw + var(--spread) * 4cqw) * var(--bend));
+  --radius: calc(6cqw * var(--curve));
 }
 .river-peel__curl::before,
 .river-peel__curl::after,
@@ -105,22 +200,77 @@
   inset: 0 auto 0 50%;
 }
 .river-peel__curl::before {
-  width: calc(var(--radius) * 4);
-  transform: translateX(-56%);
-  background: linear-gradient(90deg, transparent, #04112a85 30%, #03112bc7 44%, transparent);
+  /* The cast shadow widens with the lifted edge. Keep the contact line
+     dark on the exposed stock even on a shallow diagonal pull. */
+  width: 28cqw;
+  transform-origin: 54% center;
+  transform: translateX(-54%) scaleX(var(--curve));
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #020c222e 16%,
+    #020c228f 34%,
+    #010a1ce0 50%,
+    #001024c4 58%,
+    transparent 74%
+  );
+  opacity: calc(0.58 + 0.42 * var(--bend));
 }
 .river-peel__curl i {
   transform-origin: left;
-  background-image: linear-gradient(165deg, #fff3, transparent 35%, #182d461c);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(165deg, #fff8, transparent 34%, #14284044 76%, #fff3);
+}
+.river-peel__cover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.24) 36%,
+    transparent 54%
+  );
+  opacity: 0;
+}
+.river-peel__cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* A small reflected highlight moves with the corner, not the clock. */
+  background: radial-gradient(
+    ellipse 30% 60% at calc((var(--start) + var(--end)) / 2) calc(var(--peel-contact, 0.5) * 100%),
+    var(--reflection),
+    transparent
+  );
+  opacity: calc(var(--bend) * 0.36);
 }
 .river-peel__curl::after {
-  width: calc(var(--radius) * 0.7);
-  transform: translateZ(calc(2 * var(--radius)));
-  background: linear-gradient(90deg, #788699, #c2cbd8 60%, #ecf2f9);
-  border-right: 1px solid #fffc;
+  width: 4.2cqw;
+  transform-origin: left;
+  transform: translateZ(calc(2 * var(--radius))) scaleX(var(--curve));
+  background:
+    radial-gradient(ellipse 95% 22% at 65% var(--touch), #fff, transparent),
+    linear-gradient(90deg, #75869c, var(--reflection) 55%, #fcffff 86%, #afbfce);
+  border-right: 1px solid #fff;
   box-shadow:
     1px 0 0 #47607c,
     4px 0 8px #0006;
+}
+/* Carry the curl through the return spring. During a drag, every surface
+   follows the finger immediately without queuing transition frames. */
+.river-peel:not([data-moving='on']) .river-peel__curl i,
+.river-peel:not([data-moving='on']) .river-peel__curl::before,
+.river-peel:not([data-moving='on']) .river-peel__curl::after {
+  transition: transform var(--spring);
 }
 .river-peel[data-state='drag'][data-moving='on'] :is(.river-peel__cover, .river-peel__curl) {
   transition: none;
@@ -133,14 +283,20 @@
   align-items: center;
   justify-content: center;
   gap: 0.55em;
-  height: 2.4em;
-  border-radius: 0.65em;
-  background: #081c37fa;
+  height: 2.3em;
+  border-radius: 0.7em;
+  background: #081c37e0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow:
-    0 0 0 1px #87b8e6a8,
-    0 4px 10px #02112688;
-  font-size: clamp(10px, 6.2cqw, 16px);
+    0 0 0 1px #87b8e68c,
+    0 4px 12px #02112688;
+  font-size: clamp(10px, 6.2cqw, 15px);
   white-space: nowrap;
+  transition: opacity 150ms ease-out;
+}
+.river-peel[data-moving='on'] :is(.river-peel__caption, .river-peel__action) {
+  opacity: 0.32;
 }
 .river-peel__caption {
   bottom: calc(100% + 14px);
@@ -154,8 +310,15 @@
   touch-action: none;
 }
 .river-peel[data-edge='right'] .river-peel__action span:first-child,
-.river-peel:not([data-edge='right']) .river-peel__action span:last-child {
+.river-peel:not([data-edge='right']) .river-peel__action span:nth-child(2),
+.river-peel:not([data-keyboard='on']) .river-peel__action span:last-child,
+.river-peel[data-keyboard='on'] .river-peel__action span:not(:last-child) {
   display: none;
+}
+.river-peel[data-keyboard='on'][data-state='drag'] .river-peel__action {
+  outline: 2px solid #adf5ff;
+  outline-offset: 2px;
+  font-size: min(6.5cqw, 15px);
 }
 .river-peel__clock {
   position: absolute;
@@ -165,9 +328,10 @@
   overflow: visible;
 }
 .river-peel__clock rect {
-  stroke-width: 1.5;
+  stroke-width: 1.75;
   stroke-linecap: round;
   stroke-dasharray: 1;
+  filter: drop-shadow(0 0 3px rgba(128, 243, 255, 0.55));
   animation: riverPeelDeadline var(--peel-window) linear forwards;
 }
 @keyframes riverPeelDeadline {
@@ -175,8 +339,11 @@
     stroke: #80f3ff;
     stroke-dashoffset: 0;
   }
-  70% {
+  66% {
     stroke: #80f3ff;
+  }
+  82% {
+    stroke: #dbeafe;
   }
   to {
     stroke: #ffffff;
@@ -197,6 +364,10 @@
 .river-peel__seconds b {
   display: block;
 }
+.river-peel__seconds b:last-child {
+  background: #153e88;
+  color: #f2f8ff;
+}
 .river-peel__seconds span {
   animation-name: riverPeelSeconds;
   animation-fill-mode: forwards;
@@ -216,15 +387,64 @@
   visibility: hidden;
   pointer-events: none;
 }
-.river-peel[data-simple] .river-peel__curl {
+.river-peel:is([data-simple], [data-low-fps='true']) .river-peel__curl,
+.river-peel:is([data-simple], [data-low-fps='true']) .river-peel__cover::after,
+.river-peel:is([data-simple], [data-low-fps='true']) .river-peel__cover::before,
+.river-peel:is([data-simple], [data-low-fps='true']) .river-peel__backdrop,
+.river-peel:is([data-simple], [data-low-fps='true']) .river-peel__bloom {
   display: none;
 }
+/* Preserve the original colorblind deck's proportions when the large
+   card opens. Board-sized pixel caps make its rank tiny here. */
+.river-peel .card-image__cb-rank {
+  font-size: 34cqw;
+}
+.river-peel .card-image__cb-rank--ten {
+  font-size: 29cqw;
+}
+.river-peel .card-image__cb-badge {
+  min-width: 28cqw;
+  height: 28cqw;
+  font-size: 20cqw;
+}
+.river-peel .card-image__cb-pip {
+  font-size: 52cqw;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .river-peel:not([data-simple])[data-state='drag']:not([data-moving]) .river-peel__paper {
-    animation: riverPeelLift 180ms ease-out;
+  .river-peel:not([data-simple], [data-low-fps='true'])[data-state='drag']:not([data-moving])
+    .river-peel__paper {
+    animation: riverPeelLift 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .river-peel:not([data-simple])[data-state='released'] .river-peel__paper {
-    animation: riverPeelLift 140ms ease-in 150ms reverse forwards;
+  .river-peel:not([data-simple], [data-low-fps='true'])[data-state='drag']:not([data-moving])
+    .river-peel__cover::before {
+    animation: riverPeelEdgeSheen 320ms ease-out 80ms 1;
+  }
+  .river-peel:not([data-simple], [data-low-fps='true'])[data-state='released'] .river-peel__bloom {
+    animation: riverPeelRevealBloom 220ms ease-out forwards;
+  }
+  .river-peel:not([data-simple], [data-low-fps='true'])[data-state='released'] .river-peel__paper {
+    animation: riverPeelLand 160ms cubic-bezier(0.4, 0, 0.2, 1) 140ms forwards;
+  }
+}
+@keyframes riverPeelEdgeSheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-35%);
+  }
+  45% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(35%);
+  }
+}
+@keyframes riverPeelRevealBloom {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
   }
 }
 @keyframes riverPeelLift {
@@ -233,11 +453,27 @@
       scale(var(--origin-scale, 0.94));
   }
 }
+/* The original board face is already visible. Fade the last part of the
+   landing instead of leaving a second card over the board until unmount. */
+@keyframes riverPeelLand {
+  65% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--origin-x, 0px), var(--origin-y, 0px))
+      scale(var(--origin-scale, 0.94));
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .river-peel .river-peel__cover {
     transition: none;
   }
   .river-peel__curl,
+  .river-peel__cover::before,
+  .river-peel__cover::after,
+  .river-peel__backdrop,
+  .river-peel__bloom,
   .river-peel__clock {
     display: none;
   }

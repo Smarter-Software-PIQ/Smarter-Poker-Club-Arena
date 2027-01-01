@@ -12,7 +12,7 @@ vi.mock('../../src/hooks/useProfilePresence', () => ({
 }));
 
 import { MemberRow } from '../../src/pages/ClubMembersPage';
-import { feeFigure } from '../../src/utils/format';
+import { addFigures, feeFigure } from '../../src/utils/format';
 import { mapRosterRow } from '../../src/services/ClubRosterService';
 import { defaultRosterWorkspace } from '../../src/lib/rosterWorkspace';
 
@@ -111,9 +111,86 @@ describe('Player Management shows fees generated', () => {
     expect(screen.getByLabelText('Balance 0.00')).toBeVisible();
   });
 
-  it('adds downline fees for an agent with a downline', () => {
-    render(simpleRow({ role: 'agent', downline_total: 4, downline_fees: 2_500 }));
-    expect(screen.getByText('Downline 2,500.00')).toBeVisible();
+  it.each(['agent', 'super_agent', 'sub_agent'])(
+    'shows own account fees and combined agency fees (own + downlines) for %s',
+    (role) => {
+      const row = simpleRow({ role, downline_total: 37, downline_fees: 79.99 });
+      render({
+        ...row,
+        props: {
+          ...row.props,
+          winLoss: {
+            cash: -70,
+            mtt: 0,
+            net: -70,
+            fees: 7,
+            fees_text: '7.00',
+            downline_fees: 79.99,
+            downline_fees_text: '79.99',
+          },
+        },
+      });
+      expect(screen.getByText('Fees This Week')).toBeVisible();
+      expect(screen.getByText('7.00')).toBeVisible();
+      expect(screen.getByText('Agency Fees 86.99')).toBeVisible();
+    }
+  );
+
+  it('shows agency fees equal to own account fees for an agent with zero downlines', () => {
+    const row = simpleRow({ role: 'agent', downline_total: 0, downline_fees: 0 });
+    render({
+      ...row,
+      props: {
+        ...row.props,
+        winLoss: {
+          cash: -98.04,
+          mtt: 0,
+          net: -98.04,
+          fees: 11.03,
+          fees_text: '11.03',
+          downline_fees: 0,
+          downline_fees_text: '0.00',
+        },
+      },
+    });
+    expect(screen.getByText('11.03')).toBeVisible();
+    expect(screen.getByText('Agency Fees 11.03')).toBeVisible();
+  });
+
+  it('hides agency fees for a regular player with no downlines', () => {
+    render(simpleRow({ role: 'player', downline_total: 0, downline_fees: 0 }));
+    expect(screen.queryByText(/Agency Fees/)).not.toBeInTheDocument();
+  });
+
+  it('shows combined agency fees in Advanced mode for agents and super agents', () => {
+    const row = simpleRow({ role: 'super_agent', downline_total: 37 });
+    render({
+      ...row,
+      props: {
+        ...row.props,
+        simpleMode: false,
+        winLoss: {
+          cash: -70,
+          mtt: 0,
+          net: -70,
+          fees: 7,
+          fees_text: '7.00',
+          downline_fees: 79.99,
+          downline_fees_text: '79.99',
+        },
+      },
+    });
+    expect(screen.getByText('Fees This Week')).toBeVisible();
+    expect(screen.getByText('7.00')).toBeVisible();
+    expect(screen.getByText('Agency Fees')).toBeVisible();
+    expect(screen.getByText('86.99')).toBeVisible();
+  });
+
+  it('adds decimal figures without floating-point precision loss', () => {
+    expect(addFigures('7.00', '79.99')).toBe('86.99');
+    expect(addFigures('14428679.67', '0.01')).toBe('14428679.68');
+    expect(addFigures('0.005', '0.005')).toBe('0.01');
+    expect(addFigures(undefined, '10')).toBeUndefined();
   });
 
   it.each([true, false])(

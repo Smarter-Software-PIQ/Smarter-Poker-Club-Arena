@@ -47,17 +47,40 @@ describe('cashier Phase 1 critical integrity contracts', () => {
 });
 
 describe('cashier Phase 5 production certification contracts', () => {
-  it('pins the installed Union directory after the deleted-account filter', () => {
+  it.each([
+    [
+      'fn_union_player_directory(uuid)',
+      'cm',
+      'fc06a6bf8f02822da43f6f4b4fe76385',
+      '4fc4ffbc5edbdee4be07e91ba6e018e5',
+    ],
+    [
+      'fn_owner_claim_wallet_search(uuid,text,uuid)',
+      'm',
+      '2669dd4c6195b4bc20f9aaf2fd95935d',
+      '8742d23e998324395ab4f2b11ca022b9',
+    ],
+  ])('pins only the listed-player definition for %s', (signature, alias, before, after) => {
     const canary = source('scripts/verification-harness/cashier-release-contract.sql');
-    const entry = canary.match(
-      /'signature', 'public\.fn_union_player_directory\(uuid\)'([\s\S]*?)\n {4}\)/
+    const migration = source(
+      'supabase/migrations/20261230021509_listed_player_search_and_secondary_rankings.sql'
     );
-    expect(entry).not.toBeNull();
+    const row = migration
+      .split('\n')
+      .find((line) => line.includes(`('${signature.split('(')[0]}', '${before}'`));
+    expect(row).toContain(` AND public.fn_ca_listed_player(${alias}.user_id)`);
+    if (alias === 'cm') expect(row).toContain("WHERE pr.status IS DISTINCT FROM ''deleted'' AND");
+    const entries = canary.split(`'signature', 'public.${signature}'`);
+    expect(entries).toHaveLength(2);
+    const entry = entries[1].split('jsonb_build_object(')[0];
     expect(
-      [...entry![1].matchAll(/'(?:replacement_)?hash', '([a-f0-9]{32})'/g)].map((match) => match[1])
-    ).toEqual(['fc06a6bf8f02822da43f6f4b4fe76385']);
+      [...entry.matchAll(/'(?:replacement_)?hash', '([a-f0-9]{32})'/g)].map((match) => match[1])
+    ).toEqual([after]);
+    expect(canary).not.toContain(before);
     expect(canary).toContain("version = '20261017001657'");
     expect(canary).toContain("name = 'a_deleted_account_leaves_every_club_and_every_list'");
+    expect(canary).toContain("version = '20261230021509'");
+    expect(canary).toContain("name = 'listed_player_search_and_secondary_rankings'");
   });
 
   it('pins only the installed journal-origin conservation definition and its migration receipt', () => {

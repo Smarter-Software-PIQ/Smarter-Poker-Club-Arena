@@ -1046,14 +1046,32 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
   }
 }
 
-/** Whether the push changed a migration; a push that cannot be read counts as one that did. */
+// A new rule answers the pull requests already waiting under the old one (2026-12-28: #14936
+// freed two of them at 11:33 AM and their red marks would have stood until 1:10 PM).
+const RULE_PATH = /^scripts\/ci\/(?:non-engine-migration\.mjs|engine-database-surface\.json|migration-merge-window\.mjs)$/;
+
+/** Whether the push changed a migration or the rule that judges them; a push that cannot be read counts as one that did. */
 export function pushBringsMigration(repo, before, after) {
   if (!/^[0-9a-f]{40}$/.test(before ?? '') || !/^[0-9a-f]{40}$/.test(after ?? '')) return true;
   try {
     const files = JSON.parse(gh(['api', `repos/${repo}/compare/${before}...${after}`])).files;
-    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename));
+    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename) || RULE_PATH.test(f.filename));
   } catch {
     return true;
+  }
+}
+
+/**
+ * The commit of the last push this workflow finished answering, or null. One run waits behind the
+ * keeper and a newer push replaces it, so a run compares from here: what a replaced run was started
+ * by is still news (2026-12-28: the answer to #14936 was cancelled by the next merge).
+ */
+export function lastAnsweredPush(repo) {
+  try {
+    const path = `repos/${repo}/actions/workflows/migration-merge-window.yml/runs?branch=main&event=push&status=success&per_page=1`;
+    return JSON.parse(gh(['api', path])).workflow_runs[0]?.head_sha ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -1078,7 +1096,8 @@ async function main(argv) {
     // on-cycle (2026-12-08): Stage completed after a cutover. Same decision as
     // a push: hold a window that is open or near, sweep one that just closed,
     // otherwise exit cleanly.
-    const brings = mode === 'on-push' && pushBringsMigration(repo, process.env.PUSH_BEFORE, process.env.PUSH_AFTER);
+    const before = mode === 'on-push' ? lastAnsweredPush(repo) ?? process.env.PUSH_BEFORE : null;
+    const brings = mode === 'on-push' && pushBringsMigration(repo, before, process.env.PUSH_AFTER);
     const action = pushAction(Date.now(), declaredCutoverCadence(), brings);
     console.log(`${mode === 'on-cycle' ? 'cycle' : 'push'}: ${action}`);
     if (action === 'none') return;

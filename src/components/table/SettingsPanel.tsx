@@ -17,7 +17,6 @@ import { TableSettingsPanel } from './TableSettingsPanel';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { useVIPStatus } from '../../hooks/useVIP';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
 import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
@@ -165,8 +164,6 @@ export function SettingsPanel({
     loading: v8Loading,
     toggleSetting: v8Toggle,
   } = useUserTableSettings(authUser?.id || userId);
-
-  const vip = useVIPStatus(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -516,8 +513,6 @@ export function SettingsPanel({
         onClose={() => setShowAvatarGallery(false)}
         userId={authUser?.id || userId}
         currentAvatarUrl={currentAvatarUrl}
-        isVip={vip.isMember}
-        vipUnknown={!vip.known}
         onAvatarChanged={onAvatarChanged}
       />
 

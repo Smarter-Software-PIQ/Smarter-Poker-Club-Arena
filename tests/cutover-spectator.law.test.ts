@@ -256,6 +256,13 @@ describe('authenticated cutover spectator', () => {
     const start = spec.indexOf("test('an authenticated spectator spans");
     const body = spec.slice(start, spec.indexOf("'cutover-spectator.json'", start));
     expect(body).toContain('admitLastHand: true');
+    const waiting = body.slice(
+      body.indexOf('await keepAnOpenTable('),
+      body.indexOf('const { tableId, initial')
+    );
+    expect(waiting).toContain('await refreshIdleSpectator(');
+    expect(waiting).toContain('expect(await subject()).toBe(fixture.id)');
+    expect(waiting).toContain('armed = { ...current, ...refreshed }');
     expect(body).toContain(
       'classifySpectatorAdmission(health, { target, predecessor: EXPECTED_ENGINE_SHA })'
     );

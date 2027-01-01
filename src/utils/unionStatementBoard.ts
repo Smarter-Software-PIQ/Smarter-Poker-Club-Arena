@@ -249,6 +249,14 @@ export function parseWeeklyCollection(row: Record<string, unknown>) {
   const facts = objectValue(row.weekly_collection, 'Weekly collection');
   if (facts.version !== 1 || facts.basis !== 'player_result_plus_rakeback')
     throw new Error('Unrecognized weekly collection basis');
+  const promo =
+    facts.union_promo_credit === undefined
+      ? 0
+      : moneyValue(facts.union_promo_credit, 'Union promo credit');
+  const carry =
+    facts.promo_credit_carried === undefined
+      ? 0
+      : moneyValue(facts.promo_credit_carried, 'Prior promo credit');
   const before = moneyValue(facts.net_before_advances, 'Weekly amount before advances');
   const advances = moneyValue(facts.prior_advance_to_union, 'Weekly advances');
   const after = moneyValue(facts.net_after_advances, 'Weekly amount at issue');
@@ -257,12 +265,16 @@ export function parseWeeklyCollection(row: Record<string, unknown>) {
   if (
     cents(players) !== cents(moneyValue(row.players_won, 'Recorded player win/loss')) ||
     cents(rakeback) !== cents(moneyValue(row.rakeback_due, 'Recorded rakeback')) ||
-    cents(before) !== -cents(players) - cents(rakeback) ||
+    promo < 0 ||
+    carry < 0 ||
+    cents(before) !== -sumCents([players, rakeback, promo, carry]) ||
     cents(advances) !== cents(moneyValue(row.presettled, 'Recorded advances')) ||
     cents(after) !== cents(before) - cents(advances)
   )
     throw new Error('Weekly collection does not reconcile');
   return {
+    union_promo_credit: promo,
+    promo_credit_carried: carry,
     net_before_advances: before,
     prior_advance_to_union: advances,
     net_after_advances: after,
@@ -522,6 +534,9 @@ function parseClub(value: unknown, unionId: string): ParsedClub {
       : available
         ? Math.max(remainingAfterCredits - cents(parsed.paid_total ?? 0), 0) / 100
         : null;
+  // The database calls every unpaid statement past its due time overdue, a
+  // square one included. Nothing is owed on that, so nothing is late.
+  if (parsed.remaining_unpaid === 0) parsed.overdue = false;
   return { club: parsed, rawAmount };
 }
 

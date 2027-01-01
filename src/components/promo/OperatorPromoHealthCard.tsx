@@ -10,6 +10,7 @@
  * Union Operators. Figures leave horses out, and no text here may say so: the
  * word "Human" never reaches the reader. #SmarterDesign: chrome readouts and ledger rows.
  */
+import { ClubPromoDashboard } from './ClubPromoDashboard';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { chipCents } from '../../utils/cashierAmount';
 import { formatWalletChips } from '../../utils/format';
@@ -67,7 +68,16 @@ const ROI_BUCKET_LABELS: Readonly<Record<PromoRoiBucketKey, string>> = {
   agent_promo: 'Agent Promo',
 };
 
-export default function OperatorPromoHealthCard({
+export default function OperatorPromoHealthCard(props: {
+  scopeType: 'club' | 'union';
+  scopeId: string | null;
+  title?: string;
+}) {
+  return (
+    <OperatorPromoHealthBody key={JSON.stringify([props.scopeType, props.scopeId])} {...props} />
+  );
+}
+function OperatorPromoHealthBody({
   scopeType,
   scopeId,
   title = 'Promo And Cash-Out Health',
@@ -264,6 +274,7 @@ export default function OperatorPromoHealthCard({
         )}
       </div>
 
+      {!isUnion && <ClubPromoDashboard clubId={scopeId} />}
       {due && (
         <div className="promo-health__section" data-testid="promo-cashouts-due">
           <h4>

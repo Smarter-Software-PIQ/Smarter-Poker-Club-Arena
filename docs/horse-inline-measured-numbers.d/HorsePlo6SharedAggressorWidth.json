@@ -1,0 +1,29 @@
+{
+  "source": "src/engine/HorsePlo6SharedAggressorWidth.ts",
+  "measured": {
+    "PLO6_SHARED_PEOPLE_PRIORS": {
+      "whose": "people",
+      "measures": "six-card Omaha cash people-measured baseline action shares (vpip, preflopRaise, threeBet, betWhenCheckedTo, foldToBet) over 4,020 hands across 21 people",
+      "window": "2026-11-14 to 2026-12-14",
+      "options": ["omahaOpponentLifetimeHud"]
+    },
+    "PLO6_SHARED_TOURNAMENT_PRIORS": {
+      "whose": "people",
+      "measures": "six-card Omaha tournament people-measured baseline action shares (vpip 0.52, preflopRaise 0.20, threeBet 0.07, betWhenCheckedTo 0.28, foldToBet 0.42) over 485 human PLO tournaments (6,129 hands)",
+      "window": "2026-12-01 to 2026-12-31",
+      "options": ["omahaOpponentLifetimeHud"]
+    }
+  },
+  "rules": {
+    "PLO6_SHARED_AGGRESSOR_MIN_WIDTH": "lower bound (0.74x) on six-card PLO6 aggressor continuation width contraction against a verified tight shared-memory bettor",
+    "PLO6_SHARED_AGGRESSOR_MAX_WIDTH": "upper bound (1.65x) on six-card PLO6 aggressor continuation width expansion against a verified wide shared-memory aggressor (15-combo nut-density ceiling)",
+    "PLO6_SHARED_DEFENDER_MIN_FOLD_MULT": "lower bound (0.58x) on six-card PLO6 defender fold multiplier against a verified sticky calling station",
+    "PLO6_SHARED_DEFENDER_MAX_FOLD_MULT": "upper bound (1.25x) on six-card PLO6 defender fold multiplier against a verified six-card over-folder",
+    "PLO6_SHARED_DEFENDER_TWO_STREET_CAP": "upper bound (1.10x) on effective six-card PLO6 defender fold multiplier once the caller has called two postflop streets",
+    "PLO6_SHARED_PAIRED_WIDE_THRESHOLD": "minimum six-card aggressor width multiplier (1.18x) classifying a bettor as a verified wide aggressor on paired PLO6 rivers",
+    "PLO6_SHARED_UNPAIRED_WIDE_THRESHOLD": "minimum six-card aggressor width multiplier (1.20x) classifying a bettor as a verified wide aggressor on unpaired PLO6 rivers",
+    "PLO6_SHARED_AFFORDABLE_BET_TO_POT": "maximum bet-to-pot ratio (0.40) classified as an affordable PLO6 river bet for made full-house and nut-blocker defense",
+    "PLO6_SHARED_POLAR_BET_TO_POT": "bet-to-pot ratio (0.65) above which a PLO6 paired-river wager is classified as polar",
+    "PLO6_SHARED_TINY_POT_ODDS": "callable pot-odds ceiling (0.15) for tiny-price PLO6 river full-house defense"
+  }
+}

@@ -1,3 +1,5 @@
+import { readPromoStatus } from '../services/PromoStatusService';
+import { usePromoStatusEvents } from './usePromoStatusEvents';
 import { useCallback, useMemo } from 'react';
 import { useAuthUser } from './useAuthUser';
 import { readMemberPromoPlayThrough } from '../services/PromoPlayThroughService';
@@ -15,6 +17,15 @@ export function useMemberPromoPlayThrough(
   const allowedIds = useMemo<readonly string[]>(() => JSON.parse(ids), [ids]);
   const read = useCallback(
     async (requestedIds: readonly string[], signal: AbortSignal) => {
+      if (requestedIds.length === 1) {
+        const id = requestedIds[0];
+        const status = await readPromoStatus(clubId!, id, signal);
+        return {
+          members: { [id]: status },
+          status,
+          minCashout: includeCashoutMinimum ? status.min_cashout : null,
+        };
+      }
       const [members, minimum] = await Promise.all([
         readMemberPromoPlayThrough(clubId!, requestedIds, signal),
         includeCashoutMinimum
@@ -24,7 +35,7 @@ export function useMemberPromoPlayThrough(
             ).catch(() => null)
           : null,
       ]);
-      return { members, minCashout: minimum?.minCashout ?? null };
+      return { members, status: null, minCashout: minimum?.minCashout ?? null };
     },
     [clubId, includeCashoutMinimum]
   );
@@ -43,7 +54,19 @@ export function useMemberPromoPlayThrough(
   const reload = useCallback(() => {
     if (clubId && user?.id && allowedIds.length) return request(allowedIds);
   }, [clubId, user?.id, allowedIds, request]);
+  const status = result?.value?.status;
+  usePromoStatusEvents(
+    status?.clubId ?? '',
+    status?.userId ?? '',
+    status?.userId === user?.id,
+    !!status,
+    () => {
+      if (status) void checkMember(status.userId);
+    }
+  );
   return {
+    viewerId: user?.id,
+    status,
     members: result?.value?.members,
     minCashout: result?.value?.minCashout ?? null,
     requested: result !== null,

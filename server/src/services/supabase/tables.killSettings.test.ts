@@ -185,6 +185,7 @@ describe('loadTable carries the club rake defaults on its own club embed (2026-1
           union_id: 'union-1',
           default_rake_percent: 4.5,
           rake_cap: 3,
+          bbj_rake_enabled: false,
         },
       },
       error: null,
@@ -192,7 +193,7 @@ describe('loadTable carries the club rake defaults on its own club embed (2026-1
     const table: any = await loadTable('table-a');
     const rowRead = io.reads.find((r) => r.columns !== 'kill_mode, kill_threshold_bb');
     expect(rowRead?.columns).toContain(
-      'arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id, default_rake_percent, rake_cap)'
+      'arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id, default_rake_percent, rake_cap, bbj_rake_enabled)'
     );
     // The same two reads as before: no separate clubs request.
     expect(io.reads.map((r) => r.table)).toEqual(['tables', 'tables']);
@@ -200,6 +201,7 @@ describe('loadTable carries the club rake defaults on its own club embed (2026-1
       rakePercent: 4.5,
       rakeCapBB: 3,
       unionId: 'union-1',
+      bbjRakeEnabled: false,
     });
     // The arena identity is still the parsed one.
     expect(table.arena).toEqual({ id: 'club', kind: 'chip_club', asset: 'chips' });
@@ -207,6 +209,11 @@ describe('loadTable carries the club rake defaults on its own club embed (2026-1
 
   it('an unset default is null, exactly as the separate read answered it', async () => {
     const table: any = await loadTable('table-a');
-    expect(table.club_rake_defaults).toEqual({ rakePercent: null, rakeCapBB: null, unionId: null });
+    expect(table.club_rake_defaults).toEqual({
+      rakePercent: null,
+      rakeCapBB: null,
+      unionId: null,
+      bbjRakeEnabled: null,
+    });
   });
 });

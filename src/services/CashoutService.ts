@@ -782,6 +782,24 @@ export type CashoutStatus =
   | 'rejected'
   | 'expired';
 
+export interface CashoutPromoStateSnapshot {
+  captured_at?: string;
+  requested_amount?: number;
+  wallet_balance?: number;
+  cashable_now?: number;
+  own_cashable_now?: number;
+  promo_locked?: number;
+  open_promo_chips?: number;
+  restricted_promo_profits?: number;
+  net_deposits?: number;
+  fees_required?: number;
+  fees_paid?: number;
+  fees_remaining?: number;
+  recent_unrestricted_diamond_spin_wins?: number;
+  is_promo_only?: boolean;
+  routes_to?: 'agent_immediate' | 'owner_15th';
+}
+
 export interface CashoutRequest {
   id: string;
   clubId: string;
@@ -800,6 +818,7 @@ export interface CashoutRequest {
   /** Promo-funded request: the owner decides it, on the promo payout date. */
   isPromoOnly?: boolean;
   payoutOpensAt?: string | null;
+  promoStateSnapshot?: CashoutPromoStateSnapshot | null;
   noticeId?: string;
   approvalDestination?: 'club_bank' | 'agent_wallet';
   createdAt: string;
@@ -876,6 +895,9 @@ function readCashoutRow(value: unknown): CashoutRequest {
     canEscalate: value.can_escalate === true,
     isPromoOnly: value.is_promo_only === true,
     payoutOpensAt: parsePayoutOpensAt(value.payout_opens_at),
+    promoStateSnapshot: objectValue(value.promo_state_snapshot)
+      ? (value.promo_state_snapshot as CashoutPromoStateSnapshot)
+      : null,
     noticeId: typeof value.notice_id === 'string' ? value.notice_id : undefined,
     approvalDestination: value.approval_destination === 'club_bank' ? 'club_bank' : 'agent_wallet',
     playerName:

@@ -32,6 +32,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rematchView } from '../../services/headsUpRematchView';
+import type { RematchCardStatus } from '../../services/headsUpRematch';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
 import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -60,6 +62,8 @@ import './TournamentRankingCard.css';
 import '../../styles/postPlayResults.css';
 import { ChipStackReport } from '../session/ChipStackReport';
 import EasyTaskOffer from '../lobby/EasyTaskOffer';
+import SmarterPokerAd from '../lobby/SmarterPokerAd';
+import UpNextEvents from './UpNextEvents';
 import { HudSessionRecap } from '../session/HudSessionRecap';
 import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
 import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
@@ -108,15 +112,16 @@ export interface TournamentRankingCardProps {
   /**
    * HEADS UP REMATCH (Dan 2026-11-08). Present only for a heads-up result.
    * The host owns every decision (src/services/headsUpRematch.ts); the card
-   * prints the line and the plate labels it is handed. While the opponent is
+   * puts the state it is handed into words (headsUpRematchView.ts). While the opponent is
    * asking, the secondary plate is No Thanks instead of Share.
    */
   rematch?: {
-    line: string | null;
-    primaryLabel: string;
-    secondaryLabel: string | null;
-    primaryBusy: boolean;
-    onPrimary: () => void;
+    status: RematchCardStatus | null;
+    secondsLeft: number | null;
+    joining: boolean;
+    reason: string | null;
+    /** `exit` is where the plate said it leads, when it is not an answer. */
+    onPrimary: (exit?: 'cashier' | 'lobby') => void;
     onSecondary: () => void;
   };
   /** Optional table id override when rendered outside pendingSessionSummary. */
@@ -372,9 +377,13 @@ export default function TournamentRankingCard({
   onDismiss,
   onPlayAgain,
   unitCents,
-  rematch,
+  rematch: offer,
   tableId,
 }: TournamentRankingCardProps) {
+  const rematch = offer && {
+    ...offer,
+    ...rematchView(offer.status, offer.secondsLeft, offer.joining, offer.reason),
+  };
   const navigate = useNavigate();
   const localViewerId = readLocalSession()?.userId ?? null;
   const recapViewerId = result.userId ?? localViewerId;
@@ -461,9 +470,12 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
+        // The listed view decides whether this card may name the player at all.
+        // It has no player_number: asking it for one refused the whole read,
+        // and the card came up without a name or a portrait.
         const { data, error } = await supabase
-          .from('profiles')
-          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
+          .from('ca_listed_profiles')
+          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .eq('id', uid)
           .maybeSingle();
         if (cancelled) return;
@@ -485,8 +497,23 @@ export default function TournamentRankingCard({
              keeps the intent readable at the call site. */
           username: playerDisplayName(data, 'arena'),
           avatarUrl: data.avatar_url || DEFAULT_POKER_AVATAR_URL,
-          playerNumber: data.player_number ?? null,
+          playerNumber: null,
         });
+        // The ID, only for a player the view has named. Without it the card is
+        // complete but for one line, so a failed read leaves the rest alone.
+        const { data: own, error: numberError } = await supabase
+          .from('profiles')
+          .select('player_number')
+          .eq('id', uid)
+          .maybeSingle();
+        if (cancelled) return;
+        if (numberError) {
+          reportError(numberError, 'TournamentRankingCard.player_number');
+          return;
+        }
+        const playerNumber = own?.player_number ?? null;
+        if (playerNumber !== null)
+          setProfile((named) => (named ? { ...named, playerNumber } : named));
       } catch {
         /* The card is still worth showing without a name on it. */
       }
@@ -626,6 +653,7 @@ export default function TournamentRankingCard({
       });
     return () => {
       live = false;
+      shareImage.current = null;
     };
   }, [
     eventSubtitle,
@@ -701,7 +729,7 @@ export default function TournamentRankingCard({
 
   const handlePlayAgain = () => {
     if (rematch) {
-      rematch.onPrimary();
+      rematch.onPrimary(rematch.exit);
       return;
     }
     if (onPlayAgain) {
@@ -744,7 +772,25 @@ export default function TournamentRankingCard({
      the same day, so the card has one close control in the one place every
      other popup has it. Escape still closes it for a keyboard. */
   if (typeof document === 'undefined') return null;
+  /** A winner and an unknown place are offered nothing else to do. */
+  const knockedOut = !qualification && (resultProvisional || (place != null && place > 1));
   const hudRecap = hudSession ? <HudSessionRecap recap={hudSession} onGoVip={goVip} /> : null;
+
+  // An incoming invitation already has its own decline action. Never turn a
+  // wait, join, or expired offer into another request to buy in.
+  const askAgain = rematch
+    ? rematch.primaryLabel === 'Play Again' && !rematch.primaryBusy
+    : offersResultReplay(result);
+  const replayQuestion = askAgain && (
+    <div className="trc2__question">
+      <strong>Would You Like To Play Again?</strong>
+      {!rematch?.secondaryLabel && (
+        <button type="button" onClick={dismiss}>
+          No Thanks
+        </button>
+      )}
+    </div>
+  );
 
   if (!detailOpen) {
     const fmt = (amount: number) => moneyAtUnit(amount, unitCents) + moneySuffixAtUnit(unitCents);
@@ -758,6 +804,7 @@ export default function TournamentRankingCard({
       >
         <div className="trc2__backdrop" />
         <div className="chip-report-host">
+          {replayQuestion}
           <ChipStackReport
             name={eventName}
             headline={payoutLabel.replace(/:$/, '')}
@@ -819,8 +866,23 @@ export default function TournamentRankingCard({
               )}
             </div>
           )}
+          {/* UP NEXT (2026-12-31): what this player can enter now in the same
+              club or union. It offers; the tap is the only thing that leaves.
+              Not beside a heads-up rematch, which is its own question. */}
+          {!rematch && result.tournamentId && (
+            <UpNextEvents
+              tournamentId={result.tournamentId}
+              userId={ownsRecap ? (recapViewerId ?? undefined) : undefined}
+              playedPrice={result.buyInAmount}
+              formatPrice={fmt}
+              onOpen={(path) => {
+                dismiss();
+                navigate(path);
+              }}
+            />
+          )}
           {/* A knocked-out player only: a winner and an unknown place are asked nothing. */}
-          {!qualification && (resultProvisional || (place != null && place > 1)) && (
+          {knockedOut && (
             <EasyTaskOffer
               userId={ownsRecap ? (recapViewerId ?? undefined) : undefined}
               onOpen={(path) => {
@@ -830,6 +892,9 @@ export default function TournamentRankingCard({
             />
           )}
           {hudRecap}
+          {knockedOut && (
+            <SmarterPokerAd userId={ownsRecap ? (recapViewerId ?? null) : null} onOpen={dismiss} />
+          )}
         </div>
       </div>,
       document.body
@@ -895,6 +960,7 @@ export default function TournamentRankingCard({
             },
           }}
         >
+          {replayQuestion}
           {/* ── The rematch, in words (heads-up only) ── */}
           {rematch?.line && (
             <div className="trc2__rematch" role="status" aria-live="polite">
@@ -1159,6 +1225,9 @@ export default function TournamentRankingCard({
             </div>
           )}
           {hudRecap}
+          {knockedOut && (
+            <SmarterPokerAd userId={ownsRecap ? (recapViewerId ?? null) : null} onOpen={dismiss} />
+          )}
         </SpadeConsole>
       </div>
     </div>,

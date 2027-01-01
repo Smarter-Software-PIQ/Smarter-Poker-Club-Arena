@@ -47,6 +47,8 @@ IDENTITY_TESTS = {
     'test_actual_job_start_supplies_finite_caps_without_invocation_time',
     'test_timing_refuses_ambiguous_or_wrong_current_job',
     'test_shallow_pr_checkout_retains_authoritative_parent_identity',
+    'test_timing_producer_reads_a_long_run_thirty_jobs_at_a_time',
+    'test_timing_producer_refuses_a_count_that_changes_between_pages',
     'test_timing_producer_is_single_read_exclusive_and_receipt_is_bound',
     'test_timing_api_failure_is_redacted_without_retry',
     'test_timing_transport_diagnostics_are_allowlisted_without_retry_or_receipt',

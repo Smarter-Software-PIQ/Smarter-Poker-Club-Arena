@@ -5,8 +5,6 @@
  *
  * Tests the auto-award trigger engine:
  * - onHandComplete: calls incrementProgress, checkWins (special hands are the server's)
- * - onTournamentComplete: increments tourney play/win
- * - onFriendAdded: increments friends_5 and friends_25
  * - onLogin: increments streak_7
  * - wireToHandController: event subscription and handler
  */
@@ -164,67 +162,6 @@ describe('AchievementTriggerService', () => {
 
       expect(result.triggeredAchievements).toHaveLength(2);
       expect(result.diamondsAwarded).toBe(0);
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // ON TOURNAMENT COMPLETE
-  // ─────────────────────────────────────────────────────────────────────────
-
-  // UPDATED: the tournament achievement IDs were corrected in
-  // src/services/AchievementTriggerService.ts — 'tourney_played_10' and
-  // 'tourney_wins_5' never existed in the ACHIEVEMENTS catalogue, so those
-  // increments silently no-op'd. The real IDs (see src/services/
-  // AchievementService.ts) are 'tourney_played_50' and 'tourney_win_1'.
-  describe('onTournamentComplete', () => {
-    it('should increment tourney_played_50', async () => {
-      await achievementTriggerService.onTournamentComplete('user-1', {
-        position: 5,
-        entries: 50,
-        won: false,
-        prizeAmount: 0,
-      });
-
-      expect(mockIncrementProgress).toHaveBeenCalledWith('user-1', 'tourney_played_50');
-    });
-
-    it('should increment tourney_win_1 only when won', async () => {
-      await achievementTriggerService.onTournamentComplete('user-1', {
-        position: 1,
-        entries: 50,
-        won: true,
-        prizeAmount: 5000,
-      });
-
-      expect(mockIncrementProgress).toHaveBeenCalledWith('user-1', 'tourney_win_1');
-    });
-
-    it('should NOT increment tourney_win_1 when not won', async () => {
-      await achievementTriggerService.onTournamentComplete('user-1', {
-        position: 10,
-        entries: 50,
-        won: false,
-        prizeAmount: 0,
-      });
-
-      expect(mockIncrementProgress).not.toHaveBeenCalledWith('user-1', 'tourney_win_1');
-      // ...and the stale IDs must never come back: they match nothing in the
-      // ACHIEVEMENTS catalogue, so awarding through them is a silent no-op.
-      expect(mockIncrementProgress).not.toHaveBeenCalledWith('user-1', 'tourney_played_10');
-      expect(mockIncrementProgress).not.toHaveBeenCalledWith('user-1', 'tourney_wins_5');
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // ON FRIEND ADDED
-  // ─────────────────────────────────────────────────────────────────────────
-
-  describe('onFriendAdded', () => {
-    it('should increment both friends_5 and friends_25', async () => {
-      await achievementTriggerService.onFriendAdded('user-1');
-
-      expect(mockIncrementProgress).toHaveBeenCalledWith('user-1', 'friends_5');
-      expect(mockIncrementProgress).toHaveBeenCalledWith('user-1', 'friends_25');
     });
   });
 

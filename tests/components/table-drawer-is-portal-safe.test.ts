@@ -60,9 +60,18 @@ describe('the table #SmarterDesign follow-ups', () => {
     );
   });
 
-  it('Hand Detail prints no gold and starts below the tab strip', () => {
+  it('Hand Detail prints no gold, does not double-offset below the tab strip, and clamps to its overlay height on mobile', () => {
     const css = read('src/components/table/HandDetailModal.css');
     expect(css).not.toMatch(/#ffd700|255 215 0/i);
-    expect(css).toMatch(/\.hdm-console\.sc--sd\s*\{\s*margin-top:\s*var\(--sp-tabbar-h, 0px\);/);
+    // Inside .multi-table-page__table-slot (contain: layout paint), .hdm-overlay
+    // already starts directly below the tab strip; adding margin-top: var(--sp-tabbar-h)
+    // created a ~100px black void at the top and clipped the bottom action row.
+    expect(css).toMatch(/\.hdm-console\.sc--sd\s*\{\s*margin-top:\s*0;/);
+    expect(css).not.toMatch(/\.hdm-console\.sc--sd\s*\{\s*margin-top:\s*var\(--sp-tabbar-h/);
+    // On mobile, max-height: 100% clamps .hdm-panel to .hdm-overlay so the bottom
+    // Copy / Link / Share / Replay row is never clipped by the table slot.
+    const phone = css.slice(css.indexOf('@media (max-width: 640px)'));
+    expect(phone).toMatch(/\.hdm-panel\s*\{[^}]*max-height:\s*100%;/);
+    expect(phone).not.toMatch(/\.hdm-panel\s*\{[^}]*max-height:\s*100dvh;/);
   });
 });

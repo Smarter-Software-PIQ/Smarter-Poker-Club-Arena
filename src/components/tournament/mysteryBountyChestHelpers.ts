@@ -67,6 +67,7 @@ export function parseMysteryChestOffer(raw: unknown): {
   const o = (raw ?? {}) as Record<string, unknown>;
   if (o.ok !== true) return null;
   const slots = Math.floor(Number(o.slots));
+  // server-limit-ok: the reveal is a picture of three chests, one slot each.
   if (!Number.isFinite(slots) || slots < 1 || slots > 3) return null;
   const pick = o.picked_slot == null ? null : Math.floor(Number(o.picked_slot));
   const pickedSlot = pick != null && pick >= 1 && pick <= slots ? pick : null;

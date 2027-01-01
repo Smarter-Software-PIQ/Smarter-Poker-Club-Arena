@@ -5,7 +5,7 @@
     "When you add a contract version: run scripts/ops/diamond-spins-version-evidence.sql read-only against production, update stored_versions and evidence_read_at, raise reviewed_through, register the new objects, and drop every prior object the evidence shows has no caller and no stored round in the same pull request.",
     "called_by names the public functions whose live body names the object, as production answered (section 2 of the evidence script); client names source files that do. evidence_read_at is the UTC day of that reading and must not be older than the newest migration that names a versioned object. Versions \"release\" are objects named for a release rather than sealed into a round."
   ],
-  "evidence_read_at": "2026-12-24",
+  "evidence_read_at": "2027-01-01",
   "evidence_source": "scripts/ops/diamond-spins-version-evidence.sql, read-only against production project kuklfnapbkmacvwxktbh",
   "games": {
     "wheel": {
@@ -18,9 +18,10 @@
       "stored_versions": {
         "1": 9,
         "3": 66,
-        "4": 3380,
+        "4": 3389,
         "5": 1052,
-        "6": 1263
+        "6": 1334,
+        "7": 2316
       }
     },
     "crash": {
@@ -35,7 +36,8 @@
         "4": 3,
         "5": 389,
         "6": 67,
-        "7": 103
+        "7": 111,
+        "8": 145
       }
     },
     "choice": {
@@ -51,8 +53,10 @@
         "5": 406,
         "6": 3,
         "7": 347,
-        "8": 185,
-        "9": 171
+        "8": 190,
+        "9": 174,
+        "10": 148,
+        "11": 130
       }
     },
     "plinko": {
@@ -288,7 +292,7 @@
       "game": "crash",
       "version": "5",
       "status": "live",
-      "called_by": ["fn_crash_round_result"],
+      "called_by": ["fn_crash_point_cents_v5"],
       "client": [],
       "note": "the replay door calls it for every contract-5 round"
     },
@@ -396,7 +400,7 @@
       "game": "choice",
       "version": "6",
       "status": "live",
-      "called_by": ["fn_choice_result"],
+      "called_by": ["fn_choice_road_end", "fn_diamond_bonus_replay"],
       "client": []
     },
     "fn_choice_road_prizes_v6": {

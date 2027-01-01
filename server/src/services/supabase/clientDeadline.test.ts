@@ -458,7 +458,8 @@ describe('persistent HTTP/TLS keep-alive dispatcher for Supabase (1e532243 Phase
       connections: mod.SUPABASE_MAX_CONNECTIONS,
     });
     expect(mod.SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
-    expect(mod.SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+    expect(mod.SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBeGreaterThanOrEqual(45_000);
+    expect(mod.SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBeLessThan(60_000);
     expect(mod.SUPABASE_MAX_CONNECTIONS).toBeGreaterThanOrEqual(128);
     expect(mod.createSupabaseKeepAliveDispatcher({})).toBeUndefined();
   });

@@ -1254,7 +1254,8 @@
 
 /* Elevate Invite controls above the stretched Details hit-area and keep every
    status label and button strictly inside its painted glass or plaque frame. */
-.has-premium-chassis .lt-invite-btn {
+.has-premium-chassis .lt-invite-btn,
+.has-premium-chassis .lt-spin-join-btn {
   position: relative;
   z-index: 2;
   max-width: 100%;
@@ -1299,20 +1300,31 @@
   max-height: 100%;
   gap: clamp(2px, 0.45cqw, 6px);
 }
+.has-premium-chassis tbody tr[data-id] .lt-statuscell.lt-statuscell--invite-only {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: clamp(4px, 1.1cqw, 10px);
+}
 .has-premium-chassis
   tbody
   tr[data-id]
   > td[data-label='Status']:has(.lt-statuscell--invite-only)::before {
   content: none;
 }
-.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn {
+.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn,
+.has-premium-chassis .lt-statuscell--invite-only .lt-spin-join-btn {
   height: clamp(24px, 6cqw, 46px);
-  padding: 0 clamp(10px, 2.4cqw, 22px);
+  padding: 0 clamp(8px, 2cqw, 20px);
   gap: clamp(4px, 0.8cqw, 8px);
-  color: #bfe4ff;
   font-size: clamp(10.5px, 2.5cqw, 18px);
   font-weight: 800;
   letter-spacing: 0.08em;
+}
+.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn {
+  color: #bfe4ff;
+}
+.has-premium-chassis .lt-statuscell--invite-only .lt-spin-join-btn {
+  color: #ffffff;
 }
 .has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn.is-done {
   color: #c8ffd2;
@@ -1606,6 +1618,22 @@
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav.is-on {
   color: #69cfff;
+}
+/* The reminder bell on a starred scheduled tournament (starReminder.ts).
+   On the corner of the star it was 14px and half hidden by it at phone width.
+   Here it stands BESIDE the star, in the strip nothing else can enter: the
+   summary's text stops var(--scene-star) short of its right edge, and the
+   star sits centred in a bay that starts one gutter further right, so the
+   strip left of the star is always gutter + (bay - star) / 2 wide (22px at
+   375px, 20px at 320px, measured). The bell takes 18px to 26px of it. It is
+   absolutely placed against the star, so the star, the row height and the
+   text bay do not move when it appears. */
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav__bell {
+  top: 50%;
+  right: calc(100% + 1px);
+  width: clamp(18px, 5cqw, 26px);
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 3px #46adff99);
 }
 .compact-lobby.has-premium-chassis
   tbody
@@ -2179,6 +2207,26 @@
 }
 .has-premium-chassis
   tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td.lt-col-players,
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td:nth-child(3) {
+  grid-area: 2/2/3/3;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td[data-label='Status'] {
+  grid-area: 2/3/3/5;
+  padding-inline: clamp(4px, 1.2cqw, 12px) !important;
+}
+.has-premium-chassis
+  tbody
   tr[data-board-scene]
   + tr[data-id]
   .lt-statuscell--invite-only
@@ -2196,9 +2244,82 @@
   font-size: clamp(11px, 2.65cqw, 18px);
   color: #fff;
 }
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  .lt-statuscell--invite-only
+  .lt-spin-join-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 96%;
+  border: 1px solid #6ee7a0;
+  border-radius: 9px;
+  background: linear-gradient(#26b55b, #147a3a 48%, #0a4d24);
+  font-size: clamp(11px, 2.65cqw, 18px);
+  color: #fff;
+}
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-selected,
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-cursor,
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-mine {
   box-shadow: inset 0 -2px #59cdff !important;
   border-radius: 0 0 11px 11px;
+}
+
+/* THE LOCAL START TIME ON A SCHEDULED CARD (owner, 2027-01-01; cardStartTime.ts).
+   The countdown's label carries the time on one line, "Starts 12:30 PM", and
+   the countdown is centred under it (owner, same day: "make sure the count
+   down clock is centered under the starts at time"). The clock is as wide as
+   its longer line and stays at the left of its cell, so the two lines centre
+   on each other and nothing else on the card moves. The schedule cell takes
+   the width "Starts Sat 12:30 PM" needs from the slack beside the status
+   pill; no type gets smaller. */
+.has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+  white-space: nowrap;
+  /* Air before the Entries rule for the longest label, "Starts Jan 9 12:30 PM". */
+  margin-right: 5px;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock {
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  text-align: center;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]:has([data-start-label]) {
+  grid-template-columns:
+    minmax(max-content, 43fr) minmax(max-content, 19fr)
+    minmax(max-content, 38fr);
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id][data-kind='mtt']:has([data-start-label])
+  > td[data-label='Entries'] {
+  padding-inline: 6px !important;
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  [data-start-label]
+  .premium-lobby-clock__label {
+  letter-spacing: 0;
+}
+/* A 320px phone: the longest label still clears the Entries rule and the pill
+   stays on the card. Measured 2027-01-01 at 320, 375 and 430. */
+@container (max-width: 350px) {
+  .has-premium-chassis
+    tbody
+    tr[data-mtt-artwork]
+    + tr[data-id]
+    [data-start-label]
+    .premium-lobby-clock__label {
+    font-size: 9.5px;
+  }
+  .has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+    margin-right: 2px;
+  }
 }

@@ -647,7 +647,7 @@ describe('a paused table parks whatever it was doing', () => {
     expect((BASE.match(/beforeNextHand:\s*true/g) || []).length).toBeGreaterThanOrEqual(3);
     // A drain is stopping the process; it must not open another hand either.
     expect(GAME_SERVER).toMatch(
-      /pauseAfterHand\(DRAIN_BUDGET_MS,\s*\{\s*beforeNextHand:\s*true\s*\}\)/
+      /pauseAfterHand\(SHUTDOWN_PARK_HOLD_MS,\s*\{\s*beforeNextHand:\s*true\s*\}\)/
     );
   });
 

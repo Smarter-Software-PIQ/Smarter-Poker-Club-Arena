@@ -7,6 +7,7 @@
  * No emojis - professional Facebook-style design
  */
 
+import { activeDrawerPath, drawerDestinations, readDrawerPaths } from './drawerDestinations';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import * as ownProfileMod from '../../lib/ownProfile';
@@ -38,6 +39,8 @@ import {
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
 import { preloadRoute } from '../../utils/ChunkPreloader';
+import { useVIPStatus } from '../../hooks/useVIP';
+import { useRiverMenuSwitch } from '../../hooks/useRiverMenuSwitch';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { TableSettingsPanel } from '../table/TableSettingsPanel';
 import { ThemeSettingsModal } from '../table/ThemeSettingsModal';
@@ -217,6 +220,14 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     loading: tableSettingsLoading,
     toggleSetting: toggleTableSetting,
   } = useUserTableSettings(user?.id);
+  const riverVip = useVIPStatus(isOpen);
+  const river = useRiverMenuSwitch(
+    isOpen,
+    user?.id,
+    tableSettings.all_in_squeeze,
+    toggleTableSetting,
+    riverVip
+  );
   /* THE ONLY WRITER of this switch's state and of its localStorage key.
      `useUserTableSettings` is the single reader of the canonical column, so
      mirroring here — rather than in a query of this component's own — is what
@@ -297,20 +308,8 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   }, [location.search, toast, user?.id]);
   const recentStorageKey = `club_arena_nav_recents_v1:${user?.id || 'signed-out'}`;
   const pinStorageKey = `club_arena_nav_pins_v1:${user?.id || 'signed-out'}`;
-  const [recentPaths, setRecentPaths] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(recentStorageKey) || '[]');
-    } catch {
-      return [];
-    }
-  });
-  const [pinnedPaths, setPinnedPaths] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(pinStorageKey) || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [recentPaths, setRecentPaths] = useState<string[]>(() => readDrawerPaths(recentStorageKey));
+  const [pinnedPaths, setPinnedPaths] = useState<string[]>(() => readDrawerPaths(pinStorageKey));
 
   /* ── THE MENU STAYS INSIDE THE CLUB YOU ARE INSIDE ────────────────────────
      Dan, 2026-09-02: "IF YOU ARE A PART OF MULTIPLE CLUBS (OR UNIONS) IT
@@ -520,48 +519,30 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         : welcomeAccess.missing.length > 0),
     canOperateUnionNetwork,
   });
-  const allNavigationItems = useMemo(
-    () => navigationGroups.flatMap((group) => group.items),
-    [navigationGroups]
+  const filteredNavigationGroups = drawerDestinations(
+    navigationGroups,
+    pinnedPaths,
+    recentPaths,
+    searchQuery
   );
-  const filteredNavigationGroups = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) return navigationGroups;
-    return navigationGroups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) =>
-          `${item.label} ${item.description}`.toLowerCase().includes(query)
-        ),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [navigationGroups, searchQuery]);
-  const recentItems = recentPaths
-    .map((path) => allNavigationItems.find((item) => item.path === path))
-    .filter((item): item is (typeof allNavigationItems)[number] => Boolean(item))
-    .slice(0, 3);
-  const pinnedItems = pinnedPaths
-    .map((path) => allNavigationItems.find((item) => item.path === path))
-    .filter((item): item is (typeof allNavigationItems)[number] => Boolean(item));
   const rewardToolMatchesSearch = matchesRewardToolSearch(searchQuery);
 
   useEffect(() => {
-    try {
-      setRecentPaths(JSON.parse(localStorage.getItem(recentStorageKey) || '[]'));
-      setPinnedPaths(JSON.parse(localStorage.getItem(pinStorageKey) || '[]'));
-    } catch {
-      setRecentPaths([]);
-      setPinnedPaths([]);
-    }
+    setRecentPaths(readDrawerPaths(recentStorageKey));
+    setPinnedPaths(readDrawerPaths(pinStorageKey));
   }, [pinStorageKey, recentStorageKey]);
 
-  const isActivePath = (path: string) => {
-    const current = location.pathname.replace(/\/+$/, '') || '/';
-    const target = path.split('?')[0].replace(/\/+$/, '') || '/';
-    return target === '/'
-      ? current === '/'
-      : current === target || current.startsWith(`${target}/`);
-  };
+  const activePath = activeDrawerPath(
+    [
+      ...navigationGroups.flatMap((group) => group.items.map((item) => item.path)),
+      ...CLUB_ARENA_SUPPORT_NAV.map((item) => item.path),
+      '/settings',
+      '/notifications',
+    ],
+    location.pathname,
+    location.search
+  );
+  const isActivePath = (path: string) => path === activePath;
 
   useEffect(() => {
     let cancelled = false;
@@ -1063,7 +1044,21 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (!isOpen) setSearchQuery('');
   }, [isOpen]);
 
+  // Moving between sections remounts the pin. Restore its focus so keyboard
+  // navigation and Escape continue to work inside the drawer.
+  const movedPin = useRef<string | null>(null);
+  useEffect(() => {
+    const path = movedPin.current;
+    movedPin.current = null;
+    if (!path || !drawerRef.current) return;
+    const pins = drawerRef.current.querySelectorAll<HTMLButtonElement>('[data-pin-path]');
+    Array.from(pins)
+      .find((pin) => pin.dataset.pinPath === path)
+      ?.focus();
+  }, [pinnedPaths]);
+
   const togglePinnedPath = (path: string) => {
+    movedPin.current = path;
     const nextPinnedPaths = pinnedPaths.includes(path)
       ? pinnedPaths.filter((item) => item !== path)
       : [...pinnedPaths, path].slice(-6);
@@ -1466,6 +1461,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           onClick={handleOpenTableStudio}
           aria-label="Open Table Studio"
         >
+          <DrawerIcon label={'Table Studio'} />
           <span>
             <span className={styles.navLabel}>Table Studio</span>
             <span className={styles.navDescription}>
@@ -1584,6 +1580,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             onClick={handleOpenClubMessage}
             aria-label="Open Club Message"
           >
+            <DrawerIcon label={'Club Message'} />
             <span>
               <span className={styles.navLabel}>Club Message</span>
               <span className={styles.navDescription}>
@@ -1604,6 +1601,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             onClick={handleOpenPlayerNotes}
             aria-label="Open Player Notes"
           >
+            <DrawerIcon label={'Player Notes'} />
             <span>
               <span className={styles.navLabel}>Player Notes</span>
               <span className={styles.navDescription}>
@@ -1750,15 +1748,8 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         )}
 
         <div className={styles.quickActions} aria-label="Context Actions">
-          {clubId && canManageGamesInContext ? (
-            <button
-              type="button"
-              className={styles.quickAction}
-              onClick={() => handleNavigate(`/clubs/${clubId}/table-management`)}
-            >
-              Table Management
-            </button>
-          ) : unionManageIdInContext ? (
+          {/* Club Table Management has a pin-enabled row in Club Operations. */}
+          {clubId && canManageGamesInContext ? null : unionManageIdInContext ? (
             <button
               type="button"
               className={styles.quickAction}
@@ -1803,35 +1794,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           )}
         </div>
 
-        {(pinnedItems.length > 0 || recentItems.length > 0) && !searchQuery && (
-          <section className={styles.memoryRail} aria-label="Pinned And Recent Destinations">
-            {pinnedItems.length > 0 && (
-              <div>
-                <h2 className={styles.sectionHeader}>Pinned</h2>
-                <div className={styles.memoryLinks}>
-                  {pinnedItems.map((item) => (
-                    <button key={item.path} type="button" onClick={() => handleNavigate(item.path)}>
-                      {tc(item.label)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {recentItems.length > 0 && (
-              <div>
-                <h2 className={styles.sectionHeader}>Recent</h2>
-                <div className={styles.memoryLinks}>
-                  {recentItems.map((item) => (
-                    <button key={item.path} type="button" onClick={() => handleNavigate(item.path)}>
-                      {tc(item.label)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-
         {filteredNavigationGroups.map((group) => (
           <section className={styles.navGroup} key={group.label} aria-label={group.label}>
             <h2 className={styles.sectionHeader}>{tc(group.label)}</h2>
@@ -1846,6 +1808,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                     onMouseEnter={() => handleItemHover(item.path)}
                     aria-current={active ? 'page' : undefined}
                   >
+                    <DrawerIcon label={item.label} />
                     <span>
                       <span className={styles.navLabel}>{tc(item.label)}</span>
                       <span className={styles.navDescription}>{tc(item.description)}</span>
@@ -1858,11 +1821,23 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                   <button
                     type="button"
                     className={`${styles.pinButton} ${pinnedPaths.includes(item.path) ? styles.pinButtonActive : ''}`}
+                    data-pin-path={item.path}
                     onClick={() => togglePinnedPath(item.path)}
                     aria-label={`${pinnedPaths.includes(item.path) ? 'Unpin' : 'Pin'} ${item.label}`}
                     aria-pressed={pinnedPaths.includes(item.path)}
                   >
-                    <span aria-hidden="true">◇</span>
+                    <svg
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                      fill={pinnedPaths.includes(item.path) ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M7 3h10l-2 3v5l4 4H5l4-4V6zM12 15v7" />
+                    </svg>
                   </button>
                 </div>
               );
@@ -1898,6 +1873,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                 }
                 disabled={!rewardContextClubId}
               >
+                <DrawerIcon label={'Leaderboard Prize Setup'} />
                 <span>
                   <span className={styles.navLabel}>Leaderboard Prize Setup</span>
                   <span className={styles.navDescription}>
@@ -2012,7 +1988,23 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             </button>
           </div>
 
-          {/* Use Real Name Toggle */}
+          {user?.id && (
+            <div className={styles.settingRow}>
+              <span className={styles.settingLabel}>River Squeeze</span>
+              <button
+                type="button"
+                onClick={river.toggle}
+                aria-label="River Squeeze"
+                aria-checked={river.checked}
+                role="switch"
+                className={styles.toggleButton}
+              >
+                <span className={styles.toggleTrack} aria-hidden="true">
+                  <span className={styles.toggleThumb} />
+                </span>
+              </button>
+            </div>
+          )}
           <div className={styles.settingRow}>
             <span className={styles.settingLabel}>Auto Time Bank</span>
             <button
@@ -2051,6 +2043,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             onClick={handleOpenDeviceCheck}
             aria-label="Open Device Check"
           >
+            <DrawerIcon label={'Device Check'} />
             <span>
               <span className={styles.navLabel}>Device Check</span>
               <span className={styles.navDescription}>
@@ -2116,6 +2109,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                 onMouseEnter={() => handleItemHover(item.path)}
                 aria-current={active ? 'page' : undefined}
               >
+                <DrawerIcon label={item.label} />
                 <span>
                   <span className={styles.navLabel}>{tc(item.label)}</span>
                   <span className={styles.navDescription}>{tc(item.description)}</span>
@@ -2141,6 +2135,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                 onMouseEnter={() => handleItemHover(item.path)}
                 aria-current={active ? 'page' : undefined}
               >
+                <DrawerIcon label={item.label} />
                 <span>
                   <span className={styles.navLabel}>{tc(item.label)}</span>
                   <span className={styles.navDescription}>{tc(item.description)}</span>
@@ -2174,7 +2169,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
           currentAvatarUrl={avatarUrl || DEFAULT_POKER_AVATAR_URL}
-          isVip={isVIP}
         />
       )}
 
@@ -2186,5 +2180,59 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     </>
+  );
+}
+
+const icons = {
+  trophy: 'M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 2v6m-5 1h10',
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2Z',
+  chat: 'M3 4h18v13H9l-6 4zM7 9h10m-10 4h6',
+  card: 'M3 5h18v14H3zM3 9h18M7 14h4',
+  shield: 'M12 2 3 6q0 12 9 16 9-4 9-16ZM8 12l3 3 5-6',
+  chart: 'M3 20V4m0 16h18M8 16v-5m5 5V5m5 11V8',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
+  controls: 'M3 7h4m5 0h9M3 17h9m5 0h4M7 4h5v6H7zm5 10h5v6h-5z',
+  play: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M10 7l7 5-7 5z',
+  bell: 'M4 17q2-2 2-8a6 6 0 0 1 12 0q0 6 2 8ZM10 20q2 3 4 0',
+  home: 'M2 11l10-9 10 9m-17-2v12h5v-7h4v7h5V9',
+};
+
+function DrawerIcon({ label }: { label: string }) {
+  const art = /Tournament|Achievement|Prize|Reward|VIP|Challenge|Promotion/.test(label)
+    ? icons.trophy
+    : /Player|Friend|Roster|Community|Agent/.test(label)
+      ? icons.user
+      : /Message|Note|Help/.test(label)
+        ? icons.chat
+        : /History/.test(label)
+          ? icons.clock
+          : /Leader|Results|Dashboard|Commerce/.test(label)
+            ? icons.chart
+            : /Legal|Policy|Gaming|Terms|Rules|Freeze/.test(label)
+              ? icons.shield
+              : /Settings|Setup|Studio|Operation|Management|Administration|Device/.test(label)
+                ? icons.controls
+                : /Notification/.test(label)
+                  ? icons.bell
+                  : /Play/.test(label)
+                    ? icons.play
+                    : /Wallet|Cashier|Market/.test(label)
+                      ? icons.card
+                      : icons.home;
+  return (
+    <svg
+      className={styles.navIcon}
+      width="28"
+      height="28"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={art} />
+    </svg>
   );
 }

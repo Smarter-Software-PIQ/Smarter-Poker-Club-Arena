@@ -1,0 +1,5 @@
+{
+  "path": "src/pages/Union*",
+  "why": "Screens for running a union itself. Nobody can open them from inside a club, in a union or out.",
+  "standaloneGets": "Its own club pages. Anything only these screens call is judged by the surfaces entry."
+}
