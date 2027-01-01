@@ -1,0 +1,16 @@
+{
+  "_owner": "agent/a-money-alert-proves-itself. Migration a_money_alert_proves_itself_before_it_reaches_the_owner: the second reading of a money finding, all in smarter_private.",
+  "functions": [
+    "ca_money_finding_decide",
+    "ca_money_finding_is_test_only",
+    "ca_money_finding_next",
+    "ca_money_finding_read",
+    "ca_money_findings_again",
+    "ca_money_findings_overdue",
+    "ca_money_findings_round",
+    "ca_money_page_gate",
+    "ca_money_page_terms",
+    "ca_money_rows_amount",
+    "ca_money_second_look_after"
+  ]
+}
