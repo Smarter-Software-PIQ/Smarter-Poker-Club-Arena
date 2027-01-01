@@ -10,6 +10,7 @@ name: A real tournament freeze, end to end
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - scripts/ci/freeze-rehearsal/**
       - .github/workflows/freeze-rehearsal.yml
@@ -34,6 +35,8 @@ concurrency:
 jobs:
   rehearse:
     name: Freeze rehearsal, ${{ matrix.case }}
+    # Four machines for up to an hour: a draft waits until it is ready.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:

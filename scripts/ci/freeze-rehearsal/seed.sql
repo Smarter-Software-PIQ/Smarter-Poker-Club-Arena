@@ -1,13 +1,13 @@
 -- The field of the freeze rehearsal, on a schema-only copy of production: the
--- people and the club of cancel-chain/base.sql, enough Horses for two full
--- tables, one freezeout, and the owner the alert route writes to. Rows are put
+-- people and the club of cancel-chain/base.sql, enough Horses for four tables, one
+-- person among them, one freezeout, and the owner the alert route writes to. Rows are put
 -- in place in replica mode; every entry, hand, knockout and prize then runs
 -- through production's own functions.
 \set ON_ERROR_STOP on
 SET session_replication_role = replica;
 CREATE SCHEMA rehearsal;
 CREATE FUNCTION rehearsal.id(text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$SELECT md5('freeze rehearsal ' || $1)::uuid$$;
-CREATE TABLE rehearsal.field AS SELECT n, rehearsal.id('horse ' || n) AS user_id FROM generate_series(1, :players) n;
+CREATE TABLE rehearsal.field AS SELECT n, rehearsal.id('horse ' || n) AS user_id FROM generate_series(1, :players - 1) n;
 INSERT INTO auth.users (id, email, aud, role) SELECT user_id, 'horse' || n || '@players.example', 'authenticated', 'authenticated' FROM rehearsal.field;
 INSERT INTO auth.sessions (id, user_id) SELECT rehearsal.id('session ' || n), user_id FROM rehearsal.field;
 INSERT INTO public.profiles (id, username, display_name, is_horse) SELECT user_id, 'rehearsal' || n, 'Rehearsal ' || n, true FROM rehearsal.field;
@@ -51,7 +51,7 @@ INSERT INTO public.tournaments (
   buy_in_amount, buy_in_fee, starting_chips, is_rebuy, is_reentry, late_reg_levels, late_reg_mins, add_on_available,
   synchronized_breaks, big_blind_ante, is_xmtt, payout_percent, action_time_seconds, payout_structure, blind_structure)
 SELECT :tournament, 'Freeze Rehearsal', :club, 'REGISTERING', 'freezeout', 'MTT', 'NLH', 9, 4, now() + interval '30 minutes',
-       22.5, 2.5, 3000, false, false, 0, 0, false, false, true, false, 30, 15,
+       22.5, 2.5, 3000, false, false, 0, 0, false, true, true, false, 30, 15,
        '[{"place": 1, "percentage": 50}, {"place": 2, "percentage": 30}, {"place": 3, "percentage": 20}]',
        jsonb_agg(jsonb_build_object('level', i, 'smallBlind', 25 * i * i, 'bigBlind', 50 * i * i, 'ante', 0, 'durationMinutes', 5) ORDER BY i)::text
   FROM generate_series(1, 30) i;
@@ -59,3 +59,9 @@ SELECT :tournament, 'Freeze Rehearsal', :club, 'REGISTERING', 'freezeout', 'MTT'
 \ir guard.sql
 SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false) \g /dev/null
 SELECT coalesce(public.fn_register_horse_for_tournament_to_target(:tournament, user_id, true, :players) ->> 'reason', 'ok') FROM rehearsal.field ORDER BY n;
+-- The person: no screen open, so the engine acts for them when their time is up. A
+-- stopped table is an emergency for the owner when a person is waiting in the event.
+SELECT set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', id, 'session_id',
+         (SELECT s.id FROM auth.sessions s WHERE s.user_id = p.id LIMIT 1))::text, false)
+  FROM public.profiles p WHERE username = 'verifyp1' \g /dev/null
+SELECT CASE WHEN public.fn_register_for_tournament(:tournament) ->> 'ok' = 'true' THEN 'ok' ELSE 'the person could not enter' END;

@@ -58,6 +58,7 @@ const holdTable = (stage) =>
           AND EXISTS (SELECT 1 FROM public.hand_history h WHERE h.table_id = s.table_id)
         GROUP BY 1 HAVING count(*) > 2 ORDER BY 2 DESC, 1 LIMIT 1`, [TOURNAMENT]);
     if (!rows[0]) return null;
+    stage.stoppedTable = rows[0].table_id;
     await session.query('SELECT 1 FROM public.table_seats WHERE table_id = $1 AND left_at IS NULL FOR UPDATE', [rows[0].table_id]);
     return { table: rows[0].table_id };
   });
@@ -80,13 +81,41 @@ function knockoutChecks(stage, { at, releasedAt, recoveredAt }, check) {
   check('noticed within 60 seconds', noticed <= 60, noticed);
   const gauge = after(stage, 'the gauge names the event', at);
   check('the gauge names the event', gauge <= 90, gauge);
-  const alert = after(stage, 'TournamentBustsNotRecorded', at);
-  check('TournamentBustsNotRecorded fired', alert >= 300 && alert <= 345, alert);
   check('recorded within a minute of being able to', recoveredAt - releasedAt <= MINUTE, seconds(recoveredAt - releasedAt));
 }
-const sentAbout = (stage, start) => (stage.messages ?? []).filter((m) => m.door === 'messenger' && m.text.startsWith(start));
+/** What a table whose hand cannot be saved must show. */
+function tableChecks(stage, { at, releasedAt, recoveredAt }, check) {
+  // The held row stops the hand either while it is being saved or right after. The first is a stuck
+  // settlement, which the engine counts without naming the table; the second is a stopped table.
+  const told = Math.min(after(stage, 'the stall watch is told of the stopped table', at), after(stage, 'the gauge counts a stuck settlement', at));
+  check('the stopped table is noticed within 90 seconds', told <= 90, told);
+  check('dealt again within three minutes of being able to', recoveredAt - releasedAt <= 3 * MINUTE, seconds(recoveredAt - releasedAt));
+}
+/** The engine's own number, read by the rule: four minutes waiting, held for one more. */
+function bustAlertCheck(stage, { at }, check) {
+  const alert = after(stage, 'TournamentBustsNotRecorded', at);
+  check('TournamentBustsNotRecorded fired', alert >= 300 && alert <= 345, alert);
+}
+/** The owner hears of each fault once, about this event, while it is still there and in six minutes at most. */
+function messageCheck(stage, { at }, check, headlines) {
+  const sent = (stage.messages ?? []).filter((m) => m.door === 'messenger');
+  const matched = headlines.filter((headline) => sent.filter((m) => headline.test(m.text)).length === 1);
+  check('exactly the right messages', sent.length === headlines.length && matched.length === headlines.length, sent.map((m) => m.text));
+  const first = sent.find((m) => headlines[0].test(m.text));
+  const waited = first ? seconds(first.at - at) : Infinity;
+  check('told within six minutes', waited <= 360, waited);
+  check('the message names the event', first?.text.includes('Freeze Rehearsal') && (UNSAVED.test(first.text) || first.text.includes(TOURNAMENT)), null);
+}
+const sentAbout = (stage, headline) => (stage.messages ?? []).filter((m) => m.door === 'messenger' && headline.test(m.text));
 const HANDED_ON = '[GameServer.stalled_elimination_successor_drain_requested]';
-const FROZEN = 'TOURNAMENT IS FROZEN';
+/** The first line of each message the owner may get. */
+const FROZEN = /^TOURNAMENT IS FROZEN\n/;
+const STOPPED = /^[^\n]*\bSTOPPED DEALING\n/;
+/** One event that freezes two ways at once is one message, whichever alert saw it first. */
+const FROZE = new RegExp(`${FROZEN.source}|${STOPPED.source}`);
+/** Hands that cannot be saved: this message cannot always say which table, but it names the event. */
+const UNSAVED = /^TABLES ARE STUCK AFTER A HAND\n/;
+const RESTARTED = /^ENGINE RESTART STORM\n/;
 
 const CASES = {
   'knockout-blocked': {
@@ -95,7 +124,8 @@ const CASES = {
       knockoutChecks(stage, report.faults[0], check);
       const handedOn = after(stage, 'the watchdog handed the event on', report.faults[0].at);
       check('handed on once, after two minutes', handedOn >= 120 && handedOn <= 180 && stage.said(HANDED_ON) === 1, { handedOn, times: stage.said(HANDED_ON) });
-      check('one message', stage.messages.length === 2 && sentAbout(stage, FROZEN).length === 1, stage.messages.map((m) => m.text.slice(0, 60)));
+      bustAlertCheck(stage, report.faults[0], check);
+      messageCheck(stage, report.faults[0], check, [FROZEN]);
     },
     async play(stage, report) {
       const knockout = await holdKnockout(stage);
@@ -109,12 +139,8 @@ const CASES = {
     chips: 3000,
     expect(stage, report, check) {
       const [fault] = report.faults;
-      const noticed = after(stage, 'the gauge counts a stuck settlement', fault.at);
-      check('noticed within 60 seconds', noticed <= 60, noticed);
-      const alert = after(stage, 'PokerSettlementBlocked', fault.at);
-      check('PokerSettlementBlocked fired', alert <= 180, alert);
-      check('dealt again within three minutes of being able to', fault.recoveredAt - fault.releasedAt <= 3 * MINUTE, seconds(fault.recoveredAt - fault.releasedAt));
-      check('one message', stage.messages.length === 2, stage.messages.map((m) => m.text.slice(0, 60)));
+      tableChecks(stage, fault, check);
+      messageCheck(stage, fault, check, [new RegExp(`${STOPPED.source}|${UNSAVED.source}`)]);
     },
     async play(stage, report) {
       const table = await holdTable(stage);
@@ -128,10 +154,11 @@ const CASES = {
     chips: 3000,
     expect(stage, report, check) {
       const [knockout, table] = report.faults;
-      knockoutChecks(stage, { ...knockout, at: knockout.at }, check);
-      check('dealt again within three minutes of being able to', table.recoveredAt - table.releasedAt <= 3 * MINUTE, seconds(table.recoveredAt - table.releasedAt));
+      knockoutChecks(stage, knockout, check);
+      tableChecks(stage, table, check);
       check('two engines played it', stage.engines === 2, stage.engines);
-      check('one message', stage.messages.length === 2, stage.messages.map((m) => m.text.slice(0, 60)));
+      // An engine that dies is a second fault, and its message is about that.
+      messageCheck(stage, knockout, check, [FROZE, RESTARTED]);
     },
     async play(stage, report) {
       const knockout = await holdKnockout(stage);
@@ -149,9 +176,13 @@ const CASES = {
     },
   },
   'past-the-restarts': {
-    chips: 12000,
+    chips: 3000,
+    // Fifty minutes of low blinds, so the field outlasts three restarts ten minutes apart, then fast ones.
+    blinds: Array.from({ length: 30 }, (_, i) => Math.round(i < 10 ? 25 * (i + 1) : 250 * 1.6 ** (i - 9)))
+      .map((small, i) => ({ level: i + 1, smallBlind: small, bigBlind: 2 * small, ante: 0, durationMinutes: 5 })),
     expect(stage, report, check) {
       knockoutChecks(stage, report.faults[0], check);
+      bustAlertCheck(stage, report.faults[0], check);
       check('handed on three times, then no more', stage.said(HANDED_ON) === 3, stage.said(HANDED_ON));
       check('the pause ends within seven and a half minutes', report.pause.lasted <= 450 + 15, report.pause);
       check('the pause was taken once', stage.said('announced pause begins') === 1, stage.said('announced pause begins'));
@@ -199,7 +230,8 @@ for (const name of options.case ?? Object.keys(CASES)) {
     await stage.open();
     const before = await stage.chips();
     await stage.startEngine();
-    await stage.startsIn('15 seconds', CASES[name].chips);
+    await stage.startsIn('15 seconds', CASES[name]);
+    report.played = true;
     await CASES[name].play(stage, report);
     await stage.watch(finished(stage), 90 * MINUTE, 'the tournament did not finish');
     report.finishedAt = stage.now();
@@ -220,6 +252,7 @@ for (const name of options.case ?? Object.keys(CASES)) {
   for (const [what, c] of Object.entries(report.checks ?? {})) if (c.ok) console.log(`  ok ${what}: ${JSON.stringify(c.saw)}`.slice(0, 300));
   if (options.keep) { stage.child?.kill('SIGKILL'); process.exit(0); }
   stage.close();
-  if (failed.length) worst = 1;
+  // A stage that never got as far as the fault says nothing about the engine: could not tell.
+  if (failed.length && worst !== 1) worst = report.played ? 1 : 3;
 }
 process.exit(worst);

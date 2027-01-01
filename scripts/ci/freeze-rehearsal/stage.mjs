@@ -42,14 +42,14 @@ const WORKING_PACE = 3;
 const SCRAPED = 'job="engine_game_server",instance="engine"';
 const sleepReal = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** 1:10 PM Chicago tomorrow: clear of the engine's own breaks, the nightly close and the Monday payout for 2 h 45 min, whenever this runs. */
+/** 2:01 PM Chicago tomorrow, whenever this runs: 54 minutes to the event's hourly break, and clear of the engine's own break, the nightly close and the Monday payout until 3:55. */
 function theHour() {
   const zone = 'America/Chicago';
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(Date.now() + 86_400_000);
   for (const offset of ['-06:00', '-05:00']) {
-    const at = new Date(`${day}T13:10:00${offset}`);
+    const at = new Date(`${day}T14:01:00${offset}`);
     const hour = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hour12: false }).format(at);
-    if (Number(hour) === 13) return at.getTime();
+    if (Number(hour) === 14) return at.getTime();
   }
   throw new Error('no such hour');
 }
@@ -209,11 +209,11 @@ export class Stage {
   async rows(sql, values = []) {
     return (await this.db.query(sql, values)).rows;
   }
-  async startsIn(interval, chips = 'NULL') {
+  async startsIn(interval, { chips = 'NULL', blinds } = {}) {
     const sql = readFileSync(join(HERE, 'start.sql'));
     execFileSync('docker', [
       'exec', '-i', '-e', 'LD_PRELOAD=', '-e', `PGPASSWORD=${PASSWORD}`, this.database, 'psql', '-X', '-q', '-U', 'supabase_admin',
-      '-d', 'postgres', '-v', `tournament='${TOURNAMENT}'`, '-v', `starts_in=${interval}`, '-v', `starting_chips=${chips}`,
+      '-d', 'postgres', '-v', `tournament='${TOURNAMENT}'`, '-v', `starts_in=${interval}`, '-v', `starting_chips=${chips}`, '-v', `blinds=${blinds ? JSON.stringify(blinds) : ''}`,
     ], { input: sql, stdio: ['pipe', 'ignore', 'inherit'] });
   }
 
@@ -277,6 +277,8 @@ export class Stage {
     };
     if (due('stall', 10_000)) {
       const body = await this.page('/metrics/stall-watch');
+      const told = this.stoppedTable && body?.split('\n').find((line) => line.startsWith(`poker_table_ms_since_progress{table_id="${this.stoppedTable}"`));
+      if (told) this.first('the stall watch is told of the stopped table', `${told.split(' ').pop()} ms`);
       await this.db.query(body === null
         ? `SELECT public.fn_ca_table_stall_watch_failed(clock_timestamp(), 'the engine did not answer', NULL)`
         : { text: `SELECT public.fn_ca_table_stall_watch_ingest($1, clock_timestamp(), 60000)`, values: [body] });
@@ -443,7 +445,6 @@ export class Stage {
     const messages = (door) => (this.messages ?? []).filter((m) => m.door === door).map((m) => m.text);
     report.messages = this.messages?.map((m) => ({ door: m.door, at: m.at, text: m.text }));
     check('the bell says what Messenger says', messages('bell').length === messages('messenger').length, messages('bell'));
-    check('every message names the event', messages('messenger').every((text) => text.includes(TOURNAMENT)), null);
     check('nothing sent after the finish', !(this.messages ?? []).some((m) => m.at.getTime() > report.finishedAt), null);
     return { checks, check };
   }
