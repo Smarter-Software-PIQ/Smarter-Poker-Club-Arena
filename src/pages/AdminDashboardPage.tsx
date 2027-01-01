@@ -1140,7 +1140,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         if (isMounted.current) setLoading(false);
       }
     },
-    [clubId]
+    [clubId, isMounted]
   );
 
   useEffect(() => {
@@ -1350,7 +1350,7 @@ function AnnouncementsTab({ clubId }: { clubId: string }) {
     } finally {
       if (isMounted.current) setLoading(false);
     }
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   useEffect(() => {
     load();
@@ -1603,7 +1603,7 @@ export function SettingsTab({ clubId }: { clubId: string }) {
         }
       }
     })();
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   const save = async () => {
     if (processing || !revision) return;
@@ -1751,7 +1751,7 @@ function HierarchyTab({ clubId }: { clubId: string }) {
     } finally {
       if (isMounted.current) setLoading(false);
     }
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   useEffect(() => {
     load();
@@ -1873,7 +1873,7 @@ function SettlementHistoryTab({ clubId }: { clubId: string }) {
     } finally {
       if (isMounted.current) setLoading(false);
     }
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   useEffect(() => {
     load();
@@ -1980,7 +1980,7 @@ function BrandingTab({ clubId }: { clubId: string }) {
         if (isMounted.current) setLoading(false);
       }
     })();
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   const save = async () => {
     setSaving(true);
@@ -2236,7 +2236,7 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
     return () => {
       active = false;
     };
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   if (loading)
     return (
@@ -2336,7 +2336,7 @@ function TemplatesTab({ clubId }: { clubId: string }) {
     } finally {
       if (isMounted.current) setLoading(false);
     }
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   useEffect(() => {
     load();
@@ -2493,7 +2493,7 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         if (isMounted.current) setLoading(false);
       }
     })();
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   if (loading)
     return (
