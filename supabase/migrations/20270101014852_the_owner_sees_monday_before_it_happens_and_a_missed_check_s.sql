@@ -234,14 +234,14 @@ BEGIN
     IF v_last IS NOT NULL AND v_last > p_now - interval '2 hours' THEN
       IF v_open THEN
         PERFORM public.fn_record_operational_alert('weekly-payout', v_key, 'MondayCloseCheckNotRunning', 'resolved', 'critical',
-          jsonb_build_object('union_id', u.id, 'period_end', e, 'last_checked_at', v_last, 'resolved_at', p_now, 'summary', 'The Monday close check is running again.'));
+          jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','union_id', u.id, 'period_end', e, 'last_checked_at', v_last, 'resolved_at', p_now, 'summary', 'The Monday close check is running again.'));
       END IF;
       CONTINUE;
     END IF;
     v_silent := v_silent + 1;
     CONTINUE WHEN v_open;
     PERFORM public.fn_record_operational_alert('weekly-payout', v_key, 'MondayCloseCheckNotRunning', 'firing', 'critical',
-      jsonb_build_object('union_id', u.id, 'period_end', e, 'last_checked_at', v_last,
+      jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','union_id', u.id, 'period_end', e, 'last_checked_at', v_last,
         'summary', format('The Monday close check for %s has not run%s. Job: weekly-close-check (pg_cron, :07 and :37).', u.name,
           CASE WHEN v_last IS NULL THEN ' this week' ELSE ' since ' || to_char(v_last AT TIME ZONE 'America/Chicago', 'Dy Mon FMDD FMHH12:MI AM') || ' Chicago Time' END)));
     PERFORM smarter_private.weekly_close_post(u.owner_id,
@@ -253,6 +253,10 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('ok', v_silent = 0, 'due', true, 'period_end', e, 'silent', v_silent);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_weekly_accounting_preflight_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_weekly_accounting_preflight_tick() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_accounting_overdue_invoice_reminder_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_accounting_overdue_invoice_reminder_tick() TO service_role;
 REVOKE ALL ON FUNCTION public.fn_weekly_close_check_ran(timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_weekly_close_check_ran(timestamptz) TO service_role;
 
