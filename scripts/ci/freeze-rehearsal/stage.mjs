@@ -210,7 +210,7 @@ export class Stage {
     return (await this.db.query(sql, values)).rows;
   }
   async startsIn(interval, chips = 'NULL') {
-    const sql = readFileSync(join(LOAD, 'start.sql'));
+    const sql = readFileSync(join(HERE, 'start.sql'));
     execFileSync('docker', [
       'exec', '-i', '-e', 'LD_PRELOAD=', '-e', `PGPASSWORD=${PASSWORD}`, this.database, 'psql', '-X', '-q', '-U', 'supabase_admin',
       '-d', 'postgres', '-v', `tournament='${TOURNAMENT}'`, '-v', `starts_in=${interval}`, '-v', `starting_chips=${chips}`,
