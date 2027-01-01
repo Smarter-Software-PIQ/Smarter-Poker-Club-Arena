@@ -93,7 +93,7 @@ describe('the live proof of the private match waiting page', () => {
       if (path.startsWith('private_seat_first_matches')) {
         expect(path).toContain('status=in.(open,cancelled)');
         const offset = Number(/offset=(\d+)/.exec(path)![1]);
-        return all.slice(offset, offset + 100);
+        return all.filter((_, i) => i >= offset && i < offset + 100);
       }
       return /id=in\.\(([^)]*)\)/
         .exec(path)![1]
