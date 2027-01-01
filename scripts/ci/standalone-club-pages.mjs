@@ -148,8 +148,16 @@ export async function signedInPage(browser, { session, origin, browserId, viewpo
   });
   const page = await context.newPage();
   await page.addLocatorHandler(termsWindow(page), () => acceptTerms(page));
+  // The server shows each account the tour once, the first time it opens the app,
+  // over whatever it was about to press. A new reserved account gets it too.
+  const tour = page.getByRole('dialog', { name: TOUR, exact: true });
+  await page.addLocatorHandler(tour, () =>
+    tour.getByRole('button', { name: 'Skip Tour', exact: true }).click()
+  );
   return page;
 }
+
+const TOUR = 'Poker Arena Tutorial';
 
 const TERMS = 'Terms Of Service';
 const termsWindow = (page) => page.getByRole('heading', { name: TERMS, exact: true });
@@ -237,10 +245,11 @@ export async function openOwnerPages({
         await page.waitForTimeout(1000);
         const text = await page.locator('body').innerText();
         loading = stillLoading(text);
-        // Reading a page does not set off the handler: only an action does.
+        // Reading a page does not set off signedInPage's handler: only an action
+        // does, and a click that is only tried is one. Agreeing here as well asked
+        // twice, and the second one waited for a window the first had closed.
         if (await termsWindow(page).isVisible()) {
-          await acceptTerms(page);
-          await termsWindow(page).waitFor({ state: 'hidden', timeout: 20_000 });
+          await page.locator('body').click({ trial: true, position: { x: 1, y: 1 } });
           last = null;
           continue;
         }

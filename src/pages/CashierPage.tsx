@@ -71,6 +71,7 @@ import {
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
 import { supabase } from '../lib/supabase';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import * as ownProfileMod from '../lib/ownProfile';
 import CashierClubSwitcher from '../components/club/CashierClubSwitcher';
 
@@ -728,7 +729,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       if (!isMounted.current || stale()) return;
 
       // PERF: Parallelize role + club data queries (was 4 sequential, now 2 parallel)
-      const [memberResult, clubResult, floatResult] = await Promise.all([
+      const [memberResult, clubResult, floatResult, detailsResult] = await Promise.all([
         // Query 1: user role
         retryFetch(
           () =>
@@ -746,7 +747,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           () =>
             supabase
               .from('clubs')
-              .select('name, union_id, settings')
+              .select('name, union_id')
               .eq('id', resolvedId)
               .maybeSingle()
               .then((r) => r),
@@ -766,6 +767,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
               .then((r) => r),
           { maxRetries: 2, isMountedRef: isMounted }
         ),
+        // Query 4: the club's settings, for its smallest cash out.
+        readClubPrivateDetails(resolvedId).then(
+          (data) => ({ data, error: null }),
+          (error: unknown) => ({ data: null, error })
+        ),
       ]);
       if (!isMounted.current || stale()) return;
 
@@ -779,6 +785,10 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       if (clubResult?.error) {
         failedRead = 'club';
         throw clubResult.error;
+      }
+      if (detailsResult.error) {
+        failedRead = 'club';
+        throw detailsResult.error;
       }
 
       memberAuthoritySnapshot.current = {
@@ -795,7 +805,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       setUserRole(role);
       setResolvedClubId(resolvedId || null);
       setClubName(clubResult?.data?.name || '');
-      setClubMinCashout(resolveMinCashoutFromSettings(clubResult?.data?.settings));
+      setClubMinCashout(resolveMinCashoutFromSettings(detailsResult.data?.settings));
       setContextError(null);
       // A row that does not exist is a float of zero. A row we could not READ
       // is unknown, and stays null so the pre-flight check below cannot refuse
@@ -839,7 +849,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
         } else {
           setIsUnionOwner(unionData?.owner_id === user.id);
           setClubMinCashout(
-            resolveMinCashoutFromSettings(clubResult?.data?.settings, unionData?.settings)
+            resolveMinCashoutFromSettings(detailsResult.data?.settings, unionData?.settings)
           );
         }
       } else {
