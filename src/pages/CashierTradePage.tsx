@@ -158,6 +158,7 @@ import { clubLevel, roleLabel, roleRank, type ClubRole } from '../types/clubRole
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
@@ -6563,9 +6564,7 @@ function CashierTradeWorkspace() {
             aria-controls={clubPickerListboxId}
             aria-label={`Open Another Club Cashier. Current Club: ${currentClubLabel}`}
           >
-            {currentClub?.logoUrl ? (
-              <img src={currentClub.logoUrl} alt="" className={styles.entityLogo} />
-            ) : null}
+            <ClubLogoImage src={currentClub?.logoUrl} className={styles.entityLogo} />
             <span className={styles.entityText}>
               <span className={styles.entityName}>{currentClubLabel}</span>
               <span
@@ -6987,9 +6986,7 @@ function CashierTradeWorkspace() {
                         }
                       }}
                     >
-                      {m.logoUrl ? (
-                        <img src={m.logoUrl} alt="" className={styles.entityLogo} />
-                      ) : null}
+                      <ClubLogoImage src={m.logoUrl} className={styles.entityLogo} />
                       <span className={styles.pickerName}>{titleCase(m.name)}</span>
                       <span className={styles.pickerBalance}>
                         {m.entityType === 'union'
