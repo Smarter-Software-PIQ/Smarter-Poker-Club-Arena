@@ -60,6 +60,9 @@
 #      load-bearing, which is why the view keeps `unresolved_seats` as its own
 #      bucket instead of defaulting an unknown seat to horse.
 #   H  the maintenance break suppresses a real human wait (CLAUDE.md 13 r6).
+#   P  every Spin number kept from a reading 15 minutes old pages nobody but
+#      SpinMetricsStale, and the same numbers on a fresh reading page on all
+#      ten rules (2026-12-31).
 #   I  a person past twice the promise with the fleet stalled fires the second
 #      arm of SpinFleetProducingNothing at 6m, silent at 4m.
 #
@@ -74,6 +77,8 @@ tests:
 - name: A delayed human arrival fires, and not before for:1m
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_oldest_wait_seconds
     values: 500x10
   - series: poker_spin_human_arrival_max_seconds
@@ -117,6 +122,8 @@ tests:
 - name: B horse-only idle boards never raise a human-stall alert
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -135,6 +142,8 @@ tests:
 - name: C just inside the ladder envelope is silent
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -152,6 +161,8 @@ tests:
 - name: D one second past the envelope pages after for:5m
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -216,6 +227,8 @@ tests:
 - name: E a missing envelope gauge cannot page on staleness alone
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -229,6 +242,8 @@ tests:
 - name: F a missing arrival gauge silences the human rule
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_oldest_wait_seconds
     values: 5000x20
   - series: poker_spin_seconds_since_last_start
@@ -244,6 +259,8 @@ tests:
 - name: G an unresolved seat is not a human wait
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -261,6 +278,8 @@ tests:
 - name: G2 the same shape with the seat counted as human does page
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -298,6 +317,8 @@ tests:
 - name: H the maintenance break suppresses a real human wait
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_oldest_wait_seconds
     values: 500x20
   - series: poker_spin_human_arrival_max_seconds
@@ -317,6 +338,8 @@ tests:
 - name: I a person past twice the promise with the fleet stalled pages the fleet rule
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_oldest_wait_seconds
     values: 900x20
   - series: poker_spin_human_arrival_max_seconds
@@ -381,6 +404,8 @@ tests:
 - name: J the 2026-11-11 11:19Z shape - stale last start, empty boards, nobody seated - is silent
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -398,6 +423,8 @@ tests:
 - name: K a seated board at exactly the envelope is silent
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x20
   - series: poker_spin_seconds_since_last_start
@@ -413,6 +440,8 @@ tests:
 - name: L past the envelope fires, then resolves when the board deals
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x40
   - series: poker_spin_unfilled_oldest_wait_seconds
@@ -476,6 +505,8 @@ tests:
 - name: M a post-park morning with freshly seated boards and a stale last start is silent
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_human_arrival_max_seconds
     values: 420x90
   - series: poker_spin_seconds_since_last_start
@@ -495,6 +526,8 @@ tests:
 - name: N the maintenance break suppresses the stall arm
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_unfilled_oldest_wait_seconds
     values: 9000x20
   - series: poker_spin_ladder_full_envelope_seconds
@@ -523,6 +556,8 @@ tests:
 - name: P1 repeated Spin seat-first booking refusals fire after for:2m with exact reason label
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_seat_first_booking_refused_total{reason="three_paid_seats_required"}
     values: 0 3 6 9 12 15 18 21
   alert_rule_test:
@@ -556,6 +591,8 @@ tests:
 - name: P2 isolated one-off booking refusals below 3 in 5m stay silent
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_seat_first_booking_refused_total{reason="other"}
     values: 0 1 2 2 2 2 2 2 2 2
   alert_rule_test:
@@ -565,6 +602,8 @@ tests:
 - name: P3 maintenance break suppresses SpinSeatFirstBookingRefusedRepeatedly
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_seat_first_booking_refused_total{reason="three_paid_seats_required"}
     values: 0 3 6 9 12 15 18 21
   - series: poker_maintenance_break_active
@@ -576,6 +615,8 @@ tests:
 - name: P4 SpinSeatFirstBookingRefusedRepeatedly auto-resolves once refusals stop
   interval: 1m
   input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x2000
   - series: poker_spin_seat_first_booking_refused_total{reason="three_paid_seats_required"}
     values: 0 4 8 12 12 12 12 12 12 12 12 12 12 12 12
   alert_rule_test:
@@ -658,3 +699,82 @@ tests:
   - eval_time: 45m
     alertname: HorseReserveHoldsEveryFreeHorse
     exp_alerts: []
+- name: P a reading kept from before the collector failed pages nobody, and its own alert says so
+  interval: 1m
+  input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 900+60x60
+  - series: poker_spin_human_oldest_wait_seconds
+    values: 5000x60
+  - series: poker_spin_human_arrival_max_seconds
+    values: 420x60
+  - series: poker_spin_unfilled_oldest_wait_seconds
+    values: 9000x60
+  - series: poker_spin_ladder_full_envelope_seconds
+    values: 8400x60
+  - series: poker_spin_seconds_since_last_start
+    values: 9000x60
+  - series: poker_spin_unfilled_past_window
+    values: 9x60
+  - series: poker_spin_unpaid_settlements
+    values: 1x60
+  - series: poker_spin_draw_booking_gaps
+    values: 1x60
+  - series: poker_spin_draw_unbooked
+    values: 1x60
+  - series: poker_spin_draw_fairness_drift
+    values: 1x60
+  - series: poker_spin_reveal_lag_p50_ms
+    values: 9000x60
+  - series: poker_spin_reserve_thin_clubs
+    values: 1x60
+  - series: poker_rake_attribution_gaps
+    values: 500x60
+  promql_expr_test:
+  - expr: count(ALERTS{alertstate="firing"})
+    eval_time: 50m
+    exp_samples:
+    - labels: '{}'
+      value: 1
+  - expr: count(ALERTS{alertname="SpinMetricsStale",alertstate="firing"})
+    eval_time: 50m
+    exp_samples:
+    - labels: '{}'
+      value: 1
+- name: P2 the same numbers on a fresh reading page on every rule
+  interval: 1m
+  input_series:
+  - series: poker_spin_metrics_stale_seconds
+    values: 30x60
+  - series: poker_spin_human_oldest_wait_seconds
+    values: 5000x60
+  - series: poker_spin_human_arrival_max_seconds
+    values: 420x60
+  - series: poker_spin_unfilled_oldest_wait_seconds
+    values: 9000x60
+  - series: poker_spin_ladder_full_envelope_seconds
+    values: 8400x60
+  - series: poker_spin_seconds_since_last_start
+    values: 9000x60
+  - series: poker_spin_unfilled_past_window
+    values: 9x60
+  - series: poker_spin_unpaid_settlements
+    values: 1x60
+  - series: poker_spin_draw_booking_gaps
+    values: 1x60
+  - series: poker_spin_draw_unbooked
+    values: 1x60
+  - series: poker_spin_draw_fairness_drift
+    values: 1x60
+  - series: poker_spin_reveal_lag_p50_ms
+    values: 9000x60
+  - series: poker_spin_reserve_thin_clubs
+    values: 1x60
+  - series: poker_rake_attribution_gaps
+    values: 500x60
+  promql_expr_test:
+  - expr: count(ALERTS{alertstate="firing"})
+    eval_time: 50m
+    exp_samples:
+    - labels: '{}'
+      value: 10

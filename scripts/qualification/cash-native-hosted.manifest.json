@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 164133,
-      "sha256": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639"
+      "bytes": 167634,
+      "sha256": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -7674,6 +7674,51 @@
         "current": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
         "previousBytes": 163568,
         "currentBytes": 164133
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fasterRuns_20261231": {
+    "reason": "Reviewed exact diff of the changes job of ci.yml: heavy-slots.mjs moves after the plan and reads the outputs of the classifier, tier and plan steps, and one step records when the job had its machine. No classification, output, admission condition, accounting step or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
+        "current": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "previousBytes": 164133,
+        "currentBytes": 164687
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "lightPullRequestsHeavyMergeGroups20261231": {
+    "reason": "Reviewed exact diff of ci.yml: the changes job gains the output light and the step mode, which starts only for a pull request while the repository variable MAIN_MERGE_QUEUE is on; the light rule sits beside the draft rule in the 14 held-back job conditions, accounting_postgres among them; the gates and the report excuse a skipped suite on a light run through LIGHT_DEFERRED; fixture-native-gate.mjs takes the same answer for the two runtime probes. With the variable unset light is empty and every condition and gate evaluates as before. No accounting step, matrix or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "current": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "previousBytes": 164687,
+        "currentBytes": 166471
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftRunHasItsOwnGroup_20270101": {
+    "reason": "Reviewed exact diff: ci.yml globalContext only. A draft pull request's run gets its own concurrency group (suffix -draft), with the comment that explains it. No accounting job, step, command, input or classifier flag differs in the projection.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "current": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4",
+        "previousBytes": 166471,
+        "currentBytes": 167634
       }
     ],
     "financialRecertification": false,

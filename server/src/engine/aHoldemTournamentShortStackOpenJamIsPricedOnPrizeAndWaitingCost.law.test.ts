@@ -76,6 +76,7 @@ const REMOTE = [900_000, 30_000, 25_000, 41_000, 22_000];
 beforeAll(async () => {
   enableBrainTelemetry();
   BASE = { ...(await productionDecideOpts()), telemetry: true, observeMind: false };
+  delete BASE[OPT];
   ON = { ...BASE, [OPT]: true };
 });
 

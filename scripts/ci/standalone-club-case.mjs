@@ -1,22 +1,21 @@
 // ONE STANDALONE CLUB FROM START TO FINISH (2026-12-31).
 // node scripts/ci/certify-rabbit-hunt.mjs --standalone-club
 //
-// Runs on the daily rabbit hunt certificate's own fixture: reserved accounts
-// and a private club outside every union, funded by its own opening grant.
+// Runs in one standing private club outside every union, with the same reserved
+// accounts every time, funded by the club's own opening grant and emptied at the
+// end of every run (standing-certification-club.mjs).
 // The owner opens a cash game and a tournament through the owner's own doors,
 // three players play both to the end and take their chips off the table, the
 // chips are counted to the cent, and the owner's screens open in a browser.
 // Each part records its own verdict, so a failed run names what failed.
 //
-// Not covered, because the fixture could never be retired afterwards: an
-// approved cashier Cash Out Request. It leaves the owner an agent wallet and a
-// request the retirement count reads as open forever. Taking a seat's chips
-// back to the player's wallet is what this proves.
+// What the owner can do besides (a player's cash out, high stakes, recurring
+// tournaments, images) is standalone-club-owner-case.mjs, run from here.
 import { randomUUID } from 'node:crypto';
 import { assertFixtureHands } from './cash-fixture-stop.mjs';
+import { standingRefusal } from './standing-certification-club.mjs';
 
 export const STANDALONE_ROLES = Object.freeze(['A', 'B', 'C']);
-export const STANDALONE_RETIREMENT_DOOR = 'fn_ca_retire_standalone_fixture';
 export const CASH_HANDS = 3;
 export const ENTRY_CENTS = 100;
 export const FEE_CENTS = 10;
@@ -32,23 +31,22 @@ export const cents = (value) => {
   return Math.round(n * 100);
 };
 
-/** Whether this run may start: null, or the reason it creates nothing. */
-export async function standaloneRefusal(svcRpc, now = new Date()) {
-  const door = await svcRpc(STANDALONE_RETIREMENT_DOOR, {
-    p_club_id: null,
-    p_reason: 'check availability',
-  });
-  if (door?.available !== true)
-    return 'the standalone fixture retirement door is not installed yet';
-  if ((await svcRpc('fn_platform_frozen', {})) !== false)
-    return 'the platform is frozen, or its freeze could not be read';
-  const hour = Number(
+export const chicagoHour = (now = new Date()) =>
+  Number(
     new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Chicago',
       hour: 'numeric',
       hourCycle: 'h23',
     }).format(now)
   );
+
+/** Whether this run may start: null, or the reason it creates nothing. */
+export async function standaloneRefusal(svcRpc, now = new Date()) {
+  const rules = await standingRefusal(svcRpc);
+  if (rules) return rules;
+  if ((await svcRpc('fn_platform_frozen', {})) !== false)
+    return 'the platform is frozen, or its freeze could not be read';
+  const hour = chicagoHour(now);
   // Tournaments start from 6:00 AM to 11:00 PM Chicago.
   return hour >= 6 && hour < 22 ? null : 'tournaments are closed at this hour (Chicago)';
 }
@@ -149,9 +147,11 @@ export function tournamentBooks({
   after,
   players = STANDALONE_ROLES.length,
   fee = FEE_CENTS,
+  guarantee = 0,
 }) {
   const total = (wallets) => Object.values(wallets).reduce((sum, chips) => sum + cents(chips), 0);
-  const pool = entrants.length * (ENTRY_CENTS - fee);
+  // The bank makes up what the entries leave short of a guarantee.
+  const pool = Math.max(entrants.length * (ENTRY_CENTS - fee), guarantee);
   const paid = entrants.reduce((sum, entrant) => sum + cents(entrant.prize ?? 0), 0);
   const winners = entrants.filter((entrant) => Number(entrant.position) === 1);
   return {
@@ -173,7 +173,7 @@ export function tournamentBooks({
 }
 
 /** Every reserved player answers its own turn, over its own connection, until stopped. */
-function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
+export function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
   const sockets = [];
   const hands = [];
   let stopped = false;
@@ -215,13 +215,22 @@ function play({ tableId, players, engine, patch, actions, beforeAct = async () =
         if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
         if (!(await beforeAct(hands))) return;
         for (const action of actions) {
-          if (stopped) return;
-          const answer = await engine(who.token, '/action', {
-            tableId,
-            action,
-            actionContext: context,
-            idempotencyKey: randomUUID(),
-          });
+          // The engine takes one action from a player each quarter second, and answers
+          // 429 for "not processed, ask again". The app does, with the same key. Until
+          // 2027-01-01 this player fell silent instead: whoever closed one street and
+          // opened the next lost a whole turn, and the 11:04 run of that day its game.
+          const idempotencyKey = randomUUID();
+          let answer;
+          do {
+            if (stopped || state.action_context !== context) return;
+            answer = await engine(who.token, '/action', {
+              tableId,
+              action,
+              actionContext: context,
+              idempotencyKey,
+            });
+            if (answer.status === 429) await new Promise((done) => setTimeout(done, 300));
+          } while (answer.status === 429);
           if (answer.body?.success) return;
         }
       } catch (error) {
@@ -248,11 +257,27 @@ function play({ tableId, players, engine, patch, actions, beforeAct = async () =
   };
 }
 
+/**
+ * The rest of what an owner runs the club from: name, address and the page's
+ * own heading. Diamond Spins and Promotions are the two a union could have
+ * kept to itself.
+ */
+export const OWNER_SCREENS = Object.freeze([
+  ['Tournaments', '/tournaments', 'Tournaments'],
+  ['Table Management', '/table-management', 'Table Management'],
+  ['Add Table', '/create-table', 'Add Table'],
+  ['Club Settings', '/settings', 'Club Settings'],
+  ['the Cashier', '/cashier', 'Cashier'],
+  ['Promotions', '/promotions', 'Promotions'],
+  ['Diamond Spins', '/diamond-games', 'Diamond Spins'],
+]);
+
 export async function runStandaloneClubCase({
   tableId,
   clubId,
   clubName,
   players,
+  closer,
   stop,
   svc,
   svcRpc,
@@ -263,7 +288,10 @@ export async function runStandaloneClubCase({
   origin,
   browserId,
   buyIn,
-  onTournament,
+  ownerApi,
+  publicBase,
+  request,
+  removePictures,
 }) {
   const { default: patch } = await import('fast-json-patch');
   const seated = ['A', 'B'];
@@ -301,6 +329,16 @@ export async function runStandaloneClubCase({
     }
   };
 
+  const inABrowser = async (run) => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch();
+    try {
+      return await run(browser);
+    } finally {
+      await browser.close();
+    }
+  };
+
   const readEvent = (id) =>
     one(
       `tournaments?id=eq.${id}&select=status,club_id,union_id,authorized_to_register,prize_pool,total_rake,ended_at`
@@ -313,7 +351,6 @@ export async function runStandaloneClubCase({
       p_actor_id: players.owner.userId,
     });
     const id = created.body?.tournament_id;
-    if (id) onTournament(id);
     const opened = id ? await readEvent(id) : null;
     step(
       `${name}: the owner created it with no approval step`,
@@ -330,8 +367,29 @@ export async function runStandaloneClubCase({
     );
     return id;
   };
+  // Every player registers; their wallets after paying, or null when one was refused.
+  const enter = async (name, id) => {
+    const start = await wallets(STANDALONE_ROLES);
+    const refused = {};
+    for (const role of STANDALONE_ROLES) {
+      const entry = await rpc(players[role].token, 'fn_register_for_tournament_request', {
+        p_tournament_id: id,
+        p_request_id: randomUUID(),
+      });
+      if (entry.body?.ok !== true)
+        refused[role] = entry.body?.reason ?? entry.body?.message ?? entry.status;
+    }
+    const before = await wallets(STANDALONE_ROLES);
+    step(
+      `${name}: three players registered and each paid one entry`,
+      !Object.keys(refused).length &&
+        STANDALONE_ROLES.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS),
+      { refused, start, before }
+    );
+    return Object.keys(refused).length ? null : before;
+  };
   // Started by the engine, played out, and the whole pool paid.
-  const playToTheEnd = async (name, id, roles, fee, before) => {
+  const playToTheEnd = async (name, id, roles, fee, before, guarantee = 0) => {
     const felt = await until(
       'the engine to start the tournament',
       async () => {
@@ -383,6 +441,7 @@ export async function runStandaloneClubCase({
           before,
           players: roles.length,
           fee,
+          guarantee,
           after: await wallets(roles),
         });
         return books.ok;
@@ -391,6 +450,13 @@ export async function runStandaloneClubCase({
     ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
     step(`${name}: it paid the whole pool to one winner`, books.ok, books);
   };
+
+  // First, while a table is open: somebody signed in who is in no club of this run.
+  await part('another club', async () => {
+    const { runIsolationCase } = await import('./standalone-club-isolation-case.mjs');
+    const outsider = await closer();
+    await runIsolationCase({ clubId, outsider, owner: players.owner, svc, rpc, request, step });
+  });
 
   await part('cash game', async () => {
     const table = await one(
@@ -468,29 +534,34 @@ export async function runStandaloneClubCase({
     step('cash game: both players cashed out and every chip is accounted for', books?.ok, books);
   });
 
+  // Loaded here because that file counts its chips with this one's own cents().
+  const { runStandaloneOwnerCases } = await import('./standalone-club-owner-case.mjs');
+  await runStandaloneOwnerCases({
+    clubId,
+    players,
+    svc,
+    rpc,
+    part,
+    step,
+    one,
+    wallets,
+    publicBase,
+    sleep,
+    until,
+    enter,
+    playToTheEnd,
+    owner: {
+      ...ownerApi(players.owner.token),
+      closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+    },
+  });
+
   await part('tournament', async () => {
     const id = await createEvent('tournament', standaloneTournament());
     if (!id) return;
 
-    const start = await wallets(STANDALONE_ROLES);
-    const refused = {};
-    for (const role of STANDALONE_ROLES) {
-      const entry = await rpc(players[role].token, 'fn_register_for_tournament_request', {
-        p_tournament_id: id,
-        p_request_id: randomUUID(),
-      });
-      if (entry.body?.ok !== true)
-        refused[role] = entry.body?.reason ?? entry.body?.message ?? entry.status;
-    }
-    const before = await wallets(STANDALONE_ROLES);
-    step(
-      'tournament: three players registered and each paid one entry',
-      !Object.keys(refused).length &&
-        STANDALONE_ROLES.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS),
-      { refused, start, before }
-    );
-    if (Object.keys(refused).length) return;
-
+    const before = await enter('tournament', id);
+    if (!before) return;
     await playToTheEnd('tournament', id, STANDALONE_ROLES, FEE_CENTS, before);
   });
 
@@ -547,56 +618,89 @@ export async function runStandaloneClubCase({
       );
     });
 
-  await part('owner screens', async () => {
-    const vault = await svc(`club_diamond_wallets?club_id=eq.${clubId}&select=club_id`);
-    step(
-      'owner screens: this club has never held a Diamond',
-      Array.isArray(vault) && vault.length === 0,
-      vault
-    );
-    const { chromium } = await import('playwright');
-    const browser = await chromium.launch();
-    try {
-      const { owner } = players;
-      const ctx = await browser.newContext({
-        viewport: { width: 393, height: 852 },
-        storageState: {
-          cookies: [],
-          origins: [
-            {
-              origin,
-              localStorage: [
-                { name: 'ca_device_id', value: browserId(owner.userId) },
-                {
-                  name: 'smarter-poker-auth',
-                  value: JSON.stringify({
-                    access_token: owner.token,
-                    refresh_token: owner.refresh,
-                    token_type: 'bearer',
-                    expires_in: 3600,
-                    expires_at: Math.floor(Date.now() / 1000) + 3600,
-                    user: owner.user,
-                  }),
-                },
-                { name: 'club_arena_welcome_accepted', value: 'true' },
-              ],
-            },
-          ],
-        },
-      });
-      const page = await ctx.newPage();
-      await page.addLocatorHandler(
-        page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
-        async () => {
-          await page
-            .getByRole('checkbox', {
-              name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
-              exact: true,
-            })
-            .check();
-          await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+  if (!unknown) {
+    const { runClosingCase } = await import('./standalone-club-close-case.mjs');
+    const openClub = ({ owner, name, description }) =>
+      inABrowser(async (browser) => {
+        const { signedInPage } = await import('./standalone-club-pages.mjs');
+        const { createClubThroughTheScreens, takePicturesOff } =
+          await import('./standalone-club-create-case.mjs');
+        const page = await signedInPage(browser, { session: owner, origin, browserId });
+        try {
+          return await createClubThroughTheScreens({
+            page,
+            origin,
+            svc,
+            ownerId: owner.userId,
+            name,
+            description,
+          });
+        } finally {
+          // The pictures go as soon as they have been seen, so none is kept per run.
+          const mine = await svc(
+            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=id,logo_url,card_image_url`
+          );
+          if (Array.isArray(mine))
+            for (const club of mine)
+              await takePicturesOff({ club, owner: ownerApi(owner.token), remove: removePictures });
         }
-      );
+      });
+    await runClosingCase({
+      closer,
+      players,
+      svc,
+      rpc,
+      engine,
+      part,
+      step,
+      one,
+      until,
+      sleep,
+      openClub,
+    });
+  }
+
+  await part('roles', async () => {
+    const { runStandaloneRoleCases } = await import('./standalone-club-roles-case.mjs');
+    await runStandaloneRoleCases({
+      clubId,
+      clubName,
+      players,
+      svc,
+      rpc,
+      part,
+      step,
+      closeGame: (ownerToken, id) => closeEvent({ svc, rpc, ownerToken, id, kind: 'table' }),
+      openPages: (session) =>
+        inABrowser(async (browser) => {
+          const { openOwnerPages, playerPageProblems, signedInPage } =
+            await import('./standalone-club-pages.mjs');
+          const opened = await openOwnerPages({
+            page: await signedInPage(browser, { session, origin, browserId }),
+            origin,
+            clubId,
+            ids: { clubId, userId: players.C.userId, tableId, gameType: 'nlh' },
+            judge: playerPageProblems,
+          });
+          return opened
+            .filter(({ problems }) => problems.length)
+            .map(({ name, problems }) => ({ name: name || '/', problems }));
+        }),
+    });
+  });
+
+  const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
+  await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
+
+  await part('messenger chips', async () => {
+    const { runMessengerChipsCase } = await import('./standalone-club-messenger-case.mjs');
+    await runMessengerChipsCase({ clubId, players, svc, rpc, step });
+  });
+
+  await part('owner screens', async () => {
+    await inABrowser(async (browser) => {
+      const { openOwnerPages, signedInPage } = await import('./standalone-club-pages.mjs');
+      const page = await signedInPage(browser, { session: players.owner, origin, browserId });
       const opens = async (name, path, sign) => {
         await page.goto(`${origin}/hub/club-arena/clubs/${clubId}${path}`, {
           waitUntil: 'domcontentloaded',
@@ -619,24 +723,48 @@ export async function runStandaloneClubCase({
         '/financials',
         page.getByLabel('Verified Club Financial Summary', { exact: true })
       );
-    } finally {
-      await browser.close();
-    }
+      for (const [name, path, title] of OWNER_SCREENS)
+        await opens(name, path, page.getByRole('heading', { name: title, exact: true }).first());
+      const pages = await openOwnerPages({
+        page,
+        origin,
+        clubId,
+        ids: { clubId, userId: players.A.userId, tableId, gameType: 'nlh' },
+        log: (name, seen) => console.log('[club-page]', name, JSON.stringify(seen)),
+      });
+      const wrong = pages.filter((opened) => opened.problems.length);
+      step(
+        `owner screens: all ${pages.length} pages of the club opened without a fault`,
+        !wrong.length,
+        wrong.map(({ name, problems }) => ({ name, problems }))
+      );
+
+      const { createGamesThroughTheScreens } = await import('./standalone-club-create-case.mjs');
+      await createGamesThroughTheScreens({
+        page: await signedInPage(browser, { session: players.owner, origin, browserId }),
+        origin,
+        clubId,
+        svc,
+        part,
+        step,
+        close: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+      });
+    });
   });
   return { unknown };
 }
 
-/** The owner closes one event through the game manager's own command. */
-async function closeEvent({ svc, rpc, ownerToken, id }) {
+/** The owner closes one event or cash game through the game manager's own command. */
+export async function closeEvent({ svc, rpc, ownerToken, id, kind = 'tournament' }) {
   const version = (
     await svc(
-      `managed_game_contract_versions?game_kind=eq.tournament&game_id=eq.${id}` +
+      `managed_game_contract_versions?game_kind=eq.${kind}&game_id=eq.${id}` +
         '&select=version&order=version.desc&limit=1'
     )
   )?.[0]?.version;
   return rpc(ownerToken, 'fn_execute_managed_game_command', {
     p_command_id: randomUUID(),
-    p_kind: 'tournament',
+    p_kind: kind,
     p_game_id: id,
     p_action: 'close',
     p_expected_version: version ?? 1,
@@ -645,7 +773,7 @@ async function closeEvent({ svc, rpc, ownerToken, id }) {
 }
 
 /**
- * Before the club is settled: an event nobody could finish is closed by its
+ * Before the club is emptied: an event nobody could finish is closed by its
  * owner (which refunds its entries), a running one is given time to end, and
  * the finished event's chairs are given time to empty.
  */

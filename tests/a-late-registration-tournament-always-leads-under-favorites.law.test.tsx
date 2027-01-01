@@ -25,6 +25,7 @@ import {
   isStartingSoonTournament,
   prioritizeTournamentFavorites,
   runningLast,
+  withinAllTabCap,
 } from '../src/components/lobby/tournamentFavoriteOrder';
 import {
   cashEntry,
@@ -183,7 +184,7 @@ afterEach(() => {
 });
 
 describe('late registration tournaments always lead the game lobby under favorites', () => {
-  it('ranks locked pins (35K & 100 Bounty), then floating favorites, then late-reg in time order, then starting-soon in time order, then registering/cash, and closed running last', () => {
+  it('ranks floating favorites, then late-reg in time order, then starting-soon in time order, then the rest with a featured event in its own place, and closed running last', () => {
     const pinned35k = mtt('nightly-35k', {
       is_pinned: true,
       buy_in_amount: 35,
@@ -227,9 +228,9 @@ describe('late registration tournaments always lead the game lobby under favorit
       prioritizeTournamentFavorites(
         [
           closed,
+          cashRow,
           registeringLaterHighBuyIn,
           startingSoonLater,
-          cashRow,
           startingSoon15,
           lateRegLater,
           lateRegEarlier,
@@ -241,15 +242,15 @@ describe('late registration tournaments always lead the game lobby under favorit
       )
     );
     expect(ordered.map((e) => e.id)).toEqual([
-      'nightly-35k',
-      '100-chip-mystery-bounty',
       'favorite-sng',
       'late-reg-earlier',
       'late-reg-later',
       'afternoon-deep-stack-15',
       'starting-soon-50m',
-      'registering-later-high',
       'cash-table',
+      'registering-later-high',
+      'nightly-35k',
+      '100-chip-mystery-bounty',
       'running-closed',
     ]);
   });
@@ -297,12 +298,12 @@ describe('late registration tournaments always lead the game lobby under favorit
       { category: 'MTT' }
     );
     expectBothLayouts([
-      '100-chip-bounty',
-      'nightly-35k',
       'late-reg-sat',
       'afternoon-deep-stack-15',
       'tomorrow-200-deep',
+      '100-chip-bounty',
       'later-40-bounty',
+      'nightly-35k',
       'midday-running',
     ]);
   });
@@ -314,16 +315,16 @@ describe('late registration tournaments always lead the game lobby under favorit
     const lateReg = liveLateRegMtt('late-reg-live');
     const pinned = mtt('pinned-today', { is_pinned: true, startsInMs: 180 * MINUTE });
 
-    const selected = prioritizeTournamentFavorites(
-      [...registering, lateReg, pinned],
-      new Set()
-    ).slice(0, 10);
-    expect(selected[0].id).toBe('pinned-today');
-    expect(selected[1].id).toBe('late-reg-live');
-    expect(selected).toHaveLength(10);
+    const selected = withinAllTabCap(
+      prioritizeTournamentFavorites([...registering, lateReg, pinned], new Set()),
+      10
+    );
+    expect(selected[0].id).toBe('late-reg-live');
+    // Beyond the cap and still shown, in its own place on the clock.
+    expect(selected.at(-1)?.id).toBe('pinned-today');
   });
 
-  it('renders late-reg MTT at the top of ALL and MTT lobbies under pins, even with a buy-in sort', () => {
+  it('renders late-reg MTT at the top of ALL and MTT lobbies, above a featured event, even with a buy-in sort', () => {
     localStorage.setItem(
       `ca_player_preference:guest:lobby:headingSort:MTT:${CLUB_ID}`,
       JSON.stringify({ key: 'buyin', dir: 'desc', chosen: true })
@@ -334,7 +335,7 @@ describe('late registration tournaments always lead the game lobby under favorit
     const closedHuge = closedRunningMtt('closed-huge', { buy_in_amount: 1000 });
 
     renderBoard([regExpensive, closedHuge, lateRegCheap, pinned], { category: 'MTT' });
-    expectBothLayouts(['pinned', 'late-reg-cheap', 'reg-expensive', 'closed-huge']);
+    expectBothLayouts(['late-reg-cheap', 'reg-expensive', 'pinned', 'closed-huge']);
   });
 
   it('renders late-reg MTT at the top of ALL above registering MTTs and cash games', () => {
@@ -405,10 +406,16 @@ describe('late registration tournaments always lead the game lobby under favorit
     const table = readFileSync('src/components/lobby/LobbyTable.tsx', 'utf8');
     const order = readFileSync('src/components/lobby/tournamentFavoriteOrder.ts', 'utf8');
 
-    const openFirstBody = sliceBlockAfter(page, 'function tournamentOpenFirst(');
-    expect(openFirstBody).toContain('tournamentStatus(');
-    expect(openFirstBody).toContain("if (key === 'late_reg') return 0;");
-    expect(openFirstBody).toContain("if (key === 'starting_soon') return 1;");
+    // The page's own phase comparator (`tournamentOpenFirst`) was replaced on
+    // 2027-01-01 by the shared start order, which judges late registration
+    // from the entry window, never from the raw status string.
+    expect(page).not.toContain('function tournamentOpenFirst(');
+    expect(page).toContain('tournamentStartOrderKey(');
+    const shared = readFileSync('src/lib/tournamentStartOrder.ts', 'utf8');
+    expect(shared).toContain(
+      'const lateRegOpen = underWay && tournamentEntryWindowOpen(row, now);'
+    );
+    expect(sliceBlockAfter(shared, 'function tier(')).toContain('if (key.lateRegOpen) return 0;');
     expect(page).toContain(
       "const tournSortKey =\n      gameType === 'ALL' && viewPrefs.sortByTab.ALL == null ? 'recommended' : sortKey;"
     );

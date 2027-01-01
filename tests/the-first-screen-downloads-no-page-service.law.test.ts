@@ -6,8 +6,12 @@
  * converter, and IdentityDNA took the achievements catalog to record a login.
  * With them the initial load reached its 320kB limit on main, and from then on
  * unrelated pull requests failed for a kilobyte they had not added.
+ *
+ * 2026-12-31: the union pages' service, the training service, the club operations tools and the
+ * confirm and sign-up windows left it too, 24 kB in all. How the two windows behave before they
+ * arrive is tests/a-question-waits-for-its-window.law.test.tsx.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -47,9 +51,39 @@ describe('the first screen downloads no page service', () => {
     expect(identity).toContain("import('../services/AchievementTriggerService')");
   });
 
+  it('code on every page asks for a service when it needs it', () => {
+    for (const [file, late] of [
+      ['src/stores/useUnionStore.ts', 'services/UnionService'],
+      ['src/components/navigation/ArenaSectionRail.tsx', 'services/UnionService'],
+      ['src/stores/useArenaStore.ts', 'services/ArenaTrainingController'],
+      ['src/components/navigation/ClubOperationsRail.tsx', 'config/clubOperationsNavigation'],
+      ['src/components/common/confirmDialog.tsx', './ConfirmModal'],
+      ['src/App.tsx', './components/tournament/signUpDialog'],
+    ])
+      expect(
+        loadedWith(read(file)).filter((m) => m.endsWith(late)),
+        file
+      ).toEqual([]);
+    expect(loadedWith(read('src/config/clubOperationRoutes.ts'))).toEqual([]);
+    expect(loadedWith(read('src/config/arenaTrainingLevels.ts'))).toEqual([]);
+  });
+
   it('the entry list no longer excuses them', () => {
-    const allowed = JSON.parse(read('scripts/ci/entry-chunk-baseline.json')).modules as string[];
+    // The gate reads the base and every fragment, so a fragment can excuse one as well.
+    const allowed = [
+      'entry-chunk-baseline.json',
+      ...readdirSync(join(__dirname, '../scripts/ci/entry-chunk.d'))
+        .filter((name) => name.endsWith('.json'))
+        .map((name) => `entry-chunk.d/${name}`),
+    ].flatMap((file) => JSON.parse(read(`scripts/ci/${file}`)).modules as string[]);
     for (const gone of [
+      'src/components/common/ConfirmModal.tsx',
+      'src/components/console/SpadeConsole.tsx',
+      'src/components/tournament/signUpDialog.tsx',
+      'src/config/clubOperationsNavigation.ts',
+      'src/services/ArenaTrainingController.ts',
+      'src/services/UnionApiService.ts',
+      'src/services/UnionService.ts',
       'src/services/ClubRosterService.ts',
       'src/services/AchievementService.ts',
       'src/services/AchievementTriggerService.ts',

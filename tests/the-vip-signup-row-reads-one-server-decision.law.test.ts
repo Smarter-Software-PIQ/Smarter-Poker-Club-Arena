@@ -131,7 +131,7 @@ describe('3. the words are the shared contract (World Hub VipSignupMenuRow says 
     ]);
     expect(w('regular', 2000)).toEqual([
       'Sign Up For VIP',
-      '20 Promo Chips And 500 Diamonds Every Month',
+      '25 Promo Chips And 500 Diamonds Every Month',
       '$20/Month',
     ]);
     expect(w('update_card', null)).toEqual([

@@ -1,0 +1,31 @@
+-- Production's own triggers on the chair, the member and the bank (pg_get_triggerdef), for the functions above.
+CREATE TRIGGER trg_membership_starts_with_zero_chips BEFORE INSERT ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_membership_starts_with_zero_chips();
+CREATE TRIGGER member_rakeback_explicit_guard BEFORE INSERT OR UPDATE OF player_rakeback_pct, player_rakeback_explicit ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_member_rakeback_explicit_guard();
+CREATE TRIGGER trg_club_members_audit_chip_movement AFTER UPDATE OF chip_balance ON public.club_members FOR EACH ROW WHEN (old.chip_balance IS DISTINCT FROM new.chip_balance) EXECUTE FUNCTION public.fn_club_members_ledger_writer();
+CREATE TRIGGER trg_ca_autoledger AFTER UPDATE OF promo_balance ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_ca_autoledger('promo_balance=promo_wallet');
+CREATE TRIGGER trg_club_members_guard_lifecycle_write BEFORE UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_guard_membership_lifecycle_write();
+CREATE TRIGGER trg_club_members_human_user_club_only BEFORE INSERT OR UPDATE OF club_id, user_id, is_bot ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_ca_reject_automated_user_club_row();
+CREATE TRIGGER trg_club_members_require_explicit_join BEFORE INSERT ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_require_explicit_club_membership_source();
+CREATE TRIGGER capture_club_messenger_admission AFTER INSERT OR UPDATE OF status, is_active, membership_lifecycle_status, agent_id ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_capture_club_messenger_admission();
+CREATE TRIGGER zz_freeze_guard BEFORE INSERT OR DELETE OR UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_refuse_while_frozen('chip_balance');
+CREATE TRIGGER zzzz_horse_split_late_credit_returns_to_bank AFTER UPDATE OF chip_balance ON public.club_members FOR EACH ROW WHEN (new.membership_lifecycle_status = 'departed' AND new.chip_balance > old.chip_balance) EXECUTE FUNCTION public.fn_ca_horse_split_return_late_credit();
+CREATE TRIGGER trg_ca_autoledger AFTER INSERT OR UPDATE OF chip_treasury, chip_pool, promo_balance, insurance_balance ON public.clubs FOR EACH ROW EXECUTE FUNCTION public.fn_ca_autoledger('chip_treasury=club_treasury', 'chip_pool=club_treasury', 'promo_balance=promo_wallet', 'insurance_balance=insurance_bank');
+CREATE TRIGGER zz_restriction_transfer_guard BEFORE INSERT ON public.chip_transactions FOR EACH ROW EXECUTE FUNCTION public.fn_ca_refuse_restricted_transfer();
+CREATE TRIGGER trg_table_seats_human_user_club_only BEFORE INSERT OR UPDATE OF table_id, user_id, left_at ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_ca_reject_automated_user_club_row();
+CREATE TRIGGER trg_table_seats_stamp_club BEFORE INSERT OR UPDATE ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_stamp_seat_club();
+CREATE CONSTRAINT TRIGGER zz_close_session_when_seat_vacated AFTER UPDATE OF left_at ON public.table_seats DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.trg_fn_close_session_when_seat_vacated();
+CREATE TRIGGER zz_freeze_guard BEFORE INSERT OR DELETE OR UPDATE ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_refuse_while_frozen('stack', 'left_at', 'sit_out_at');
+CREATE TRIGGER zz_note_human_seat_seen AFTER INSERT OR DELETE OR UPDATE OF leave_pending, is_sitting_out ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_note_human_seat_seen();
+CREATE TRIGGER zzz_stamp_seat_occupancy BEFORE INSERT OR UPDATE ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_stamp_seat_occupancy();
+CREATE TRIGGER zzzzzz_horse_roster_seat_guard BEFORE INSERT OR UPDATE OF user_id, table_id, left_at ON public.table_seats FOR EACH ROW WHEN (new.left_at IS NULL) EXECUTE FUNCTION public.fn_ca_horse_roster_seat_guard();
+CREATE TRIGGER trg_club_enters_a_union_empty BEFORE INSERT OR UPDATE ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_club_enters_union_empty();
+CREATE TRIGGER trg_club_members_bot_follows_horse BEFORE INSERT OR UPDATE OF user_id, is_bot ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_club_members_bot_follows_horse();
+-- Production's own rules on these rows (pg_get_constraintdef). The first refused every borrowed Horse until the full-schema rehearsal was read.
+ALTER TABLE public.club_members ADD CONSTRAINT club_members_bot_house_only CHECK (((NOT COALESCE(is_bot, false)) OR public.fn_ca_house_board_allows_automation(club_id)));
+ALTER TABLE public.club_members ADD CONSTRAINT club_members_chip_balance_nonneg CHECK ((chip_balance >= (0)::numeric));
+ALTER TABLE public.club_members ADD CONSTRAINT club_members_membership_lifecycle_check CHECK ((membership_lifecycle_status = ANY (ARRAY['active'::text, 'departed'::text])));
+ALTER TABLE public.clubs ADD CONSTRAINT clubs_chip_treasury_nonneg CHECK ((chip_treasury >= (0)::numeric));
+ALTER TABLE public.seat_departure_requests ADD CONSTRAINT seat_departure_requests_leave_mode_check CHECK ((leave_mode = ANY (ARRAY['voluntary'::text, 'forced'::text])));
+ALTER TABLE public.hand_wallet_return_pending ADD CONSTRAINT hand_wallet_return_pending_kind_check CHECK ((kind = ANY (ARRAY['deleted_player_wallet'::text, 'deleted_agent_wallet'::text, 'horse_split_late_credit'::text])));
+ALTER TABLE public.ca_horse_club_split_late_returns ADD CONSTRAINT ca_horse_club_split_late_returns_amount_check CHECK ((amount > (0)::numeric));
+ALTER TABLE public.table_seats ADD CONSTRAINT table_seats_stack_nonneg CHECK ((stack >= (0)::numeric));

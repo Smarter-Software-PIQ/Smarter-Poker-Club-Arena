@@ -54,7 +54,8 @@ const IncomingCallAlertHost = lazyWithRetry(
 );
 import UnionSkinGuard from './components/common/UnionSkinGuard';
 import LastClubTracker from './components/common/LastClubTracker';
-import WaitlistBanner from './components/common/WaitlistBanner';
+// Out of the entry chunk; it mounts together with the listener it shows.
+const WaitlistBanner = lazyWithRetry(() => import('./components/common/WaitlistBanner'));
 
 // Intro Video — lazy-loaded (only shown once per session, not needed for initial paint)
 const IntroVideo = lazyWithRetry(() => import('./components/IntroVideo'));
@@ -79,7 +80,9 @@ const ConnectionStatusBar = lazyWithRetry(() => import('./components/ConnectionS
 import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
-import { SignUpHost } from './components/tournament/signUpDialog';
+const SignUpHost = lazyWithRetry(() =>
+  import('./components/tournament/signUpDialog').then((m) => ({ default: m.SignUpHost }))
+);
 const MaintenanceBreakDialogHost = lazyWithRetry(() =>
   import('./components/tournament/maintenanceBreakDialog').then((m) => ({
     default: m.MaintenanceBreakDialogHost,
@@ -127,6 +130,9 @@ const MaintenanceClockSync = lazyWithRetry(
    when no table, unsaved work or cashier step can be lost. Lazy: nothing in
    it is needed for first paint. */
 const NewVersionBanner = lazyWithRetry(() => import('./components/common/NewVersionBanner'));
+const LiveWaitlistWarmupStrip = lazyWithRetry(
+  () => import('./components/common/LiveWaitlistWarmupStrip')
+);
 const PushSubscriptionSync = lazyWithRetry(
   () => import('./components/notifications/PushSubscriptionSync')
 );
@@ -757,7 +763,9 @@ function FullApp() {
           goes through useTournamentRegistration, which awaits this imperatively,
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
-        <SignUpHost />
+        <Suspense fallback={null}>
+          <SignUpHost />
+        </Suspense>
         <Suspense fallback={null}>
           <MaintenanceBreakDialogHost />
         </Suspense>
@@ -796,6 +804,9 @@ function FullApp() {
         <Suspense fallback={null}>
           <NewVersionBanner />
         </Suspense>
+        <Suspense fallback={null}>
+          <LiveWaitlistWarmupStrip />
+        </Suspense>
         {/* Accessibility: Skip to main content link */}
         <a href="#main-content" className="skip-link">
           Skip To Main Content
@@ -821,6 +832,8 @@ function FullApp() {
             </Suspense>
           )}
           <Suspense fallback={null}>
+            {/* One boundary: the banner is subscribed before the listener can speak. */}
+            <WaitlistBanner playing={playing} />
             <GlobalWaitlistListener />
           </Suspense>
           <Suspense fallback={null}>
@@ -829,7 +842,6 @@ function FullApp() {
           <Suspense fallback={null}>
             <IncomingCallAlertHost />
           </Suspense>
-          <WaitlistBanner playing={playing} />
           {/* Offline Banner — subtle amber bar, only for navigator.onLine === false.
               2026-09-04 (disconnect audit item 7): NOT over a table. Dan: "all
               disconnection, reconnecting messages should be on the table, not
@@ -848,8 +860,8 @@ function FullApp() {
                 left: 0,
                 right: 0,
                 zIndex: 9999,
-                background: 'linear-gradient(135deg, #92400e 0%, #78350f 100%)',
-                color: '#fbbf24',
+                background: 'linear-gradient(135deg, #3a0d14 0%, #26070c 100%)',
+                color: '#ff8a93',
                 textAlign: 'center',
                 padding: '6px 16px',
                 fontSize: '0.75rem',

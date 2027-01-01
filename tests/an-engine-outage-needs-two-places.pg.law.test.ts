@@ -12,7 +12,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { migrationCorpus } from './helpers/migrationCorpus';
@@ -22,18 +22,14 @@ import {
   scratchPostgresSocket,
   showServerLogWhenStartFails,
 } from './helpers/scratchPostgres';
+import { postgresBin } from './helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '..');
 const DIR = join(ROOT, 'supabase/migrations');
 const FILE = '20261225162512_an_engine_outage_needs_two_places_that_cannot_reach_it.sql';
 const SQL = readFileSync(join(DIR, FILE), 'utf8');
 const PROBE = join(ROOT, 'operations/ops-mac/engine_second_probe.py');
-const PG_BIN = [
-  process.env.PG_BIN,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-].find((d) => d && existsSync(join(d, 'postgres')));
+const PG_BIN = postgresBin();
 
 /** What the migration reads and calls, in the smallest form that records it. */
 const WORLD = `

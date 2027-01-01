@@ -635,9 +635,9 @@ pre {
 }
 
 .badge-gold {
-  background: rgba(255, 215, 0, 0.15);
-  color: var(--warning-gold);
-  border: 1px solid var(--warning-gold);
+  background: rgba(134, 218, 255, 0.15);
+  color: #86daff;
+  border: 1px solid #86daff;
 }
 
 .badge-vip {
@@ -964,7 +964,7 @@ textarea:focus-visible,
   *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 

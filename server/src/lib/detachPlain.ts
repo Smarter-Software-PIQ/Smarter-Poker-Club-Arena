@@ -13,7 +13,12 @@
  * still refuses functions and symbols. Two differences, neither of which these
  * records have: an object reachable twice is copied twice, and a named property
  * on an array is not copied.
+ *
+ * A value kept immutable (lib/keptImmutable.ts) is its own copy: it is frozen
+ * all the way down, so no later mutation exists for a copy to be safe from.
  */
+import { keptImmutable } from './keptImmutable.js';
+
 const MAX_DEPTH = 64;
 
 class TooDeep extends Error {}
@@ -24,6 +29,7 @@ function copy(value: unknown, depth: number): unknown {
     return value;
   }
   if (depth > MAX_DEPTH) throw new TooDeep();
+  if (keptImmutable(value) !== undefined) return value;
   if (Array.isArray(value)) {
     const length = value.length;
     const out: unknown[] = [];

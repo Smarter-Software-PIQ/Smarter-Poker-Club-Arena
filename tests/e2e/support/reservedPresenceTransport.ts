@@ -4,6 +4,8 @@ import type {
   CustomizationCertificationEnvironment,
   TemporaryCustomizationAccount,
 } from './temporaryCustomizationAccount';
+import { withCauses } from './temporaryCustomizationAccount';
+import { createPasswordGrantFetch } from './passwordGrantSession';
 
 /** Real provider transport only; this does not claim a mounted owner-page test. */
 export async function createReservedPresenceTransport(
@@ -35,6 +37,7 @@ export async function createReservedPresenceTransport(
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
+    global: { fetch: createPasswordGrantFetch() },
     realtime: {
       // Hosted Node20 has no native WebSocket. This is the SDK's supported
       // transport option; no socket interception or fabricated frames.
@@ -151,7 +154,11 @@ export async function createReservedPresenceTransport(
       } catch (error) {
         failures.push(error);
       }
-      if (failures.length) throw new AggregateError(failures, 'Reserved Presence teardown failed.');
+      if (failures.length)
+        throw new AggregateError(
+          failures,
+          withCauses('Reserved Presence teardown failed:', failures)
+        );
     },
   };
 }

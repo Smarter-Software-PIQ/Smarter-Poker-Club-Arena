@@ -6,6 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const vip = vi.hoisted(() => ({ isMember: false, known: true }));
 const library = vi.hoisted(() => ({ avatars: [] as object[] }));
 const gate = vi.hoisted(() => ({ status: 'denied', hasAccess: false, isVip: false }));
+// Creation is off for players (tests/custom-avatar-creation-is-off.law.test.tsx). The creator
+// stays proven here with its switch on, so turning it back on is not a rebuild.
+vi.mock('../../src/components/customization/customAvatarCreation', () => ({
+  CUSTOM_AVATAR_CREATION_OPEN: true,
+}));
 vi.mock('../../src/hooks/useVIP', () => ({ useVIPStatus: () => vip }));
 vi.mock('../../src/hooks/useVipIntroEligibility', async (load) => ({
   ...(await load<object>()),

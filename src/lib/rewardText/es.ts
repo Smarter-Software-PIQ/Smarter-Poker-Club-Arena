@@ -5,6 +5,53 @@
  */
 type Words = Record<string, string | undefined>;
 export const text: Words = {
+  'Streak Kept': 'Racha Conservada',
+  'You Visited But Could Not Claim In World Hub. We Kept Your Streak. No Shield Was Used And No Diamonds Were Paid.':
+    'Entraste Pero No Podías Reclamar En World Hub. Conservamos Tu Racha. No Se Usó Ningún Escudo Ni Se Pagaron Diamantes.',
+  'Try Again.': 'Intenta De Nuevo.',
+  'Added To Your Collection.': 'Añadido A Tu Colección.',
+  'Club Goals Are Unavailable Right Now.':
+    'Las Metas Del Club No Están Disponibles En Este Momento.',
+  'Daily Missions Are Paused Right Now. Your Progress And Your Check-In Are Safe.':
+    'Las Misiones Diarias Están En Pausa. Tu Progreso Y Tu Registro Están A Salvo.',
+  'Club Goals And Streak Marks': 'Metas Del Club Y Marcas De Racha',
+  '^ To ^': '^ Al ^',
+  'Weekly Goal': 'Meta Semanal',
+  '# Of # Members Checked In That Week.': '# De # Miembros Se Registraron Esa Semana.',
+  '# Of # Members Checked In This Week.': '# De # Miembros Se Registraron Esta Semana.',
+  'You Have This Crest.': 'Ya Tienes Este Escudo.',
+  'Goal Reached.': 'Meta Alcanzada.',
+  'Goal Reached. Check In This Week To Earn The Crest.':
+    'Meta Alcanzada. Regístrate Esta Semana Para Ganar El Escudo.',
+  'You Are In. Reach The Goal Together To Earn A Club Crest.':
+    'Ya Participas. Alcancen La Meta Juntos Para Ganar Un Escudo Del Club.',
+  'Check In To Be Part Of It.': 'Regístrate Para Participar.',
+  'Collect Your Club Crest': 'Obtener Tu Escudo Del Club',
+  '# Days In A Row': '# Días Seguidos',
+  '# Day Streak Mark': 'Marca De Racha De # Días',
+  'Your Longest Streak Is # Day.': 'Tu Racha Más Larga Es De # Día.',
+  'Your Longest Streak Is # Days.': 'Tu Racha Más Larga Es De # Días.',
+  'A Personal Keepsake Is Waiting At # Days.': 'Un Recuerdo Personal Te Espera A Los # Días.',
+  'Collect Your # Day Mark': 'Obtener Tu Marca De # Días',
+  'Your Club Crests': 'Tus Escudos Del Club',
+  'Former Club': 'Club Anterior',
+  'Week Of ^': 'Semana Del ^',
+  'Push Reminders': 'Recordatorios',
+  'Remind Me My Reward Is Ready': 'Avísame Cuando Mi Recompensa Esté Lista',
+  'Remind Me Before My Streak Ends': 'Avísame Antes De Que Termine Mi Racha',
+  'Reminder Settings Are Unavailable. Open Settings Again To Retry.':
+    'Los Ajustes De Recordatorios No Están Disponibles. Vuelve A Abrir Ajustes Para Reintentar.',
+  'Reminders Saved.': 'Recordatorios Guardados.',
+  'Saved. This Device Is Not Receiving Push Notices, So Look For Them In Your Notifications.':
+    'Guardado. Este Dispositivo No Recibe Avisos Push, Así Que Búscalos En Tus Notificaciones.',
+  'Your Local Time. At Most One Of Each A Day, And None Once You Have Checked In.':
+    'Tu Hora Local. Como Máximo Uno De Cada Uno Al Día, Y Ninguno Después De Registrarte.',
+  'Reminders Are Paused For Everyone Right Now. Your Choice Is Kept.':
+    'Los Recordatorios Están En Pausa Para Todos. Tu Elección Se Conserva.',
+  'Once For # Check-Ins In A Row. Personal Keepsake, Zero Diamonds.':
+    'Una Vez Por # Registros Seguidos. Recuerdo Personal, Cero Diamantes.',
+  'For A Week Your Club Reached Its Check-In Goal With You In It. Personal Keepsake, Zero Diamonds.':
+    'Por Una Semana En Que Tu Club Alcanzó Su Meta De Registros Contigo. Recuerdo Personal, Cero Diamantes.',
   'Mission Progress Saved': 'Progreso De Misión Guardado',
   'Diamond Payout Pending': 'Pago De Diamantes Pendiente',
   'Rolling Diamond Limit Reached': 'Límite De Diamantes Del Período Alcanzado',
@@ -372,8 +419,8 @@ export const text: Words = {
   'Collect 1 Credit': 'Recoge 1 Crédito',
   'Chest Claimed': 'Cofre Reclamado',
   'Monthly Set': 'Conjunto Del Mes',
-  'Choose A Missing Piece On Days 7, 14, 21, 28 And 30. Complete This Set For A Bonus Credit To Spend This Month.':
-    'Elige Una Pieza Que Te Falte Los Días 7, 14, 21, 28 Y 30. Completa Este Conjunto Para Un Crédito Extra Que Puedes Usar Este Mes.',
+  'Choose A Missing Piece On Days 3, 7, 14, 21, 28 And 30. Complete This Set For A Bonus Credit To Spend This Month.':
+    'Elige Una Pieza Que Te Falte Los Días 3, 7, 14, 21, 28 Y 30. Completa Este Conjunto Para Un Crédito Extra Que Puedes Usar Este Mes.',
   'Preview Studio': 'Estudio De Vista Previa',
   Ends: 'Termina',
   'Activate By': 'Activar Antes De',
@@ -673,6 +720,9 @@ export const open: Words = {
   'You Are # Diamonds Away From The * Card Back': 'Te Faltan # Diamantes Para El Dorso *',
 };
 export const items: Words = {
+  'streak-record-90': '90 Días Seguidos',
+  'streak-record-180': '180 Días Seguidos',
+  'club-crest': 'Escudo De La Semana Del Club',
   'stamp-1': 'Estampilla Pica',
   'stamp-2': 'Estampilla Brújula',
   'stamp-3': 'Estampilla Rey',

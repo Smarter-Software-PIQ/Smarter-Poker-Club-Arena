@@ -41,8 +41,8 @@ describe('a reviewed note reaches the engine cutover log', () => {
       { encoding: 'utf8', timeout: 120_000 }
     );
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/^# tests 11$/m);
-    expect(result.stdout).toMatch(/^# pass 11$/m);
+    expect(result.stdout).toMatch(/^# tests 12$/m);
+    expect(result.stdout).toMatch(/^# pass 12$/m);
     expect(result.stdout).toMatch(/^# fail 0$/m);
   }, 130_000);
 

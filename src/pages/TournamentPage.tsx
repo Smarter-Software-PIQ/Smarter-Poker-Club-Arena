@@ -1,4 +1,5 @@
 import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { ScheduleRefusalNotice } from '../components/tournament/ScheduleRefusalNotice';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
@@ -35,10 +36,8 @@ import {
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../server/src/tournament/tournamentUnit';
 import type { Tournament } from '../types/database.types';
-import {
-  ClubScheduleArtwork,
-  MttArtworkEditButton,
-} from '../components/tournament/MttArtworkEditor';
+import { MttArtworkEditButton } from '../components/tournament/MttArtworkEditor';
+import { RecurringSchedules } from '../components/tournament/RecurringSchedules';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import './TournamentPage.css';
 import '../components/ops/ArenaOps.css';
@@ -272,6 +271,7 @@ export default function TournamentPage() {
   const membershipRevision = useRef(0);
   const [isOwner, setIsOwner] = useState(false);
   const [isInUnion, setIsInUnion] = useState(false);
+  const [scheduleChange, setScheduleChange] = useState<string | null>(null);
   const [canRebuyNow, setCanRebuyNow] = useState(false);
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
@@ -1777,6 +1777,8 @@ export default function TournamentPage() {
           ))}
         </nav>
 
+        {isOwner && clubId && <ScheduleRefusalNotice clubId={clubId} refreshKey={scheduleChange} />}
+
         {isOwner && !isInUnion && clubId && (
           <MttBrandingStudio
             key={'studio' + clubId}
@@ -1796,7 +1798,18 @@ export default function TournamentPage() {
             }}
           />
         )}
-        {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
+        {isOwner && !isInUnion && clubId && (
+          <RecurringSchedules
+            key={clubId}
+            kind="club"
+            ownerId={clubId}
+            onChanged={setScheduleChange}
+            onRemoved={(ids) => {
+              setTournaments((rows) => rows.filter((row) => !ids.includes(row.id)));
+              setSelectedTournament((row) => (row && ids.includes(row.id) ? null : row));
+            }}
+          />
+        )}
         {isOwner && !isInUnion && (
           <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">
             <button type="button" className="tourn-word" onClick={() => setShowCreateModal(true)}>

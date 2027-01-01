@@ -149,6 +149,8 @@ describe('a checkout that did not finish is asked for again', () => {
         expect(steps[1].with.path).toBe('fresh');
         expect(steps[0].with['sparse-checkout'].trim().split('\n')).toEqual([
           '/scripts/ci/*.mjs',
+          // A script here imports money-functions.json; without it the watch failed 59 times.
+          '/scripts/ci/*.json',
           '/server/src/maintenance/maintenanceSchedulePolicy.json',
           '/package-lock.json',
         ]);

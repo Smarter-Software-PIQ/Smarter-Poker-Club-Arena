@@ -98,6 +98,8 @@ import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { preloadSignUpArtwork } from '@/components/tournament/signUpArtwork';
+import { registerIntentStep, searchWithoutRegisterIntent } from './registerIntent';
+import FavoriteReminderToday from './FavoriteReminderToday';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import {
   TournamentEntryButton,
@@ -145,6 +147,7 @@ import { subscribeTournamentStandings } from '../../services/tournamentStandings
 import { openTableAsObserver } from '../../utils/observeTable';
 import { titleCase } from '../../utils/titleCase';
 import { gameInviteText, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
+import { useUserStore } from '../../stores/useUserStore';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { usePrivateSitAndGoHold } from '../../hooks/usePrivateSitAndGoHold';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -317,6 +320,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   /** Fires the ?watch=1 / ?seat=1 intent at most once per tournament. */
   const watchIntentDoneRef = useRef(false);
   const seatIntentDoneRef = useRef(false);
+  const registerIntentDoneRef = useRef(false);
   /** Set once this page has seen the event BAGGED (multi-day, between days). */
   const [sawBagged, setSawBagged] = useState(false);
   const [tables, setTables] = useState<TournamentTable[]>([]);
@@ -490,6 +494,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     autoOpenedTableRef.current = false;
     watchIntentDoneRef.current = false;
     seatIntentDoneRef.current = false;
+    registerIntentDoneRef.current = false;
     setSawBagged(false);
     setTournament(null);
     setEntries([]);
@@ -1838,6 +1843,52 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      only the real route reads it (a lobby tab's query is the table's). */
   const handleRegisterRef = useRef(handleRegister);
   handleRegisterRef.current = handleRegister;
+
+  /**
+   * "?register=1" - the reminder for a starred tournament lands here three
+   * minutes before the start (owner, 2026-12-31). Open the SAME sign up card
+   * the Register button opens, once. It never registers by itself: the card
+   * asks and only the player's tap buys in. Already registered, a seat-first
+   * game or closed entries open nothing. The parameter is consumed with
+   * `replace` (real route only, as for `watch` and `seat` above) so a refresh
+   * or Back never reopens it. Decision: registerIntent.ts.
+   */
+  const registerIntentEntryUnavailable = tournament
+    ? isTournamentEntryUnavailable(tournament, tournament.current_players)
+    : true;
+  useEffect(() => {
+    const step = registerIntentStep({
+      search,
+      done: registerIntentDoneRef.current,
+      ready: snapshotReady && !!user && tournament?.id === tournamentId,
+      registered: isRegistered || (!!user && entries.some((e) => e.user_id === user.id)),
+      seatFirst: isSeatFirstTournament,
+      started: isWatchable,
+      lateRegOpen,
+      entryUnavailable: registerIntentEntryUnavailable,
+    });
+    if (step === 'ignore' || step === 'wait') return;
+    registerIntentDoneRef.current = true;
+    if (searchOverride === undefined) {
+      navigate({ search: searchWithoutRegisterIntent(search) }, { replace: true });
+    }
+    if (step === 'open') handleRegisterRef.current(false);
+    else if (step === 'open-late') handleRegisterRef.current(true);
+  }, [
+    search,
+    searchOverride,
+    navigate,
+    snapshotReady,
+    user,
+    tournament?.id,
+    tournamentId,
+    isRegistered,
+    entries,
+    isSeatFirstTournament,
+    isWatchable,
+    lateRegOpen,
+    registerIntentEntryUnavailable,
+  ]);
   const sitAndGoInviteToken = useMemo(
     () =>
       tournamentIdOverride ? null : parseTournamentInviteParams(tournamentId, search).inviteToken,
@@ -1850,6 +1901,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       return false;
     }
   }, [search]);
+  const enteredClubId = useUserStore((s) => s.currentClubId);
   const sitAndGoHold = usePrivateSitAndGoHold({
     tournament: tournament
       ? {
@@ -1867,6 +1919,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     inviteToken: sitAndGoInviteToken,
     heldParam: sitAndGoHeldParam,
     inviteCode: shareInviteCode,
+    clubId: enteredClubId ?? tournament?.club_id,
     onRegister: () => handleRegisterRef.current(false),
     notify: (kind, message) => {
       if (kind === 'success') toast?.success?.(message);
@@ -1902,11 +1955,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         buy_in_fee: tournament.buy_in_fee,
         started_at: (tournament as { started_at?: string | null }).started_at ?? null,
         alreadySeated: isRegistered,
+        inviteCode: shareInviteCode,
       }))
     )
       return;
     await shareTournament();
-  }, [tournament, privateInvite, isRegistered, shareTournament, sitAndGoHold]);
+  }, [tournament, privateInvite, isRegistered, shareTournament, shareInviteCode, sitAndGoHold]);
 
   /**
    * The stored structure spells the level length three ways, and one of them is
@@ -2554,6 +2608,16 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           actions={tournamentAction('header')}
         />
 
+        {/* A starred scheduled tournament reminds the player before it starts;
+            this is their way to skip today's edition and keep the star. It
+            draws nothing unless the event is upcoming, starred, and the
+            database has the reminder functions (reminderTodayDecision.ts). */}
+        <FavoriteReminderToday
+          tournamentId={tournament.id}
+          userId={user?.id}
+          scheduledMtt={scheduledMtt}
+          started={isWatchable || !!closingStatus || isBaggedStatus(tournament.status)}
+        />
         {scheduledMtt &&
           tournament.is_private === true &&
           user?.id &&

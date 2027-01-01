@@ -22,8 +22,9 @@
  * real permissions, so every one of these is byte-identical: handleCreateAgent,
  * handleSetCreditLimit, handleSuspendAgent, handleReinstateAgent,
  * handlePromoteAgent, executeBan (fn_ca_ban_club_player, its reason minimum
- * and its expiry options), AgentService.claimBackDistribution and its confirm
- * dialog, the ChipTransferModal / PlayerInviteModal / CommissionHistoryModal
+ * and its expiry options), AgentService.claimBackDistribution (one tap since
+ * 2026-12-31: its confirm dialog was removed by owner order), the
+ * ChipTransferModal / PlayerInviteModal / CommissionHistoryModal
  * wiring (userId, never agent.id), the QUERY_LIMITS cap notice, the swipe
  * handlers, the stagger timers, and every commission, rakeback and credit
  * figure. The authoritative credit writer also revokes this view immediately
@@ -45,11 +46,10 @@ import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaState } from '../components/ops/ArenaOps';
 import PageBar from '../components/help/PageBar';
 import ConfirmModal from '@/components/common/ConfirmModal';
-import { confirmDialog } from '../components/common/confirmDialog';
 import { AgentService, type Agent, type ReversibleDistribution } from '@/services/AgentService';
 import { MembershipService, type ClubMembership } from '@/services/MembershipService';
 import { exportToCSV } from '../lib/export';
-import { compactChips, fmt, fmtChips, timeAgo } from '../utils/format';
+import { compactChips, fmt, fmtChips, timeAgo, cutFixed } from '../utils/format';
 import { isAuthzError } from '../utils/clubDashboard';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import { supabase } from '@/lib/supabase';
@@ -692,7 +692,7 @@ export default function AgentManagementPage() {
     amount.toLocaleString('en-US', { minimumFractionDigits: 2 });
   // Commission and rakeback are payment rates, not chip counts. Preserve the
   // contract's tenth instead of rounding 32.5% into a different deal.
-  const formatPercent = (rate: number) => `${(rate * 100).toFixed(1)}%`;
+  const formatPercent = (rate: number) => `${cutFixed(rate * 100, 1)}%`;
   /* Lifted verbatim out of the old header button so the foot's painted plate
      can call it. Same rows, same columns, same filename, same silent-catch. */
   const handleExportAgents = () => {
@@ -1439,16 +1439,9 @@ export default function AgentManagementPage() {
                           <button
                             type="button"
                             onClick={async () => {
-                              if (clawbackBusy.current) return;
-                              if (
-                                !(await confirmDialog({
-                                  title: 'Take This Send Back',
-                                  message: `Take back ${fmtChips(tx.remaining)} chips from ${tx.to_name}? This returns them to your agent wallet.`,
-                                  confirmText: 'Take It Back',
-                                  variant: 'danger',
-                                }))
-                              )
-                                return;
+                              /* One tap (Dan, 2026-12-31: "AUTO TAKE BACK NO EXTRA
+                                 STEPS"). The row already names the chips and the
+                                 member; nothing is confirmed twice. */
                               if (clawbackBusy.current) return;
                               clawbackBusy.current = true;
                               setClawbackProcessing(tx.transaction_id);

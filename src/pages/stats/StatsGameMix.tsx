@@ -1,4 +1,4 @@
-import { compactChips } from '../../utils/format';
+import { compactChips, cutFixed } from '../../utils/format';
 import { enumToTitleCase } from '../../utils/titleCase';
 import { NOT_YET_MEASURED } from './format';
 import type { FullStats, HandEvidenceFilter } from './types';
@@ -42,10 +42,10 @@ export default function StatsGameMix({
                   <i aria-hidden="true" />
                   <span>
                     {v.hands.toLocaleString()} Hands
-                    {total > 0 ? ' · ' + Number(((100 * v.hands) / total).toFixed(1)) + '%' : ''}
+                    {total > 0 ? ' · ' + Number(cutFixed((100 * v.hands) / total, 1)) + '%' : ''}
                   </span>
                   <b data-loss={v.bb100 < 0}>
-                    {v.hands ? (v.bb100 > 0 ? '+' : '') + v.bb100.toFixed(1) : NOT_YET_MEASURED}
+                    {v.hands ? (v.bb100 > 0 ? '+' : '') + cutFixed(v.bb100, 1) : NOT_YET_MEASURED}
                   </b>
                 </span>
               </button>
@@ -112,7 +112,7 @@ export default function StatsGameMix({
                   {compactChips(st.profit)}
                 </span>
                 <span className={st.bb100 >= 0 ? 'positive' : 'negative'}>
-                  {st.bb100.toFixed(1)}
+                  {cutFixed(st.bb100, 1)}
                 </span>
               </button>
             ))}

@@ -118,11 +118,11 @@ it('0067 corrected: actual panel clears previous agent invoice after replacement
   m.invoices.push(owed());
   const Panel = (await import('../../src/components/agent/AgentInvoicesPanel')).default;
   const view = render(<Panel agentId="a" />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Pay Now' })).toBeDefined());
+  await waitFor(() => expect(screen.getByText(/Awaiting Your Club/)).toBeDefined());
   m.invoices.push({ data: null, error: new Error('new account unavailable') });
   view.rerender(<Panel agentId="b" />);
   await waitFor(() => expect(screen.queryByText('Loading Invoices...')).toBeNull());
-  expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull();
+  expect(screen.queryByText(/Awaiting Your Club/)).toBeNull();
   expect(screen.getByRole('alert').textContent).toMatch(/unavailable/i);
 });
 it('0067 corrected: financial health never starts an unscoped browser scan', async () => {
@@ -157,42 +157,7 @@ it('late agent A response cannot replace successful B rows', async () => {
   await waitFor(() => expect(screen.getByText(/No Invoices. Weekly/)).toBeDefined());
   finish(owed());
   await new Promise((r) => setTimeout(r, 10));
-  expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull();
-});
-it('pending payment cannot publish or reload after agent replacement', async () => {
-  const bus = (await import('../../src/core/MasterBus')).masterBus as any;
-  let finish: any;
-  const pay = vi
-    .spyOn(credit, 'processPayment')
-    .mockImplementation(() => new Promise((r) => (finish = r)));
-  m.invoices.push(owed());
-  const Panel = (await import('../../src/components/agent/AgentInvoicesPanel')).default;
-  const view = render(<Panel agentId="a" />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Pay Now' })).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Pay Now' }));
-  expect(pay).toHaveBeenCalledTimes(1);
-  m.invoices.push(empty());
-  view.rerender(<Panel agentId="b" />);
-  await waitFor(() => expect(screen.getByText(/No Invoices. Weekly/)).toBeDefined());
-  finish(true);
-  await new Promise((r) => setTimeout(r, 10));
-  expect(bus.emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
-  expect(m.queries.filter((q) => q.table === 'credit_invoices')).toHaveLength(2);
-});
-it('an uncertain payment retry retains the same operation identity', async () => {
-  const pay = vi
-    .spyOn(credit, 'processPayment')
-    .mockRejectedValue(new Error('Payment status uncertain'));
-  m.invoices.push(owed());
-  const Panel = (await import('../../src/components/agent/AgentInvoicesPanel')).default;
-  render(<Panel agentId="a" />);
-  const button = await screen.findByRole('button', { name: 'Pay Now' });
-  fireEvent.click(button);
-  await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
-  fireEvent.click(button);
-  await waitFor(() => expect(pay).toHaveBeenCalledTimes(2));
-  expect(pay.mock.calls[0][3]).toEqual(pay.mock.calls[1][3]);
-  expect(pay.mock.calls[0][3].operationId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(screen.queryByText(/Awaiting Your Club/)).toBeNull();
 });
 it('same identity refresh preserves pending debt read; signout fences it', async () => {
   const auth = (id: string | null) =>

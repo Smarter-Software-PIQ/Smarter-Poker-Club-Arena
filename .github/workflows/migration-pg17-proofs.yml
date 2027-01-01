@@ -51,13 +51,18 @@ on:
       - scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py
       - tests/sql/security-decoys-2026-12-11/**
       - tests/sql/provider-account-watch-2026-12-11/**
+      - scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py
+      - server/src/services/supabase/cashHourlyTables.ts
       - scripts/ci/test-hand-number-batch-lock-postgres.py
       - scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py
       - scripts/ci/fixtures/lightning-horse-retention/**
       - scripts/ci/fixtures/whole-hand-attribution-cover/**
       - scripts/ci/test-whole-hand-attribution-cover-postgres.py
       - tests/whole-hand-quality-reads-the-attribution-cover.law.test.ts
+      - scripts/ci/test-an-hourly-close-can-be-withdrawn.py
       - scripts/ci/test-rathole-floor-per-game-postgres.py
+      - scripts/ci/test-preflop-board-asks-once-per-player-postgres.py
+      - scripts/ci/fixtures/preflop-board-predecessor.sql
       - scripts/ci/test-achievement-diamonds-postgres.py
       - scripts/ci/probes/bbj-bank-replay/funded/source/internal-ledger-native-fixture-0006/build/10-historical-schema.sql
       - scripts/ci/fixtures/mutual-friends-baseline.sql
@@ -73,16 +78,32 @@ on:
       - scripts/ci/test-satellite-projection-postgres.py
       - tests/sql/money-tripwire-2026-12-11/**
       - scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
+      - scripts/ci/test-rosters-ask-the-listing-rule-once-postgres.py
+      - scripts/ci/fixtures/roster-listing-rule-predecessors.sql
       - scripts/ci/test-a-finished-lightning-hand-settles-from-its-kept-result.py
       - scripts/ci/fixtures/lightning-kept-hand-preimages.sql
       - scripts/ci/test-a-lightning-host-table-keeps-its-engine.py
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
+      - scripts/ci/test-roster-live-audience-postgres.py
+      - scripts/ci/test-location-trail-audience-postgres.py
+      - scripts/ci/test-a-closed-account-leaves-no-presence-postgres.py
+      - tests/fixtures/a-closed-account-leaves-no-presence/**
+      - scripts/ci/test-club-attention-alerts-postgres.py
+      - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
+      - scripts/ci/fixtures/trivia-standings-predecessor.sql
       - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+      - scripts/ci/test-the-listing-rule-keeps-its-plan-postgres.py
       - scripts/ci/test-a-certification-viewer-reads-its-own-roster.py
       - scripts/ci/fixtures/certification-viewer/**
       - scripts/ci/test-lightning-clock-is-planned-once.py
+      - scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
+      - scripts/ci/fixtures/spin-leaderboards-predecessor.sql
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
+      - scripts/ci/test-a-burn-reads-the-running-supply-postgres.py
+      - scripts/ci/fixtures/burn-running-supply/**
+      - scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
+      - scripts/ci/test-tournament-stats-start-from-the-player-postgres.py
       - .github/workflows/migration-pg17-proofs.yml
 
 permissions:
@@ -105,6 +126,14 @@ jobs:
         id: postgres
         uses: ./.github/actions/install-postgres-17
 
+      # An hourly close whose answer was lost can be withdrawn, a paid one never (20261231174101).
+      - name: An hourly close can be withdrawn, a paid one never
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-an-hourly-close-can-be-withdrawn.py
       - name: Home Games respect recurring dates and calendar exceptions
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 3
@@ -153,6 +182,16 @@ jobs:
           path: artifacts/informational-alert-state/RESULTS.json
           retention-days: 7
           if-no-files-found: warn
+
+      # ── an-hourly-close-retry-proves-nothing-early ──
+      # Which refusals of an hourly table close prove the first request did not commit (#15469).
+      - name: An hourly close retry proves nothing early
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py
 
       # ── digest-and-alert-classification-pg17-proofs ──
       # 20261124152017 (digest cash residual, bounded pruners) and 20261125022248 (alert classes).
@@ -319,6 +358,17 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
 
+      # ── preflop-board-asks-once-per-player ──
+      # The VPIP and PFR boards answer as the body they replaced and ask who is listed once per
+      # player (20261231073048).
+      - name: The preflop board asks who is listed once per player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-preflop-board-asks-once-per-player-postgres.py
+
       # ── a-finished-lightning-hand-settles-from-its-kept-result ──
       # Production's settlement and reaper bodies: once, never twice, never after a void, chips conserved (20261228144703).
       - name: A finished Lightning hand settles from its kept result
@@ -328,6 +378,17 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-finished-lightning-hand-settles-from-its-kept-result.py
+
+      # ── rosters-ask-the-listing-rule-once ──
+      # Player Management answers every viewer as the bodies it replaced and asks who may be
+      # listed once per member (20261231072250).
+      - name: Rosters ask the listing rule once per member
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-rosters-ask-the-listing-rule-once-postgres.py
 
       # ── a-lightning-host-table-keeps-its-engine ──
       # The table a Lightning game is dealt at is listed for an engine with no chair taken, and a finished hand waits for it (20261230231641).
@@ -350,6 +411,68 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
 
+      # ── roster-live-audience ──
+      # Player Management's one live answer keeps the live seats' audience (owner of record the
+      # whole club, anyone else their own downline, a signed-out caller nothing), never lists a
+      # deleted profile, honours the club's location switch through both doors, and the location
+      # writer writes only its caller's row (20261231232220).
+      - name: The live roster answer keeps its audience
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-roster-live-audience-postgres.py
+
+      # ── location-trail-audience ──
+      # The member location trail and the club drop-off report keep the live roster's audience
+      # (owner of record the whole club, an agent their own downline, a member and a signed-out
+      # caller nothing), honour the club's location switch, never list a closed or unlisted
+      # account, give a horse the trail the roster's own formula implies, and count session ends
+      # exactly on a fixed fixture (20270101040442).
+      - name: The location trail keeps the roster audience
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-location-trail-audience-postgres.py
+
+      # ── a-closed-account-leaves-no-presence ──
+      # Each of the three ways an account is closed (a person closing their own, a retired
+      # certification identity, a removed one) takes its location row and its trail, the
+      # certification path also clears is_online, and the one-time settlement removes only
+      # rows of closed or vanished accounts and refuses above its ceiling (20270101040658).
+      - name: A closed account leaves no presence
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-closed-account-leaves-no-presence-postgres.py
+
+      # ── club-attention-alerts ──
+      # A club owner is alerted about a member only after turning the switch on, once per
+      # episode, through the bell, and never when the type is turned off (20270101040854).
+      - name: A club owner is alerted only when he asked
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-club-attention-alerts-postgres.py
+
+      # ── trivia-standings-ask-once-per-player ──
+      # The monthly standings answer as the body they replaced and ask who is listed once per
+      # player, only until the page is full (20261231071907).
+      - name: Trivia standings ask who is listed once per player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
+
       # ── a-certification-viewer-sees-certification-accounts ──
       # A certification account finds itself on a roster it reads; nobody else gains anything (20261231061603).
       - name: A certification viewer sees certification accounts
@@ -359,6 +482,16 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+
+      # ── the-listing-rule-keeps-its-plan ──
+      # Same answers as the rule it replaced, and no second planning inside a reader (20261231085938).
+      - name: The listing rule answers the same and keeps its plan
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-the-listing-rule-keeps-its-plan-postgres.py
 
       # ── a-certification-viewer-reads-its-own-roster ──
       # The five roster readers, run as every kind of viewer after every migration that rewrites one.
@@ -379,6 +512,37 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-lightning-clock-is-planned-once.py
+
+      # ── a-burn-reads-the-running-supply ──
+      # A Diamond burn reads the running supply, not every Diamond movement ever made, and every
+      # answer, balance and recorded row is the same as before (20261231120927).
+      - name: A burn reads the running Diamond supply
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-burn-reads-the-running-supply-postgres.py
+
+      # ── spin-leaderboards-are-planned-for-their-window ──
+      # Seven days of Spins read seven days of entries, and the listing rule is asked once per
+      # player; every board answers as before (20261231082213).
+      - name: Spin leaderboards are planned for their window
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
+      # ── a-refused-private-close-is-heard ──
+      # A creator refused when closing a private match raises one agent alert, and it clears (20261231161326).
+      - name: A refused private close is heard
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-refused-private-close-is-heard.py
       - name: An empty Lightning game costs the cash pass nothing
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 10
@@ -386,3 +550,24 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
+
+      # ── a-private-spin-is-not-an-unfilled-board ──
+      # A private Spin waits for invited friends, so it pages only once its refund is overdue (20261231060810).
+      - name: A private Spin is not an unfilled board
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
+
+      # ── tournament-stats-start-from-the-player ──
+      # A player's tournament statistics read that player's events and no other, and every
+      # answer is the same as before (20261231111848).
+      - name: Tournament stats start from the player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-tournament-stats-start-from-the-player-postgres.py

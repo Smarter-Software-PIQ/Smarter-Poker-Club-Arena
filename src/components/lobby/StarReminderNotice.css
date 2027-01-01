@@ -1,0 +1,65 @@
+/* #SmarterDesign: the workspace's chrome ledger row and chrome-stat key
+   (ArenaWorkspace.css), laid here from the same art because the lobby's game
+   list sits outside an .arena-workspace root. No new frame, gradient or ink. */
+.lt-star-notice {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 2px 4px 2px 8px;
+  border: 4px solid transparent;
+  border-image: url('./console-art/chrome-row.webp') 13 / 6px stretch;
+  background: linear-gradient(108deg, #13253a, #060e18 72%);
+  color: #dce5ef;
+  font:
+    700 12px/1.25 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.lt-star-notice__bell {
+  flex: none;
+  width: 22px;
+  height: 23px;
+  filter: drop-shadow(0 1px 3px #46adff99);
+}
+.lt-star-notice__text {
+  flex: 1;
+  min-width: 0;
+}
+.lt-star-notice__dismiss {
+  flex: none;
+  position: relative;
+  min-width: 68px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(#152639, #06111e 65%);
+  color: #dce5ef;
+  font:
+    700 12px 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  cursor: pointer;
+}
+.lt-star-notice__dismiss::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-style: solid;
+  border-width: 6px;
+  border-color: transparent;
+  border-image: url('./console-art/chrome-stat.webp') 11 / 6px stretch;
+}
+.lt-star-notice__dismiss:active {
+  filter: brightness(0.86);
+}
+.lt-star-notice__dismiss:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
