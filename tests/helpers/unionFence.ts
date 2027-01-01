@@ -27,7 +27,7 @@ const TABLES = `
   create table profiles(id uuid primary key, is_horse boolean, username text, full_name text, role text);
   create table unions(id uuid primary key, owner_id uuid);
   create table union_admins(union_id uuid, user_id uuid, role text);
-  create table clubs(id uuid primary key, owner_id uuid, union_id uuid, is_union boolean, is_platform boolean, asset text default 'chips', name text default 'Own Club', lifecycle_status text default 'active', spins_enabled boolean, spins_preseed_amount numeric,
+  create table clubs(id uuid primary key, owner_id uuid, union_id uuid, is_union boolean, is_platform boolean, asset text default 'chips', name text default 'Own Club', lifecycle_status text default 'active', settlement_locked boolean, settlement_lock_until timestamptz, spins_enabled boolean, spins_preseed_amount numeric,
     club_commission_rate numeric, updated_at timestamptz, chip_pool numeric default 0,
     chip_treasury numeric default 0, promo_balance numeric default 0, insurance_balance numeric default 0);
   create table club_members(club_id uuid, user_id uuid, role text default 'player', status text default 'active', is_bot boolean,
@@ -73,6 +73,13 @@ const TABLES = `
   create table smarter_private.spin_owner_command_receipts(actor_id uuid, request_id uuid, owner_id uuid, request jsonb, response jsonb);
   create table union_wallet_transactions(union_id uuid, wallet text, direction text, amount numeric, balance_after numeric, tx_type text, notes text);
   create table ca_declared_money_triggers(table_name text, trigger_name text, note text);
+  -- What a club owes: rakeback, commission (production's view of it is a table here) and the weeks it took rake in.
+  create table rakeback_periods(club_id uuid, user_id uuid, rakeback_amount numeric, status text);
+  create table agent_commissions_unsettled(club_id uuid, user_id uuid, amount numeric);
+  create table accounting_cash_rake_sources(club_id uuid, coordinator_union_id uuid, earned_at timestamptz);
+  create table accounting_tournament_fee_sources(id uuid, club_id uuid, coordinator_union_id uuid);
+  create table accounting_tournament_recognized_sources(source_id uuid, recognized_at timestamptz, disposition text);
+  create table accounting_routed_settlement_runs(standalone_club_id uuid, period_start timestamptz, period_end timestamptz, completed_at timestamptz);
   create table ca_money_rpc_registry(proname text primary key, status text, notes text);
   create table ca_mint_ledger(op_id text, action text, asset text, holder_type text, holder_id uuid, holder_label text, amount numeric, balance_before numeric,
     balance_after numeric, supply_after numeric, reason text, performed_by uuid, performed_by_label text, chip_ledger_id uuid);
@@ -108,11 +115,13 @@ const NEIGHBOURS = `
     $$begin perform smarter_private.cancellation_lane(p_id); update tournaments set status = 'CANCELLED' where id = p_id;
       return jsonb_build_object('ok', true, 'status', 'CANCELLED', 'fully_settled', true); end$$;
   create function fn_ca_noncirculating_chip_stores() returns text[] language sql as $$select '{}'::text[]$$;
+  create function fn_ca_launch_accounting_accepts(uuid, timestamptz) returns boolean language sql as 'select true';
   create function fn_ca_require_second_factor() returns void language sql as 'select';
   create function fn_platform_frozen() returns boolean language sql as 'select false';
   create function fn_ca_lock_settlement_lane_for_club(uuid) returns void language sql as 'select';
-  create function smarter_private.played_club_close_reason(p_club uuid) returns text language sql as $$select 'Somebody Still Holds Chips Here.'
-    where exists (select 1 from club_members where club_id = p_club and chip_balance + held_chips <> 0)$$;`;
+  create function smarter_private.played_club_close_reason(p_club uuid) returns text language sql as $$select case
+    when not exists (select 1 from clubs where id = p_club) then 'This Club Is Already Closed.'
+    when exists (select 1 from club_members where club_id = p_club and chip_balance + held_chips <> 0) then 'Somebody Still Holds Chips Here.' end$$;`;
 
 /** Functions this change does not touch, as the newest migration gives them. */
 const FENCE = [
@@ -131,6 +140,7 @@ const FENCE = [
   'fn_cashier_mint_scope',
   'fn_cashier_player_wallet_send',
   'fn_raise_notification',
+  'fn_club_settlement_frozen',
 ];
 
 const FIXTURE = join(__dirname, '../fixtures/union-fence/production-2027-01-01.sql');
@@ -216,6 +226,7 @@ const MIGRATIONS = [
   '_a_club_joins_a_union_with_nothing_left.sql',
   '_turning_spins_off_returns_the_whole_pool.sql',
   WAITING,
+  '_an_owner_empties_the_club_bank_before_a_union.sql',
 ];
 /** What a later migration could rewrite: it is played last, so dropping the fence fails here. */
 const NEWEST = [
@@ -227,6 +238,9 @@ const NEWEST = [
   'smarter_private.waiting_spin_pool_comes_home',
   'fn_spin_expire_unfilled',
   'fn_spin_owner_command',
+  'smarter_private.club_bank_emptying_reason',
+  'fn_club_bank_emptying_state',
+  'fn_club_empties_its_bank',
 ];
 
 /** A server with the world in it, as it was, or with today's migrations. */

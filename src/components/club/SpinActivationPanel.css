@@ -109,12 +109,12 @@
     0 2px 3px rgb(0 0 0 / 90%);
 }
 
-/* State is lit text, not a control: green while Spins runs, muted while off. */
+/* State is lit text, not a control: blue while Spins runs, muted while off. */
 .sap .sap-value--on {
-  color: #c8ffd2;
+  color: #86daff;
   text-transform: uppercase;
   text-shadow:
-    0 0 8px rgb(53 217 90 / 70%),
+    0 0 8px rgb(49 168 255 / 70%),
     0 1px 0 rgb(0 0 0 / 70%);
 }
 
