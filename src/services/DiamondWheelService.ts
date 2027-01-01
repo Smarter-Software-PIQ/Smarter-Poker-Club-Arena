@@ -393,8 +393,6 @@ export interface WheelSpinResult {
   purchased_diamonds_used?: number;
   free_diamonds_used?: number;
   payout_unrestricted?: boolean;
-  /** What paid for the spin and how its chip prize is split (Ruling 27). */
-  prize_split?: unknown;
   minimum_payout_chips?: number;
   payout_rules_version?: number;
   contract_version?: WheelContractVersion;
@@ -852,7 +850,6 @@ function normaliseSpin(raw: Record<string, unknown>): WheelSpinResult {
     free_diamonds_used: raw.free_diamonds_used == null ? undefined : num(raw.free_diamonds_used),
     payout_unrestricted:
       typeof raw.payout_unrestricted === 'boolean' ? raw.payout_unrestricted : undefined,
-    prize_split: raw.prize_split ?? undefined,
     replayed: Boolean(raw.replayed),
     welcome: Boolean(raw.welcome),
     minimum_payout_chips:
@@ -1531,12 +1528,11 @@ const DiamondWheelService = {
     const raw = data as Record<string, unknown>;
     return {
       entryDiamonds: num(raw.entry_diamonds),
-      purchasedAvailable: num(raw.purchased_available ?? raw.purchased_diamonds),
+      purchasedAvailable: num(raw.purchased_diamonds ?? raw.purchased_available),
       freeAvailable: num(raw.free_diamonds ?? raw.free_available),
       purchasedWillUse: num(raw.purchased_used ?? raw.purchased_will_use),
       freeWillUse: num(raw.free_used ?? raw.free_will_use),
       payoutUnrestricted: raw.payout_unrestricted === true,
-      splitsByShare: raw.splits_by_share === true,
     };
   },
 

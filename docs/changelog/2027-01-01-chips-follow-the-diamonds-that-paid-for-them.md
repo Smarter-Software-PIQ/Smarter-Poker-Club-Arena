@@ -18,9 +18,12 @@ What was wrong, and is fixed by the same migration (`20270101034500`):
 - A club or union Diamond Costs refund gave purchased Diamonds back to a pack whose card refund had already been paid.
 - A Plinko game paid in regular chips sent a "Promo Chips Received" notice.
 
-The server can go live before the page. `payout_unrestricted` stays and is true only when every chip is regular. An
-open tab can name less than a spin pays. Until 2027-01-15 its "Spin N Or Less" line names an entry purchased Diamonds cover;
-that figure is halved for those pages only, and stops by itself on that date.
+The server goes live before the page, which follows in its own change. `payout_unrestricted` stays and is true only when
+every chip is regular, so an open tab names less than a mixed spin pays. Its "Spin N Or Less" line names an entry that
+purchased Diamonds cover: until 2027-01-15 that figure is halved for a mixed spin, and stops by itself on that date. One
+fixed sentence of the old page cannot be reached from here: "Spins Funded Mostly By Purchased Diamonds Pay Regular
+Unrestricted Chips" stays until the page is replaced, so the page should follow at once. No mixed spin had ever been
+played when this was written.
 
 A spin won before this, and told that its prizes are regular chips, keeps that promise in the games it still has.
 

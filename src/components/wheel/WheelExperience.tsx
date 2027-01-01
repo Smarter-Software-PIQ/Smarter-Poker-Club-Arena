@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import type { WheelSegment, WheelSpinResult } from '../../services/DiamondWheelService';
 import DiamondWheel from './DiamondWheel';
 import { WheelWinReveal } from './WheelWinReveal';
-import { paidSplitLabel } from '../../utils/diamondSpinFunding';
 import { diamondGameTitle } from '../../utils/diamondGameTitles';
 import styles from './WheelExperience.module.css';
 
@@ -258,7 +257,7 @@ export function WheelExperience({
                       : prize.kind === 'chips'
                         ? underACent
                           ? 'This Prize Was Worth Less Than One Cent And Rounded To Nothing.'
-                          : `${paidSplitLabel(receipt.prize_split) ?? 'Paid To Your Club Balance'}.`
+                          : 'Paid To Your Club Balance.'
                         : 'Your Prize Has Been Added To Your Account.'
           }
           onOpen={() => {

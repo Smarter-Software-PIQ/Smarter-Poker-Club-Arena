@@ -9,7 +9,6 @@ import { triggerHaptic } from '../../services/HapticService';
 import DiamondWheelService, { type WheelBonusAward } from '../../services/DiamondWheelService';
 import { reportError } from '../../utils/errorReporter';
 import { isBigPayout } from '../../utils/bigWin';
-import { paidSplitLabel } from '../../utils/diamondSpinFunding';
 import styles from '../wheel/WheelWinReveal.module.css';
 import { BonusReceiptArt, type BonusReceiptGame } from './BonusReceiptArt';
 
@@ -36,10 +35,7 @@ export default function BonusCompletion({
   cap,
   stakeChips,
   headline,
-  prizeSplit,
 }: {
-  /** The server's split of this prize into regular and promo chips (Ruling 27). */
-  prizeSplit?: unknown;
   /**
    * One line said on its own, in gold, above the detail: for Donkey Cross, how
    * far the donkey would have got after the player booked the win (Dan,
@@ -153,7 +149,6 @@ export default function BonusCompletion({
     label: 'Back To The Wheel',
     onClick: () => go(`/clubs/${clubId}/wheel`),
   };
-  const paidAs = chips > 0 ? paidSplitLabel(prizeSplit) : null;
   const title = `${chips.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Chips`;
   return (
     <Modal
@@ -183,9 +178,7 @@ export default function BonusCompletion({
             <h2>
               <span className={cabinet.paidLabel}>Paid</span> {title}
             </h2>
-            <small data-prize-split={paidAs ? 'true' : undefined}>
-              {paidAs ?? 'Credited To Your Club Balance'}
-            </small>
+            <small>Credited To Your Club Balance</small>
           </header>
           <div className={styles.prize} aria-hidden="true" data-big={big ? 'true' : undefined}>
             <div className={styles.rays} />
