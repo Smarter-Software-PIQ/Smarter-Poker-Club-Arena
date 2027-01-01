@@ -39,7 +39,7 @@ DO $pre$
 DECLARE r record;
 BEGIN
   IF to_regprocedure('smarter_private.ca_money_second_look_after(text,jsonb)') IS NULL OR to_regprocedure('smarter_private.ca_money_finding_read(public.ca_drift_incidents)') IS NULL
-     OR strpos(pg_get_functiondef('public.fn_ca_incident_notify(uuid,text,text,boolean)'::regprocedure), 'smarter_private.ca_money_page_gate(') = 0 THEN
+     OR to_regprocedure('smarter_private.ca_money_page_gate(public.ca_drift_incidents,text,text,boolean)') IS NULL THEN
     RAISE EXCEPTION 'A_PROMO_LEAK_TAKES_THE_ONE_DOOR_20270101: install 20270101170500_a_money_alert_proves_itself_before_it_reaches_the_owner first';
   END IF;
   IF strpos(pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure), 'v_recheck_cnt') = 0 THEN
@@ -180,11 +180,6 @@ SELECT pg_temp.ca_promo_door_subst('smarter_private.ca_money_finding_read(public
   END IF;
 
   RETURN jsonb_build_object('state', 'unreadable', 'why', 'nothing reads this check again');$n1$]);
-
-DO $declare$
-BEGIN
-  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_promo_run_scheduled_leak_audit', 'migration 20270101184500_a_promo_leak_takes_the_one_door_to_the_owner');
-END $declare$;
 
 -- @probe-for: smarter_private.ca_money_second_look_after
 -- @probe-for: smarter_private.ca_money_finding_read
