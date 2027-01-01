@@ -57,6 +57,7 @@ it("the bodies played as 'then' are the ones production ran", () => {
     fn_spin_move_owner_wallet: '1cbfcf55f0abf1475f76d2861b96b71e',
     fn_ca_autoledger: 'ceb53c916648f025bdae6fe0e03e5e8b',
     fn_ca_funded_chip_return_journal: '3b6f634ccd6214c9d31300789606b5cd',
+    fn_spin_expire_unfilled: '6f7ec84ad4c5b1f2734ceb2e6b457743',
   });
 });
 
@@ -159,6 +160,13 @@ describe('a club that holds chips cannot join a union', () => {
     ).toEqual([
       '10.00 Chips Are Add Ons Waiting For The Next Hand. They Go Back To The Player When The Table Closes.',
     ]);
+  });
+
+  it('insurance in an old club wallet is called insurance', () => {
+    const old = given(`insert into club_wallets(club_id, insurance_balance) values (${OWN}, 10);`);
+    expect(ask(s, old, `select fn_club_union_join_blockers(${OWN})->'steps'->>0`)).toBe(
+      "10.00 Chips Are The Club's Own: Bank 0.00, Promo 0.00, Jackpot 0.00, Insurance 10.00. The Club Cannot Join While It Holds Them."
+    );
   });
 
   it('the stores nobody fills are counted too', () => {

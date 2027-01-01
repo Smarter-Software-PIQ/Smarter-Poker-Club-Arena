@@ -21,7 +21,7 @@
 -- Horses keep their chips (Dan, 2026-08-26): their wallets, cashouts and tickets never block.
 -- @replaces-md5: public.fn_club_union_join_blockers(uuid)=1231e7223d37d07fa5f50d4501418acc
 -- @replaces-md5: public.fn_enforce_club_enters_union_empty()=e9364155aefe5105d8e2ac9bcfecdd9b
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '33848b0a03bc91746f880fbdc035aa2d'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '70b3ab26af3a9617c39d3d25ad62b5a6'
 -- @live-proof: md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure)) = '4198827f6b92e241dbd88f4a54c0196e'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_union_needs_its_membership()'::regprocedure)) = 'e113d8fdfe430ebda03f11cef58a1c94'
 -- @live-proof: (SELECT count(*) FROM pg_trigger WHERE tgenabled = 'O' AND ((tgrelid = 'public.union_clubs'::regclass AND tgname = 'trg_club_enters_a_union_empty' AND tgtype = 23) OR (tgrelid = 'public.clubs'::regclass AND tgname = 'trg_club_union_needs_its_membership' AND tgtype = 23))) = 2
@@ -71,13 +71,16 @@ DECLARE
   v_prizes      numeric := 0;
   v_hands       int     := 0;
   v_addons      numeric := 0;
+  v_old_cover   numeric := 0;
   v_total       numeric := 0;
   v_steps       text[]  := '{}';
 BEGIN
   SELECT COALESCE(chip_treasury, 0), COALESCE(promo_balance, 0), COALESCE(insurance_balance, 0), COALESCE(chip_pool, 0)
     INTO v_treasury, v_club_promo, v_insurance, v_other
     FROM clubs WHERE id = p_club_id;
-  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(COALESCE(w.chip_balance, 0) + COALESCE(w.insurance_balance, 0)) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(w.chip_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_old_cover := COALESCE((SELECT SUM(w.insurance_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_insurance := COALESCE(v_insurance, 0) + v_old_cover;
 
   SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
     INTO v_people, v_people_n
@@ -230,6 +233,7 @@ BEGIN
     'open_tickets',    v_tickets,
     'ticket_count',    v_tickets_n,
     'insurance_bank',  v_insurance,
+    'old_wallet_insurance', v_old_cover,
     'other_stores',    v_other,
     'prizes_owed',     v_prizes,
     'hands_settling',  v_hands,
@@ -343,7 +347,7 @@ GRANT EXECUTE ON FUNCTION public.fn_club_union_needs_its_membership() TO service
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM '33848b0a03bc91746f880fbdc035aa2d' THEN
+     IS DISTINCT FROM '70b3ab26af3a9617c39d3d25ad62b5a6' THEN
     RAISE EXCEPTION 'FENCE_POSTIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_enforce_club_enters_union_empty()'::regprocedure))

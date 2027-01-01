@@ -43,7 +43,7 @@ const TABLES = `
   create table spin_bonus_pools(id uuid default gen_random_uuid(), club_id uuid not null unique, owner_kind text, balance numeric default 0, seeded_amount numeric default 0,
     required_seed_at_activation numeric default 0, seed_source_wallet text, offered_max_stake numeric default 0, is_active boolean default false, deactivated_at timestamptz,
     seed_returned_amount numeric default 0, seed_returned_at timestamptz, surplus_returned numeric default 0, updated_at timestamptz);
-  create table spin_reserve_ledger(club_id uuid, kind text, amount numeric, balance_after numeric, note text);
+  create table spin_reserve_ledger(tournament_id uuid, club_id uuid, kind text, amount numeric, balance_after numeric, note text);
   create table chip_transactions(id uuid default gen_random_uuid(), club_id uuid, from_user_id uuid, to_user_id uuid, amount numeric, transaction_type text, notes text,
     balance_after numeric, metadata jsonb, created_at timestamptz);
   create table cashout_requests(id uuid primary key default gen_random_uuid(), club_id uuid, player_id uuid);
@@ -51,10 +51,11 @@ const TABLES = `
   create table chip_escrow_holds(club_id uuid, user_id uuid, amount numeric, status text);
   create table club_wallets(id uuid default gen_random_uuid(), club_id uuid, chip_balance numeric, insurance_balance numeric);
   create table table_pending_addons(id uuid default gen_random_uuid(), table_id uuid, user_id uuid, amount numeric, resolved_at timestamptz);
-  create table financial_alerts(severity text, source text, message text, context jsonb);
+  create table financial_alerts(severity text, source text, message text, context jsonb, resolved boolean default false, resolved_at timestamptz, resolution text);
+  create table spin_fill_policy(unfilled_timeout_minutes integer); create table spin_draw_receipts(tournament_id uuid);
   create table notifications(user_id uuid, type text, title text, message text, link text, action_url text, data jsonb);
   create table tournament_tickets(club_id uuid, holder_id uuid, value numeric, status text default 'issued');
-  create table tournaments(id uuid primary key, club_id uuid, union_id uuid, buy_in_amount numeric default 5, buy_in_fee numeric default 0, tournament_type text, status text, variant text, satellite_target_id uuid, satellite_target text, schedule_id uuid, started_at timestamptz, bounty_amount numeric,
+  create table tournaments(id uuid primary key, club_id uuid, union_id uuid, buy_in_amount numeric default 5, buy_in_fee numeric default 0, tournament_type text, status text, variant text, satellite_target_id uuid, satellite_target text, schedule_id uuid, started_at timestamptz, created_at timestamptz default now(), max_players integer, spin_multiplier numeric, bounty_amount numeric,
     rebuy_cost numeric, addon_cost numeric, is_rebuy boolean, is_reentry boolean, add_on_available boolean, is_bounty boolean, is_pko boolean, is_mystery_bounty boolean);
   create table tournament_players(tournament_id uuid, user_id uuid, club_id uuid);
   create table union_clubs(union_id uuid, club_id uuid, club_commission_rate numeric, unique (union_id, club_id));
@@ -224,6 +225,7 @@ const NEWEST = [
   'fn_spin_deactivate',
   'fn_spin_waiting_pool_goes_home',
   'smarter_private.waiting_spin_pool_comes_home',
+  'fn_spin_expire_unfilled',
   'fn_spin_owner_command',
 ];
 
