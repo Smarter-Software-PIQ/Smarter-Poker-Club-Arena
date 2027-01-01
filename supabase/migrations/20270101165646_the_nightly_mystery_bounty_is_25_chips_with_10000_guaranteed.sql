@@ -141,7 +141,7 @@ BEGIN
       FROM public.tournaments t
      WHERE t.id IN ('a13891c5-ab84-4e9d-b6bb-8538afc9b9c5', '9d8467b7-826c-4f4c-ab55-1fd08075609c',
                     '7d61a3ff-57dd-4275-aeb6-e5066c36a47a')
-     ORDER BY t.id FOR UPDATE OF t
+     ORDER BY t.id FOR NO KEY UPDATE OF t
   LOOP
     IF r.entered OR r.entry_contract_locked IS TRUE OR r.started_at IS NOT NULL
        OR r.status NOT IN ('ANNOUNCED', 'REGISTERING') OR r.start_time <= clock_timestamp() THEN
