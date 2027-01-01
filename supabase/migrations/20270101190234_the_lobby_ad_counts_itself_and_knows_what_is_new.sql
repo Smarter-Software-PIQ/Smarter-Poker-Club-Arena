@@ -14,7 +14,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE public.ad_placement DROP CONSTRAINT ad_placement_slot_check;
 ALTER TABLE public.ad_placement ADD CONSTRAINT ad_placement_slot_check CHECK (slot = ANY (ARRAY[
