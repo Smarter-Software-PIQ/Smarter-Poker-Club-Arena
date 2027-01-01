@@ -489,6 +489,7 @@ ca-trial-balance-hourly	20 * * * *
 ca-uncollected-entry-check-hourly	47 * * * *
 ca-union-treasury-log-5m	3-58/5 * * * *
 ca-verified-signup-bonus-settle-30m	11,41 * * * *
+ca-vip-checkout-claims-cleanup-30m	13,43 * * * *
 ca-writer-lock-sentinel-5s	5 seconds
 cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	23 */6 * * *
