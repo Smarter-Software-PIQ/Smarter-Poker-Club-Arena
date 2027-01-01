@@ -1800,6 +1800,13 @@ export class LightningHosting {
     return this.pending.size;
   }
 
+  /** Lightning hands dealt here that still need this table's lease to settle. */
+  handsOnTable(tableId: string): number {
+    let n = 0;
+    for (const h of this.pending) if (h.boundTableId === tableId) n++;
+    return n;
+  }
+
   private noteOutcome(clusterId: string, lifecycle: string): void {
     const now = this.deps.hostOptions?.now?.() ?? Date.now();
     if (lifecycle === 'complete') {

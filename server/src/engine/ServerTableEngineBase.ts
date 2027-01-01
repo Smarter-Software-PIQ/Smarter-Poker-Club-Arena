@@ -10955,6 +10955,14 @@ export abstract class ServerTableEngineBase {
     return this.seatedPlayers.some((p) => p.user_id === userId && p.is_horse === true);
   }
 
+  /**
+   * This table's own play is stopped because its game is dealing Lightning. Any
+   * such table can be the one the pool's hands settle on, seated or not.
+   */
+  isHeldForLightning(): boolean {
+    return !this.isTournamentTable() && this.tableInfo?.dealing_halted_reason === 'lightning';
+  }
+
   /** Only an acknowledged Lightning halt may replace the physical public view. */
   lightningObserverCluster(): string | null {
     return !this.isTournamentTable() &&

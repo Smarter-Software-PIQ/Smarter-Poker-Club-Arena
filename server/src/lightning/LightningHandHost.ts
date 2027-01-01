@@ -872,6 +872,11 @@ export class LightningHandHost {
     return this.handId;
   }
 
+  /** The table whose lease this hand settles under; empty until the hand is bound to one. */
+  get boundTableId(): string {
+    return this.hostTableId;
+  }
+
   /**
    * THE SMARTER HUD (GameServer.playerHudTable): the ruleset this hand is being dealt as, and nothing else of the
    * hand. Null before the hand's rules are known. Read-only; no card, stack or action is exposed by it.
@@ -4805,9 +4810,34 @@ export class LightningHandHost {
     };
   }
 
+  /**
+   * A hand voided because this engine gave up its table is a fault, never play
+   * (2026-12-30): three were voided at 07:18 UTC and nothing said so. A planned
+   * cutover waits for totalHandsInFlight() to reach zero, so it never gets here.
+   */
+  private fileTableLostAlert(): void {
+    void raiseFinancialAlert(
+      'warning',
+      'LightningHandHost.table_lost_mid_hand',
+      `Lightning hand #${this.handNumber} was voided in play because this engine lost table ${this.hostTableId}; every bet goes back`,
+      {
+        table_id: this.hostTableId,
+        hand_number: this.handNumber,
+        lightning_hand_id: this.handId,
+        instance_id: this.instanceId,
+        cluster_id: this.clusterId,
+      }
+    ).catch((err) =>
+      this.logger.error(`[LightningHost:${this.instanceId}] table-lost alert not filed`, err)
+    );
+  }
+
   private async keepalive(): Promise<void> {
     if (this.state !== 'dealing') return;
-    if (!this.deps.leaseFor(this.hostTableId)) return void (await this.abandon('host_lease_lost'));
+    if (!this.deps.leaseFor(this.hostTableId)) {
+      this.fileTableLostAlert();
+      return void (await this.abandon('host_lease_lost'));
+    }
     const nowMs = this.now();
     const leaseDurationMs = this.deps.keepaliveIntervalMs * 3;
     const anchorMs = this.lastKeepaliveExtendedAtMs || this.startedAtMs;
