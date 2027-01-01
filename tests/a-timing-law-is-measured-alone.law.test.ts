@@ -97,6 +97,20 @@ describe('the set of timing laws is derived from what each file does', () => {
     }
   });
 
+  // 2026-12-31: a cost law was split, the half with the helper call moved away, and the other half
+  // joined the parallel run. It turned main red and failed an engine release check the same day.
+  it('holds a law that keeps the fastest of its own readings and compares them in a list', () => {
+    expect(
+      timingMeasurement(`
+        const best3 = (f) => { let b = Infinity; for (let r = 0; r < 3; r++) {
+          const t = performance.now(); f(); b = Math.min(b, performance.now() - t); } return b; };
+        if (best3(on) > 3 * best3(off) + 5) worst.push('slow'); expect(worst).toEqual([]);`)
+    ).toMatch(/^own:/);
+    expect(
+      TIMING_SET.has('src/engine/aTurnCallAgainstAnAllInIsFinalHasNoSlowTail.law.test.ts')
+    ).toBe(true);
+  });
+
   it('no server test that measures time is outside the set without a written reason', () => {
     const outside = ALL.filter(
       (path) =>

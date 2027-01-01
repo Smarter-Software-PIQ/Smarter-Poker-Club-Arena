@@ -9,6 +9,8 @@
 // OWNER_PAGES covers every club address the app has. A new one that is missing
 // here fails tests/unit/standaloneClubPages.test.ts.
 
+import { fingerTap } from './finger-tap.mjs';
+
 /** Address after /clubs/:clubId, or a full one, and where it leads when that is another page. */
 export const OWNER_PAGES = Object.freeze([
   { path: '' },
@@ -118,10 +120,53 @@ export const stillLoading = (text) =>
 export const PHONE = Object.freeze({ width: 393, height: 852 });
 export const DESKTOP = Object.freeze({ width: 1440, height: 900 });
 
-/** A browser page in which this account is signed in, as the app keeps a sign-in. */
-export async function signedInPage(browser, { session, origin, browserId, viewport = PHONE }) {
+/** What a page says, without its numbers: a clock that runs is not a page still changing. */
+const saying = (text) => text.replace(/\d+/g, '');
+
+/**
+ * Runs inside the page from its first moment and notes when it settled: the
+ * start of the first whole second in which it was waiting for nothing and said
+ * the same thing. By the page's own clock, which starts with the navigation, so
+ * the checker's looks a second apart are not in the figure.
+ */
+export const settledWatch = `(() => {
+  if (window.top !== window) return;
+  const stillLoading = ${stillLoading};
+  const saying = ${saying};
+  const watch = (window.__clubPageWatch = { settled: null });
+  let said = null;
+  let since = 0;
+  const timer = setInterval(() => {
+    const text = document.body ? document.body.innerText : '';
+    const now = performance.now();
+    if (stillLoading(text) || saying(text) !== said) {
+      said = saying(text);
+      since = now;
+    } else if (now - since >= 1000) {
+      watch.settled = Math.round(since);
+      clearInterval(timer);
+    }
+  }, 100);
+})()`;
+
+/** When the page settled, in ms, or null for one that never stood still. */
+async function settledAt(page) {
+  return page
+    .waitForFunction(() => window.__clubPageWatch?.settled ?? false, null, { timeout: 3000 })
+    .then((found) => found.jsonValue())
+    .catch(() => null);
+}
+
+/**
+ * A browser page in which this account is signed in, as the app keeps a sign-in.
+ * device is one of Playwright's, for a phone that is touched and says what it is.
+ */
+export async function signedInPage(
+  browser,
+  { session, origin, browserId, viewport = PHONE, device = null }
+) {
   const context = await browser.newContext({
-    viewport,
+    ...(device ?? { viewport }),
     storageState: {
       cookies: [],
       origins: [
@@ -147,22 +192,31 @@ export async function signedInPage(browser, { session, origin, browserId, viewpo
     },
   });
   const page = await context.newPage();
-  await page.addLocatorHandler(termsWindow(page), () => acceptTerms(page));
+  const press = (button) => (device?.hasTouch ? fingerTap(button) : button.click());
+  await page.addLocatorHandler(termsWindow(page), () => acceptTerms(page, press));
+  // The server shows each account the tour once, the first time it opens the app,
+  // over whatever it was about to press. A new reserved account gets it too.
+  const tour = page.getByRole('dialog', { name: TOUR, exact: true });
+  await page.addLocatorHandler(tour, () =>
+    press(tour.getByRole('button', { name: 'Skip Tour', exact: true }))
+  );
   return page;
 }
+
+const TOUR = 'Poker Arena Tutorial';
 
 const TERMS = 'Terms Of Service';
 const termsWindow = (page) => page.getByRole('heading', { name: TERMS, exact: true });
 
 /** New terms are read and agreed to when they are shown, as the person would. */
-async function acceptTerms(page) {
+async function acceptTerms(page, press) {
   await page
     .getByRole('checkbox', {
       name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
       exact: true,
     })
     .check();
-  await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+  await press(page.getByRole('button', { name: 'Accept & Continue', exact: true }));
 }
 
 /** How a page says, properly, that it is not this person's. */
@@ -184,7 +238,10 @@ export function playerPageProblems(seen) {
   ];
 }
 
-/** Open every page and return what each one showed. */
+/**
+ * Open every page and return what each one showed. timed also says when it
+ * settled; onFault is called while a page with a fault is still on the screen.
+ */
 export async function openOwnerPages({
   page,
   origin,
@@ -193,7 +250,10 @@ export async function openOwnerPages({
   pages = OWNER_PAGES,
   judge = pageProblems,
   log = () => {},
+  timed = false,
+  onFault = async () => {},
 }) {
+  if (timed) await page.addInitScript({ content: settledWatch });
   const base = `${origin}/hub/club-arena`;
   const seen = [];
   let failed = [];
@@ -220,6 +280,10 @@ export async function openOwnerPages({
   };
   const fill = (path) => path.replace(/:(\w+)/g, (_, name) => ids[name]);
   for (const entry of pages) {
+    // Leave the last page first. What it was still asking for is dropped as it
+    // goes, and WebKit says so ("Load failed") only once the next one is opening:
+    // a local page that asked for nothing was called crashed (2027-01-01).
+    await page.goto('about:blank').catch(() => {});
     failed = [];
     crashes = [];
     const path = fill(entry.path ?? entry.full);
@@ -245,9 +309,10 @@ export async function openOwnerPages({
           last = null;
           continue;
         }
-        if (!loading && text === last) break;
-        last = text;
+        if (!loading && saying(text) === last) break;
+        last = saying(text);
       }
+      const settled = timed ? await settledAt(page) : null;
       const at = page.url().split(/[?#]/)[0];
       result = {
         leads: entry.leads === undefined ? undefined : entry.leads && fill(entry.leads),
@@ -259,6 +324,7 @@ export async function openOwnerPages({
         loading,
         drawn: (await page.locator('button:visible').count()) >= 3,
         refused: entry.refused,
+        settled,
       };
     } catch (error) {
       result = { landed: path, headings: [], text: '', loading: null };
@@ -272,8 +338,14 @@ export async function openOwnerPages({
       crashes: [...crashes],
     });
     const name = entry.path ?? entry.full;
-    log(name || '/', { problems, landed: result.landed, headings: result.headings.slice(0, 3) });
-    seen.push({ name, problems, headings: result.headings });
+    log(name || '/', {
+      problems,
+      landed: result.landed,
+      headings: result.headings.slice(0, 3),
+      ...(timed ? { settled: result.settled ?? null } : {}),
+    });
+    if (problems.length) await onFault(name);
+    seen.push({ name, problems, headings: result.headings, settled: result.settled ?? null });
   }
   return seen;
 }

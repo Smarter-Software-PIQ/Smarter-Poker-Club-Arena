@@ -174,9 +174,28 @@ export function docsReaderPlan(root, paths, flags, listedClientOnly = false) {
   };
 }
 
-function run(command, args, cwd) {
-  console.log(`$ ${command} ${args.join(' ')}`);
-  execFileSync(command, args, { cwd, stdio: 'inherit' });
+/**
+ * The runs that cover the engine tests of a plan. A TIMING LAW IS MEASURED ALONE
+ * (server/src/testing/timingLaws.ts): the engine shards measure those first, one at a
+ * time, and leave them out of the parallel run. Until 2026-12-31 this step ran all of
+ * them side by side, and one stopped with "a reading of the machine, not of the code"
+ * (alert 466703). The two halves are complements, so every test still runs exactly once;
+ * either half may be empty.
+ */
+export function serverReaderRuns(files) {
+  const args = [
+    'vitest',
+    'run',
+    '--passWithNoTests',
+    ...files.map((f) => f.slice('server/'.length)),
+  ];
+  return ['alone', 'apart'].map((mode) => ({ env: { SERVER_TIMING_LAWS: mode }, args }));
+}
+
+function run(command, args, cwd, env = {}) {
+  const shown = Object.entries(env).map(([name, value]) => `${name}=${value} `);
+  console.log(`$ ${shown.join('')}${command} ${args.join(' ')}`);
+  execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -210,6 +229,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (!existsSync(resolve(server, 'node_modules', 'vitest'))) {
       run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], server);
     }
-    run('npx', ['vitest', 'run', ...plan.server.map((f) => f.slice('server/'.length))], server);
+    for (const { env, args } of serverReaderRuns(plan.server)) run('npx', args, server, env);
   }
 }

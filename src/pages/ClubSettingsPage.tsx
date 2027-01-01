@@ -25,6 +25,7 @@ import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
+import ClubAttentionAlertsSwitch from '../components/club/ClubAttentionAlertsSwitch';
 import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch';
 import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
@@ -40,6 +41,7 @@ import AuditLog from '../components/admin/AuditLog';
 import { StatsExport } from '../components/admin/StatsExport';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useIsMounted } from '../hooks/useIsMounted';
 import {
@@ -879,7 +881,7 @@ export default function ClubSettingsPage() {
           supabase
             .from('clubs')
             .select(
-              'id, owner_id, club_id, logo_url, avatar_url, name, description, tagline, lobby_message, is_public, requires_approval, default_rake_percent, rake_cap, spins_enabled, union_id, settings'
+              'id, owner_id, club_id, logo_url, avatar_url, name, description, tagline, is_public, requires_approval, default_rake_percent, rake_cap, spins_enabled, union_id'
             )
             .eq(clubCol, clubVal)
             .maybeSingle()
@@ -891,6 +893,11 @@ export default function ClubSettingsPage() {
       );
 
       if (!isCurrent()) return;
+      const details = data ? await readClubPrivateDetails(data.id) : null;
+      if (!isCurrent()) return;
+      // Saving writes the message back, so an owner never edits over an unread one.
+      if (data && !details && data.owner_id === user?.id)
+        throw new Error('Club Settings Could Not Be Read');
       if (data) {
         setResolvedClubIdentity({ route: clubId!, uuid: data.id });
         // One mapping, used for both the form and the diff baseline. These were
@@ -902,7 +909,7 @@ export default function ClubSettingsPage() {
           name: data.name || '',
           description: data.description || '',
           tagline: data.tagline || '',
-          lobby_message: data.lobby_message || '',
+          lobby_message: details?.lobby_message || '',
           is_public: data.is_public ?? true,
           requires_approval: data.requires_approval ?? false,
           default_rake_percent: data.default_rake_percent ?? RAKE_INHERIT,
@@ -920,9 +927,7 @@ export default function ClubSettingsPage() {
         setInUnion(Boolean(data.union_id));
         if (!savingActiveSourceRef.current) {
           setCardActiveSource(
-            storedCardActiveSource((data as { settings?: unknown }).settings) === 'club'
-              ? 'club'
-              : 'union'
+            storedCardActiveSource(details?.settings) === 'club' ? 'club' : 'union'
           );
         }
 
@@ -1917,6 +1922,7 @@ export default function ClubSettingsPage() {
         {/* Where members are (2026-12-31): the owner of record decides whether
             Player Management and the Agent Desk show it. Saves on the tap. */}
         {isOwner && clubUUID && <ClubShowLocationsSwitch clubId={clubUUID} />}
+        {isOwner && clubUUID && <ClubAttentionAlertsSwitch clubId={clubUUID} />}
 
         {/* Club card activity (Dan 2026-11-26). Only a union member club has a
             choice: union data by default, its own live club data on request. */}
