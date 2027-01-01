@@ -85,14 +85,15 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
  * 1. The free 25, for an account made from December 23, 2026 through January 31,
  *    2027 (Chicago), under any agent or none, once its phone is verified and its
  *    Midway Union club membership is complete. The dates live in ./freeSignupChips.ts and match the
- *    database's own. The email is not a condition (Dan, 2026-12-08).
+ *    database's own. The email is not a condition (Dan, 2026-12-08), except for a Facebook
+ *    signup whose email was never confirmed (Dan, 2026-12-31).
  * 2. The 25 that come with the $1 first month of VIP. Dan, 2026-12-26: "THE $1
  *    OFFER NEVER ENDS, EVERY PLAYER GETS IT ONE TIME".
  */
 export const KINGFISH_SIGNUP_BONUS_RULES: readonly { title: string; line: string }[] = [
   {
     title: `Free 25 Chips, Through ${FREE_SIGNUP_CHIPS_LAST_DAY}`,
-    line: `Every New Player Who Signs Up From ${FREE_SIGNUP_CHIPS_FIRST_DAY} Through ${FREE_SIGNUP_CHIPS_LAST_DAY} (Chicago Time) Receives 25 Free Chips Automatically, Under Any Agent Or Without An Agent, Once Their Phone Is Verified And Their Midway Union Club Membership Is Complete.`,
+    line: `Every New Player Who Signs Up From ${FREE_SIGNUP_CHIPS_FIRST_DAY} Through ${FREE_SIGNUP_CHIPS_LAST_DAY} (Chicago Time) Receives 25 Free Chips Automatically, Under Any Agent Or Without An Agent, Once Their Phone Is Verified And Their Midway Union Club Membership Is Complete. Players Who Sign Up With Facebook Without A Confirmed Email Verify Both Their Phone And Email.`,
   },
   {
     title: `25 More With The ${vipUsd(1)} First Month Of VIP`,
@@ -108,7 +109,7 @@ export const KINGFISH_SIGNUP_BONUS_RULES: readonly { title: string; line: string
   },
   {
     title: 'New Players Only',
-    line: 'The Free 25 Chips Are For New Accounts Only, So Accounts Created Before The Promotion Cannot Qualify. A New Signup That Shares A Verified Phone Number Or Device With An Older Account Is Held For Owner Review.',
+    line: 'The Free 25 Chips Are For New Accounts Only, So Accounts Created Before The Promotion Cannot Qualify. A New Signup That Shares A Verified Phone Number With An Older Account, Or Plays Only On A Device Shared With One, Is Held For Owner Review.',
   },
 ];
 

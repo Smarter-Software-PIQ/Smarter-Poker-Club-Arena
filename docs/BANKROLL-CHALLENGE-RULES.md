@@ -14,7 +14,8 @@ Two offers, each 25 chips from the Midway Union promo wallet, each once per play
    created from December 23, 2026 through January 31, 2027 (Chicago time) receives
    25 free chips automatically, under any agent or without an agent, once their
    phone is verified and their Midway Union club membership is complete. The email
-   is not a condition (Dan, 2026-12-08). Dan, 2026-12-26: "EXTEND IT UNTIL FEBURARY
+   is not a condition (Dan, 2026-12-08), except that a Facebook signup without a
+   confirmed email verifies both (Dan, 2026-12-31). Dan, 2026-12-26: "EXTEND IT UNTIL FEBURARY
    1ST". The window is read from `smarter_private.free_signup_chips_from()` and
    `smarter_private.free_signup_chips_until()` and nowhere else.
 2. **25 More With The \$1 First Month Of VIP.** The \$1 first month of VIP adds 25
@@ -34,8 +35,9 @@ Two offers, each 25 chips from the Midway Union promo wallet, each once per play
    THEM, ONLY NEW PLAYERS"). An account created before the law it claims under
    never qualifies, and its age is read from the sign-in record as well as the
    profile, so a profile cannot date itself into the window. A new account on a
-   verified phone number or device shared with an older account is held for
-   owner review (`existing_player`). The promotional signup
+   verified phone number shared with an older account, or seen only on a device
+   shared with one, is held for owner review (`existing_player`). A player with
+   their own phone and number is never held (Dan, 2027-01-01). The promotional signup
    door of 2026-11-23 (`fn_sp_grant_promo_signup_chips`) refuses the same
    players and any account older than that promotion. Migration
    `20261203201340_signup_bonus_is_for_new_players_only.sql`.

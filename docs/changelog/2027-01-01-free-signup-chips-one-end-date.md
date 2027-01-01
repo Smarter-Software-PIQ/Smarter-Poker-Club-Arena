@@ -9,5 +9,10 @@ player who signed up later was paid and never shown to the owner. Migration
 Amount, eligibility, verification, the promo wallet and the payment ids are
 unchanged. The 25 chips of the 1 USD first month of VIP never read a date.
 
-The bankroll challenge page and its written rules say the date from src/config/freeSignupChips.ts, and no longer say that signups
-after January 1 need KingFish, which the database never asked for.
+The bankroll challenge page and its written rules say the date from
+src/config/freeSignupChips.ts, and no longer say that signups after January 1
+need KingFish, which the database never asked for. They also follow two newer
+rulings: a Facebook signup without a confirmed email verifies both (2026-12-31),
+and a player with their own phone and number is never held (2027-01-01).
+
+Dan, 2026-12-26, on the date: "EXTEND IT UNTIL FEBURARY 1ST".
