@@ -50,7 +50,8 @@ BEGIN
   UPDATE smarter_private.club_horse_stage
      SET stage = 'every_club',
          moved_by = '20270101230728: the club certificate passed its Horse case on production',
-         changed_at = now();
+         changed_at = now()
+   WHERE singleton AND stage = 'certification';
 END
 $move$;
 
