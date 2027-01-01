@@ -8,16 +8,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LiveWaitlistWarmupStrip from '../src/components/common/LiveWaitlistWarmupStrip';
 import HostClockBountyCard from '../src/components/home/HostClockBountyCard';
 import { useUserStore } from '../src/stores/useUserStore';
-import { hasExplicitArrivalIntent } from '../src/utils/rainoutRescue';
+import {
+  hasExplicitArrivalIntent,
+  parseRainoutRescueParams,
+  stripRainoutRescueParams,
+} from '../src/utils/rainoutRescue';
 import {
   LIVE_WAITLIST_WARMUP_STORAGE_KEY,
   PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE,
   VALID_RETURN_CLOCK_CODE_RE,
   buildLiveWaitlistReturnUrl,
+  buildPlayerToHostBountyUrl,
   buildPlayerToHostClockInviteUrl,
   buildPlayerToHostClockShareMessage,
   clearLiveWaitlistWarmupSession,
   dismissLiveWaitlistWarmupSession,
+  isPlaceholderPlayerBountyHandle,
   parseLiveWaitlistWarmupParams,
   readLiveWaitlistWarmupSession,
   sanitizePlayerBountyRef,
@@ -79,13 +85,19 @@ function RouteHarness() {
 }
 
 describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
-  it('accepts valid 3..16 char alphanumeric/underscore/hyphen codes and constructs https://smarter.poker/join/<CODE>', () => {
+  it('accepts valid 3..16 char alphanumeric/underscore/hyphen codes and constructs https://smarter.poker/table-scan/<CODE>', () => {
     expect(VALID_RETURN_CLOCK_CODE_RE.source).toBe('^[A-Z0-9_-]{3,16}$');
     expect(VALID_RETURN_CLOCK_CODE_RE.flags).toContain('i');
+    expect(buildLiveWaitlistReturnUrl('HG-WAIT01')).toBe(
+      'https://smarter.poker/table-scan/HG-WAIT01'
+    );
+    expect(buildLiveWaitlistReturnUrl('HG-WAIT01')).not.toContain('/join/');
 
     const validCases: Array<[string, string]> = [
       ['ATX', 'ATX'],
       ['atx99', 'ATX99'],
+      ['hg-wait01', 'HG-WAIT01'],
+      ['pc-849201', 'PC-849201'],
       ['hg-849201', 'HG-849201'],
       ['BL_ATX_01', 'BL_ATX_01'],
       ['  room-42_b  ', 'ROOM-42_B'],
@@ -94,7 +106,9 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
 
     for (const [raw, expectedCode] of validCases) {
       expect(sanitizeReturnClockCode(raw)).toBe(expectedCode);
-      expect(buildLiveWaitlistReturnUrl(raw)).toBe(`https://smarter.poker/join/${expectedCode}`);
+      const url = buildLiveWaitlistReturnUrl(raw);
+      expect(url).toBe(`https://smarter.poker/table-scan/${expectedCode}`);
+      expect(url).not.toContain('/join/');
     }
   });
 
@@ -149,12 +163,12 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
     expect(parseLiveWaitlistWarmupParams('?warmup=1&return_clock=bl-atx-01')).toEqual({
       active: true,
       clockCode: 'BL-ATX-01',
-      returnUrl: 'https://smarter.poker/join/BL-ATX-01',
+      returnUrl: 'https://smarter.poker/table-scan/BL-ATX-01',
     });
     expect(parseLiveWaitlistWarmupParams('?warmup=true&return_clock=HG_104')).toEqual({
       active: true,
       clockCode: 'HG_104',
-      returnUrl: 'https://smarter.poker/join/HG_104',
+      returnUrl: 'https://smarter.poker/table-scan/HG_104',
     });
     expect(parseLiveWaitlistWarmupParams('?warmup=0&return_clock=BL-ATX-01').active).toBe(false);
     expect(parseLiveWaitlistWarmupParams('?return_clock=BL-ATX-01').active).toBe(false);
@@ -164,6 +178,29 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
     expect(hasExplicitArrivalIntent('?return_clock=BL-ATX-01')).toBe(true);
     expect(hasExplicitArrivalIntent('?return_clock=javascript:alert(1)')).toBe(false);
     expect(hasExplicitArrivalIntent('?return_clock=AB')).toBe(false);
+  });
+
+  it('supports ?rainout=1 and ?rainout=true as a rescue arrival alias alongside org title fallback', () => {
+    const rainoutOrg = parseRainoutRescueParams('?rainout=1&org=Austin+League');
+    expect(rainoutOrg.active).toBe(true);
+    expect(rainoutOrg.mode).toBe('rescue');
+    expect(rainoutOrg.arrivalMode).toBe('rescue');
+    expect(rainoutOrg.eventTitle).toBe('Austin League');
+    expect(rainoutOrg.suggestedClubName).toBe('Austin League Online Club');
+
+    const rainoutBool = parseRainoutRescueParams('?rainout=true&table=HG-849201&auto=1');
+    expect(rainoutBool.active).toBe(true);
+    expect(rainoutBool.mode).toBe('rescue');
+    expect(rainoutBool.tableCode).toBe('HG-849201');
+    expect(rainoutBool.autoOpenModal).toBe(true);
+
+    expect(parseRainoutRescueParams('?rainout=0&org=Austin+League').active).toBe(false);
+    expect(hasExplicitArrivalIntent('?rainout=1&org=Austin+League')).toBe(true);
+    expect(hasExplicitArrivalIntent('?rainout=true')).toBe(true);
+    expect(hasExplicitArrivalIntent('?rainout=0')).toBe(false);
+    expect(
+      stripRainoutRescueParams(new URLSearchParams('rainout=1&org=Austin+League&keep=1')).toString()
+    ).toBe('keep=1');
   });
 });
 
@@ -182,7 +219,7 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
     const synced = syncLiveWaitlistWarmupSession('?warmup=1&return_clock=hg-8492');
     expect(synced).toEqual({
       clockCode: 'HG-8492',
-      returnUrl: 'https://smarter.poker/join/HG-8492',
+      returnUrl: 'https://smarter.poker/table-scan/HG-8492',
       dismissed: false,
     });
     expect(readLiveWaitlistWarmupSession()).toEqual(synced);
@@ -234,7 +271,7 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
 
     const returnLink = screen.getByTestId('live-waitlist-warmup-return-link') as HTMLAnchorElement;
     expect(returnLink).toHaveTextContent('Return To Live Waitlist Status');
-    expect(returnLink.href).toBe('https://smarter.poker/join/BL-ATX-01');
+    expect(returnLink.href).toBe('https://smarter.poker/table-scan/BL-ATX-01');
 
     // Transition to /clubs/shark-club (no query string) - strip stays mounted from sessionStorage
     fireEvent.click(screen.getByRole('button', { name: 'Go To Club Lobby' }));
@@ -242,7 +279,7 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
     expect(screen.getByTestId('route-search')).toHaveTextContent('');
     expect(screen.getByTestId('live-waitlist-warmup-strip')).toBeInTheDocument();
     expect((screen.getByTestId('live-waitlist-warmup-return-link') as HTMLAnchorElement).href).toBe(
-      'https://smarter.poker/join/BL-ATX-01'
+      'https://smarter.poker/table-scan/BL-ATX-01'
     );
 
     // Transition to /table/tbl-warmup-9 - strip still persists
@@ -257,7 +294,7 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
     expect(screen.queryByTestId('live-waitlist-warmup-strip')).not.toBeInTheDocument();
     expect(readLiveWaitlistWarmupSession()).toEqual({
       clockCode: 'BL-ATX-01',
-      returnUrl: 'https://smarter.poker/join/BL-ATX-01',
+      returnUrl: 'https://smarter.poker/table-scan/BL-ATX-01',
       dismissed: true,
     });
 
@@ -271,7 +308,7 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
       'Live Waitlist Warmup Mode - Table ROOM-77'
     );
     expect((screen.getByTestId('live-waitlist-warmup-return-link') as HTMLAnchorElement).href).toBe(
-      'https://smarter.poker/join/ROOM-77'
+      'https://smarter.poker/table-scan/ROOM-77'
     );
 
     // Dismissing while ?warmup=1&return_clock=ROOM-77 is in the URL strips those query params
@@ -339,19 +376,53 @@ describe('Phase 19 buildPlayerToHostClockInviteUrl & HostClockBountyCard share/c
     });
   });
 
-  it('encodes ref_player and utm_source=club_arena_bounty and sanitizes empty or XSS handles safely', () => {
+  it('encodes canonical UUID ref_player + optional ref_handle, rejects placeholder Player/Guest/Anonymous/User, and supports handle-only input', () => {
     expect(PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE).toBe('club_arena_bounty');
+    expect(buildPlayerToHostClockInviteUrl).toBe(buildPlayerToHostBountyUrl);
 
-    expect(buildPlayerToHostClockInviteUrl('KingFish')).toBe(
+    // Canonical UUID + human handle emits BOTH ref_player=<UUID> and ref_handle=<handle>
+    const sampleUuid = '550e8400-e29b-41d4-a716-446655440000';
+    expect(buildPlayerToHostBountyUrl(sampleUuid, 'KingFish')).toBe(
+      `https://smarter.poker/start/home-game?ref_player=${sampleUuid}&ref_handle=KingFish&utm_source=club_arena_bounty`
+    );
+    expect(buildPlayerToHostBountyUrl({ userId: sampleUuid, alias: 'KingFish' })).toBe(
+      `https://smarter.poker/start/home-game?ref_player=${sampleUuid}&ref_handle=KingFish&utm_source=club_arena_bounty`
+    );
+
+    // Canonical UUID + placeholder handle ('Player', 'Guest', 'Anonymous', 'User') omits ref_handle cleanly
+    for (const placeholder of [
+      'Player',
+      'player',
+      'GUEST',
+      'guest',
+      'Anonymous',
+      'user',
+      '  Player  ',
+    ]) {
+      expect(isPlaceholderPlayerBountyHandle(placeholder)).toBe(true);
+      expect(sanitizePlayerBountyRef(placeholder)).toBeNull();
+      expect(buildPlayerToHostBountyUrl(placeholder)).toBe(
+        'https://smarter.poker/start/home-game?utm_source=club_arena_bounty'
+      );
+      expect(buildPlayerToHostBountyUrl(sampleUuid, placeholder)).toBe(
+        `https://smarter.poker/start/home-game?ref_player=${sampleUuid}&utm_source=club_arena_bounty`
+      );
+    }
+
+    // Handle-only input falls back cleanly to ref_player=<handle> without duplicate ref_handle
+    expect(buildPlayerToHostBountyUrl('KingFish')).toBe(
       'https://smarter.poker/start/home-game?ref_player=KingFish&utm_source=club_arena_bounty'
     );
-    expect(buildPlayerToHostClockInviteUrl('Shark 99')).toBe(
+    expect(buildPlayerToHostBountyUrl(null, 'KingFish')).toBe(
+      'https://smarter.poker/start/home-game?ref_player=KingFish&utm_source=club_arena_bounty'
+    );
+    expect(buildPlayerToHostBountyUrl('Shark 99')).toBe(
       'https://smarter.poker/start/home-game?ref_player=Shark%2099&utm_source=club_arena_bounty'
     );
-    expect(buildPlayerToHostClockInviteUrl('ace+high@club_1')).toBe(
+    expect(buildPlayerToHostBountyUrl('ace+high@club_1')).toBe(
       'https://smarter.poker/start/home-game?ref_player=ace%2Bhigh%40club_1&utm_source=club_arena_bounty'
     );
-    expect(buildPlayerToHostClockInviteUrl(54321)).toBe(
+    expect(buildPlayerToHostBountyUrl(54321)).toBe(
       'https://smarter.poker/start/home-game?ref_player=54321&utm_source=club_arena_bounty'
     );
 
@@ -368,19 +439,19 @@ describe('Phase 19 buildPlayerToHostClockInviteUrl & HostClockBountyCard share/c
       'x'.repeat(65),
     ]) {
       expect(sanitizePlayerBountyRef(unsafe as string | null | undefined)).toBeNull();
-      expect(buildPlayerToHostClockInviteUrl(unsafe as string | null | undefined)).toBe(
+      expect(buildPlayerToHostBountyUrl(unsafe as string | null | undefined)).toBe(
         'https://smarter.poker/start/home-game?utm_source=club_arena_bounty'
       );
     }
 
-    const msg = buildPlayerToHostClockShareMessage('KingFish');
+    const msg = buildPlayerToHostClockShareMessage(sampleUuid, 'KingFish');
     expect(msg.url).toBe(
-      'https://smarter.poker/start/home-game?ref_player=KingFish&utm_source=club_arena_bounty'
+      `https://smarter.poker/start/home-game?ref_player=${sampleUuid}&ref_handle=KingFish&utm_source=club_arena_bounty`
     );
     expect(msg.title).toContain('4K Smart TV');
   });
 
-  it('uses signed-in poker alias (never legal display_name) and invokes navigator.share when available', async () => {
+  it('uses canonical user.id as ref_player alongside poker alias as ref_handle (never legal display_name or Player placeholder)', async () => {
     const shareMock = vi.fn().mockResolvedValue(undefined);
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'share', { value: shareMock, configurable: true });
@@ -390,11 +461,11 @@ describe('Phase 19 buildPlayerToHostClockInviteUrl & HostClockBountyCard share/c
       configurable: true,
     });
 
-    render(<HostClockBountyCard />);
+    const view = render(<HostClockBountyCard />);
 
     const card = screen.getByTestId('host-clock-bounty-card');
     const expectedUrl =
-      'https://smarter.poker/start/home-game?ref_player=KingFish&utm_source=club_arena_bounty';
+      'https://smarter.poker/start/home-game?ref_player=user-uuid-42&ref_handle=KingFish&utm_source=club_arena_bounty';
     expect(card).toHaveAttribute('data-invite-url', expectedUrl);
     expect(card).toHaveTextContent('Bring Free 4K Smart TV Clocks To Your Weekly Live Game');
 
@@ -413,6 +484,34 @@ describe('Phase 19 buildPlayerToHostClockInviteUrl & HostClockBountyCard share/c
       )
     );
     expect(shareBtn).toHaveTextContent('Host Invite Shared');
+
+    // When alias is unset and useUserStore falls back to username: 'Player', ref_player uses canonical user.id without 'Player' clobber
+    act(() => {
+      useUserStore.setState({
+        user: {
+          id: 'user-uuid-42',
+          username: 'Player',
+          alias: null,
+          display_name: 'Legal Real Name Never Used',
+          avatar_url: null,
+          vip_level: 'gold',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      });
+    });
+    expect(screen.getByTestId('host-clock-bounty-card')).toHaveAttribute(
+      'data-invite-url',
+      'https://smarter.poker/start/home-game?ref_player=user-uuid-42&utm_source=club_arena_bounty'
+    );
+
+    // Compact ShareInviteSheet caller with userId + placeholder 'Player' inviterAlias preserves UUID without ref_handle=Player
+    view.rerender(
+      <HostClockBountyCard variant="compact" userId="account-uuid-9" playerHandle="Player" />
+    );
+    expect(screen.getByTestId('host-clock-bounty-card')).toHaveAttribute(
+      'data-invite-url',
+      'https://smarter.poker/start/home-game?ref_player=account-uuid-9&utm_source=club_arena_bounty'
+    );
   });
 
   it('falls back to clipboard when navigator.share is unavailable or refused, and supports 1-tap Copy 4K Clock Link', async () => {

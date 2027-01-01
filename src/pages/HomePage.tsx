@@ -334,6 +334,7 @@ function HomePageInner() {
     waitlistWarmupContext.active &&
     !rescueContext.autoOpenModal &&
     searchParams.get('rescue') == null &&
+    searchParams.get('rainout') == null &&
     searchParams.get('table') == null;
   const rescueDefaults = useMemo(
     () =>

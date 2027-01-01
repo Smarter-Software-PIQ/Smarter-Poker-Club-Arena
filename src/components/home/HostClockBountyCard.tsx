@@ -2,13 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText, hasShareSheet, shareLink } from '../../lib/share';
 import { useUserStore } from '../../stores/useUserStore';
 import {
-  buildPlayerToHostClockInviteUrl,
+  buildPlayerToHostBountyUrl,
   buildPlayerToHostClockShareMessage,
+  sanitizePlayerBountyRef,
 } from '../../utils/waitlistWarmupBounty';
 import styles from './HostClockBountyCard.module.css';
 
 export interface HostClockBountyCardProps {
-  /** Optional explicit player handle or user ID override; defaults to signed-in poker alias or ID. */
+  /** Optional explicit canonical player UUID / user ID override; defaults to signed-in `user.id`. */
+  userId?: string | number | null;
+  /** Optional explicit human poker handle / alias override; defaults to signed-in poker alias or username. */
+  playerHandle?: string | null;
+  /** Optional single player handle or user ID override for standalone handle/ID callers. */
   userIdOrHandle?: string | number | null;
   /** Compact layout for embedding inside Club Share & Invite sheets. */
   variant?: 'card' | 'compact';
@@ -24,15 +29,33 @@ type ActionFeedback = 'idle' | 'shared' | 'copied' | 'failed';
  * `navigator.share` where supported and falls back cleanly to clipboard copy.
  */
 export default function HostClockBountyCard({
+  userId,
+  playerHandle,
   userIdOrHandle,
   variant = 'card',
 }: HostClockBountyCardProps) {
-  const storeRef = useUserStore(
-    (state) => state.user?.alias || state.user?.username || state.user?.id || null
-  );
-  const resolvedRef = userIdOrHandle !== undefined ? userIdOrHandle : storeRef;
-  const inviteUrl = buildPlayerToHostClockInviteUrl(resolvedRef);
-  const shareMessage = buildPlayerToHostClockShareMessage(resolvedRef);
+  const storeUserId = useUserStore((state) => state.user?.id ?? null);
+  const storeAlias = useUserStore((state) => state.user?.alias ?? null);
+  const storeUsername = useUserStore((state) => state.user?.username ?? null);
+  const storeHandle = sanitizePlayerBountyRef(storeAlias) ?? sanitizePlayerBountyRef(storeUsername);
+
+  const hasSingleLegacyOverride =
+    userId === undefined && playerHandle === undefined && userIdOrHandle !== undefined;
+  const primaryRef = hasSingleLegacyOverride
+    ? userIdOrHandle
+    : userId !== undefined
+      ? userId
+      : storeUserId;
+  const secondaryHandle = hasSingleLegacyOverride
+    ? null
+    : playerHandle !== undefined
+      ? playerHandle
+      : userIdOrHandle !== undefined
+        ? userIdOrHandle
+        : storeHandle;
+
+  const inviteUrl = buildPlayerToHostBountyUrl(primaryRef, secondaryHandle);
+  const shareMessage = buildPlayerToHostClockShareMessage(primaryRef, secondaryHandle);
 
   const [shareFeedback, setShareFeedback] = useState<ActionFeedback>('idle');
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');

@@ -9,10 +9,18 @@
 const WORLD_HUB_WEB_ORIGIN = 'https://smarter.poker';
 const HOST_HOME_GAME_START_URL = `${WORLD_HUB_WEB_ORIGIN}/start/home-game`;
 const MAX_BOUNTY_REF_LENGTH = 64;
+const PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE = /^(?:player|guest|anonymous|user)$/i;
 
 export const VALID_RETURN_CLOCK_CODE_RE = /^[A-Z0-9_-]{3,16}$/i;
 export const LIVE_WAITLIST_WARMUP_STORAGE_KEY = 'ca:live_waitlist_warmup:v1';
 export const PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE = 'club_arena_bounty';
+
+export interface PlayerBountyIdentityInput {
+  userId?: string | number | null;
+  handle?: string | number | null;
+  alias?: string | number | null;
+  username?: string | number | null;
+}
 
 export interface LiveWaitlistWarmupParams {
   active: boolean;
@@ -52,7 +60,7 @@ function defaultSessionStorage(): Storage | null {
 /**
  * Strictly validates `?return_clock=<CODE>` against `/^[A-Z0-9_-]{3,16}$/i`
  * so `javascript:`, `https:`, `//`, path traversal, and XSS payloads can never
- * be injected into `https://smarter.poker/join/<CODE>`.
+ * be injected into `https://smarter.poker/table-scan/<CODE>`.
  */
 export function sanitizeReturnClockCode(rawCode: string | null | undefined): string | null {
   if (typeof rawCode !== 'string') return null;
@@ -64,7 +72,7 @@ export function sanitizeReturnClockCode(rawCode: string | null | undefined): str
 export function buildLiveWaitlistReturnUrl(rawCode: string | null | undefined): string | null {
   const validCode = sanitizeReturnClockCode(rawCode);
   if (!validCode) return null;
-  return `${WORLD_HUB_WEB_ORIGIN}/join/${encodeURIComponent(validCode)}`;
+  return `${WORLD_HUB_WEB_ORIGIN}/table-scan/${encodeURIComponent(validCode)}`;
 }
 
 export function parseLiveWaitlistWarmupParams(
@@ -89,9 +97,11 @@ export function stripLiveWaitlistWarmupParams(searchParams: URLSearchParams): UR
   next.delete('return_clock');
   const hasHostRescueContext =
     parseBooleanFlag(next.get('rescue')) ||
+    parseBooleanFlag(next.get('rainout')) ||
     parseBooleanFlag(next.get('auto')) ||
     Boolean(next.get('table')?.trim()) ||
-    Boolean(next.get('title')?.trim());
+    Boolean(next.get('title')?.trim()) ||
+    Boolean(next.get('org')?.trim());
   if (!hasHostRescueContext) {
     next.delete('warmup');
   }
@@ -188,6 +198,14 @@ export function clearLiveWaitlistWarmupSession(
   }
 }
 
+export function isPlaceholderPlayerBountyHandle(
+  rawValue: string | number | null | undefined
+): boolean {
+  if (rawValue == null) return false;
+  const normalized = String(rawValue).trim().replace(/\s+/g, ' ');
+  return PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE.test(normalized);
+}
+
 export function sanitizePlayerBountyRef(
   rawUserIdOrHandle: string | number | null | undefined
 ): string | null {
@@ -204,18 +222,53 @@ export function sanitizePlayerBountyRef(
     return null;
   }
   const normalized = trimmed.replace(/\s+/g, ' ').trim();
-  return normalized.length > 0 ? normalized : null;
+  if (!normalized || PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE.test(normalized)) {
+    return null;
+  }
+  return normalized;
 }
 
-export function buildPlayerToHostClockInviteUrl(userIdOrHandle?: string | number | null): string {
-  const cleanRef = sanitizePlayerBountyRef(userIdOrHandle);
-  if (!cleanRef) {
+export function buildPlayerToHostBountyUrl(
+  userIdOrInput?: PlayerBountyIdentityInput | string | number | null,
+  optionalHandle?: string | number | null
+): string {
+  let cleanPrimary: string | null = null;
+  let cleanHandle: string | null = null;
+
+  if (typeof userIdOrInput === 'object' && userIdOrInput !== null) {
+    cleanPrimary = sanitizePlayerBountyRef(userIdOrInput.userId);
+    cleanHandle =
+      sanitizePlayerBountyRef(userIdOrInput.handle) ??
+      sanitizePlayerBountyRef(userIdOrInput.alias) ??
+      sanitizePlayerBountyRef(userIdOrInput.username);
+  } else {
+    cleanPrimary = sanitizePlayerBountyRef(userIdOrInput);
+    cleanHandle = sanitizePlayerBountyRef(optionalHandle);
+  }
+
+  const refPlayer = cleanPrimary ?? cleanHandle;
+  if (!refPlayer) {
     return `${HOST_HOME_GAME_START_URL}?utm_source=${PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE}`;
   }
-  return `${HOST_HOME_GAME_START_URL}?ref_player=${encodeURIComponent(cleanRef)}&utm_source=${PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE}`;
+
+  const refHandle =
+    cleanPrimary && cleanHandle && cleanHandle.toLowerCase() !== cleanPrimary.toLowerCase()
+      ? cleanHandle
+      : null;
+
+  if (refHandle) {
+    return `${HOST_HOME_GAME_START_URL}?ref_player=${encodeURIComponent(refPlayer)}&ref_handle=${encodeURIComponent(refHandle)}&utm_source=${PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE}`;
+  }
+
+  return `${HOST_HOME_GAME_START_URL}?ref_player=${encodeURIComponent(refPlayer)}&utm_source=${PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE}`;
 }
 
-export function buildPlayerToHostClockShareMessage(userIdOrHandle?: string | number | null): {
+export const buildPlayerToHostClockInviteUrl = buildPlayerToHostBountyUrl;
+
+export function buildPlayerToHostClockShareMessage(
+  userIdOrInput?: PlayerBountyIdentityInput | string | number | null,
+  optionalHandle?: string | number | null
+): {
   title: string;
   text: string;
   url: string;
@@ -223,6 +276,6 @@ export function buildPlayerToHostClockShareMessage(userIdOrHandle?: string | num
   return {
     title: 'Free 4K Smart TV Poker Blind Clock - Smarter.Poker',
     text: 'Run Free 4K Smart TV Blind Clocks, Live QR Waitlists, And Instant Payout Calculators At Our Next Live Poker Game On Smarter.Poker.',
-    url: buildPlayerToHostClockInviteUrl(userIdOrHandle),
+    url: buildPlayerToHostBountyUrl(userIdOrInput, optionalHandle),
   };
 }
