@@ -125,10 +125,13 @@ import {
   humanDemandSupplySettingsFrom,
   smallerFieldApplies,
 } from './humanDemandHorseSupply.js';
+import {
+  guaranteeCountsEveryPaidEntry,
+  horseFieldSettingsFrom,
+} from './horseFieldFitsTheGuarantee.js';
 import { tournamentHumanEntered } from './tournamentHumanEntry.js';
 import {
   bountyGuaranteeArrivals,
-  isGuaranteedBountyMtt,
   paidGuaranteeEntries,
   projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
@@ -807,7 +810,13 @@ export async function lateRegisterHorsesOnce(
           if (fundingError) throw new Error(fundingError.message);
           missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
           paidEntries = paidGuaranteeEntries(funding, entryAmount);
-          if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+          if (
+            !attendanceFloors.has(t.id) &&
+            guaranteeCountsEveryPaidEntry(
+              horseFieldSettingsFrom(engineRuntimeSettings().current()),
+              { ...t }
+            )
+          ) {
             projectedMissing = await bountyProjectedMissing(t, missing, startedAtMs, nowMs);
             if (!shouldContinue() || isMaintenanceFrozen()) return added;
             // Heading for cover is not short: no forced rebuys, no rescue call.
@@ -891,7 +900,12 @@ export async function lateRegisterHorsesOnce(
          event's guarantee counts every paid entry, rebuys and add-ons
          included, so it asks for entrants only until those cover it. This can
          only lower the ordinary count; the cover and rescue below still apply. */
-      if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+      if (
+        !attendanceFloors.has(t.id) &&
+        guaranteeCountsEveryPaidEntry(horseFieldSettingsFrom(engineRuntimeSettings().current()), {
+          ...t,
+        })
+      ) {
         const windowMs = Math.min(
           arrival.lateRegMins > 0 ? arrival.lateRegMins * 60_000 : Infinity,
           arrival.levelWindowMs && arrival.levelWindowMs > 0 ? arrival.levelWindowMs : Infinity

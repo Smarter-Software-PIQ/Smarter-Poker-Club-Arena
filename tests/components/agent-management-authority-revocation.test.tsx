@@ -183,7 +183,9 @@ beforeEach(() => {
   mocks.createAgent.mockRejectedValue({ code: '42501', message: 'Agent Access Refused' });
   mocks.reversibleDistributions.mockResolvedValue([]);
   mocks.claimBackDistribution.mockResolvedValue({ success: false, error: 'Refused' });
-  mocks.confirmDialog.mockResolvedValue(true);
+  /* A take-back is one tap (Dan, 2026-12-31). The dialog answers No here, so a
+     confirmation put back in front of the take-back stops the call and fails. */
+  mocks.confirmDialog.mockResolvedValue(false);
   mocks.eligibleMembers.mockResolvedValue([
     { id: 'membership-b', userId: 'person-b', displayName: 'Member Beta' },
   ]);
@@ -312,6 +314,7 @@ describe('Agent Management same-user authority revocation', () => {
     );
     expect(screen.queryByText('Agent Alpha')).not.toBeInTheDocument();
     expect(mocks.toast.error).not.toHaveBeenCalled();
+    expect(mocks.confirmDialog).not.toHaveBeenCalled();
   });
 
   it('fails a malformed payables receipt closed instead of painting totals', async () => {
@@ -357,6 +360,43 @@ describe('Agent Management same-user authority revocation', () => {
     expect(mocks.claimBackDistribution.mock.calls[0][4]).toBe(
       mocks.claimBackDistribution.mock.calls[1][4]
     );
+    expect(mocks.confirmDialog).not.toHaveBeenCalled();
+  });
+
+  it('takes a send back in one tap, with no confirmation in front of it', async () => {
+    mocks.reversibleDistributions.mockResolvedValueOnce([
+      {
+        transaction_id: 'transaction-a',
+        to_user_id: 'player-a',
+        to_name: 'Player Alpha',
+        amount: 20,
+        claimed_back: 0,
+        remaining: 20,
+        destination: 'player_wallet',
+        created_at: '2026-10-05T00:00:00.000Z',
+        reversible_until: '2026-10-05T00:10:00.000Z',
+        seconds_left: 300,
+      },
+    ]);
+    mocks.claimBackDistribution.mockResolvedValue({ success: true, claimedBack: 20 });
+
+    render(<View />);
+    expect(await screen.findByText('Agent Alpha')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take Back' }));
+
+    await waitFor(() =>
+      expect(mocks.claimBackDistribution).toHaveBeenCalledWith(
+        'shark-club',
+        'transaction-a',
+        20,
+        'Taken back from the agent network console',
+        expect.stringMatching(/^[0-9a-f-]{36}$/i)
+      )
+    );
+    expect(mocks.claimBackDistribution).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmDialog).not.toHaveBeenCalled();
+    expect(screen.queryByText('Take This Send Back')).not.toBeInTheDocument();
   });
 
   it('drops a deferred modal refresh after the club scope changes', async () => {

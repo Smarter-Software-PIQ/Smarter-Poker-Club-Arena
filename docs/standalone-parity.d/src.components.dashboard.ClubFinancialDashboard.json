@@ -1,0 +1,8 @@
+{
+  "path": "src/components/dashboard/ClubFinancialDashboard.tsx",
+  "why": "Shows the union share line.",
+  "standaloneGets": "The same dashboard, with no union share to pay.",
+  "asks": {
+    "reading.financials.union_id": 1
+  }
+}

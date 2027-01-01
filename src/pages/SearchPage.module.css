@@ -68,11 +68,11 @@
 }
 
 .page .indexStatus[data-state='partial'] {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 .page .indexStatus[data-state='cached'] {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 /* ── The query: a dark well with its two keys ────────────────────────── */
@@ -648,8 +648,8 @@
 }
 
 .page .statusPill[data-tone='pending'] {
-  color: #ffe98a;
-  border-color: #ffd700;
+  color: #86daff;
+  border-color: #86daff;
 }
 
 .page .statusPill[data-tone='open'] {

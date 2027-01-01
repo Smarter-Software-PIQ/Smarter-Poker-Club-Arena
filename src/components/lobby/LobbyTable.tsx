@@ -77,6 +77,9 @@ import { variantRank, UNLISTED_VARIANT_RANK } from './variantRank';
 import { lobbyLedAttributes } from './lobbyLedSchema';
 import { headingForOrder } from './lobbySortBridge';
 import { PlayerNoteMarker } from '../common/PlayerNoteMarker';
+import { mediaUrl } from '../../utils/mediaBase';
+import { STAR_REMINDER_LABEL, starGetsReminder } from './starReminder';
+import { STAR_REMINDER_BELL } from './starReminderArt';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 import './LobbyTable.css';
 import './LobbySortBar.css';
@@ -800,27 +803,49 @@ function FavCell({ entry, ctx }: { entry: LobbyEntry; ctx: LobbyRowContext }) {
      34px on every tournament row. */
   if (!ctx.onToggleFavorite) return null;
   const isFav = ctx.favoriteIds.has(entry.id);
+  /* A starred scheduled tournament is a reminder (owner, 2026-12-31): the
+     chrome bell on the star says so. Sit N Gos, Spins and cash games have no
+     start to be reminded of and never wear it (starReminder.ts). The button
+     keeps its name; the reminder is its description. */
+  const reminds = isFav && starGetsReminder(entry.kind);
   return (
     <button
       type="button"
       className={`lt-fav${isFav ? ' is-on' : ''}`}
       aria-label={isFav ? 'Remove From Favorites' : 'Add To Favorites'}
+      aria-description={reminds ? STAR_REMINDER_LABEL : undefined}
       aria-pressed={isFav}
-      title={isFav ? 'Remove From Favorites' : 'Add To Favorites'}
+      title={
+        reminds
+          ? `Remove From Favorites. ${STAR_REMINDER_LABEL}`
+          : isFav
+            ? 'Remove From Favorites'
+            : 'Add To Favorites'
+      }
       onDoubleClick={(event) => event.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
         ctx.onToggleFavorite?.(entry.id, !isFav, entry.kind);
       }}
     >
-      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-        <path
-          d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9L12 2.6z"
-          fill={isFav ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth="1.5"
-        />
-      </svg>
+      <span className="lt-fav__mark">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <path
+            d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9L12 2.6z"
+            fill={isFav ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+        </svg>
+        {reminds && (
+          <img
+            className="lt-fav__bell"
+            data-testid="star-reminder-bell"
+            src={mediaUrl(STAR_REMINDER_BELL)}
+            alt=""
+          />
+        )}
+      </span>
     </button>
   );
 }
@@ -1911,7 +1936,7 @@ const COL_ACTIONS: ColumnDef = {
                   <span
                     className="lt-waitlist-spawn-hint"
                     data-testid="lobby-waitlist-spawn-callout"
-                    style={{ fontSize: '0.68rem', color: '#fbbf24', fontWeight: 700 }}
+                    style={{ fontSize: '0.68rem', color: '#86daff', fontWeight: 700 }}
                   >
                     {formatWaitlistTableSpawnCallout(e.waitingCount)}
                   </span>

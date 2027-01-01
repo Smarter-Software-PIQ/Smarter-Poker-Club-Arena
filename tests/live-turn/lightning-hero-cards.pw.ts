@@ -623,6 +623,35 @@ test('a deal that waits for the arrival window flies with nothing sent after its
   }
 });
 
+/* 2026-12-31. A slow machine can hold the page for longer than the first wait of the card re-request (0.6 s)
+   right after the hand starts. The cards are then in the socket's queue when the overdue timer runs, and the
+   room asked the engine for cards it had already been sent (CI run 53054739212, WebKit). */
+test('a page that was busy while its cards arrived shows them and asks for nothing', async ({
+  page,
+}) => {
+  const engine = await openRoom(page, { muted: true });
+  try {
+    await firstHand(page, engine);
+    engine.handStarted(102, 420);
+    await page.waitForTimeout(15);
+    const frozen = page.evaluate(() => {
+      const until = performance.now() + 900;
+      while (performance.now() < until) {
+        /* nothing else on this page can run */
+      }
+    });
+    engine.publish(102, 1);
+    engine.deal(102, 1, HAND_TWO);
+    await frozen;
+    await expectHolding(page, /seven|7/, /two|deuce|2/);
+    await page.waitForTimeout(1_500);
+    expect(engine.rerequestedHands, 'the cards were not reported lost').toBe(0);
+    expect(engine.resyncs, 'the cards were not asked for again').toBe(0);
+  } finally {
+    engine.dispose();
+  }
+});
+
 test('a prior hand award timer cannot clear the next flop or withhold its controls after a snapshot-first start', async ({
   page,
 }) => {

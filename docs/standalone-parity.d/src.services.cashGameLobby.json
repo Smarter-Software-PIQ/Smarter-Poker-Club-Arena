@@ -1,0 +1,10 @@
+{
+  "path": "src/services/cashGameLobby.ts",
+  "why": "Lists the cash games of the union with the club.",
+  "standaloneGets": "Its own cash games.",
+  "asks": {
+    "providedUnionId": 1,
+    "providedUnionId !== undefined": 1,
+    "unionId": 1
+  }
+}

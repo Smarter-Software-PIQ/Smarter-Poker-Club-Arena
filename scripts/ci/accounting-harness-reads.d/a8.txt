@@ -4,5 +4,6 @@ scripts/dev/fixtures/agent-downline-rake-scope/source-manifest.json
 scripts/qualification/fixtures/horse-cash-november/classic-demand/cluster-before.sql
 supabase/migrations/20261106010426_bounty_only_pko_ends_with_two_players.sql
 supabase/migrations/20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql
+supabase/migrations/20261231183500_owed_signup_chips_excludes_ticket35_and_signup_reliability.sql
 tests/fixtures/dual-eco/governance-before.json
 tests/fixtures/tournament-accounting-provenance/captured-horse-preimages.json

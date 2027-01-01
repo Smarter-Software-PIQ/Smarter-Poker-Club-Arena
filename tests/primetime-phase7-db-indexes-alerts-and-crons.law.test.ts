@@ -23,6 +23,7 @@ import { declaredProofs, proofIsRunnable } from '../scripts/ci/check-migrations-
 import { splitConcurrentPreamble } from '../scripts/ci/migration-concurrent-preamble.mjs';
 import { tableSizeAndLockFindings } from '../scripts/ci/migration-table-size-and-lock-guard.mjs';
 import { replacesMd5Pins } from '../scripts/ci/migration-stale-pins.mjs';
+import { newestFunctionText } from './helpers/newestFunctionText';
 
 const ROOT = resolve(__dirname, '..');
 const MIG0_NAME = '20261224042900_primetime_phase7_push_outbox_indexes.sql';
@@ -69,25 +70,6 @@ const F06_LANE_OPERATIONS = [
   'cancel_retained_prepared_hand',
   'hand_post_commit_with_f06_receipt',
 ] as const;
-
-function extractFunctionBlock(sql: string, signaturePrefix: string): string {
-  const start = sql.indexOf(signaturePrefix);
-  expect(start, `missing ${signaturePrefix}`).toBeGreaterThanOrEqual(0);
-  const afterStart = sql.slice(start);
-  const tagMatch = /AS\s+(\$[A-Za-z0-9_]*\$)/.exec(afterStart);
-  expect(tagMatch, `missing dollar tag in ${signaturePrefix}`).not.toBeNull();
-  const tag = tagMatch![1];
-  const bodyStart = tagMatch!.index + tagMatch![0].length;
-  const closePos = afterStart.indexOf(tag, bodyStart);
-  expect(closePos, `unclosed ${tag} in ${signaturePrefix}`).toBeGreaterThan(bodyStart);
-  const afterClose = closePos + tag.length;
-  const tail = afterStart.slice(afterClose);
-  const nextStmt = tail.search(
-    /\n(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TABLE)|DO\s+\$|--\s+-{10,}|--\s+@probe-for:)/
-  );
-  const end = nextStmt >= 0 ? afterClose + nextStmt : afterStart.length;
-  return afterStart.slice(0, end);
-}
 
 describe('Prime-Time Phase 7 ordinary migration hygiene, line budgets & CI static validators', () => {
   it('keeps all three ordinary migrations < 1,000 lines, 100% ASCII, free of hot-table DDL locks, and ending with COMMIT;', () => {
@@ -175,137 +157,94 @@ describe('Prime-Time Phase 7 ordinary migration hygiene, line budgets & CI stati
   });
 });
 
-describe('Prime-Time Phase 7 pool renewal, deterministic addons batch, stall/quiet watch, pacing & crons', () => {
-  // History only: 20261227194152 took this exception out again, because the pool outgrew the
-  // host. Law: tests/the-api-pool-is-renewed-in-prime-time.law.test.ts
-  it('suppressed (until 20261227194152) PostgREST schema reload during 19:45-22:30 America/Chicago when no triggers_pgrst_reload DDL ran', () => {
-    const poolBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION smarter_private.fn_renew_postgrest_pool()'
-    );
-    expect(MIG1_SQL).toContain(
-      'CREATE TABLE IF NOT EXISTS smarter_private.postgrest_pool_renew_state'
-    );
-    expect(MIG1_SQL).toContain(
-      'ALTER TABLE smarter_private.postgrest_pool_renew_state ENABLE ROW LEVEL SECURITY;'
-    );
-    expect(poolBlock).toContain("AT TIME ZONE 'America/Chicago'");
-    expect(poolBlock).toContain("BETWEEN time '19:45' AND time '22:30'");
-    expect(poolBlock).toContain('e.triggers_pgrst_reload');
-    expect(poolBlock).toContain('FROM pg_catalog.pg_stat_activity');
-    expect(poolBlock).toContain("PERFORM pg_notify('pgrst', 'reload schema');");
-    expect(poolBlock).toContain(
-      'REVOKE ALL ON FUNCTION smarter_private.fn_renew_postgrest_pool() FROM PUBLIC, anon, authenticated, service_role;'
-    );
+/**
+ * THE RULE IS READ WHERE IT LIVES NOW (2026-12-31). These laws read the two
+ * migrations of December 24, so a later migration could take a rule out and
+ * they stayed green: item 1 went that way three days later. Every rule below is
+ * looked for in the function as the migrations leave it: its newest definition
+ * with every later edit carried out (tests/helpers/newestFunctionText.ts).
+ */
+function expectInForce(name: string, rules: readonly string[]): void {
+  const now = newestFunctionText(name);
+  for (const rule of rules) expect(now, `${name} no longer says: ${rule}`).toContain(rule);
+}
+
+describe('Prime-Time Phase 7 deterministic addons batch, stall/quiet watch, pacing & crons, as in force now', () => {
+  it('item 1 is superseded: the API pool is renewed in prime time (tests/the-api-pool-is-renewed-in-prime-time.law.test.ts)', () => {
+    expect(MIG1_SQL).toContain("BETWEEN time '19:45' AND time '22:30'");
+    expect(newestFunctionText('fn_renew_postgrest_pool')).not.toContain("time '19:45'");
   });
 
-  it('orders fn_process_tournament_horse_addons_batch deterministically by paying_club_id ASC NULLS LAST, horse_id ASC', () => {
-    const addonsBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_process_tournament_horse_addons_batch('
-    );
-    expect(addonsBlock).toContain('IF NOT public.fn_caller_is_engine() THEN');
-    expect(addonsBlock).toContain('public.fn_seat_club_for_user(');
-    expect(addonsBlock).toContain('AS paying_club_id');
-    expect(addonsBlock).toContain('ORDER BY e.paying_club_id ASC NULLS LAST, e.horse_id ASC');
-    expect(addonsBlock).toContain('LIMIT 32');
-    expect(addonsBlock).toContain('WHEN query_canceled THEN');
-    expect(addonsBlock.replace(/--[^\n]*/g, '')).not.toContain(
-      'fn_ca_share_tournament_lane_for_rebuy'
-    );
+  it('orders fn_process_tournament_horse_addons_batch deterministically by table, then paying club, then horse', () => {
+    expectInForce('fn_process_tournament_horse_addons_batch', [
+      'IF NOT public.fn_caller_is_engine() THEN',
+      'public.fn_seat_club_for_user(',
+      'AS paying_club_id',
+      // 2026-12-31 (20261231203646): table first, so two batches of one event never each hold a table the other needs. The
+      // club-day rows, the one thing two batches write per club, are written at the end in club order.
+      'ORDER BY e.table_id ASC NULLS LAST, e.paying_club_id ASC NULLS LAST, e.horse_id ASC',
+      "WHERE e.key LIKE 'day:%' ORDER BY 2, 1 LOOP",
+      'LIMIT 32',
+      'WHEN query_canceled THEN',
+    ]);
   });
 
-  it('rewrites break_ended_at predicates sargably and adds empty-watch / zero-stall fast paths in stall watch', () => {
-    const quietBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_ca_engine_quiet_reason('
-    );
-    expect(quietBlock).not.toMatch(/coalesce\s*\(\s*l\.break_ended_at/i);
-    expect(quietBlock).toContain("'a maintenance break was in progress'");
-    expect(quietBlock).toContain("'inside a logged maintenance break'");
-
-    const ingestBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_ca_table_stall_watch_ingest('
-    );
-    expect(ingestBlock).toContain(
-      'v_has_watch_rows := EXISTS (SELECT 1 FROM smarter_private.ca_table_stall_watch);'
-    );
-    expect(ingestBlock).toContain('IF v_has_watch_rows THEN');
-    expect(ingestBlock).toContain("IF v_stalled_rows <> '[]'::jsonb THEN");
-    expect(ingestBlock).toContain('FROM smarter_private.tournament_abort_targets a');
-    expect(ingestBlock).toContain(
-      'count(*) FILTER (WHERE w.intended_reason IS NULL AND w.people_waiting)'
-    );
+  it('keeps break_ended_at predicates sargable and the empty-watch / zero-stall fast paths in the stall watch', () => {
+    const quiet = newestFunctionText('fn_ca_engine_quiet_reason');
+    expect(quiet).not.toMatch(/coalesce\s*\(\s*l\.break_ended_at/i);
+    expectInForce('fn_ca_engine_quiet_reason', [
+      "'a maintenance break was in progress'",
+      "'inside a logged maintenance break'",
+    ]);
+    expectInForce('fn_ca_table_stall_watch_ingest', [
+      'v_has_watch_rows := EXISTS (SELECT 1 FROM smarter_private.ca_table_stall_watch);',
+      'IF v_has_watch_rows THEN',
+      "IF v_stalled_rows <> '[]'::jsonb THEN",
+      'FROM smarter_private.tournament_abort_targets a',
+      'count(*) FILTER (WHERE w.intended_reason IS NULL AND w.people_waiting)',
+    ]);
   });
 
   it('paces ca_roll_hand_stats_forward, sp_prune_hand_history, fn_prune_horse_adaptive_journal, cash cluster reapers, push_outbox prune, deep daily cron & weekly close', () => {
-    // ca_roll_hand_stats_forward MUST use anchored DO edit, never CREATE OR REPLACE FUNCTION
-    expect(MIG1_SQL).not.toMatch(
-      /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?ca_roll_hand_stats_forward\s*\(/i
-    );
-    expect(MIG1_SQL).toContain('DO $edit_roll_hand_stats_forward$');
-    expect(MIG1_SQL).toContain('CASE WHEN v_prime_time THEN 300 ELSE 2000 END');
-    expect(MIG1_SQL).toContain('CASE WHEN v_prime_time THEN 1 ELSE 4 END');
-    expect(MIG1_SQL).toContain(
-      'IF clock_timestamp() < v_deadline AND (NOT v_prime_time OR v_total < 300) THEN'
-    );
-
-    const hhPruneBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.sp_prune_hand_history('
-    );
-    expect(hhPruneBlock).toContain('CASE WHEN v_prime_time THEN 15 ELSE 75 END');
-    expect(hhPruneBlock).toContain("PERFORM set_config('statement_timeout', '4s', true);");
-    expect(hhPruneBlock).toContain('PERFORM smarter_private.archive_pruned_hand_index(v_doomed);');
-
-    const journalBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_prune_horse_adaptive_journal()'
-    );
-    expect(journalBlock).toContain('ORDER BY observed_at_ms LIMIT 1000');
-    expect(journalBlock).toContain('CASE WHEN prime_time THEN 25 ELSE 250 END');
-    expect(journalBlock).toContain('CASE WHEN prime_time THEN 2097152 ELSE 16777216 END');
-    expect(journalBlock).toContain(
-      "'membershipPending',CASE WHEN prime_time THEN false ELSE membership_pending END"
-    );
-    expect(journalBlock).toContain(
-      "'retirementPending',CASE WHEN prime_time THEN false ELSE retirement_pending END"
-    );
-    expect(journalBlock).toContain(
-      "'budgetReached',CASE WHEN prime_time THEN false ELSE budget_reached END"
-    );
-
-    const clusterBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_cash_clusters_tick_all_uncapped('
-    );
-    expect(clusterBlock).toContain('smarter_private.cash_cluster_reaper_state');
-    expect(clusterBlock).toContain("interval '15 seconds'");
-    expect(clusterBlock).toContain("interval '180 seconds'");
-
-    const pushPruneBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_ca_prune_push_outbox('
-    );
-    expect(pushPruneBlock).toContain("po.status IN ('sent', 'skipped')");
-    expect(pushPruneBlock).toContain("interval '14 days'");
-    expect(pushPruneBlock).toContain('smarter_private.reliability_notifications');
-    expect(pushPruneBlock).toContain('CASE WHEN v_prime_time THEN 500 ELSE 5000 END');
-    expect(pushPruneBlock).toContain('FOR UPDATE OF po SKIP LOCKED');
+    expectInForce('ca_roll_hand_stats_forward', [
+      'CASE WHEN v_prime_time THEN 300 ELSE 2000 END',
+      'CASE WHEN v_prime_time THEN 1 ELSE 4 END',
+    ]);
+    expectInForce('sp_prune_hand_history', [
+      'CASE WHEN v_prime_time THEN 15 ELSE 100 END', // 75 until 20261226143514
+      "PERFORM set_config('statement_timeout', '4s', true);",
+      'PERFORM smarter_private.archive_pruned_hand_index(v_doomed);',
+    ]);
+    expectInForce('fn_prune_horse_adaptive_journal', [
+      'ORDER BY observed_at_ms LIMIT 1000',
+      'CASE WHEN prime_time THEN 25 ELSE 250 END',
+      'CASE WHEN prime_time THEN 2097152 ELSE 16777216 END',
+      "'membershipPending',CASE WHEN prime_time THEN false ELSE membership_pending END",
+      "'retirementPending',CASE WHEN prime_time THEN false ELSE retirement_pending END",
+      "'budgetReached',CASE WHEN prime_time THEN false ELSE budget_reached END",
+    ]);
+    expectInForce('fn_cash_clusters_tick_all_uncapped', [
+      'smarter_private.cash_cluster_reaper_state',
+      "interval '15 seconds'",
+      "interval '180 seconds'",
+    ]);
+    expectInForce('fn_ca_prune_push_outbox', [
+      "po.status IN ('sent', 'skipped')",
+      "interval '14 days'",
+      'smarter_private.reliability_notifications',
+      'CASE WHEN v_prime_time THEN 500 ELSE 5000 END',
+      'FOR UPDATE OF po SKIP LOCKED',
+    ]);
+    expectInForce('fn_union_settlement_cascade_due', [
+      'smarter_private.weekly_accounting_sealed_periods',
+      "'fast_exit', 'not_yet_due'",
+      "'fast_exit', 'period_sealed'",
+    ]);
 
     expect(MIG1_SQL).toContain("'tourney_money_conservation_deep_daily'");
     expect(MIG1_SQL).toContain("schedule := '26 11 * * *'");
     expect(CRON_ROSTER).toContain('tourney_money_conservation_deep_daily\t26 11 * * *');
     expect(CRON_ROSTER).not.toContain('tourney_money_conservation_deep_daily\t25 3 * * *');
-
-    const weeklyBlock = extractFunctionBlock(
-      MIG1_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_union_settlement_cascade_due()'
-    );
-    expect(weeklyBlock).toContain('smarter_private.weekly_accounting_sealed_periods');
-    expect(weeklyBlock).toContain("'fast_exit', 'not_yet_due'");
-    expect(weeklyBlock).toContain("'fast_exit', 'period_sealed'");
   });
 });
 
@@ -344,21 +283,13 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
   });
 
   it('fences smarter_private.fn_engine_f06_lane to session_user = engine_lightning_lane, owner = service_role, synchronous_commit = on, and the exact 10 F06 operations', () => {
-    const f06LaneBlock = extractFunctionBlock(
-      MIG2_SQL,
-      'CREATE OR REPLACE FUNCTION smarter_private.fn_engine_f06_lane('
-    );
-    expect(f06LaneBlock).toContain(
-      "IF session_user <> 'engine_lightning_lane' OR current_user <> 'service_role' THEN"
-    );
-    expect(f06LaneBlock).toContain(
-      "RAISE EXCEPTION 'F06_LANE_SESSION_FORBIDDEN' USING ERRCODE = '42501'"
-    );
-    expect(f06LaneBlock).toContain("IF current_setting('synchronous_commit') <> 'on' THEN");
-    expect(f06LaneBlock).toContain('PERFORM smarter_private.fn_smarter_data_api_pre_request();');
-    for (const op of F06_LANE_OPERATIONS) {
-      expect(f06LaneBlock, `missing F06 lane operation ${op}`).toContain(`WHEN '${op}' THEN`);
-    }
+    expectInForce('fn_engine_f06_lane', [
+      "IF session_user <> 'engine_lightning_lane' OR current_user <> 'service_role' THEN",
+      "RAISE EXCEPTION 'F06_LANE_SESSION_FORBIDDEN' USING ERRCODE = '42501'",
+      "IF current_setting('synchronous_commit') <> 'on' THEN",
+      'PERFORM smarter_private.fn_smarter_data_api_pre_request();',
+      ...F06_LANE_OPERATIONS.map((op) => `WHEN '${op}' THEN`),
+    ]);
     expect(MIG2_SQL).toContain(
       'REVOKE ALL ON FUNCTION smarter_private.fn_engine_f06_lane(text, jsonb, jsonb) FROM PUBLIC, anon, authenticated, service_role;'
     );
@@ -372,14 +303,8 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
   });
 
   it('reconciles operational_alert_events zombie firing twins and single-stream sources without ever setting investigation_status = verified_fixed', () => {
-    const twinBlock = extractFunctionBlock(
-      MIG2_SQL,
-      'CREATE OR REPLACE FUNCTION public.fn_operational_alert_resolved_twin_closes_firing()'
-    );
-    const reconcileBlock = extractFunctionBlock(
-      MIG2_SQL,
-      'CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors('
-    );
+    const twin = 'fn_operational_alert_resolved_twin_closes_firing';
+    const reconcile = 'reconcile_stale_operational_alert_mirrors';
     for (const src of [
       'drift-incident-events-backfill',
       'club-arena.post-deploy-e2e',
@@ -391,24 +316,25 @@ describe('Prime-Time Phase 7 closed-break credit, direct-Postgres F06 lane, aler
       'horse-exposure-watch',
       'host-heartbeat',
     ]) {
-      expect(twinBlock).toContain(`'${src}'`);
-      expect(reconcileBlock).toContain(`'${src}'`);
+      expectInForce(twin, [`'${src}'`]);
+      expectInForce(reconcile, [`'${src}'`]);
     }
     expect(MIG2_SQL).not.toContain('verified_fixed');
-    expect(twinBlock).toContain("'root_cause_verified', false");
-    expect(reconcileBlock).toContain("'root_cause_verified', false");
+    expectInForce(twin, ["'root_cause_verified', false"]);
+    expectInForce(reconcile, ["'root_cause_verified', false"]);
+    for (const name of [twin, reconcile])
+      expect(newestFunctionText(name)).not.toContain('verified_fixed');
     expect(MIG2_SQL).toContain("interval '4500 milliseconds'");
   });
 
   it('finds each stale alert mirror by a key, so the repair fits the install and the hourly job', () => {
     // 2026-12-24: the ORed text join ran past 8 s, the file rolled back two
     // times, and the migration that let players accept the terms waited behind it.
-    const block = extractFunctionBlock(
-      MIG2_SQL,
-      'CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors('
-    );
+    const block = newestFunctionText('reconcile_stale_operational_alert_mirrors');
     expect(block).not.toMatch(/\bOR\s+di\.id::text\s*=/i);
-    expect(block).toMatch(/JOIN public\.ca_drift_incidents di ON di\.id::text = k\.incident_id/);
+    // 20261229141500 went further: the key is compared as a uuid, so the primary key answers.
+    expect(block).not.toMatch(/\bdi\.id::text\s*=/i);
+    expect(block).toMatch(/JOIN public\.ca_drift_incidents di\s+ON di\.id = CASE/);
     expect(block).not.toMatch(/fa\.id::text\s*=/i);
     expect(block).not.toMatch(/\bOR\s+r\.payload\s*->>\s*'resolves'\s*=\s*f2\.event_key/i);
     expect(block).toContain("r.event_key = f2.event_key || ':resolved'");

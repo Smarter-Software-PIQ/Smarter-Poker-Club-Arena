@@ -461,6 +461,7 @@ ca-ops-telemetry-retention	17 * * * *
 ca-orphaned-checks-daily	18 6 * * *
 ca-pay-backed-payout-shortfalls-hourly	26 * * * *
 ca-payout-guarantee-check-hourly	29 * * * *
+ca-private-close-refused-watch-4m	1-29/4,31-59/4 * * * *
 ca-promo-profit-hourly-sweep	4-59/10 * * * *
 ca-quick-reconcile-5m	8-59/10 * * * *
 ca-rabbit-hunt-offers-prune	3-53/10 * * * *
@@ -482,6 +483,7 @@ ca-tournament-finished-not-completed-5m	3-59/5 * * * *
 ca-trial-balance-hourly	20 * * * *
 ca-uncollected-entry-check-hourly	47 * * * *
 ca-union-treasury-log-5m	3-58/5 * * * *
+ca-verified-signup-bonus-settle-30m	11,41 * * * *
 ca-writer-lock-sentinel-5s	5 seconds
 cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	23 */6 * * *

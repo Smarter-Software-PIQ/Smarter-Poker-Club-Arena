@@ -1,0 +1,5 @@
+{
+  "path": "server/src/services/Horse*",
+  "why": "Horses play only in Midway clubs (owner).",
+  "standaloneGets": "Real players only, which is the rule."
+}

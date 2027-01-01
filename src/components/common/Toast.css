@@ -352,7 +352,7 @@ body[data-toast-theme='daily-missions-casino'] .toast--error {
 }
 
 body[data-toast-theme='daily-missions-casino'] .toast--warning {
-  --toast-casino-accent: #d6ad52;
+  --toast-casino-accent: #ff8a93;
 }
 
 body[data-toast-theme='daily-missions-casino'] .toast__icon {

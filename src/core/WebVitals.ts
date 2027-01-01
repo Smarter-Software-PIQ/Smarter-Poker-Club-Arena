@@ -19,7 +19,7 @@ const isDev = import.meta.env.DEV;
 function logToConsole(metric: Metric) {
   const colors: Record<string, string> = {
     good: 'color: #0CCE6B; font-weight: bold',
-    'needs-improvement': 'color: #FFA400; font-weight: bold',
+    'needs-improvement': 'color: #86daff; font-weight: bold',
     poor: 'color: #FF4E42; font-weight: bold',
   };
 

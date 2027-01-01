@@ -105,13 +105,13 @@ function DiamondEarnGuide() {
         !Array.isArray(v.actions) ||
         !Number.isInteger(v.daily_cap) ||
         v.daily_cap < 0 ||
-        v.daily_cap > 150 ||
         !Number.isInteger(v.daily_used) ||
         v.daily_used < 0 ||
         typeof v.frozen !== 'boolean' ||
         !Number.isInteger(v.monthly_remaining) ||
         v.monthly_remaining < 0 ||
-        (v.referral_diamonds !== null && v.referral_diamonds !== 500) ||
+        (v.referral_diamonds !== null &&
+          (!Number.isInteger(v.referral_diamonds) || v.referral_diamonds < 0)) ||
         (v.referral_code !== null && typeof v.referral_code !== 'string') ||
         !Number.isFinite(v.daily_remaining) ||
         v.daily_remaining < 0 ||
@@ -157,7 +157,7 @@ function DiamondEarnGuide() {
       <ArenaWorkspaceHeader
         area="finance"
         title="Earn Diamonds"
-        summary="Earn Up To 150 Diamonds A Day From Eligible Social, Video And Training Activities. Qualified Friend Referrals Sit Outside That Daily Cap."
+        summary="Earn Diamonds Every Day From Eligible Social, Video And Training Activities, Up To Your Daily Limit. Qualified Friend Referrals Sit Outside That Limit."
       />
       <DiamondSpinsTabs clubId={clubId ?? ''} arena />
       <EarnCase

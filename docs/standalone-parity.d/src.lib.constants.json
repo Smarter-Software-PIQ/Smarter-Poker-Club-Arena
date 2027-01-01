@@ -1,0 +1,8 @@
+{
+  "path": "src/lib/constants.ts",
+  "why": "The id of the featured club.",
+  "standaloneGets": "Nothing changes for any other club.",
+  "asks": {
+    "id: KINGS CLUB": 1
+  }
+}

@@ -1,22 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scratchPostgresListenOptions, scratchPostgresSocket } from '../helpers/scratchPostgres';
+import { postgresBin } from '../helpers/postgresBin';
 
 const MIGRATION_SQL = readFileSync(
   'supabase/migrations/20261215144351_autovacuum_idle_timeout_and_cron_work_mem.sql',
   'utf8'
 );
 
-const bin = [
-  process.env.PG_BIN,
-  process.env.PG17_BINDIR,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((tool) => existsSync(join(dir, tool))));
+const bin = postgresBin();
 
 describe('Wave 5 autovacuum, idle_in_transaction_session_timeout, and cron work_mem (native PostgreSQL 17)', () => {
   it.skipIf(!bin || process.getuid?.() === 0)(

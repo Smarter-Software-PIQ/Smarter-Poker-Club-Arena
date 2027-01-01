@@ -52,6 +52,7 @@ export const RUNTIME_SETTINGS_REGISTRY_PATH = 'server/src/engine/runtimeSettings
 export const OMAHA_GAME_SCOPE_PATH = 'server/src/engine/HorseOmahaOptionGameScope.ts';
 export const OMAHA_BLANKET_ROWS_OFF_PATH = 'server/src/engine/HorseOmahaBlanketRowsOffInPlo45Cash.ts';
 export const VPIP_TEN_HAND_GAMES_PATH = 'server/src/engine/HorseVpipFloorTenHandWindowGames.ts';
+export const SPIN_BOARD_RETIREMENT_PATH = 'server/src/services/spinBoardRetirement.ts';
 
 /**
  * Seven legacy style options carried by StyleSwitchHolder (HorseStyleSwitch.ts).
@@ -321,6 +322,8 @@ function extractStringArrayConstFromSource(sourceText, constName) {
       for (const el of arr.elements) {
         const u = unwrap(el);
         if (u && ts.isStringLiteral(u)) out.push(u.text);
+        // a whole-number list (the Spin board buy-in ladder) reads as its digits
+        else if (u && ts.isNumericLiteral(u)) out.push(u.text.replace(/_/g, ''));
       }
       return out;
     }
@@ -338,6 +341,7 @@ export function parseCompiledRuntimeSettingsFromSource(
     omahaGameScopeSource = '',
     omahaBlanketRowsOffSource = '',
     vpipTenHandGamesSource = '',
+    spinBoardRetirementSource = '',
     declaredGameScopeOptions = [],
   } = {}
 ) {
@@ -408,6 +412,16 @@ export function parseCompiledRuntimeSettingsFromSource(
       values[`horse.vpipFloorTenHandWindowGame.${game}`] = 0;
     }
   }
+  // one retirement key per house Spin board: speed x game x buy-in (services/spinBoardRetirement.ts)
+  const spinList = (name) => extractStringArrayConstFromSource(spinBoardRetirementSource, name);
+  for (const speed of spinList('SPIN_BOARD_SPEED_KEYS')) {
+    for (const variant of spinList('SPIN_BOARD_VARIANT_KEYS')) {
+      for (const buyIn of spinList('SPIN_BOARD_BUYIN_LADDER')) {
+        const key = `spinBoard.retired.${speed}.${variant}.${buyIn}`;
+        if (!Object.hasOwn(values, key)) values[key] = 0;
+      }
+    }
+  }
   return values;
 }
 
@@ -469,6 +483,7 @@ export function loadLiveSwitchAuditInputs(repoRoot = REPO_ROOT) {
         omahaGameScopeSource: readOpt(OMAHA_GAME_SCOPE_PATH),
         omahaBlanketRowsOffSource: readOpt(OMAHA_BLANKET_ROWS_OFF_PATH),
         vpipTenHandGamesSource: readOpt(VPIP_TEN_HAND_GAMES_PATH),
+        spinBoardRetirementSource: readOpt(SPIN_BOARD_RETIREMENT_PATH),
         declaredGameScopeOptions: declaredOpts
           .filter((d) => d.omahaGameScope === true)
           .map((d) => d.name),

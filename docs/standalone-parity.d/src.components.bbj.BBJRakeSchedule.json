@@ -1,0 +1,8 @@
+{
+  "path": "src/components/bbj/BBJRakeSchedule.tsx",
+  "why": "Shows the Midway rake a union table charges.",
+  "standaloneGets": "The rake its owner set.",
+  "asks": {
+    "override?.scope === 'midway'": 1
+  }
+}

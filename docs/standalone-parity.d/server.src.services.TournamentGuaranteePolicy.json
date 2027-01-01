@@ -1,0 +1,8 @@
+{
+  "path": "server/src/services/TournamentGuaranteePolicy.ts",
+  "why": "Midway Free Buy guarantees are kept as Dan wrote them when the house boards were cut in half (2026-11-01).",
+  "standaloneGets": "The full guarantee its owner typed. The cut reads the two house boards only.",
+  "asks": {
+    "isMidwayFreeBuy(row)": 1
+  }
+}

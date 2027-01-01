@@ -1789,6 +1789,10 @@ export abstract class ServerTableEngineBase {
     return true;
   }
 
+  protected async waitAtOperatorFloorBoundary(): Promise<void> {
+    await this.waitForPlayersPause(ServerTableEngineBase.WAIT_FOR_PLAYERS_POLL_MS);
+  }
+
   /**
    * Wall-clock instant before which this table must not deal (2026-08-21).
    *
@@ -6126,7 +6130,7 @@ export abstract class ServerTableEngineBase {
           this.setLoopPhase('start_wait_for_players');
         }
         if (!this.pendingOriginalContinuation && (await this.passOperatorFloorBoundary())) {
-          await this.waitForPlayersPause(ServerTableEngineBase.WAIT_FOR_PLAYERS_POLL_MS);
+          await this.waitAtOperatorFloorBoundary();
           continue;
         }
         const idsBeforeSweep = new Set(this.seatedPlayers.map((p) => p.user_id));
@@ -15882,7 +15886,51 @@ export abstract class ServerTableEngineBase {
    * Unknown history must reject startup before a zero-hand checkpoint can
    * replace a saved bank. The existing startup owner handles the failure.
    */
+  /**
+   * ONE READ OF THE NEWEST HANDS FEEDS THE SEED AND THE BUTTON (2026-12-31).
+   *
+   * Every table start read the newest hand_history rows of its table twice,
+   * back to back, on the same index: the hand number (seedHandCountFromHistory)
+   * and then the button, players and blind posts of the last two hands
+   * (restoreButtonFromHistory). A resumed tournament of 83 tables did that 83
+   * times through its own database lane: 166 reads where 83 answer both
+   * (Nightly 35K, December 30). Since the statistics were last reset the two
+   * statements ran 33,026 and 26,618 times.
+   *
+   * One attempt at the wider read. When it answers, the seed takes its hand
+   * number and the button restore takes its rows: one round trip. The two
+   * failure rules are kept apart exactly as they were:
+   *
+   *  - the seed is FATAL. A hand number is only ever taken from a read that
+   *    answered, and is validated as before. When this one attempt does not
+   *    answer, the seed runs its own narrow read with its own retries and its
+   *    own failure, unchanged;
+   *  - the button is BEST EFFORT. Rows handed to it are consumed once, inside
+   *    its own try. With none handed to it, it makes its own read and its own
+   *    failure is a warning, unchanged.
+   *
+   * So a failure costs one extra read and behaves as before; a success saves
+   * one read per table start.
+   */
+  private newestHandsReadAtStart: Array<Record<string, unknown>> | null = null;
+
+  private async readNewestHandsAtStart(): Promise<Array<Record<string, unknown>> | null> {
+    try {
+      const { data, error } = await supabase
+        .from('hand_history')
+        .select('hand_number, button_seat, players, actions')
+        .eq('table_id', this.tableId)
+        .order('hand_number', { ascending: false })
+        .limit(2);
+      if (error || !Array.isArray(data)) return null;
+      return data as Array<Record<string, unknown>>;
+    } catch {
+      return null;
+    }
+  }
+
   private async seedHandCountFromHistory(): Promise<void> {
+    this.newestHandsReadAtStart = null;
     try {
       // ── 2026-08-17: why this query, and what it survived ──
       //
@@ -15908,17 +15956,25 @@ export abstract class ServerTableEngineBase {
       // cancelled by the statement timeout).
       // .maybeSingle() not .single(): a table that has never dealt a hand
       // returns zero rows, and .single() raises PGRST116 on zero rows.
-      const data = await this.retryStartRead('start_seed_hand_count', async () => {
-        const { data, error } = await supabase
-          .from('hand_history')
-          .select('hand_number')
-          .eq('table_id', this.tableId)
-          .order('hand_number', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (error) throw error;
-        return data;
-      });
+      // Named before the read, as retryStartRead names it, so a start that
+      // dies here is still attributed to this step.
+      this.setLoopPhase('start_seed_hand_count');
+      const newest = await this.readNewestHandsAtStart();
+      if (!this.lifecycleCanMutate()) return;
+      const data =
+        newest !== null
+          ? (newest[0] ?? null)
+          : await this.retryStartRead('start_seed_hand_count', async () => {
+              const { data, error } = await supabase
+                .from('hand_history')
+                .select('hand_number')
+                .eq('table_id', this.tableId)
+                .order('hand_number', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (error) throw error;
+              return data;
+            });
       if (!this.lifecycleCanMutate()) return;
 
       const last = data ? Number((data as { hand_number?: number }).hand_number ?? NaN) : 0;
@@ -15927,6 +15983,8 @@ export abstract class ServerTableEngineBase {
       }
       if (!this.lifecycleCanMutate()) return;
       this.handCount = last;
+      // Only now, with a validated hand number, are the rows the button's.
+      this.newestHandsReadAtStart = newest;
       if (last > 0) {
         console.log(
           `[ServerTableEngine:${this.tableId}] Last persisted hand on this table: #${last}`
@@ -16877,12 +16935,18 @@ export abstract class ServerTableEngineBase {
        * index is what keeps the next button honest across a restart in that
        * window.
        */
-      const { data, error } = await supabase
-        .from('hand_history')
-        .select('button_seat, players, actions')
-        .eq('table_id', this.tableId)
-        .order('hand_number', { ascending: false })
-        .limit(2);
+      // The rows the seed's read at this start already brought back (see
+      // readNewestHandsAtStart), taken once. Any other call reads for itself.
+      const prefetched = this.newestHandsReadAtStart;
+      this.newestHandsReadAtStart = null;
+      const { data, error } = prefetched
+        ? { data: prefetched, error: null }
+        : await supabase
+            .from('hand_history')
+            .select('button_seat, players, actions')
+            .eq('table_id', this.tableId)
+            .order('hand_number', { ascending: false })
+            .limit(2);
 
       if (error) {
         console.warn(

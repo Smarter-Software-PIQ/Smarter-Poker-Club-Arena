@@ -50,6 +50,38 @@ export const OMAHA_PASSIVE_CALLER_BIG_BET_FRAC = 0.6;
 export const OMAHA_PASSIVE_CALLER_MIN_CONTRACTION = 0.68;
 /** Ceiling (`0.90`) on loose-passive caller big-bet/raise width contraction. */
 export const OMAHA_PASSIVE_CALLER_MAX_CONTRACTION = 0.9;
+/** Baseline PFR shrinkage prior (`0.18`) for PLO4/PLO5 cash shared-memory opener profiling. */
+export const OMAHA_SHARED_PF_PFR_PRIOR_CASH = 0.18;
+/** Baseline PFR shrinkage prior (`0.19`) for PLO4/PLO5 tournament shared-memory opener profiling. */
+export const OMAHA_SHARED_PF_PFR_PRIOR_TOURNEY = 0.19;
+/** Baseline PFR shrinkage prior (`0.22`) for PLO6 cash shared-memory opener profiling. */
+export const OMAHA_SHARED_PF_PFR_PRIOR_PLO6_CASH = 0.22;
+/** Baseline PFR shrinkage prior (`0.20`) for PLO6 tournament shared-memory opener profiling. */
+export const OMAHA_SHARED_PF_PFR_PRIOR_PLO6_TOURNEY = 0.2;
+/** Baseline VPIP shrinkage prior (`0.38`) for PLO4/PLO5 shared-memory limper/opener profiling. */
+export const OMAHA_SHARED_PF_VPIP_PRIOR_PLO45 = 0.38;
+/** Baseline VPIP shrinkage prior (`0.56`) for PLO6 cash shared-memory limper/opener profiling. */
+export const OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_CASH = 0.56;
+/** Baseline VPIP shrinkage prior (`0.52`) for PLO6 tournament shared-memory limper/opener profiling. */
+export const OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_TOURNEY = 0.52;
+/** Maximum PFR ratio (`0.62` of prior) classifying an opener's raising range as selective/passive-until-strong. */
+export const OMAHA_SHARED_PF_TIGHT_PFR_SHARE = 0.62;
+/** Minimum PFR multiplier (`1.90` of prior) classifying an opener's raising range as credibly wide/maniac. */
+export const OMAHA_SHARED_PF_WIDE_PFR_MULT = 1.9;
+/** Minimum credible z-score (`1.75`) required before shared-memory tight opener or limper iso engages. */
+export const OMAHA_SHARED_PF_MIN_Z = 1.75;
+/** Minimum credible z-score (`1.90`) required before shared-memory wide opener defense engages. */
+export const OMAHA_SHARED_PF_WIDE_MIN_Z = 1.9;
+/** Minimum effective stack (`12` bb) above push/fold where tight opener call tightening applies. */
+export const OMAHA_SHARED_PF_MIN_EFF_BB = 12;
+/** Minimum preflop call-bar bump (`0.03`) against a selective low-PFR Omaha opener. */
+export const OMAHA_SHARED_PF_TIGHT_MIN_CALL_BUMP = 0.03;
+/** Maximum preflop call-bar bump (`0.09`) against an extreme low-PFR Omaha opener. */
+export const OMAHA_SHARED_PF_TIGHT_MAX_CALL_BUMP = 0.09;
+/** Minimum `VPIP - PFR` passive gap (`0.30`) classifying a high-VPIP Omaha limper for wider IP isolation. */
+export const OMAHA_SHARED_PF_LIMP_MIN_GAP = 0.3;
+/** Maximum isolation bar reduction (`0.07`) against a verified loose-passive Omaha limper. */
+export const OMAHA_SHARED_PF_LIMP_MAX_ISO_WIDEN = 0.07;
 
 export interface OmahaSharedAggressorSpotOpts {
   readonly potFrac?: number;
@@ -293,5 +325,159 @@ export function omahaRaiseNeedsNutsWideOrBoatCall(
     return false;
   } catch {
     return false;
+  }
+}
+
+export type OmahaSharedPreflopOpenerProfile =
+  | {
+      readonly kind: 'tight';
+      readonly raiseWidth: number;
+      readonly threeBetShare: number;
+      readonly callBump: number;
+      readonly noBluffThreeBet: true;
+    }
+  | {
+      readonly kind: 'wide';
+      readonly raiseWidth: number;
+      readonly threeBetShare: number;
+      readonly flatShare: number;
+      readonly bbFlatShare: number;
+      readonly noBluffThreeBet: boolean;
+    };
+
+export interface OmahaSharedPreflopOpenerOpts {
+  readonly mode: 'cash' | 'tournament';
+  readonly holeCount: number;
+  readonly effectiveStackBB: number;
+  readonly bountyActive: boolean;
+}
+
+/**
+ * Hand-1 shared-memory preflop opener profile for PLO4, PLO5, and PLO6 across cash and tournaments.
+ * Uses `decisionOpponentKnowledge` (`preflopRaise` and `vpip`) so Horses differentiate a passive
+ * `6%` PFR raiser (even when his VPIP is `66%` from limping/calling!) from a `60%` PFR maniac
+ * immediately on hand 1 without waiting for per-Horse `HorseMind` sample accumulation.
+ * Returns `null` whenever no shared record is installed (`tier === 'prior'`).
+ */
+export function omahaSharedPreflopOpenerProfile(
+  raiserUserId: string | null | undefined,
+  atMs: number,
+  opts: OmahaSharedPreflopOpenerOpts
+): OmahaSharedPreflopOpenerProfile | null {
+  if (typeof raiserUserId !== 'string' || raiserUserId.length === 0) return null;
+  try {
+    const isPlo6 = opts.holeCount >= 6;
+    const isTourney = opts.mode === 'tournament';
+    const pfrPrior = isPlo6
+      ? isTourney
+        ? OMAHA_SHARED_PF_PFR_PRIOR_PLO6_TOURNEY
+        : OMAHA_SHARED_PF_PFR_PRIOR_PLO6_CASH
+      : isTourney
+        ? OMAHA_SHARED_PF_PFR_PRIOR_TOURNEY
+        : OMAHA_SHARED_PF_PFR_PRIOR_CASH;
+    const vpipPrior = isPlo6
+      ? isTourney
+        ? OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_TOURNEY
+        : OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_CASH
+      : OMAHA_SHARED_PF_VPIP_PRIOR_PLO45;
+    const pfrStat = isTourney ? 'omaha.tournament.preflopRaise' : 'omaha.cash.preflopRaise';
+    const vpipStat = isTourney ? 'omaha.tournament.vpip' : 'omaha.cash.vpip';
+
+    const pfr = decisionOpponentKnowledge(raiserUserId, pfrStat, { prior: pfrPrior, atMs });
+    if (!pfr || pfr.tier === 'prior' || !(pfr.n > 0)) return null;
+    const vpip = decisionOpponentKnowledge(raiserUserId, vpipStat, { prior: vpipPrior, atMs });
+    const se = Math.max(0.015, pfr.se);
+
+    // 1. Selective / low-PFR opener (including high-VPIP loose-passive limpers who only raise premiums):
+    if (
+      !opts.bountyActive &&
+      opts.effectiveStackBB > OMAHA_SHARED_PF_MIN_EFF_BB &&
+      pfr.p <= pfrPrior * OMAHA_SHARED_PF_TIGHT_PFR_SHARE &&
+      (pfrPrior - pfr.p) / se >= OMAHA_SHARED_PF_MIN_Z
+    ) {
+      const raiseWidth = Math.max(0.04, Math.min(0.14, pfr.p));
+      const rawBump = (pfrPrior * 0.75 - raiseWidth) * 0.75;
+      const callBump = Math.max(
+        OMAHA_SHARED_PF_TIGHT_MIN_CALL_BUMP,
+        Math.min(OMAHA_SHARED_PF_TIGHT_MAX_CALL_BUMP, rawBump)
+      );
+      return {
+        kind: 'tight',
+        raiseWidth,
+        threeBetShare: 0.3 * raiseWidth,
+        callBump,
+        noBluffThreeBet: true,
+      };
+    }
+
+    // 2. Wide / maniac opener (e.g. 59%–62% PFR):
+    if (
+      pfr.p >= pfrPrior * OMAHA_SHARED_PF_WIDE_PFR_MULT &&
+      (pfr.p - pfrPrior) / se >= OMAHA_SHARED_PF_WIDE_MIN_Z
+    ) {
+      const raiseWidth = Math.max(0.34, Math.min(0.85, pfr.p));
+      const vpipRate = vpip && vpip.tier !== 'prior' && vpip.n > 0 ? vpip.p : vpipPrior;
+      return {
+        kind: 'wide',
+        raiseWidth,
+        threeBetShare: 0.3 * raiseWidth,
+        flatShare: 0.7 * raiseWidth,
+        bbFlatShare: 0.85 * raiseWidth,
+        noBluffThreeBet: vpipRate >= 0.65 || pfr.p >= 0.45,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hand-1 shared-memory isolation bar reduction against a verified loose-passive Omaha limper
+ * (`VPIP - PFR >= 0.30` and `VPIP` credibly above baseline) across PLO4, PLO5, and PLO6
+ * in cash and tournaments. Returns `0` when no shared record is installed (`tier === 'prior'`).
+ */
+export function omahaSharedLimperIsoWidenOf(
+  limperUserId: string | null | undefined,
+  atMs: number,
+  opts: { readonly mode: 'cash' | 'tournament'; readonly holeCount: number }
+): number {
+  if (typeof limperUserId !== 'string' || limperUserId.length === 0) return 0;
+  try {
+    const isPlo6 = opts.holeCount >= 6;
+    const isTourney = opts.mode === 'tournament';
+    const vpipPrior = isPlo6
+      ? isTourney
+        ? OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_TOURNEY
+        : OMAHA_SHARED_PF_VPIP_PRIOR_PLO6_CASH
+      : OMAHA_SHARED_PF_VPIP_PRIOR_PLO45;
+    const pfrPrior = isPlo6
+      ? isTourney
+        ? OMAHA_SHARED_PF_PFR_PRIOR_PLO6_TOURNEY
+        : OMAHA_SHARED_PF_PFR_PRIOR_PLO6_CASH
+      : isTourney
+        ? OMAHA_SHARED_PF_PFR_PRIOR_TOURNEY
+        : OMAHA_SHARED_PF_PFR_PRIOR_CASH;
+    const vpipStat = isTourney ? 'omaha.tournament.vpip' : 'omaha.cash.vpip';
+    const pfrStat = isTourney ? 'omaha.tournament.preflopRaise' : 'omaha.cash.preflopRaise';
+
+    const vpip = decisionOpponentKnowledge(limperUserId, vpipStat, { prior: vpipPrior, atMs });
+    if (!vpip || vpip.tier === 'prior' || !(vpip.n > 0)) return 0;
+    const pfr = decisionOpponentKnowledge(limperUserId, pfrStat, { prior: pfrPrior, atMs });
+    const pfrRate = pfr && pfr.tier !== 'prior' && pfr.n > 0 ? pfr.p : pfrPrior;
+    const se = Math.max(0.02, vpip.se);
+    const limpShare = Math.max(0, vpip.p - pfrRate);
+    const limpPrior = Math.max(0.15, vpipPrior - pfrPrior);
+    if (
+      limpShare >= OMAHA_SHARED_PF_LIMP_MIN_GAP &&
+      (limpShare - limpPrior) / se >= OMAHA_SHARED_PF_MIN_Z
+    ) {
+      const rawWiden = (limpShare - limpPrior - 0.06) * 0.25;
+      return Math.max(0.02, Math.min(OMAHA_SHARED_PF_LIMP_MAX_ISO_WIDEN, rawWiden));
+    }
+    return 0;
+  } catch {
+    return 0;
   }
 }

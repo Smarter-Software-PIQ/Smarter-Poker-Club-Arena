@@ -58,11 +58,11 @@ const formatDate = (ts: string | null) => {
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { bg: string; color: string }> = {
     registering: { bg: '#31A24C22', color: '#31A24C' },
-    running: { bg: '#F5A62322', color: '#F5A623' },
+    running: { bg: '#86daff22', color: '#86daff' },
     completed: { bg: '#3A3B3C', color: '#B0B3B8' },
     cancelled: { bg: '#FA383E22', color: '#FA383E' },
     active: { bg: '#31A24C22', color: '#31A24C' },
-    waiting: { bg: '#F5A62322', color: '#F5A623' },
+    waiting: { bg: '#86daff22', color: '#86daff' },
     closed: { bg: '#3A3B3C', color: '#B0B3B8' },
   };
   const c = map[status?.toLowerCase()] || { bg: '#3A3B3C', color: '#B0B3B8' };

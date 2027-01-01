@@ -48,6 +48,7 @@ DECLARE
   v_promo_op_lock_installed boolean;
   v_promo_ticket_redeem_installed boolean;
   v_cashout_timeout_10s_installed boolean;
+  v_test_identity_refused_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -449,6 +450,12 @@ BEGIN
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261216170723'
   ) INTO v_cashout_timeout_10s_installed;
+  -- 20261231195223: a release-test account decides no cash-out in a real club.
+  -- The two decision wrappers gain that refusal; the money function is unchanged.
+  SELECT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261231195223'
+  ) INTO v_test_identity_refused_installed;
   IF v_cashout_timeout_10s_installed AND NOT EXISTS (
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261216170723'
@@ -733,11 +740,15 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashout_approve_v2(uuid,uuid,numeric,uuid,uuid,text)',
-      'hash', '6fecd34df575557d81966dc1166a2fc4'
+      'hash', CASE WHEN v_test_identity_refused_installed
+                   THEN 'dd343195d00fd99f587177138c207f9f'
+                   ELSE '6fecd34df575557d81966dc1166a2fc4' END
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashout_release_v2(uuid,uuid,numeric,uuid,uuid,text)',
-      'hash', '3122994e23d96770a2f50e4fe6a191a6'
+      'hash', CASE WHEN v_test_identity_refused_installed
+                   THEN '472d9b7b45eecc98325e87e73e0118bf'
+                   ELSE '3122994e23d96770a2f50e4fe6a191a6' END
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashout_queue(uuid,text)',

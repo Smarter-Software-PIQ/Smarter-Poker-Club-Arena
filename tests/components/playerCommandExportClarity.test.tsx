@@ -140,6 +140,12 @@ it('explains all matching exports and annotates every returned server row with e
       role: 'Player',
       total_fees: '12.34',
       downline_fees: '56.78',
+      // The live columns (2026-12-31): blank for a member with no seat and no
+      // current location, never zero.
+      stack: '',
+      in_for: '',
+      session_result: '',
+      location: '',
       export_club_id: '00000000-0000-0000-0000-000000000043',
       export_scope: 'all_matching',
       export_filter: 'all',

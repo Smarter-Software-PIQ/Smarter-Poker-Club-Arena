@@ -90,6 +90,7 @@ import {
 import { canRunAsSpin, type TournamentGameVariant } from '../../config/tournamentVariants';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { confirmDialog } from '../common/confirmDialog';
+import { freezeRefusalText } from '../../hooks/useEntryFreeze';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   MTT_DEFAULT_PAYOUT_DEPTH,
@@ -1536,7 +1537,10 @@ export default function CreateTournamentModal({
       onSuccess();
     } catch (error: any) {
       reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
-      if (isCurrent()) toast.error(error?.message || 'Failed to create tournament');
+      const frozen = await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) toast.warning(frozen);
+      else toast.error(error?.message || 'Failed to create tournament');
     } finally {
       if (isCurrent()) submittingRef.current = false;
       /* onSuccess() unmounts this modal, so a bare setState here wrote to a

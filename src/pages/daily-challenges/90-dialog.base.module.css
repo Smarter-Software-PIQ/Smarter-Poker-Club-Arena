@@ -86,7 +86,7 @@
 }
 
 .celebratePayoutValue {
-  color: var(--mission-gold);
+  color: #f4f8ff;
   font-size: clamp(2rem, 8vw, 3rem);
   font-weight: 500;
   line-height: 1;
@@ -97,7 +97,7 @@
 }
 
 .celebrateMilestonePayout .celebratePayoutValue {
-  color: var(--mission-gold);
+  color: #f4f8ff;
   text-shadow: 0 0 12px rgba(214, 173, 82, 0.2);
 }
 

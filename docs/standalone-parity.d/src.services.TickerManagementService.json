@@ -1,0 +1,8 @@
+{
+  "path": "src/services/TickerManagementService.ts",
+  "why": "Keeps the ticker settings of a union and of a club apart.",
+  "standaloneGets": "The same ticker settings, its own.",
+  "asks": {
+    "unionId": 2
+  }
+}

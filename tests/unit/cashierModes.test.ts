@@ -21,7 +21,6 @@ import {
   cashierRefusesSelfSend,
   cashierDestinations,
   canUseCashier,
-  claimNeedsConfirm,
   DEFAULT_CASHIER_WALLET,
   type CashierWalletType,
 } from '../../src/components/wallet/cashierModes';
@@ -144,14 +143,35 @@ describe('canUseCashier', () => {
   });
 });
 
-describe('claimNeedsConfirm', () => {
-  it('every real claim confirms once — taking chips out is never routine', () => {
-    expect(claimNeedsConfirm(1)).toBe(true);
-    expect(claimNeedsConfirm(1_000_000)).toBe(true);
+/* Dan, 2026-12-31: "TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA
+   STEPS, OR RELEASE BUTTONS! THEY NEED TO AUTO SEND, AUTO TAKE BACK". This
+   block used to pin claimNeedsConfirm (every claim confirmed once). The rule it
+   pins now is the opposite one: there is no confirmation rule to call. */
+describe('a claim and a send are one tap', () => {
+  it('cashierModes exports no confirmation rule', async () => {
+    const modes = await import('../../src/components/wallet/cashierModes');
+    expect('claimNeedsConfirm' in modes).toBe(false);
   });
 
-  it('a zero or empty amount has nothing to confirm', () => {
-    expect(claimNeedsConfirm(0)).toBe(false);
+  it('the wallet cashier keeps no second step, state or label for one', () => {
+    const src = readFileSync(
+      join(__dirname, '../../src/components/wallet/WalletCashierModal.tsx'),
+      'utf8'
+    );
+    for (const gone of [
+      'Yes, Claim It',
+      'Yes, Send It',
+      'Go Back',
+      'setConfirming',
+      'needsConfirm',
+      'claimNeedsConfirm',
+      'CONFIRM_SHARE_OF_BANK',
+      'cbc-confirmbox',
+    ]) {
+      expect(src, gone).not.toContain(gone);
+    }
+    // The tap goes straight to the movement.
+    expect(src).toMatch(/void \(tab === 'claim' \? doClaim\(\) : doSend\(\)\);/);
   });
 });
 

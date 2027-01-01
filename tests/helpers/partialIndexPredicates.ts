@@ -13,7 +13,7 @@ export function undeclaredNotNullPredicates(sql: string): string[] {
   );
   const out: string[] = [];
   const re =
-    /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?(?:(?:public|smarter_private)\.)?([a-z_][a-z0-9_]*)[^;]*?\bWHERE\b([^;]*);/gi;
+    /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?(?:(?:public|smarter_private|operational_source_intake)\.)?([a-z_][a-z0-9_]*)[^;]*?\bWHERE\b([^;]*);/gi;
   for (const m of stripComments(sql).matchAll(re)) {
     const [, idx, table, pred] = m;
     for (const c of pred.matchAll(/\b([a-z_][a-z0-9_]*)\s+IS\s+NOT\s+NULL\b/gi)) {

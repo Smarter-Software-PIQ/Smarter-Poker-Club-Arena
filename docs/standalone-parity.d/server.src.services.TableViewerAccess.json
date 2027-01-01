@@ -1,0 +1,8 @@
+{
+  "path": "server/src/services/TableViewerAccess.ts",
+  "why": "A union table is watched by members of any club in the union.",
+  "standaloneGets": "Its table is watched by its own members.",
+  "asks": {
+    "unionId": 1
+  }
+}

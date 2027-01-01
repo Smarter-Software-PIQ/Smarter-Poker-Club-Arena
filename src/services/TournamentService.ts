@@ -1629,11 +1629,15 @@ class TournamentService {
        * the shortfall and the remedy. tournamentCreateDbErrorMessage owns the
        * map; the raw error still goes to the reporter above.
        */
-      throw new Error(
+      const refused = new Error(
         tournamentCreateDbErrorMessage(
           rpcError as { code?: string; message?: string; details?: string }
         )
       );
+      // The reason is what lets the form name when the break ends.
+      throw isPlatformFrozenError(rpcError)
+        ? Object.assign(refused, { reason: 'platform_frozen' })
+        : refused;
     }
     const result = rpcResult as {
       request_id?: string;
