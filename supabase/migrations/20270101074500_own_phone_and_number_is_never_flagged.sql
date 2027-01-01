@@ -14,7 +14,7 @@
 --    flag such an account. Duplicate number, VoIP number and duplicate or
 --    disposable email checks are unchanged.
 -- 3. The reclaim takes back only the free signup bonus itself, never a prize or
---    another promo, and tells the Midway Union owner whenever it takes chips.
+--    another promo, and tells the promo fund's owner whenever it takes chips.
 -- No past denial is rewritten and no chip moves in this file.
 --
 -- @replaces-md5: smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)=7310002530273caeb5dccd85f7523175
@@ -889,11 +889,17 @@ BEGIN
     NULL;
   END;
 
-  -- The Midway Union owner is told every time chips are taken from a player.
+  -- The owner of the promo fund is told every time chips are taken from a player:
+  -- the union's owner, or the club's own owner for a standalone club.
   IF v_reclaimed > 0 THEN
     BEGIN
-      SELECT u.owner_id INTO v_owner_id
-        FROM public.unions u WHERE u.id = 'fade0000-0000-0000-0000-000000000001'::uuid;
+      SELECT COALESCE(u.owner_id, c.owner_id) INTO v_owner_id
+        FROM public.sp_signup_welcome_back_awards a
+        LEFT JOIN public.unions u ON u.id = a.union_id
+        LEFT JOIN public.clubs c ON c.id = a.club_id
+       WHERE a.user_id = p_user_id AND a.status = 'awarded'
+       ORDER BY a.awarded_at DESC NULLS LAST
+       LIMIT 1;
       SELECT COALESCE(p.username, p.full_name, 'A Player') INTO v_name
         FROM public.profiles p WHERE p.id = p_user_id;
       IF v_owner_id IS NOT NULL THEN
@@ -902,7 +908,7 @@ BEGIN
           '2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid,
           md5('post-award-reclaim-owner-notice:' || p_user_id::text || ':' || txid_current()::text)::uuid,
           'Signup Bonus Taken Back: ' || round(v_reclaimed, 2)::text || ' chips of the free signup bonus were returned from '
-            || v_name || ' to the Midway Union promo fund. Reason: shares a device with an older account and has no phone and verified number of their own.',
+            || v_name || ' to the promo fund that paid it. Reason: shares a device with an older account and has no phone and verified number of their own.',
           'text',
           jsonb_build_object('official_notice', true, 'category', 'signup_bonus_reclaim_owner_notice',
                              'player_id', p_user_id, 'reclaimed', v_reclaimed));

@@ -8,7 +8,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const sql = readFileSync(
-  resolve(__dirname, '../supabase/migrations/20270101074500_own_phone_and_number_is_never_flagged.sql'),
+  resolve(
+    __dirname,
+    '../supabase/migrations/20270101074500_own_phone_and_number_is_never_flagged.sql'
+  ),
   'utf8'
 );
 const body = (name: string) => {
@@ -32,7 +35,7 @@ describe('own phone and own number is never flagged', () => {
     );
   });
 
-  it('reclaims only the signup bonus grant and tells the union owner', () => {
+  it('reclaims only the signup bonus grant and tells the fund owner', () => {
     const reclaim = body('smarter_private.fn_ca_reclaim_post_award_multi_account');
     expect(reclaim).toContain("l.idempotency_key = 'promo_disburse:' || a.op_id::text");
     expect(reclaim).toContain('post-award-reclaim-owner-notice:');
@@ -41,9 +44,16 @@ describe('own phone and own number is never flagged', () => {
   it('skips every circumstantial signup check but keeps number, VoIP and email checks', () => {
     const deny = body('smarter_private.fn_ca_free_signup_bonus_auto_deny');
     expect(deny.match(/NOT v_own/g)?.length).toBe(8);
-    for (const kept of ['same_phone_as_existing_account', 'phone_line_type_cache_voip', 'duplicate_canonical_email', 'disposable_email_domain']) {
+    for (const kept of [
+      'same_phone_as_existing_account',
+      'phone_line_type_cache_voip',
+      'duplicate_canonical_email',
+      'disposable_email_domain',
+    ]) {
       expect(deny).toContain(kept);
     }
-    expect(body('public.fn_ca_signup_bonus_existing_player')).toContain('fn_ca_has_own_phone_and_number');
+    expect(body('public.fn_ca_signup_bonus_existing_player')).toContain(
+      'fn_ca_has_own_phone_and_number'
+    );
   });
 });
