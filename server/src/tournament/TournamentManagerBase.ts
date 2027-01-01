@@ -5882,6 +5882,50 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * AN EVENT OUT OF RESTARTS TAKES AN ANNOUNCED PAUSE (owner order, 2026-12-30).
+   *
+   * The pause GameServer asks for once the watchdog restart budget is spent
+   * (tournament/knockoutRecoveryPause.ts). It IS this manager's break: the
+   * same last hand, the same stopped level clock, the same durable on_break
+   * row and the same resumeFromBreak. The only thing added is the title the
+   * break card shows, so players read why play stopped. Everything
+   * pauseForBreak refuses (a format that takes no break, a day that is
+   * ending, an event that has not launched) is refused here too.
+   *
+   * True only when this call began the break.
+   */
+  private knockoutRecoveryPauseTitle: string | null = null;
+  async pauseForKnockoutRecovery(durationMs: number, title: string): Promise<boolean> {
+    if (!this.running || this.onBreak) return false;
+    const before = this.synchronizedBreakStartGeneration;
+    this.knockoutRecoveryPauseTitle = title;
+    try {
+      await this.pauseForBreak(durationMs);
+    } finally {
+      // Another caller's break, or no break at all, carries no title of ours.
+      if (!this.onBreak || this.synchronizedBreakStartGeneration !== before + 1)
+        this.knockoutRecoveryPauseTitle = null;
+    }
+    return this.knockoutRecoveryPauseTitle !== null;
+  }
+
+  /** This manager's own break and, once its countdown is durable, its end; read-only. */
+  getScheduledBreakState(): { onBreak: boolean; countdownEndsAtMs: number } {
+    return {
+      onBreak: this.onBreak,
+      countdownEndsAtMs:
+        this.onBreak && this.breakCountdownStarted ? this.synchronizedBreakEndsAtMs : 0,
+    };
+  }
+
+  /** The words the break events carry while the break is a knockout recovery pause. */
+  private knockoutRecoveryPausePayload(): { breakTitle?: string; pausedFor?: string } {
+    return this.knockoutRecoveryPauseTitle
+      ? { breakTitle: this.knockoutRecoveryPauseTitle, pausedFor: 'recording_knockouts' }
+      : {};
+  }
+
+  /**
    * Which deliberate authority of this manager is holding dealing on purpose
    * right now, inside that authority's own bound, or null (2026-10-12).
    *
@@ -6375,6 +6419,7 @@ export abstract class TournamentManagerBase {
       breakDurationMinutes: Math.round(breakDurationMs / 60000),
       breakEndsAt: null,
       synchronized: true,
+      ...this.knockoutRecoveryPausePayload(),
       nextLevel: nextLevel
         ? {
             smallBlind: nextLevel.smallBlind,
@@ -6638,6 +6683,7 @@ export abstract class TournamentManagerBase {
       breakEndsAt: endsAt,
       synchronized: true,
       ...(this.breakExtendedForDailyUpdate ? { extendedFor: 'daily_update' } : {}),
+      ...this.knockoutRecoveryPausePayload(),
     });
     if (
       !this.lifecycleIsCurrent(lifecycle) ||
@@ -7092,6 +7138,7 @@ export abstract class TournamentManagerBase {
     this.onBreak = false;
     this.breakCountdownStarted = false;
     this.synchronizedBreakEndsAtMs = 0;
+    this.knockoutRecoveryPauseTitle = null;
     const completedScheduledBreak = this.noteRuleHoldCompleted?.('scheduled_break') ?? null;
     if (!this.running) return;
     if (!(this.addOnDrainPending || this.addOnBreakActive)) {
