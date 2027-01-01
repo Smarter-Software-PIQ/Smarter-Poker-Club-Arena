@@ -462,11 +462,6 @@ export function isOpenClaimExistsRefusal(
   return Boolean(response && response.success === false && response.code === 'open_claim_exists');
 }
 
-export function ownerClaimOpenWalletMessage(claim: OpenOwnerClaimSummary): string {
-  const remaining = exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount);
-  return `An Active Claim For ${remaining} Is Already Open On This Wallet. Wait For It To Collect Or Release It Below Before Starting Another.`;
-}
-
 /** A newer claim replaces the viewer's own waiting claim on the wallet; it is never a refusal. */
 export function ownerClaimReplacesMessage(claim: OpenOwnerClaimSummary): string {
   const remaining = exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount);

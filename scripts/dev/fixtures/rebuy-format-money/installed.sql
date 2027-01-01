@@ -162,6 +162,17 @@ BEGIN
       USING ERRCODE='22023';
   END IF;
 
+  IF p_rebuy_type='addon' AND public.fn_ca_addon_pass_is_open(p_tournament_id) THEN
+  SELECT id,name,club_id,status,buy_in_amount,buy_in_fee,starting_chips,
+         is_rebuy,is_reentry,add_on_available,addon_period_triggered,
+         rebuy_cost,rebuy_chips,rebuy_levels,late_reg_levels,max_rebuys,
+         max_reentries,addon_cost,addon_chips,addon_levels,current_level,
+         prize_pool,is_bounty,is_pko,is_mystery_bounty,bounty_amount
+    INTO v_t
+    FROM public.tournaments
+   WHERE id=p_tournament_id
+   FOR KEY SHARE;
+  ELSE
   SELECT id,name,club_id,status,buy_in_amount,buy_in_fee,starting_chips,
          is_rebuy,is_reentry,add_on_available,addon_period_triggered,
          rebuy_cost,rebuy_chips,rebuy_levels,late_reg_levels,max_rebuys,
@@ -171,6 +182,7 @@ BEGIN
     FROM public.tournaments
    WHERE id=p_tournament_id
    FOR NO KEY UPDATE;
+  END IF;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Tournament not found' USING ERRCODE='P0002';
   END IF;

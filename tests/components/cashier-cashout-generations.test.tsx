@@ -208,52 +208,66 @@ it('captures before receipt recovery and refuses same-frame duplicate clicks', a
   expect(state.run.mock.calls[0][0]).toBe(state.capture.mock.calls[0][0]);
 });
 
-it('carries one captured start through high-value confirmation and states the hold has not happened yet', async () => {
-  fireEvent.click(await mount('10000'));
-  const confirm = await screen.findByRole('button', { name: 'Confirm Secure Cashout' });
-  expect(state.capture).toHaveBeenCalledTimes(1);
-  expect(state.run).not.toHaveBeenCalled();
-  expect(screen.getByText('Chips Will Be Held After You Confirm This Request')).toBeTruthy();
-  const original = state.capture.mock.calls[0][0];
-  fireEvent.click(confirm);
-  await waitFor(() => expect(state.run).toHaveBeenCalledExactlyOnceWith(original));
-  expect(state.confirm).toHaveBeenCalledExactlyOnceWith(original);
-  expect(state.capture).toHaveBeenCalledTimes(1);
-});
+/* ONE TAP (Dan 2026-12-31, CLAUDE.md 10.91): "TRANSACTIONS SHOULD BE INSTANT AND
+   NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY NEED TO AUTO SEND, AUTO
+   TAKE BACK NO EXTRA STEPS OR BULLSHIT". A cash-out of 10,000 or more used to
+   stop on an "Escrow Verification" step with a "Confirm Secure Cashout" button.
+   These cases pinned that step; they now pin the same protections (one captured
+   start, receipt recovery before new money, the balance check) on the one tap. */
+const noSecondStep = () => {
+  expect(screen.queryByRole('button', { name: 'Confirm Secure Cashout' })).toBeNull();
+  expect(screen.queryByText('Escrow Verification')).toBeNull();
+  expect(screen.queryByText('Security Verification Required')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+};
 
-it('confirmation recovers the same operation completed elsewhere while the dialog was open and its balance is now low', async () => {
-  fireEvent.click(await mount('10000'));
-  const confirm = await screen.findByRole('button', { name: 'Confirm Secure Cashout' });
-  const original = state.capture.mock.calls[0][0];
+it.each(['10000', '15000.50'])(
+  'a cash-out of %s submits in one tap with its one captured start',
+  async (amount) => {
+    fireEvent.click(await mount(amount));
+    await waitFor(() => expect(state.run).toHaveBeenCalledTimes(1));
+    const original = state.capture.mock.calls[0][0];
+    expect(state.run).toHaveBeenCalledExactlyOnceWith(original);
+    expect(state.capture).toHaveBeenCalledTimes(1);
+    expect(state.confirm).not.toHaveBeenCalled();
+    noSecondStep();
+    await screen.findByText(/Cashout requested/i);
+  }
+);
+
+it('a 10,000 cash-out already completed elsewhere is recovered by the one tap, even with a now-low balance', async () => {
+  const button = await mount('10000');
   const priorLockCalls = state.lock.mock.calls.length;
   state.balance = 0;
   await act(async () => state.refreshBalance());
   state.lock.mockResolvedValue({ locked: true });
-  state.confirm.mockResolvedValue({ found: true, result: { status: 'approved' } });
-  fireEvent.click(confirm);
+  state.recover.mockResolvedValue({ found: true, result: { status: 'approved' } });
+  fireEvent.click(button);
   await screen.findByText(/cashout is already approved/i);
-  expect(state.confirm).toHaveBeenCalledExactlyOnceWith(original);
+  const original = state.capture.mock.calls[0][0];
+  expect(state.recover).toHaveBeenCalledWith(original);
   expect(state.capture).toHaveBeenCalledOnce();
   expect(state.run).not.toHaveBeenCalled();
   expect(state.lock).toHaveBeenCalledTimes(priorLockCalls);
   expect(screen.queryByText(/Insufficient chips in this club/i)).toBeNull();
+  noSecondStep();
 });
 
 it.each(['unknown', 'absent'] as const)(
-  'confirmation %s never pays through a now-low balance',
+  'a one-tap 10,000 cash-out whose receipt is %s never pays through a now-low balance',
   async (outcome) => {
-    fireEvent.click(await mount('10000'));
-    const confirm = await screen.findByRole('button', { name: 'Confirm Secure Cashout' });
+    const button = await mount('10000');
     state.balance = 0;
     await act(async () => state.refreshBalance());
     if (outcome === 'unknown')
-      state.confirm.mockRejectedValue(new Error('Receipt Lookup Unavailable'));
-    fireEvent.click(confirm);
+      state.recover.mockRejectedValue(new Error('Receipt Lookup Unavailable'));
+    fireEvent.click(button);
     await screen.findByText(
       outcome === 'unknown' ? /Receipt Lookup Unavailable/i : /Insufficient chips in this club/i
     );
-    expect(state.confirm).toHaveBeenCalledOnce();
+    expect(state.recover).toHaveBeenCalled();
     expect(state.run).not.toHaveBeenCalled();
+    noSecondStep();
   }
 );
 

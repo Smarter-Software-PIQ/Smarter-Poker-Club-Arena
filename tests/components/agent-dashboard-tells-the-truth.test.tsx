@@ -8,6 +8,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const ids = vi.hoisted(() => ({
   me: '10000000-0000-4000-8000-000000000001',
@@ -29,6 +31,7 @@ const h = vi.hoisted(() => ({
   disburse: vi.fn(),
   csv: vi.fn(),
   confirm: vi.fn(),
+  runCashout: vi.fn(),
   gates: {} as Record<string, unknown>,
 }));
 
@@ -59,15 +62,19 @@ vi.mock('../../src/services/CashoutService', () => ({
   captureCashoutAccountGuard: () => () => true,
 }));
 vi.mock('../../src/hooks/usePreparedCashoutOperations', () => ({
-  usePreparedCashoutOperations: () => ({ get: () => ({}), error: null, invalidate: vi.fn() }),
+  usePreparedCashoutOperations: () => ({
+    get: (key: string, kind: string) => ({ key, kind }),
+    error: null,
+    invalidate: vi.fn(),
+  }),
   isCashoutStartCurrent: () => true,
 }));
 vi.mock('../../src/services/CashoutOperation', () => ({
-  captureCashoutStart: () => ({}),
+  captureCashoutStart: (prepared: unknown) => prepared,
   captureCashoutReceiptCheck: () => ({}),
   assertCashoutStartCurrent: () => undefined,
   recoverCashoutOperation: async () => ({ found: false }),
-  runCashoutOperation: vi.fn(),
+  runCashoutOperation: h.runCashout,
 }));
 vi.mock('../../src/components/common/TransactionLedgerView', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/AgentScoreCard', () => ({ default: () => null }));
@@ -145,6 +152,7 @@ beforeEach(() => {
   h.disburse.mockReset();
   h.csv.mockReset();
   h.confirm.mockReset().mockResolvedValue(false);
+  h.runCashout.mockReset().mockResolvedValue({ status: 'approved' });
   sessionStorage.clear();
   members = [member(ids.bob, 'agent'), member(ids.cara, 'agent')];
   transactions = [];
@@ -268,23 +276,48 @@ describe('every row is reachable', () => {
 });
 
 describe('a money row is in words', () => {
-  it('names the member and the amount before a cash-out is approved', async () => {
-    cashouts = [
-      {
-        id: 'co-1',
-        player_id: ids.bob,
-        club_id: ids.club,
-        amount: 250.5,
-        status: 'pending',
-        created_at: '2026-12-21T00:00:00Z',
-      },
-    ];
+  /* ONE TAP (Dan 2026-12-31, CLAUDE.md 10.91): "TRANSACTIONS SHOULD BE INSTANT
+     AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY NEED TO AUTO
+     SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT". This case used to pin an
+     "Approve Bob's Cash-Out Of 250.50 Chips?" question before the approval. The
+     row still names the member and the amount; the tap is the decision. */
+  const pendingCashout = () => [
+    {
+      id: 'co-1',
+      player_id: ids.bob,
+      club_id: ids.club,
+      amount: 250.5,
+      status: 'pending',
+      created_at: '2026-12-21T00:00:00Z',
+    },
+  ];
+  it.each([
+    ['Approve', 'co-1:approve', 'cashout_approve'],
+    ['Deny', 'co-1:reject', 'cashout_decline'],
+  ])('%s decides a named cash-out in one tap, with no confirmation', async (word, key, kind) => {
+    cashouts = pendingCashout();
     await mount('Cashouts');
     expect(await screen.findByText('Bob')).toBeTruthy();
     expect(screen.queryByText(/30000000/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(h.confirm).toHaveBeenCalledOnce());
-    expect(h.confirm.mock.calls[0][0].message).toBe("Approve Bob's Cash-Out Of 250.50 Chips?");
+    fireEvent.click(screen.getByRole('button', { name: word }));
+    await waitFor(() => expect(h.runCashout).toHaveBeenCalledOnce());
+    // The one durable operation prepared for this row and this decision.
+    expect(h.runCashout).toHaveBeenCalledWith({ key, kind });
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the dashboard no longer imports a confirmation for a cash-out decision', () => {
+    const source = readFileSync(
+      resolve(__dirname, '../../src/pages/AgentDashboardPage.tsx'),
+      'utf8'
+    );
+    expect(source).not.toContain('confirmDialog');
+    // The journal, the recovery read and the authority checks are still there.
+    expect(source).toContain('const recovery = await recoverCashoutOperation(start);');
+    expect(source).toContain('await runCashoutOperation(start);');
+    expect(source).toContain('!cashoutRowsCurrent.current?.() ||');
+    expect(source).toContain('receiptChecks.retain(');
   });
 
   it('says who decides a promo cash-out and when it pays instead of a failing Approve', async () => {

@@ -40,7 +40,9 @@ import {
   SEND_SOURCE_LABELS,
   SEND_DESTINATION_LABELS,
   canSendPromoTicket,
+  preferredSendSource,
   recipientSendWallets,
+  sendSourceBalancesRead,
   type SendSource,
   type SendDestination,
 } from '../utils/cashierSendWallets';
@@ -816,6 +818,16 @@ function historyTotalNumber(value: unknown): number {
 }
 
 /** True when no read that started later has already painted this figure. */
+/** The two ledger-read counters, advanced together. Takes the refs, so a
+    cleanup that calls it reads each counter's value at cleanup time. */
+function retireRecordReads(seq: { current: number }, filterEpoch: { current: number }): void {
+  ++seq.current;
+  ++filterEpoch.current;
+}
+
+/** The chip wallets a ticket may be paid from, in the order the form lists them. */
+const TICKET_CHIP_SOURCES = ['player_wallet', 'agent_wallet'] as const;
+
 function isNewestRead(reads: { applied: number }, started: number): boolean {
   if (started < reads.applied) return false;
   reads.applied = started;
@@ -1215,6 +1227,13 @@ function CashierTradeWorkspace() {
   } | null>(null);
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
+  /* Counts the times the send and ticket wallets were put back to their
+     defaults: one count is one opening of the form. Each wallet is chosen from
+     the viewer's balances once per opening (CLAUDE.md 10.91); a wallet the
+     viewer picks, or one a recovery restores, marks its opening as settled. */
+  const sendOpening = useRef(0);
+  const sendSourceSettledFor = useRef<number | null>(null);
+  const ticketSourceSettledFor = useRef<number | null>(null);
   // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
   // co_owner, super_agent, agent, sub_agent) promo_wallet with Play Through.
   const [ticketSource, setTicketSource] = useState<
@@ -2114,6 +2133,7 @@ function CashierTradeWorkspace() {
     setBankBalance(null);
     setPromoBalances({ own: null, club: null });
     setTargetBalances({});
+    sendOpening.current += 1;
     setSendSource('agent_wallet');
     setTicketSource('player_wallet');
     setDownline([]);
@@ -2261,8 +2281,7 @@ function CashierTradeWorkspace() {
   // Retire the prior book before paint, including its in-flight older page.
   // The new filter must never label the old book's rows or receipt as its own.
   useLayoutEffect(() => {
-    ++recordSeqRef.current;
-    ++recordFilterEpochRef.current;
+    retireRecordReads(recordSeqRef, recordFilterEpochRef);
     recordsKeyRef.current = null;
     setRecords([]);
     setRecordsHasMore(false);
@@ -2270,10 +2289,9 @@ function CashierTradeWorkspace() {
     setRecordsLoadingMore(false);
     setRecordsError(null);
     setReceipt(null);
-    return () => {
-      ++recordSeqRef.current;
-      ++recordFilterEpochRef.current;
-    };
+    // The counters as they stand when the book is retired, not as they stood
+    // when it opened: every read in between has advanced them.
+    return () => retireRecordReads(recordSeqRef, recordFilterEpochRef);
   }, [historyFilterKey]);
 
   const loadRecords = useCallback(async () => {
@@ -3553,9 +3571,14 @@ function CashierTradeWorkspace() {
     setBatchReceipt(null);
   }, [user?.id, clubUuid]);
 
+  /* The toast this render holds, for the recovery effect below: it reads it
+     when it starts, so it still runs only when the viewer or the club changes. */
+  const recoveryToast = useRef(toast);
+  recoveryToast.current = toast;
   useEffect(() => {
     if (!user?.id || !clubUuid) return;
     let live = true;
+    const notify = recoveryToast.current;
     const view = transferView.current;
     setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
     const current = () => live && isMounted.current && transferView.current === view;
@@ -3589,15 +3612,15 @@ function CashierTradeWorkspace() {
       .then((rows) => {
         if (!current()) return;
         setPendingRecovery(rows[0] ?? null);
-        if (closed) toast?.info?.('A Previous Send Was Closed Without Sending Chips');
+        if (closed) notify?.info?.('A Previous Send Was Closed Without Sending Chips');
         if (refusedCount)
-          toast?.info?.(
+          notify?.info?.(
             `Previous Transfers Refused: ${refusedCount}. No Chips Were Sent For Those Requests`
           );
         if (confirmed.size) {
           if (rows.some((row) => confirmed.has(row.submissionId)))
-            toast?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
-          else toast?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
+            notify?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
+          else notify?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
         }
       })
       .catch((error) => {
@@ -3689,6 +3712,7 @@ function CashierTradeWorkspace() {
         opIdsRef.current = new Map();
         transferRecoveryScopeRef.current = null;
       }
+      sendOpening.current += 1;
       setSendSource('agent_wallet');
       setTicketSource('player_wallet');
       setRecipientWallets({});
@@ -3933,6 +3957,42 @@ function CashierTradeWorkspace() {
           : source === 'promo_wallet'
             ? promoBalances.own
             : promoBalances.club;
+  /* SEND FROM FOLLOWS THE CHIPS (CLAUDE.md 10.91). The form used to open on
+     the Agent Wallet whatever it held, so a viewer with an empty Agent Wallet
+     and a funded Main Bank was refused and had to switch wallets first. Once
+     the viewer's own balances are read, each opening settles its wallet once:
+     the default stays when it holds chips, otherwise the allowed chip wallet
+     holding the most. Never a promo wallet, never a restored transfer, and a
+     wallet the viewer picks is never moved. */
+  const sendSettleAllowed = useRef(availableSendSources);
+  sendSettleAllowed.current = availableSendSources;
+  useEffect(() => {
+    if (amountModal !== 'send' || transferRecovery) return;
+    if (sendSourceSettledFor.current === sendOpening.current) return;
+    const balances = {
+      player_wallet: myBalance,
+      agent_wallet: agentWallet,
+      club_bank: bankBalance,
+    };
+    const allowed = sendSettleAllowed.current;
+    if (!sendSourceBalancesRead(balances, sendSource, allowed)) return;
+    sendSourceSettledFor.current = sendOpening.current;
+    const next = preferredSendSource(balances, sendSource, allowed);
+    if (next !== sendSource) setSendSource(next);
+  }, [amountModal, transferRecovery, sendSource, myBalance, agentWallet, bankBalance]);
+  /* A ticket is paid from the Player Wallet or the Agent Wallet, and its form
+     opened on the Player Wallet whatever it held: the same defect, the same
+     rule. The Promo Wallet is only ever the viewer's own choice. */
+  useEffect(() => {
+    if (amountModal !== 'ticket' || transferRecovery) return;
+    if (ticketSourceSettledFor.current === sendOpening.current) return;
+    if (ticketSource === 'promo_wallet') return;
+    const balances = { player_wallet: myBalance, agent_wallet: agentWallet };
+    if (!sendSourceBalancesRead(balances, ticketSource, TICKET_CHIP_SOURCES)) return;
+    ticketSourceSettledFor.current = sendOpening.current;
+    const next = preferredSendSource(balances, ticketSource, TICKET_CHIP_SOURCES);
+    if (next !== ticketSource) setTicketSource(next);
+  }, [amountModal, transferRecovery, ticketSource, myBalance, agentWallet]);
   // Keep the user's choice even if a refresh removes its authority or balance.
   // A different wallet must never be substituted for a blocked send.
   const sourceAllowed = availableSendSources.includes(sendSource);
@@ -4025,6 +4085,7 @@ function CashierTradeWorkspace() {
     setSearch('');
     setRecipientAmounts({});
     setRecipientWallets({});
+    sendOpening.current += 1;
     setSendSource('agent_wallet');
     setTicketSource('player_wallet');
     setTicketTournamentId('');
@@ -5308,12 +5369,15 @@ function CashierTradeWorkspace() {
   );
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
+  /* What each opening resets to, as this render holds it. The effect below
+     reads it when it starts, so it still runs only when the opening changes. */
+  const claimResetInputs = useRef({ personalClaim, myRole });
+  claimResetInputs.current = { personalClaim, myRole };
   useEffect(() => {
+    const { personalClaim: personal, myRole: role } = claimResetInputs.current;
     claimSourceSettledFor.current = null;
     setClaimWaitsForChips(false);
-    setMgmtClaimSource(
-      personalClaim && !holdsPlayerWallet(myRole) ? 'agent_wallet' : 'player_wallet'
-    );
+    setMgmtClaimSource(personal && !holdsPlayerWallet(role) ? 'agent_wallet' : 'player_wallet');
     setMgmtClaimAmount('');
   }, [claimWalletKey]);
 
@@ -5384,19 +5448,25 @@ function CashierTradeWorkspace() {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen]);
 
+  /* Whose wallets an opening reads, as this render holds it. The effect below
+     reads it when it starts, so it still runs only for a new opening or a
+     requested reload, and the whole read is about the member it started for. */
+  const claimReadInputs = useRef({ claimOpen, clubUuid, target: managementClaimTarget });
+  claimReadInputs.current = { claimOpen, clubUuid, target: managementClaimTarget };
   useEffect(() => {
-    if (!claimOpen || !managementClaimTarget || !clubUuid) return;
+    const { claimOpen: open, clubUuid: clubId, target } = claimReadInputs.current;
+    if (!open || !target || !clubId) return;
     let live = true;
     setClaimWalletRead(null);
     void (async () => {
       try {
         const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
-          p_club_id: clubUuid,
-          p_user_ids: [managementClaimTarget.userId],
+          p_club_id: clubId,
+          p_user_ids: [target.userId],
         });
         if (error) throw error;
         if (!Array.isArray(data)) throw new Error('Wallet Balance Response Missing');
-        const row = data.find((item) => item.user_id === managementClaimTarget.userId);
+        const row = data.find((item) => item.user_id === target.userId);
         if (!row) throw new Error('Member Wallet Balances Missing');
         const balances: Partial<Record<ClaimSource, number>> = {};
         for (const wallet of OWNER_CLAIM_SOURCES) {
@@ -6029,6 +6099,9 @@ function CashierTradeWorkspace() {
       [...pendingTargets].sort(),
       saved.tournamentId ?? ticketTournamentId,
     ]);
+    // A restored transfer keeps the wallet it was sent from.
+    sendSourceSettledFor.current = sendOpening.current;
+    ticketSourceSettledFor.current = sendOpening.current;
     setSendSource(saved.source ?? 'agent_wallet');
     setRecipientWallets(saved.destinations ?? {});
     submissionIdRef.current = saved.submissionId;
@@ -6120,6 +6193,9 @@ function CashierTradeWorkspace() {
         )
       )
     );
+    // A refused transfer is reviewed on the wallet it was sent from.
+    sendSourceSettledFor.current = sendOpening.current;
+    ticketSourceSettledFor.current = sendOpening.current;
     if (batchReceipt.kind === 'send') setSendSource(batchReceipt.source ?? 'agent_wallet');
     else {
       setTicketSource(
@@ -7096,6 +7172,7 @@ function CashierTradeWorkspace() {
                       setAmount('');
                       setRecipientAmounts({});
                       setRecipientWallets({});
+                      sendOpening.current += 1;
                       setSendSource('agent_wallet');
                       setTransferFailures([]);
                       setAmountModal('send');
@@ -9200,6 +9277,7 @@ function CashierTradeWorkspace() {
                                   disabled={busy || Boolean(transferRecovery)}
                                   onClick={() => {
                                     if (selected || busyRef.current || transferRecovery) return;
+                                    sendSourceSettledFor.current = sendOpening.current;
                                     setSendSource(source);
                                     setTransferFailures([]);
                                   }}
@@ -9282,6 +9360,7 @@ function CashierTradeWorkspace() {
                             disabled={busy || Boolean(transferRecovery)}
                             onChange={(event) => {
                               const next = event.target.value;
+                              ticketSourceSettledFor.current = sendOpening.current;
                               setTicketSource(
                                 next === 'promo_wallet' && canSendPromoTicket(myRole)
                                   ? 'promo_wallet'
@@ -9340,6 +9419,7 @@ function CashierTradeWorkspace() {
                         className={styles.actionsBack}
                         disabled={busy}
                         onClick={() => {
+                          ticketSourceSettledFor.current = sendOpening.current;
                           setTicketSource('promo_wallet');
                           setTransferFailures([]);
                         }}

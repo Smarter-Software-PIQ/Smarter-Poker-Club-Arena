@@ -5,6 +5,7 @@ import {
 } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
+import { PlayerNameLine } from '../components/club/PlayerNameLine';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
   memo,
@@ -2405,7 +2406,7 @@ export const MemberRow = memo(function MemberRow({
         <span className="member-main">
           <span className="member-identity">
             {!simpleMode && <RoleBadge role={member.role} size="sm" />}
-            <span className="player-name-line">
+            <PlayerNameLine>
               <span className="member-alias" data-long-name={member.alias.length > 10}>
                 <NotedPlayerMark playerId={member.user_id} size={12} />
                 {highlight(member.alias, query)}
@@ -2413,7 +2414,7 @@ export const MemberRow = memo(function MemberRow({
               {!seated && online && (
                 <span className="member-online player-card-online">Online</span>
               )}
-            </span>
+            </PlayerNameLine>
             {member.username && member.username.toLowerCase() !== member.alias.toLowerCase() && (
               <span className="member-username">{highlight(member.username, query)}</span>
             )}

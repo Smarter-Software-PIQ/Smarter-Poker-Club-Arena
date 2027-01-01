@@ -142,13 +142,12 @@ import {
   type ActivePrivateMatchRow,
 } from '../components/lobby/PrivateMatchTopBar';
 import {
-  closePrivateSeatFirstMatch,
   extractOfferedPrivateTemplates,
   readPrivateSeatFirstLobbyState,
   type PrivateLobbyVisibilityState,
   type PrivateMatchFormat,
 } from '../lib/privateSeatFirstMatch';
-import { privateGameInviteUrl, privateGameRefusalText } from '../lib/privateGameInvite';
+import { privateGameInviteUrl } from '../lib/privateGameInvite';
 import { gameInviteText, shareLink } from '../lib/share';
 import {
   cashEntry,
@@ -4368,7 +4367,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   });
   const [privateLobbyTick, setPrivateLobbyTick] = useState(0);
   const [createPrivateFormat, setCreatePrivateFormat] = useState<PrivateMatchFormat | null>(null);
-  const [closingPrivateMatchId, setClosingPrivateMatchId] = useState<string | null>(null);
   const privateTournamentIdsKey = useMemo(
     () =>
       tournaments
@@ -5307,32 +5305,21 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     [registerMtt, openTournamentLobby, spinQuickJoin]
   );
 
+  /* Closing asks and answers in one place, the private match page
+     (PrivateMatchWaitScreen, ?close=1): what comes back, one confirmation, and
+     the server's real answer. This lobby never closes a match itself. */
   const handleClosePrivateMatch = useCallback(
-    async (tournamentId: string) => {
-      if (!currentUserId || closingPrivateMatchId) return;
-      setClosingPrivateMatchId(tournamentId);
-      try {
-        const res = await closePrivateSeatFirstMatch(tournamentId);
-        if (!res.ok) {
-          toast.error(privateGameRefusalText(res.reason));
-          return;
-        }
-        setTournaments((prev) => prev.filter((row) => row.id !== tournamentId));
-        setRegisteredTournamentIds((prev) => {
-          const s = new Set(prev);
-          s.delete(tournamentId);
-          return s;
-        });
-        setPrivateLobbyTick((n) => n + 1);
-        toast.success('Private Match Closed. Your Buy-In Has Been Refunded.');
-      } catch (e) {
-        reportError(e, 'ClubHomePage.handleClosePrivateMatch', { tournamentId });
-        toast.error('Could Not Close Private Match, Please Try Again');
-      } finally {
-        setClosingPrivateMatchId(null);
+    (tournamentId: string) => {
+      const tableId = privateLobbyState.myMatches.get(tournamentId)?.tableId;
+      if (tableId) {
+        navigate(withClubContext(`/table/${tableId}?close=1`, clubId));
+        return;
       }
+      // No open table: the match already ended. Read the lobby again.
+      setPrivateLobbyTick((n) => n + 1);
+      toast.info('This Private Match Is No Longer Open');
     },
-    [currentUserId, closingPrivateMatchId, toast]
+    [clubId, navigate, privateLobbyState.myMatches, toast]
   );
 
   const handleSharePrivateMatch = useCallback(
@@ -5385,7 +5372,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     async (t: LobbyTournamentRow) => {
       if (!currentUserId || actionBusy) return;
       if (privateLobbyState.myMatches.get(t.id)?.isCreator) {
-        await handleClosePrivateMatch(t.id);
+        handleClosePrivateMatch(t.id);
         return;
       }
       setActionBusy(true);
@@ -7151,7 +7138,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                           colSpan={colSpan}
                           canCreate={canCreatePrivateMatch}
                           activeMatches={activePrivateMatchesForTab}
-                          closingId={closingPrivateMatchId}
                           onOpenCreate={() =>
                             setCreatePrivateFormat(gameType === 'SPIN' ? 'spin' : 'heads_up')
                           }
@@ -7173,7 +7159,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                           onShareLink={(match) =>
                             void handleSharePrivateMatch(match, clubInviteCode)
                           }
-                          onCloseMatch={(id) => void handleClosePrivateMatch(id)}
+                          onCloseMatch={handleClosePrivateMatch}
                         />
                       )
                     : undefined
