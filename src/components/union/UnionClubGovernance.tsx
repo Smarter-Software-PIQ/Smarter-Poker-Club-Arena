@@ -139,10 +139,10 @@ export default function UnionClubGovernance({ unionId, clubId, clubName, onExpel
                     padding: 10,
                     borderRadius: 8,
                     fontSize: '0.82rem',
-                    color: blockers.clear_to_exit ? '#37e7c7' : '#ffb347',
+                    color: blockers.clear_to_exit ? '#37e7c7' : '#ff8a93',
                     background: blockers.clear_to_exit
                       ? 'rgba(55,231,199,0.08)'
-                      : 'rgba(255,179,71,0.08)',
+                      : 'rgba(255, 138, 147, 0.08)',
                   }}
                 >
                   {blockers.clear_to_exit
@@ -227,7 +227,7 @@ function Blocker({ label, value, bad }: { label: string; value: React.ReactNode;
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
       <span style={{ color: '#8fa3ad' }}>{label}</span>
-      <strong style={{ color: flagged ? '#ffb347' : '#37e7c7' }}>{value}</strong>
+      <strong style={{ color: flagged ? '#ff8a93' : '#37e7c7' }}>{value}</strong>
     </div>
   );
 }

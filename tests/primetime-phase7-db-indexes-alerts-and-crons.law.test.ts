@@ -175,12 +175,15 @@ describe('Prime-Time Phase 7 deterministic addons batch, stall/quiet watch, paci
     expect(newestFunctionText('fn_renew_postgrest_pool')).not.toContain("time '19:45'");
   });
 
-  it('orders fn_process_tournament_horse_addons_batch deterministically by paying_club_id ASC NULLS LAST, horse_id ASC', () => {
+  it('orders fn_process_tournament_horse_addons_batch deterministically by table, then paying club, then horse', () => {
     expectInForce('fn_process_tournament_horse_addons_batch', [
       'IF NOT public.fn_caller_is_engine() THEN',
       'public.fn_seat_club_for_user(',
       'AS paying_club_id',
-      'ORDER BY e.paying_club_id ASC NULLS LAST, e.horse_id ASC',
+      // 2026-12-31 (20261231203646): table first, so two batches of one event never each hold a table the other needs. The
+      // club-day rows, the one thing two batches write per club, are written at the end in club order.
+      'ORDER BY e.table_id ASC NULLS LAST, e.paying_club_id ASC NULLS LAST, e.horse_id ASC',
+      "WHERE e.key LIKE 'day:%' ORDER BY 2, 1 LOOP",
       'LIMIT 32',
       'WHEN query_canceled THEN',
     ]);
