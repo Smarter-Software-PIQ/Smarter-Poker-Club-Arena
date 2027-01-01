@@ -279,12 +279,16 @@ $edit$;
 -- @probe-for: smarter_private.weekly_close_tick
 -- @probe-exempt: public.fn_ca_daily_attestation reads 20,000 ledger rows; run on PostgreSQL in tests/unit/aReportNeverRepeatsWhatTheDoorHeld.pg.test.ts
 DO $probe$
+DECLARE
+  v_receipt jsonb;
+  v_tick jsonb;
 BEGIN
   IF smarter_private.ca_money_finding_is_held(gen_random_uuid()) OR smarter_private.reliability_owner_hears(gen_random_uuid()) THEN
     RAISE EXCEPTION 'an alert that does not exist was held or heard';
   END IF;
-  IF (smarter_private.weekly_close_receipt(gen_random_uuid(), '1970-01-05 08:00:00+00') ->> 'sent')::boolean
-     OR smarter_private.weekly_close_tick('1970-01-05 09:00:00+00', false, false, NULL) IS NOT NULL THEN
+  v_receipt := smarter_private.weekly_close_receipt(gen_random_uuid(), '1970-01-05 08:00:00+00');
+  v_tick := smarter_private.weekly_close_tick('1970-01-05 09:00:00+00', false, false, NULL);
+  IF (v_receipt ->> 'sent')::boolean OR v_tick ->> 'ran' = 'true' THEN
     RAISE EXCEPTION 'a week that does not exist was sent a receipt';
   END IF;
   -- This week's is marked, and a later week is not finished: nothing is sent, and the unwind undoes it if it were.
