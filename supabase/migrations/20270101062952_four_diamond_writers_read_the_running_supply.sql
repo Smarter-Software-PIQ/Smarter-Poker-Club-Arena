@@ -12,9 +12,12 @@
 -- fn_ca_journal_profile_deletion read it. On 2027-01-01 it equalled the register
 -- exactly (137,077,916).
 -- Every amount, balance, refusal, reason and grant is unchanged. fn_ca_mint_supply, the
--- sweep's own identity check and the audits still add up the register itself, so a wrong
--- running supply is still found. That comparison is not repeated in this file: it reads
--- the whole register, and a slow moment would refuse the install.
+-- sweep's own identity check and the audits still add up the register itself. None of them
+-- compares it with the running supply, so a wrong running supply would not be found by them.
+-- Only a direct write by the database owner can part the two (replica mode, the trigger
+-- switched off, a hand edit); a separate file compares them every hour and refuses the first.
+-- The comparison is not made in this file: it reads the whole register, and a slow moment
+-- would refuse the install.
 -- No row is written by this file. Proof on PostgreSQL 17, before and after:
 -- tests/unit/diamondWritersReadTheRunningSupply.pg.test.ts
 -- @replaces-md5: public.fn_diamond_spin_book(uuid,uuid,uuid,text,uuid,text,bigint,text,text,date)=7889058d4c7555f5c1df02d73fc77481

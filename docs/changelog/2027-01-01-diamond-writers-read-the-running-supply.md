@@ -13,7 +13,7 @@
 
 **What changed.** All six read `smarter_private.fn_ca_diamond_supply()`. It reads the running supply that the register's own trigger keeps in the same transaction as each movement, and falls back to the register when the opening row is missing. No amount, balance, refusal, reason or grant changed.
 
-**What still adds up the register, on purpose.** `fn_ca_mint_supply`, the cash rake sweep's own identity check and the audits. They are what would find a wrong running supply.
+**What still adds up the register, on purpose.** `fn_ca_mint_supply`, the cash rake sweep's own identity check and the audits. None of them compares it with the running supply, so none would find a wrong one. Only a direct write by the database owner can part the two (replica mode, the trigger switched off, a hand edit). A separate change compares them every hour.
 
 **Proof.** `tests/unit/diamondWritersReadTheRunningSupply.pg.test.ts` plays production's own functions on PostgreSQL before and after: the same register rows, wallets, house, custody and answers, and the register added up once less for every sum removed. It then carries any later migration onto them and asks again, so a rewrite that brings the sum back fails (`tests/helpers/laterBodies.ts`, the same file as in #15651).
 
