@@ -242,7 +242,8 @@
             "opponent_read_not_withheld_decided",
             "opponent_sample_gate_shared_record_decided",
             "plo6_opponent_record_shared_record_decided",
-            "opponent_preflop_reads_shared_record_decided"
+            "opponent_preflop_reads_shared_record_decided",
+            "opponent_soft_tendency_prior_rare_spot_decided"
           ],
           "options": [
             "horseTournamentUtilityBudgetIsWork",
@@ -259,7 +260,8 @@
             "opponentReadIsNotWithheldOnAHandCount",
             "opponentSampleGatesStartFromHisSharedRecord",
             "plo6OpponentRecordStartsFromHisSharedRecord",
-            "opponentPreflopReadsStartFromHisSharedRecord"
+            "opponentPreflopReadsStartFromHisSharedRecord",
+            "opponentRecordSoftTendencyPriorShiftsRareSpots"
           ]
         }
       ]
@@ -729,9 +731,10 @@
         "opponentReadIsNotWithheldOnAHandCount",
         "opponentSampleGatesStartFromHisSharedRecord",
         "plo6OpponentRecordStartsFromHisSharedRecord",
-        "opponentPreflopReadsStartFromHisSharedRecord"
+        "opponentPreflopReadsStartFromHisSharedRecord",
+        "opponentRecordSoftTendencyPriorShiftsRareSpots"
       ],
-      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28), opponentSampleGatesStartFromHisSharedRecord (2026-12-28), plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29), and opponentPreflopReadsStartFromHisSharedRecord (2026-12-29) are legs of that kind: each changes the opponent read every later price takes, and its receipt is written on the final decision with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
+      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28), opponentSampleGatesStartFromHisSharedRecord (2026-12-28), plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29), opponentPreflopReadsStartFromHisSharedRecord (2026-12-29), and opponentRecordSoftTendencyPriorShiftsRareSpots (2027-01-01) are legs of that kind: each changes the opponent read every later price takes, and its receipt is written on the final decision with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed@omaha_bet_read_lifetime_changed": {
       "order": [
@@ -1048,6 +1051,34 @@
         "file": "server/src/engine/HorseLogic.ts",
         "function": "holdemExactHeadChartCall",
         "text": "if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;"
+      }
+    },
+    {
+      "first": "holdemTournamentAllInCallIsPriced",
+      "then": "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
+      "spot": "No Limit Hold'em tournament, a cold preflop answer to an all in: where the live chip price folds, the prize price has nothing to judge (it only turns chips put in into a fold); where the live price or the chip chart calls, the prize price runs last and decides",
+      "full": false,
+      "evidence": "people27 (2026-12-26): the same node and the same direction as its predecessor; its law",
+      "measuredAt": "2026-12-26",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "holdemAllInCallBothReference",
+        "text": "decision.action === 'fold' || decision.action === 'check') return decision;"
+      }
+    },
+    {
+      "first": "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
+      "then": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "spot": "No Limit Hold'em tournament, a cold preflop answer to an all in: the successor owns the node where it is on; the predecessor does nothing there, whatever the event",
+      "full": true,
+      "evidence": "people27 (2026-12-26): by its first line, and its law",
+      "measuredAt": "2026-12-26",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "holdemAllInCallPrizeFinal",
+        "text": "opts.holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses === true"
       }
     }
   ]

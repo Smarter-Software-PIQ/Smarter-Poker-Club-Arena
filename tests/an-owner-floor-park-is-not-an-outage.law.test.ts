@@ -53,6 +53,9 @@ const byName = (name: string) => {
 };
 
 const GUARDED = [
+  // Two rules with one name and the same guards since 2027-01-01
+  // (both-table-count-rules-have-the-same-guards.law.test.ts).
+  'EngineTableCountAnomaly',
   'EngineTableCountAnomaly',
   'HorseFleetCollapsed',
   'HorseFleetThroughputRelativeDrop',

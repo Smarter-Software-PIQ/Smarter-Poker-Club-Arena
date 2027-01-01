@@ -237,10 +237,19 @@ describe('the heavy matrix runs for the head that will be merged', () => {
   });
 
   it('the fast gates are never gated on it', () => {
+    // The gate script of `typecheck` is told whether a light run may excuse a held-back probe, and that
+    // answer refuses a superseded head. It is an input of the script, not a condition on the job
+    // (tests/a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
+    const conditions = (text: string) =>
+      text
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('LIGHT_DEFERRED: '))
+        .join('\n');
     for (const name of ['source_windows', 'typecheck', 'typecheck_compile']) {
-      expect(job(name), `${name} is a fast gate and must run on every push`).not.toContain(
-        'head_current'
-      );
+      expect(
+        conditions(job(name)),
+        `${name} is a fast gate and must run on every push`
+      ).not.toContain('head_current');
     }
   });
 

@@ -62,7 +62,13 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               "20261222002612_cpu_wave3_push_outbox_fillfactor.sql",
               # 20261224042900 adds idx_push_outbox_pending_delivery and idx_push_outbox_terminal_prune.
               "20261224042900_primetime_phase7_push_outbox_indexes.sql",
-              "20261229130724_first_deposit_request_delivery_and_owner_tools.sql"]
+              "20261229130724_first_deposit_request_delivery_and_owner_tools.sql",
+              # 20270101041530 keeps a club's or a game's notice inside its club. A message
+              # is the recipient's own, so every send, claim and replay here is unchanged.
+              "20270101041530_a_club_notification_stays_inside_its_club.sql",
+              # 20270101163046 adds the empty club nudge to the same audience list, whole. A
+              # message stays the recipient's own, so delivery here is unchanged.
+              "20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -450,6 +456,19 @@ try:
     for successor in SUCCESSORS:
         if successor.startswith("20261229130724_"):
             q((FIX / "deposit.sql").read_text())
+        if successor.startswith("20270101041530_"):
+            q((FIX / "club-notice.sql").read_text())
+            # Later migrations taught the guard about notices and club joins, which this
+            # chain does not install: put production's own body in front of its successor.
+            q((ROOT / "tests/unit/fixtures/notification-guard-installed-20261231.sql").read_text())
+        if successor.startswith("20270101163046_"):
+            q((FIX / "empty-club.sql").read_text())
+            # It pins the rule that closes an empty club and the run that applies it.
+            for source, name in [("20261231085204_an_abandoned_club_closes_itself_after_seven_days.sql", "abandoned_club_reason"),
+                                 ("20261231175831_a_closed_club_notice_opens_the_lobby.sql", "close_abandoned_clubs_tick")]:
+                text = (MIG / source).read_text()
+                begin = text.index(f"CREATE OR REPLACE FUNCTION smarter_private.{name}(")
+                q(text[begin:text.index("$function$;", begin) + len("$function$;")])
         q((MIG / successor).read_text())
     writer_coverage()
     check("a first deposit alert reaches the real mirror once with a private preview and a personal thread",

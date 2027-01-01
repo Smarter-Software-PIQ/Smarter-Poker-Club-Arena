@@ -90,6 +90,25 @@ with `operations/ops-mac/install-mac-housekeeping.sh`. Log:
 (`com.smarterpoker.git-maintenance-guard`) raises "Git Maintenance Not Keeping
 Up" above 400 pack files and resolves it when a repository is back under.
 
+### A clone that is not whole
+
+Every worktree of a repository shares one clone. The same hourly guard raises
+"Shared Clone Is Not Whole" while a clone is shallow (`.git/shallow` is there)
+or partial (its config has `partialclonefilter` or `promisor = true` for any
+remote, or `extensions.partialclone`), and resolves it when neither is so. The
+alert names each setting with its remote, which may be an address instead of
+`origin`. To repair one, with no fetch running in it:
+
+    git -C <repo> fetch --unshallow origin                        # if shallow
+    git -C <repo> config --unset-all remote.<name>.partialclonefilter
+    git -C <repo> config --unset-all remote.<name>.promisor
+    git -C <repo> fetch --refetch origin                          # the objects left out
+    git -C <repo> fsck --connectivity-only                        # says nothing is missing
+
+Take the settings out first: with the filter there every fetch leaves objects out
+again, and with a promisor there git calls a missing object normal. `tests/no-script-cuts-a-complete-clone.law.test.ts` keeps the
+repository's own scripts from doing either.
+
 ## Database access
 
 ~/.smarter-poker/ops/db.sh runs psql through the existing helper. The password

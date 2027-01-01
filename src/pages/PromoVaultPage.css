@@ -115,7 +115,7 @@
 /* What the vault holds: a gold number, never a badge box. */
 .pv-tile__badge {
   flex: 0 0 auto;
-  color: #ffd700;
+  color: #86daff;
   font:
     800 16px 'Arial Narrow',
     Arial,
@@ -197,7 +197,7 @@
 }
 .pv-record__qty,
 .pv-record__cost {
-  color: #ffd700;
+  color: #f4f8ff;
   font:
     800 14px 'Arial Narrow',
     Arial,
@@ -278,7 +278,7 @@
   opacity: 0.8;
 }
 .pv-total {
-  color: #ffd700;
+  color: #f4f8ff;
   font:
     800 20px 'Arial Narrow',
     Arial,
@@ -319,7 +319,7 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 44px;
-  color: #ffd700;
+  color: #f4f8ff;
   background: #030b14;
   border: 1px solid #253e57;
   font:

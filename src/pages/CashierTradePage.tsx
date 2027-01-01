@@ -40,7 +40,9 @@ import {
   SEND_SOURCE_LABELS,
   SEND_DESTINATION_LABELS,
   canSendPromoTicket,
+  preferredSendSource,
   recipientSendWallets,
+  sendSourceBalancesRead,
   type SendSource,
   type SendDestination,
 } from '../utils/cashierSendWallets';
@@ -123,18 +125,40 @@ import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import {
+  type LiveFilter,
+  cashRollup,
+  filterByLiveBy,
+  liveFilterCountsBy,
+  pageNotReported,
+  readsWholeClubLocations,
+} from '../lib/rosterLiveView';
+import { attentionFromKey } from '../lib/rosterAttention';
+import { deskAttention, deskLiveStates, deskRowId } from '../lib/deskLiveView';
+import { useJustSatClock } from '../hooks/useJustSatClock';
+import {
+  PlayerAttentionTags,
+  PlayerCashRollup,
+  PlayerLiveKeys,
+} from '../components/club/PlayerLiveExtras';
+import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
 import '../components/club/PlayerCards.css';
 import { useClubLiveSeats, useLoadedPresence } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import {
+  WATCH_CLOSED_MESSAGE,
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
   watchMemberTable,
 } from '../components/club/watchMemberTable';
+const NO_CARD_LOCATIONS: OnlineLocations = new Map();
+const NO_CARD_SEATS: readonly LiveSeat[] = [];
 import { clubLevel, roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
@@ -812,6 +836,16 @@ function historyTotalNumber(value: unknown): number {
 }
 
 /** True when no read that started later has already painted this figure. */
+/** The two ledger-read counters, advanced together. Takes the refs, so a
+    cleanup that calls it reads each counter's value at cleanup time. */
+function retireRecordReads(seq: { current: number }, filterEpoch: { current: number }): void {
+  ++seq.current;
+  ++filterEpoch.current;
+}
+
+/** The chip wallets a ticket may be paid from, in the order the form lists them. */
+const TICKET_CHIP_SOURCES = ['player_wallet', 'agent_wallet'] as const;
+
 function isNewestRead(reads: { applied: number }, started: number): boolean {
   if (started < reads.applied) return false;
   reads.applied = started;
@@ -1211,6 +1245,13 @@ function CashierTradeWorkspace() {
   } | null>(null);
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
+  /* Counts the times the send and ticket wallets were put back to their
+     defaults: one count is one opening of the form. Each wallet is chosen from
+     the viewer's balances once per opening (CLAUDE.md 10.91); a wallet the
+     viewer picks, or one a recovery restores, marks its opening as settled. */
+  const sendOpening = useRef(0);
+  const sendSourceSettledFor = useRef<number | null>(null);
+  const ticketSourceSettledFor = useRef<number | null>(null);
   // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
   // co_owner, super_agent, agent, sub_agent) promo_wallet with Play Through.
   const [ticketSource, setTicketSource] = useState<
@@ -2110,6 +2151,7 @@ function CashierTradeWorkspace() {
     setBankBalance(null);
     setPromoBalances({ own: null, club: null });
     setTargetBalances({});
+    sendOpening.current += 1;
     setSendSource('agent_wallet');
     setTicketSource('player_wallet');
     setDownline([]);
@@ -2257,8 +2299,7 @@ function CashierTradeWorkspace() {
   // Retire the prior book before paint, including its in-flight older page.
   // The new filter must never label the old book's rows or receipt as its own.
   useLayoutEffect(() => {
-    ++recordSeqRef.current;
-    ++recordFilterEpochRef.current;
+    retireRecordReads(recordSeqRef, recordFilterEpochRef);
     recordsKeyRef.current = null;
     setRecords([]);
     setRecordsHasMore(false);
@@ -2266,10 +2307,9 @@ function CashierTradeWorkspace() {
     setRecordsLoadingMore(false);
     setRecordsError(null);
     setReceipt(null);
-    return () => {
-      ++recordSeqRef.current;
-      ++recordFilterEpochRef.current;
-    };
+    // The counters as they stand when the book is retired, not as they stood
+    // when it opened: every read in between has advanced them.
+    return () => retireRecordReads(recordSeqRef, recordFilterEpochRef);
   }, [historyFilterKey]);
 
   const loadRecords = useCallback(async () => {
@@ -3258,7 +3298,30 @@ function CashierTradeWorkspace() {
   );
   const activeRoleFilter = roleFilterHeld ? roleFilter : 'all';
 
-  const list = useMemo(() => {
+  // Only subscribe to the visible, authorized cashier page. Observer actions
+  // stay independent of the recipient selection and the transaction dock.
+  const cardClub =
+    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
+      ? clubUuid
+      : null;
+  const cardSeats = useClubLiveSeats(cardClub);
+  /* Where each listed member is (2026-12-31): it rides in the live answer
+     this page already watches for its table strips, so it costs no request.
+     A club that hides locations answers none. */
+  const [cardLocations, setCardLocations] = useState<OnlineLocations>(NO_CARD_LOCATIONS);
+  /* True once the live answer says this club shows locations. */
+  const [cardLocationsShown, setCardLocationsShown] = useState(false);
+  useEffect(() => {
+    setCardLocations(NO_CARD_LOCATIONS);
+    setCardLocationsShown(false);
+    if (!cardClub) return;
+    return watchClubOnlineLocations(cardClub, (answer, showLocations) => {
+      setCardLocations(showLocations ? answer : NO_CARD_LOCATIONS);
+      setCardLocationsShown(showLocations);
+    });
+  }, [cardClub]);
+
+  const rosterList = useMemo(() => {
     let rows = downline;
     // "the players assigned to me" - the question an agent actually asks, and
     // one an owner could not ask at all before, because an owner sees the whole
@@ -3282,6 +3345,38 @@ function CashierTradeWorkspace() {
     }
     return rows;
   }, [downline, search, rosterSort, rosterSortKeys, groupByRole, mineOnly, activeRoleFilter]);
+
+  /* THE DESK'S LIVE KEYS AND TAGS (2027-01-01). Player Management's own
+     readings (src/lib/deskLiveView.ts), from the live answer this page already
+     watches: nothing is requested, sent or saved. No key is pressed until the
+     cashier presses one, so the list is the roster's own until then; a pressed
+     key narrows `list` itself, so a selection it hides is caught by the same
+     hidden-selection guard as a search or a role filter. */
+  const deskStates = useMemo(
+    () => deskLiveStates(rosterList, cardSeats.byUser, cardLocations),
+    [rosterList, cardSeats.byUser, cardLocations]
+  );
+  const deskNow = useJustSatClock(cardSeats.seats);
+  const deskFlags = useMemo(
+    () =>
+      deskAttention(rosterList, deskStates, cardLocations, deskNow, (row) =>
+        holdsPlayerWallet(row.role)
+      ),
+    [rosterList, deskStates, cardLocations, deskNow]
+  );
+  const [deskLiveFilter, setDeskLiveFilter] = useState<LiveFilter | null>(null);
+  useEffect(() => {
+    setDeskLiveFilter(null);
+  }, [clubUuid]);
+  const activeLiveFilter = cardClub ? deskLiveFilter : null;
+  const deskLiveCounts = useMemo(
+    () => liveFilterCountsBy(rosterList, deskRowId, deskStates),
+    [rosterList, deskStates]
+  );
+  const list = useMemo(
+    () => filterByLiveBy(rosterList, deskRowId, activeLiveFilter, deskStates),
+    [rosterList, activeLiveFilter, deskStates]
+  );
 
   /* Sort keys for the WHOLE roster (fn_cashier_roster_sort_keys): the agent
   wallet, player wallet and last cashier transaction of every member in the
@@ -3328,14 +3423,7 @@ function CashierTradeWorkspace() {
     [list, visibleCount]
   );
   const visibleWalletIds = JSON.stringify(visibleIds);
-  // Only subscribe to the visible, authorized cashier page. Observer actions
-  // stay independent of the recipient selection and the transaction dock.
-  const cardClub =
-    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
-      ? clubUuid
-      : null;
   const { openMessage, composer } = usePlayerMessage(user?.id, clubUuid);
-  const cardSeats = useClubLiveSeats(cardClub);
   const cardPresence = useLoadedPresence(cardClub ? visibleIds : []);
   const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
   const cardWeek = useScopedRosterWinLoss(
@@ -3362,7 +3450,11 @@ function CashierTradeWorkspace() {
       watching.current = null;
     };
   }, [user?.id, clubParam, cardClub, tab]);
-  const watchRecipient = async (table: LiveSeat, row: Pick<DownlineRow, 'userId' | 'name'>) => {
+  const watchRecipient = async (
+    table: Pick<LiveSeat, 'table_id' | 'tournament_id'>,
+    row: Pick<DownlineRow, 'userId' | 'name'>,
+    leftMessage: string = WATCH_LEFT_MESSAGE
+  ) => {
     if (!cardClub || !user?.id) {
       toast.error(WATCH_ERROR_MESSAGE);
       return;
@@ -3384,7 +3476,7 @@ function CashierTradeWorkspace() {
       );
       if (!watchCurrent()) return;
       if (result.status === 'left') {
-        toast.error(WATCH_LEFT_MESSAGE);
+        toast.error(leftMessage);
         recheckClubLiveSeats(cardClub);
       } else if (result.status === 'refused') toast.error(result.message);
       else if (result.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
@@ -3487,7 +3579,7 @@ function CashierTradeWorkspace() {
 
   useEffect(() => {
     setVisibleCount(25);
-  }, [clubUuid, search, mineOnly, groupByRole, rosterSort, activeRoleFilter]);
+  }, [clubUuid, search, mineOnly, groupByRole, rosterSort, activeRoleFilter, activeLiveFilter]);
 
   // Search and filters can hide a selection. Track those IDs separately and
   // require the cashier to reveal or remove them before opening a form.
@@ -3534,9 +3626,14 @@ function CashierTradeWorkspace() {
     setBatchReceipt(null);
   }, [user?.id, clubUuid]);
 
+  /* The toast this render holds, for the recovery effect below: it reads it
+     when it starts, so it still runs only when the viewer or the club changes. */
+  const recoveryToast = useRef(toast);
+  recoveryToast.current = toast;
   useEffect(() => {
     if (!user?.id || !clubUuid) return;
     let live = true;
+    const notify = recoveryToast.current;
     const view = transferView.current;
     setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
     const current = () => live && isMounted.current && transferView.current === view;
@@ -3570,15 +3667,15 @@ function CashierTradeWorkspace() {
       .then((rows) => {
         if (!current()) return;
         setPendingRecovery(rows[0] ?? null);
-        if (closed) toast?.info?.('A Previous Send Was Closed Without Sending Chips');
+        if (closed) notify?.info?.('A Previous Send Was Closed Without Sending Chips');
         if (refusedCount)
-          toast?.info?.(
+          notify?.info?.(
             `Previous Transfers Refused: ${refusedCount}. No Chips Were Sent For Those Requests`
           );
         if (confirmed.size) {
           if (rows.some((row) => confirmed.has(row.submissionId)))
-            toast?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
-          else toast?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
+            notify?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
+          else notify?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
         }
       })
       .catch((error) => {
@@ -3670,6 +3767,7 @@ function CashierTradeWorkspace() {
         opIdsRef.current = new Map();
         transferRecoveryScopeRef.current = null;
       }
+      sendOpening.current += 1;
       setSendSource('agent_wallet');
       setTicketSource('player_wallet');
       setRecipientWallets({});
@@ -3914,6 +4012,42 @@ function CashierTradeWorkspace() {
           : source === 'promo_wallet'
             ? promoBalances.own
             : promoBalances.club;
+  /* SEND FROM FOLLOWS THE CHIPS (CLAUDE.md 10.91). The form used to open on
+     the Agent Wallet whatever it held, so a viewer with an empty Agent Wallet
+     and a funded Main Bank was refused and had to switch wallets first. Once
+     the viewer's own balances are read, each opening settles its wallet once:
+     the default stays when it holds chips, otherwise the allowed chip wallet
+     holding the most. Never a promo wallet, never a restored transfer, and a
+     wallet the viewer picks is never moved. */
+  const sendSettleAllowed = useRef(availableSendSources);
+  sendSettleAllowed.current = availableSendSources;
+  useEffect(() => {
+    if (amountModal !== 'send' || transferRecovery) return;
+    if (sendSourceSettledFor.current === sendOpening.current) return;
+    const balances = {
+      player_wallet: myBalance,
+      agent_wallet: agentWallet,
+      club_bank: bankBalance,
+    };
+    const allowed = sendSettleAllowed.current;
+    if (!sendSourceBalancesRead(balances, sendSource, allowed)) return;
+    sendSourceSettledFor.current = sendOpening.current;
+    const next = preferredSendSource(balances, sendSource, allowed);
+    if (next !== sendSource) setSendSource(next);
+  }, [amountModal, transferRecovery, sendSource, myBalance, agentWallet, bankBalance]);
+  /* A ticket is paid from the Player Wallet or the Agent Wallet, and its form
+     opened on the Player Wallet whatever it held: the same defect, the same
+     rule. The Promo Wallet is only ever the viewer's own choice. */
+  useEffect(() => {
+    if (amountModal !== 'ticket' || transferRecovery) return;
+    if (ticketSourceSettledFor.current === sendOpening.current) return;
+    if (ticketSource === 'promo_wallet') return;
+    const balances = { player_wallet: myBalance, agent_wallet: agentWallet };
+    if (!sendSourceBalancesRead(balances, ticketSource, TICKET_CHIP_SOURCES)) return;
+    ticketSourceSettledFor.current = sendOpening.current;
+    const next = preferredSendSource(balances, ticketSource, TICKET_CHIP_SOURCES);
+    if (next !== ticketSource) setTicketSource(next);
+  }, [amountModal, transferRecovery, ticketSource, myBalance, agentWallet]);
   // Keep the user's choice even if a refresh removes its authority or balance.
   // A different wallet must never be substituted for a blocked send.
   const sourceAllowed = availableSendSources.includes(sendSource);
@@ -4006,6 +4140,7 @@ function CashierTradeWorkspace() {
     setSearch('');
     setRecipientAmounts({});
     setRecipientWallets({});
+    sendOpening.current += 1;
     setSendSource('agent_wallet');
     setTicketSource('player_wallet');
     setTicketTournamentId('');
@@ -5289,12 +5424,15 @@ function CashierTradeWorkspace() {
   );
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
+  /* What each opening resets to, as this render holds it. The effect below
+     reads it when it starts, so it still runs only when the opening changes. */
+  const claimResetInputs = useRef({ personalClaim, myRole });
+  claimResetInputs.current = { personalClaim, myRole };
   useEffect(() => {
+    const { personalClaim: personal, myRole: role } = claimResetInputs.current;
     claimSourceSettledFor.current = null;
     setClaimWaitsForChips(false);
-    setMgmtClaimSource(
-      personalClaim && !holdsPlayerWallet(myRole) ? 'agent_wallet' : 'player_wallet'
-    );
+    setMgmtClaimSource(personal && !holdsPlayerWallet(role) ? 'agent_wallet' : 'player_wallet');
     setMgmtClaimAmount('');
   }, [claimWalletKey]);
 
@@ -5365,19 +5503,25 @@ function CashierTradeWorkspace() {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen]);
 
+  /* Whose wallets an opening reads, as this render holds it. The effect below
+     reads it when it starts, so it still runs only for a new opening or a
+     requested reload, and the whole read is about the member it started for. */
+  const claimReadInputs = useRef({ claimOpen, clubUuid, target: managementClaimTarget });
+  claimReadInputs.current = { claimOpen, clubUuid, target: managementClaimTarget };
   useEffect(() => {
-    if (!claimOpen || !managementClaimTarget || !clubUuid) return;
+    const { claimOpen: open, clubUuid: clubId, target } = claimReadInputs.current;
+    if (!open || !target || !clubId) return;
     let live = true;
     setClaimWalletRead(null);
     void (async () => {
       try {
         const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
-          p_club_id: clubUuid,
-          p_user_ids: [managementClaimTarget.userId],
+          p_club_id: clubId,
+          p_user_ids: [target.userId],
         });
         if (error) throw error;
         if (!Array.isArray(data)) throw new Error('Wallet Balance Response Missing');
-        const row = data.find((item) => item.user_id === managementClaimTarget.userId);
+        const row = data.find((item) => item.user_id === target.userId);
         if (!row) throw new Error('Member Wallet Balances Missing');
         const balances: Partial<Record<ClaimSource, number>> = {};
         for (const wallet of OWNER_CLAIM_SOURCES) {
@@ -6010,6 +6154,9 @@ function CashierTradeWorkspace() {
       [...pendingTargets].sort(),
       saved.tournamentId ?? ticketTournamentId,
     ]);
+    // A restored transfer keeps the wallet it was sent from.
+    sendSourceSettledFor.current = sendOpening.current;
+    ticketSourceSettledFor.current = sendOpening.current;
     setSendSource(saved.source ?? 'agent_wallet');
     setRecipientWallets(saved.destinations ?? {});
     submissionIdRef.current = saved.submissionId;
@@ -6101,6 +6248,9 @@ function CashierTradeWorkspace() {
         )
       )
     );
+    // A refused transfer is reviewed on the wallet it was sent from.
+    sendSourceSettledFor.current = sendOpening.current;
+    ticketSourceSettledFor.current = sendOpening.current;
     if (batchReceipt.kind === 'send') setSendSource(batchReceipt.source ?? 'agent_wallet');
     else {
       setTicketSource(
@@ -6414,9 +6564,7 @@ function CashierTradeWorkspace() {
             aria-controls={clubPickerListboxId}
             aria-label={`Open Another Club Cashier. Current Club: ${currentClubLabel}`}
           >
-            {currentClub?.logoUrl ? (
-              <img src={currentClub.logoUrl} alt="" className={styles.entityLogo} />
-            ) : null}
+            <ClubLogoImage src={currentClub?.logoUrl} className={styles.entityLogo} />
             <span className={styles.entityText}>
               <span className={styles.entityName}>{currentClubLabel}</span>
               <span
@@ -6838,9 +6986,7 @@ function CashierTradeWorkspace() {
                         }
                       }}
                     >
-                      {m.logoUrl ? (
-                        <img src={m.logoUrl} alt="" className={styles.entityLogo} />
-                      ) : null}
+                      <ClubLogoImage src={m.logoUrl} className={styles.entityLogo} />
                       <span className={styles.pickerName}>{titleCase(m.name)}</span>
                       <span className={styles.pickerBalance}>
                         {m.entityType === 'union'
@@ -7077,6 +7223,7 @@ function CashierTradeWorkspace() {
                       setAmount('');
                       setRecipientAmounts({});
                       setRecipientWallets({});
+                      sendOpening.current += 1;
                       setSendSource('agent_wallet');
                       setTransferFailures([]);
                       setAmountModal('send');
@@ -7328,6 +7475,13 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
+              {cardClub && (
+                <PlayerLiveKeys
+                  counts={deskLiveCounts}
+                  active={activeLiveFilter}
+                  onToggle={setDeskLiveFilter}
+                />
+              )}
               {cardClub && cardSeats.seats.length > 0 && (
                 <LiveNowStrip
                   key={cardClub}
@@ -7365,7 +7519,7 @@ function CashierTradeWorkspace() {
                   !clubResolveFailed &&
                   list.length === 0 && (
                     <div className={styles.empty}>
-                      {activeRoleFilter !== 'all'
+                      {activeLiveFilter || activeRoleFilter !== 'all'
                         ? 'No Members Match These Filters.'
                         : mineOnly
                           ? 'No Players Are Assigned To You In This Club.'
@@ -7411,6 +7565,49 @@ function CashierTradeWorkspace() {
                     const hasResults =
                       playerValue !== null && !!week && !!today && week.fees !== undefined;
                     const table = cardClub && cardSeats.byUser.get(r.userId)?.[0];
+                    const reported = cardClub ? cardLocations.get(r.userId) : undefined;
+                    const where =
+                      !table && reported?.online && cardPresence.get(r.userId)
+                        ? reported
+                        : undefined;
+                    /* Online with no page on record: the strip says so. */
+                    const unreported = pageNotReported({
+                      locationsShown: !!cardClub && cardLocationsShown,
+                      wholeClub: readsWholeClubLocations(myRole),
+                      seated: !!table,
+                      online: cardPresence.get(r.userId) === true,
+                      location: reported,
+                    });
+                    /* Player Management's tags and multi-table roll-up, above
+                       the strip (src/components/club/PlayerLiveExtras.tsx). */
+                    const flags = attentionFromKey(deskFlags.get(r.userId));
+                    const rollup = cardClub
+                      ? cashRollup(cardSeats.byUser.get(r.userId) ?? NO_CARD_SEATS)
+                      : null;
+                    const liveStrip = table ? (
+                      <PlayerTableButton
+                        table={table}
+                        onWatch={() => void watchRecipient(table, r)}
+                      />
+                    ) : where ? (
+                      /* A watcher is not seated at the table, so the door
+                             is asked about the table alone. */
+                      <PlayerLocationStrip
+                        location={where}
+                        onWatch={
+                          where.tableId
+                            ? () =>
+                                void watchRecipient(
+                                  { table_id: where.tableId as string, tournament_id: null },
+                                  { userId: '', name: '' },
+                                  WATCH_CLOSED_MESSAGE
+                                )
+                            : undefined
+                        }
+                      />
+                    ) : unreported ? (
+                      <PlayerLocationStrip />
+                    ) : null;
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -7503,12 +7700,15 @@ function CashierTradeWorkspace() {
                             <span className={styles.rowSub}>@{r.username}</span>
                           )}
                         </Link>
-                        {table ? (
-                          <PlayerTableButton
-                            table={table}
-                            onWatch={() => void watchRecipient(table, r)}
-                          />
-                        ) : null}
+                        {flags.length > 0 || rollup ? (
+                          <span className="member-live-stack">
+                            <PlayerAttentionTags flags={flags} />
+                            {rollup && <PlayerCashRollup rollup={rollup} />}
+                            {liveStrip}
+                          </span>
+                        ) : (
+                          liveStrip
+                        )}
                         {cardClub && !r.isSelf ? (
                           <PlayerMessageButton
                             onMessage={openMessage}
@@ -9160,6 +9360,7 @@ function CashierTradeWorkspace() {
                                   disabled={busy || Boolean(transferRecovery)}
                                   onClick={() => {
                                     if (selected || busyRef.current || transferRecovery) return;
+                                    sendSourceSettledFor.current = sendOpening.current;
                                     setSendSource(source);
                                     setTransferFailures([]);
                                   }}
@@ -9242,6 +9443,7 @@ function CashierTradeWorkspace() {
                             disabled={busy || Boolean(transferRecovery)}
                             onChange={(event) => {
                               const next = event.target.value;
+                              ticketSourceSettledFor.current = sendOpening.current;
                               setTicketSource(
                                 next === 'promo_wallet' && canSendPromoTicket(myRole)
                                   ? 'promo_wallet'
@@ -9300,6 +9502,7 @@ function CashierTradeWorkspace() {
                         className={styles.actionsBack}
                         disabled={busy}
                         onClick={() => {
+                          ticketSourceSettledFor.current = sendOpening.current;
                           setTicketSource('promo_wallet');
                           setTransferFailures([]);
                         }}

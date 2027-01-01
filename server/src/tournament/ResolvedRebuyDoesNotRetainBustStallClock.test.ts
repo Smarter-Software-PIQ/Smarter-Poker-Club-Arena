@@ -254,6 +254,41 @@ describe('resolved rebuys do not manufacture a stalled tournament manager', () =
     });
   });
 
+  it('a knockout that got no answer keeps its age, pass after pass', async () => {
+    const manager = assignmentManager(false);
+    manager.eliminatePlayer.mockImplementation(async () => {
+      // What the knockout door's own error path leaves behind: the row was
+      // locked and the database cancelled the call (freeze rehearsal, 2027-01-01).
+      manager.knockoutDoorGaveNoAnswer = true;
+      vi.setSystemTime(Date.now() + 8_000);
+      return false;
+    });
+    for (let pass = 0; pass < 8; pass++) {
+      manager.eliminationSweepCursor = new TournamentSweepWorkCursor();
+      manager.eliminationSweepCursor.advanceTo(1);
+      await manager.runEliminationSweep(new AbortController().signal);
+    }
+    // Waiting since 1,000 and never recorded: every pass used to start it again.
+    expect(manager.getStalledEliminationSweep(Date.now())!.msBustWaiting).toBe(Date.now() - 1_000);
+    expect(manager.getLastBustRecordedAtMs() || 0).toBe(0);
+    expect(manager.waitingKnockouts()).toEqual([USER]);
+  });
+
+  it('a pass that recorded nobody does not give the restart budget back', async () => {
+    const refused = assignmentManager(false);
+    await refused.runEliminationSweep(new AbortController().signal);
+    expect(refused.getLastBustRecordedAtMs() || 0).toBe(0);
+    const deciding = setup('concurrent-rebuy');
+    fixture.rpc.mockResolvedValue({
+      data: [
+        { user_id: USER, decision_open: true, rebuy_prompt_until: new Date(160000).toISOString() },
+      ],
+      error: null,
+    });
+    await deciding.runEliminationSweep(new AbortController().signal);
+    expect(deciding.getLastBustRecordedAtMs() || 0).toBe(0);
+  });
+
   it('retains a new hand-complete bust that arrives while the captured assignment is awaited', async () => {
     const manager = assignmentManager(true);
     let handComplete: ((tableId: string, stacks: Array<{ stack: number }>) => void) | undefined;

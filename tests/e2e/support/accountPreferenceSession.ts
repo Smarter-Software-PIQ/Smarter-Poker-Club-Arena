@@ -2,6 +2,7 @@ import { expect, devices, type Browser, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import type { TemporaryCustomizationAccount } from './temporaryCustomizationAccount';
 import { enrollPreferenceBrowser } from './preferenceBrowserEnrollment';
+import { createPasswordGrantFetch } from './passwordGrantSession';
 
 const ownedPreferencePages = new WeakMap<Page, TemporaryCustomizationAccount>();
 
@@ -35,6 +36,7 @@ async function passwordPreferenceSession(account: TemporaryCustomizationAccount)
   expect(account.email).toMatch(/^ca-customization-cert-.*@example\.invalid$/);
   const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createPasswordGrantFetch() },
   });
   const { data, error } = await client.auth.signInWithPassword({
     email: account.email,

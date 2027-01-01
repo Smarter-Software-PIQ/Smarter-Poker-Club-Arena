@@ -433,7 +433,8 @@ describe("a detector's own verdict is not evidence about the estate", () => {
     const start = src.indexOf('async function isSelfReferential');
     expect(start).toBeGreaterThan(-1);
     const body = src.slice(start, src.indexOf('\n}', start));
-    expect(body).toMatch(/\/actions\/runs\/.*\/jobs/);
+    expect(body).toContain('await jobsOf(runId)');
+    expect(src).toMatch(/const jobsOf = \(run\) => runJobs\(/);
     expect(body).toContain('onlyFailingJobIs');
     expect(body).not.toContain('MAIN_HEALTH_READER_LABEL');
     expect(body).not.toContain('openIssues');

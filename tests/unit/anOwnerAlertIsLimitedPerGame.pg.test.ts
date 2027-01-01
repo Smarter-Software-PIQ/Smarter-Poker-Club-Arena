@@ -13,6 +13,8 @@ import {
   startOwnerAlertRoute,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
+import { goOn } from '../helpers/alertRouteToday';
+import { carriedPast } from '../helpers/laterBodies';
 
 /**
  * AN OWNER ALERT IS LIMITED PER GAME, TRIED IN SILENCE FIRST, AND SILENT FOR A
@@ -241,6 +243,17 @@ it('installs whole, reads in the last two days of pages, and grandfathers every 
     expect(
       db.one(`SELECT has_table_privilege('authenticated', 'smarter_private.${table}', 'SELECT')`)
     ).toBe('f');
+});
+
+it('what later migrations make of the route is what every test below runs', () => {
+  for (const full of [PAGE.replace('()', ''), ...HELPERS]) {
+    const [schema, name] = full.split('.');
+    const installed = db.one(`SELECT string_agg(pg_get_functiondef(p.oid), '|') FROM pg_proc p
+      WHERE p.proname = '${name}' AND p.pronamespace = '${schema}'::regnamespace`);
+    expect(installed, full).not.toBe('');
+    const now = carriedPast('20261231203636', name, installed);
+    if (now !== installed) db.sql(`${now};`);
+  }
 });
 
 it('another frozen tournament pages at once, however many pages there were today', () => {
@@ -1237,4 +1250,128 @@ it('the weekly drill passes on the installed route and says each new arm', () =>
   expect([state(), sent(), db.one('SELECT count(*) FROM smarter_private.ca_owner_pages')]).toEqual(
     before
   );
+});
+
+it('one frozen tournament is one message, whichever alert sees it first', () => {
+  // As it was: each kind of alert counted only its own pages.
+  const from = 'CREATE OR REPLACE FUNCTION smarter_private.ca_owner_games_may_page(';
+  const old = MIGRATION.slice(MIGRATION.indexOf(from));
+  db.sql(old.slice(0, old.indexOf('$function$;') + '$function$;'.length));
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED', ended_at = now();`);
+  const t = event(61);
+  const all = [
+    () => stopped(961, t, 3, 3),
+    () => frozen(t, 'TournamentBustsNotRecorded'),
+    () => (stopTables(t), blocked()),
+  ];
+  fresh();
+  let start = sent();
+  all.forEach((alert) => alert());
+  expect(sent()).toBe(start + 3);
+
+  // The migration, whole. Any order is one message, for 30 minutes.
+  db.sql(migration('20270101193211_'));
+  goOn(db, '_one_frozen_event_is_one_message.sql');
+  for (const order of [
+    [0, 1, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+  ]) {
+    fresh();
+    start = sent();
+    order.forEach((i) => all[i]());
+    age(29);
+    order.forEach((i) => all[i]());
+    expect(sent(), String(order)).toBe(start + 1);
+    // Still frozen after them: he is told again, once.
+    age(2);
+    order.slice(1).forEach((i) => all[i]());
+    expect(sent(), String(order)).toBe(start + 2);
+  }
+
+  // Another tournament, a cash table, a late start and the whole floor are not
+  // this event: each is told at once.
+  fresh();
+  all[1]();
+  start = sent();
+  stopped(962, event(62), 3, 3);
+  stopped(963);
+  expect(sent()).toBe(start + 2);
+  fire('alertmanager', 'EngineDown', { summary: 'x' });
+  expect(sent()).toBe(start + 3);
+  const late = event(63, 'REGISTERING', { started_at: 'NULL', current_players: '9' });
+  db.sql(
+    `INSERT INTO smarter_private.ca_owner_pages (inbox_id, kind, alert_source, alertname, issue, subject_keys, headline, paged_at)
+       VALUES (810000, 'dealing', 'alertmanager', 'TournamentNeverStarted', 'x', ARRAY['dealing:not_started:${late}'], 'x', now());`
+  );
+  expect(
+    db.one(
+      `SELECT may_page FROM smarter_private.ca_owner_games_may_page('tournament_frozen', ARRAY['tournament_frozen:${late}'], clock_timestamp())`
+    )
+  ).toBe('t');
+  // Two games in one alert: the one he was not told about is enough.
+  expect(
+    db.one(
+      `SELECT may_page FROM smarter_private.ca_owner_games_may_page('settlement_blocked', ARRAY['settlement_blocked:${t}', 'settlement_blocked:cash'], clock_timestamp())`
+    )
+  ).toBe('t');
+  // A game that was named in a summary was told about too.
+  db.sql(
+    `UPDATE smarter_private.ca_owner_pages SET games = ARRAY['dealing:${late}'] WHERE inbox_id = 810000;`
+  );
+  expect(
+    db.one(
+      `SELECT may_page FROM smarter_private.ca_owner_games_may_page('tournament_frozen', ARRAY['tournament_frozen:${late}'], clock_timestamp())`
+    )
+  ).toBe('f');
+});
+
+it('a hand that cannot be saved names its event and its table, and is the same event for the next alert', () => {
+  // Already carried here from its own file: the bytes that migration proves it leaves.
+  const proof = migration('_a_stuck_hand_names_its_table.sql');
+  for (const name of ['ca_owner_settlement_blocked_subject()', 'ca_owner_stopped_game_keys()'])
+    expect(proof).toContain(
+      `'smarter_private.${name}'::regprocedure)) = '${db.image(`smarter_private.${name}`)}'`
+    );
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED', ended_at = now();`);
+  const [t, other] = [event(71), event(72)];
+  const silent = (n: number, tournament: string, reason: string | null, ms: number) =>
+    db.sql(
+      `INSERT INTO smarter_private.ca_table_stall_watch (table_id, tournament_id, intended_reason, ms_since_progress) VALUES ('${table(n, tournament)}', '${tournament}', ${reason ? `'${reason}'` : 'NULL'}, ${ms});`
+    );
+  fresh();
+  db.sql(`UPDATE public.tables SET name = 'Event 71 - Table 3' WHERE id = '${table(971, t)}';`);
+  silent(971, t, 'waiting_on_other_tables', 95_000);
+  silent(972, other, 'tournament_break', 200_000);
+  const start = sent();
+  blocked();
+  expect(sent()).toBe(start + 1);
+  expect(last()).toContain(
+    'Stopped right now:\nEvent 71 (Midway Union): Table 3 has stopped for 95 seconds.\nOpen: https://smarter.poker/hub/club-arena/tournaments/' +
+      t
+  );
+  expect(last()).not.toContain('Event 72');
+  // What he was told was about this event: the next alert about it waits.
+  stopped(971, t, 0, 3);
+  frozen(t, 'TournamentBustsNotRecorded');
+  expect(sent()).toBe(start + 1);
+  frozen(other, 'TournamentBustsNotRecorded');
+  expect(sent()).toBe(start + 2);
+  // A quiet, excused table in somebody else's club never keeps the page from him.
+  fresh();
+  const foreign = event(73, 'RUNNING', { club_id: `'${OTHER_CLUB}'` });
+  silent(974, foreign, 'waiting_on_other_tables', 95_000);
+  db.sql(`UPDATE public.tables SET club_id = '${OTHER_CLUB}' WHERE id = '${id(974)}';`);
+  const quiet = sent();
+  blocked();
+  expect(sent()).toBe(quiet + 1);
+  expect(last()).toContain('The alert does not say which tables. Your games open now:');
+  expect(last()).not.toContain('Event 73');
+  // A table that is counted as stopped is named alone, as before.
+  fresh();
+  silent(973, other, null, 300_000);
+  silent(971, t, 'waiting_on_other_tables', 95_000);
+  blocked();
+  expect(last()).toContain('Event 72');
+  expect(last()).not.toContain('Event 71');
 });

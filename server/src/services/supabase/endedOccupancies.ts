@@ -49,6 +49,26 @@ export function isOccupancyEnded(occupancyId: string | null | undefined): boolea
  */
 const occupanciesInDoubt = new Map<string, { tableId: string; expiresAt: number }>();
 
+/** How long an unanswered request keeps its stay out of the deal: longer than any database limit. */
+export const OCCUPANCY_IN_DOUBT_MS = 35_000;
+
+/**
+ * Cash-outs this process has sent and not yet heard back from, by stay (2026-12-31).
+ * Counted where the request is made, so a sender that is not the table's engine
+ * (the lifecycle sweeps cash out seats at tables that have none) cannot forget to
+ * say so, and an engine that starts meanwhile does not deal the stay.
+ */
+const occupanciesAsked = new Map<string, number>();
+
+export function occupancyAsked(occupancyId: string): () => void {
+  occupanciesAsked.set(occupancyId, (occupanciesAsked.get(occupancyId) ?? 0) + 1);
+  return () => {
+    const left = (occupanciesAsked.get(occupancyId) ?? 1) - 1;
+    if (left > 0) occupanciesAsked.set(occupancyId, left);
+    else occupanciesAsked.delete(occupancyId);
+  };
+}
+
 export function holdOccupancyInDoubt(
   tableId: string,
   occupancyId: string,
@@ -66,6 +86,7 @@ export function releaseOccupancyInDoubt(occupancyId: string): void {
 }
 
 export function isOccupancyInDoubt(occupancyId: string, nowMs = Date.now()): boolean {
+  if (occupanciesAsked.has(occupancyId)) return true;
   const held = occupanciesInDoubt.get(occupancyId);
   if (!held) return false;
   if (nowMs < held.expiresAt) return true;
@@ -132,5 +153,6 @@ export function seatMovesInDoubtAt(tableId: string, nowMs = Date.now()): Pending
 /** Test seam. */
 export function __resetOccupanciesInDoubt(): void {
   occupanciesInDoubt.clear();
+  occupanciesAsked.clear();
   seatMovesInDoubt.clear();
 }

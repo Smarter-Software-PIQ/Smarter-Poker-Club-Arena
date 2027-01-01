@@ -18,6 +18,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { selectionInputs } from '../scripts/ci/ui-test-selection.mjs';
+import { admission } from './helpers/ciShards';
 
 const root = resolve(__dirname, '..');
 const text = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
@@ -36,16 +37,16 @@ describe('the CSS Beat runs on main daily', () => {
   it.each(['css-beats-e2e', 'css-beats-components', 'diamond-playfield-e2e'])(
     '%s is admitted on the daily run',
     (job) => {
-      // A scheduled run is never a draft: `changes` does not run, so its answer is empty.
+      // A scheduled run is never a draft and never a light run: `changes` does not run, so both answers are empty.
       expect(squash(ci.jobs[job].if)).toMatch(
-        /^!cancelled\(\) && needs\.changes\.outputs\.draft != 'true' && \(/
+        /^!cancelled\(\) && needs\.changes\.outputs\.draft != 'true' && needs\.changes\.outputs\.light != 'true' && \(/
       );
       expect(squash(ci.jobs[job].if)).toContain(`(${DAILY} ||`);
     }
   );
 
   it('the required gate reports on the daily run too, so a red half is seen', () => {
-    expect(squash(ci.jobs['css-beats-gate'].if)).toMatch(/^always\(\) && \(/);
+    expect(admission(ci.jobs['css-beats-gate'].if)).toMatch(/^always\(\) && \(/);
     expect(squash(ci.jobs['css-beats-gate'].if)).toContain(`(${DAILY} ||`);
   });
 

@@ -377,6 +377,16 @@ class StorageBackupTest(unittest.TestCase):
         # At the usual pace the warning comes about a month before the floor.
         self.assertEqual([read(usual, 40 + n)['level'] for n in (31, 29, 8, 6)],
                          ['ok', 'warning', 'warning', 'critical'])
+        # January 1, 2027 as read: the films came three to five days ago and 71 GiB has not moved since.
+        late = [row(4, 128 * gib, 'academy-films'), row(5, 50 * gib, 'academy-films')]
+        quiet = [row(d, gib // 20) for d in range(1, 90)]
+        self.assertEqual(read([*late, *quiet], 72)['level'], 'ok')
+        # An upload every week is a pace, also on the days between two of them: 150 GiB in 23 days.
+        weekly = [row(d, 50 * gib, 'academy-films') for d in (4, 11, 18, 25)]
+        self.assertEqual([read([*weekly, *quiet], 40 + n)['level'] for n in (200, 100, 32)],
+                         ['ok', 'warning', 'critical'])
+        # Uploads that stop do not hide a host that fills for another reason.
+        self.assertEqual([read(quiet, 40 + n)['level'] for n in (29, 6)], ['warning', 'critical'])
         # Under the floor there is no room, never a negative one.
         self.assertEqual((read(usual, 12)['room_bytes'], read(usual, 12)['level']), (0, 'critical'))
         with self.assertRaises(RuntimeError):

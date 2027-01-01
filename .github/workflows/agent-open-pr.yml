@@ -40,7 +40,8 @@ jobs:
       && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')
       && !startsWith(github.event.workflow_run.head_branch, 'preview/')
       && !startsWith(github.event.workflow_run.head_branch, 'renovate/')
-      && !startsWith(github.event.workflow_run.head_branch, 'revert-')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+      && !startsWith(github.event.workflow_run.head_branch, 'revert-')
+      && !startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     name: Open the missing PR for this branch
     runs-on: ubuntu-latest
     # The GitHub App key lives only here (main-only), not in ci-main.

@@ -24,6 +24,7 @@ def verify_post_commit_addons(run):
  CREATE TABLE IF NOT EXISTS hand_atomic_commits(hand_id uuid PRIMARY KEY,table_id uuid,hand_number bigint,
   post_commit_payload jsonb,post_commit_payload_hash text,post_commit_completed_at timestamptz);
  ALTER TABLE hand_atomic_commits ADD COLUMN IF NOT EXISTS post_commit_result jsonb;
+ DROP TABLE IF EXISTS table_pending_addons;
  CREATE TABLE table_pending_addons(id uuid PRIMARY KEY,table_id uuid,user_id uuid,amount numeric,
   resolved_at timestamptz,applied_to_stack numeric,refunded numeric,kind text DEFAULT 'addon',created_at timestamptz DEFAULT now());
  """

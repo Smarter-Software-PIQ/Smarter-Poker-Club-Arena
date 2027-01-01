@@ -4,6 +4,7 @@ import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useToast } from '../common/Toast';
 import { supabase } from '../../lib/supabase';
+import { readClubPrivateDetails } from '../../services/clubPrivateDetails';
 import { masterBus } from '../../core/MasterBus';
 import { reportError } from '../../utils/errorReporter';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
@@ -39,15 +40,18 @@ export default function ClubControlActions() {
     const isCurrent = () =>
       mounted.current && active.current === scope && readVersion.current === version;
     try {
-      const { data, error } = await supabase
-        .from('clubs')
-        .select('lobby_message,is_public,requires_approval')
-        .eq('id', workspace.clubUUID)
-        .maybeSingle();
+      const [{ data, error }, details] = await Promise.all([
+        supabase
+          .from('clubs')
+          .select('is_public,requires_approval')
+          .eq('id', workspace.clubUUID)
+          .maybeSingle(),
+        readClubPrivateDetails(workspace.clubUUID),
+      ]);
       if (error) throw error;
-      if (!data) throw new Error('Club Policy Could Not Be Loaded');
+      if (!data || !details) throw new Error('Club Policy Could Not Be Loaded');
       if (!isCurrent()) return;
-      const message = data.lobby_message || '';
+      const message = details.lobby_message || '';
       setState({
         scope,
         message,

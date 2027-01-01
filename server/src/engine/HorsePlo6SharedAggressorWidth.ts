@@ -22,6 +22,7 @@ import { omahaNutStatus } from './HorseEval.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import {
   pairedBoardCallablePrice,
+  plo6SharedLifetimeHudFrameModeNow,
   plo6SharedLifetimeHudFrameNow,
   withPlo6SharedLifetimeHudFrame,
 } from './HorsePloPairedBoardFold.js';
@@ -29,7 +30,11 @@ import type { KnowledgeCount, KnowledgeTier } from './opponentKnowledge/Opponent
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import { decisionRecordContext } from './opponentRecord/OpponentRecordDecision.js';
 
-export { plo6SharedLifetimeHudFrameNow, withPlo6SharedLifetimeHudFrame };
+export {
+  plo6SharedLifetimeHudFrameModeNow,
+  plo6SharedLifetimeHudFrameNow,
+  withPlo6SharedLifetimeHudFrame,
+};
 
 /** True iff `opts.omahaOpponentLifetimeHud === true` on the decision options object. */
 export function plo6SharedHudActiveOf(
@@ -48,6 +53,19 @@ export const PLO6_SHARED_PEOPLE_PRIORS = Object.freeze({
   threeBet: 0.06,
   betWhenCheckedTo: 0.23,
   foldToBet: 0.36,
+});
+
+/**
+ * Six-card Omaha tournament people-anchored baseline rates (split from 85%-VPIP
+ * deep-cash baseline so normal 42%-52% VPIP tournament players are never
+ * misclassified as ultra-tight nits).
+ */
+export const PLO6_SHARED_TOURNAMENT_PRIORS = Object.freeze({
+  vpip: 0.52,
+  preflopRaise: 0.2,
+  threeBet: 0.07,
+  betWhenCheckedTo: 0.28,
+  foldToBet: 0.42,
 });
 
 /** Lower bound on six-card aggressor continuation width against a verified tight bettor. */
@@ -299,45 +317,49 @@ export function readPlo6SharedOpponentKnowledge(
     const safeAtMs = fin(opts?.atMs) && opts.atMs >= 0 ? opts.atMs : 0;
     const plat = opts?.platform;
     const resolvedMode: 'cash' | 'tournament' =
-      opts?.mode ?? (decisionRecordContext()?.mode === 'tournament' ? 'tournament' : 'cash');
+      opts?.mode ??
+      (decisionRecordContext()?.mode === 'tournament' ||
+      (plo6SharedLifetimeHudFrameNow() && plo6SharedLifetimeHudFrameModeNow() === 'tournament')
+        ? 'tournament'
+        : 'cash');
     const prefix = resolvedMode === 'tournament' ? 'omaha.tournament' : 'omaha.cash';
+    const priors =
+      resolvedMode === 'tournament' ? PLO6_SHARED_TOURNAMENT_PRIORS : PLO6_SHARED_PEOPLE_PRIORS;
     const platformOf = (
       kind: 'vpip' | 'preflopRaise' | 'threeBet' | 'foldToBet' | 'betWhenCheckedTo'
-    ): KnowledgeCount | undefined =>
-      plat?.[`${prefix}.${kind}` as Plo6SharedStatKey] ??
-      plat?.[`omaha.cash.${kind}` as Plo6SharedStatKey];
+    ): KnowledgeCount | undefined => plat?.[`${prefix}.${kind}` as Plo6SharedStatKey];
     const vpip = readOnePlo6Stat(
       opponentUserId,
       `${prefix}.vpip`,
-      PLO6_SHARED_PEOPLE_PRIORS.vpip,
+      priors.vpip,
       safeAtMs,
       platformOf('vpip')
     );
     const preflopRaise = readOnePlo6Stat(
       opponentUserId,
       `${prefix}.preflopRaise`,
-      PLO6_SHARED_PEOPLE_PRIORS.preflopRaise,
+      priors.preflopRaise,
       safeAtMs,
       platformOf('preflopRaise')
     );
     const threeBet = readOnePlo6Stat(
       opponentUserId,
       `${prefix}.threeBet`,
-      PLO6_SHARED_PEOPLE_PRIORS.threeBet,
+      priors.threeBet,
       safeAtMs,
       platformOf('threeBet')
     );
     const foldToBet = readOnePlo6Stat(
       opponentUserId,
       `${prefix}.foldToBet`,
-      PLO6_SHARED_PEOPLE_PRIORS.foldToBet,
+      priors.foldToBet,
       safeAtMs,
       platformOf('foldToBet')
     );
     const betWhenCheckedTo = readOnePlo6Stat(
       opponentUserId,
       `${prefix}.betWhenCheckedTo`,
-      PLO6_SHARED_PEOPLE_PRIORS.betWhenCheckedTo,
+      priors.betWhenCheckedTo,
       safeAtMs,
       platformOf('betWhenCheckedTo')
     );
@@ -401,12 +423,17 @@ export function plo6SharedAggressorWidthOf(
   const hasBetCk = hasStatEvidence(kn.betWhenCheckedTo);
   const hasVpip = hasStatEvidence(kn.vpip);
 
+  const vpipPrior =
+    fin(kn.vpip?.prior) && kn.vpip.prior > 0 ? kn.vpip.prior : PLO6_SHARED_PEOPLE_PRIORS.vpip;
+
   if (!hasPfr && !has3b && !hasBetCk) {
     if (hasVpip) {
-      const vpipRateOnly = statRate(kn.vpip, kn.vpip.prior);
-      if (vpipRateOnly < 0.55) {
+      const vpipRateOnly = statRate(kn.vpip, vpipPrior);
+      const tightVpipCeiling = vpipPrior * 0.65;
+      const refVpip = vpipPrior * 0.765;
+      if (vpipRateOnly < tightVpipCeiling && refVpip > 0) {
         const w = kn.vpip.n / (kn.vpip.n + 20);
-        const contracted = 1.0 - 0.35 * ((0.65 - vpipRateOnly) / 0.65) * w;
+        const contracted = 1.0 - 0.35 * ((refVpip - vpipRateOnly) / refVpip) * w;
         return Math.max(PLO6_SHARED_AGGRESSOR_MIN_WIDTH, Math.min(1.0, contracted));
       }
     }
@@ -425,8 +452,8 @@ export function plo6SharedAggressorWidthOf(
         statRate(kn.betWhenCheckedTo, kn.betWhenCheckedTo.prior) / kn.betWhenCheckedTo.prior
       )
     : 1.0;
-  const vpipRate = hasVpip ? statRate(kn.vpip, kn.vpip.prior) : PLO6_SHARED_PEOPLE_PRIORS.vpip;
-  const vpipRatio = hasVpip && kn.vpip.prior > 0 ? vpipRate / kn.vpip.prior : 1.0;
+  const vpipRate = hasVpip ? statRate(kn.vpip, vpipPrior) : vpipPrior;
+  const vpipRatio = hasVpip && vpipPrior > 0 ? vpipRate / vpipPrior : 1.0;
 
   const activeSamples: number[] = [];
   if (hasPfr) activeSamples.push(kn.preflopRaise.n);
@@ -463,9 +490,12 @@ export function plo6SharedAggressorWidthOf(
     return clamped > 1.0 + 1e-9 ? clamped : 1.0;
   }
 
-  // Tight / selective six-card contraction (calibrated against the 0.85 six-card VPIP baseline).
+  // Tight / selective six-card contraction (scaled proportionally to kn.vpip.prior: 0.85 cash, 0.52 tournament).
+  const vpipTaperHigh = Math.min(0.96, vpipPrior * (0.88 / 0.85));
+  const vpipTaperLow = vpipPrior * (0.76 / 0.85);
+  const vpipTaperSpan = Math.max(1e-6, vpipTaperHigh - vpipTaperLow);
   const lowAggression = (hasPfr && pfrRatio < 0.88) || (!hasPfr && hasBetCk && betCkRatio < 0.78);
-  if (lowAggression && threeBetRatio <= 1.05 && betCkRatio <= 1.05 && vpipRate < 0.88) {
+  if (lowAggression && threeBetRatio <= 1.05 && betCkRatio <= 1.05 && vpipRate < vpipTaperHigh) {
     let numer = 0;
     let denom = 0;
     if (hasPfr) {
@@ -482,7 +512,8 @@ export function plo6SharedAggressorWidthOf(
     }
     const aggrIndex = denom > 0 ? numer / denom : 1.0;
     if (aggrIndex < 1.0 - 1e-9) {
-      const vpipTaper = vpipRate <= 0.76 ? 1.0 : Math.max(0, (0.88 - vpipRate) / 0.12);
+      const vpipTaper =
+        vpipRate <= vpipTaperLow ? 1.0 : Math.max(0, (vpipTaperHigh - vpipRate) / vpipTaperSpan);
       const rawContraction = 1.0 - 0.56 * (1.0 - aggrIndex) * sampleWeight * vpipTaper;
       const clamped = Math.max(PLO6_SHARED_AGGRESSOR_MIN_WIDTH, Math.min(1.0, rawContraction));
       return clamped < 1.0 - 1e-9 ? clamped : 1.0;
@@ -536,10 +567,14 @@ export function plo6SharedDefenderFoldMultiplier(
       mult = Math.min(PLO6_SHARED_DEFENDER_MAX_FOLD_MULT, 1.0 + 0.52 * surplus);
     }
   } else if (hasVpip) {
-    const vpipRate = statRate(kn.vpip, kn.vpip.prior);
-    if (vpipRate > 0.93) {
+    const vpipPrior =
+      fin(kn.vpip?.prior) && kn.vpip.prior > 0 ? kn.vpip.prior : PLO6_SHARED_PEOPLE_PRIORS.vpip;
+    const vpipRate = statRate(kn.vpip, vpipPrior);
+    const looseVpipFloor = Math.min(0.93, vpipPrior * (0.93 / 0.85));
+    const looseVpipAnchor = Math.min(0.9, vpipPrior * (0.9 / 0.85));
+    if (vpipRate > looseVpipFloor) {
       const w = kn.vpip.n / (kn.vpip.n + 24);
-      mult = Math.max(0.86, 1.0 - 0.9 * (vpipRate - 0.9) * w);
+      mult = Math.max(0.86, 1.0 - 0.9 * (vpipRate - looseVpipAnchor) * w);
     }
   }
 
@@ -778,10 +813,14 @@ export function plo6RiverPricedCallStands(input: Plo6RiverPricedCallInput): bool
             player.bet ?? 0,
             'river'
           );
+    const fmt = String((gs as { format?: unknown }).format ?? '').toLowerCase();
     const isTourney =
       gs.gameMode === 'tournament' ||
       Boolean((gs as { tournament?: unknown }).tournament) ||
-      String((gs as { format?: unknown }).format ?? '').toLowerCase() === 'mtt';
+      fmt === 'mtt' ||
+      fmt === 'sng' ||
+      fmt === 'spin' ||
+      fmt === 'hu_sng';
     const aggressorWidth =
       input.mind === false || !bettorId
         ? 1.0

@@ -455,8 +455,9 @@ describe('horses register into Diamond Arena events like players', () => {
     expect(asked[0].sort()).toEqual([ARENA, ...DIAMOND_ARENA_HORSE_CLUBS].sort());
   });
 
-  it('a chip standalone club still draws on exactly its own members', async () => {
-    const asked = membershipDb(chipClub, members);
+  // One outside every union offers its events no Horse at all: ClubHorseArrivals.test.ts (owner order, 2027-01-01).
+  it("a chip club's own event still draws on exactly its own members", async () => {
+    const asked = membershipDb({ ...chipClub, union_id: 'its-union' }, members);
     const svc = new TournamentRecurringService() as any;
     const ids: Set<string> = await svc.clubMemberIdsForScope(CHIP_CLUB, undefined);
     expect([...ids]).toEqual(['chip-horse']);

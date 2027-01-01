@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 /*
  * Dan, 2026-12-17: "we don't use yellow anywhere on smarter.poker". The pages
- * the Promotions cards open, and the counters on the Club Operations bar, are
- * read by hue, so gold cannot return under a colour code nobody listed.
+ * the Promotions cards open, the counters on the Club Operations bar and the
+ * tournament lobby (its Final Table frame was gold until 2027-01-01) are read
+ * by hue, so gold cannot return under a colour code nobody listed.
  */
 const FILES = [
   'src/components/navigation/ClubOperationsRail.module.css',
@@ -26,6 +27,9 @@ const FILES = [
   'src/pages/BankrollChallengePage.css',
   'src/pages/DailyBonusPage.css',
   'src/pages/RakebackPage.css',
+  'src/pages/tournament/TournamentLobbyPage.module.css',
+  'src/pages/tournament/TournamentStartHere.css',
+  'src/components/tournament/UpNextEvents.css',
 ];
 const COLOUR = /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/gi;
 

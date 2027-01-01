@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/messenger-chips/messenger-chips-every-club",
+  "functions": ["fn_messenger_chip_clubs"]
+}

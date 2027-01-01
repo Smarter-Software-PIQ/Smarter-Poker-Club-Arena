@@ -4,7 +4,8 @@
  */
 import { supabase } from '../lib/supabase';
 
-export type FollowUpKind = 'close' | 'out' | 'low' | 'unplayed';
+/** 'other' is a reason the database has added and this build has no words for yet. */
+export type FollowUpKind = 'expiring' | 'close' | 'out' | 'low' | 'unplayed' | 'other';
 
 export interface FollowUpPlayer {
   userId: string;
@@ -13,6 +14,8 @@ export interface FollowUpPlayer {
   chips: number;
   fees: number | null;
   lastPlayedAt: string | null;
+  /** When the first of these promo chips ends; only for 'expiring'. */
+  expiresAt: string | null;
   /** Undefined where automatic messages are not installed. */
   lastAutoMessageAt?: string | null;
 }
@@ -23,24 +26,22 @@ export type FollowUpRead =
   | { state: 'none' }
   | { state: 'error' };
 
-const KINDS: readonly string[] = ['close', 'out', 'low', 'unplayed'];
+const KINDS: readonly string[] = ['expiring', 'close', 'out', 'low', 'unplayed'];
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 function playerOf(row: Record<string, unknown>): FollowUpPlayer | null {
   const chips = Number(row.chips);
-  if (
-    typeof row.user_id !== 'string' ||
-    !KINDS.includes(String(row.kind)) ||
-    !Number.isFinite(chips)
-  )
+  if (typeof row.user_id !== 'string' || typeof row.kind !== 'string' || !Number.isFinite(chips))
     return null;
   return {
     userId: row.user_id,
     name: text(row.name) || 'Player',
-    kind: row.kind as FollowUpKind,
+    // The player is on the list whatever the reason is called: never dropped for it.
+    kind: KINDS.includes(row.kind) ? (row.kind as FollowUpKind) : 'other',
     chips,
     fees: typeof row.fees === 'number' ? row.fees : null,
     lastPlayedAt: text(row.last_played_at),
+    expiresAt: text(row.expires_at),
     ...('last_auto_message_at' in row ? { lastAutoMessageAt: text(row.last_auto_message_at) } : {}),
   };
 }

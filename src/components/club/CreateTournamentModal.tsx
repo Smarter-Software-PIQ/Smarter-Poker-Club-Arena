@@ -1,5 +1,6 @@
 import { newMttCode, mttEntryHash } from '../../lib/mttPrivateEntry';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   RESTART_MAX_MINUTES,
   RESTART_WEEKLY_MINUTES,
@@ -90,6 +91,7 @@ import {
 import { canRunAsSpin, type TournamentGameVariant } from '../../config/tournamentVariants';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { confirmDialog } from '../common/confirmDialog';
+import { freezeRefusalText } from '../../hooks/useEntryFreeze';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   MTT_DEFAULT_PAYOUT_DEPTH,
@@ -1536,7 +1538,10 @@ export default function CreateTournamentModal({
       onSuccess();
     } catch (error: any) {
       reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
-      if (isCurrent()) toast.error(error?.message || 'Failed to create tournament');
+      const frozen = await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) toast.warning(frozen);
+      else toast.error(error?.message || 'Failed to create tournament');
     } finally {
       if (isCurrent()) submittingRef.current = false;
       /* onSuccess() unmounts this modal, so a bare setState here wrote to a
@@ -1786,8 +1791,12 @@ export default function CreateTournamentModal({
   const canSubmit =
     coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting && !uploadingArt;
 
-  return (
-    /* THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
+  return createPortal(
+    /* ON THE PAGE'S OWN ROOT, NOT INSIDE THE PAGE (2026-12-31). The pages that
+       open this are layered under the header, so the dialog was too, whatever its
+       own z-index: its title and its Close were behind the header on every screen.
+
+       THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
        `onClick={onClose}` threw away a fully filled form on a mis-tap, with no
        confirmation, and it was live while a create was in flight. Escape and
        the body-scroll lock were missing too - every other modal in this folder
@@ -3259,6 +3268,7 @@ export default function CreateTournamentModal({
           </SpadeConsole>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

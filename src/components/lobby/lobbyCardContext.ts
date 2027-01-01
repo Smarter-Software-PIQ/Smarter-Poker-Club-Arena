@@ -15,6 +15,8 @@ export interface LobbyRowContext {
   onInviteFailed?: (url: string, label: string) => void;
   /** Sender's Share & Invite code for chip clubs (attached as ?i=<CODE> on row invites). */
   inviteCode?: string | null;
+  /** The club this lobby belongs to: an invite's Share With Player lists the line in it. */
+  clubId?: string | null;
   spinTopTierLive?: boolean;
   actionBusy?: boolean;
   /**
