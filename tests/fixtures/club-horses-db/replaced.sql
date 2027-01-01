@@ -1227,3 +1227,32 @@ BEGIN
 END;
 $function$
 ;
+CREATE OR REPLACE FUNCTION public.fn_club_members_bot_follows_horse()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  NEW.is_bot := coalesce(
+    (SELECT p.is_horse FROM public.profiles p WHERE p.id = NEW.user_id),
+    false);
+  RETURN NEW;
+END;
+$function$;
+CREATE OR REPLACE FUNCTION public.fn_bot_flag_disagreement()
+ RETURNS TABLE(memberships bigint, chips_held numeric, horses_mislabelled_human bigint, humans_mislabelled_bot bigint, note text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT count(*) FILTER (WHERE coalesce(p.is_horse,false) <> coalesce(cm.is_bot,false)),
+         round(coalesce(sum(cm.chip_balance) FILTER (
+           WHERE coalesce(p.is_horse,false) <> coalesce(cm.is_bot,false)), 0)::numeric, 2),
+         count(*) FILTER (WHERE coalesce(p.is_horse,false) AND NOT coalesce(cm.is_bot,false)),
+         count(*) FILTER (WHERE NOT coalesce(p.is_horse,false) AND coalesce(cm.is_bot,false)),
+         'profiles.is_horse is authoritative. Any segmentation using club_members.is_bot '
+         || 'miscounts by this many memberships.'
+  FROM public.club_members cm
+  JOIN public.profiles p ON p.id = cm.user_id;
+$function$;

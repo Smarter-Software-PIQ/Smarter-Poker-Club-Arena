@@ -25,6 +25,8 @@
 -- SUPERSEDES the older record: a Horse belongs to one assigned club (20261102141229) still holds in every union club.
 -- @standalone-clubs: this is the standalone club's own feature. Every union_id test here lets a club outside a union have a borrowed Horse, or keeps the new checks away from union tables; none refuses it anything a union club gets.
 -- @replaces-md5: public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)=77463789e69d8ee4e323e950f7c924f2
+-- @replaces-md5: public.fn_club_members_bot_follows_horse()=02033ded814911b9a5a74ecf91dfa2e9
+-- @replaces-md5: public.fn_bot_flag_disagreement()=425a565cc08903b6d660def73f712fa7
 -- @replaces-md5: public.fn_ca_reject_automated_user_club_row()=d2d3dfb50e8cdf6bfce78c16526da539
 -- @replaces-md5: public.fn_ca_horse_split_return_now(uuid,uuid)=c036e9780e2e68ff0f3ff61c82eb4f29
 -- @replaces-md5: public.fn_ca_horse_split_return_late_credit()=27fca4fa5d11de27b118ae56d54eded4
@@ -40,6 +42,8 @@
 -- @replaces-md5: public.fn_ca_horse_roster_seat_guard()=4eded0ca95258105ccd1356770ee2062
 -- @replaces-md5: public.trg_fn_close_session_when_seat_vacated()=0d2b0960664b52d4581d1b07a0fd1c8a
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)'::regprocedure)) = '5074b67a7c72ea8040162ff6bd224952'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_members_bot_follows_horse()'::regprocedure)) = '398a777abb8b8aaba195a56a7f2aa0b0'
+-- @live-proof: md5(pg_get_functiondef('public.fn_bot_flag_disagreement()'::regprocedure)) = '782d275b26f0959066ef6777852a2a44'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_reject_automated_user_club_row()'::regprocedure)) = '14c68bbf04efe0b99679595217a6a8a1'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_now(uuid,uuid)'::regprocedure)) = 'd2fc17f71a53b0640d1c05e23984a8a6'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_split_return_late_credit()'::regprocedure)) = 'a09a797890c5d1e654dd2c11256794bc'
@@ -65,6 +69,12 @@ DO $before$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)'::regprocedure)) IS DISTINCT FROM '77463789e69d8ee4e323e950f7c924f2' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_club_members_bot_follows_horse()'::regprocedure)) IS DISTINCT FROM '02033ded814911b9a5a74ecf91dfa2e9' THEN
+    RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_club_members_bot_follows_horse()';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_bot_flag_disagreement()'::regprocedure)) IS DISTINCT FROM '425a565cc08903b6d660def73f712fa7' THEN
+    RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_bot_flag_disagreement()';
   END IF;
   IF md5(pg_get_functiondef('public.fn_ca_reject_automated_user_club_row()'::regprocedure)) IS DISTINCT FROM 'd2d3dfb50e8cdf6bfce78c16526da539' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_ca_reject_automated_user_club_row()';
@@ -291,8 +301,8 @@ BEGIN
   VALUES (p_club, p_horse, p_table, p_amount);
 
   PERFORM set_config('app.club_membership_source', 'club_horse_visit', true);
-  INSERT INTO public.club_members (club_id, user_id, role, status, tier, rank_level, orange_ball_status, chip_balance, agent_id, is_bot)
-  VALUES (p_club, p_horse, 'player', 'active', 'bronze', 0, 'cold', 0, v_owner, true)
+  INSERT INTO public.club_members (club_id, user_id, role, status, tier, rank_level, orange_ball_status, chip_balance, agent_id)
+  VALUES (p_club, p_horse, 'player', 'active', 'bronze', 0, 'cold', 0, v_owner)
   ON CONFLICT (club_id, user_id) DO NOTHING;
   SELECT m.membership_lifecycle_status INTO v_status FROM public.club_members m
    WHERE m.club_id = p_club AND m.user_id = p_horse FOR NO KEY UPDATE;
@@ -919,6 +929,42 @@ BEGIN
   END IF;
   RETURN NULL;
 END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_club_members_bot_follows_horse()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  NEW.is_bot := coalesce(
+    (SELECT p.is_horse FROM public.profiles p WHERE p.id = NEW.user_id),
+    false)
+    -- A Horse a club outside a union has borrowed (owner order, 2027-01-01) is that club's own member. The flag marks the
+    -- platform's Horses in the platform's clubs, and club_members_bot_house_only allows it nowhere else.
+    AND NOT EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = NEW.club_id AND v.horse_id = NEW.user_id);
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_bot_flag_disagreement()
+ RETURNS TABLE(memberships bigint, chips_held numeric, horses_mislabelled_human bigint, humans_mislabelled_bot bigint, note text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT count(*) FILTER (WHERE coalesce(p.is_horse,false) <> coalesce(cm.is_bot,false)),
+         round(coalesce(sum(cm.chip_balance) FILTER (
+           WHERE coalesce(p.is_horse,false) <> coalesce(cm.is_bot,false)), 0)::numeric, 2),
+         count(*) FILTER (WHERE coalesce(p.is_horse,false) AND NOT coalesce(cm.is_bot,false)),
+         count(*) FILTER (WHERE NOT coalesce(p.is_horse,false) AND coalesce(cm.is_bot,false)),
+         'profiles.is_horse is authoritative. Any segmentation using club_members.is_bot '
+         || 'miscounts by this many memberships.'
+  FROM public.club_members cm
+  JOIN public.profiles p ON p.id = cm.user_id
+  -- A borrowed Horse's membership carries no flag, by design (fn_club_members_bot_follows_horse).
+  WHERE NOT EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v WHERE v.club_id = cm.club_id AND v.horse_id = cm.user_id);
+$function$;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_reject_automated_user_club_row()
  RETURNS trigger

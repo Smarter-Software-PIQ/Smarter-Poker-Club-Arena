@@ -19,3 +19,13 @@ CREATE TRIGGER zz_note_human_seat_seen AFTER INSERT OR DELETE OR UPDATE OF leave
 CREATE TRIGGER zzz_stamp_seat_occupancy BEFORE INSERT OR UPDATE ON public.table_seats FOR EACH ROW EXECUTE FUNCTION public.fn_stamp_seat_occupancy();
 CREATE TRIGGER zzzzzz_horse_roster_seat_guard BEFORE INSERT OR UPDATE OF user_id, table_id, left_at ON public.table_seats FOR EACH ROW WHEN (new.left_at IS NULL) EXECUTE FUNCTION public.fn_ca_horse_roster_seat_guard();
 CREATE TRIGGER trg_club_enters_a_union_empty BEFORE INSERT OR UPDATE ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_club_enters_union_empty();
+CREATE TRIGGER trg_club_members_bot_follows_horse BEFORE INSERT OR UPDATE OF user_id, is_bot ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_club_members_bot_follows_horse();
+-- Production's own rules on these rows (pg_get_constraintdef). The first refused every borrowed Horse until the full-schema rehearsal was read.
+ALTER TABLE public.club_members ADD CONSTRAINT club_members_bot_house_only CHECK (((NOT COALESCE(is_bot, false)) OR public.fn_ca_house_board_allows_automation(club_id)));
+ALTER TABLE public.club_members ADD CONSTRAINT club_members_chip_balance_nonneg CHECK ((chip_balance >= (0)::numeric));
+ALTER TABLE public.club_members ADD CONSTRAINT club_members_membership_lifecycle_check CHECK ((membership_lifecycle_status = ANY (ARRAY['active'::text, 'departed'::text])));
+ALTER TABLE public.clubs ADD CONSTRAINT clubs_chip_treasury_nonneg CHECK ((chip_treasury >= (0)::numeric));
+ALTER TABLE public.seat_departure_requests ADD CONSTRAINT seat_departure_requests_leave_mode_check CHECK ((leave_mode = ANY (ARRAY['voluntary'::text, 'forced'::text])));
+ALTER TABLE public.hand_wallet_return_pending ADD CONSTRAINT hand_wallet_return_pending_kind_check CHECK ((kind = ANY (ARRAY['deleted_player_wallet'::text, 'deleted_agent_wallet'::text, 'horse_split_late_credit'::text])));
+ALTER TABLE public.ca_horse_club_split_late_returns ADD CONSTRAINT ca_horse_club_split_late_returns_amount_check CHECK ((amount > (0)::numeric));
+ALTER TABLE public.table_seats ADD CONSTRAINT table_seats_stack_nonneg CHECK ((stack >= (0)::numeric));

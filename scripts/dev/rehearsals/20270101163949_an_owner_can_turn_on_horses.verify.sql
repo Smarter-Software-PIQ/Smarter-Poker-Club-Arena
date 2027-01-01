@@ -41,10 +41,10 @@ BEGIN
   INSERT INTO public.cash_games (id, club_id, name, template_name, variant, sb, bb, handedness, ruleset_snapshot)
     VALUES (g, c, 'Verify Game', 'classic', 'nlh', 1, 2, 6, '{}'::jsonb);
   INSERT INTO public.tables (id, club_id, cluster_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant,
-      seat_game_scope, seat_admission_key)
-    VALUES (t, c, g, 'Verify Table', 'waiting', 1, 2, 80, 200, 6, 'nlh', 'cluster:' || g::text, 'cash');
-  INSERT INTO public.table_seats (table_id, user_id, club_id, seat_number, stack, status, joined_at)
-    VALUES (t, p, c, 1, 200, 'active', now() - interval '10 minutes');
+      game_type, seat_game_scope, seat_admission_key)
+    VALUES (t, c, g, 'Verify Table', 'waiting', 1, 2, 80, 200, 6, 'nlh', 'cash', 'cluster:' || g::text, 'cash');
+  INSERT INTO public.table_seats (table_id, user_id, club_id, seat_number, stack, status, joined_at, active_game_scope, active_parent_key, occupancy_id)
+    VALUES (t, p, c, 1, 200, 'active', now() - interval '10 minutes', 'cluster:' || g::text, 'cash', gen_random_uuid());
   SET LOCAL session_replication_role = origin;
   ALTER TABLE public.clubs ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
   ALTER TABLE public.club_members ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;

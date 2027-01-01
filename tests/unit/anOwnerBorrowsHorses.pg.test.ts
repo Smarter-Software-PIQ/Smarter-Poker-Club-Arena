@@ -141,11 +141,11 @@ const club = () => {
             FROM public.clubs c
           UNION ALL
           SELECT m.user_id, m.chip_balance, coalesce((SELECT sum(d) FROM legs WHERE kind = 'player_wallet' AND who = m.user_id AND club_id = m.club_id), 0)
-            FROM public.club_members m WHERE m.is_bot) x WHERE x.held <> x.said;`),
+            FROM public.club_members m WHERE m.user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits)) x WHERE x.held <> x.said;`),
     /** The Horses that are members of the club now. */
     members: () =>
       Number(
-        engine(`SELECT count(*) FROM public.club_members WHERE club_id = '${CLUB}' AND is_bot
+        engine(`SELECT count(*) FROM public.club_members WHERE club_id = '${CLUB}' AND user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits)
                       AND membership_lifecycle_status = 'active';`)
       ),
   };
@@ -161,7 +161,7 @@ const allHome = (c: Club, chips: string) => {
   expect(c.members()).toBe(0);
   expect(
     c.engine(
-      `SELECT coalesce(sum(chip_balance + promo_balance), 0) FROM public.club_members WHERE is_bot;`
+      `SELECT coalesce(sum(chip_balance + promo_balance), 0) FROM public.club_members WHERE user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits);`
     )
   ).toMatch(/^0(\.00)?$/);
   expect(c.chips()).toBe(chips);
@@ -295,6 +295,11 @@ describe('a Horse joins a person', () => {
       bank: 9800,
     });
     expect(c.members()).toBe(1);
+    // No Midway flag on a borrowed Horse's row, and the check that compares the two still reads as agreed.
+    expect(
+      c.engine(`SELECT bool_or(is_bot) FROM public.club_members WHERE club_id = '${CLUB}';`)
+    ).toBe('f');
+    expect(c.engine(`SELECT memberships FROM public.fn_bot_flag_disagreement();`)).toBe('0');
     expect(c.unexplained()).toBe('');
     c.wins(ANN, came.horse_id, 60);
     expect(c.state()).toMatchObject({ result: -60 });
@@ -695,7 +700,7 @@ describe('a club is never stuck with Horses in it', () => {
     // Its chair is empty, its visit is over, and a credit came before its membership had ended.
     c.leave(c.seated()[0]);
     c.engine(`BEGIN; SELECT public.fn_ca_declare_ledger('refund','table_stack','${TABLE}');
-      UPDATE public.club_members SET chip_balance = chip_balance + 3 WHERE is_bot; COMMIT;`);
+      UPDATE public.club_members SET chip_balance = chip_balance + 3 WHERE user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits); COMMIT;`);
     expect(c.state()).toMatchObject({ playing: 0 });
     expect(
       c.refusal(`INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${CLUB}');`)
