@@ -1,11 +1,11 @@
-# Recorded Test Times Are Read Again
+# Recorded Client Test Times Are Read Again
 
-**Seen.** Issue #15430: ten test files took two to four times their recorded time, so the machine that got one finished late and every pull request waited for it. The cold call tests were recorded at 50 to 72 seconds and take 141 to 263.
+**Seen.** Issue #15430: test files are dealt across machines by their recorded time, and ten took far longer than recorded, two of them client files nobody had timed. The machine that got one finished late and every pull request waited for it.
 
-**Why it stayed.** Their times were written by hand as estimates when the files were split (#15220). The refresh that replaces estimates could not finish on the client side: it asked for a hundred jobs of run 53179083298, which GitHub answers with 502, and stopped there. #15799 repaired that reader the same day, and this table is its first whole run.
+**Why it stayed.** The refresh of the client table could not finish: it asked for a hundred jobs of run 53179083298, which GitHub answers with 502, and stopped there. #15799 repaired that reader the same day, and this table is its first whole run.
 
-**Now.** Both tables hold the middle of three green runs: 1,026 engine files and 1,220 client files. No test changed.
+**Now.** The client table holds the middle of three green runs, 1,220 files. No test changed.
 
-**What the true times showed.** Before a Horse switch is written, the tests that read the switch snapshot run first, and the switch is refused after 600 seconds. With the estimates they seemed to need under half of that; measured, 419 seconds in the heavier of two parallel runs. They now run in three, the answer ruled on December 28: 293 seconds, every reader in exactly one run, all of which must be green.
+**Not done, and why.** The engine table was measured too, and eight engine files still carry estimates from #15220 (50 to 72 seconds recorded, 141 to 263 measured). With the true times the tests a Horse switch waits for need 419 of their 600 seconds in the heavier of two parallel runs, over the half that `tests/unit/horseOptionSwitchSnapshotReaders.test.ts` allows. Three runs need 293. But a change to that step makes CI run it for real, and on a hosted machine it did not end in its 20 minutes. The measured table and the three runs are kept on the branch `claude/wip/switch-readers-in-three-runs`; they go in once that control has a machine it fits on. Issue #15430 stays open for them.
 
-**What keeps it.** The existing check opens #15430 again when a file takes twice its recorded time. `tests/a-runs-jobs-are-read-one-way.law.test.ts` keeps the refresh able to finish.
+**What keeps it.** The existing check names a file that takes twice its recorded time. `tests/a-runs-jobs-are-read-one-way.law.test.ts` keeps the refresh able to finish.

@@ -25,9 +25,7 @@ import {
   HOSTED_SECONDS_PER_BUDGET_SECOND,
   LAID_OUT,
   READERS_REQUIRED_STATES,
-  RUNS,
   SNAPSHOT_READERS_BUDGET_MS,
-  dealtRuns,
   defaultRunSnapshotReaders,
   docsPathsFor,
   evaluateSnapshotReaders,
@@ -36,6 +34,7 @@ import {
   mergeSummaries,
   notEachOnce,
   targetSnapshotText,
+  twoRuns,
   workersPerRun,
 } from '../../scripts/ops/horse-option-switch-readers.mjs';
 import { SERVER_TEST, readersOf } from '../../scripts/ci/run-docs-readers.mjs';
@@ -148,18 +147,17 @@ describe('what the outcome of the readers means for a switch', () => {
   });
 });
 
-describe('the readers run in three runs at the same time, and all must be green', () => {
+describe('the readers run in two runs at the same time, and both must be green', () => {
   it('deals every reader into exactly one run, by recorded time, an untimed one as a slow one', () => {
     const files = ['a', 'b', 'c', 'd', 'e'].map((x) => `server/src/${x}.test.ts`);
     const ms = { 'src/a.test.ts': 246_000, 'src/b.test.ts': 129_000, 'src/c.test.ts': 93_000 };
-    const runs = dealtRuns(files, ms);
-    expect(runs).toHaveLength(3);
+    const runs = twoRuns(files, ms);
+    expect(runs).toHaveLength(2);
     expect(runs.flatMap((run) => run.files).sort()).toEqual(files);
-    expect(runs[0].files).toEqual([files[0]]);
-    expect(runs[1].files).toEqual([files[1], files[4]]);
-    expect(runs[2].files).toEqual([files[2], files[3]]);
-    expect(dealtRuns([files[0]], ms)).toHaveLength(1);
-    expect(dealtRuns([], ms)).toEqual([]);
+    expect(runs[0].files).toEqual([files[0], files[4]]);
+    expect(runs[1].files).toEqual([files[1], files[2], files[3]]);
+    expect(twoRuns([files[0]], ms)).toHaveLength(1);
+    expect(twoRuns([], ms)).toEqual([]);
   });
   it('the files that ran are compared by name: one left out and another in both is not a pass', () => {
     expect(notEachOnce(['a', 'b', 'c'], ['c', 'a', 'b'])).toBeNull();
@@ -190,9 +188,9 @@ describe('the readers run in three runs at the same time, and all must be green'
       );
     }
   });
-  it('the runs do not crowd the machine: the caller states the workers of each, else a third of the cores', () => {
+  it('two runs do not crowd the machine: the caller states the workers of each, else half of the cores', () => {
     expect(workersPerRun({ VITEST_MAX_FORKS: '4' }, 28)).toBe(4);
-    expect(workersPerRun({}, 28)).toBe(9);
+    expect(workersPerRun({}, 28)).toBe(13);
     expect(workersPerRun({ VITEST_MAX_FORKS: 'x' }, 1)).toBe(1);
   });
 });
@@ -602,8 +600,8 @@ describe('the readers together stay inside half of the budget of the step', () =
   const shareOfBudget = (readers: string[], hostedMs: Record<string, number>) => {
     const of = (file: string) => hostedMs[file.slice('server/'.length)];
     const unknown = readers.filter((f) => of(f) === undefined && !SMALL.includes(f));
-    // the step ends with the heaviest of its runs
-    const runs = dealtRuns(readers, {
+    // the step ends with the heavier of its two runs
+    const runs = twoRuns(readers, {
       ...Object.fromEntries(SMALL.map((f) => [f.slice('server/'.length), 1_000])),
       ...hostedMs,
     });
@@ -639,7 +637,7 @@ describe('the readers together stay inside half of the budget of the step', () =
       .slice(0, 5);
     expect(
       share,
-      `the tests a switch waits for need about ${Math.round(seconds)} s in the heaviest of the ${RUNS} runs (four workers ` +
+      `the tests a switch waits for need about ${Math.round(seconds)} s in the heavier of the two runs (four workers ` +
         `each), more than half of the ${SNAPSHOT_READERS_BUDGET_MS / 1000} s after which every switch is refused. The ` +
         `answer is to split the step over one more run at the same time, all of which must be green; never a lighter ` +
         `form of a law, never a reader left out (lead's ruling, 2026-12-28). The slowest: ${slowest.join(', ')}`
@@ -658,7 +656,7 @@ describe('the readers together stay inside half of the budget of the step', () =
 
   it('it rings: on the readers in one run as on 2026-12-28, on heavy readers, and on a reader nobody timed', () => {
     const inOneRun =
-      dealtRuns(readers, measured).reduce((sum, run) => sum + run.ms, 0) /
+      twoRuns(readers, measured).reduce((sum, run) => sum + run.ms, 0) /
       1_000 /
       HOSTED_SECONDS_PER_BUDGET_SECOND;
     expect(inOneRun).toBeGreaterThan(240); // the budget of 2026-12-24
