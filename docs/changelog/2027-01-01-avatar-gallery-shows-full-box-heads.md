@@ -12,3 +12,9 @@
 - No green or gold in the gallery's own badges and status.
 
 **Guard.** `tests/avatar-gallery-shows-full-box-heads.law.test.tsx`. It fails when the art revision moves without new tiles.
+
+## Search
+
+**What was wrong.** Search failed silently. It read only the open tab, so "wolf" typed under Presets found nothing while the wolf sat under VIP; the phone's Search key did nothing; and the keyboard covered the results.
+
+**Fix.** A search covers Presets, VIP and Mine, by name and by the catalog's own tags, and says how many it found. The Search key closes the keyboard. Tapping the field folds the preview away so results start above the keyboard. Tests: `tests/unit/AvatarGalleryAccessibility.test.tsx`.

@@ -381,6 +381,22 @@
   pointer-events: none;
 }
 
+/* A phone's keyboard covers the lower half of the screen. While a player
+   searches, the preview gives its space to the results. */
+.ag-scroll--searching .ag-preview {
+  display: none;
+}
+
+.ag-found {
+  margin: 0;
+  padding: 8px 10px 0;
+  color: #b6c8d6;
+  font:
+    700 14px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
 .ag-notice {
   flex: 0 0 auto;
   margin: 8px;

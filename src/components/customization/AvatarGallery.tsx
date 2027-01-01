@@ -121,6 +121,11 @@ export function AvatarGallery({
   const [reloadKey, setReloadKey] = useState(0);
   const [showQuickAvatar, setShowQuickAvatar] = useState(false);
   const [search, setSearch] = useState('');
+  /* Set by the tap, not by focus: the preview folds away for it, and moving the
+     page between a finger's press and its click would hand the click to a tile.
+     It stays folded until a tab is tapped, for the same reason. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const query = search.trim().toLowerCase();
   const prevGalleryTabRef = useRef(activeTab);
   useEffect(() => {
     if (prevGalleryTabRef.current !== activeTab) {
@@ -172,6 +177,7 @@ export function AvatarGallery({
   useEffect(() => {
     if (!isOpen) {
       setSearch('');
+      setSearchOpen(false);
       setCreating(false);
       return;
     }
@@ -474,9 +480,18 @@ export function AvatarGallery({
           : activeTab === 'custom'
             ? myAvatars
             : [];
-    const query = search.trim().toLowerCase();
-    return query ? source.filter((avatar) => avatar.name.toLowerCase().includes(query)) : source;
-  }, [activeTab, freeAvatars, vipAvatars, myAvatars, search]);
+    if (!query) return source;
+    /* A search covers every avatar, the open tab's first. Searching one tab told
+       a player looking for the wolf from Presets that there was none. */
+    const words = query.split(/\s+/);
+    const everywhere = new Set([...source, ...freeAvatars, ...vipAvatars, ...myAvatars]);
+    return [...everywhere].filter((avatar) => {
+      const text = ` ${avatar.name} ${avatar.keywords ?? ''}`.toLowerCase();
+      return words.every(
+        (word) => text.includes(` ${word}`) || avatar.name.toLowerCase().includes(word)
+      );
+    });
+  }, [activeTab, freeAvatars, vipAvatars, myAvatars, query]);
 
   const saveAvatar = useCallback(
     async (newUrl: string, previousUrl: string) => {
@@ -669,6 +684,12 @@ export function AvatarGallery({
     safeClose();
   }, [safeClose]);
 
+  const openTab = (tab: GalleryTab) => {
+    setSearch('');
+    setSearchOpen(false);
+    setActiveTab(tab);
+  };
+
   const handleTabKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>, tab: GalleryTab) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -718,7 +739,7 @@ export function AvatarGallery({
   }
   const unchanged = samePortrait(selectedAvatar, currentAvatarUrl);
   /** Did the source behind the ACTIVE tab fail, as opposed to return nothing? */
-  const tabFailed = activeTab === 'custom' ? customFailed : presetsFailed;
+  const tabFailed = activeTab === 'custom' && !query ? customFailed : presetsFailed;
 
   const content = (
     <div className="avatar-gallery-overlay" onClick={safeClose}>
@@ -758,7 +779,10 @@ export function AvatarGallery({
         {/* One scroller for everything between the title and Done. The preview
             and the search used to hold still above the grid, which left a phone
             about two hundred pixels for the avatars. Only the tabs stay. */}
-        <div className="ag-scroll" ref={scrollRef}>
+        <div
+          className={`ag-scroll${searchOpen || query ? ' ag-scroll--searching' : ''}`}
+          ref={scrollRef}
+        >
           {/* Current vs selected */}
           <div className="ag-preview" ref={previewRef}>
             <div className="ag-preview__current">
@@ -844,7 +868,7 @@ export function AvatarGallery({
             <button
               id="avatar-tab-free"
               className={`ag-tab ${activeTab === 'free' ? 'ag-tab--active' : ''}`}
-              onClick={() => setActiveTab('free')}
+              onClick={() => openTab('free')}
               role="tab"
               aria-selected={activeTab === 'free'}
               aria-controls="avatar-gallery-panel"
@@ -856,7 +880,7 @@ export function AvatarGallery({
             <button
               id="avatar-tab-vip"
               className={`ag-tab ${activeTab === 'vip' ? 'ag-tab--active' : ''}`}
-              onClick={() => setActiveTab('vip')}
+              onClick={() => openTab('vip')}
               role="tab"
               aria-selected={activeTab === 'vip'}
               aria-controls="avatar-gallery-panel"
@@ -868,7 +892,7 @@ export function AvatarGallery({
             <button
               id="avatar-tab-custom"
               className={`ag-tab ${activeTab === 'custom' ? 'ag-tab--active' : ''}`}
-              onClick={() => setActiveTab('custom')}
+              onClick={() => openTab('custom')}
               role="tab"
               aria-selected={activeTab === 'custom'}
               aria-controls="avatar-gallery-panel"
@@ -880,7 +904,7 @@ export function AvatarGallery({
             <button
               id="avatar-tab-style"
               className={`ag-tab ${activeTab === 'style' ? 'ag-tab--active' : ''}`}
-              onClick={() => setActiveTab('style')}
+              onClick={() => openTab('style')}
               role="tab"
               aria-selected={activeTab === 'style'}
               aria-controls="avatar-gallery-panel"
@@ -899,11 +923,22 @@ export function AvatarGallery({
                 autoComplete="off"
                 spellCheck={false}
                 value={search}
+                enterKeyHint="search"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search This Collection"
+                onClick={() => setSearchOpen(true)}
+                onKeyDown={(event) => {
+                  // The phone's Search key: put the keyboard away, show the results.
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+                placeholder="Search All Avatars"
               />
               <span aria-hidden="true">⌕</span>
             </label>
+          )}
+          {activeTab !== 'style' && query && !loading && filteredAvatars.length > 0 && (
+            <p className="ag-found" role="status">
+              {filteredAvatars.length} {filteredAvatars.length === 1 ? 'Avatar' : 'Avatars'} Found
+            </p>
           )}
 
           {/* Grid. The fourth tab here was Upload: a drop zone and a file input
@@ -1086,7 +1121,7 @@ export function AvatarGallery({
               </div>
             ) : filteredAvatars.length === 0 ? (
               <div className="ag-empty">
-                {search.trim()
+                {query
                   ? 'No Avatars Match Your Search.'
                   : activeTab === 'custom'
                     ? CUSTOM_AVATAR_CREATION_OPEN
