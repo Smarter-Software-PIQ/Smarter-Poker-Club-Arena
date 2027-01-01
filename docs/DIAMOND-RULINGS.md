@@ -340,3 +340,7 @@ Ruling 21 stands: a budget shared between players refuses nobody.
 ## Monthly reward plans from measured issuance (2026-12-23; docs/changelog/2026-12-23-a-reward-budget-line-shows-what-was-spent.md)
 
 `diamond_reward_budgets.spent_diamonds` is now `issued_before_ledger`: the figure from before the append-only ledger, never the spending. The spending is `fn_ca_diamond_engine_spent`. The December and January plans are set from what the engines issued in October, November and December. Ruling 21 is unchanged: a line over its plan reports and refuses nobody.
+
+## Ruling 12 built: KingFish has no send limit (Dan, 2027-01-01; migration 20270101075014; docs/changelog/2027-01-01-kingfish-has-no-diamond-send-limit.md)
+
+Dan, verbatim: "do not put any limits on the amount of diamonds KingFish can send, 2-5k a day is for EVERYONE ELSE! not my account EVER!" The owner's table of ruling 12 is `smarter_private.diamond_send_limit_exemptions`; KingFish is its one row. Everyone else keeps the limits.
