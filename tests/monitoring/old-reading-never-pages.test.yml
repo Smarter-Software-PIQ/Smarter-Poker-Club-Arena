@@ -1,0 +1,378 @@
+# An old reading never pages (2026-12-31).
+#
+# ReplicationMetrics keeps its last good snapshot when a read fails, and the cron, settlement and
+# money numbers are a file a collector rewrites: when it stops, the last one stays. Fourteen rules in
+# alert-rules.yml read such a number with no freshness guard, the fault that paged the owner for a
+# finished tournament (stale-tournament-gauge-never-pages.test.yml covers that family and
+# infra/monitoring/spin-rules.test.yml the Spins).
+#
+# Each rule is proven three ways: a fresh number fires as before, an old one does not, and one that
+# goes old while it fires stops. The collectors' own alerts say when they are old, from ten minutes.
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: a fresh number fires every rule as it did before
+    interval: 1m
+    input_series:
+      - series: 'poker_cron_metrics_stale_seconds{instance="host"}'
+        values: '30x300'
+      - series: 'poker_settlement_metrics_stale_seconds{instance="host"}'
+        values: '30x300'
+      - series: 'poker_money_health_stale_seconds{instance="host"}'
+        values: '30x300'
+      - series: 'poker_pg_replication_metrics_stale_seconds{instance="engine"}'
+        values: '30x300'
+      - series: 'poker_maintenance_break_active{instance="engine"}'
+        values: '0x300'
+      - series: 'poker_cron_jobs_skipping_all_work{instance="host"}'
+        values: '1x300'
+      - series: 'poker_cron_openclaw_stale{instance="host"}'
+        values: '1x300'
+      - series: 'poker_cron_openclaw_worst_silence_minutes{instance="host"}'
+        values: '2000x300'
+      - series: 'poker_cron_pg_failures{instance="host"}'
+        values: '50x300'
+      - series: 'poker_cron_job_failing_of_last_20{instance="host",jobname="a",guard="false"}'
+        values: '20x300'
+      - series: 'poker_cron_job_failing_of_last_20{instance="host",jobname="b",guard="true"}'
+        values: '20x300'
+      - series: 'poker_pg_replication_slot_restart_lag_bytes{instance="engine",slot="s"}'
+        values: '9000000000x300'
+      - series: 'poker_pg_replication_slot_flush_lag_bytes{instance="engine",slot="s"}'
+        values: '9000000000x300'
+      - series: 'poker_pg_replication_slot_active{instance="engine",slot="s",type="logical"}'
+        values: '0x300'
+      - series: 'poker_settlement_failure_rate{instance="host"}'
+        values: '0.5x300'
+      - series: 'poker_settlement_stuck{instance="host"}'
+        values: '100x300'
+      - series: 'poker_money_undeclared_triggers{instance="host"}'
+        values: '1x300'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CronJobsReportingSuccessWhileDoingNothing",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="OpenClawJobsHaveGoneSilent",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="OpenClawFleetLongSilence",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="PgCronFailuresElevated",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="PgCronJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="PgCronGuardJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotPinningWal",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotFallingBehind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotCriticallyBehind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotInactive",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="HandsAreFailingToSettle",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="SettlementFailuresAboveBaseline",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="SettlementsStuckMidStateMachine",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="UndeclaredTriggerOnAMoneyTable",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  - name: a number kept from an old reading never fires, and the collectors' own alerts do
+    interval: 1m
+    input_series:
+      - series: 'poker_cron_metrics_stale_seconds{instance="host"}'
+        values: '900+60x300'
+      - series: 'poker_settlement_metrics_stale_seconds{instance="host"}'
+        values: '900+60x300'
+      - series: 'poker_money_health_stale_seconds{instance="host"}'
+        values: '900+60x300'
+      - series: 'poker_pg_replication_metrics_stale_seconds{instance="engine"}'
+        values: '900+60x300'
+      - series: 'poker_maintenance_break_active{instance="engine"}'
+        values: '0x300'
+      - series: 'poker_cron_jobs_skipping_all_work{instance="host"}'
+        values: '1x300'
+      - series: 'poker_cron_openclaw_stale{instance="host"}'
+        values: '1x300'
+      - series: 'poker_cron_openclaw_worst_silence_minutes{instance="host"}'
+        values: '2000x300'
+      - series: 'poker_cron_pg_failures{instance="host"}'
+        values: '50x300'
+      - series: 'poker_cron_job_failing_of_last_20{instance="host",jobname="a",guard="false"}'
+        values: '20x300'
+      - series: 'poker_cron_job_failing_of_last_20{instance="host",jobname="b",guard="true"}'
+        values: '20x300'
+      - series: 'poker_pg_replication_slot_restart_lag_bytes{instance="engine",slot="s"}'
+        values: '9000000000x300'
+      - series: 'poker_pg_replication_slot_flush_lag_bytes{instance="engine",slot="s"}'
+        values: '9000000000x300'
+      - series: 'poker_pg_replication_slot_active{instance="engine",slot="s",type="logical"}'
+        values: '0x300'
+      - series: 'poker_settlement_failure_rate{instance="host"}'
+        values: '0.5x300'
+      - series: 'poker_settlement_stuck{instance="host"}'
+        values: '100x300'
+      - series: 'poker_money_undeclared_triggers{instance="host"}'
+        values: '1x300'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CronJobsReportingSuccessWhileDoingNothing",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="OpenClawJobsHaveGoneSilent",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="OpenClawFleetLongSilence",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="PgCronFailuresElevated",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="PgCronJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="PgCronGuardJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotPinningWal",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotFallingBehind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotCriticallyBehind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotInactive",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="HandsAreFailingToSettle",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="SettlementFailuresAboveBaseline",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="SettlementsStuckMidStateMachine",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="UndeclaredTriggerOnAMoneyTable",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="CronMetricsBlind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="SettlementMetricsBlind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="MoneyHealthBlind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationMetricsBlind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  - name: a number that goes old while it fires stops
+    interval: 1m
+    input_series:
+      - series: 'poker_cron_metrics_stale_seconds{instance="host"}'
+        values: '30x199 660+60x100'
+      - series: 'poker_settlement_metrics_stale_seconds{instance="host"}'
+        values: '30x199 660+60x100'
+      - series: 'poker_money_health_stale_seconds{instance="host"}'
+        values: '30x199 660+60x100'
+      - series: 'poker_pg_replication_metrics_stale_seconds{instance="engine"}'
+        values: '30x199 660+60x100'
+      - series: 'poker_maintenance_break_active{instance="engine"}'
+        values: '0x300'
+      - series: 'poker_cron_jobs_skipping_all_work{instance="host"}'
+        values: '1x300'
+      - series: 'poker_cron_openclaw_stale{instance="host"}'
+        values: '1x300'
+      - series: 'poker_cron_openclaw_worst_silence_minutes{instance="host"}'
+        values: '2000x300'
+      - series: 'poker_cron_pg_failures{instance="host"}'
+        values: '50x300'
+      - series: 'poker_cron_job_failing_of_last_20{instance="host",jobname="a",guard="false"}'
+        values: '20x300'
+      - series: 'poker_cron_job_failing_of_last_20{instance="host",jobname="b",guard="true"}'
+        values: '20x300'
+      - series: 'poker_pg_replication_slot_restart_lag_bytes{instance="engine",slot="s"}'
+        values: '9000000000x300'
+      - series: 'poker_pg_replication_slot_flush_lag_bytes{instance="engine",slot="s"}'
+        values: '9000000000x300'
+      - series: 'poker_pg_replication_slot_active{instance="engine",slot="s",type="logical"}'
+        values: '0x300'
+      - series: 'poker_settlement_failure_rate{instance="host"}'
+        values: '0.5x300'
+      - series: 'poker_settlement_stuck{instance="host"}'
+        values: '100x300'
+      - series: 'poker_money_undeclared_triggers{instance="host"}'
+        values: '1x300'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CronJobsReportingSuccessWhileDoingNothing",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="OpenClawJobsHaveGoneSilent",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="OpenClawFleetLongSilence",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="PgCronFailuresElevated",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="PgCronJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="PgCronGuardJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotPinningWal",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotFallingBehind",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotCriticallyBehind",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ReplicationSlotInactive",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="HandsAreFailingToSettle",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="SettlementFailuresAboveBaseline",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="SettlementsStuckMidStateMachine",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="UndeclaredTriggerOnAMoneyTable",alertstate="firing"})
+        eval_time: 199m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="CronJobsReportingSuccessWhileDoingNothing",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="OpenClawJobsHaveGoneSilent",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="OpenClawFleetLongSilence",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="PgCronFailuresElevated",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="PgCronJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="PgCronGuardJobFailingRepeatedly",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotPinningWal",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotFallingBehind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotCriticallyBehind",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ReplicationSlotInactive",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="HandsAreFailingToSettle",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="SettlementFailuresAboveBaseline",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="SettlementsStuckMidStateMachine",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="UndeclaredTriggerOnAMoneyTable",alertstate="firing"})
+        eval_time: 240m
+        exp_samples: []
