@@ -1118,6 +1118,12 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_add_daily_prize(uuid) FROM PUBLIC, ano
 REVOKE ALL ON FUNCTION public.fn_poker_diamond_release(uuid,uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_commerce_refund(uuid,integer,integer,text,text) FROM PUBLIC, anon, authenticated;
 
+-- fn_poker_diamond_release is a watched guard, so its change is declared here and raises no notice.
+DO $declare$
+BEGIN
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_poker_diamond_release', 'migration 20270101034500_chips_follow_the_diamonds_that_paid_for_them');
+END $declare$;
+
 DO $post$
 DECLARE r record;
 BEGIN
