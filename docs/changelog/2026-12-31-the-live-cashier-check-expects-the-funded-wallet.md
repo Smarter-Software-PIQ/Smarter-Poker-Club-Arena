@@ -6,6 +6,8 @@
 
 **Why it took a second look to see.** The first run stopped after it had set the roster filter to Player, and that filter is saved on the account. The two second looks in the same job use the same account, so they failed earlier, on "No Members Match That Search.", which hid the first failure.
 
+**A first repair was not enough.** #15590 accepts any wallet named "From Your ... Wallet". The Main Bank is named "From The Main Bank", which is where the test account's form opens.
+
 **Fix.**
 
 - The check reads the wallets and figures the form prints, and works out the wallet it should have opened on with the form's own rule.

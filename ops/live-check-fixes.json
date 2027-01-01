@@ -6,8 +6,13 @@
   "fixes": [
     {
       "lane": "cashier",
-      "id": "live-check-expects-the-funded-wallet",
-      "fixes": "The cashier works. Send Out opens on the wallet that holds chips since #15552, and the live check still expected the Agent Wallet; the check now works out the owed wallet from the figures the form prints."
+      "id": "cashier-check-follows-the-chips",
+      "fixes": "The live cashier check demanded that Send Out open on the Agent Wallet; since #15552 the form opens on a wallet that holds chips, so the check failed on an account whose Agent Wallet is not the one holding chips. The check now requires one chosen wallet with its balance row printed, and picks a wallet by hand where it needs a named one. No product code changes."
+    },
+    {
+      "lane": "cashier",
+      "id": "live-check-reads-the-funded-wallet",
+      "fixes": "The cashier works. cashier-check-follows-the-chips accepts only a wallet named Your, and the test account opens on The Main Bank; the check now works out the owed wallet from the figures the form prints, and clears the roster filter a stopped run leaves on."
     }
   ]
 }
