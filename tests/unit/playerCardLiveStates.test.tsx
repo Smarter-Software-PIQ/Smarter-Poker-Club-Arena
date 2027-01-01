@@ -206,6 +206,18 @@ describe('the location strip', () => {
     );
     expect(css).toMatch(/\.member-location\[data-idle\]::before \{\s*background: #7190aa;/);
   });
+
+  // Dan, 2026-12-31: with the page pinned to the far right edge of a wide
+  // card, the strip read as "Currently Viewing" and nothing else.
+  it('prints the page beside the label, never at the far edge of the strip', () => {
+    const css = readFileSync(
+      resolve(__dirname, '../../src/components/club/PlayerCards.css'),
+      'utf8'
+    );
+    const rule = css.match(/\.member-location strong \{[^}]*\}/)?.[0] ?? '';
+    expect(rule).toMatch(/text-align: left;/);
+    expect(rule).not.toMatch(/text-align: right/);
+  });
 });
 
 describe('a card and where its member is', () => {
