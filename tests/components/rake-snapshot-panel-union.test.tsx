@@ -128,7 +128,10 @@ beforeEach(() => {
   rpcMock.mockReset();
   sessionStorage.clear();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the rake snapshot on a union', () => {
   it('shows original BBJ totals and pending billing from the same invoice snapshot', async () => {
@@ -265,6 +268,10 @@ describe('the rake snapshot on a union', () => {
   });
 
   it('follows carried Data dates and retains other financial pages separate ranges', async () => {
+    // Year is offered only while January 1 is inside the page's rolling window of
+    // days. Read from the real clock, this failed on January 1, 2027.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-20T20:00:00Z'));
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -295,6 +302,22 @@ describe('the rake snapshot on a union', () => {
       'true'
     );
     expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
+  });
+  it('offers Year while January 1 is inside the rolling window of days', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2027-01-05T20:00:00Z'));
+    rpcMock.mockResolvedValue({ data: null, error: null });
+    render(
+      <RakeSnapshotPanel
+        clubId={null}
+        unionId={UNION_ID}
+        userId={USER_ID}
+        scopes={['union']}
+        reportBasis="pacific"
+        reportRange={{ start: '2026-12-28', end: '2027-01-03' }}
+      />
+    );
+    expect(await screen.findByRole('button', { name: 'Year', exact: true })).toBeEnabled();
   });
   it('names its headline as the caller says, "Rake / Fee" by default', async () => {
     const report = payload('club', [clubRow(CLUB_A, 'SHARK CLUB')]);

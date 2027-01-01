@@ -175,6 +175,7 @@ export async function emptyStandingClub({
   endTournament,
   settleCashOuts,
   clearPrizes,
+  putRolesBack,
   note: report,
   sleep,
 }) {
@@ -226,6 +227,8 @@ export async function emptyStandingClub({
 
   await settleCashOuts(note);
   await clearPrizes(note);
+  // An agent's chips and players go back before the players' own wallets are emptied.
+  await putRolesBack(note);
   const members = rowsOf(
     await svc(
       `club_members?club_id=eq.${clubId}&user_id=neq.${owner.userId}&select=user_id,chip_balance`

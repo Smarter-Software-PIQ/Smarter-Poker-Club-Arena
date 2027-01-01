@@ -63,6 +63,13 @@
 # function that calls a name no function has any more is an ERROR too
 # (plpgsql_check does not read SQL functions).
 #
+# A STATEMENT TRIGGER READS ITS TRANSITION TABLES (2027-01-01, migration
+# 20270101062111). REFERENCING OLD TABLE AS a NEW TABLE AS b gives a trigger
+# function two relations that exist nowhere else, so its body was refused with
+# 42P01 for reading them. The names are read from the trigger and handed to
+# plpgsql_check, which then knows their columns: a column they do not have and a
+# name the trigger does not give are still refused.
+#
 #   BASELINE_OUT    optional: write the findings on the altered tables' functions
 #                   to this file and exit 0 (judges nothing; run before installing)
 #   BASELINE        optional: the file BASELINE_OUT wrote, read after installing
@@ -269,7 +276,7 @@ CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
 );
 CREATE OR REPLACE FUNCTION pg_temp.ca_check_tables(p_tables text, p_skip text, p_dropped text)
 RETURNS TABLE(fn text, rel text, verdict text, key text, detail text) LANGUAGE plpgsql AS $f$
-DECLARE t text; v_rel regclass; r record; c record; v_ns text; v_name text;
+DECLARE t text; v_rel regclass; r record; c record; v_ns text; v_name text; v_old name; v_new name;
 BEGIN
   SELECT n.nspname INTO v_ns FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
    WHERE e.extname = 'plpgsql_check';
@@ -322,14 +329,18 @@ BEGIN
         END IF;
         RETURN NEXT; CONTINUE;
       END IF;
+      v_old := NULL; v_new := NULL;
+      SELECT tg.tgoldtable, tg.tgnewtable INTO v_old, v_new
+        FROM pg_trigger tg WHERE tg.tgfoid = r.oid AND tg.tgrelid = r.relid ORDER BY tg.oid LIMIT 1;
       BEGIN
         FOR c IN EXECUTE format(
           $q$SELECT sqlstate, message, lineno, coalesce(query, '') AS q
                FROM %I.plpgsql_check_function_tb($1, $2, fatal_errors => false,
                     other_warnings => false, performance_warnings => false,
-                    extra_warnings => false, security_warnings => false)
+                    extra_warnings => false, security_warnings => false,
+                    oldtable => $3, newtable => $4)
               WHERE level = 'error'$q$, v_ns)
-          USING r.oid::regprocedure, r.relid::regclass
+          USING r.oid::regprocedure, r.relid::regclass, v_old, v_new
         LOOP
           fn := r.sig; rel := t; verdict := 'ERROR';
           key := r.sig || '|' || t || '|' || coalesce(c.sqlstate, '') || '|' || c.message;
@@ -397,7 +408,7 @@ CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
 );
 CREATE OR REPLACE FUNCTION pg_temp.ca_check_named(p_names text)
 RETURNS TABLE(fn text, verdict text, detail text) LANGUAGE plpgsql AS $f$
-DECLARE r record; c record; v_rel oid; v_ns text;
+DECLARE r record; c record; v_rel oid; v_ns text; v_old name; v_new name;
 BEGIN
   SELECT n.nspname INTO v_ns FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
    WHERE e.extname = 'plpgsql_check';
@@ -409,12 +420,13 @@ BEGIN
        AND n.nspname || '.' || p.proname = ANY (string_to_array(p_names, ','))
      ORDER BY 2
   LOOP
-    v_rel := 0;
+    v_rel := 0; v_old := NULL; v_new := NULL;
     IF r.prorettype = 'event_trigger'::regtype THEN
       fn := r.sig; verdict := 'UNCHECKED'; detail := 'event trigger function'; RETURN NEXT; CONTINUE;
     END IF;
     IF r.prorettype = 'trigger'::regtype THEN
-      SELECT t.tgrelid INTO v_rel FROM pg_trigger t WHERE t.tgfoid = r.oid ORDER BY t.oid LIMIT 1;
+      SELECT t.tgrelid, t.tgoldtable, t.tgnewtable INTO v_rel, v_old, v_new
+        FROM pg_trigger t WHERE t.tgfoid = r.oid ORDER BY t.oid LIMIT 1;
       IF v_rel IS NULL THEN
         fn := r.sig; verdict := 'UNCHECKED'; detail := 'trigger function attached to no table'; RETURN NEXT; CONTINUE;
       END IF;
@@ -424,8 +436,9 @@ BEGIN
         'SELECT level, sqlstate, message, lineno, coalesce(query, '''') AS q
            FROM %I.plpgsql_check_function_tb($1, $2, fatal_errors => false,
                 other_warnings => false, performance_warnings => false,
-                extra_warnings => false, security_warnings => false)', v_ns)
-        USING r.oid::regprocedure, v_rel::regclass
+                extra_warnings => false, security_warnings => false,
+                oldtable => $3, newtable => $4)', v_ns)
+        USING r.oid::regprocedure, v_rel::regclass, v_old, v_new
       LOOP
         fn := r.sig;
         verdict := CASE WHEN c.level = 'error' THEN 'ERROR' ELSE 'WARNING' END;
