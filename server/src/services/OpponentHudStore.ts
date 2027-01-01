@@ -2386,7 +2386,7 @@ export class OpponentHudStore {
       type Item = { k: string; e: ReadyEntry };
       const write = async (items: Item[]): Promise<Item[]> => {
         const refusedItems: Item[] = [];
-        for (let i = 0; i < items.length;) {
+        for (let i = 0; i < items.length; ) {
           const batch: Item[] = [];
           for (let bytes = 0; i < items.length && batch.length < HUD_PERSIST_BATCH; i++) {
             bytes += hudProfileBytesBound(items[i].e.profile);
@@ -3390,7 +3390,8 @@ export const OPPONENT_RECORD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [
  * its own option with its own test.
  */
 export type MemoryDeliveryCell =
-  { readonly consumers: readonly string[]; readonly awaiting?: string } | { readonly none: string };
+  | { readonly consumers: readonly string[]; readonly awaiting?: string }
+  | { readonly none: string };
 export interface MemoryDeliveryRow {
   readonly record: MemoryDeliveryCell;
   readonly hud: MemoryDeliveryCell;
@@ -4132,9 +4133,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
   return {
     read: bindToProcessRootPreservingBackgroundLane(async (userIds, family, signal) =>
       inHudReadLane(async () => {
-        const { data, error, status } = await (
-          await client()
-        )
+        const { data, error, status } = await (await client())
           .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
           .abortSignal(signal);
         if (error)
@@ -4198,9 +4197,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
     ),
     storeFamilies: bindToProcessRootPreservingBackgroundLane(async (signal) =>
       inHudBackgroundLane(async () => {
-        const { data, error } = await (
-          await client()
-        )
+        const { data, error } = await (await client())
           .rpc('fn_opponent_hud_store_families')
           .abortSignal(signal);
         // not installed yet: the database accepts the three decision families only, which the store keeps anyway
@@ -4217,9 +4214,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
     alertIsOpen: (name) => alertOpenReader?.(name) === true,
     upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
       inHudBackgroundLane(async () => {
-        const { data, error, status } = await (
-          await client()
-        )
+        const { data, error, status } = await (await client())
           .rpc('fn_opponent_hud_profiles_upsert', { p_rows: rows })
           .abortSignal(signal);
         if (error) throw hudDbFailure('opponent hud upsert failed', error, status);
