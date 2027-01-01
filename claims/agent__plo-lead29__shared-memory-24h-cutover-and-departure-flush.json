@@ -1,8 +1,0 @@
-{
-  "branch": "agent/plo-lead29/shared-memory-24h-cutover-and-departure-flush",
-  "feature": "Shared Memory 24-hour engine cutover pre-warm and instant departure persistence",
-  "holder": "plo-lead29-wt-shm-24h",
-  "claimedAt": "2027-01-01T17:24:44.309Z",
-  "renewedAt": "2027-01-01T17:24:44.309Z",
-  "expiresAt": "2027-01-01T21:24:44.309Z"
-}
