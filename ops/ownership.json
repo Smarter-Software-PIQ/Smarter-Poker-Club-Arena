@@ -434,6 +434,7 @@
         ".github/workflows/migration-merge-window-merge-group.yml",
         "docs/MERGE-QUEUE-READINESS.md",
         "tests/every-required-check-answers-on-a-merge-group.law.test.ts",
+        "tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts",
         "tests/the-migration-merge-window-holds-on-a-merge-group.law.test.ts",
         "tests/a-merge-group-is-rehearsed-by-mains-code.law.test.ts"
       ],
