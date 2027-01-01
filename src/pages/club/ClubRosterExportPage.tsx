@@ -16,6 +16,8 @@ import { RosterExportCase } from '../../components/club/RosterRecords';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useDebounce } from '../../hooks/useDebounce';
 import { exportToCSV } from '../../lib/export';
+import { readClubRosterLive, type RosterLive } from '../../lib/clubLiveSeats';
+import { rosterLiveColumns } from '../../lib/rosterLiveExport';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import { DEFAULT_ROSTER_SORT, rosterServerSearch } from '../../lib/rosterWorkspace';
 import ClubRosterService, {
@@ -581,6 +583,15 @@ export default function ClubRosterExportPage() {
       setIsExporting(true);
       setExportingAll(mode === 'all');
       try {
+        /* What the cards show now (Stack, In For, Session Result, Location),
+           read once beside the export. A missed read leaves those columns
+           blank; it never stops the export. */
+        const liveRead: Promise<RosterLive | null> = readClubRosterLive(resolvedClubId, undefined, {
+          tournamentFigures: false,
+        }).catch((cause) => {
+          reportError(cause, 'ClubRosterExportPage.live');
+          return null;
+        });
         const result = await ClubRosterService.exportRoster(
           resolvedClubId,
           exportQuery,
@@ -588,6 +599,14 @@ export default function ClubRosterExportPage() {
           controller.signal
         );
         if (!ownsExport()) return;
+        const live = await liveRead;
+        if (!ownsExport()) return;
+        const liveSeatsByUser = new Map<string, RosterLive['seats']>();
+        for (const seat of live?.seats ?? []) {
+          const list = liveSeatsByUser.get(seat.user_id);
+          if (list) list.push(seat);
+          else liveSeatsByUser.set(seat.user_id, [seat]);
+        }
         if (result.rows.length === 0) {
           setExportOperation({
             ...operation,
@@ -603,6 +622,10 @@ export default function ClubRosterExportPage() {
           result.rows.map((row) => ({
             ...row,
             role: roleLabel(row.role as any),
+            ...rosterLiveColumns(
+              liveSeatsByUser.get(String(row.user_id)),
+              live?.locations.get(String(row.user_id))
+            ),
             export_club_id: resolvedClubId,
             export_scope: exportSelection ? 'selected_matching' : 'all_matching',
             export_filter: exportQuery.filter,

@@ -2119,12 +2119,16 @@ jobs:
           LIVE_SHA: ${{ steps.live.outputs.sha }}
         run: |
           # This account gets one first run. Align before it accepts Terms.
+          # A kept release is its own live release: without --build-info this
+          # suite asked the public address, moved on to the next publish and
+          # cost runs 52945779613 and 52959963382 their certificate.
           mkdir -p e2e-report
           report=e2e-report/first-run-iphone.json
           rm -f "$report.runtime"
           status=0
           node scripts/ci/recheck-superseded-failures.mjs --start "$report" \
-            --expected "$LIVE_SHA" -- tests/e2e/production-first-run-iphone.spec.ts \
+            --expected "$LIVE_SHA" ${CA_PINNED_CLIENT_RELEASE:+--build-info "$CA_PINNED_CLIENT_RELEASE/build-info.json"} \
+            -- tests/e2e/production-first-run-iphone.spec.ts \
             --project=webkit-first-run --reporter=line,json --workers=1 --retries=0 || status=$?
           read -r runtime < "$report.runtime" || exit 1
           [[ "$runtime" =~ ^[0-9a-f]{40}$ ]] || exit 1

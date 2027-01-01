@@ -23,6 +23,9 @@
  *   failed, previous    do not record. One failed run (a publish superseded
  *   passed              mid-proof is the common case) stays a red check; the
  *                       second failure in a row is the alarm.
+ *   failed, and the     record at once. FIRST_FAILURE_ALERTS=yes, for a
+ *   workflow says its   certificate whose owner is told of the first failure
+ *   first failure counts (the standalone club certificate, 2026-12-31).
  *   could not read the  record. An unread history is never treated as a pass
  *   history             (CLAUDE.md 10.86), so it fails loud, not silent.
  *
@@ -67,14 +70,21 @@ export const SUPERSEDED_STEP = 'A Newer Publish Superseded This Revision';
 // certified nothing. The heads-up certificate runs this step then, and only then.
 export const UNKNOWN_STEP = 'The Certificate Could Not Run And Created Nothing';
 
-/** Pure decision, exported for the regression test. previous: 'success' | 'failure' | 'none' | 'unknown'. */
-export function decide({ result, previous }) {
+/**
+ * Pure decision, exported for the regression test. previous: 'success' | 'failure' | 'none' | 'unknown'.
+ * firstFailure: the workflow asked for its first failure to alarm (FIRST_FAILURE_ALERTS=yes). The
+ * standalone club certificate does (owner order 2026-12-31): once a day, two in a row left a broken
+ * club unnoticed for about two days.
+ */
+export function decide({ result, previous, firstFailure = false }) {
   if (result === PASSED)
     return {
       record: true,
       reason: 'the certificate passed; a passing run may close an open episode',
     };
   if (result === 'skipped') return { record: false, reason: 'the certificate did not run' };
+  if (firstFailure && FAILED.has(result))
+    return { record: true, reason: 'the certificate failed, and its first failure alarms' };
   if (previous === 'unknown')
     return {
       record: true,
@@ -264,7 +274,11 @@ async function main() {
   let previous = { previous: 'unknown', error: 'no GitHub token' };
   if (token && result !== PASSED && result !== 'skipped')
     previous = await readPrevious({ token, repo, workflowFile, runId, jobName });
-  const outcome = decide({ result, previous: previous.previous });
+  const outcome = decide({
+    result,
+    previous: previous.previous,
+    firstFailure: env.FIRST_FAILURE_ALERTS === 'yes',
+  });
 
   const lines = [];
   if (outcome.record && result !== PASSED) {

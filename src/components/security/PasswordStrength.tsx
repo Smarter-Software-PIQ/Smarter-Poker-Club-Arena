@@ -43,7 +43,7 @@ export const PasswordStrength: React.FC<PasswordStrengthProps> = ({
   const getStrengthColor = () => {
     if (strength >= 5) return '#4ade80';
     if (strength >= 4) return '#22c55e';
-    if (strength >= 3) return '#fbbf24';
+    if (strength >= 3) return '#86daff';
     if (strength >= 2) return '#f97316';
     return '#ef4444';
   };

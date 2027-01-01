@@ -290,7 +290,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     expect(menu.qmenuIn, 'the quick menu must slide in').toBe(140);
   });
 
-  test('the tile-view action strip: fold reads red, call reads green, clock reads gold', async ({
+  test('the tile-view action strip: fold reads red, call reads green, clock reads ice blue', async ({
     page,
   }) => {
     const styles = await page.evaluate(() => {
@@ -313,7 +313,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     });
     expect(styles.foldImage, 'fold must be the red gradient').toContain('185, 28, 28');
     expect(styles.callImage, 'call must be the green gradient').toContain('22, 163, 74');
-    expect(styles.clockColor, 'the countdown must read gold').toBe('rgb(250, 204, 21)');
+    expect(styles.clockColor, 'the countdown must read ice blue').toBe('rgb(134, 218, 255)');
     /* Variant A (Dan 2026-08-30): the strip moved INTO the reserved in-flow
        band below the felt — an absolute overlay here is the old bug that
        covered the hero's hole cards. The mechanism this pin guards moved, so
@@ -372,7 +372,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     if (read.bandZIndex !== 'auto') {
       expect(read.bandPosition, 'a band with a z-index must be positioned').not.toBe('static');
     }
-    expect(read.amountColor, 'the raise amount must read gold').toBe('rgb(250, 204, 21)');
+    expect(read.amountColor, 'the raise amount must read ice blue').toBe('rgb(134, 218, 255)');
   });
 
   test('no dead pseudo-element smudges the tile action keys', async ({ page }) => {

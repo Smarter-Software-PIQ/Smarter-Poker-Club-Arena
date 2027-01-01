@@ -8,7 +8,7 @@
   --ag-muted: #8a9ba8;
   --ag-line: rgba(181, 193, 202, 0.2);
   --ag-blue: #38bdf8;
-  --ag-brass: #d9b566;
+  --ag-brass: #86daff;
   position: fixed;
   inset: 0;
   z-index: 9999;
@@ -265,9 +265,9 @@
 }
 
 .ag-action--vip {
-  color: #f0d38a;
-  border-color: rgba(217, 181, 102, 0.46);
-  background: linear-gradient(145deg, rgba(217, 181, 102, 0.12), #10171c 62%);
+  color: #86daff;
+  border-color: rgba(134, 218, 255, 0.46);
+  background: linear-gradient(145deg, rgba(134, 218, 255, 0.12), #10171c 62%);
 }
 
 .ag-action:disabled,
@@ -377,11 +377,11 @@
   flex: 0 0 auto;
   margin: 8px 10px 0;
   padding: 9px 10px;
-  border: 1px solid rgba(217, 181, 102, 0.36);
+  border: 1px solid rgba(134, 218, 255, 0.36);
   border-left: 3px solid var(--ag-brass);
   border-radius: 2px;
-  color: #f2d994;
-  background: rgba(217, 181, 102, 0.08);
+  color: #86daff;
+  background: rgba(134, 218, 255, 0.08);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -701,7 +701,7 @@
   --ag-muted: #526875;
   --ag-line: rgba(22, 43, 56, 0.22);
   --ag-blue: #047db8;
-  --ag-brass: #8d671f;
+  --ag-brass: #0b5c93;
 }
 
 [data-theme='light'] .avatar-gallery {

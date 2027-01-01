@@ -69,6 +69,137 @@ describe('hourly cash closure uses the original hand boundary', () => {
     expect(e.releaseDepartedSeats).not.toHaveBeenCalled();
     expect(e.stop).not.toHaveBeenCalled();
   });
+  it('deals on when the database refuses a cash-out row, and asks again under a new id', async () => {
+    // Production, 2026-12-31: one Horse's promo unlock was refused, so each attempt to
+    // close its table answered 23514 and paused the table for three seconds.
+    const e = engine();
+    const close = vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+      Object.assign(new Error('violates check constraint "ca_promo_unlock_is_paid_for"'), {
+        code: '23514',
+      })
+    );
+    expect(await e.passHourlyCashBoundary()).toBe(false);
+    expect(e.hourlyCashOperationId).toBe(null);
+    expect(await e.passHourlyCashBoundary()).toBe(false);
+    expect(close.mock.calls[0][1]).not.toBe(close.mock.calls[1][1]);
+    expect(e.releaseDepartedSeats).not.toHaveBeenCalled();
+    expect(e.stop).not.toHaveBeenCalled();
+  });
+  it('drops an operation of unknown outcome once a refusal proves it never committed', async () => {
+    const e = engine();
+    vi.spyOn(hourly, 'closeHourlyCashTable')
+      .mockRejectedValueOnce(new Error('transport timeout'))
+      .mockRejectedValueOnce(Object.assign(new Error('refused'), { code: '23514' }));
+    expect(await e.passHourlyCashBoundary()).toBe(true);
+    expect(await e.passHourlyCashBoundary()).toBe(false);
+    expect(e.hourlyCashOperationId).toBe(null);
+  });
+  it.each(['08006', '40003', '57P01', 'PGRST000', undefined])(
+    'still never deals ahead of an answer that proves nothing (%s)',
+    async (code) => {
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+        Object.assign(new Error('no answer'), { code })
+      );
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(e.hourlyCashOperationId).not.toBe(null);
+    }
+  );
+  it.each(['P0001', '57014', '55000', '40001', '40P01', '22003', 'P0404'])(
+    'deals on after any refusal that rolled the whole close back (%s)',
+    async (code) => {
+      // 57014 held a table on 2026-12-29: a statement timeout undoes everything too.
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+        Object.assign(new Error('refused'), { code })
+      );
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(e.hourlyCashOperationId).toBe(null);
+    }
+  );
+  it.each(['42501', '28000', '58030', 'XX000', 'ERROR', ''])(
+    'never deals on an answer that leaves ownership or the commit in doubt (%s)',
+    async (code) => {
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+        Object.assign(new Error('in doubt'), { code })
+      );
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(e.hourlyCashOperationId).not.toBe(null);
+    }
+  );
+  it.each(['57014', '55P03', '40P01', '40001', '22023', '53300'])(
+    'keeps holding after an unanswered attempt when the retry is refused with %s',
+    async (code) => {
+      // The retry can fail while it waits for the first request, which may still commit.
+      const e = engine();
+      const close = vi
+        .spyOn(hourly, 'closeHourlyCashTable')
+        .mockRejectedValueOnce(new Error('transport timeout'))
+        .mockRejectedValueOnce(Object.assign(new Error('lost the wait'), { code }))
+        .mockResolvedValueOnce({ closed: false, reason: 'within_cap_or_human' });
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(e.hourlyCashUnconfirmed).toBe(2);
+      // The answer that settles it comes back under the same operation id.
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(new Set(close.mock.calls.map((c) => c[1])).size).toBe(1);
+      expect(e.hourlyCashOperationId).toBe(null);
+    }
+  );
+  it.each([
+    ['23514', 'violates check constraint'],
+    ['P0001', 'cash_hourly_departure_unconfirmed'],
+    ['55000', 'refused'],
+    ['22023', 'CASHOUT_STALE_OCCUPANCY'],
+    ['55P03', 'LIGHTNING_HAND_IN_PROGRESS: seat'],
+  ])(
+    'deals on after an unanswered attempt when %s was raised past the operation lock',
+    async (code, message) => {
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable')
+        .mockRejectedValueOnce(new Error('transport timeout'))
+        .mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(e.hourlyCashOperationId).toBe(null);
+      expect(e.hourlyCashUnconfirmed).toBe(0);
+    }
+  );
+  it('asks again in a quarter of a second when an answer is missing, and never calls it an operator hold', async () => {
+    const e = engine();
+    const phases: string[] = [];
+    const waits: number[] = [];
+    e.setLoopPhase = (phase: string) => phases.push(phase);
+    e.sleep = async (ms: number) => void waits.push(ms);
+    e.refreshOperatorFloor = async () => {};
+    vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(new Error('transport timeout'));
+    for (let i = 0; i < 6; i++) {
+      expect(await e.passOperatorFloorBoundary()).toBe(true);
+      await e.waitAtOperatorFloorBoundary();
+    }
+    expect(new Set(phases)).toEqual(new Set(['hourly_cash_close_unconfirmed']));
+    expect(waits).toEqual([250, 500, 1000, 2000, 3000, 3000]);
+    // The wait is a delay nobody asked for, so the engine's own gap metric counts it.
+    const idle = (ServerTableEngine as any).IDLE_LOOP_PHASES as Set<string>;
+    expect(idle.has('hourly_cash_close_unconfirmed')).toBe(false);
+    expect(idle.has('operator_floor_hold')).toBe(true);
+  });
+  it('still polls a real operator hold every three seconds, under its own name', async () => {
+    const e = engine();
+    const phases: string[] = [];
+    const waits: number[] = [];
+    e.setLoopPhase = (phase: string) => phases.push(phase);
+    e.sleep = async (ms: number) => void waits.push(ms);
+    e.refreshOperatorFloor = async () => {
+      e.operatorFloorPaused = true;
+    };
+    const close = vi.spyOn(hourly, 'closeHourlyCashTable');
+    expect(await e.passOperatorFloorBoundary()).toBe(true);
+    await e.waitAtOperatorFloorBoundary();
+    expect([phases, waits]).toEqual([['operator_floor_hold'], [3000]]);
+    expect(close).not.toHaveBeenCalled();
+  });
   it('announces committed occupancies and stops without awaiting its own loop', async () => {
     const e = engine();
     vi.spyOn(hourly, 'closeHourlyCashTable').mockResolvedValue({

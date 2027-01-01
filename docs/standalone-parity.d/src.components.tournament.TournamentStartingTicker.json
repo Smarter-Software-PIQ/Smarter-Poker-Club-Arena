@@ -1,0 +1,10 @@
+{
+  "path": "src/components/tournament/TournamentStartingTicker.tsx",
+  "why": "Carries the union of an event so the ticker shows it to member clubs.",
+  "standaloneGets": "Its events are shown to its members.",
+  "asks": {
+    "(data as { union_id?: string | null } | null)?.union_id": 1,
+    "row?.union_id": 1,
+    "t.union_id": 1
+  }
+}

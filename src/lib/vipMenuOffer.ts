@@ -292,7 +292,7 @@ export function vipSignupRowCopy(
     case 'regular':
       return {
         label,
-        line: '20 Promo Chips And 500 Diamonds Every Month',
+        line: '25 Promo Chips And 500 Diamonds Every Month',
         pill: `${vipUsd(20)}/Month`,
         tone: 'chrome',
       };
@@ -317,7 +317,7 @@ export type VipSignupEntry = 'ca_menu';
 
 /**
  * The page a tap opens. No tap starts a checkout: the membership page shows
- * the renewal terms ($20 a month with 20 promo chips, 500 diamonds and VIP)
+ * the renewal terms ($20 a month with 25 promo chips, 500 diamonds and VIP)
  * before the player pays (Dan, 2026-12-17). `verify` opens the same plan page,
  * which asks for the email; the row never links a phone verification.
  */

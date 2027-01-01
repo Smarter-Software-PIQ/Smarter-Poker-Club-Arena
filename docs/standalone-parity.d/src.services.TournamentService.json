@@ -1,0 +1,10 @@
+{
+  "path": "src/services/TournamentService.ts",
+  "why": "A cross-club event needs a union that allows them.",
+  "standaloneGets": "Every other tournament type, created in its own club.",
+  "asks": {
+    "config.unionId": 1,
+    "resolvedUnionId": 4,
+    "unionClub?.union_id": 1
+  }
+}

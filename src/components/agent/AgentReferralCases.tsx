@@ -408,12 +408,12 @@ export function AgentReferralCases({ clubId, agentUserIds = [], onApproved }: Pr
       </section>
 
       {!growth && promo && promo.decemberSignups > 0 && (
-        <section className="arena-case arena-ops-case" aria-label="December Signups">
+        <section className="arena-case arena-ops-case" aria-label="Free 25 Signups">
           <h2 className="arena-section-title">
-            December Signups<small>Dec 23 To 31</small>
+            Free 25 Signups<small>Since Dec 23</small>
           </h2>
           <ArenaReadings
-            label="December Signups"
+            label="Free 25 Signups"
             readings={[
               { id: 'signed', label: 'Signed Up', value: promo.decemberSignups },
               { id: 'phone', label: 'Phone Verified', value: promo.phoneVerified },

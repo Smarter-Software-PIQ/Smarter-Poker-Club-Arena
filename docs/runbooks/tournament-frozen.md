@@ -64,6 +64,52 @@ with neither counter moving is a database that is really slow or silent.
 3. `select * from public.fn_ca_bust_backlog_stalled(4);` lists the busted
    players the database still shows as playing.
 
+## How often he is messaged
+
+The limit is per tournament (20261231203636). Pages about one tournament are at
+least 30 minutes apart, and after three in 24 hours they are six hours apart.
+Another tournament pages at once, however many pages there were that day. A page
+about a tournament that had already ended counts toward no limit. The same rule
+covers `PokerSettlementBlocked` per stopped tournament, with his cash tables
+counted as one game. Every page is one row in `smarter_private.ca_owner_pages`.
+
+Stopped games are limited per game too (`TableStoppedDealing`, `MttPlayStopped`,
+`SLOTableHasStalled`, `TournamentNeverStarted`, `TournamentDayHeld`). Another
+table or tournament pages at once. The same one is said again after three quiet
+hours or after twelve hours, with the same three a day. A late start waits the
+full twelve. A tournament's tables are one game, so ten stopped tables of one
+tournament are one message with the count. Alerts about the whole floor
+(`EngineDown` and the like, and `MttFleetNotDealing`) share one subject.
+
+**A storm is one summary.** After five messages of one kind in ten minutes the
+next one is a summary with the count and the names. For the ten minutes after it
+no new message of that kind goes out: another game is added to the summary he
+already has, in Messenger and in the bell, newest first. A game that was only
+added was never announced, so after the ten minutes its next alert pages again,
+and if several wait that page is one summary of them all. As many names as fit
+one message are written and the rest are counted. Forty tables that stop at once
+are six messages instead of forty. An alert about the whole floor
+(`EngineDown` and the like) is never put in a summary.
+
+If he deletes the summary, the next game starts a new one.
+
+If any function the route reads fails, the page goes out without what it would
+have said (a warning in the database log names the function). If the route itself
+fails he gets a plain page: the title and the alert's own summary. The same alert
+is sent at least 30 minutes apart and three times in 24 hours, and all plain
+pages together stop at five in ten minutes, counted in the bell and in Messenger.
+The agents get one open `OwnerAlertRouteBroken` alert with the error. A broken
+alert waits at most a second for another transaction before it goes on, and a
+second more for his conversation. If that is still busy the page is in the bell
+only.
+
+A tournament that is COMPLETED or CANCELLED is never paged as frozen. One that
+is short of its players with no hand dealt is silent only while it owes nobody
+anything: a private game waiting for its friends until 20 minutes past its
+refund time (`spin_fill_policy.unfilled_timeout_minutes`), any other one until
+two minutes past its start time. After that its buy-ins are stuck and it pages.
+A closed cash table is silent only when nobody holds a seat at it.
+
 ## What they do not do during scheduled work
 
 All three stand still during the scheduled :55 break: the rules carry the

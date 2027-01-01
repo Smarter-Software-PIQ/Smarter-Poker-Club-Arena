@@ -308,6 +308,19 @@ import {
   type TableOpenGate,
   type TableOpenSlot,
 } from './tableOpenWaves.js';
+import { EventTableOpenBatches } from './eventTableOpenBatches.js';
+
+/**
+ * One event's dealers reopen in batches its own database lane can serve
+ * (eventTableOpenBatches.ts). One per process, keyed by tournament id.
+ */
+const eventTableOpenBatches = new EventTableOpenBatches({
+  lane: (eventId) => {
+    const snapshot = eventDatabaseBulkhead.snapshot();
+    const lane = snapshot.events.find((event) => event.key === eventId);
+    return { limit: lane?.limit ?? snapshot.maxPerEvent, parked: lane?.parked ?? 0 };
+  },
+});
 
 /**
  * What one ask of the abandoned-generation door came to.
@@ -1162,11 +1175,9 @@ export abstract class TournamentManagerBase {
   /** Chunk size for fn_process_tournament_horse_addons_batch (<= 32 SQL cap). */
   static readonly BATCH_HORSE_ADD_ON_CHUNK_SIZE = 12;
   /**
-   * Horse add-on batches in flight at once. The database serves one purchase of
-   * an event at a time, so the second batch never overtakes the first: it waits
-   * on the event's lane and starts the moment the first commits. With one in
-   * flight the lane stood idle for a whole round trip after every twelve
-   * purchases, about 20 of the 88 seconds of the December 24 Nightly 35K.
+   * Horse add-on batches in flight at once. Batches of one event sell side by
+   * side (20261231203646), each at its own tables: a batch leaves a horse at a
+   * table another batch holds out of its answer, and it is asked for next.
    */
   static readonly BATCH_HORSE_ADD_ON_IN_FLIGHT = 2;
   /**
@@ -3275,6 +3286,7 @@ export abstract class TournamentManagerBase {
     step: string | null;
     msInStep: number;
   } | null {
+    if (this.cancellationCommitted) return null;
     const msSweepInFlight =
       this.isProcessingEliminations && this.eliminationSweepStartedAt > 0
         ? now - this.eliminationSweepStartedAt
@@ -4286,6 +4298,11 @@ export abstract class TournamentManagerBase {
     return tableOpenGate;
   }
 
+  /** This event's own opening batches (eventTableOpenBatches.ts); one per process. */
+  protected eventTableOpenBatches(): EventTableOpenBatches {
+    return eventTableOpenBatches;
+  }
+
   /** Opening slots held by dealers of this manager still inside their start-up reads. */
   // Created on first use (`??=`): harnesses build managers from the
   // prototype, where field initializers never run.
@@ -4302,9 +4319,22 @@ export abstract class TournamentManagerBase {
     tableId: string,
     current: () => boolean
   ): Promise<void> {
-    const slot = await this.tableOpenGate().acquire(
-      () => current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId)
-    );
+    const wanted = () =>
+      current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId);
+    /* THIS EVENT'S OWN BATCH FIRST (Nightly 35K, 2026-12-30). The wave below
+       is sized for the whole process; every read of this dealer goes through
+       this one event's database lane, which serves far fewer calls at once.
+       A successor or a boot that reopened 83 tables through it parked
+       hundreds of calls. The event's place is taken before the process-wide
+       one so a waiting field never holds the wave other events need. */
+    const eventSlot = await this.eventTableOpenBatches().acquire(this.tournamentId, wanted);
+    const waveSlot = await this.tableOpenGate().acquire(wanted);
+    const slot: TableOpenSlot = {
+      release: () => {
+        waveSlot.release();
+        eventSlot.release();
+      },
+    };
     const slots = (this.tableOpeningSlots ??= new WeakMap());
     slots.get(engine)?.release();
     slots.set(engine, slot);
@@ -5447,7 +5477,11 @@ export abstract class TournamentManagerBase {
                 return;
               }
               if (subOut.kind === 'ok') {
-                recordBatchSliceSuccess(sub, subOut.results);
+                // As above: a horse the answer does not name was not reached.
+                const answered = new Set(subOut.results.map((r) => r?.horse_id));
+                const served = sub.filter((h) => answered.has(h.id));
+                if (served.length > 0) waiting.unshift(...sub.filter((h) => !answered.has(h.id)));
+                recordBatchSliceSuccess(served.length > 0 ? served : sub, subOut.results);
               } else {
                 const subMsg = subOut.msg || out.msg;
                 for (const h of sub) {
@@ -11326,7 +11360,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.resumeLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.resumeLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -12431,7 +12465,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.resumeStageLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.resumeStageLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -13032,6 +13066,7 @@ export abstract class TournamentManagerBase {
   }
   noteCancellationCommitted(): void {
     this.cancellationCommitted = true;
+    this.bustAwaitingSinceMs = 0;
   }
 
   retainsTournamentAbortBoundary(): boolean {

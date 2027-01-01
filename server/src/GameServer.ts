@@ -117,6 +117,8 @@ import {
   guaranteedMttWaitApplies,
   humanDemandSupplySettingsFrom,
 } from './services/humanDemandHorseSupply.js';
+import { stallWatchExposition } from './observability/stallWatchExposition.js';
+import { horseFieldSettingsFrom } from './services/horseFieldFitsTheGuarantee.js';
 import { readTournamentDemandNow, tournamentEntryState } from './services/tournamentHumanEntry.js';
 import { engineRuntimeSettings } from './engine/runtimeSettings/index.js';
 import { synchronizedBreakCallAt } from './tournament/cutoverHourBreak.js';
@@ -7592,6 +7594,83 @@ export class GameServer {
     };
   }
 
+  // ── The lines /metrics and /metrics/stall-watch both carry. One writer each,
+  // so the two answers cannot say different things about the same fleet.
+
+  /** Dealable tables with no progress for STALL_SAMPLE_FLOOR_MS, worst first, uncapped. */
+  private tablesPastStallFloor(liveness: ReturnType<GameServer['tableLivenessSnapshot']>) {
+    return liveness
+      .filter(
+        (t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS
+      )
+      .sort((a, b) => b.msSinceProgress - a.msSinceProgress);
+  }
+
+  private fleetTablesStalledLines(count: number): string[] {
+    return [
+      '# HELP poker_fleet_tables_stalled Dealable tables (two or more seats that can be dealt) that have made no observable progress for at least 30s; a table below its deal minimum is waiting, not stalled',
+      '# TYPE poker_fleet_tables_stalled gauge',
+      `poker_fleet_tables_stalled ${count}`,
+    ];
+  }
+
+  private tableMsSinceProgressLines(
+    samples: ReturnType<GameServer['tableLivenessSnapshot']>
+  ): string[] {
+    return [
+      '# HELP poker_table_ms_since_progress Milliseconds since this table last made observable progress (stalled tables only); paused="1" marks a table stopped on purpose by a pause authority (hand-for-hand, break, deal hold)',
+      '# TYPE poker_table_ms_since_progress gauge',
+      ...samples.map(
+        // 2026-10-31: the database stall watch reads this per-table line and
+        // cannot otherwise tell a hand-for-hand or break pause from a stall.
+        (t) =>
+          `poker_table_ms_since_progress{table_id="${t.tableId}",paused="${t.paused ? 1 : 0}"} ${t.msSinceProgress}`
+      ),
+    ];
+  }
+
+  private engineInfoLines(): string[] {
+    return [
+      '# HELP poker_engine_info Always 1. Labels identify the process answering this scrape.',
+      '# TYPE poker_engine_info gauge',
+      `poker_engine_info{instance_id="${INSTANCE_ID}",pid="${process.pid}",version="${ENGINE_RELEASE_IDENTITY.version}"} 1`,
+    ];
+  }
+
+  private maintenanceBreakActiveLines(): string[] {
+    return [
+      '# HELP poker_maintenance_break_active 1 while the scheduled :55 maintenance break is running',
+      '# TYPE poker_maintenance_break_active gauge',
+      `poker_maintenance_break_active ${this.maintenanceBreak.isActive() ? 1 : 0}`,
+    ];
+  }
+
+  /**
+   * `GET /metrics/stall-watch` (2026-12-31): the part of /metrics the database
+   * stall watch reads, and nothing else. The watch asks every ten seconds and
+   * used to be sent the whole exposition, 331 KB built on this thread and
+   * 0.65 s on the wire, to read about ten numbers out of it. The families are
+   * named in observability/stallWatchExposition.ts beside the test that holds
+   * them to what the two database readers parse.
+   */
+  getStallWatchMetrics(): string {
+    const stalledTables = this.tablesPastStallFloor(this.tableLivenessSnapshot());
+    let activeTables = 0;
+    for (const engine of this.tableEngines.values()) {
+      activeTables += engine.telemetry.activeTableCount();
+    }
+    return stallWatchExposition([
+      ...EngineTelemetry.activeTablesLines(activeTables),
+      ...EngineTelemetry.uptimeLines(),
+      ...this.maintenanceBreakActiveLines(),
+      ...this.fleetTablesStalledLines(stalledTables.length),
+      ...this.tableMsSinceProgressLines(stalledTables.slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP)),
+      ...this.engineInfoLines(),
+      ...eventDbBulkheadPrometheusLines(),
+      ...tournamentFreezeSignals.prometheusLines(),
+    ]);
+  }
+
   /**
    * Bible V8 §10.4: Aggregate Prometheus metrics from all table engines.
    * Returns Prometheus text exposition format for /metrics endpoint.
@@ -7634,12 +7713,8 @@ export class GameServer {
        progress clock is expected to show tens of seconds. Only a table that
        could deal and did not is a stall, which is the definition the liveness
        verdict and the alerts already use. */
-    const stalledSamples = liveness
-      .filter(
-        (t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS
-      )
-      .sort((a, b) => b.msSinceProgress - a.msSinceProgress)
-      .slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
+    const stalledTables = this.tablesPastStallFloor(liveness);
+    const stalledSamples = stalledTables.slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
     const undealableSamples = liveness
       .filter((t) => t.dealable <= 0)
       .slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
@@ -7803,9 +7878,7 @@ export class GameServer {
       // (deal rate, hands/min, fleet floor) can carry `unless
       // poker_maintenance_break_active == 1` instead of firing hourly about a
       // stop we scheduled on purpose.
-      '# HELP poker_maintenance_break_active 1 while the scheduled :55 maintenance break is running',
-      '# TYPE poker_maintenance_break_active gauge',
-      `poker_maintenance_break_active ${this.maintenanceBreak.isActive() ? 1 : 0}`,
+      ...this.maintenanceBreakActiveLines(),
       '# HELP poker_maintenance_break_remaining_ms Milliseconds of break left; 0 outside a break',
       '# TYPE poker_maintenance_break_remaining_ms gauge',
       `poker_maintenance_break_remaining_ms ${this.maintenanceBreak.remainingMs()}`,
@@ -7944,9 +8017,7 @@ export class GameServer {
       '# HELP poker_fleet_table_stall_max_ms Milliseconds since the least-recently-progressed table that should be dealing (two or more dealable seats, not paused by design inside its bound) made progress',
       '# TYPE poker_fleet_table_stall_max_ms gauge',
       `poker_fleet_table_stall_max_ms ${fleetStallMaxMs(liveness)}`,
-      '# HELP poker_fleet_tables_stalled Dealable tables (two or more seats that can be dealt) that have made no observable progress for at least 30s; a table below its deal minimum is waiting, not stalled',
-      '# TYPE poker_fleet_tables_stalled gauge',
-      `poker_fleet_tables_stalled ${liveness.filter((t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS).length}`,
+      ...this.fleetTablesStalledLines(stalledTables.length),
       '# HELP poker_fleet_dealable_seats Seats able to be dealt into, summed across every table',
       '# TYPE poker_fleet_dealable_seats gauge',
       `poker_fleet_dealable_seats ${liveness.reduce((sum, t) => sum + t.dealable, 0)}`,
@@ -7956,14 +8027,7 @@ export class GameServer {
       '# HELP poker_fleet_per_table_liveness_samples Per-table liveness samples this exposition carries',
       '# TYPE poker_fleet_per_table_liveness_samples gauge',
       `poker_fleet_per_table_liveness_samples ${stalledSamples.length + undealableSamples.length}`,
-      '# HELP poker_table_ms_since_progress Milliseconds since this table last made observable progress (stalled tables only); paused="1" marks a table stopped on purpose by a pause authority (hand-for-hand, break, deal hold)',
-      '# TYPE poker_table_ms_since_progress gauge',
-      ...stalledSamples.map(
-        // 2026-10-31: the database stall watch reads this per-table line and
-        // cannot otherwise tell a hand-for-hand or break pause from a stall.
-        (t) =>
-          `poker_table_ms_since_progress{table_id="${t.tableId}",paused="${t.paused ? 1 : 0}"} ${t.msSinceProgress}`
-      ),
+      ...this.tableMsSinceProgressLines(stalledSamples),
       '# HELP poker_table_dealable_seats Seats able to be dealt into on this table (undealable tables only)',
       '# TYPE poker_table_dealable_seats gauge',
       ...undealableSamples.map(
@@ -7974,9 +8038,7 @@ export class GameServer {
       // hostname Prometheus scrapes whichever the proxy picks and silently
       // averages two different realities. The instance label makes the series
       // distinct: two live `instance_id` values on this job IS the alert.
-      '# HELP poker_engine_info Always 1. Labels identify the process answering this scrape.',
-      '# TYPE poker_engine_info gauge',
-      `poker_engine_info{instance_id="${INSTANCE_ID}",pid="${process.pid}",version="${ENGINE_RELEASE_IDENTITY.version}"} 1`,
+      ...this.engineInfoLines(),
       '# HELP poker_lease_conflicts Tables this instance was refused because another engine holds them',
       '# TYPE poker_lease_conflicts gauge',
       `poker_lease_conflicts ${leaseDiagnostics().conflictCount}`,
@@ -11119,6 +11181,8 @@ export class GameServer {
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
                 guaranteedBounty: isGuaranteedBountyMtt({ ...tournament }),
+                freeFieldRange: horseFieldSettingsFrom(engineRuntimeSettings().current())
+                  .freeEntryField,
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
@@ -13262,6 +13326,15 @@ export class GameServer {
         } else {
           this.tournamentResumeCooldowns.settle(running, (id) => this.tournamentEngines.has(id));
           this.settleQuarantinedTournamentManagers(running, generation);
+          tournamentFreezeSignals.settleRunningBoard(running, (id) => {
+            const m = this.tournamentEngines.get(id);
+            return Boolean(
+              m &&
+              m.isRunning?.() !== false &&
+              m.hasCommittedFinish?.() !== true &&
+              m.hasCommittedCancellation?.() !== true
+            );
+          });
         }
 
         /**
@@ -13922,7 +13995,9 @@ export class GameServer {
     const accepted = manager.requestEliminationSweep(String(row.reason ?? ''), id, generation);
     // A chair or a stack the database committed is shown now, not at each
     // table's next hand boundary (committedSeatShow.ts). Display only.
-    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.();
+    // The wake's own identity: delivered again while pending, it is the same
+    // committed change and is not read again once shown.
+    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.(`${id}:${generation}`);
     if (row.reason === 'late_registration') {
       await this.admitCapacityTablesOnLateRegistrationWake(tournamentId, manager);
     }

@@ -364,7 +364,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     const owned = this.mixedRecovery;
     const work = this.trackLifecycleJob(
-      (async () => {
+      runWithEventDbPriority('high', async () => {
         assertCurrent();
         const rpc = this.tableBreakRpc();
         // Every possibly sent original park/begin/amend input is replayed exactly.
@@ -436,7 +436,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         );
         owned.completion = completion;
         return completion;
-      })()
+      })
     );
     this.mixedRecoveryOperation = work;
     void work
@@ -963,9 +963,13 @@ export class TournamentManager extends TournamentManagerEliminations {
     });
   }
 
-  /** The database committed a seat or a stack in this field (a manager wake). */
-  showCommittedSeats(): void {
-    void this.committedSeatShow.request();
+  /**
+   * The database committed a seat or a stack in this field (a manager wake).
+   * `wakeKey` names the wake, so a wake delivered again while it is still
+   * pending is not read again once it has been shown (committedSeatShow.ts).
+   */
+  showCommittedSeats(wakeKey?: string): void {
+    void this.committedSeatShow.request(wakeKey);
   }
 
   /** Direct and reconciled receipts name the same committed arrival. */

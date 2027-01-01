@@ -1,0 +1,8 @@
+{
+  "path": "server/src/tournament/tournamentUnit.ts",
+  "why": "Only the platform arena counts in whole Diamonds.",
+  "standaloneGets": "Chips, exactly as a club in a union has.",
+  "asks": {
+    "club.union_id == null": 1
+  }
+}

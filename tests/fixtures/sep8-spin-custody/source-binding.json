@@ -129,7 +129,7 @@
     "supabase/migrations/20260918225150_original_spin_closure_ignores_only_elapsed_clock_metadata.sql": "f4a3660b311d3270e9d0dbec17c33a0d35488dfccc43dc97836dbcd54491a18d",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636"
+    "scripts/qualification/ci-accounting-inputs.json": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -2591,6 +2591,19 @@
         "kind": "sha256",
         "previous": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
         "current": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "lightPullRequestsHeavyMergeGroups20261231": {
+    "reason": "Reviewed exact diff of ci.yml: the changes job gains the output light and the step mode, which starts only for a pull request while the repository variable MAIN_MERGE_QUEUE is on; the light rule sits beside the draft rule in the 14 held-back job conditions, accounting_postgres among them; the gates and the report excuse a skipped suite on a light run through LIGHT_DEFERRED; fixture-native-gate.mjs takes the same answer for the two runtime probes. With the variable unset light is empty and every condition and gate evaluates as before. No accounting step, matrix or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "current": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
       }
     ],
     "financialRecertification": false,

@@ -61,7 +61,7 @@
 }
 
 .friends-page.arena-workspace .ca-page-bar__metric[data-tone='attention'] dd {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 .friends-page.arena-workspace .friends-hero-keys {
@@ -213,7 +213,7 @@
 }
 
 .friends-page.arena-workspace .friends-integrity-notice strong {
-  color: #ffe98a;
+  color: #86daff;
   font:
     700 13px/1.2 'Roboto Condensed',
     'Arial Narrow',

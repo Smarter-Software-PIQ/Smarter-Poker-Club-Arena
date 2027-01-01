@@ -1,0 +1,11 @@
+{
+  "path": "src/components/wallet/DynamicWallet.tsx",
+  "why": "A union holds the backup jackpot for its clubs.",
+  "standaloneGets": "More: it holds and sees its own.",
+  "asks": {
+    "hasStandaloneClubBackup": 1,
+    "isClubInUnion": 4,
+    "panel.in_union !== undefined": 1,
+    "unionId !== null": 1
+  }
+}

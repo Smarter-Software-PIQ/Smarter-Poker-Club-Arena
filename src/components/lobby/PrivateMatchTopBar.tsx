@@ -4,7 +4,7 @@
  * Placed at the very top of the Sit & Go (Heads-Up) and Spins lobby tabs so
  * any player can create a strictly link-only Private Heads-Up Match or Private
  * Spin from the club/union's currently offered boards, share its link, or
- * unregister and permanently close their open private event at any time.
+ * open Close And Refund for their private event (the private match page asks).
  */
 import type { MyPrivateMatchInfo, PrivateMatchFormat } from '../../lib/privateSeatFirstMatch';
 import './PremiumMttRows.css';
@@ -21,7 +21,6 @@ export interface PrivateMatchTopBarProps {
   colSpan: number;
   canCreate: boolean;
   activeMatches: readonly ActivePrivateMatchRow[];
-  closingId: string | null;
   onOpenCreate: () => void;
   onOpenMatch: (match: ActivePrivateMatchRow) => void;
   onShareLink: (match: ActivePrivateMatchRow) => void;
@@ -33,7 +32,6 @@ export function PrivateMatchTopBar({
   colSpan,
   canCreate,
   activeMatches,
-  closingId,
   onOpenCreate,
   onOpenMatch,
   onShareLink,
@@ -78,7 +76,6 @@ export function PrivateMatchTopBar({
       )}
 
       {activeMatches.map((match) => {
-        const closing = closingId === match.info.tournamentId;
         return (
           <tr
             key={match.info.tournamentId}
@@ -119,10 +116,9 @@ export function PrivateMatchTopBar({
                       type="button"
                       className="lt-invite-btn private-match-topbar__action private-match-topbar__action--danger"
                       data-testid="active-private-close-btn"
-                      disabled={closing}
                       onClick={() => onCloseMatch(match.info.tournamentId)}
                     >
-                      {closing ? 'Closing...' : 'Unregister & Close'}
+                      Close And Refund
                     </button>
                   )}
                 </div>

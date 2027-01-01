@@ -29,9 +29,11 @@ const note = vi.fn();
 const control = vi.fn();
 
 function Felt() {
-  const [bb, setBB] = useState(false);
-  const flip = () => setBB((v) => !v);
-  const hold = useHoldToSwitchChipDisplay(flip);
+  const [saved, setSaved] = useState(false);
+  const [peeking, setPeeking] = useState(false);
+  const flip = () => setSaved((v) => !v);
+  const hold = useHoldToSwitchChipDisplay(flip, setPeeking);
+  const bb = saved !== peeking;
   return (
     <div className="table-page" {...hold}>
       <div className="table-scaler">
@@ -162,48 +164,85 @@ describe('clicking a chip amount switches every figure on the felt', () => {
   });
 });
 
-describe('holding a chip amount switches every figure on the felt', () => {
-  it.each(BOXES)('hold %s: all BB, hold again: all chips', (_selector, top) => {
+describe('holding a chip amount peeks at the other unit (Dan 2026-12-31)', () => {
+  const press = (el: Element, y: number) => {
+    fireEvent.pointerDown(el, point(y));
+    wait(CHIP_HOLD_MS);
+  };
+
+  it.each(BOXES)('hold %s: all BB while held, all chips on release', (_selector, top) => {
     const { $, shown } = setup();
     const seat = $('.seat');
     const chips = shown();
-    expect(chips.join(' ')).not.toContain('BB');
-    // The seat is the target, as in a browser where the bet chips are untouchable.
-    hold(seat, top + 10);
+    press(seat, top + 10);
     for (const text of shown()) expect(text).toContain('BB');
-    hold(seat, top + 10);
+    letGo(seat, top + 10);
     expect(shown()).toEqual(chips);
   });
 
-  it('switches while the finger is still down', () => {
+  it('a player who reads BB peeks at chips', () => {
+    const { $, shown } = setup();
+    click($('.seat'), 110);
+    const bb = shown();
+    press($('.seat'), 110);
+    expect(shown().join(' ')).not.toContain('BB');
+    letGo($('.seat'), 110);
+    expect(shown()).toEqual(bb);
+  });
+
+  it('starts at the hold, not before, and a thumb that drifts does not end it', () => {
     const { $, shown } = setup();
     fireEvent.pointerDown($('.seat'), point(110));
     wait(CHIP_HOLD_MS - 1);
     expect(shown()[0]).not.toContain('BB');
     wait(1);
     expect(shown()[0]).toContain('BB');
-  });
-});
-
-describe('a hold never does a second thing', () => {
-  it('on the pot it does not also count as the tap that switches back', () => {
-    const { $, shown } = setup();
-    hold($('.pot-display__main'), 410);
-    expect(shown()[3]).toContain('BB');
-  });
-
-  it('on a seat it runs neither the seat tap nor the Android long-press note', () => {
-    const { $, shown } = setup();
-    const seat = $('.seat');
-    fireEvent.pointerDown(seat, point(110));
-    wait(CHIP_HOLD_MS);
-    const menu = createEvent.contextMenu(seat);
-    fireEvent(seat, menu);
-    letGo(seat, 110);
+    fireEvent.pointerMove($('.seat'), point(170));
     expect(shown()[0]).toContain('BB');
+    letGo($('.seat'), 170);
+    expect(shown()[0]).not.toContain('BB');
+  });
+
+  it.each([
+    ['a cancelled touch', () => fireEvent.pointerCancel(document.body, point(110))],
+    ['the window losing focus', () => fireEvent.blur(window)],
+    ['the page being hidden', () => fireEvent(document, new Event('visibilitychange'))],
+    [
+      'a second finger',
+      () =>
+        fireEvent.pointerDown(
+          document.querySelector('.seat')!,
+          point(110, { pointerId: 2, isPrimary: false })
+        ),
+    ],
+  ])('%s ends it: a peek can never be left on', (_name, end) => {
+    const { $, shown } = setup();
+    press($('.seat'), 110);
+    expect(shown()[0]).toContain('BB');
+    act(() => void end());
+    expect(shown().join(' ')).not.toContain('BB');
+  });
+
+  it('its closing click does nothing: no switch, no pot tap, no seat tap', () => {
+    const { $, shown } = setup();
+    const chips = shown();
+    hold($('.pot-display__main'), 410);
+    hold($('.seat'), 110);
+    expect(shown()).toEqual(chips);
+    expect(seatTap).not.toHaveBeenCalled();
+    // And the next click is an ordinary one.
+    click($('.seat'), 110);
+    expect(shown()[0]).toContain('BB');
+  });
+
+  it('never opens the Android long-press note', () => {
+    const { $ } = setup();
+    press($('.seat'), 110);
+    const menu = createEvent.contextMenu($('.seat'));
+    fireEvent($('.seat'), menu);
+    letGo($('.seat'), 110);
     expect(menu.defaultPrevented).toBe(true);
     expect(note).not.toHaveBeenCalled();
-    expect(seatTap).not.toHaveBeenCalled();
   });
 });
 
@@ -312,6 +351,9 @@ it('the table switches its own kind of choice, and asks through the one path', (
   );
   expect(page).toMatch(/onSwitch: \(\) => void toggleV8Setting\(bbKey\)/);
   expect(page).toMatch(/askFirst: v8Settings\.confirm_bb_switch/);
+  // Every figure reads the peek too: the saved choice reaches the switch and the tip only.
+  expect(page).toMatch(/const showStacksInBB = chipDisplaySwitch\.shown;/);
+  expect(page.match(/v8Settings\[bbKey\]/g)).toHaveLength(2);
   expect(page).toMatch(/ref=\{pageRootRef\}\s*\{\.\.\.chipDisplaySwitch\.handlers\}/);
   expect(page).toMatch(/\{chipDisplaySwitch\.prompt\}/);
   // Reading or switching one named choice at a table is how the two would merge again.

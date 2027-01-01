@@ -1,9 +1,12 @@
 import InvoiceReceiptDetails from './InvoiceReceiptDetails';
+import PaymentReport from './PaymentReport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RECEIVABLES_PATH,
-  awaitingPayee,
+  awaitingIssuer,
+  confirmLabel,
   canMarkPaid,
+  clubSideRow,
   fallbackFromMetadata,
   formatChicago,
   formatChips,
@@ -113,7 +116,7 @@ export default function DockInvoiceCard({
         setPhase('failed');
         return null;
       }
-      setRow(invoice);
+      setRow(clubSideRow(invoice));
       setPhase('ready');
       return invoice;
     } catch {
@@ -259,7 +262,7 @@ export default function DockInvoiceCard({
   const promoOffsets = invoicePromoOffsetSummary(row);
   const copyText = invoiceCopySummary(row);
   const showMarkPaid = canMarkPaid(row);
-  const showAwaiting = awaitingPayee(row);
+  const showAwaiting = awaitingIssuer(row);
 
   return (
     <div className="dock-invoice" data-invoice-state="ready">
@@ -319,6 +322,12 @@ export default function DockInvoiceCard({
           ))}
         </div>
       )}
+      <PaymentReport
+        key={`report-${row.id}`}
+        row={row}
+        request={post}
+        onChanged={busy ? null : loadStatus}
+      />
       <InvoiceReceiptDetails
         key={row.id}
         row={row}
@@ -328,47 +337,47 @@ export default function DockInvoiceCard({
       {notice && <div className="dock-invoice-note">{notice}</div>}
       {showAwaiting && (
         <div className="dock-invoice-note">
-          Awaiting {row.payee_name || 'The Payee'} To Confirm Payment
+          {row.decide_in_issuer_folder
+            ? `Mark This Paid In The ${row.issuer_name || 'Union'} Invoices Folder`
+            : `Awaiting ${row.issuer_name || row.payee_name || 'The Issuer'} To Mark This Paid`}
         </div>
       )}
-      {showMarkPaid &&
-        !confirming &&
-        row.can_carry === true &&
-        row.remaining > 0 &&
-        row.remaining <= 100 && (
-          <details>
-            <summary>Carry Over Balance</summary>
-            <p>
-              Apply {formatChips(row.remaining)} to the next weekly settlement. No chips move. This
-              choice is final.
-            </p>
-            <button
-              type="button"
-              className="dock-invoice-action"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  const result = await post({
-                    action: 'carry_balance',
-                    invoiceId,
-                    expectedRemaining: row.remaining,
-                  });
-                  if (!result.ok || !result.data?.success) throw new Error('Carry failed');
-                } catch {
-                  setError('Could Not Confirm Carry Over. Check The Refreshed Balance.');
-                } finally {
-                  if (mounted.current) {
-                    setBusy(false);
-                    await loadStatus();
-                  }
+      {/* Carrying a small balance is the club's own choice, not a payment. It
+          follows can_carry alone: the club no longer holds Mark As Paid. */}
+      {!confirming && row.can_carry === true && row.remaining > 0 && row.remaining <= 100 && (
+        <details>
+          <summary>Carry Over Balance</summary>
+          <p>
+            Apply {formatChips(row.remaining)} to the next weekly settlement. No chips move. This
+            choice is final.
+          </p>
+          <button
+            type="button"
+            className="dock-invoice-action"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const result = await post({
+                  action: 'carry_balance',
+                  invoiceId,
+                  expectedRemaining: row.remaining,
+                });
+                if (!result.ok || !result.data?.success) throw new Error('Carry failed');
+              } catch {
+                setError('Could Not Confirm Carry Over. Check The Refreshed Balance.');
+              } finally {
+                if (mounted.current) {
+                  setBusy(false);
+                  await loadStatus();
                 }
-              }}
-            >
-              Confirm Carry Over
-            </button>
-          </details>
-        )}
+              }
+            }}
+          >
+            Confirm Carry Over
+          </button>
+        </details>
+      )}
       {showMarkPaid && !confirming && (
         <button
           type="button"
@@ -387,7 +396,7 @@ export default function DockInvoiceCard({
             disabled={busy}
             onClick={() => void confirmPaid()}
           >
-            {busy ? 'Saving' : `Confirm ${formatChips(remainingOf(row))} Received`}
+            {busy ? 'Saving' : confirmLabel(row)}
           </button>
           <button
             type="button"
