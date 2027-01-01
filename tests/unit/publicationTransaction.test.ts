@@ -24,6 +24,7 @@ const moved = [
   'retain-runtime',
   'publish-to-app',
   'publish-to-origin',
+  'undo-client',
   'publish-record-gateway',
   'bootstrap-record-gateway',
   'install-record-gateway-credentials',
@@ -91,17 +92,46 @@ describe('one publication transaction follows parallel preparation', () => {
   it('has one event entry point and one continuous unchanged production lock', () => {
     expect(Object.keys(transaction.on)).toEqual(['workflow_call']);
     expect(transaction.concurrency).toBeUndefined();
-    expect(caller.concurrency).toBeUndefined();
+    // Preparation has two lanes of its own (publishing-has-two-lanes.law).
+    expect(caller.concurrency.group).not.toContain('publish-club-arena-production');
     expect(caller.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(caller.jobs.production.uses).toBe(
       './.github/workflows/publish-club-arena-transaction.yml'
     );
     expect(Object.keys(transaction.jobs).sort()).toEqual(moved.sort());
-    for (const job of Object.values(transaction.jobs) as any[])
-      expect(job.concurrency).toBeUndefined();
+    const verification = parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8'));
+    for (const name of ['hero-celebration-proof', 'desktop-table-layout-proof']) {
+      const job = verification.jobs[name];
+      expect(job.needs).toBe('certification-cleanup-safety');
+      expect(job.if).toContain("needs.certification-cleanup-safety.result == 'success'");
+      expect(job.if).toContain(
+        `github.event_name == 'repository_dispatch' && github.event.action == 'run-${name}'`
+      );
+      expect(verification.jobs['publication-gate'].if).toContain(
+        `github.event.action != 'run-${name}'`
+      );
+      expect(job.concurrency).toEqual({ group: `${name}-production`, 'cancel-in-progress': false });
+    }
+    expect(verification.concurrency).toEqual({
+      group: expect.stringContaining("|| 'club-arena-browser-checks' }}"),
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
+    for (const [key, job] of Object.entries(transaction.jobs) as [string, any][]) {
+      if (key === 'publish-to-origin')
+        expect(job.concurrency).toEqual({
+          ...verification.concurrency,
+          group: 'club-arena-origin-writer',
+        });
+      else expect(job.concurrency).toBeUndefined();
+    }
+    for (const job of Object.values(verification.jobs) as any[]) {
+      expect(job.concurrency?.group).not.toBe(verification.concurrency.group);
+    }
   });
   it('keeps qualification outside the lock and binds all exact preparation results', () => {
     expect(client.jobs.production.needs).toEqual([
@@ -143,6 +173,56 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // Pin the extra proof output to the positive branch and keep the original
+      // transaction fingerprint for every other byte, including the tree comparison.
+      if (key === 'publish-needed') {
+        const { proven_head, ...outputs } = body.outputs;
+        expect(proven_head).toBe('${{ steps.proven.outputs.proven_head }}');
+        body.outputs = outputs;
+        const proof = body.steps.find((step: any) => step.id === 'proven');
+        const line = '  echo "proven_head=$HEAD" >> "$GITHUB_OUTPUT"\n';
+        expect(proof.run).toContain('  echo "tests_proven=true" >> "$GITHUB_OUTPUT"\n' + line);
+        body.steps = body.steps.map((step: any) =>
+          step === proof ? { ...step, run: step.run.replace(line, '') } : step
+        );
+      }
+      // The exact cross-workflow lock is asserted above. Keep the reviewed
+      // fingerprint for every existing field and step of the origin job.
+      if (key === 'publish-to-origin') delete body.concurrency;
+      // 2026-12-25: every checkout has a limit of its own, and the ones on the way to players get
+      // one fresh try. Exercised by tests/a-hung-checkout-never-holds-publishing.law.test.ts;
+      // taken out here so every other byte still answers to its reviewed fingerprint.
+      const checkouts = (body.steps ?? []).filter((step: any) =>
+        /^actions\/checkout@/.test(step.uses ?? '')
+      );
+      for (const step of checkouts) expect(step['timeout-minutes']).toBeLessThanOrEqual(5);
+      const again = 'Check out once more when the first try did not finish';
+      body.steps = (body.steps ?? [])
+        .filter((step: any) => step.name !== again)
+        .map((step: any) => {
+          if (!checkouts.includes(step)) return step;
+          const { 'timeout-minutes': _limit, ...plain } = step;
+          if (checkouts.length === 1) return plain;
+          const { id, 'continue-on-error': forgiven, ...first } = plain;
+          expect([id, forgiven]).toEqual(['source', true]);
+          return first;
+        });
+      // 2026-12-30: the undo checks out the four things it reads. Every other byte is as reviewed.
+      if (key === 'undo-client') {
+        const {
+          'sparse-checkout': only,
+          'sparse-checkout-cone-mode': cone,
+          ...inputs
+        } = body.steps[0].with;
+        expect(cone).toBe(false);
+        expect(only.trim().split('\n')).toEqual([
+          '/.github/scripts/client-undo-origin.sh',
+          '/scripts/ci/',
+          '/server/package.json',
+          '/server/package-lock.json',
+        ]);
+        body.steps[0] = { ...body.steps[0], with: inputs };
+      }
       if (key === 'client-tests' || key === 'build-and-store') {
         const prior = key === 'client-tests' ? 20 : 30;
         expect(body['timeout-minutes']).toBe(prior * 2);
@@ -260,8 +340,13 @@ describe('one publication transaction follows parallel preparation', () => {
         }
         body.steps = body.steps.map((step: any) => (step === steps[0] ? { ...step, run } : step));
       };
+      // 2026-12-25: client-undo, pinned by
+      // tests/players-can-be-put-back-on-the-last-good-client.law.test.ts.
       if (key === 'publish-needed')
-        withoutReviewedAddition('Resolve the tip of main', [['|private-record-rebind)', ')']]);
+        withoutReviewedAddition('Resolve the tip of main', [
+          ['|private-record-rebind)', ')'],
+          ['in client|client-undo|', 'in client|'],
+        ]);
       if (key === 'inspect-record-gateway-host')
         withoutReviewedAddition('Read fixed gateway host metadata without changing host state', [
           [
@@ -305,9 +390,20 @@ describe('one publication transaction follows parallel preparation', () => {
           'OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \\\n' +
           '       --jq \'[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
         expect(proven[0].run).toContain(exactPaginatedLookup);
+        // 2026-12-28: a green verdict can be a narrowed run, so a full run's eighth shard is asked for too
+        // (tests/a-change-runs-the-tests-it-can-break.law.test.ts).
+        const everyClientTest = /\n# Green can also mean[^]*?\n\) \|\| EVERY=0/;
+        expect(proven[0].run).toMatch(everyClientTest);
         body.steps = body.steps.map((step: any) =>
           step === proven[0]
-            ? { ...step, run: step.run.replace(exactPaginatedLookup, baselineLookup) }
+            ? {
+                ...step,
+                run: step.run
+                  .replace(exactPaginatedLookup, baselineLookup)
+                  .replace(everyClientTest, '')
+                  .replace(' && [ "${EVERY:-0}" -ge 1 ]', '')
+                  .replace('no green run of every client test', 'no green Client Unit Tests'),
+              }
             : step
         );
       }
@@ -329,17 +425,46 @@ describe('one publication transaction follows parallel preparation', () => {
           const { env: _env, ...rest } = step;
           return rest;
         });
+        // Added 2026-12-25 (publisher run 51899837026): a retention overtaken by a newer
+        // publication that contains it ends with one named step and keeps no evidence.
+        // Independently exercised by
+        // tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs.
+        const standDown = body.steps.filter(
+          (step: any) => step.if === "steps.retained_verified.outputs.superseded == 'true'"
+        );
+        expect(standDown).toHaveLength(1);
+        expect(standDown[0].run).toMatch(/^echo '[^']*' >> "\$GITHUB_STEP_SUMMARY"$/);
+        body.steps = body.steps.filter((step: any) => step !== standDown[0]);
+        const retainedOnly = "steps.retained_verified.outputs.superseded != 'true'";
+        expect(
+          body.steps.filter((step: any) => step.if === retainedOnly).map((step: any) => step.name)
+        ).toEqual([
+          'Record qualified retained runtime',
+          'Preserve original retained runtime verdict evidence',
+          'Upload immutable original retained verdict',
+        ]);
+        body.steps = body.steps.map((step: any) => {
+          if (step.if !== retainedOnly) return step;
+          const { if: _if, ...rest } = step;
+          return rest;
+        });
       }
 
-      if (key === 'client-tests' || key === 'build-and-store') {
+      if (key === 'publish-needed' || key === 'client-tests' || key === 'build-and-store') {
         // Added 2026-12-25: the packs an earlier publication kept go in place
         // before the unchanged checkout. Independently exercised by
         // tests/a-publish-checkout-starts-from-kept-packs.law.test.ts.
-        expect(body.steps.slice(0, 2).map((step: any) => step.name)).toEqual([
+        // publish-needed resolves the tip of main first.
+        const at = key === 'publish-needed' ? 1 : 0;
+        expect(body.steps.slice(at, at + 2).map((step: any) => step.name)).toEqual([
           'Restore the packs an earlier publication kept',
           'Start the checkout from them',
         ]);
-        body.steps = body.steps.slice(2);
+        // The retry-only integrity step runs before any consumer. Its command is
+        // exercised on a damaged checkout by the kept-packs law.
+        expect(body.steps[at + 3].name).toBe('Verify the complete tree after a checkout retry');
+        body.steps.splice(at + 3, 1);
+        body.steps.splice(at, 2);
       }
 
       if (key === 'build-and-store') {
@@ -359,6 +484,21 @@ describe('one publication transaction follows parallel preparation', () => {
       }
 
       if (key === 'publish-to-origin') {
+        // 2026-12-25: this job checks out only what it reads and the origin is sent only
+        // what changed. Both are exercised for real by
+        // tests/a-publish-sends-only-what-changed.law.test.ts; every other byte keeps its pin.
+        const [checkout] = body.steps;
+        expect(checkout.with['sparse-checkout-cone-mode']).toBe(false);
+        delete checkout.with['sparse-checkout-cone-mode'];
+        delete checkout.with['sparse-checkout'];
+        const send = body.steps.find((step: any) => step.id === 'immutable_publish');
+        const [before, after] = send.run.split(
+          /#\n# WHAT DID NOT CHANGE IS NOT SENT AGAIN[\s\S]*?its ETag\.\n/
+        );
+        expect(after.startsWith('timeout 240s rsync -rlpz --checksum --delete --fsync ')).toBe(
+          true
+        );
+        send.run = before + after.replace('rsync -rlpz --checksum', 'rsync -az');
         // Independently exercised by mttPayoutPublication.test.ts; the original
         // transaction snapshot must remain identical after this narrow addition.
         const additions = [
@@ -413,6 +553,13 @@ describe('one publication transaction follows parallel preparation', () => {
       for (const [to, from] of Object.entries(replacements))
         original = original.replaceAll(from, to);
       original = original.replaceAll("needs.publish-needed.result == 'success' &&", '');
+      // 2026-12-26: a run that ships nothing skips the client tests, so a skip
+      // needs no proof here (tests/a-run-that-ships-nothing-tests-nothing.law.test.ts).
+      if (key === 'retain-runtime') {
+        const proof = "(inputs.client_result == 'skipped' &&\n  inputs.tests_proven == 'true')";
+        expect(original).toContain(proof);
+        original = original.replace(proof, "inputs.client_result == 'skipped'");
+      }
       expect(condition.replace(/\s/g, '')).toContain(original.replace(/\s/g, ''));
       expect(condition).toContain("github.repository_id == '1132369872'");
       expect(condition).toContain("github.ref == 'refs/heads/main'");
@@ -429,6 +576,7 @@ describe('one publication transaction follows parallel preparation', () => {
     expect(gate({ superseded: 'true' })).toBe(false);
     expect(gate({ superseded: '' })).toBe(true);
     expect(gate({ client: 'skipped', tests_proven: 'true' })).toBe(true);
+    expect(gate({ client: 'skipped', publish: 'false', build: 'skipped' })).toBe(true);
     for (const status of ['failure', 'cancelled', 'skipped', 'unknown', '']) {
       expect(gate({ client: status })).toBe(false);
       expect(gate({ build: status })).toBe(false);

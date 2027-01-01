@@ -170,18 +170,21 @@ INERT_CALLS = (
                + _MIGRATION + r"\);"),
     re.compile(r"SELECT public\.fn_ca_horse_option_unlock\(" + _OPTION + r", ARRAY\[" + _MIGRATION
                + r"(?:, " + _MIGRATION + r")*\], " + _MIGRATION + r"\);"),
+    re.compile(r"SELECT public\.fn_ca_horse_option_unregister\(" + _OPTION + r", " + _MIGRATION + r"\);"),
 )
 INERT_FRAME = (re.compile(r'BEGIN;'), re.compile(r"SET LOCAL lock_timeout = '[0-9]{1,3}s';"), re.compile(r'COMMIT;'))
 # Narrows the files engine_inert() reads; a file without one of these names cannot be inert.
 # POSIX ERE (git grep -E): use plain (...) groups, never (?:...).
 INERT_HINT = (
-    r'fn_ca_horse_option_(register|allow_shadow|unlock)\('
+    r'fn_ca_horse_option_(register|allow_shadow|unlock|unregister)\('
     r'|public\.(training_|social_|ui_|cosmetic_|analytics_|club_announcements\b)'
     r'|(public|smarter_private)\.(commander_home_|home_game_|fn_home_game_|fn_enforce_home_game_|trg_home_game_|hg_'
     r'|referrals?\b|referral_|fn_referral_|fn_ca_referral_|fn_claim_referral_|fn_settle_signup_referral|fn_club_invite_|club_invite_|signup_record_referrer'
     r'|fn_ca_promo_emit_|fn_ca_promo_integrity_release_notice|fn_ca_promo_notice_|fn_ca_promo_refund_notice|fn_ca_promo_send_expiry_reminders|promo_notice_|promo_copy_'
     r'|fn_sp_daily_|sp_daily_|daily_digest_|daily_metrics_|vip_signup_promo_|vip_renewal'
-    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_)'
+    r'|fn_ui_|downline_lobby_messages|fn_(get|set)_downline_lobby_message|fn_sp_digest_promo_chips'
+    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_|reliability_alert_classes\b|ca_player_stats_overview|fn_cashier_history_search_summary|fn_ca_mint_overview|fn_vip_funnel_report|vip_week_offers|fn_vip_week_offer_|fn_vip_free_month_end'
+    r'|fn_list_my_post_targets|fn_my_club_welcome_messages|bus_event_log|fn_prune_bus_event_log|fn_ca_merged_migration_install_watch|ca_migration_hold_clears_at|fn_ca_cutover_readiness_watch|fn_ca_cron_result_is_a_finding)'
 )
 
 # ---- STRICTLY NON-ENGINE TABLE MIGRATIONS (Wave B-2, fail-closed) ----
@@ -553,6 +556,26 @@ _NON_ENGINE_DOMAIN_PATTERNS = (
     re.compile(r'^onboarding_[a-z0-9_]+$'),
     re.compile(r'^marketing_[a-z0-9_]+$'),
     re.compile(r'^campaign_[a-z0-9_]+$'),
+    re.compile(r'^fn_ui_[a-z][a-z0-9_]*$'),
+    re.compile(r'^downline_lobby_messages$'),
+    re.compile(r'^fn_(?:get|set)_downline_lobby_message$'),
+    re.compile(r'^reliability_alert_classes$'),
+    # Reports, offer cards and watch jobs: see non-engine-migration.mjs.
+    re.compile(r'^ca_player_stats_overview[a-z0-9_]*$'),
+    re.compile(r'^fn_cashier_history_search_summary$'),
+    re.compile(r'^fn_ca_mint_overview$'),
+    re.compile(r'^fn_vip_funnel_report$'),
+    re.compile(r'^vip_week_offers$'),
+    re.compile(r'^fn_vip_week_offer_(?:due|show)$'),
+    re.compile(r'^fn_vip_free_month_end$'),
+    re.compile(r'^fn_list_my_post_targets$'),
+    re.compile(r'^fn_my_club_welcome_messages$'),
+    re.compile(r'^bus_event_log$'),
+    re.compile(r'^fn_prune_bus_event_log$'),
+    re.compile(r'^fn_ca_merged_migration_install_watch$'),
+    re.compile(r'^ca_migration_hold_clears_at$'),
+    re.compile(r'^fn_ca_cutover_readiness_watch$'),
+    re.compile(r'^fn_ca_cron_result_is_a_finding$'),
 )
 _DOMAIN_ENGINE_DENY_RE = re.compile(
     r'(?:^|_)(?:hands?|tables?|tournaments?|chips?|wallets?|escrows?|ledgers?|seats?|'
@@ -694,6 +717,8 @@ def _is_non_engine_domain_inert(text):
         return False
     if _DOMAIN_GLOBAL_FORBIDDEN_RE.search(text):
         return False
+    if re.search(r'\bfn_ui_', text, re.I) and re.search(r'\b(?:insert|update|delete|merge|truncate|alter|drop|execute(?!\s+on)|call|perform|copy|trigger)\b|\b(?:public|smarter_private)\s*\.\s*"?(?!fn_ui_)[a-z_]', text, re.I):
+        return False
     stmts = _strip_bodies_and_split_top_level(text)
     if not stmts:
         return False
@@ -734,19 +759,240 @@ def _is_non_engine_domain_inert(text):
         patch_count = _non_engine_function_patch_targets(text)
         if patch_count > 0:
             targets += patch_count
+    if not targets and not saw_pg_temp and _is_report_rewrite(text):
+        return True
     return targets > 0
 
 
-def engine_inert(text):
+def _is_report_rewrite(text):
+    body = re.sub(r'--[^\n]*', '', text)
+    reads = list(_PG_GET_FUNCDEF_RE.finditer(body))
+    if len(reads) < 2 or any(m.group(1) != 'public.fn_sp_digest_promo_chips' for m in reads):
+        return False
+    if re.search(r'\b(?:insert|delete|update|merge|truncate|alter|drop|create|grant|revoke|copy|call|perform\s+(?!set_config\b))\b', body, re.I):
+        return False
+    return (len(re.findall(r'\bexecute\b', body, re.I)) == 1
+            and all(re.search(pattern, body, re.I) for pattern in (
+                r'\bEXECUTE\s+v_def\s*;', r'v_def\s*:=\s*pg_get_functiondef\(',
+                r'v_def\s*:=\s*replace\(v_def,', r'md5\(pg_get_functiondef\(r\.signature::regprocedure\)\)')))
+
+
+# ---- A CHANGE THAT TOUCHES NOTHING THE ENGINE USES (2026-12-27, owner order) ----
+# Mirrors engineObjectsChanged() in scripts/ci/non-engine-migration.mjs, which says
+# why; tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts holds the two
+# to one answer on every migration of the repository.
+SURFACE_FILE = 'scripts/ci/engine-database-surface.json'
+_KIND = r'(?:TABLE|VIEW|MATERIALIZED\s+VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|DOMAIN)'
+_IDENT = r'((?:"?\w+"?\.)?"?\w+"?)'
+_A = re.IGNORECASE | re.ASCII
+_OUTSIDE_TARGETS = (
+    re.compile(r'^(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+|TEMPORARY\s+)?(?:UNLOGGED\s+)?'
+               + _KIND + r'\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:ONLY\s+)?' + _IDENT, _A),
+    re.compile(r'^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:"?\w+"?\s+)?ON\s+(?:ONLY\s+)?'
+               + _IDENT, _A),
+    re.compile(r'^(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?(?:TRIGGER|POLICY)\s+(?:IF\s+EXISTS\s+)?'
+               r'(?:"[^"]+"|\w+)\s[^;]*?\bON\s+' + _IDENT, _A),
+    re.compile(r'^COMMENT\s+ON\s+(?:' + _KIND + r'|COLUMN|INDEX|TRIGGER\s+\w+\s+ON|POLICY\s+(?:"[^"]+"|\w+)\s+ON|CONSTRAINT\s+\w+\s+ON)\s+'
+               + _IDENT, _A),
+)
+_ROWS_ONLY = re.compile(
+    r'^(?:BEGIN|COMMIT|START\s+TRANSACTION|SET\s+(?:LOCAL\s+)?(?:lock_timeout|statement_timeout|search_path|timezone|ca\.\w+)\b'
+    r'|SET\s+CONSTRAINTS|SELECT|INSERT|UPDATE|DELETE|WITH|NOTIFY|ANALYZE)\b', _A)
+_WRITES_OBJECTS = re.compile(
+    r'\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP)\s+'
+    r'(?:OR\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED|CONSTRAINT|RECURSIVE|'
+    r'GLOBAL|LOCAL|TABLE|VIEW|INDEX|FUNCTION|PROCEDURE|ROUTINE|AGGREGATE|TRIGGER|EVENT|'
+    r'POLICY|RULE|SEQUENCE|TYPE|DOMAIN|SCHEMA|ROLE|USER|GROUP|EXTENSION|PUBLICATION|'
+    r'SUBSCRIPTION|DATABASE|SYSTEM|DEFAULT|STATISTICS|COLLATION|CONVERSION|CAST|OPERATOR|'
+    r'SERVER|FOREIGN|LANGUAGE|TRUSTED|TRANSFORM|TABLESPACE|TEXT|ACCESS|OWNED|LARGE)'
+    r'\b|\b(?:GRANT|REVOKE|TRUNCATE)\s', _A)
+_RELEASE_MACHINERY = re.compile(
+    r'^(?:engine_|maintenance_|fn_engine_|fn_ca_engine_|fn_ca_(?:break_window|release_freeze|installed_migration|'
+    r'migration_applier|manual_ddl|merge_window)|fn_platform_|fn_thaw_|fn_freeze_|fn_\w*maintenance)', re.ASCII)
+_FINDS_BY_PATTERN = re.compile(r'(?:\bLIKE\b|\bSIMILAR\s+TO\b|~)', _A)
+# Rows are not part of an engine release, but these rows are the engine's own switches.
+_HORSE_SETTINGS = re.compile(r'\b(?:fn_ca_horse_option_|ca_horse_)\w*', _A)
+_LINKED = re.compile(r'\bREFERENCES\s+' + _IDENT, _A)
+_TABLE_OF_PLAY = re.compile(
+    r'^(?:hands?|hand_.+|tables|table_.+|tournaments?|tournament_.+|cash_.+|lightning_.+|f06_.+|engine_.+|chip_ledger|club_members)$')
+_CATALOG = re.compile(r'\b(?:pg_proc|pg_class|pg_tables|pg_views|pg_trigger|pg_policies|information_schema)\b', _A)
+_NAMED_IN_BLOCK = re.compile(
+    r"""'\s*"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?\s*(?=['(,])"""
+    r"""|\b(?:TABLE|VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|ON|EXISTS|ONLY)\s+"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?""", _A)
+_STRUCTURE = re.compile(r'\b(?:SET\s+SCHEMA|INHERITS?|(?:ATTACH|DETACH)\s+PARTITION)\b', _A)
+_PG_TEMP = re.compile(r'\bpg_temp\s*\.', _A)
+
+
+def _surface_of(text):
+    """The names of a surface file's text, or None: then nothing more is let through."""
+    try:
+        names = json.loads(text)['names']
+    except (ValueError, KeyError, TypeError):
+        return None
+    return frozenset(names) if isinstance(names, list) and len(names) > 500 else None
+
+
+def _recorded_surface():
+    try:
+        return _surface_of((Path(__file__).resolve().parents[2] / SURFACE_FILE).read_text(encoding='utf-8'))
+    except (OSError, IndexError, UnicodeDecodeError):
+        return None
+
+
+def _statements_with_texts(text):
+    out, buf, texts, i, n = [], [], [], 0, len(text)
+
+    def push():
+        stmt = ' '.join(''.join(buf).split())
+        if stmt:
+            out.append((stmt, '\n'.join(texts)))
+        buf.clear()
+        texts.clear()
+
+    while i < n:
+        if text.startswith('--', i):
+            end = text.find('\n', i)
+            i = n if end < 0 else end
+            buf.append(' ')
+        elif text.startswith('/*', i):
+            end = text.find('*/', i + 2)
+            if end < 0:
+                return None
+            i = end + 2
+            buf.append(' ')
+        elif text[i] == "'":
+            # A quote read wrongly could hide a command: E'..' has its own escapes, U&'..' is refused.
+            before = ''.join(buf[-3:])
+            if re.search(r'U&$', before, _A):
+                return None
+            escapes = bool(re.search(r'(?:^|\W)E$', before, _A))
+            end = i + 1
+            while True:
+                if escapes:
+                    while end < n and text[end] != "'":
+                        end += 2 if text[end] == '\\' else 1
+                else:
+                    end = text.find("'", end)
+                if end < 0 or end >= n:
+                    return None
+                if text[end + 1:end + 2] != "'":
+                    break
+                if not escapes and text[end - 1] == '\\':
+                    return None
+                end += 2
+            texts.append(text[i + 1:end])
+            i = end + 1
+            buf.append(' __STR__ ')
+        elif text[i] == '$':
+            tag = _DOLLAR_TAG_RE.match(text, i)
+            if not tag:
+                buf.append('$')
+                i += 1
+                continue
+            end = text.find(tag[0], i + len(tag[0]))
+            if end < 0:
+                return None
+            texts.append(re.sub(r'--[^\n]*', ' ', text[i + len(tag[0]):end]))
+            i = end + len(tag[0])
+            buf.append(' __DOLLAR__ ')
+        elif text[i] == ';':
+            push()
+            i += 1
+        else:
+            buf.append(text[i])
+            i += 1
+    push()
+    return out
+
+
+def engine_objects_changed(text, surface):
+    """The engine's names that a migration changes; ['?'] when a statement cannot be judged."""
+    if not surface:
+        return ['?']
+    statements = _statements_with_texts(text)
+    if not statements:
+        return ['?']
+    touched, blocks, helper = set(), [], False
+
+    def judge(raw):
+        parts = raw.replace('"', '').lower().split('.')
+        schema, name = (parts[0] if len(parts) > 1 else 'public'), parts[-1]
+        if schema == 'pg_temp':
+            return
+        if schema not in ('public', 'smarter_private'):
+            touched.add('?')
+        elif name in surface or _RELEASE_MACHINERY.match(name):
+            touched.add(name)
+
+    for stmt, texts in statements:
+        if _STRUCTURE.search(stmt) or _DOMAIN_GLOBAL_FORBIDDEN_RE.search(stmt):
+            return ['?']
+        if re.match(r'DO\b', stmt, _A):
+            blocks.append(texts)
+            continue
+        if _ROWS_ONLY.match(stmt):
+            setting = _HORSE_SETTINGS.search(stmt)
+            if setting:
+                touched.add(setting[0].lower())
+            if _PG_TEMP.search(stmt):
+                blocks.append("pg_temp. '" + "' '".join(texts.split('\n')) + "'")
+            continue
+        if re.match(r'(?:GRANT|REVOKE)\b', stmt, _A):
+            named = re.search(r'\bON\s+(?:ALL\b|SCHEMA\b|(?:FUNCTION|PROCEDURE|TABLE|SEQUENCE)\s+)?(.*?)\s+(?:TO|FROM)\s', stmt, _A)
+            if not named or not named[1] or re.search(r'\bON\s+(?:ALL|SCHEMA)\b', stmt, _A):
+                return ['?']
+            for part in re.sub(r'\([^)]*\)', '', named[1]).split(','):
+                judge(part.strip())
+            continue
+        target = next((m[1] for m in (p.search(stmt) for p in _OUTSIDE_TARGETS) if m and m[1]), None)
+        if not target:
+            return ['?']
+        if re.match(r'COMMENT\s+ON\s+COLUMN\b', stmt, _A):
+            column = re.match(r'COMMENT\s+ON\s+COLUMN\s+([\w".]+)', stmt, _A)[1].split('.')
+            judge('.'.join(column[:-1]))
+            continue
+        judge(target)
+        # A new name, and a link that puts a rule on a table of play, change that table too.
+        renamed = re.search(r'\bRENAME\s+TO\s+("?\w+"?)', stmt, _A)
+        if renamed:
+            judge(renamed[1])
+        for linked in _LINKED.finditer(stmt):
+            name = linked[1].replace('"', '').lower().split('.')[-1]
+            if _TABLE_OF_PLAY.match(name):
+                touched.add(name)
+        if re.match(r'"?pg_temp"?\.', target, _A) and _WRITES_OBJECTS.search(texts):
+            helper = True
+    for block in blocks:
+        if not _WRITES_OBJECTS.search(block) and not (helper and _PG_TEMP.search(block)):
+            continue
+        if _DOMAIN_GLOBAL_FORBIDDEN_RE.search(block):
+            touched.add('?')
+        if _CATALOG.search(block) and _FINDS_BY_PATTERN.search(block):
+            touched.add('?')
+        for m in _NAMED_IN_BLOCK.finditer(block):
+            name = (m[1] or m[2]).lower()
+            if name in surface or _RELEASE_MACHINERY.match(name):
+                touched.add(name)
+    return sorted(touched)
+
+
+def _is_outside_the_engine(text, surface):
+    if re.search(r'^--\s*(?:@install-window:|SUPERSEDED BY\b)', text, re.MULTILINE | re.IGNORECASE):
+        return False
+    return not engine_objects_changed(text, surface)
+
+
+def engine_inert(text, surface=None):
     """True only when the migration is machine-verified engine-inert: an O33
     horse-option whitelist register migration, a Wave B-2 non-engine table
     migration, or a verified non-engine application domain migration (Home
     Games, Referrals, Promo Notices, Daily Digest, Hub UI, etc.) with zero
-    engine references."""
-    if not isinstance(text, str) or '\x00' in text:
+    engine references; or a migration that changes nothing the engine uses."""
+    if not isinstance(text, str) or not text.strip() or '\x00' in text:
         return False
     return (
-        _is_horse_option_register_inert(text)
+        _is_outside_the_engine(text, surface or _recorded_surface())
+        or _is_horse_option_register_inert(text)
         or _is_non_engine_table_inert(text)
         or _is_non_engine_domain_inert(text)
     )
@@ -806,7 +1052,11 @@ def inert_versions(repo, control, *others):
                 return frozenset()
         else:
             diff_candidates = None
-        if diff_candidates is not None and len(diff_candidates) <= 64:
+        try:
+            surface = _surface_of(git(repo, 'show', f'{control}:{SURFACE_FILE}'))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            surface = None
+        if diff_candidates is not None and len(diff_candidates) <= 1000:
             candidates = diff_candidates
         else:
             hits = git(repo, 'grep', '-l', '-E', '-e', INERT_HINT, control, '--', MIGRATIONS, ok=(0, 1))
@@ -852,7 +1102,7 @@ def inert_versions(repo, control, *others):
                 text = content.decode('utf-8')
             except UnicodeDecodeError:
                 continue
-            if engine_inert(text):
+            if engine_inert(text, surface):
                 found.add(version)
         if pos != len(buf):
             return frozenset()
@@ -882,13 +1132,19 @@ def inert_left_out(production, inert, certified):
     gives exactly the certified digest, or None. First tries dropping ALL held
     inert versions in O(1) (up to INERT_FULL_DROP_LIMIT, covering the standard
     case where all post-certification non-engine migrations landed after the
-    Backup dump), then falls back to partial subsets up to INERT_SUBSET_LIMIT."""
+    Backup dump), then leaves out only the newest of them (a copy taken between two installs),
+    then falls back to partial subsets up to INERT_SUBSET_LIMIT."""
     held = sorted(v for v in inert if v in production)
     if not held or len(held) > INERT_FULL_DROP_LIMIT:
         return None
     held_set = set(held)
     if digest({v: n for v, n in production.items() if v not in held_set}) == certified:
         return held
+    # The copy may already hold the older of them: leave out the newest one, two, three ...
+    for first in range(len(held) - 1, 0, -1):
+        newest = set(held[first:])
+        if digest({v: n for v, n in production.items() if v not in newest}) == certified:
+            return sorted(newest)
     if len(held) > INERT_SUBSET_LIMIT:
         return None
     for mask in range(1, (1 << len(held)) - 1):

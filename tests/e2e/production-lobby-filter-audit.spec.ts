@@ -10,6 +10,7 @@ import {
 import { readLobbyPreferenceOwner } from './support/lobbyPreferenceProof';
 import { accountAccepted, preferenceCall, requestOwner } from './support/preferenceSaveProof';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import {
   tournamentBoardScope,
@@ -957,57 +958,18 @@ async function assertLobbyControlsInsidePaint(page: Page) {
                   rect.top < face.top - 1 ||
                   rect.bottom > face.bottom + 1
               );
-              const art = getComputedStyle(button, '::before');
-              const wrongFrame = family
-                ? !art.borderImageSource.includes(
-                    'chrome-arena-controls-v1/filter-plate-opt-v1.webp'
-                  ) || art.borderImageSlice !== '0 330 fill'
-                : !getComputedStyle(button).backgroundImage.includes(
-                    'chrome-arena-controls-v1/filter-plate-opt-v1.webp'
-                  );
-              const scaleY = parseFloat(art.height) / 724;
-              const widths = art.borderImageWidth
-                .trim()
-                .split(/\s+/)
-                .map((value) =>
-                  /^0(?:\.0+)?$/.test(value)
-                    ? 0
-                    : /^\d+(?:\.\d+)?px$/.test(value)
-                      ? parseFloat(value)
-                      : NaN
-                );
-              const sides =
-                widths.length === 1
-                  ? [widths[0], widths[0], widths[0], widths[0]]
-                  : widths.length === 2
-                    ? [widths[0], widths[1], widths[0], widths[1]]
-                    : widths.length === 3
-                      ? [widths[0], widths[1], widths[2], widths[1]]
-                      : widths.length === 4
-                        ? widths
-                        : [NaN, NaN, NaN, NaN];
-              const validWidths =
-                widths.length >= 1 && widths.length <= 4 && widths.every(Number.isFinite);
-              const scaleLeft = validWidths ? sides[3] / 330 : NaN;
-              const scaleRight = validWidths ? sides[1] / 330 : NaN;
+              // The thin inset is painted on the button itself at every aspect ratio.
+              const surface = getComputedStyle(button);
+              const wrongFrame =
+                !surface.backgroundImage.includes('linear-gradient') ||
+                !surface.boxShadow.includes('inset') ||
+                !surface.boxShadow.includes('0px 2px') ||
+                !surface.boxShadow.includes('rgb(163, 178, 190)');
               const wrongPaintBounds =
-                family &&
-                (![
-                  scaleY,
-                  scaleLeft,
-                  scaleRight,
-                  parseFloat(art.left),
-                  parseFloat(art.top),
-                  parseFloat(art.width),
-                ].every(Number.isFinite) ||
-                  Math.abs(scaleY - scaleLeft) > 0.001 ||
-                  Math.abs(scaleY - scaleRight) > 0.001 ||
-                  Math.abs(parseFloat(art.left) + 49 * scaleLeft) > 1 ||
-                  Math.abs(
-                    parseFloat(art.left) + parseFloat(art.width) - 49 * scaleRight - box.width
-                  ) > 1 ||
-                  Math.abs(parseFloat(art.top) + 98 * scaleY) > 1 ||
-                  Math.abs(parseFloat(art.top) + 602 * scaleY - box.height) > 1);
+                box.height < 44 ||
+                box.width < 1 ||
+                surface.backgroundClip !== 'border-box' ||
+                parseFloat(surface.borderRadius) !== 8;
               return outside || wrongFrame || wrongPaintBounds
                 ? [{ text: label.textContent, face, outside, wrongFrame, wrongPaintBounds }]
                 : [];
@@ -1119,7 +1081,9 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
           );
         const groups = new Map<string, number[][]>();
         for (const item of actual) {
-          if (!cash && (item.pinned || item.favorite)) continue;
+          // A pinned scheduled event keeps its place on the clock (owner
+          // 2027-01-01), so its order is checked; a seat-first pin floats.
+          if (!cash && ((item.pinned && item.kind !== 'mtt') || item.favorite)) continue;
           if (type === 'ALL' && item.kind !== 'cash') return ['Unexpected Non-Cash ALL Row'];
           const row = raw.get(item.id);
           if (!row) return ['Missing Raw Row'];
@@ -1166,13 +1130,11 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
             ? number(row.big_blind) * (/^(flh|flo8)$/.test(variant(row, true)) ? 2 : 1)
             : number(row.buy_in_amount) + number(row.buy_in_fee);
           const start = Date.parse(text(row.start_time));
-          const scheduledStart =
-            type === 'SATELLITE' &&
-            (row.format_contract === 'seat-first-satellite-v1' ||
-              row.format_contract === 'spin-v1' ||
-              (row.format_contract === 'sng-v1' && number(row.max_players) === 2))
-              ? Infinity
-              : Date.parse(text(row.start_time));
+          const scheduledStart = ['spin-v1', 'sng-v1', 'seat-first-satellite-v1'].includes(
+            text(row.format_contract)
+          )
+            ? Infinity
+            : Date.parse(text(row.start_time));
           const phase = lateOpen(row)
             ? 0
             : ['REGISTERING', 'OPEN', 'PENDING'].includes(text(row.status).toUpperCase())
@@ -1181,21 +1143,28 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
                 : 2
               : 3;
           const state = text(row.status).toUpperCase();
-          const statusRank = [
-            'REGISTERING',
-            'OPEN',
-            'PENDING',
-            'ANNOUNCED',
-            'LATE_REG',
-            'LATE_REGISTRATION',
-          ].includes(state)
-            ? 0
-            : ['RUNNING', 'IN_PROGRESS', 'BAGGED'].includes(state)
-              ? 1
-              : 2;
           const enterable =
-            ['ANNOUNCED', 'REGISTERING', 'STARTING_SOON'].includes(state) ||
+            ['ANNOUNCED', 'REGISTERING', 'STARTING_SOON', 'OPEN', 'PENDING'].includes(state) ||
             (['RUNNING', 'LATE_REG', 'LATE_REGISTRATION'].includes(state) && lateOpen(row));
+          /* The one start order of every tournament list (owner 2027-01-01,
+             src/lib/tournamentStartOrder.ts): late registration open on top,
+             then scheduled events strictly by start time, then games with no
+             start time (cheapest first), then events nobody can enter. Ties
+             are by name and id, which this numeric check does not read. */
+          const seatFirst = ['spin-v1', 'sng-v1', 'seat-first-satellite-v1'].includes(
+            text(row.format_contract)
+          );
+          const startOrderRank = lateOpen(row)
+            ? 0
+            : ['COMPLETED', 'CANCELLED', 'CANCELED', 'FAILED'].includes(state)
+              ? 4
+              : !enterable
+                ? 3
+                : seatFirst || !Number.isFinite(scheduledStart)
+                  ? 2
+                  : 1;
+          const startOrder =
+            startOrderRank === 2 ? [startOrderRank, price] : [startOrderRank, scheduledStart];
           const statusValue =
             (
               {
@@ -1216,17 +1185,15 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
               ? [clusterPlayers]
               : effective === 'phase'
                 ? [phase, start]
-                : effective === 'tournament-recommended'
-                  ? [statusRank, start, -price, -clusterPlayers]
-                  : effective === 'starting_soon'
-                    ? [enterable ? 0 : 1, scheduledStart, -price, -clusterPlayers]
-                    : [
-                        effective === 'players'
-                          ? -clusterPlayers
-                          : effective === 'stakes_high'
-                            ? -price
-                            : price,
-                      ];
+                : effective === 'tournament-recommended' || effective === 'starting_soon'
+                  ? startOrder
+                  : [
+                      effective === 'players'
+                        ? -clusterPlayers
+                        : effective === 'stakes_high'
+                          ? -price
+                          : price,
+                    ];
           const values = groups.get(group) || [];
           values.push(type === 'ALL' ? [Number(clusterPlayers === 0), ...value] : value);
           groups.set(group, values);
@@ -1616,6 +1583,7 @@ async function setup(page: Page) {
     throw new Error('Configured public client and isolated account authentication are required');
   const client = createClient(supabaseUrl, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createPasswordGrantFetch() },
   });
   const login = await client.auth.signInWithPassword({
     email: process.env.SP_EMAIL!,

@@ -1063,6 +1063,76 @@ describe('LiveHorseDecisionWorkerClient', () => {
     await expect(pending).rejects.toThrow('invalid policy receipt');
     expect(client.status().phase).toBe('ready');
   });
+  it.each(['fast', 'deep'] as const)(
+    'hands the live check the record of the same %s reply: a call after a fold nobody raised is refused',
+    async (lane) => {
+      const ask = async (rt: readonly string[] | undefined) => {
+        const worker = new FakeWorker();
+        const client = new LiveHorseDecisionWorkerClient({ workerFactory: () => worker });
+        worker.emitMessage(ready);
+        const input = snapshot('nut-rule-call');
+        const card = (rank: string, suit: string) => ({ rank, suit }) as never;
+        Object.assign(input.player, {
+          stack: 1000,
+          bet: 0,
+          cards: [
+            card('K', 'spades'),
+            card('Q', 'diamonds'),
+            card('9', 'clubs'),
+            card('8', 'clubs'),
+          ],
+        });
+        Object.assign(input.gameState, {
+          gameVariant: 'plo4',
+          gameMode: 'cash',
+          stage: 'turn',
+          communityCards: [
+            card('K', 'hearts'),
+            card('Q', 'spades'),
+            card('7', 'diamonds'),
+            card('2', 'clubs'),
+          ],
+          pot: 150,
+          currentBet: 50,
+          toCall: 50,
+          legalActions: ['fold', 'call', 'raise', 'all_in'],
+        });
+        input.decisionKey = buildHorseDecisionKey(input);
+        const pending =
+          lane === 'fast'
+            ? client.decideFast(input)
+            : client.decideDeep({ ...input, rngBefore: 11, deepEquity: 6 });
+        const graph = new HorsePolicyGraph(() => 0);
+        let decision: FastHorseDecisionResult['decision'] | null = null;
+        for (const node of HORSE_POLICY_ORDER) {
+          const entered =
+            HORSE_POLICY_ORDER.indexOf(node) < HORSE_POLICY_ORDER.indexOf('wager_rules');
+          decision = graph.run(node, decision, () => ({
+            decision: entered
+              ? { action: 'fold', thinkTime: 0 }
+              : { action: 'call', amount: 50, thinkTime: 0 },
+          })).decision;
+        }
+        const reply = {
+          ...fastResult(1, 'nut-rule-call'),
+          decision: graph.finish(decision!),
+          ...(rt ? { decisionRecord: { r: 'reference', rt } } : {}),
+        };
+        worker.emitMessage(
+          (lane === 'fast' ? reply : { ...reply, type: 'DEEP_RESULT' }) as FastHorseDecisionResult
+        );
+        return pending.then(
+          (r) => r.decision.action,
+          (e) => String(e.message)
+        );
+      };
+      expect(await ask(['rule:wager_rules.omaha_owner_ruled_final:fold>call'])).toContain(
+        'invalid policy receipt: policy_graph'
+      );
+      expect(await ask(undefined)).toBe('call');
+      expect(await ask(['rule:wager_rules.omaha_draw_rules:fold>raise'])).toBe('call');
+    }
+  );
   it('refuses a Phase 7 receipt whose evidence is not bound to the request it answers', async () => {
     // A real, structurally valid utility receipt computed for another table.
     const { hero, state } = jointPolicyFixture('nlh', 1, 'tournament', 'river');

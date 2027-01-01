@@ -46,9 +46,11 @@ import { loadTable } from '../services/supabase/tables.js';
 import { processHandPostCommitObligations } from '../services/supabase/handProjection.js';
 import { lightningAnchorTimeBanks } from '../services/supabase/lightningAnchor.js';
 import { isUuid } from './LightningRpc.js';
+import { keepUnsettledLightningHand, lightningSettleRequest } from './LightningUnsettledHand.js';
 import { countStoredHandMemoryDomain } from '../services/supabase/handMemoryDomainSignal.js';
 import { opponentHudOnAcceptedHand } from '../services/OpponentHudStore.js';
 import { playerHudOnAcceptedHand } from '../services/playerHud/PlayerHudFormatStore.js';
+import { allocatePooledCashHandNumber } from '../engine/CashHandNumberPool.js';
 import { integrityFeed } from '../integrity/IntegrityFeed.js';
 import type { HandHistoryRow } from '../integrity/HandEventAdapter.js';
 
@@ -159,6 +161,14 @@ export interface LightningHandBackend {
     /** The chips the folder has put in this hand's pot (p_committed). */
     committed: number
   ): Promise<LightningCallOutcome<null>>;
+  /**
+   * A finished hand whose settlement was refused or never answered: its result is stored privately so it can still
+   * be settled exactly (LightningUnsettledHand). Never awaited by the hand.
+   */
+  keepUnsettled?(
+    args: Omit<LightningSettleArgs, 'leaseInstance' | 'leaseGeneration'>,
+    outcome: string
+  ): Promise<boolean>;
   settle(args: LightningSettleArgs): Promise<
     LightningCallOutcome<{
       handHistoryId: string;
@@ -372,6 +382,14 @@ export function ingestAcceptedLightningHandForIntegrity(
 /** The production backend. */
 export function createSupabaseLightningHandBackend(): LightningHandBackend {
   const hostClubIds = new Map<string, string | null>();
+  const HOST_RULES_TTL_MS = 30_000;
+  const HOST_RULES_STALE_GRACE_MS = 300_000;
+  const hostRulesCache = new Map<string, { rules: LightningHostRules; fetchedAtMs: number }>();
+  const hostRulesInFlight = new Map<string, Promise<LightningHostRules>>();
+  const isTransientHostRulesError = (err: unknown): boolean =>
+    /supabase_timeout|ECONNRESET|UND_ERR_SOCKET|fetch failed|socket hang up|502|503|504|PGRST002|57014/i.test(
+      err instanceof Error ? err.message : String(err ?? '')
+    );
   return bindCashCriticalDbScopeMethods({
     async beginDealing(instanceId, dealWindowMs, now) {
       const out = await okCall('fn_lightning_instance_begin_dealing', {
@@ -385,6 +403,14 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
     },
 
     async nextHandNumber() {
+      try {
+        const pooled = await allocatePooledCashHandNumber();
+        if (pooled !== null && Number.isSafeInteger(pooled) && pooled >= 1000000) {
+          return pooled;
+        }
+      } catch {
+        // Fall through to single-hand RPC allocation.
+      }
       const { data, error } = await supabase.rpc('fn_next_hand_number');
       if (error) throw new Error(`fn_next_hand_number failed: ${error.message}`);
       const canonical =
@@ -415,20 +441,75 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
     },
 
     async loadHostRules(hostTableId) {
-      // The same rule row the physical engine deals from (loadTable), with
-      // the club rake defaults refreshRakeConfig reads beside it. Those ride
-      // loadTable's own club embed (2026-10-26): one round trip, not two.
-      const table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
-      const clubId =
-        typeof table.club_id === 'string' && table.club_id.trim() ? table.club_id.trim() : null;
-      hostClubIds.delete(hostTableId);
-      hostClubIds.set(hostTableId, clubId);
-      while (hostClubIds.size > 1_024) {
-        const oldest = hostClubIds.keys().next().value;
-        if (oldest === undefined) break;
-        hostClubIds.delete(oldest);
+      const now = Date.now();
+      const cached = hostRulesCache.get(hostTableId);
+      if (cached && now - cached.fetchedAtMs < HOST_RULES_TTL_MS) {
+        return { ...cached.rules };
       }
-      return { ...table, club_rake_defaults: table.club_id ? table.club_rake_defaults : null };
+      let inflight = hostRulesInFlight.get(hostTableId);
+      if (!inflight) {
+        inflight = (async (): Promise<LightningHostRules> => {
+          // The same rule row the physical engine deals from (loadTable), with
+          // the club rake defaults refreshRakeConfig reads beside it. Those ride
+          // loadTable's own club embed (2026-10-26): one round trip, not two.
+          let table: LightningHostRules;
+          try {
+            table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
+          } catch (firstErr) {
+            if (isTransientHostRulesError(firstErr)) {
+              try {
+                table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
+              } catch (retryErr) {
+                if (
+                  cached &&
+                  Date.now() - cached.fetchedAtMs < HOST_RULES_STALE_GRACE_MS &&
+                  isTransientHostRulesError(retryErr)
+                ) {
+                  console.warn(
+                    `[LightningHandBackend] serving cached host rules for ${hostTableId} after transient read error: ${
+                      retryErr instanceof Error ? retryErr.message : String(retryErr)
+                    }`
+                  );
+                  return { ...cached.rules };
+                }
+                throw retryErr;
+              }
+            } else {
+              throw firstErr;
+            }
+          }
+          const clubId =
+            typeof table.club_id === 'string' && table.club_id.trim() ? table.club_id.trim() : null;
+          hostClubIds.delete(hostTableId);
+          hostClubIds.set(hostTableId, clubId);
+          while (hostClubIds.size > 1_024) {
+            const oldest = hostClubIds.keys().next().value;
+            if (oldest === undefined) break;
+            hostClubIds.delete(oldest);
+          }
+          const resolved: LightningHostRules = {
+            ...table,
+            club_rake_defaults: table.club_id ? table.club_rake_defaults : null,
+          };
+          hostRulesCache.delete(hostTableId);
+          hostRulesCache.set(hostTableId, { rules: resolved, fetchedAtMs: Date.now() });
+          while (hostRulesCache.size > 1_024) {
+            const oldest = hostRulesCache.keys().next().value;
+            if (oldest === undefined) break;
+            hostRulesCache.delete(oldest);
+          }
+          return { ...resolved };
+        })();
+        hostRulesInFlight.set(hostTableId, inflight);
+        void inflight
+          .finally(() => {
+            if (hostRulesInFlight.get(hostTableId) === inflight) {
+              hostRulesInFlight.delete(hostTableId);
+            }
+          })
+          .catch(() => undefined);
+      }
+      return { ...(await inflight) };
     },
 
     async insertHoleCards(hostTableId, handNumber, rows) {
@@ -489,17 +570,7 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
         p_host_table_id: a.hostTableId,
         p_lease_instance: a.leaseInstance,
         p_lease_generation: a.leaseGeneration,
-        p_results: a.results.map((r) => ({
-          player_id: r.playerId,
-          stack_after: r.stackAfter,
-          contributed: r.contributed,
-          won: r.won,
-          fold_type: r.foldType,
-          showed: r.showed,
-        })),
-        p_rake: a.rake,
-        p_bbj: a.bbj,
-        p_hand_row: a.handRow,
+        ...lightningSettleRequest(a),
       });
       if (!out.ok) return out;
       const id = out.value.hand_history_id;
@@ -549,6 +620,8 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
       };
     },
 
+    keepUnsettled: (a, outcome) => keepUnsettledLightningHand(a, outcome),
+
     async postCommit(handHistoryId, options) {
       const out = await processHandPostCommitObligations(handHistoryId, options);
       if (out.ok === true) return { ok: true };
@@ -568,6 +641,9 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
 
     async oldestPendingPostCommit(hostTableId) {
       // The partial index idx_hand_atomic_commits_post_commit_pending.
+      // Throw on a read error so null unambiguously means the table has zero
+      // pending post-commit envelopes (never confuse an unreadable table with
+      // an empty queue, nor an empty queue with a stalled table).
       const { data, error } = await supabase
         .from('hand_atomic_commits')
         .select('hand_id,hand_number,committed_at')
@@ -577,8 +653,8 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
         .order('hand_number', { ascending: true })
         .limit(1)
         .maybeSingle();
-      if (error || !data || !isUuid(data.hand_id) || !Number.isSafeInteger(data.hand_number))
-        return null;
+      if (error) throw new Error(`oldestPendingPostCommit failed: ${error.message}`);
+      if (!data || !isUuid(data.hand_id) || !Number.isSafeInteger(data.hand_number)) return null;
       return {
         handId: data.hand_id,
         handNumber: data.hand_number,

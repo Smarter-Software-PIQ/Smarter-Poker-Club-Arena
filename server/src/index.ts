@@ -115,6 +115,7 @@ import { HorseSessionRotator } from './services/HorseSessionRotator.js';
 import { StableHandExecutor } from './services/StableHandExecutor.js';
 import { registerLeadershipShutdownHandler } from './services/leadership.js';
 import {
+  engineAlertIsOpen,
   persistEngineAlertsBeforeExit,
   raiseEngineAlert,
   resolveEngineAlert,
@@ -123,13 +124,14 @@ import {
   persistOpponentHudBeforeExit,
   setOpponentHudAlertSink,
 } from './services/OpponentHudStore.js';
+import { flushHorseDecisionRecordsBeforeShutdown } from './services/HorseDecisionRecords.js';
 import { persistPlayerHudBeforeExit } from './services/playerHud/PlayerHudFormatStore.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
 import {
   backgroundDatabaseBulkhead,
   serviceReadBulkhead,
 } from './services/supabase/backgroundDatabaseBulkhead.js';
-import { stopF06LaneSession } from './services/lightningLaneSession.js';
+import { stopF06LaneSession, stopMoneyLaneSession } from './services/lightningLaneSession.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -355,16 +357,18 @@ setHorseHandReceiptsAlertSink({
 });
 // OPPONENT HUD (2026-11-20): opponent-profile failures, late profiles and reconciliation drift reach Production Alerts
 // (engine_alerts -> operational_alert_events; page false, never a phone) through this main-process sink.
-setOpponentHudAlertSink((name, firing, summary) =>
-  firing
-    ? void raiseEngineAlert({
-        alertname: name,
-        severity: 'warning',
-        component: 'opponent-hud',
-        summary,
-        page: false,
-      })
-    : void resolveEngineAlert(name, 'opponent-hud', summary)
+setOpponentHudAlertSink(
+  (name, firing, summary) =>
+    firing
+      ? void raiseEngineAlert({
+          alertname: name,
+          severity: 'warning',
+          component: 'opponent-hud',
+          summary,
+          page: false,
+        })
+      : void resolveEngineAlert(name, 'opponent-hud', summary),
+  (name) => engineAlertIsOpen(name, 'opponent-hud')
 );
 
 /**
@@ -748,6 +752,7 @@ async function performShutdown(): Promise<void> {
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
     beginShutdownStep('f06 lane session', () => stopF06LaneSession()),
+    beginShutdownStep('money lane session', () => stopMoneyLaneSession()),
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
     beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),
@@ -780,6 +785,9 @@ async function performShutdown(): Promise<void> {
     // save the changed profiles before exit (bounded; never throws; nothing while the option is off). At a cutover
     // the successor's sync point is already past these hands, so this save is what keeps them.
     await persistOpponentHudBeforeExit();
+    // HORSE DECISION RECORDS (2026-12-29): flush or spill any 0-15 queued in-memory decision records before exit
+    // so 3-hour cutovers drop zero rows (bounded by 2 s; never throws).
+    await flushHorseDecisionRecordsBeforeShutdown(2_000);
     // THE SMARTER HUD (lane ENGINE-INTEGRATE): the player HUD's format and versus profiles and its batched usage and
     // trial counts are saved the same way (bounded by its own deadline; never throws; with the runtime setting
     // playerHud.rollout at 0, or the env PLAYER_VIP_HUD=off as a hard off, no store exists and this returns at once).

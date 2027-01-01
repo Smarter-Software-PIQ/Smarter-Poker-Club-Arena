@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHoldemTournamentRaiseDefence.ts",
+  "rules": {
+    "COMMIT_BEHIND_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "COMMIT_RAISE_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "PRICE_CENTRES": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate",
+    "READ_SCALE_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

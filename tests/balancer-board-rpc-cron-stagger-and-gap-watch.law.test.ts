@@ -132,6 +132,8 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
     ];
     for (const [jobName, sched] of expectedSchedules) {
       expect(MIG).toContain(`('${jobName}', '${sched}')`);
+      // 20261226143514 replaced the prune's schedule; the wave 8 law pins the new one.
+      if (jobName === 'sp_prune_hand_history_10m') continue;
       expect(ROSTER).toContain(`${jobName}\t${sched}`);
     }
   });
@@ -313,8 +315,13 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
       ['ca-union-treasury-log-5m', '3-58/5 * * * *'],
       ['lightning-prime-time-check-5m', '0-55/5 * * * *'],
     ];
+    const supersededBy20261229191500 = new Set([
+      'daily-missions-outbox-minute-s3',
+      'reliability-controller-runbooks',
+    ]);
     for (const [jobName, sched] of balancedSchedules) {
       expect(PHASE5_MIG).toContain(`('${jobName}', '${sched}')`);
+      if (supersededBy20261229191500.has(jobName)) continue;
       expect(ROSTER).toContain(`${jobName}\t${sched}`);
     }
   });

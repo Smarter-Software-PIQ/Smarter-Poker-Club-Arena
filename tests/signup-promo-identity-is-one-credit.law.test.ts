@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 // Transaction behavior is proved by the real PostgreSQL migration and the
 // current credit-owner block. This contract keeps that proof wired to CI.
-const workflow = readFileSync('.github/workflows/promo-play-through.yml', 'utf8');
+const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 const native = readFileSync('scripts/ci/test-signup-promo-identity.py', 'utf8');
 
 describe('signup promo identity is enforced by its credit transaction', () => {

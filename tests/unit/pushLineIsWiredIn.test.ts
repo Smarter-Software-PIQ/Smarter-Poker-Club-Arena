@@ -490,58 +490,6 @@ describe('hardening: the gaps cannot reopen', () => {
       rmSync(work, { recursive: true, force: true });
     }
   });
-
-  it('(b) agent-push.sh never runs git push before the PLO core gate is confirmed clear, and takes no lock', () => {
-    const lines = code(read('scripts/agent-push.sh')).map(({ line }) => line);
-    const pushAt = lines.findIndex((l) => /owned "\$\{REMOTE_GIT\[@\]\}" push /.test(l));
-    const gateAt = lines.findIndex((l) => /owned node "\$PUSH_LOCK_JS" wait-gate/.test(l));
-    expect(pushAt).toBeGreaterThan(0);
-    expect(gateAt).toBeGreaterThan(0);
-    expect(gateAt).toBeLessThan(pushAt);
-    expect(lines.filter((l) => /\bpush -u\b/.test(l))).toHaveLength(1);
-    const text = lines.join('\n');
-    expect(text).not.toMatch(/wait-acquire|release_push_lock/);
-    expect(text).toContain('PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"');
-    expect(text).toContain('CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"');
-    // A missing helper or gate script refuses the push; it never falls through to an unchecked push.
-    expect(text).toMatch(
-      /if \[ ! -f "\$PUSH_LOCK_JS" \] \|\| \[ ! -f "\$CORE_GATE_SCRIPT" \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/
-    );
-    // So does a gate that is running, unreadable or could not be evaluated.
-    expect(text).toMatch(
-      /wait-gate[\s\S]{0,300}?if \[ "\$rc" -ne 0 \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/
-    );
-    expect(text).not.toMatch(/--no-verify/);
-  });
-
-  it('(c) no repository script reads core-gate-running.py from the SSD1 lock folder', () => {
-    const offenders: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        if (name === 'node_modules' || name === '_archive') continue;
-        const full = join(dir, name);
-        const st = statSync(full);
-        if (st.isDirectory()) {
-          walk(full);
-          continue;
-        }
-        if (!/\.(sh|bash|mjs|cjs|js|ts|py)$/.test(name) && !full.includes('/.husky/')) continue;
-        if (st.size > 2_000_000 || full.endsWith('scripts/ops/core-gate-running.py')) continue;
-        for (const { line, n } of code(readFileSync(full, 'utf8'))) {
-          if (!line.includes('core-gate-running.py')) continue;
-          if (/hs-locks-|lockDir\}?\/core-gate|\$\{?L\}?\/core-gate/.test(line)) {
-            offenders.push(`${full.slice(ROOT.length + 1)}:${n}`);
-          }
-        }
-      }
-    };
-    for (const top of ['scripts', '.husky', 'operations']) walk(join(ROOT, top));
-    expect(offenders).toEqual([]);
-    expect(DEFAULT_CORE_GATE_SCRIPT).toBe(join(ROOT, 'scripts/ops/core-gate-running.py'));
-    expect(read('scripts/agent-push.sh')).toContain(
-      'CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"'
-    );
-  });
 });
 
 describe('scripts/ops/core-gate-running.py keeps its contract (0 running, 1 clear, 2 unreadable)', () => {

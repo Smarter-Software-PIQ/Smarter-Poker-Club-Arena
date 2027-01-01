@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetPeoplePrior.ts",
+  "rules": {
+    "OMAHA_PEOPLE_PRIOR_MAX": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_PEOPLE_PRIOR_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

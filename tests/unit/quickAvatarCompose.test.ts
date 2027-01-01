@@ -40,9 +40,10 @@ describe('composeQuickAvatar', () => {
     expect(composeQuickAvatar('♠', '#3b82f6').length).toBeLessThan(1024);
   });
 
-  it('carries the chosen background into the markup', () => {
+  it('colors the chosen glyph without a background', () => {
     const svg = decodeURIComponent(composeQuickAvatar('♠', '#22c55e').split(',')[1]);
-    expect(svg).toContain('#22c55e');
+    expect(svg).toContain('fill="#22c55e"');
+    expect(svg).not.toContain('<rect');
     expect(svg).toContain('♠');
   });
 

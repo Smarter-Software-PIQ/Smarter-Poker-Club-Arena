@@ -140,3 +140,26 @@
   outline: 2px solid #9ee3ff;
   outline-offset: 2px;
 }
+
+.emoji-picker-overlay {
+  display: grid;
+  place-items: center;
+  background: rgb(1 8 18 / 66%);
+}
+.emoji-picker-overlay .emoji-picker {
+  position: relative;
+  box-sizing: border-box;
+  width: min(340px, 96vw);
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+.emoji-picker-overlay .emoji-picker__grid {
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+}
+.emoji-picker-overlay .emoji-picker__close {
+  width: 100%;
+  min-height: 44px;
+  color: var(--sd-ice);
+  background: #102943;
+  border: 1px solid #6598c4;
+}

@@ -81,6 +81,12 @@ on:
 
 permissions: {}
 
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   detect:
     if: (github.event_name != 'workflow_dispatch' || (inputs.request_engine_release && !inputs.request_database_break && github.ref == 'refs/heads/main')) && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'repository_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after keep-serving '))) && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')))
@@ -114,6 +120,9 @@ jobs:
       # and silently strand that SHA. Every main push enters this read-only
       # detector; only the exact tree comparison may suppress the signal.
       - name: Checkout the exact protected-main push
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
@@ -128,6 +137,23 @@ jobs:
           # Admission needs only these working-tree files. Historical policy,
           # source witnesses and server-tree selection still read full Git objects.
           # Avoid hydrating unrelated client/assets before the bounded reservation.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/read-engine-prequalification.py
+            /scripts/release/three-hourly-readiness.py
+            /server/scripts/engine-release-seal.py
+            /server/standby/standby-owners.sql
+            /server/release/owner-maintenance-windows.json
+            /server/release/activation-floor.json
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/read-engine-prequalification.py
@@ -811,6 +837,17 @@ jobs:
       contents: read
     steps:
       - name: Checkout protected main
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.detect.outputs.window_sha || github.sha }}
+          fetch-depth: 0
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.window_sha || github.sha }}
@@ -862,7 +899,7 @@ jobs:
     if: (needs.detect.outputs.admission_allowed == 'true' && (needs.detect.outputs.release_required == 'true' || needs.detect.outputs.daily_preparation == 'true')) && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
-    timeout-minutes: 4
+    timeout-minutes: 14
     permissions:
       actions: read
       contents: read
@@ -872,8 +909,26 @@ jobs:
       send: ${{ steps.freeze.outputs.send }}
       control: ${{ steps.freeze.outputs.control }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
         if: needs.detect.outputs.daily_preparation == 'true' || needs.detect.outputs.owner_window_id != ''
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.detect.outputs.protected_sha }}
+          fetch-depth: 0
+          sparse-checkout: |
+            scripts/ci
+            scripts/release
+            scripts/release
+            server/scripts
+            server/standby
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: (needs.detect.outputs.daily_preparation == 'true' || needs.detect.outputs.owner_window_id != '') && steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
           fetch-depth: 0
@@ -1232,7 +1287,22 @@ jobs:
       nonce: ${{ steps.intent.outputs.nonce }}
       dispatch_body: ${{ steps.intent.outputs.dispatch_body }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.detect.outputs.protected_sha }}
+          sparse-checkout: |
+            scripts/release/next-candidate-after-cycle.py
+            scripts/ci/dispatch-intent.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
           sparse-checkout: |
@@ -1583,7 +1653,25 @@ jobs:
       next: ${{ steps.look.outputs.next }}
       reason: ${{ steps.look.outputs.reason }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.detect.outputs.protected_sha }}
+          sparse-checkout: |
+            scripts/release/next-election-keeper.py
+            scripts/release/cycle-without-outcome.py
+            scripts/release/backup-step-helpers.py
+            scripts/release/gh-retry.sh
+            server/src/maintenance/maintenanceSchedulePolicy.json
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
           sparse-checkout: |
@@ -1760,13 +1848,26 @@ jobs:
     name: Record The Cycle Outcome And Fail On A Repeated Refusal
     needs: [detect, selection, cycle-look-back]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            scripts/ci
+            scripts/release
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
             scripts/ci
@@ -1910,6 +2011,31 @@ jobs:
       dispatch_body: ${{ steps.evaluate.outputs.dispatch_body }}
     steps:
       - name: Checkout protected readiness and intent helpers
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: true
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/dispatch-intent.mjs
+            /scripts/ci/read-engine-prequalification.py
+            /scripts/release/backup-step-helpers.py
+            /scripts/release/gh-retry.sh
+            /scripts/release/three-hourly-readiness.py
+            /server/scripts/engine-release-installed-migrations.py
+            /server/standby/schema-evidence.py
+            /server/standby/standby-owners.sql
+            /server/release/owner-maintenance-windows.json
+            /server/release/activation-floor.json
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}

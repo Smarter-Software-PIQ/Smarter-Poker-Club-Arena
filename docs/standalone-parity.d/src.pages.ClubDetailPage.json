@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/ClubDetailPage.tsx",
+  "why": "Games of a union club are created on the union screens. Kings Club has its own picture.",
+  "standaloneGets": "More: a Create Table button on the club.",
+  "asks": {
+    "Number(club?.clubId) === SHARK_CLUB_ID": 1,
+    "isInUnion": 1
+  }
+}

@@ -1,16 +1,16 @@
 ---
 group: Hold'em
-options:
-  [holdemTournamentReraisedOpenerIsPricedBySize, holdemTournamentReraisedOpenerIsPricedByHandClass]
+options: [holdemTournamentReraisedOpenerAllInIsRobustlyPriced]
 guards:
   [
-    aHoldemTournamentReraisedOpenerIsPricedBySize.law.test.ts,
+    aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts,
     aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts,
   ]
 ---
 
-### holdemTournamentReraisedOpenerIsPricedBySize (lane lead-23 reraise22, lead-24 reraise22b, 2026-12-18/20): the re-raised opener priced a limp-re-raise, replaced strong 4-bets and over-predicted its call
+### Retired option (lane lead-23 reraise22, lead-24 reraise22b, 2026-12-18/20): the re-raised opener priced a limp-re-raise, replaced strong 4-bets and over-predicted its call
 
+- The option was `holdemTournamentReraisedOpenerIsPricedBySize`. It was default OFF, had no switch row, and was retired on 2026-12-28; what it taught is kept here.
 - Symptom: `holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer` (#13561) was graded once on Dec 17 hands: NOT MET on scope (hand 721d1ef3 seat 3: a limper re-raised the Horse's isolation raise and the option priced it) and on realisation (calls returned 0.849 +/- 0.617 bb less than predicted, n 1,228). Its chips were positive (+1.287 +/- 0.216, n 3,074), but its replacement of non-all-in 4-bets with aces, kings, queens and ace-king by a call lost -6.1 +/- 2.2 bb each (n 182, two days).
 - Why and how (lane records `reraise22/WHY.md`, `reraise22/DROP.md`, `reraise22b/BARS-AMEND-2.md`):
   1. Scope: the node test counted raises and then read `preflopRoles()`, a map keyed by seat; a limper who re-raises has his limp overwritten, so a limp-re-raise looked like a re-raise of an open.

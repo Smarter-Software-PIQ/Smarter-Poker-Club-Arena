@@ -1,0 +1,3 @@
+# tests/dec26-post-commit-deadlock-sweep-summary-dueat.law.test.ts
+
+`fn_ca_hand_post_commit_with_f06_receipt` acquires `fn_ca_f06_share_table_lane` before `fn_ca_process_hand_post_commit_obligations` so commit and post-commit share one lock order; `sp_ca_promo_profit_hourly_sweep` evaluates signatures and fee-table probes only inside its budget-bounded loop; `ca_merged_migration_install_due_at` defers late-window merges within 15 minutes of an O21 deferral; and `ca_owner_money_incident_line` matches `financial_alerts` by exact `financial_alert_id` (then `table_id` and `severity`) before nearest timestamp.

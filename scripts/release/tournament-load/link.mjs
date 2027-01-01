@@ -8,6 +8,10 @@
  * passed every gate. This forwards /rest/v1 to a local PostgREST and holds each
  * call for the round trip, half on the way in and half on the way out.
  *
+ * SIGUSR2 plays the gateway stall of December 25, 9:49:50 PM Central: for 12
+ * seconds the database answers everything and every third answer is lost on the
+ * way back. It arrives after the engine's 15 second deadline, as they did then.
+ *
  * Usage: link.mjs <listen port> <postgrest url> <round trip ms>
  */
 import http from 'node:http';
@@ -22,6 +26,19 @@ if (!Number.isInteger(port) || !Number.isFinite(roundTrip) || roundTrip < 0) {
 }
 const PREFIX = '/rest/v1';
 const agent = new http.Agent({ keepAlive: true, maxSockets: 256 });
+const STALL_MS = 12_000;
+const LOST_MS = 20_000;
+let stallEndsAt = 0;
+let answers = 0;
+let lost = 0;
+process.on('SIGUSR2', () => {
+  stallEndsAt = Date.now() + STALL_MS;
+  answers = 0;
+  lost = 0;
+  setTimeout(() => console.log(`stall over: ${lost} of ${answers} answers lost`), STALL_MS);
+  console.log('stall: every third answer is lost');
+});
+const isLost = () => Date.now() < stallEndsAt && ++answers % 3 === 0 && ++lost > 0;
 const travel = () => new Promise((resolve) => setTimeout(resolve, roundTrip / 2));
 
 async function read(stream) {
@@ -62,6 +79,8 @@ http
       await travel();
       const { reply, data } = await ask(req, body);
       await travel();
+      if (isLost()) await new Promise((resolve) => setTimeout(resolve, LOST_MS));
+      if (res.destroyed) return;
       res.writeHead(reply.statusCode, reply.headers).end(data);
     } catch (error) {
       if (!res.headersSent) res.writeHead(502);

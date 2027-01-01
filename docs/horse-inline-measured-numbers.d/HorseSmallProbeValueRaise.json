@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseSmallProbeValueRaise.ts",
+  "rules": {
+    "SMALL_PROBE_SUPER_FOLDER_FOLD_RATE": "verified shared-memory foldToBet ceiling (0.68) at or above which super-folding destroys thin value-raise EV relative to calling",
+    "SMALL_PROBE_MIN_EV_GAIN_SHARE": "minimum EV advantage (0.015 of pot after call) required for a priced value raise over a flat-call",
+    "SMALL_PROBE_TURN_REDRAW_MIN_SHARE": "minimum unseen river nut-redraw share (0.08, ~4 clean outs) required for an unpaired turn PLO nut straight to value-raise a probe",
+    "SMALL_PROBE_NLH_DEFAULT_FOLD_PRIOR": "fallback 2-card NLH fold-to-bet prior bound (0.46) used only when peopleAverageOf returns null",
+    "SMALL_PROBE_OMAHA_DEFAULT_FOLD_PRIOR": "fallback 4/5-card PLO fold-to-bet prior bound (0.42) used only when peopleAverageOf returns null"
+  }
+}

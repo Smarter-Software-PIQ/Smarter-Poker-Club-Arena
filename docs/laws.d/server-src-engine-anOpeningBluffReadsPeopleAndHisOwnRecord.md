@@ -1,0 +1,3 @@
+# server/src/engine/anOpeningBluffReadsPeopleAndHisOwnRecord.law.test.ts
+
+With holdemOpeningBluffIsPriced on (default OFF), a heads-up no-limit hold'em cash bluff is never priced on the bare equilibrium anchor: his fold is people's measured fold for the line and size, then his own lifetime record of that size, and the bet must clear the check by the error of that fold and by the equity people's raises take away. On real turn nodes after a flop wager an unread opponent and one who has never folded a turn bet are not bluffed, and one who folds nearly every turn bet is, at one action on every seed; the option is in both HUD consumer lists, so his record reaches the decision; and people's raise share is a probability, highest against a lead into the flop bettor.

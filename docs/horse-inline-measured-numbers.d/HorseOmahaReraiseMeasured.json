@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseOmahaReraiseMeasured.ts",
+  "measured": {
+    "OMAHA_ACES_RERAISE_CELLS": {
+      "whose": "pooled",
+      "measures": "The aces cell and its grades in real chips (the bound is part of the measurement).",
+      "populations": "untested"
+    },
+    "OMAHA_RERAISE_RANGE_CELLS": {
+      "whose": "pooled",
+      "measures": "The cell of the measured re-raise range for hands that are not aces, in real chips.",
+      "populations": "untested"
+    }
+  }
+}

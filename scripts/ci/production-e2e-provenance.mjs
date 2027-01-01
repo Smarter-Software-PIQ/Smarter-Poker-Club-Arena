@@ -210,7 +210,26 @@ export function classifyTrustedLineage(live, here, evidence) {
  *                straddled the switch; it is a non-verdict, not a red.
  * Anything else - a rollback, an off-lineage SHA, an unreadable document -
  * still throws, because those are the states worth waking somebody for.
+ *
+ * A LATER RELEASE THAT CARRIES THE SAME PRODUCT ENDS NOTHING (2026-12-26).
+ * Every merge republishes, whatever it changed, and the client job runs about
+ * 65 minutes. On 2026-12-26 two sweeps passed every shard and certified
+ * nothing, one of them because a merge that changed one test file and one
+ * document moved the SHA. When every file between the two releases is a test
+ * or a document (shipsNothing), players were served the same product on both
+ * sides, so the window is certified. The list only names what can never reach
+ * a player: server sources count as a change because the client imports some,
+ * and so do scripts, workflows and migrations. A path list that cannot be
+ * read, or is empty, is not "nothing": the window stays superseded.
  */
+const SHIPS_NOTHING = /^(?:(?:docs|tests|\.agent|\.claude)\/.+|server\/.+\.test\.tsx?|[^/]+\.md)$/;
+export function shipsNothing(paths) {
+  return (
+    Array.isArray(paths) && paths.length > 0 && paths.every((path) => SHIPS_NOTHING.test(path))
+  );
+}
+const sameProduct = (from, to, evidence) => shipsNothing(evidence.changedPaths?.(from, to) ?? null);
+
 export function classifyReleaseWindow(raw, expected, evidence) {
   if (!FULL_SHA.test(expected)) {
     throw new Error('The expected production provenance must be one full lowercase SHA.');
@@ -225,6 +244,7 @@ export function classifyReleaseWindow(raw, expected, evidence) {
       `Production moved from ${expected} to ${actual}, which is not a forward release on this lineage.`
     );
   }
+  if (sameProduct(expected, actual, evidence)) return { verdict: 'certified', sha: actual };
   return { verdict: 'superseded', sha: actual };
 }
 
@@ -287,6 +307,8 @@ export function classifyBracket(beforeRaw, afterRaw, expected, evidence) {
       `Production moved from ${before} to ${after} inside one bracket, which is not forward.`
     );
   }
+  // Forward on both reads, so `after` contains `before`: one comparison covers the group.
+  if (sameProduct(expected, after, evidence)) return { verdict: 'certified', sha: after };
   return { verdict: 'superseded', sha: after };
 }
 
@@ -306,6 +328,20 @@ const REPOSITORY_EVIDENCE = {
   commitExists: (sha) => gitSucceeds(['cat-file', '-e', `${sha}^{commit}`]),
   isAncestor: (ancestor, descendant) =>
     gitSucceeds(['merge-base', '--is-ancestor', ancestor, descendant]),
+  changedPaths: (from, to) => {
+    try {
+      return execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', from, to], {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+      })
+        .split('\0')
+        .filter(Boolean);
+    } catch {
+      return null; // could not tell: never "nothing changed"
+    }
+  },
 };
 
 export function classifyRepositoryLineage(live, here) {

@@ -180,7 +180,7 @@ trap release_migration_lock EXIT
 trap 'release_migration_lock; exit 130' INT
 trap 'release_migration_lock; exit 143' TERM
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 100); do
   if claim_dir "$lock" pid; then
     migration_lock_owned=1
     date +%s > "$lock/ts"

@@ -43,6 +43,12 @@ on:
         required: false
         default: ''
         type: string
+      players:
+        description: 'Field size: 621 (69 tables), or 1242 for about double an evening'
+        required: false
+        default: '621'
+        type: choice
+        options: ['621', '1242']
       publish:
         description: 'Write the verdict on the candidate commit'
         required: false
@@ -71,7 +77,7 @@ jobs:
       !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.path == '.github/workflows/engine-release-prequalification.yml' || github.event.workflow_run.path == '.github/workflows/backup-engine.yml') && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push", "schedule", "workflow_dispatch", "repository_dispatch"]'), github.event.workflow_run.event)) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     environment: ci-main
-    timeout-minutes: 90
+    timeout-minutes: 110
     permissions:
       contents: read
       packages: read
@@ -188,10 +194,7 @@ jobs:
           # A build whose migration is not in the copy yet would be judged on a
           # database it will never meet. The Backup certifies it once it is, and
           # that starts this check again.
-          missing="$(git diff --name-only --diff-filter=A "$SERVING" "$CANDIDATE" -- supabase/migrations | { grep -oE '[0-9]{14}' || true; } \
-            | while read -r version; do
-                jq -e --arg v "$version" 'any(.migrations[]; .[0] == $v)' "$RUNNER_TEMP/bundle/schema-evidence.json" >/dev/null || echo "$version"
-              done | paste -sd' ' -)"
+          missing="$(bash scripts/release/tournament-load/missing-migrations.sh "$SERVING" "$CANDIDATE" "$RUNNER_TEMP/bundle/schema-evidence.json")"
           [ -z "$missing" ] || echo "Not played yet: the copy lacks $missing"
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
       - name: Play the event on both
@@ -201,6 +204,7 @@ jobs:
           CANDIDATE: ${{ steps.pair.outputs.candidate }}
           SERVING: ${{ steps.pair.outputs.serving }}
           COPY: ${{ steps.copy.outcome }}
+          PLAYERS: ${{ inputs.players || '621' }}
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/load"
@@ -222,7 +226,7 @@ jobs:
             ${{ runner.temp }}/load/candidate*.json
           retention-days: 30
       - name: Write the verdict on the candidate
-        if: steps.play.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        if: steps.play.outcome == 'success' && (github.event_name != 'workflow_dispatch' || (inputs.publish && inputs.players == '621'))
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ steps.pair.outputs.candidate }}

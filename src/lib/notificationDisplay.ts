@@ -97,6 +97,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'lightning',
   'marketplace',
   'messages',
+  'money-freeze',
   'notification-center',
   'notifications',
   'play',
@@ -121,6 +122,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'stats',
   'table',
   'tournament',
+  'tournament-health',
   'tournament-lobby',
   'tournament-results',
   'tournaments',
@@ -285,6 +287,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'personal_assistant_review_due':
     case 'personal_assistant_weekly_digest':
     case 'academy_reminder':
+    case 'home_game_review':
       return { glyph: 'star', bg: VIOLET, dropdownIcon: '★' };
     case 'new_message':
     case 'incoming_call':
@@ -305,6 +308,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'home_game_new':
     case 'home_game_reminder':
     case 'home_game_cancelled':
+    case 'home_host_tips':
     case 'venue_alert':
     case 'venue_claim':
     case 'video_library_upload':
@@ -403,6 +407,7 @@ export function categoriseNotification(
     t.startsWith('agent_upgrade') ||
     t.startsWith('friend') ||
     t === 'member_joined' ||
+    t === 'member_attention' ||
     t === 'new_follow' ||
     t === 'follow' ||
     t === 'follow_request' ||
@@ -582,4 +587,111 @@ export function formatNotificationDisplayText(
       .join('');
     return formatted === core ? word : formatted + trailingPunct;
   });
+}
+
+/**
+ * Resolves the display title for a bell notification.
+ * Keeps DB `title = 'Tables Have Stopped Dealing'` intact for the World Hub
+ * push guard, while showing `'Tournament Did Not Start'` in the Club Arena
+ * bell when `data.alert === 'TournamentNeverStarted'`.
+ */
+export function resolveNotificationDisplayTitle(
+  title: string | null | undefined,
+  type: string | null | undefined,
+  data?: Record<string, unknown> | null,
+  operationalResolution?: { status?: unknown } | null
+): string {
+  if (
+    title === 'Tables Have Stopped Dealing' &&
+    data &&
+    typeof data === 'object' &&
+    data.alert === 'TournamentNeverStarted'
+  ) {
+    return 'Tournament Did Not Start';
+  }
+  return formatNotificationDisplayText(title, type, data, operationalResolution);
+}
+
+export interface GroupableBellNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  data?: Record<string, any>;
+  isRead: boolean;
+  createdAt: string;
+  groupedIds?: string[];
+  groupedCount?: number;
+}
+
+const PROMO_RECEIVED_SOURCE_RE = /^You Received ([0-9]+(?:\.[0-9]+)?) Free Chips? From ([^.]+)\./i;
+
+function extractPromoReceivedGroupInfo(
+  n: GroupableBellNotification
+): { source: string; amount: number } | null {
+  if (n.type !== 'promo_play_through' || n.title !== 'Promo Chips Received') return null;
+  const match = PROMO_RECEIVED_SOURCE_RE.exec(n.message || '');
+  if (!match) return null;
+  const parsedFromData = Number(n.data?.principal);
+  const amount =
+    Number.isFinite(parsedFromData) && parsedFromData > 0 ? parsedFromData : Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const source = match[2].trim();
+  if (!source) return null;
+  return { source, amount };
+}
+
+function formatCompactChipAmount(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0$/, '');
+}
+
+/**
+ * Collapses consecutive `promo_play_through` "Promo Chips Received" notifications
+ * from the same source (for example repeated Diamond Spins wins) into a single
+ * summary row in the bell dropdown, preserving every underlying id so marking
+ * read or clicking marks the whole group read.
+ */
+export function groupConsecutivePromoNotifications<T extends GroupableBellNotification>(
+  items: readonly T[]
+): T[] {
+  const out: T[] = [];
+  let i = 0;
+  while (i < items.length) {
+    const first = items[i];
+    const firstInfo = extractPromoReceivedGroupInfo(first);
+    if (!firstInfo) {
+      out.push(first);
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    let totalAmount = firstInfo.amount;
+    const groupedIds = [first.id];
+    let allRead = first.isRead;
+    while (j < items.length) {
+      const next = items[j];
+      const nextInfo = extractPromoReceivedGroupInfo(next);
+      if (!nextInfo || nextInfo.source.toLowerCase() !== firstInfo.source.toLowerCase()) break;
+      totalAmount += nextInfo.amount;
+      groupedIds.push(next.id);
+      if (!next.isRead) allRead = false;
+      j++;
+    }
+    if (groupedIds.length === 1) {
+      out.push(first);
+    } else {
+      const totalStr = formatCompactChipAmount(totalAmount);
+      const unit = Math.round(totalAmount * 100) === 100 ? 'Free Chip' : 'Free Chips';
+      out.push({
+        ...first,
+        isRead: allRead,
+        groupedIds,
+        groupedCount: groupedIds.length,
+        message: `${groupedIds.length} Wins From ${firstInfo.source} (+${totalStr} ${unit} Total). They Were Added To Your Wallet And You Can Play With Them Right Now.`,
+      });
+    }
+    i = j;
+  }
+  return out;
 }

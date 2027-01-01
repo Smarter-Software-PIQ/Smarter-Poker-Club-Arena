@@ -13,8 +13,6 @@
   --machine-preference-active: url('/assets/club-buttons/lobby/lobby-preference-active-v3.png');
   --machine-filter-default: url('/assets/club-buttons/lobby/lobby-filter-default-v3.png');
   --machine-header-frame: url('/assets/club-buttons/lobby/lobby-header-frame-universal-v4.png');
-  --machine-controls-frame: url('/assets/club-buttons/lobby/lobby-controls-frame-v3.png');
-  --machine-campaign-frame: url('/assets/club-buttons/lobby/lobby-campaign-frame-v3.png');
   position: relative;
   container-type: inline-size;
   isolation: isolate;
@@ -232,10 +230,13 @@
   min-height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 5px 6px #a4d8ff59,
+    inset 0 -6px 8px #0008,
+    0 3px 5px #000a;
   color: #e4e7ec;
   --lobby-key-font: 15.84px;
 }
@@ -439,6 +440,19 @@
   border: 0;
   background: #000;
   filter: none;
+}
+
+/* Preserve each club's complete banner. Light only the inside edge, so
+   short mobile banners retain all their space for the actual promotion. */
+.club-lobby-command-top__campaign-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px #a3b2be,
+    inset 0 3px 4px #e4f4ff33,
+    inset 0 -3px 6px #0006;
 }
 
 .club-lobby-command-top__campaign-button:focus-visible {
@@ -990,10 +1004,9 @@
     min-height: 270px;
     margin-top: -2px;
     padding: 4px 5px 7px;
-    border-width: 14px;
-    border-image-source: var(--machine-controls-frame);
-    border-image-slice: 20 38 20 38;
-    border-image-width: 14px;
+    border: 2px solid #a3b2be;
+    border-radius: 9px;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
   }
 
   .club-lobby-command-top__campaign {
@@ -1001,10 +1014,9 @@
     min-height: 122px;
     margin-top: -2px;
     padding: 5px 7px;
-    border-width: 14px;
-    border-image-source: var(--machine-campaign-frame);
-    border-image-slice: 18 38 18 38;
-    border-image-width: 14px;
+    border: 2px solid #a3b2be;
+    border-radius: 9px;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
   }
 
   .club-lobby-machine > .club-home__games--v2,
@@ -1616,8 +1628,9 @@
   .club-lobby-command-top__controls {
     min-height: 0;
     padding: 7px 9px 9px;
-    border-width: 10px;
-    border-image: var(--machine-controls-frame) 20 38 20 38 / 10px stretch;
+    border: 2px solid #a3b2be;
+    border-radius: 9px;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
   }
 
   .club-lobby-command-top .lobby-controls {
@@ -1683,8 +1696,9 @@
     min-height: 0;
     aspect-ratio: 3 / 1;
     padding: 8px 10px;
-    border-width: 10px;
-    border-image: var(--machine-campaign-frame) 18 38 18 38 / 10px stretch;
+    border: 2px solid #a3b2be;
+    border-radius: 9px;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
   }
 
   .club-lobby-command-top__campaign-button,
@@ -2106,8 +2120,9 @@
     min-height: 0;
     margin: 0;
     padding: 4px 6px 6px;
-    border-width: 10px;
-    border-image: var(--machine-controls-frame) 20 38 20 38 / 10px stretch;
+    border: 2px solid #a3b2be;
+    border-radius: 9px;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
   }
 
   .club-lobby-command-top .lobby-controls {
@@ -2150,8 +2165,9 @@
     aspect-ratio: 7.2 / 1;
     margin: 0;
     padding: 0;
-    border-width: 5px;
-    border-image: var(--machine-campaign-frame) 18 38 18 38 / 5px stretch;
+    border: 2px solid #a3b2be;
+    border-radius: 9px;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
   }
 
   .club-lobby-command-top__campaign-button,
@@ -2593,9 +2609,12 @@
     z-index: -1;
     opacity: 1;
     border: 0;
-    box-shadow: none;
-    background: url('/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/view-plate-10e21c24e5d6.png')
-      center / 100% 100% no-repeat;
+    box-shadow:
+      inset 0 0 0 2px #a3b2be,
+      inset 0 5px 6px #a4d8ff59,
+      inset 0 -6px 8px #0008,
+      0 3px 5px #000a;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
     clip-path: polygon(12% 10%, 88% 10%, 96% 24%, 96% 77%, 88% 90%, 12% 90%, 4% 77%, 4% 24%);
   }
   .club-home.club-home--unified-mobile
@@ -2670,8 +2689,9 @@
     grid-column: auto;
     height: 44px;
     --lobby-key-font: 8cqw;
-    background: url('/assets/club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp') center / contain
-      no-repeat;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
   }
   .club-home.club-home--unified-mobile
     .club-lobby-command-top
@@ -2682,8 +2702,9 @@
     width: 100%;
     height: 44px;
     --lobby-key-font: 8cqw;
-    background: url('/assets/club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp') center / contain
-      no-repeat;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
   }
   .club-home.club-home--unified-mobile
     .club-lobby-command-top
@@ -2773,10 +2794,13 @@
   aspect-ratio: auto;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 5px 6px #a4d8ff59,
+    inset 0 -6px 8px #0008,
+    0 3px 5px #000a;
   color: #e4e7ec;
   filter: none;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);
@@ -2861,10 +2885,13 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 5px 6px #a4d8ff59,
+    inset 0 -6px 8px #0008,
+    0 3px 5px #000a;
   color: #e4e7ec;
   filter: none;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);

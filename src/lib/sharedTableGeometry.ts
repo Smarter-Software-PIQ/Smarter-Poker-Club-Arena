@@ -96,6 +96,48 @@ export function fitRecordedTableLayout(
   };
 }
 
+/** The live phone table: 600px of layout, a 528px table, 36px either side. */
+const PHONE_REFERENCE = { w: 600, tableW: 528, gutter: 36 } as const;
+
+/**
+ * The layout of a replay that recorded none, on a phone (2026-12-26).
+ *
+ * A live phone lays its table out 600px wide and scales the whole picture; a
+ * recorded replay does the same. A replay with no recording was drawn at the
+ * phone's own width instead, so the pot, button and captions stopped shrinking
+ * at their minimum sizes while the table kept going: on a 375px phone the pot
+ * lay over the top seats' bets and the button over a name. It takes this
+ * layout and the same scaling now, as tall as the stage has room for, never
+ * shorter than the shortest live phone table nor longer than its ring.
+ */
+export function phoneReplayGeometry(
+  stageW: number,
+  stageH: number,
+  ring: number
+): (SharedTableGeometry & { layout: NonNullable<SharedTableGeometry['layout']> }) | null {
+  if (stageW <= 0 || stageH <= 0 || stageW > 480 || stageH <= stageW) return null;
+  const { w, tableW, gutter } = PHONE_REFERENCE;
+  const natural = tableW * (ring >= 7 ? 1000 / 605 : 960 / 605);
+  // fitRecordedTableLayout keeps 14.5% above the table and 15% below it.
+  const height = Math.round(Math.min(natural, Math.max(690, (w * stageH) / stageW / 1.295)));
+  const above = Math.ceil(Math.max(96, height * 0.145));
+  const below = Math.ceil(Math.max(100, height * 0.15));
+  return {
+    width: tableW,
+    height,
+    seats: [],
+    layout: {
+      w,
+      h: above + height + below,
+      x: gutter,
+      y: above,
+      feltW: tableW,
+      feltH: height,
+      viewport: w,
+    },
+  };
+}
+
 export function captureTableGeometry(
   element: HTMLElement | null,
   seats: { x: number; y: number }[]

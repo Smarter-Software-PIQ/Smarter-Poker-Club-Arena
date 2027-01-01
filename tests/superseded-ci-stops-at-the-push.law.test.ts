@@ -27,6 +27,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 // @ts-expect-error Native classifier module, exercised through its export.
+import { checkName, admission } from './helpers/ciShards';
 import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
 
 type Job = {
@@ -60,17 +61,19 @@ const ci = load('ci.yml');
 const helper = load('ci-supersede.yml');
 
 const CI_GROUP =
-  'ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}';
+  'ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}' +
+  "${{ github.event.pull_request.draft && '-draft' || '' }}";
 const HELPER_GROUP =
-  "ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}";
+  "ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}" +
+  "${{ (github.event.action == 'ready_for_review' || github.event.pull_request.draft) && '-draft' || '' }}";
 
 // The ruleset's own ci.yml checks, read from where it is applied (required checks
-// produced by separate workflows — money-trigger-recovery.yml, weekly-refusal-cover.yml,
+// produced by separate workflows — money-trigger-recovery.yml,
 // window-migrations-install-before-merge.yml — live outside ci.yml).
 const ciJobNames = new Set(
   Object.values(ci.jobs)
-    .map((job) => job.name)
-    .filter((n): n is string => typeof n === 'string')
+    .map((job) => checkName(job.name ?? ''))
+    .filter(Boolean)
 );
 const REQUIRED = [
   ...readFileSync(resolve(root, 'scripts/ci/apply-main-ruleset.mjs'), 'utf8')
@@ -82,9 +85,10 @@ const REQUIRED = [
   .filter((name) => ciJobNames.has(name));
 
 describe('a replaced pull request head is cancelled when the event arrives', () => {
-  it('runs only on the two events that replace or retire a head', () => {
+  // ready_for_review: tests/a-finished-run-never-waits-for-a-draft-run.law.test.ts.
+  it('runs only on the events that replace or retire a head, or finish a draft', () => {
     expect(triggers(helper)).toEqual({
-      pull_request: { branches: ['main'], types: ['synchronize', 'closed'] },
+      pull_request: { branches: ['main'], types: ['synchronize', 'closed', 'ready_for_review'] },
     });
   });
 
@@ -105,14 +109,18 @@ describe('a replaced pull request head is cancelled when the event arrives', () 
     const ciRendered = CI_GROUP.replace(
       '${{ github.event.pull_request.number || github.ref }}',
       '42'
-    ).replace('${{ github.event.pull_request.head.sha || github.sha }}', sha);
-    const helperRendered = HELPER_GROUP.replace(
-      '${{ github.event.pull_request.number }}',
-      '42'
-    ).replace(
-      "${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}",
-      sha
-    );
+    )
+      .replace('${{ github.event.pull_request.head.sha || github.sha }}', sha)
+      .replace("${{ github.event.pull_request.draft && '-draft' || '' }}", '');
+    const helperRendered = HELPER_GROUP.replace('${{ github.event.pull_request.number }}', '42')
+      .replace(
+        "${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}",
+        sha
+      )
+      .replace(
+        "${{ (github.event.action == 'ready_for_review' || github.event.pull_request.draft) && '-draft' || '' }}",
+        ''
+      );
     expect(helperRendered).toBe(ciRendered);
     expect(ciRendered).toBe(`ci-42-${sha}`);
   });
@@ -159,10 +167,22 @@ describe('a cancelled CI run stops its heavy work and still reports red', () => 
     for (const id of HEAVY) expect(squash(ci.jobs[id].if), id).toMatch(/^!cancelled\(\) && /);
   });
 
+  // Required proofs that do the work themselves (up to 25 minutes). A cancelled run skips them,
+  // which reads as passed, and still cannot merge: the five aggregates below are red in it.
+  const PROOFS = ['incident-class-proofs', 'promo-play-through', 'weekly-refusal-cover'];
+  const AGGREGATES = REQUIRED.filter((name) => !PROOFS.some((id) => ci.jobs[id].name === name));
+
+  it('never starts a required proof in a cancelled run', () => {
+    for (const id of PROOFS) {
+      expect(REQUIRED, id).toContain(ci.jobs[id].name);
+      expect(squash(ci.jobs[id].if), id).toMatch(/^!cancelled\(\) && /);
+    }
+  });
+
   it('keeps every required aggregate on always(), so a cancelled run is red, not skipped', () => {
-    expect(REQUIRED.length).toBeGreaterThanOrEqual(5);
-    for (const name of REQUIRED) {
-      const carriers = Object.values(ci.jobs).filter((job) => job.name === name);
+    expect(AGGREGATES.length).toBeGreaterThanOrEqual(5);
+    for (const name of AGGREGATES) {
+      const carriers = Object.values(ci.jobs).filter((job) => checkName(job.name ?? '') === name);
       expect(carriers.length, name).toBe(1);
       expect(squash(carriers[0].if), name).toMatch(/^always\(\)/);
     }
@@ -172,7 +192,7 @@ describe('a cancelled CI run stops its heavy work and still reports red', () => 
     const allowed = new Set([...REQUIRED, 'What this run verified']);
     const extra = Object.entries(ci.jobs)
       .filter(([, job]) => squash(job.if).includes('always()'))
-      .filter(([, job]) => !allowed.has(job.name ?? ''))
+      .filter(([, job]) => !allowed.has(checkName(job.name ?? '')))
       .map(([id]) => id);
     expect(extra).toEqual([]);
   });
@@ -211,14 +231,15 @@ describe('every other pull request workflow cancels its superseded run per PR', 
         file === 'dispatch-merged-migrations.yml' &&
         cancel === false &&
         JSON.stringify((wf.on as any).pull_request_target?.types) === '["closed"]';
-      // laws-on-current-main.yml (2026-12-25): every event that changes the pull
-      // request (opened, pushed, reopened, ready) cancels its superseded run.
-      // Setting auto-merge changes no code, so the run in progress is not
+      // laws-on-current-main.yml (2026-12-25, updated 2026-12-28): every event that
+      // changes the pull request (opened, pushed, reopened, ready) cancels its
+      // superseded run, and each push to main cancels an older superseded `all`
+      // sweep. Setting auto-merge changes no code, so the run in progress is not
       // superseded: that one event waits behind it instead. Exactly this text.
       const armingWaits =
         file === 'laws-on-current-main.yml' &&
         cancel ===
-          "${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}";
+          "${{ (github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled') || github.event_name == 'push' }}";
       // A pull_request_target workflow cancels only its pull request runs the
       // same way: migration-merge-window.yml (2026-11-27) cancels a superseded
       // pull request run but never its keeper, which shares one group.
@@ -313,13 +334,13 @@ describe('a docs-only pull request runs no heavy suite', () => {
       expect(squash(ci.jobs[id].if), id).toContain("needs.changes.outputs.server == 'true'");
     // Published as false whenever server is false.
     expect(squash(ci.jobs.server_shards.if)).toContain("needs.changes.outputs.engine == 'true'");
-    for (const id of ['build', 'css-beats-e2e', 'diamond-playfield-e2e', 'css-beats-gate'])
+    for (const id of ['build', 'css-beats-e2e', 'diamond-playfield-e2e'])
       expect(squash(ci.jobs[id].if), id).toContain("needs.changes.outputs.src == 'true'");
     expect(squash(ci.jobs.fixture_native.if)).toContain("needs.changes.outputs.fixture != 'false'");
   });
 
   it('keeps the repository-wide checks ungated by the diff', () => {
-    for (const id of ['typecheck_compile', 'typecheck', 'source_windows', 'stub_gate'])
-      expect(squash(ci.jobs[id].if), id).not.toContain('needs.changes.outputs');
+    for (const id of ['typecheck_compile', 'typecheck', 'source_windows'])
+      expect(admission(ci.jobs[id].if), id).not.toContain('needs.changes.outputs');
   });
 });

@@ -8,12 +8,8 @@
  * diamonds to chips. there also needs to be a button for this inside the club
  * lobby."
  *
- * One button, four places: the club lobby, the cash buy-in, the tournament
- * rebuy and add-on, and the sign-up dialog. It is the painted action shell
- * (#SmarterCasinoRealism), never a CSS button, and it says what the player
- * actually holds - the diamonds and what they are worth in chips at the
- * bridge rate - because "play diamonds to chips" means nothing to somebody
- * who does not know they have any.
+ * Shared by Promotions, wallet and table prompts. The Promotions card
+ * uses a larger header. All sizes use the same eligibility and balance.
  *
  * IT ONLY APPEARS WHEN IT IS TRUE. The host must have a game open, the player
  * must be a member, and in the prompt places they must hold enough diamonds to
@@ -24,16 +20,20 @@
 
 import { ArenaActionButton, ClubButtonsSurface } from '../club-buttons';
 import { useDiamondGamesEntry } from '../../hooks/useDiamondGamesEntry';
-import { compactChips, formatWalletDiamonds } from '../../utils/format';
+import { formatWalletDiamonds } from '../../utils/format';
 import type { DiamondGamesEntry } from '../../services/DiamondGamesService';
+
+function shortOfEntry(entry: DiamondGamesEntry | null) {
+  return entry?.entry_diamonds != null && entry.diamonds < entry.entry_diamonds;
+}
 
 export function entrySublabel(entry: DiamondGamesEntry | null): string {
   if (!entry) return 'Turn Diamonds Into Chips';
-  if (entry.diamonds <= 0) return 'Win Diamonds, Then Turn Them Into Chips';
   // Short of the cheapest way in: say what the way in costs, because "you do
   // not have enough" without a number is a dead end rather than a next step.
-  if (entry.entry_diamonds !== null && entry.diamonds < entry.entry_diamonds)
-    return `${formatWalletDiamonds(entry.diamonds)} Diamonds. ${compactChips(entry.entry_diamonds)} Gets You In`;
+  if (shortOfEntry(entry))
+    return `You Have ${formatWalletDiamonds(entry.diamonds)} Diamonds, ${formatWalletDiamonds(entry.entry_diamonds)} Gets You In`;
+  if (entry.diamonds <= 0) return 'Win Diamonds, Then Turn Them Into Chips';
   return `${formatWalletDiamonds(entry.diamonds)} Diamonds Ready To Play`;
 }
 
@@ -76,6 +76,7 @@ export default function DiamondsToChipsButton({
   return (
     <ClubButtonsSurface className={className ?? 'diamonds-to-chips'}>
       <ArenaActionButton
+        className="diamond-spins-entry"
         icon="diamond"
         label={entry?.welcome_spin_ready ? 'Welcome Spin Ready' : label}
         sublabel={entrySublabel(entry)}
@@ -83,6 +84,15 @@ export default function DiamondsToChipsButton({
         value={entry ? formatWalletDiamonds(entry.diamonds) : undefined}
         onClick={() => onGo(`/clubs/${clubId}/wheel`)}
       />
+      {shortOfEntry(entry) && (
+        <button
+          type="button"
+          className="diamond-spins-earn"
+          onClick={() => onGo(`/clubs/${clubId}/earn-diamonds`)}
+        >
+          Click Here To Earn More Diamonds
+        </button>
+      )}
     </ClubButtonsSurface>
   );
 }

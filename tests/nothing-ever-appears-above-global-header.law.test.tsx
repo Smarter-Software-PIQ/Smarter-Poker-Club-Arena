@@ -246,6 +246,27 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
     expect(tickerCss).not.toMatch(/@keyframes mttLift\s*\{[^}]*translateY\(-100%\)/);
   });
 
+  // Both rules inspect the same source snapshot. Avoid a second walk and
+  // a stat per file on external drives. Keep following directory symlinks.
+  const fixedFiles = new Map<string, string>();
+  const headerOwners: string[] = [];
+  function indexChrome(dir: string) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const file = join(dir, entry.name);
+      if (entry.isDirectory() || (entry.isSymbolicLink() && statSync(file).isDirectory())) {
+        indexChrome(file);
+        continue;
+      }
+      if (!/\.(css|ts|tsx|jsx)$/.test(entry.name)) continue;
+      const text = stripComments(readFileSync(file, 'utf8'));
+      if (/\.(tsx|jsx)$/.test(entry.name) && /<GlobalHeader\b/.test(text))
+        headerOwners.push(relative(ROOT, file));
+      if (/\.(css|ts|tsx)$/.test(entry.name) && text.includes('fixed'))
+        fixedFiles.set(relative(ROOT, file), text);
+    }
+  }
+  indexChrome(join(ROOT, 'src'));
+
   it('repo-wide guard: no new non-backdrop position:fixed top:0 bar exists anywhere in src/', () => {
     // Audited closed allowlist of intentional non-backdrop `position: fixed; top: 0`
     // declarations in src/ (e.g. felt-only overlays, full-height side drawers,
@@ -263,21 +284,11 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
       'src/pages/HomePage.module.css',
       'src/pages/TablePage.css',
     ]);
-    const walk = (dir: string, out: string[] = []): string[] => {
-      for (const name of readdirSync(dir)) {
-        const full = join(dir, name);
-        if (statSync(full).isDirectory()) walk(full, out);
-        else if (/\.(css|ts|tsx)$/.test(name)) out.push(full);
-      }
-      return out;
-    };
     const violations: string[] = [];
     const blockRe = /\{[^{}]*\bposition\s*:\s*['"]?fixed['"]?[^{}]*\}/gs;
     const topZeroRe = /(?<![a-zA-Z0-9_-])top\s*:\s*(?:0(?:px)?\b|['"]0(?:px)?['"])/;
-    for (const file of walk(join(ROOT, 'src'))) {
-      const rel = relative(ROOT, file);
+    for (const [rel, clean] of fixedFiles) {
       if (ALLOWED_FIXED_TOP_ZERO.has(rel)) continue;
-      const clean = stripComments(readFileSync(file, 'utf8'));
       let m: RegExpExecArray | null;
       while ((m = blockRe.exec(clean))) {
         const block = m[0];
@@ -302,18 +313,7 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
   });
 
   it('closed owner set: only AppLayout, HomePage, and MultiTablePage may render <GlobalHeader>', () => {
-    const walk = (dir: string, out: string[] = []): string[] => {
-      for (const name of readdirSync(dir)) {
-        const full = join(dir, name);
-        if (statSync(full).isDirectory()) walk(full, out);
-        else if (/\.(tsx|jsx)$/.test(name)) out.push(full);
-      }
-      return out;
-    };
-    const owners = walk(join(ROOT, 'src'))
-      .filter((p) => /<GlobalHeader\b/.test(stripComments(readFileSync(p, 'utf8'))))
-      .map((p) => relative(ROOT, p))
-      .sort();
+    const owners = headerOwners.sort();
     expect(owners).toEqual([
       'src/components/layouts/AppLayout.tsx',
       'src/pages/HomePage.tsx',

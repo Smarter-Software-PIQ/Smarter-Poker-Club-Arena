@@ -137,10 +137,17 @@ groups:
           # hours, and one with a fifth of them at 18 of 21 (16 before). No series
           # from yesterday silences nothing.
           unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
+          # A FEW TABLES ARE NOT A RATIO IN FIFTEEN MINUTES (2027-01-01). The night floor is
+          # 3 to 8 tables, so 5 to 2 read as a collapse on December 28 at 3:47 AM and January 1
+          # at 4:43 AM Chicago. After 15 minutes the count must also be 12 tables below
+          # yesterday's low end: in every minute of December 26 to January 1 a healthy floor
+          # that met both ratios was 11 short at most. A smaller loss is the next rule's.
+          unless quantile_over_time(0.2, poker_active_tables[2h] offset 23h) - poker_active_tables < 12
         for: 15m
         labels:
           severity: warning
           component: engine
+          loss: at_least_12_tables
         annotations:
           summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
@@ -150,6 +157,35 @@ groups:
             This detects the fleet SHRINKING. It does not detect a fleet that
             is the right size and dealing slowly - that is
             EngineFleetThroughputCollapsed.
+
+      - alert: EngineTableCountAnomaly
+        # THE SAME LOSS ON A SMALL FLOOR TAKES LONGER TO TELL (2027-01-01). Both ratios as
+        # above and the same guards, whatever the number of tables. An ordinary night held
+        # both for 28 minutes at most (December 28 and January 1). Replayed from 148 start
+        # hours of December 26 to January 1, the two rules hear every total loss and 137
+        # losses of four in five tables, and nothing on the healthy floor of those days.
+        # Not free: on December 25 the dip after the morning event held both ratios for 58
+        # minutes, and this rule would have fired at 11:09 AM. 60 minutes would be quiet
+        # that day too, but hears 137 total losses and 115 of four in five.
+        # Silent while the rule above is firing, so one loss is one alert.
+        expr: |
+          poker_active_tables < 0.4 * avg_over_time(poker_active_tables[1h] offset 1h)
+          unless max_over_time(poker_maintenance_break_active[6m]) == 1
+          unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
+          unless on() ALERTS{alertname="EngineTableCountAnomaly",loss="at_least_12_tables",alertstate="firing"}
+        for: 40m
+        labels:
+          severity: warning
+          component: engine
+          loss: any_size
+        annotations:
+          summary: 'Active table count has been >60% below its 1h baseline and well below this time yesterday for 40 minutes'
+          description: |
+            {{ $labels.instance }} reports {{ $value }} tables. The floor was small, so the
+            loss is under 12 tables or came slowly, but it has lasted longer than any
+            ordinary night. Investigate lobby.promote failures.
 
   # ═══════════════════════════════════════════════════════════════════
   # RECOVERED FROM engine-01, 2026-09-06 (Realtime Programme phase 7).
@@ -400,8 +436,10 @@ groups:
       # Claw jobs 401'd and nothing noticed, because a 401 is refused before
       # anything records it - the log does not fill with errors, it STOPS.
       - alert: OpenClawJobsHaveGoneSilent
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_openclaw_stale > 0
+          (poker_cron_openclaw_stale > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
         for: 30m
         labels:
           severity: warning
@@ -429,8 +467,10 @@ groups:
       # A numeric `skipped` is a count of items skipped by a job that did run,
       # and does not count here. Only a reason does.
       - alert: CronJobsReportingSuccessWhileDoingNothing
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_jobs_skipping_all_work > 0
+          (poker_cron_jobs_skipping_all_work > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
         for: 1h
         labels:
           severity: warning
@@ -441,8 +481,10 @@ groups:
           runbook: 'docs/changelog/2026-09-11-fifteen-rules-were-watching-thirteen-metrics-that-did-not-exist.md'
 
       - alert: OpenClawFleetLongSilence
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_openclaw_worst_silence_minutes > 1440
+          (poker_cron_openclaw_worst_silence_minutes > 1440)
+          and on() (poker_cron_metrics_stale_seconds < 600)
         for: 30m
         labels:
           severity: critical
@@ -456,8 +498,10 @@ groups:
       # Twelve at once on 2026-09-04, all 'job startup timeout', including the
       # snapshot prune and the daily-missions outbox drain.
       - alert: PgCronFailuresElevated
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          poker_cron_pg_failures > 10
+          (poker_cron_pg_failures > 10)
+          and on() (poker_cron_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 15m
         labels:
@@ -495,8 +539,10 @@ groups:
       # keep_firing_for holds a job that recovers for a few
       # minutes and fails again as ONE episode (job 117 did, 21:18-21:23).
       - alert: PgCronJobFailingRepeatedly
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          max by (jobname) (poker_cron_job_failing_of_last_20{guard="false"}) > 0
+          (max by (jobname) (poker_cron_job_failing_of_last_20{guard="false"}) > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 2m
         keep_firing_for: 15m
@@ -509,8 +555,10 @@ groups:
           runbook: 'docs/runbooks/cron-job-failing-repeatedly.md'
 
       - alert: PgCronGuardJobFailingRepeatedly
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. CronMetricsBlind says when it is old.
         expr: |
-          max by (jobname) (poker_cron_job_failing_of_last_20{guard="true"}) > 0
+          (max by (jobname) (poker_cron_job_failing_of_last_20{guard="true"}) > 0)
+          and on() (poker_cron_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 2m
         keep_firing_for: 15m
@@ -580,8 +628,10 @@ groups:
       # cannot recycle WAL past - it is what actually fills the disk, and it
       # sat at 703 MB while flush lag read 305 MB.
       - alert: ReplicationSlotPinningWal
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          max by (slot) (poker_pg_replication_slot_restart_lag_bytes) > 2147483648
+          (max by (slot) (poker_pg_replication_slot_restart_lag_bytes) > 2147483648)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
         for: 20m
         labels:
           severity: critical
@@ -651,6 +701,58 @@ groups:
             the database). Writes that retry themselves have so far recovered.
             If this keeps up, tables can stop dealing. Read
             poker_db_lost_replies_total by kind to see which.
+          runbook: 'docs/runbooks/database-replies-lost.md'
+
+      # A table that waits on a late reply sends the request again after one
+      # second (server/src/services/supabase/lateReplyAskAgain.ts). That keeps it
+      # dealing, so a stall no longer shows as lost replies until the 15 s
+      # deadline passes. Measured on the live engine over the 12 hours to 10:55 AM
+      # Central on December 26: 35 copies sent, 14 answered first, never more than
+      # 6 in two minutes. Fifteen is a link going bad while players still see
+      # nothing. A capped copy means more replies were late at once than the
+      # engine may ask for again, so tables are waiting.
+      - alert: DatabaseRepliesLate
+        expr: |
+          sum(increase(poker_db_late_reply_total{outcome="asked"}[2m])) >= 15
+          or
+          sum(increase(poker_db_late_reply_total{outcome="capped"}[2m])) > 0
+        for: 0m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'Database replies are arriving late ({{ $value | printf "%.0f" }} in two minutes)'
+          description: |
+            The game server is sending requests again because their replies are
+            late. Tables are still dealing on the second answer. If this keeps
+            up, hands start late. Compare poker_db_late_reply_total asked and
+            copy_won, then follow the runbook.
+          runbook: 'docs/runbooks/database-replies-lost.md'
+
+      # The engine keeps database connections of its own for the start of every
+      # tournament hand, for Lightning and for hand saves and purchases. When one
+      # closes, its calls go through the gateway: play goes on, slower and with
+      # one way in. On December 24 the tournament lane closed at 7:12 PM Central
+      # and stayed closed for 168 minutes, until the next engine, and nothing
+      # said so. In the ten days measured no lane was otherwise off for longer
+      # than one swap (under two minutes).
+      - alert: DatabaseLaneClosed
+        expr: |
+          label_replace(poker_f06_lane_ready == 0, "lane", "tournament hands", "", "")
+          or label_replace(poker_lightning_lane_ready == 0, "lane", "Lightning", "", "")
+          or label_replace(poker_money_lane_ready == 0, "lane", "hand saves and purchases", "", "")
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'The database lane for {{ $labels.lane }} is closed'
+          description: |
+            The game server's own database connections for {{ $labels.lane }}
+            are not in use, so those calls go through the gateway. Tables still
+            play. Expect slower hand starts or purchases until it reopens.
           runbook: 'docs/runbooks/database-replies-lost.md'
 
       - alert: DatabaseWriteRetriesExhausted
@@ -943,8 +1045,10 @@ groups:
     interval: 30s
     rules:
       - alert: ReplicationSlotFallingBehind
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 268435456
+          (max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 268435456)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
         for: 15m
         labels:
           severity: warning
@@ -955,8 +1059,10 @@ groups:
           runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
 
       - alert: ReplicationSlotCriticallyBehind
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 1073741824
+          (max by (slot) (poker_pg_replication_slot_flush_lag_bytes) > 1073741824)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
         for: 10m
         labels:
           severity: critical
@@ -970,8 +1076,10 @@ groups:
       # it. Guarded, because the engine's own restart inside the :55 break can
       # briefly drop a consumer.
       - alert: ReplicationSlotInactive
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. ReplicationMetricsBlind says when it is old.
         expr: |
-          min by (slot) (poker_pg_replication_slot_active) == 0
+          (min by (slot) (poker_pg_replication_slot_active) == 0)
+          and on() (poker_pg_replication_metrics_stale_seconds < 600)
           unless max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 10m
         labels:
@@ -1133,8 +1241,10 @@ groups:
     interval: 30s
     rules:
       - alert: HandsAreFailingToSettle
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. SettlementMetricsBlind says when it is old.
         expr: |
-          poker_settlement_failure_rate > 0.02
+          (poker_settlement_failure_rate > 0.02)
+          and on() (poker_settlement_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 5m
         labels:
@@ -1149,8 +1259,10 @@ groups:
       # Baseline before the incident was 0.0-0.2%. A rate that merely doubles
       # is worth knowing about long before it reaches a quarter of all hands.
       - alert: SettlementFailuresAboveBaseline
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. SettlementMetricsBlind says when it is old.
         expr: |
-          poker_settlement_failure_rate > 0.005
+          (poker_settlement_failure_rate > 0.005)
+          and on() (poker_settlement_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 30m
         labels:
@@ -1185,8 +1297,10 @@ groups:
           runbook: 'docs/changelog/2026-09-11-fifteen-rules-were-watching-thirteen-metrics-that-did-not-exist.md'
 
       - alert: SettlementsStuckMidStateMachine
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. SettlementMetricsBlind says when it is old.
         expr: |
-          poker_settlement_stuck > 50
+          (poker_settlement_stuck > 50)
+          and on() (poker_settlement_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 15m
         labels:
@@ -1353,8 +1467,10 @@ groups:
       # No `for:` grace beyond one scrape - this is the alert whose absence
       # cost thirteen hours.
       - alert: UndeclaredTriggerOnAMoneyTable
+        # Fresh reading only (2026-12-31): a failed read keeps the last one. MoneyHealthBlind says when it is old.
         expr: |
-          poker_money_undeclared_triggers > 0
+          (poker_money_undeclared_triggers > 0)
+          and on() (poker_money_health_stale_seconds < 600)
         for: 2m
         labels:
           severity: critical
@@ -1733,6 +1849,39 @@ groups:
             seat gets the same engine - but the room is playing worse than it
             was built to). Capacity, not a bug.
 
+  # Its limit is from recorded evenings, not from the governor's table, so it is
+  # not in engine-core.
+  - name: engine-main-thread
+    interval: 15s
+    rules:
+      # THE THREAD WAS FULL AND NOTHING SAID SO (2026-12-31). From 8:30 to 9:40
+      # PM Chicago 95 cash hands started late because this thread was 98% busy.
+      # EngineCoreOutOfHeadroom went pending and never fired: it reads one-second
+      # samples, and one sample under 40 ms starts its ten minutes again.
+      # This rule averages the 60-second p95 instead. Limit from every minute of
+      # December 25 to January 1: above 80 ms for ten minutes happened in eight
+      # spells, all between 8:06 and 9:43 PM on December 28, 29, 30 and 31, the
+      # four evenings cash hands ran late, and at no other time.
+      # For the agents: warning, and never mapped in fn_ca_owner_page_kind.
+      - alert: EngineMainThreadFull
+        expr: |
+          avg_over_time(poker_event_loop_delay_recent_p95_ms[5m]) > 80
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The engine''s main thread is full: every table waits for it'
+          description: |
+            Every table on the engine shares one main thread. Its delay, 95th
+            percentile over the last minute and averaged over five, has been
+            above 80 ms for ten minutes outside a break. Cash hands then start
+            late even while the database answers at its usual speed. Agents:
+            find what fills the thread (CPU profile, garbage collection share,
+            Horse turns prepared per second) before looking at the database.
+          runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
+
   # ── BOUNDED TOURNAMENT WORK LANES (2026-09-07) ────────────────────────
   # The old design opened one five-second elimination timer per tournament.
   # The replacement has four physical work slots and one process-wide queue.
@@ -1750,12 +1899,14 @@ groups:
       # Threshold measured, not guessed: the last hand of the 40 Chip Bounty
       # Freezeout ended 25-55 s after :55 at the 02:55, 03:55 and 04:55 UTC
       # breaks of 2026-11-07, and a hand dealt at :54:59 runs up to ~70 s in
-      # hand_history; 120 s is a hand that sat on a time bank or a table that
-      # never parked. The gauge holds its value until the next break, so this
+      # hand_history. That sample was too small (2026-12-26): of 46,293 tournament
+      # hands in one day 179 ran past 120 s, 8 past 180 and none past 206, all of
+      # them ordinary hands played to the river. 240 s is past any of them: a
+      # table that never parked. The gauge holds its value until the next break, so this
       # reports once per slow break; -1 (no break yet) never matches.
       - alert: TournamentBreakStartedSlow
         expr: |
-          max(poker_tournament_break_last_hand_wait_seconds) > 120
+          max(poker_tournament_break_last_hand_wait_seconds) > 240
         for: 0m
         labels:
           severity: warning
@@ -1764,7 +1915,7 @@ groups:
           summary: 'A tournament took {{ $value }}s to finish its last hand before the break'
           description: |
             The slowest tournament of the most recent synchronized break waited
-            more than two minutes between the last-hand call and its countdown.
+            more than four minutes between the last-hand call and its countdown.
             Its players watched "Waiting On N Tables" for that long. Read
             /health breakLastHandWait for the break, then the engine log line
             "synchronized break still waiting on" for the tournament ids, and
@@ -2468,10 +2619,21 @@ groups:
           runbook: docs/changelog/2026-11-12-cash-throughput-compares-the-same-admission-policy.md
 
       - alert: HorseFleetThroughputBaselineWarming
+        # 2026-12-25: this fired two to four times a day with no policy change.
+        # (a) Every engine cutover leaves the policy unreadable for one scrape
+        # and stable_30m then needs 30 whole minutes again; 45m is longer than
+        # that gap. (b) Lightning is closed 04:30-09:35 Chicago every day, so
+        # there is no history to warm and nothing now to compare. (c) 2026-12-26:
+        # it opens at 09:35 and the 10:00 cutover starts the 30 minutes again, so
+        # no baseline can exist before 10:31 and this fired at 10:19 every
+        # morning; the clock starts an hour after Lightning opens. A changed
+        # definition warms for up to three days and still says so.
         expr: |
           sp:lightning_admission_policy:readable == 1
           unless on() sp:lightning_hands:same_hour_mean_6d
-        for: 5m
+          and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m])) > 0
+          and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m] offset 1h)) > 0
+        for: 45m
         labels:
           severity: warning
           component: club-arena-engine
@@ -2988,6 +3150,20 @@ groups:
             stale or missing mean the row is gone or past the audited window.
           runbook: docs/changelog/2026-09-12-a-lease-that-is-not-renewed-says-so.md
 
+      # The heartbeat session read 0 through two incidents (2026-09-22 and
+      # 2026-09-26) and nothing said so. It is on today (1, every heartbeat
+      # dedicated); this speaks if a release or a host change turns it off.
+      - alert: LeaseHeartbeatSessionNotConfigured
+        expr: min(poker_lease_heartbeat_session_enabled) == 0
+        for: 30m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The dedicated lease heartbeat session has been off for 30 minutes'
+          description: 'Every lease renewal is riding the same connection pool as game traffic, the condition behind the 2026-09-22 and 2026-09-26 incidents. Compare poker_lease_heartbeat_statements_total by transport, then check the engine host has its session-mode database address and that its role may run the two heartbeat functions.'
+          runbook: docs/changelog/2026-09-24-lease-renewal-cannot-queue-behind-game-traffic.md
+
       - alert: HorseDecisionFallbacks
         # A FAST decision was rejected and the seat took the legal check/fold.
         # The path reported to external telemetry only before this release, so
@@ -3055,8 +3231,13 @@ groups:
         # minutes past start_time. Every one holds horse seats and bookings,
         # and the four-game limit then keeps those horses off the cash floor -
         # 428 of 448 seated Midway horses were at that limit on 2026-09-09.
+        # Fresh snapshot only (2026-12-31): TournamentMetrics keeps its last
+        # good count when a refresh fails, so without the guard this pages on
+        # events that have since started. Same audit as TournamentNeverStarted
+        # in tournament-rules.yml.
         expr: |
-          poker_tournaments_overdue_start >= 5
+          (poker_tournaments_overdue_start >= 5)
+          and on(instance) (poker_tournament_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 30m
         labels:
@@ -3658,6 +3839,66 @@ groups:
   - name: horse-brain-phase15
     interval: 60s
     rules:
+      - alert: HorseBrainDecisionRefused
+        # A DECISION THE LIVE CLIENT REFUSED (2026-12-28, huopen3). The client
+        # checks the receipt of every Horse decision against the public state
+        # (its source route, its step record, its evidence) and refuses one that
+        # does not fit; the seat then takes the legal check or fold. Nothing
+        # said so: HorseDecisionFallbacks sums every reason and fires above 5 a
+        # minute held for 10 minutes. A default-off option found this day would
+        # have had every one of its decisions refused, about 100 a day at the
+        # seen rate, and rung nothing. The correct count is 0. MEASURED BASELINE:
+        # horse_brain_telemetry holds no horse_decision_refused_isolated row for
+        # 2026-12-08 to 2026-12-28 (up to 926,978 decide fires a day). The series is
+        # zero-seeded for every reason at boot (engineInstruments.ts), so the
+        # first refusal after a restart is an increase.
+        # Fixtures: tests/monitoring/horse-decision-refused.test.yml.
+        expr: sum(increase(poker_horse_decision_fallbacks_total{reason="result_refused"}[1h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'Horse decisions refused by their receipt check in the last hour: the seat checked or folded instead'
+          description: |
+            A Horse decision reached the client and was refused, so the seat took
+            the legal check or fold. Read /health liveHorseDecision
+            (recoverableRequestErrors, lastRecoverableRequestError names the
+            check, for example route_gate or attribution_missing) and which Horse
+            option was switched on or put in shadow last: an option whose
+            decisions carry a receipt the check does not admit is the known cause.
+            Switch that option off. This alert reports; it starts no repair.
+          runbook: docs/runbooks/horse-brain-phase15.md
+      - alert: HorseBrainSolverStoreEmpty
+        # A LIVE HORSE WORKER DECIDES WITH NO PUSH/FOLD CHARTS OR NO OPEN-NODE CELLS
+        # (2026-12-28, huopen3). Both stores load before a worker says READY, with
+        # four attempts; if all four fail the worker says READY with 0 rows, and
+        # when every worker failed the pool boots, because it only refuses workers
+        # that differ. The Horses then play short stacks by the older rules. The
+        # loader tries empty charts again every 30 seconds and empty open-node
+        # cells after 60 seconds, doubling to 5 minutes, so 5 minutes at 0 is
+        # several more loads that failed. -1 means no ready worker has
+        # reported (HorseDecisionWorkerDown owns that). Seen 2026-12-28 on /health:
+        # charts 240, postflop 7747.
+        # Fixtures: tests/monitoring/horse-solver-store-empty.test.yml.
+        expr: min by (store) (poker_horse_solver_store_rows) == 0
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'Horses are deciding without the {{ $labels.store }} solver store'
+          description: |
+            A READY horse decision worker has held 0 rows of this store for 5
+            minutes, so its Horses use the older rules where the store would
+            answer (charts: first in at 15 big blinds or less, and the big blind
+            facing a small-blind all-in; postflop: the open-node cells). Read
+            /health liveHorseDecision.solverStores and
+            solverPolicyArtifact.charts.lastError, then the engine log for
+            "GtoChartLoader" or the postflop loader. This alert reports; it starts
+            no repair.
+          runbook: docs/runbooks/horse-brain-phase15.md
+
       - alert: HorseBrainDecisionRecordsLost
         # EVERY LOST DECISION RECORD RAISES AN ALARM (2026-12-17, harden21).
         # Until that date a lost record was only a field of /health, which
@@ -3812,6 +4053,18 @@ groups:
         # reference owns every nlh decision). (b): highest 5-minute share
         # 19.7% (pineapple). 40% over an hour with at least 300 decisions is
         # more than twice any measured share: the domain the fleet plays moved.
+        #
+        # 2026-12-27: an Omaha depth refusal (the Horse and the deepest
+        # opponent both over 250 big blinds, or an ante over one big blind) at
+        # a table dealt MORE than two seats is counted `reference`, not
+        # `outside_domain` (HorsePolicyLedgerObserver.classifyHorsePolicyDecision).
+        # A pack can only change a decision at a table dealt two seats, so at
+        # a fuller table the refusal is a label: the Horse plays the same brain
+        # either way. Counted as outside it was 12-45% of PLO4/PLO6 decisions a
+        # day since cash stacks deepened on 2026-10-25, and this rule fired 41
+        # times in seven days on ordinary play. What it still counts: depth or
+        # ante at a two-seat table, a seat count over the pack's, a variant,
+        # spin or discard the pack does not own.
         expr: |
           (
             sum by (variant) (increase(poker_horse_policy_decisions_total{outcome="outside_domain"}[1h]))
@@ -3827,10 +4080,47 @@ groups:
           description: |
             The registered pack refused more than 40% of this variant's live
             decisions as outside its domain over the last hour; the measured
-            maximum is 18%. Those decisions fell back to the reference brain.
-            Find what changed in the tables being dealt (seat counts, stacks,
-            antes, bomb pots or multiboard) or in the pack's domain.
+            maximum is 18%. Those decisions were played by the same full
+            brain as every other decision, without the pack's own additions
+            (for Omaha: the heads-up button open and position bet). Deep
+            stacks at a table dealt more than two seats are not counted here.
+            Find what changed in the tables being dealt (heads-up tables
+            playing over 250 big blinds deep, seat counts over the pack's,
+            antes over one big blind) or in the pack's domain.
           runbook: docs/runbooks/horse-brain-phase15.md
+
+      - alert: HorseFirstDecisionBlindToAKnownPlayer
+        # A Horse made its first decision against an opponent the platform
+        # holds 20+ public hands of, and held none of them. (a) Before the
+        # shared memory: 55.0% of 81,819 such first decisions on Dec 27 2026
+        # (every game and format between 36% and 62%). (b) The acceptance bar
+        # of the shared memory is 0.5% (shm28 ACCEPT/DECLARATION.md). 5% over
+        # an hour with at least 200 first decisions is ten times the bar; the
+        # lead re-sets it from the first week of live numbers. Silent until
+        # poker_horse_shared_memory_expected is 1 (the switch-on pull request
+        # sets it): before that the fault is open and read daily by
+        # scripts/ops/horse-first-decision-knowledge.mjs, not paged hourly.
+        expr: |
+          (
+            sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state="blind"}[1h]))
+            / sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state=~"blind|thin|whole"}[1h]))
+          ) > 0.05
+          and on(variant, format) sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state=~"blind|thin|whole"}[1h])) >= 200
+          and on() max(poker_horse_shared_memory_expected) == 1
+        for: 30m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of {{ $labels.variant }} {{ $labels.format }} Horses met a known player knowing nothing of him this hour'
+          description: |
+            At more than 5% of first decisions against a player the platform
+            holds 20 or more hands of, the deciding Horse held none of his
+            hands. The shared memory is expected live: it is not reaching
+            decisions. Run scripts/ops/horse-first-decision-knowledge.mjs for
+            the hour and follow the runbook (carry switched off, profile
+            cache cold after a restart, a game without a read family).
+          runbook: docs/runbooks/horse-shared-memory.md
 
       - alert: HorseBrainPolicyUnavailableSurge
         # Unavailable: the pack was in its domain but did not compute (sampler

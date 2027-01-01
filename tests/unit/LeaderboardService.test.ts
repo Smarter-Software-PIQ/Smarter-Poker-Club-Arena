@@ -21,7 +21,15 @@ vi.mock('../../src/lib/supabase', () => {
   };
   return {
     supabase: {
-      from: vi.fn(() => buildChain()),
+      from: vi.fn((table: string) =>
+        table === 'ca_listed_profiles'
+          ? {
+              select: () => ({
+                in: async () => ({ data: [{ id: 'player', username: 'Shown' }], error: null }),
+              }),
+            }
+          : buildChain()
+      ),
       rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
     },
   };
@@ -61,6 +69,72 @@ describe('LeaderboardService', () => {
   });
 
   describe('getClubLeaderboard', () => {
+    it('drops players retired between the ranking and profile reads without inventing a rank', async () => {
+      const { supabase } = await import('../../src/lib/supabase');
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({
+        data: [
+          { user_id: 'retired', rank: 1, hands_played: 8 },
+          { user_id: 'player', rank: 2, hands_played: 6 },
+        ],
+        error: null,
+      } as never);
+      const rows = await LeaderboardService.getClubLeaderboard('club-1', 'profit', 'weekly');
+      expect(rows.map((row) => [row.userId, row.rank])).toEqual([['player', 2]]);
+    });
+
+    it.each(['vpip', 'pfr'] as const)(
+      'reads the same qualified %s sample for board and self',
+      async (metric) => {
+        const { supabase } = await import('../../src/lib/supabase');
+        const rpc = vi.mocked(supabase.rpc);
+        const data = [
+          {
+            user_id: 'player',
+            hands_played: 3500,
+            rank: 1050,
+            total_ranked: 1180,
+            vpip: 33.25,
+            pfr: 14.4,
+          },
+        ];
+        rpc
+          .mockResolvedValueOnce({ data, error: null } as never)
+          .mockResolvedValueOnce({ data, error: null } as never);
+        const [row] = await LeaderboardService.getClubLeaderboard(
+          'club-1',
+          metric,
+          'weekly',
+          10,
+          1049,
+          -1,
+          true
+        );
+        expect(row).toMatchObject({
+          rank: 1050,
+          totalRanked: 1180,
+          hands: 3500,
+          value: data[0][metric],
+        });
+        expect(
+          await LeaderboardService.getUserRank('player', 'club-1', metric, 'weekly', -1)
+        ).toEqual({
+          rank: 1050,
+          total: 1180,
+          hands: 3500,
+          value: row.value,
+        });
+        expect(rpc).toHaveBeenLastCalledWith(
+          'fn_ca_club_preflop_board',
+          expect.objectContaining({
+            p_user_id: 'player',
+            p_period: 'weekly',
+            p_period_offset: -1,
+            p_metric: metric,
+          })
+        );
+      }
+    );
+
     it.each([NaN, Infinity, -Infinity, 'invalid'])(
       'treats invalid movement %s as unknown',
       async (rankChange) => {
@@ -428,7 +502,7 @@ describe('getClubTournamentStats', () => {
     expect(typeof rows[0].roi).toBe('number');
   });
 
-  it('falls back to client-side aggregation when the function is missing', async () => {
+  it('fails closed when tournament eligibility cannot be read', async () => {
     const { supabase } = await import('../../src/lib/supabase');
     const rpc = supabase.rpc as unknown as ReturnType<typeof vi.fn>;
     rpc.mockResolvedValueOnce({
@@ -436,11 +510,8 @@ describe('getClubTournamentStats', () => {
       error: { message: 'function public.fn_club_tournament_stats does not exist' },
     });
 
-    // The mocked query chain yields no rows, so the fallback returns []. The
-    // assertion that matters is that it did not throw and did not return the
-    // RPC's null: a missing function must degrade, never blank the page.
-    const rows = await LeaderboardService.getClubTournamentStats('club-1');
-    expect(Array.isArray(rows)).toBe(true);
+    expect(await LeaderboardService.getClubTournamentStats('club-1')).toEqual([]);
+    expect(supabase.from).not.toHaveBeenCalledWith('tournament_players');
   });
 
   it('does not publish a known-truncated fallback when strict server aggregation fails', async () => {

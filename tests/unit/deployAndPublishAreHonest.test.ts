@@ -1,9 +1,12 @@
+import { checkedOutOnceText } from '../support/checkoutTwice';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { parse, stringify } from 'yaml';
+import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
+import { checkName, admission } from '../helpers/ciShards';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
 const uncommented = (source: string) =>
@@ -67,15 +70,21 @@ describe('the required server check joins independent accounting and engine work
     expect([...needs].sort()).toEqual([...prerequisites].sort());
   };
   it('starts independent jobs together and retains both complete prerequisites', () => {
-    expect(aggregate).toMatch(/^ {4}name: Server Engine \(typecheck \+ tests\)$/m);
+    expect(checkName(parse(ci).jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     expectPrerequisites(ci);
-    expect(aggregate).toMatch(/^ {4}if: always\(\)$/m);
+    expect(admission(parse(ci).jobs.server.if)).toBe('always()');
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
-    expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/m);
-    expect(shards).not.toMatch(/^\s+(?:include|exclude|continue-on-error):/m);
     expect(shards).toMatch(
-      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/8" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
+      /^ {8}shard: \$\{\{ fromJSON\(needs\.changes\.outputs\.engine_shards \|\| '\[1,2,3,4,5,6,7,8,9,10,11,12,13,14\]'\) \}\}$/m
+    );
+    expect(shards).not.toMatch(/^\s+(?:include|exclude):/m);
+    // The first code download may fail: the very next step asks again.
+    expect(JSON.stringify(checkedOutOnce(parse(ci)).jobs.server_shards)).not.toContain(
+      'continue-on-error'
+    );
+    expect(shards).toMatch(
+      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/\$SERVER_TEST_SHARDS" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
     );
     expect(shards).toContain("needs.changes.result != 'success'");
     expect(aggregate).toContain('ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}');
@@ -107,7 +116,9 @@ describe('the required server check joins independent accounting and engine work
       it(`joins engine=${matrix || 'missing'} and accounting=${accounting || 'missing'}`, () => {
         const run = spawnSync('bash', ['-euo', 'pipefail', '-c', script!], {
           encoding: 'utf8',
-          timeout: 2000,
+          // Only a kill switch for a hung script. Two seconds killed a healthy
+          // one on a busy runner (status null, #15420, 2026-12-31).
+          timeout: 15000,
           env: {
             PATH: process.env.PATH,
             MATRIX_RESULT: matrix,
@@ -265,13 +276,13 @@ describe('engine deployment reports what actually happened', () => {
   });
 
   it('keeps npm verification on a separate runner from root SSH release authority', () => {
-    const preflight = uncommented(job(deploy, 'preflight'));
+    const preflight = checkedOutOnceText(uncommented(job(deploy, 'preflight')));
     const doors = uncommented(job(deploy, 'engine-doors'));
     const release = uncommented(job(deploy, 'deploy'));
     const receipt = uncommented(job(deploy, 'record-receipt'));
 
-    const shards = uncommented(
-      job(read('.github/workflows/engine-release-prequalification.yml'), 'qualify')
+    const shards = checkedOutOnceText(
+      uncommented(job(read('.github/workflows/engine-release-prequalification.yml'), 'qualify'))
     );
     expect(shards).toMatch(/^ {4}runs-on: ubuntu-24.04$/m);
     expect(shards).toMatch(/^ {8}working-directory: server$/m);
@@ -574,7 +585,7 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const flushes = [...origin.matchAll(/sync -f "\$ROOT"/g)].map((match) => match.index!);
     expect(flushes.some((index) => index < swap)).toBe(true);
     expect(flushes.some((index) => index > swap)).toBe(true);
-    expect(origin).toContain('rsync -az --delete --fsync');
+    expect(origin).toContain('rsync -rlpz --checksum --delete --fsync');
   });
 
   it('serializes the additive pool with activation and gives mutable fonts one pointer', () => {
@@ -610,8 +621,8 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
       .flatMap((source) => [...source.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)])
       .map((match) => Number(match[1]));
     // 15 since 2026-12-22: rebind-record-gateway-host and
-    // install-record-gateway-verifier (issue #13928).
-    expect(jobTimeouts).toHaveLength(15);
+    // install-record-gateway-verifier (issue #13928). 16 since 2026-12-25: undo-client.
+    expect(jobTimeouts).toHaveLength(16);
     expect(jobTimeouts.every((minutes) => minutes > 0 && minutes <= 60)).toBe(true);
     const origin = originJob();
     expect(origin).toContain('timeout 35s ssh');

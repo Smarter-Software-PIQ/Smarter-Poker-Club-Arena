@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseV67RiverBetRaisedOnePairPriced.ts",
+  "assumed": {
+    "V67_POOL_RIVER_RAISE_RATE": "Pool baseline river-raise frequency (for smooth HUD `r.raise` shrinkage)."
+  },
+  "rules": {
+    "medEst": "a call into the holdemEmpiricalPriors table with an anchor size, which is on record there"
+  }
+}

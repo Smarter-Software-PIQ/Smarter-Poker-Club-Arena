@@ -12,19 +12,29 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   assignMeasuredShards,
+  assignSoloFiles,
   longestFirst,
   parseMeasuredDurations,
   preloadFor,
   PER_FILE_OVERHEAD_MS,
+  preloadWithSoloFiles,
   SHARD_VARIABLES,
+  SKIPS_ITSELF,
+  SOLO_TO_SHARED,
   UNMEASURED_FILE_MS,
 } from '../../server/src/testing/measuredShards';
+import { SKIPS_ITSELF as PLANNED_AS_SHORT } from '../../scripts/ci/affected-tests.mjs';
+import { repositoryReaderFiles } from '../../server/src/testing/repositoryReaders';
+import { timingLawFiles } from '../../server/src/testing/timingLaws';
 import {
+  CARRIES_ITS_READERS,
   calibrateReleasePreload,
   calibrateServerPreload,
   parseVitestFileDurations,
+  readerPreload,
   recordedDurations,
 } from '../../scripts/ops/refresh-server-test-durations.mjs';
 
@@ -51,7 +61,10 @@ function serverTestFiles(): string[] {
   return found.sort();
 }
 const files = serverTestFiles();
-const weight = (path: string) => (durations[path] ?? UNMEASURED_FILE_MS) + PER_FILE_OVERHEAD_MS;
+const weight = (path: string) =>
+  ((SKIPS_ITSELF.includes(path) ? undefined : durations[path]) ?? UNMEASURED_FILE_MS) +
+  PER_FILE_OVERHEAD_MS;
+const recorded = (path: string) => durations[path] ?? UNMEASURED_FILE_MS;
 
 describe('the server shards are balanced by measured time', () => {
   it('reads a usable table', () => {
@@ -62,7 +75,7 @@ describe('the server shards are balanced by measured time', () => {
 
   it('every test file runs in exactly one shard, under every preload row', () => {
     const rows = [{}, ...SHARD_VARIABLES.map((name) => preloadFor(text, { [name]: '3' }))];
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     for (const preload of rows) {
       const assigned = assignMeasuredShards(files, 8, durations, preload);
       expect(assigned.size).toBe(files.length);
@@ -149,12 +162,65 @@ describe('the server shards are balanced by measured time', () => {
     expect(config).toContain('if (durations === null) return super.sort(files);');
   });
 
+  it('the engine tests that read the repository are dealt for their own job (2026-12-31)', () => {
+    // They took the full suite's row and the switch reader step at the time of its 40 readers, neither of which this
+    // job runs: shards 1 and 2 ended after 8 minutes, 3 to 5 after 15 to 20.
+    const job = parse(readFileSync('.github/workflows/ci.yml', 'utf8')).jobs
+      .server_repository_readers;
+    const env = job.steps.find((step: any) => step.env?.SERVER_TEST_SCOPE).env;
+    expect(env.REPOSITORY_READER_SHARD).toBe('${{ matrix.shard }}');
+    const preload = preloadFor(text, { SERVER_TEST_SHARD: '1', REPOSITORY_READER_SHARD: '1' });
+    expect(preload).toEqual(readerPreload(durations));
+    // The named work is where the workflow puts it.
+    const named = (n: number) =>
+      job.steps.filter((step: any) => step.if === `matrix.shard == ${n}`).map((s: any) => s.name);
+    expect(Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, named(n).length]))).toEqual({
+      1: 1,
+      2: 1,
+      3: 0,
+      4: 0,
+      5: 0,
+    });
+    const readers = repositoryReaderFiles('server').filter(
+      (file) => !job.steps.some((step: any) => step.run?.includes(`--exclude ${file}`))
+    );
+    const alone = timingLawFiles('server').filter((file) => readers.includes(file));
+    const solo = assignSoloFiles(alone, 5, durations, preload);
+    const rest = readers.filter((file) => !alone.includes(file));
+    const shared = assignMeasuredShards(
+      rest,
+      5,
+      durations,
+      preloadWithSoloFiles(alone, 5, durations, preload)
+    );
+    const minutes = [1, 2, 3, 4, 5].map((n) => {
+      const of = (map: Map<string, number>) =>
+        [...map].filter(([, at]) => at === n).reduce((sum, [file]) => sum + weight(file), 0);
+      return ((preload[n] ?? 0) + of(solo) * SOLO_TO_SHARED + of(shared)) / SOLO_TO_SHARED / 60_000;
+    });
+    expect(Math.max(...minutes) / Math.min(...minutes), minutes.join(' ')).toBeLessThan(1.15);
+  }, 60_000);
+
+  it('a file that skips itself is dealt as a short one, the same on every change, and still starts first', () => {
+    const [skips] = SKIPS_ITSELF;
+    expect([...SKIPS_ITSELF]).toEqual([CARRIES_ITS_READERS]);
+    expect(PLANNED_AS_SHORT).toBe(CARRIES_ITS_READERS);
+    expect(files).toContain(skips);
+    expect(durations[skips]).toBeGreaterThan(1_000_000);
+    const with_ = assignMeasuredShards(files, 14, durations);
+    const load = (n: number) =>
+      files.filter((f) => with_.get(f) === n).reduce((sum, f) => sum + weight(f), 0);
+    const all = Array.from({ length: 14 }, (_, i) => load(i + 1));
+    expect(Math.max(...all) / Math.min(...all)).toBeLessThan(1.05);
+    expect(longestFirst(files, durations)[0]).toBe(skips);
+  });
+
   it('the longest files start first, and no file is lost or repeated by the ordering', () => {
     // Run 46313725868: a 445-second file started near the end and its shard took 1,169 s.
     const ordered = longestFirst(files, durations);
     expect([...ordered].sort()).toEqual(files);
     for (let i = 1; i < ordered.length; i++)
-      expect(weight(ordered[i - 1])).toBeGreaterThanOrEqual(weight(ordered[i]));
+      expect(recorded(ordered[i - 1])).toBeGreaterThanOrEqual(recorded(ordered[i]));
     const slowest = Object.entries(durations).sort((a, b) => b[1] - a[1])[0][0];
     if (files.includes(slowest)) expect(ordered[0]).toBe(slowest);
     expect(longestFirst([...files].reverse(), durations)).toEqual(ordered);
@@ -162,7 +228,7 @@ describe('the server shards are balanced by measured time', () => {
     const assigned = assignMeasuredShards(files, 8, durations);
     for (let shard = 1; shard <= 8; shard++) {
       const mine = ordered.filter((f) => assigned.get(f) === shard);
-      expect(weight(mine[0])).toBe(Math.max(...mine.map(weight)));
+      expect(recorded(mine[0])).toBe(Math.max(...mine.map(recorded)));
     }
   });
 
@@ -212,11 +278,11 @@ describe('the server shards are balanced by measured time', () => {
     expect(checkedIn['7']).toBeGreaterThanOrEqual(700000);
     expect(checkedIn).toEqual(expected);
 
-    // SERVER_TEST_SHARD[2] is also calibrated from solo Vitest + non-Vitest solo steps (~1,700,000 ms since the
-    // 2026-12-11 refresh: 506,030 ms of solo work).
+    // SERVER_TEST_SHARD[2] is also calibrated from solo Vitest + non-Vitest solo steps (~1,685,000 ms since the
+    // 2026-12-25 refresh: 501,700 ms of solo work).
     const checkedInServer = preloadFor(text, { SERVER_TEST_SHARD: '2' });
     const expectedServer = calibrateServerPreload(durations, checkedInServer).preload;
-    expect(checkedInServer['2']).toBeGreaterThanOrEqual(1700000);
+    expect(checkedInServer['2']).toBeGreaterThanOrEqual(1680000);
     expect(checkedInServer).toEqual(expectedServer);
     expect(calibrateServerPreload({}, { '2': 1800000 }).preload).toEqual({ '2': 1800000 });
   });

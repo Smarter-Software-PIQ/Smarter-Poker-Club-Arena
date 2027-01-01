@@ -28,6 +28,7 @@ import path from 'path';
 
 import {
   admitSeatKnockout,
+  savedHandKnockouts,
   bountyWinnersOf,
   knockoutPlaybackReceipts,
 } from '../../src/utils/bountyBroadcast';
@@ -229,4 +230,59 @@ describe('admission of a committed knockout', () => {
     expect(admitSeatKnockout(event, 'one', [], new Map(), seen)).toBeNull();
     expect(admitSeatKnockout(event, 'one', [], new Map([['victim', 1]]), seen)?.seatIndex).toBe(1);
   });
+});
+
+describe('a KO belongs to a hand and a seat, even on immediate rebuy', () => {
+  it('unifies the committed hand and both late broadcasts, in either order', () => {
+    const bust = { handId: 'one', tableId: 'table', eliminatedUserId: 'v', eliminatedSeat: 2 };
+    const paid = { ...bust, obligationId: 'paid' };
+    for (const packets of [
+      [bust, paid, paid],
+      [paid, bust, paid],
+    ]) {
+      const seen = new Set<string>();
+      const accept = (b: typeof bust) => admitSeatKnockout(b, 'table', [], new Map(), seen);
+      expect(packets.map(accept).filter(Boolean)).toHaveLength(1);
+      expect(accept({ ...bust, handId: 'two' })?.seatIndex).toBe(1);
+    }
+  });
+});
+
+it('stamps committed busts on their original seats and identifies the last pot winners', () => {
+  const hand = {
+    id: 'hand',
+    table_id: 'table',
+    tournament_id: 'event',
+    players: ['a', 'b', 'waiting', 'live'].map((userId, i) => ({
+      userId,
+      seat: i + 1,
+      stack: i === 3 ? 10 : 0,
+    })),
+    pots: [
+      { index: 1, eligible: ['b', 'live'], awards: [{ userId: 'live', amount: 2 }] },
+      {
+        index: 0,
+        eligible: ['a', 'b', 'live', 'other'],
+        awards: [
+          { userId: 'live', amount: 3 },
+          { userId: 'other', amount: 3 },
+        ],
+      },
+    ],
+  };
+  expect(savedHandKnockouts(hand, 'different')).toEqual([]);
+  const hits = savedHandKnockouts(hand, 'event');
+  expect(hits.map((h) => h.eliminatedSeat)).toEqual([1, 2]);
+  expect(hits.map((h) => bountyWinnersOf(h).map((w) => w.userId))).toEqual([
+    ['live', 'other'],
+    ['live'],
+  ]);
+  const TABLE = code(read('src/pages/TablePage.tsx'));
+  const hook = code(read('src/hooks/useCommittedKnockouts.ts'));
+  expect(TABLE).toMatch(
+    /useCommittedKnockouts\([\s\S]*?tableState.isBountyTournament[\s\S]*?engineLastEvent,\s*queueSeatKnockout/
+  );
+  expect(hook).toContain('savedHandKnockouts(data, tournamentId)');
+  expect(hook).toContain("event.type === 'hand_history_saved'");
+  expect(TABLE).toContain('paused={!isVisible || !!mysteryChest}');
 });

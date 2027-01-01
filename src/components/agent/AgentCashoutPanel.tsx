@@ -534,6 +534,7 @@ function AgentCashoutContent({
     decisions.invalidate();
     setProcessing((prev) => new Set(prev).add(cashout.id));
     setError(null);
+    let escalated = false;
     try {
       const noticeId = await cashoutService.escalateCashout(cashout, user.id, current);
       if (!current()) return;
@@ -551,6 +552,7 @@ function AgentCashoutContent({
             : row
         )
       );
+      escalated = true;
       onCashoutProcessed?.();
     } catch (err) {
       if (current())
@@ -568,8 +570,10 @@ function AgentCashoutContent({
           next.delete(cashout.id);
           return next;
         });
-        queuedCashoutReload.current = false;
-        void loadCashouts();
+        if (escalated || (queuedCashoutReload.current && inFlightRef.current.size === 0)) {
+          queuedCashoutReload.current = false;
+          void loadCashouts();
+        }
       }
     }
   };
@@ -588,6 +592,7 @@ function AgentCashoutContent({
     decisions.invalidate();
     setProcessing((prev) => new Set(prev).add(cashout.id));
     setError(null);
+    let escalated = false;
     try {
       const res = await escalateCashoutUnionRescue(
         cashout.clubId,
@@ -612,6 +617,7 @@ function AgentCashoutContent({
             : row
         )
       );
+      escalated = true;
       onCashoutProcessed?.();
     } finally {
       inFlightRef.current.delete(cashout.id);
@@ -621,8 +627,10 @@ function AgentCashoutContent({
           next.delete(cashout.id);
           return next;
         });
-        queuedCashoutReload.current = false;
-        void loadCashouts();
+        if (escalated || (queuedCashoutReload.current && inFlightRef.current.size === 0)) {
+          queuedCashoutReload.current = false;
+          void loadCashouts();
+        }
       }
     }
   };
@@ -908,6 +916,33 @@ function AgentCashoutContent({
                   </div>
                 )}
 
+                {cashout.promoStateSnapshot && (
+                  <div
+                    className="acp-note"
+                    data-testid={`acp-routing-badge-${cashout.id}`}
+                    style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}
+                  >
+                    <strong>
+                      {cashout.isPromoOnly || cashout.payoutOpensAt
+                        ? 'Promo Funds - 15th Payout'
+                        : 'Own Cashable - Agent Immediate'}
+                    </strong>
+                    <span data-testid={`acp-snapshot-${cashout.id}`}>
+                      Cashable:{' '}
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.cashable_now ?? 0))} ·
+                      Promo Locked:{' '}
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.promo_locked ?? 0))} ·
+                      Net Deposits:{' '}
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.net_deposits ?? 0))} ·
+                      Fees: {formatWalletChips(Number(cashout.promoStateSnapshot.fees_paid ?? 0))}/
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.fees_required ?? 0))}
+                      {Number(
+                        cashout.promoStateSnapshot.recent_unrestricted_diamond_spin_wins ?? 0
+                      ) > 0 && ' · Includes Purchased Diamond Spin Wins'}
+                    </span>
+                  </div>
+                )}
+
                 {cashout.playerNote && (
                   <div className="acp-note">
                     <strong>Note For Agent</strong>
@@ -950,13 +985,13 @@ function AgentCashoutContent({
                                 </span>
                               </span>
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Promo Locked</span>
+                                <span className="acp-verify-label">Not Cashable Yet</span>
                                 <span className="acp-verify-val">
                                   {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
                                 </span>
                               </span>
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Play-Through</span>
+                                <span className="acp-verify-label">4x Fees Paid</span>
                                 <span className="acp-verify-val">{Math.round(v.percent)}%</span>
                               </span>
                               <span className="acp-verify-cell">

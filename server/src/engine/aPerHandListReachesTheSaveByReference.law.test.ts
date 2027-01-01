@@ -186,6 +186,8 @@ const TRIAL = {
   trialId: '0b7f2c1e-4d3a-4f5b-9c6d-7e8f9a0b1c2d',
   option: 'cashDefenceTrimColdCalls',
   arm: 'on',
+  treated: true,
+  game: 'nlh_cash',
   before: 'call',
   after: 'fold',
   sizeChanged: false,
@@ -264,7 +266,7 @@ function harness() {
   };
 }
 
-const foldReply = (snapshot: { generation: number; fence: string }) =>
+const foldReply = (snapshot: { generation: number; fence: string }, trialReceipt?: typeof TRIAL) =>
   Promise.resolve({
     type: 'FAST_RESULT',
     requestId: 41,
@@ -279,7 +281,7 @@ const foldReply = (snapshot: { generation: number; fence: string }) =>
     governorScale: 1,
     effects: [],
     optionReceipts: [TRIM],
-    trialReceipt: TRIAL,
+    ...(trialReceipt ? { trialReceipt } : {}),
   });
 
 describe('5. a fold that ends the hand is in what settlement took at HAND_COMPLETE', () => {
@@ -328,7 +330,10 @@ describe('5. a fold that ends the hand is in what settlement took at HAND_COMPLE
       };
     });
     for (let i = 0; i < 3; i++) {
-      worker.decideFast.mockImplementationOnce(foldReply);
+      // a hand keeps one trial receipt, its first changed decision: here that is the fold that ends it
+      worker.decideFast.mockImplementationOnce((snapshot: { generation: number; fence: string }) =>
+        foldReply(snapshot, i === 2 ? TRIAL : undefined)
+      );
       await h.act();
     }
     expect(h.hc.getLifecyclePhase().handCompleted).toBe(true);
@@ -340,9 +345,9 @@ describe('5. a fold that ends the hand is in what settlement took at HAND_COMPLE
     });
     expect(lists.horseOptionReceiptPointers).toHaveLength(3);
     expect(lists.horseDecisionRecords).toHaveLength(3);
-    expect(lists.horseTrialReceipts).toHaveLength(3);
+    expect(lists.horseTrialReceipts).toHaveLength(1);
     // the old behaviour, a copy taken at the same moment, lost exactly the decision that ended the hand
-    expect(copiedTheOldWay).toEqual({ receipts: 2, pointers: 2, records: 2, trials: 2 });
+    expect(copiedTheOldWay).toEqual({ receipts: 2, pointers: 2, records: 2, trials: 0 });
     // and the next deal cannot reach the settled hand's lists
     const before = lists.horseOptionReceiptPointers;
     h.engine.currentHandOptionReceiptPointers = [];

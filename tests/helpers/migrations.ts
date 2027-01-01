@@ -32,6 +32,7 @@ export const MIGRATIONS_DIR = resolve(__dirname, '..', '..', 'supabase/migration
 
 let names: string[] | null = null;
 const contents = new Map<string, string>();
+let serialReads = 0;
 
 /** Every migration, sorted, which is the order Postgres applied them in. */
 export function migrationFiles(): string[] {
@@ -46,6 +47,13 @@ export function migrationFiles(): string[] {
 export function readMigration(name: string): string {
   const hit = contents.get(name);
   if (hit !== undefined) return hit;
+  if (++serialReads > 32) {
+    for (const migration of migrationCorpus()) {
+      if (!contents.has(migration.name)) contents.set(migration.name, migration.sql);
+    }
+    const warmed = contents.get(name);
+    if (warmed !== undefined) return warmed;
+  }
   const sql = readFileSync(resolve(MIGRATIONS_DIR, name), 'utf8');
   contents.set(name, sql);
   return sql;

@@ -48,36 +48,75 @@ PURE_TEST_FILE_SUFFIXES = (
     ".test.js",
     ".test.cjs",
 )
-NON_RELEASE_SERVER_SCRIPT_PREFIXES = (
-    "server/scripts/opponent-hud-",
-    "server/scripts/horse-",
-    "server/scripts/holdem-",
-    "server/scripts/audited-",
-    "server/scripts/hvh48-",
-    "server/scripts/benchmark-",
-    "server/scripts/gen-",
-    "server/scripts/generate-",
-    "server/scripts/measure-",
-    "server/scripts/nash-push-fold/",
-    "server/scripts/fixtures/",
-    # O31 (2026-11-26): Horse strategy research and qualification families. A
-    # Horse-only edit to oop-reraise-range/league.ts (#12085) made a certified
-    # build unselectable. Each family below is reached by no release workflow,
-    # server/Dockerfile, server/standby, release CI helper or release script
-    # (tests/the-release-projection-names-only-release-files.law.test.ts).
-    # The two directories are excluded whole so a new file beside them does
-    # not repeat the incident; legacy-census-*, finite-evaluation-worker*,
-    # phase*, qualify-* and every engine-*/install-* script stay hashed.
-    "server/scripts/oop-reraise-range/",
-    "server/scripts/omaha-reraised-pot-priced/",
-    "server/scripts/feature-ablation-",
-    "server/scripts/gto-v31-",
-    "server/scripts/assemble-public215-",
-)
-NON_RELEASE_SERVER_SCRIPT_EXACT = (
-    "server/scripts/style-shadow-rerun.mjs",
-    "server/scripts/river-one-pair-fixture.ts",
-    "server/scripts/prepare-public215-feature-request.py",
+# THE PROJECTION HASHES ONLY THE server/scripts FILES THE RELEASE REACHES
+# (2026-12-26). Until this date projection() hashed all of server/scripts minus
+# a deny-list of research families, so every script nobody had thought to list
+# was a release control by default. An edit to a Horse research league (O31,
+# 2026-11-26) and one to a PLO6 equity table generator (2026-12-26, the 07:00
+# Chicago cycle) each made every certified build unselectable and cost a cycle;
+# neither file is read by any release surface. No script is named in this
+# comment on purpose: the law's reachability walk reads this file.
+#
+# The list below is the exact set of server/scripts files reached from the
+# release workflows, server/Dockerfile, the qualification lifecycle scripts of
+# server/package.json, server/standby and the CONTROL_INPUTS helpers,
+# transitively; pure test files stay out. The law
+# tests/the-release-projection-names-only-release-files.law.test.ts computes
+# that closure on every pull request and fails until this list equals it, so a
+# newly reached script fails its own pull request (fail closed at PR time) and
+# an unreached one can never disqualify a certified build. Keep it sorted, one
+# plain double-quoted path per line: two other readers parse it as text.
+RELEASE_SERVER_SCRIPTS = (
+    "server/scripts/build-engine-image.sh",
+    "server/scripts/build-public-hist215-native.mjs",
+    "server/scripts/collect-monitoring-health.sh",
+    "server/scripts/emit-engine.mjs",
+    "server/scripts/engine-crash-drill.sh",
+    "server/scripts/engine-drill-database-proof.py",
+    "server/scripts/engine-prestage-config-proof.py",
+    "server/scripts/engine-release-activation-floor.py",
+    "server/scripts/engine-release-database-proof.py",
+    "server/scripts/engine-release-inflight-hands.py",
+    "server/scripts/engine-release-installed-migrations.py",
+    "server/scripts/engine-release-intake.sh",
+    "server/scripts/engine-release-lightning-hold.py",
+    "server/scripts/engine-release-protocol-v1.schema",
+    "server/scripts/engine-release-recover.sh",
+    "server/scripts/engine-release-seal.py",
+    "server/scripts/engine-release-transaction.sh",
+    "server/scripts/engine-release-unit-wrapper.sh",
+    "server/scripts/engine-release-window-doors.py",
+    "server/scripts/engine-supervisor.sh",
+    "server/scripts/engine-up.sh",
+    "server/scripts/fix-vitest-esbuild.mjs",
+    "server/scripts/install-engine-drill.sh",
+    "server/scripts/install-engine-intake.sh",
+    "server/scripts/install-engine-supervisor.sh",
+    "server/scripts/launch-engine-release.sh",
+    "server/scripts/legacy-census-scale-composition.mjs",
+    "server/scripts/legacy-census-scale-fixture.mjs",
+    "server/scripts/legacy-census-scale-preflight.py",
+    "server/scripts/legacy-engine-checkpoint-guard.mjs",
+    "server/scripts/legacy-engine-checkpoint.mjs",
+    "server/scripts/legacy-engine-checkpoint.sh",
+    "server/scripts/main-inspector-retirement-entry.mjs",
+    "server/scripts/main-inspector-retirement.py",
+    "server/scripts/main-inspector-socket-qualification.mjs",
+    "server/scripts/native/build-legacy-census.mjs",
+    "server/scripts/native/legacy-census.cc",
+    "server/scripts/observe-engine-release.sh",
+    "server/scripts/phase6d-population.mjs",
+    "server/scripts/phase6d-turn-census.mjs",
+    "server/scripts/prewarm-engine-image.sh",
+    "server/scripts/qualification/retained-original-checkpoint/README.md",
+    "server/scripts/qualification/retained-original-checkpoint/owned-command.mjs",
+    "server/scripts/qualification/retained-original-checkpoint/qualify.mjs",
+    "server/scripts/qualify-terminal-intent-transport.ts",
+    "server/scripts/quarantine-generated-control-cache.py",
+    "server/scripts/retain-engine-images.sh",
+    "server/scripts/retained-original-checkpoint-guard.mjs",
+    "server/scripts/retire-owned-main-inspector.mjs",
+    "server/scripts/verify-recovery-stack.sh",
 )
 
 
@@ -149,30 +188,24 @@ def _is_pure_test_control_path(path):
     return False
 
 
-def _is_non_release_server_script_path(path):
-    """True only for verified offline research/HUD/horse/probe/benchmark/generator
-    scripts under server/scripts/ that are unreferenced by any release surface.
+def _is_server_script_outside_release(path):
+    """True for every server/scripts/ path that is not in RELEASE_SERVER_SCRIPTS.
 
-    Any new or unknown script under server/scripts/ fails closed (remains hashed).
+    A script the release route reaches is listed (the law test proves the list
+    equals the reachability closure), so an unlisted script is one no release
+    surface runs, and its edits never change projection().
     """
-    if not path.startswith("server/scripts/"):
-        return False
-    if path in NON_RELEASE_SERVER_SCRIPT_EXACT:
-        return True
-    return any(
-        path.startswith(prefix) and len(path) > len(prefix)
-        for prefix in NON_RELEASE_SERVER_SCRIPT_PREFIXES
-    )
+    return path.startswith("server/scripts/") and path not in RELEASE_SERVER_SCRIPTS
 
 
 def _filter_projection_tree(tree_output):
-    """Drop pure unit/law tests and verified non-release server scripts by exact path field."""
+    """Drop pure unit/law tests and server scripts the release never reaches, by exact path field."""
     if not tree_output:
         return ""
     kept = []
     for line in tree_output.splitlines():
         _, sep, path = line.partition("\t")
-        if sep and (_is_pure_test_control_path(path) or _is_non_release_server_script_path(path)):
+        if sep and (_is_pure_test_control_path(path) or _is_server_script_outside_release(path)):
             continue
         kept.append(line)
     return "\n".join(kept)

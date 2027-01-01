@@ -269,6 +269,11 @@ export function topLeaks(results, k = 5) {
         ':'
       )
     );
+  // a quiet NLH list must not read as clean play either (horse-hand-audit-holdem-judge.json)
+  if (hh?.coverage?.untold > 0)
+    out.push(
+      `NLH: no verdict on ${hh.coverage.untold} of ${hh.coverage.priced} priced decisions (their cells are not calibrated; horse-hand-audit-holdem-judge.mjs)`
+    );
   const om = results['omaha-audit']?.json;
   for (const l of arr(om?.leaks)
     .filter((x) => x.cls === 'HARD')
@@ -278,6 +283,11 @@ export function topLeaks(results, k = 5) {
         /\s+:/,
         ':'
       )
+    );
+  // a quiet PLO list must not read as clean play: say how much the audit priced and may not judge
+  if (om?.untold > 0)
+    out.push(
+      `PLO: no verdict on ${om.untold} of ${om.tierA} priced decisions (their cells are not calibrated; horse-hand-audit-omaha-lib/judge.mjs)`
     );
   for (const [name, r] of Object.entries(results))
     if (name.startsWith('exploit-report'))
@@ -586,7 +596,8 @@ export function formatSummary({ sinceMs, untilMs, plan, runs, results, folder, p
     }
     for (const [game, t] of Object.entries(rt.tells ?? {})) {
       const gap = t?.horseSizeTellGap;
-      const gapStr = typeof gap === 'number' ? `${gap >= 0 ? '+' : ''}${(gap * 100).toFixed(1)}pp` : '-';
+      const gapStr =
+        typeof gap === 'number' ? `${gap >= 0 ? '+' : ''}${(gap * 100).toFixed(1)}pp` : '-';
       const air = t?.potRiverBluffAir?.horse?.rate;
       const airStr = typeof air === 'number' ? `${(air * 100).toFixed(1)}%` : '-';
       lines.push(

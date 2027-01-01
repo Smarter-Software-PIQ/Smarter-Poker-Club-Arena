@@ -148,6 +148,28 @@ describe('in the wallet', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('a save that never answers gives up, says so and can be tried again', async () => {
+    render(<LowChipTextsChoice place="wallet" />);
+    fireEvent.click(await box());
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      route.mockImplementation((_url, init) => {
+        signal = init?.signal;
+        return new Promise<Response>(() => {});
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save My Choice' }));
+      expect(screen.getByRole('button', { name: 'Saving' })).toBeDisabled();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(12_000)));
+      expect(signal?.aborted).toBe(true);
+      expect(screen.getByRole('status')).toHaveTextContent('Could Not Reach Your Settings');
+      expect(screen.getByRole('button', { name: 'Save My Choice' })).toBeEnabled();
+      expect(screen.getByRole('checkbox')).toBeChecked();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never says Saved when it was not, and gives the reason', async () => {
     render(<LowChipTextsChoice place="wallet" />);
     fireEvent.click(await box());

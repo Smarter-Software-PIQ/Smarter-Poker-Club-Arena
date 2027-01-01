@@ -46,16 +46,20 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
      platform staff's alone (ruling 25, docs/DIAMOND-RULINGS.md). `email` was
      never granted to a browser, so this search 403'd whole on every run; it
      answers by handle and player id now. */
-  const [searchType, setSearchType] = usePlayerPreference<'username' | 'id'>(
+  const [savedSearchType, setSearchType] = usePlayerPreference<'username' | 'id'>(
     'adminPlayerSearch.searchType',
     'username',
     clubId
   );
+  // Persisted preferences accept any string, including the retired email mode.
+  // Normalize before rendering or querying so every request has a search filter.
+  const searchType = savedSearchType === 'id' ? 'id' : 'username';
   const [searched, setSearched] = useState(false);
   // Distinguishes "the search ran and found nobody" from "the search did not
   // run". Those were the same screen until 2026-08-26.
   const [searchError, setSearchError] = useState<string | null>(null);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
+  const searchSeq = useRef(0);
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   // Cleanup stagger timers on unmount
@@ -81,17 +85,21 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
   // dropped the moment the club changes - including the pending stagger
   // timers, which would otherwise fade in rows that are no longer rendered.
   useEffect(() => {
+    searchSeq.current += 1;
+    setLoading(false);
     setResults([]);
     setSearched(false);
     setSearchError(null);
     setVisibleItems(new Set());
     staggerTimersRef.current.forEach((t) => clearTimeout(t));
     staggerTimersRef.current = [];
-  }, [clubId]);
+  }, [clubId, query, searchType]);
 
   const handleSearch = useCallback(async () => {
     if (!query.trim()) return;
 
+    const seq = ++searchSeq.current;
+    const current = () => isMounted.current && seq === searchSeq.current;
     setLoading(true);
     setSearched(true);
     setSearchError(null);
@@ -108,7 +116,10 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
       // trip: PostgREST turns `club_members!inner(club_id)` plus the matching
       // .eq into a join, so a profile with no membership in this club cannot
       // come back at all - it is filtered in the database, not after the rows
-      // have already crossed the wire. Doing it by fetching the club's member
+      // have already crossed the wire. The relationship is named because
+      // club_members points at profiles twice (the member, and their agent):
+      // without the name PostgREST answers 300 PGRST201 and no rows, which is
+      // how this search failed for every club until 2026-12-25. Doing it by fetching the club's member
       // ids and passing them to .in() is not an option: 590 uuids is a 22KB
       // query string.
       //
@@ -122,7 +133,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
       }
 
       let profileQuery = supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select(
           `
                     id,
@@ -130,7 +141,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
                     avatar_url:arena_avatar_url,
                     status,
                     created_at,
-                    club_members!inner(club_id)
+                    club_members!club_members_profiles_fkey!inner(club_id)
                 `
         )
         .eq('club_members.club_id', clubId)
@@ -145,7 +156,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
 
       if (searchType === 'username') {
         profileQuery = profileQuery.ilike('username', `%${likeSafe}%`);
-      } else if (searchType === 'id') {
+      } else {
         // profiles.id is a uuid. Anything that is not one made Postgres raise
         // 22P02 invalid input syntax, which the handler below turned into an
         // empty result set - so a hard database error and a genuine miss looked
@@ -155,13 +166,14 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
         );
         if (!isUuid) {
           setResults([]);
-          setSearchError('That Is Not A Valid Player ID. Search By Username Or Email Instead.');
+          setSearchError('That Is Not A Valid Player ID. Search By Username Instead.');
           return;
         }
         profileQuery = profileQuery.eq('id', query.trim());
       }
 
       const { data: profiles, error } = await profileQuery;
+      if (!current()) return;
 
       if (error) {
         // Say that the search FAILED. Reporting a failure as "no players found"
@@ -196,6 +208,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
           .from('club_members')
           .select('user_id, club_id, chip_balance')
           .in('user_id', playerIds);
+        if (!current()) return;
 
         if (membershipsError) {
           reportError(membershipsError, 'PlayerSearch.memberships_fetch_error');
@@ -232,10 +245,12 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
         setTimeout(() => setVisibleItems((prev) => new Set(prev).add(i)), i * 60)
       );
     } catch (error) {
+      if (!current()) return;
       reportError(error, 'PlayerSearch.Failed_to_search_players');
+      setSearchError('The Search Could Not Run. Please Try Again.');
       setResults([]);
     } finally {
-      if (isMounted.current) setLoading(false);
+      if (current()) setLoading(false);
     }
     // `clubId` READS THE CLUB YOU ARE ON, NOT THE ONE YOU ARRIVED FROM.
     //

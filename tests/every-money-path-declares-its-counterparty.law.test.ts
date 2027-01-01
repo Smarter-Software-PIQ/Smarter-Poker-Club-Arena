@@ -179,7 +179,7 @@ const GUARDED: Record<string, string> = {
 
 const DECLARED = [
   'fn_member_leave_to_treasury',
-  'fn_seed_horses_to_floor',
+  'fn_horse_top_up_batch', // the half of fn_seed_horses_to_floor that moves chips (20261224172057)
   'fn_spin_activate',
   'fn_spin_absorb_club_pool_into_union',
   'fn_close_club_wallets_on_union_join',

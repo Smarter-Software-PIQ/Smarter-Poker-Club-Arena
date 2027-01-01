@@ -1,5 +1,13 @@
 /** Owner November 1: small regular prestart groups; random arrivals continue through late entry. */
 import {
+  coveredPoolCeilingsFrom,
+  guaranteeCoverReading,
+  horseLateEntriesThatFit,
+  markGuaranteeCover,
+  noteHorseOptionalBuys,
+  type GuaranteeCoverReading,
+} from './horsesPassOnceTheGuaranteeIsCovered.js';
+import {
   FREE_ENTRY_FIELD_MAX,
   mttPlannedField,
   mttGuaranteeEntryAmount,
@@ -125,10 +133,13 @@ import {
   humanDemandSupplySettingsFrom,
   smallerFieldApplies,
 } from './humanDemandHorseSupply.js';
+import {
+  guaranteeCountsEveryPaidEntry,
+  horseFieldSettingsFrom,
+} from './horseFieldFitsTheGuarantee.js';
 import { tournamentHumanEntered } from './tournamentHumanEntry.js';
 import {
   bountyGuaranteeArrivals,
-  isGuaranteedBountyMtt,
   paidGuaranteeEntries,
   projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
@@ -211,7 +222,7 @@ export async function overlayGuardHosts(nowMs: number = Date.now()): Promise<str
     const { data, error } = await supabase
       .from('tournaments')
       .select('club_id, union_id')
-      .gt('guaranteed_prize', 0)
+      .or('guaranteed_prize.gt.0,satellite_seats.gt.0')
       .gt('buy_in_amount', 0)
       .in('format_contract', ['mtt-v1', 'mtt-v2'])
       .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING'])
@@ -318,7 +329,13 @@ export async function fillFreerollsOnce(
       if (t.status === 'RUNNING') continue; // Late arrivals own the running field.
       const target = freerollTargetFor(t);
       if (target <= t.current_players) continue;
-      const n = await seeder.topUpWithHorses(t.tournament_id, target, { allLanes: true });
+      // Within 10 minutes of start, claim overlayCover so cashRoomReserveSlots
+      // cannot throttle a freeroll right before launch.
+      const urgentFreeroll = Number(t.minutes_to_start) <= 10;
+      const n = await seeder.topUpWithHorses(t.tournament_id, target, {
+        allLanes: true,
+        ...(urgentFreeroll ? { overlayCover: true } : {}),
+      });
       added += n;
       if (!shouldContinue()) return added;
       if (n > 0) {
@@ -361,7 +378,13 @@ export async function runOverlayGuardOnce(
       if (risk.shortfall <= 0) continue;
       const target = topUpTargetFor(risk);
       if (target <= risk.current_players) continue;
-      const added = await seeder.topUpWithHorses(risk.tournament_id, target);
+      // Owner 2026-11-13 / 2026-12-27: prestart guarantee and satellite-seat overlays
+      // must activate overlayCover just like lateRegisterHorsesOnce; omitting it let
+      // shift/bankroll filters plus cashRoomReserveSlots (264+) starve Satellite Into
+      // Sunday 200 Deep Stack and other guaranteed events to 0 added for 20+ minutes.
+      const added = await seeder.topUpWithHorses(risk.tournament_id, target, {
+        overlayCover: true,
+      });
       acted += added;
       if (!shouldContinue()) return acted;
       const overlay = risk.guaranteed_prize - risk.current_players * risk.buy_in;
@@ -388,6 +411,71 @@ export async function runOverlayGuardOnce(
   } finally {
     running = false;
   }
+}
+
+interface SatellitePromiseInput {
+  id?: unknown;
+  guaranteed_prize?: unknown;
+  satellite_seats?: unknown;
+  satellite_target_id?: unknown;
+  satellite_target?: unknown;
+  variant?: unknown;
+  tournament_type?: unknown;
+}
+
+function satelliteTargetIdOf(row: SatellitePromiseInput): string | null {
+  const seats = Number(row.satellite_seats ?? 0);
+  if (!Number.isFinite(seats) || seats <= 0) return null;
+  const isSat =
+    String(row.variant ?? '').toLowerCase() === 'satellite' ||
+    String(row.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
+    Boolean(row.satellite_target_id || row.satellite_target);
+  if (!isSat) return null;
+  const raw = row.satellite_target_id ?? row.satellite_target;
+  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
+
+/**
+ * Resolve guaranteed-seat promises (satellite_seats * (target.buy_in_amount + target.buy_in_fee))
+ * for MTT satellites that advertise guaranteed seats (including rows that also carry a cash
+ * guaranteed_prize, so callers match SQL GREATEST(guaranteed_prize, seat_promise)).
+ * Makes zero database reads when no row carries satellite_seats > 0.
+ */
+export async function resolveSatelliteSeatPromises(
+  rows: ReadonlyArray<SatellitePromiseInput>
+): Promise<Map<string, number>> {
+  const promises = new Map<string, number>();
+  const targetIds = [
+    ...new Set(rows.map(satelliteTargetIdOf).filter((id): id is string => id !== null)),
+  ];
+  if (targetIds.length === 0) return promises;
+  const { data, error } = await supabase
+    .from('tournaments')
+    .select('id, buy_in_amount, buy_in_fee')
+    .in('id', targetIds);
+  if (error) {
+    reportError(error, 'HorseOverlayGuard.resolveSatelliteSeatPromises');
+    return promises;
+  }
+  if (!Array.isArray(data)) return promises;
+  const ticketByTarget = new Map<string, number>();
+  for (const target of data as Array<Record<string, unknown>>) {
+    const tid = typeof target.id === 'string' ? target.id : '';
+    const buyIn = Math.max(0, Number(target.buy_in_amount) || 0);
+    const fee = Math.max(0, Number(target.buy_in_fee) || 0);
+    const ticket = Math.round((buyIn + fee) * 100) / 100;
+    if (tid && ticket > 0) ticketByTarget.set(tid, ticket);
+  }
+  for (const row of rows) {
+    const id = typeof row.id === 'string' ? row.id : '';
+    const targetId = satelliteTargetIdOf(row);
+    const ticket = targetId ? ticketByTarget.get(targetId) : undefined;
+    const seats = Math.max(0, Math.floor(Number(row.satellite_seats) || 0));
+    if (id && ticket && seats > 0) {
+      promises.set(id, Math.round(ticket * seats * 100) / 100);
+    }
+  }
+  return promises;
 }
 
 /* ─── LATE REGISTRATION (Dan 2026-10-19) ─── see the header of this file. ─── */
@@ -517,6 +605,7 @@ interface LateRegRow {
   buy_in_amount: number | string | null;
   buy_in_fee?: number | string | null;
   bounty_amount?: number | string | null;
+  rebuy_cost?: number | string | null;
   guaranteed_prize?: number | string | null;
   blind_structure?: unknown;
   max_players: number | null;
@@ -531,6 +620,7 @@ interface LateRegRow {
   is_pinned?: boolean | null;
   free_buy?: boolean | null;
   min_players?: number | null;
+  satellite_seats?: number | null;
   satellite_target_id?: string | null;
   satellite_target?: string | null;
   variant?: string | null;
@@ -628,7 +718,7 @@ export async function lateRegisterHorsesOnce(
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty, is_rebuy'
+        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, rebuy_cost, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty, is_rebuy'
       )
       .eq('status', 'RUNNING')
       .eq('prize_pool_finalized', false)
@@ -638,7 +728,23 @@ export async function lateRegisterHorsesOnce(
       .order('started_at', { ascending: true });
     if (error) throw new Error(error.message);
 
-    const events = (rows ?? []) as LateRegRow[];
+    const rawEvents = (rows ?? []) as LateRegRow[];
+    const seatPromises = await resolveSatelliteSeatPromises(rawEvents);
+    if (!shouldContinue() || isMaintenanceFrozen()) return added;
+    const events =
+      seatPromises.size === 0
+        ? rawEvents
+        : rawEvents.map((row) =>
+            seatPromises.has(row.id)
+              ? {
+                  ...row,
+                  guaranteed_prize: Math.max(
+                    Number(row.guaranteed_prize) || 0,
+                    seatPromises.get(row.id)!
+                  ),
+                }
+              : row
+          );
     const scopedIds = events
       .filter((t) => {
         const scheduled = Date.parse(String(t.start_time ?? ''));
@@ -699,24 +805,59 @@ export async function lateRegisterHorsesOnce(
       let paidEntries: number | null = null;
       // Bounty events only: entrants still needed after expected rebuys and add-ons.
       let projectedMissing: number | null = null;
+      // This cycle's cover reading; null when none is published or it was unreadable.
+      let cover: GuaranteeCoverReading | null = null;
       if (Number(t.guaranteed_prize) > 0) {
-        const { data: funding, error: fundingError } = await supabase.rpc(
+        const { data: rawFunding, error: fundingError } = await supabase.rpc(
           'fn_ca_guarantee_funding',
           { p_tournament_id: t.id }
         );
+        const funding =
+          seatPromises.has(t.id) && rawFunding && typeof rawFunding === 'object'
+            ? { ...(rawFunding as Record<string, unknown>), guarantee: t.guaranteed_prize }
+            : rawFunding;
         if (!shouldContinue() || isMaintenanceFrozen()) return added;
         try {
           if (fundingError) throw new Error(fundingError.message);
-          missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
-          paidEntries = paidGuaranteeEntries(funding, entryAmount);
-          if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+          /* A FREE ENTRY COVERS NOTHING, SO THERE IS NO NUMBER OF THEM TO ASK
+             FOR (2027-01-01). A guaranteed Free Buy is paid for by rebuys and
+             add-ons alone. Asking how many free entries cover it threw on
+             every cycle, and the throw cleared the cover reading below, so its
+             published ceiling never reached a Horse: the January 1 Morning
+             Free Buy took 1,003 on a 250 guarantee with the ceiling at 150%.
+             It counts as nothing missing, as it always has. */
+          if (entryAmount > 0) {
+            missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
+            paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          }
+          if (
+            !attendanceFloors.has(t.id) &&
+            guaranteeCountsEveryPaidEntry(
+              horseFieldSettingsFrom(engineRuntimeSettings().current()),
+              { ...t }
+            )
+          ) {
             projectedMissing = await bountyProjectedMissing(t, missing, startedAtMs, nowMs);
             if (!shouldContinue() || isMaintenanceFrozen()) return added;
             // Heading for cover is not short: no forced rebuys, no rescue call.
             if (projectedMissing !== null) missing = projectedMissing;
           }
           markGuaranteeShort(t.id, missing, nowMs);
+          /* The same reading, for the Horses already in the event: once it is
+             covered they pass on optional buys (horsesPassOnceTheGuaranteeIsCovered.ts).
+             Nothing is published for the dated November 3 plan or while no
+             ceiling is. */
+          cover = attendanceFloors.has(t.id)
+            ? null
+            : guaranteeCoverReading(
+                coveredPoolCeilingsFrom(engineRuntimeSettings().current()),
+                { ...t },
+                funding
+              );
+          markGuaranteeCover(t.id, cover, nowMs);
         } catch (error) {
+          // Not known is not covered: the Horses decide as they always have.
+          markGuaranteeCover(t.id, null, nowMs);
           reportError(error, 'HorseOverlayGuard.net_overlay_funding_unreadable');
           // An unavailable rescue read cannot cancel ordinary legal arrivals.
         }
@@ -793,7 +934,12 @@ export async function lateRegisterHorsesOnce(
          event's guarantee counts every paid entry, rebuys and add-ons
          included, so it asks for entrants only until those cover it. This can
          only lower the ordinary count; the cover and rescue below still apply. */
-      if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+      if (
+        !attendanceFloors.has(t.id) &&
+        guaranteeCountsEveryPaidEntry(horseFieldSettingsFrom(engineRuntimeSettings().current()), {
+          ...t,
+        })
+      ) {
         const windowMs = Math.min(
           arrival.lateRegMins > 0 ? arrival.lateRegMins * 60_000 : Infinity,
           arrival.levelWindowMs && arrival.levelWindowMs > 0 ? arrival.levelWindowMs : Infinity
@@ -820,6 +966,10 @@ export async function lateRegisterHorsesOnce(
          capped at 40 a cycle, and drew only from on-shift horses. */
       const overlayCover = missing > 0;
       const closing = overlayCover && horseOverlayRescueDue(t, nowMs);
+      /* A covered event takes late Horse entries only up to its published
+         ceiling. It never applies while anything is missing: cover, pace and
+         the closing rescue below are not reduced. */
+      if (!overlayCover) want = horseLateEntriesThatFit(cover, want, entryAmount > 0);
       if (overlayCover) {
         /* Cover keeps pace with the window (coveragePaceEntries) so the final
            twenty minutes top a field up instead of building it. */
@@ -851,7 +1001,7 @@ export async function lateRegisterHorsesOnce(
           void raiseFinancialAlert(
             'warning',
             'HorseOverlayGuard.guarantee_tracking_short',
-            `${t.name} is ${missing} entries short of its ${Number(t.guaranteed_prize)} guarantee with under 30 minutes of registration left`,
+            `${t.name} is ${missing} entries short of its ${Number(t.guaranteed_prize)} guarantee with under 10 minutes of registration left, after the Horse rescue began`,
             { tournament_id: t.id, missing_entries: missing, entry_amount: entryAmount },
             `${t.id}:guarantee_tracking_short`,
             t.id
@@ -868,6 +1018,8 @@ export async function lateRegisterHorsesOnce(
         ...(overlayCover ? { overlayCover: true } : {}),
       });
       added += n;
+      // Paid entries count toward the ceiling at once, not at the next reading.
+      if (n > 0 && entryAmount > 0) noteHorseOptionalBuys(t.id, n, nowMs);
       if (!shouldContinue()) return added;
       if (n > 0) {
         console.log(
@@ -927,8 +1079,10 @@ export async function reportFundedOverlaysOnce(
     if (clubIds.length === 0) return reported;
     const { data: rows, error } = await supabase
       .from('tournaments')
-      .select('id, name, guaranteed_prize')
-      .gt('guaranteed_prize', 0)
+      .select(
+        'id, name, guaranteed_prize, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type'
+      )
+      .or('guaranteed_prize.gt.0,satellite_seats.gt.0')
       .gt('buy_in_amount', 0)
       .eq('prize_pool_finalized', true)
       .in('format_contract', ['mtt-v1', 'mtt-v2'])
@@ -936,13 +1090,19 @@ export async function reportFundedOverlaysOnce(
       .gt('started_at', new Date(nowMs - LATE_REG_LOOKBACK_MS).toISOString())
       .limit(500);
     if (error) throw new Error(error.message);
-    for (const t of (rows ?? []) as Array<{
-      id: string;
-      name: string;
-      guaranteed_prize: unknown;
-    }>) {
+    const candidates = (rows ?? []) as Array<
+      SatellitePromiseInput & {
+        id: string;
+        name: string;
+        guaranteed_prize: unknown;
+      }
+    >;
+    const seatPromises = await resolveSatelliteSeatPromises(candidates);
+    for (const t of candidates) {
       if (!shouldContinue()) return reported;
       if (fundedOverlaysSeen.has(t.id)) continue;
+      const promised = Math.max(Number(t.guaranteed_prize) || 0, seatPromises.get(t.id) ?? 0);
+      if (promised <= 0) continue;
       const { data: funding, error: fundingError } = await supabase.rpc('fn_ca_guarantee_funding', {
         p_tournament_id: t.id,
       });
@@ -956,7 +1116,7 @@ export async function reportFundedOverlaysOnce(
       await raiseFinancialAlert(
         'warning',
         'Tournament.guarantee_closed_with_house_money',
-        `${t.name} closed registration short: the house posted ${posted} toward its ${Number(t.guaranteed_prize)} guarantee`,
+        `${t.name} closed registration short: the house posted ${posted} toward its ${promised} guarantee`,
         { tournament_id: t.id, house_posted: posted, funding },
         `${t.id}:guarantee_closed_with_house_money`,
         t.id
@@ -995,7 +1155,7 @@ export async function checkGuaranteeSupplyOnce(
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, start_time, guaranteed_prize, buy_in_amount, buy_in_fee, bounty_amount, blind_structure, late_reg_levels, rebuy_levels, late_reg_mins, is_rebuy, add_on_available'
+        'id, name, start_time, guaranteed_prize, buy_in_amount, buy_in_fee, bounty_amount, blind_structure, late_reg_levels, rebuy_levels, late_reg_mins, is_rebuy, add_on_available, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type'
       )
       .in('format_contract', ['mtt-v1', 'mtt-v2'])
       .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING'])
@@ -1010,6 +1170,7 @@ export async function checkGuaranteeSupplyOnce(
       supplyCheckedAt.set(unionId, nowMs);
       return 0;
     }
+    const seatPromises = await resolveSatelliteSeatPromises(board);
     const supply = await seeder.horseSupplyFor(String(board[0].id));
     // Unknown supply is not zero supply: say nothing and ask again next cycle.
     if (!supply) return 0;
@@ -1022,6 +1183,10 @@ export async function checkGuaranteeSupplyOnce(
       const start = Date.parse(String(t.start_time ?? ''));
       const entry = mttGuaranteeEntryAmount(t);
       const free = (Number(t.buy_in_amount) || 0) <= 0;
+      const effectiveGuarantee = Math.max(
+        Number(t.guaranteed_prize) || 0,
+        seatPromises.get(String(t.id)) ?? 0
+      );
       return {
         id: String(t.id),
         name: String(t.name ?? ''),
@@ -1030,12 +1195,12 @@ export async function checkGuaranteeSupplyOnce(
         neededEntries: free
           ? FREE_ENTRY_FIELD_MAX
           : entry > 0
-            ? entrantsForPaidEntries((Number(t.guaranteed_prize) || 0) / entry, {
+            ? entrantsForPaidEntries(effectiveGuarantee / entry, {
                 rebuys: t.is_rebuy === true,
                 addOn: t.add_on_available === true,
               })
             : 0,
-        guaranteed: !free && Number(t.guaranteed_prize) > 0,
+        guaranteed: !free && effectiveGuarantee > 0,
       };
     });
     const findings = guaranteeSupplyFindings(events, supply.fleet);

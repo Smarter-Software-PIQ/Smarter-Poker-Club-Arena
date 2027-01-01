@@ -2,8 +2,8 @@
  * LAW: A MULTIWAY OMAHA FIELD IS DRAWN FROM ITS OWN STREAMS, NEVER FROM THE BETTOR'S WALK (PLO lead-24, walkfix24,
  * 2026-12-20; docs/horse-root-causes.d/omaha-multiway-field-draws-share-one-walk.md).
  *
- * In the five joint multiway samplers of Omaha facing-bet pricing (the flop counts omahaFlopEvCounts, the turn and
- * river joint omahaShownJoint, the PLO6 river joint of plo6FacingBetPricedV2, plo6MultiwayTurnJoint and
+ * In the four joint multiway samplers of Omaha facing-bet pricing (the flop counts omahaFlopEvCounts, the turn and
+ * river joint omahaShownJoint, plo6MultiwayTurnJoint and
  * plo6MultiwayRiverVerdict) the holding drawn for every other player (a caller, an earlier all-in, a player still to
  * act) comes from his own seeded stream (HorseOmahaFieldDraws):
  *  1. every field draw is a function of the decision's sample seed, the player's role and slot, and the showdown set
@@ -37,7 +37,6 @@ import {
   type OmahaFieldDrawSource,
 } from './HorseOmahaFieldDraws.js';
 import { omahaFlopEvCounts, omahaFlopEvCountsResetCache } from './HorseOmahaFlopFacingBetEv.js';
-import { plo6FacingBetPricedV2 } from './HorsePlo6FacingBetPricedV2.js';
 import { plo6MultiwayTurnJoint } from './HorsePlo6MultiwayTurnField.js';
 import { plo6MultiwayRiverVerdict } from './HorsePlo6RiverDefence.js';
 import { PLO6_SHOWN_SETS, plo6ShownMultiwayEquity } from './HorsePlo6RiverShownRange.js';
@@ -276,15 +275,6 @@ function cases(d: number): Case[] {
           : null;
       },
     },
-    {
-      source: 'plo6V2River',
-      Q: 5,
-      // the V2 river joint reads its value share from the bet: a second size is a second set of bettor regions
-      run: (share) => {
-        const { hero, gs } = riverState(r6.hole, r6.board, share < 0.4 ? 50 : 90, behind6);
-        return plo6FacingBetPricedV2(hero, gs, { rake: 0, inPosition: true, realization: 0.9 });
-      },
-    },
   ];
 }
 const DECISIONS = 6;
@@ -305,7 +295,7 @@ describe('LAW: a multiway Omaha field is drawn from its own streams, never from 
         seen.set(c.source, (seen.get(c.source) ?? 0) + 1);
         expect(drawsArePure(recs)).toBe(true);
       }
-    for (const s of ['flop', 'shown', 'plo6Turn', 'plo6River', 'plo6V2River'] as const)
+    for (const s of ['flop', 'shown', 'plo6Turn', 'plo6River'] as const)
       expect(seen.get(s) ?? 0).toBeGreaterThanOrEqual(3);
   });
 

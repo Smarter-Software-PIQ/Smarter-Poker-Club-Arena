@@ -21,6 +21,7 @@ import {
   type RiverValueAuditInput,
 } from './HorseRiverValueAudit.js';
 import { publishSettledTournamentHand } from './settledTournamentStandings.js';
+import { isVoidedCashHand } from './voidedCashHand.js';
 import { assertDiamondAcceptedHand } from '../domain/DiamondCashBoundary.js';
 import { diamondCashJackpotVerdict } from './diamondCashJackpot.js';
 import { diamondCashRakeFactsFor } from './diamondCashRakeFacts.js';
@@ -31,9 +32,10 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
-import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { bindToProcessRoot, hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { withSettledTableHand } from './TournamentTableStacksInField.js';
 import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
 import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
@@ -57,6 +59,8 @@ import type { HandHistoryRow } from '../integrity/HandEventAdapter.js';
 import { computeSevenDeuceBounties } from './SevenDeuceBounty.js';
 import {
   getFullRakeConfig,
+  bbjFirstRunoutWinnerIds,
+  bbjJudgedVariant,
   detectBBJHit,
   detectBBJNearMiss,
   detectMiniBBJHit,
@@ -194,6 +198,7 @@ const POST_COMMIT_DRAIN_BUDGET_MS = 5_000;
 
 /** What settlement needs from the hand's own controller, read before any await. */
 export interface OriginalHandFacts {
+  readonly endedAtMs: number;
   blinds: ReturnType<HandController['getBlindSnapshot']> | null;
   allInRunoutWitness: ReturnType<HandController['getAllInRunoutWitness']>;
 }
@@ -448,6 +453,28 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * so the worst case is a stale label on a long-running table, never a
    * mischarge.
    */
+  /**
+   * The game the jackpot judges this hand by: the variant it was DEALT as
+   * (bomb-pot override and the Pineapple switch included), never merely the
+   * table's game. See bbjJudgedVariant.
+   */
+  protected bbjVariantForThisHand(): string {
+    return bbjJudgedVariant(this.currentHandVariant, this.dealtGameVariant());
+  }
+
+  /**
+   * The winners the jackpot judges this hand against: board one's only on a
+   * run-it-multiple-times hand (BBJ_RULES.onlyFirstRunout), the hand's winner
+   * list otherwise. See bbjFirstRunoutWinnerIds.
+   */
+  protected bbjEligibleWinnerIds(): string[] {
+    return bbjFirstRunoutWinnerIds(
+      this.handCount,
+      this.currentHandBoardOneWinners,
+      this.currentHandWinnerIds
+    );
+  }
+
   /**
    * Claim a single armed Bad Beat Jackpot drill for this hand, and turn it
    * into a detection result built from the REAL showdown (BBJ phase 4.1).
@@ -778,7 +805,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        witness was read at the same late point. Both are read here,
        synchronously, and carried down; the post-hand tasks never read the
        live controller. */
+    // Cash releases HAND_COMPLETE before an asynchronous jackpot check can
+    // finish. Capture one instant here for both the display deadline and the
+    // immutable history row. Stamping at postHandTasks made #63776571 look
+    // 100 ms short and could re-arm a clock the display had already consumed.
+    const acceptedHandEndedAt = Date.now();
+    this.lastAcceptedHandEndedAtMs = acceptedHandEndedAt;
     const originalHand: OriginalHandFacts = {
+      endedAtMs: acceptedHandEndedAt,
       blinds: this.handController?.getBlindSnapshot?.() ?? null,
       allInRunoutWitness: this.handController?.getAllInRunoutWitness?.() ?? null,
     };
@@ -1339,16 +1373,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // because bbj_percent was never selected by loadTable. Tournaments are
     // excluded (no fee is collected there).
     // ═══════════════════════════════════════════════════════════════════════
-    const tableBbjPercent = this.isTournamentTable()
-      ? 0
-      : ((this.tableInfo as any)?.bbj_percent ?? 100);
+    const tableBbjPercent =
+      this.isTournamentTable() || !this.isClubBbjEnabled()
+        ? 0
+        : ((this.tableInfo as any)?.bbj_percent ?? 100);
     if (
       tableBbjPercent > 0 &&
       this.currentHandShowdownResults.length >= 2 &&
       this.currentHandWinnerIds.length > 0 &&
       this.tableInfo
     ) {
-      const variant = this.tableInfo.game_variant || 'nlh';
+      /* THE JACKPOT JUDGES THE GAME THAT WAS DEALT (2026-10-12). This read
+         `this.tableInfo.game_variant`, the TABLE's game. A bomb pot can deal a
+         different one (BombPotScheduler's variant override), and the
+         Pineapple switch deals an NLH table as pineapple - so a PLO table
+         running an NLH bomb pot was judged as plo4, and a board-quads hand
+         where neither player's cards played paid the main jackpot under the
+         Omaha rule. The dealt variant is captured at deal time and held until
+         the next hand starts; the table's own dealt game is the fallback
+         only when it is somehow missing. Every BBJ use below - detection, the
+         near misses, the drill, the payout config and the events - reads
+         this one value. */
+      const variant = this.bbjVariantForThisHand();
+      const bbjWinnerIds = this.bbjEligibleWinnerIds();
       const dealtInPlayerIds = players.map((p) => p.user_id);
       // BBJ AUDIT FIX 2026-08-18: pass the final board (board 0 on RIT
       // hands) so the detector can enforce "both cards from hand must play".
@@ -1383,8 +1430,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // pot that examined one winner and ignored the other, so if the second
         // held the quads the "winner must have quads or better" gate refused a
         // real bad beat and nothing recorded that it had. All of them now; the
-        // detector applies the rule to the strongest.
-        this.currentHandWinnerIds,
+        // detector applies the rule to the strongest. Board one's only on a
+        // run-it-multiple-times hand (BBJ_RULES.onlyFirstRunout).
+        bbjWinnerIds,
         variant,
         this.currentHandPotSize,
         this.tableInfo.big_blind,
@@ -1547,7 +1595,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             ? { ...drillResult, miniRule: 'drill' as const }
             : detectMiniBBJHit(
                 this.currentHandShowdownResults,
-                this.currentHandWinnerIds,
+                bbjWinnerIds,
                 variant,
                 this.currentHandPotSize,
                 this.tableInfo.big_blind,
@@ -1609,14 +1657,20 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            not_enough_players, pot_too_small and winner_not_quads. */
         let mainNearMissReported = false;
         try {
+          /* Every (board-one) winner, not `[0]` (2026-10-12): on a chop the
+             co-winner was filed as a loser, and a bogus main near miss for a
+             player who did not lose then suppressed the mini's. And the
+             double-board gate, as the hit has it, so a double-board hand that
+             cleared the MAIN bar is not recorded as a Mini near miss. */
           const nearMiss = detectBBJNearMiss(
             this.showdownResultsWithMuckRuling(),
-            this.currentHandWinnerIds[0],
+            bbjWinnerIds,
             variant,
             this.currentHandPotSize,
             this.tableInfo.big_blind,
             dealtInPlayerIds.length,
-            bbjBoard
+            bbjBoard,
+            { doubleBoard: this.currentHandCommunityCards2.length > 0 }
           );
           if (nearMiss.nearMiss) {
             mainNearMissReported = true;
@@ -1665,7 +1719,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            cleared the MAIN hand bar - so the mini, which exists to catch the
            beats the main turns away, had no near-miss record at all. Measured
            that day: 50 near misses in seven days, ZERO about the mini, and 13
-           of them `both_cards_must_play`, a rule the mini DROPS. Its rate was
+           of them `both_cards_must_play`, a rule the mini dropped until Dan's
+           2026-10-11 ruling and now applies as the main does. Its rate was
            unmeasurable and its tuning guesswork.
 
            Reasons are prefixed `mini_`, the same shape settlement already uses
@@ -1684,7 +1739,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             ? { nearMiss: false as const }
             : detectMiniBBJNearMiss(
                 this.showdownResultsWithMuckRuling(),
-                this.currentHandWinnerIds,
+                bbjWinnerIds,
                 variant,
                 this.currentHandPotSize,
                 this.tableInfo.big_blind,
@@ -1943,11 +1998,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         clusterId: this.tableInfo?.cluster_id,
         maximumCash,
         variant,
+        minBuyIn: this.tableInfo?.min_buy_in,
         maxBuyIn,
         smallBlind: this.tableInfo?.small_blind,
         bigBlind: this.tableInfo?.big_blind,
         horsePlayers,
         horsesReloadedThisHand,
+        onCappedRefusal: () => bankrollEvent('topup_refused'),
       })
     ) {
       return;
@@ -2398,9 +2455,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               `postHandTasks.${stepName}_failed`,
               `Post-hand step ${stepName} threw for hand #${snap.handNumber}` +
                 (attempts > 1 ? ` after ${attempts} attempts` : '') +
-                (movesChips
-                  ? '; later steps continued'
-                  : '; later steps continued. No chips moved and none can be lost on this path: every pending departure stays leave_pending with its stack and is re-read at the next hand boundary'),
+                (stepName === 'hand_history'
+                  ? '; the hand was not accepted here, so no later step ran and this engine generation stopped. The next one settles or disposes this exact hand before it deals'
+                  : movesChips
+                    ? '; later steps continued'
+                    : '; later steps continued. No chips moved and none can be lost on this path: every pending departure stays leave_pending with its stack and is re-read at the next hand boundary'),
               {
                 table_id: this.tableId,
                 hand_number: snap.handNumber,
@@ -2587,8 +2646,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // A response-body timeout may replay the exact RPC. Time is part of the
     // accepted-hand payload hash, so freeze it once; recomputing Date.now()
     // on retry turns a committed hand into a deterministic payload conflict.
-    const acceptedHandEndedAt = Date.now();
-    this.lastAcceptedHandEndedAtMs = acceptedHandEndedAt;
+    const acceptedHandEndedAt = originalHand?.endedAtMs ?? Date.now();
     const acceptedHandStartedAt = snap.startedAt || acceptedHandEndedAt;
     let v_handHistoryId: string | null = null;
     let authoritativeCommitSucceeded = false;
@@ -3267,6 +3325,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             table_id: this.tableId,
             hand_number: snap.handNumber,
             reason: semantic ? 'settlement_refused' : 'settlement_delayed',
+            // Only a hand that can never be committed later is called void.
+            ...(isVoidedCashHand(message, this.isTournamentTable()) ? { voided: true } : {}),
             timestamp: Date.now(),
           });
           // logHandHistory already performs the bounded identical-response-loss
@@ -3276,9 +3336,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.killForRestart(
             semantic ? 'authoritative_hand_semantic_refusal' : 'authoritative_hand_unreachable'
           );
+          /* ONE REFUSAL, ONE CRITICAL (2026-12-25). runStep raises this hand's
+             critical a moment later (postHandTasks.hand_history_failed), and
+             that is the row that opens the incident. This row stays because
+             the refusal rate (fn_ca_hand_commit_refusals), the F06 abort door
+             and both alert resolvers read it by source, never by severity. */
           try {
             await raiseFinancialAlert(
-              'critical',
+              'warning',
               alertCode,
               semantic
                 ? `Table ${this.tableId} hand #${snap.handNumber} was refused by the atomic settlement contract; this engine generation was terminated before every downstream money step`
@@ -3594,6 +3659,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     if (standingsTournamentId && this.lifecycleCanMutate()) {
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
     }
+
+    // The hand's public result, for the next hand's prize reads (TournamentTableStacksInField.ts). Memory only.
+    if (this.tableInfo?.tournament_id && v_handHistoryId)
+      this.settledTableHands = withSettledTableHand(this.settledTableHands, {
+        handNumber: snap.handNumber,
+        stacks: players.flatMap((p) => {
+          const dealt = snap.dealtStacks.get(p.user_id);
+          return dealt === undefined
+            ? []
+            : [{ userId: p.user_id, dealt, end: Math.max(0, Number(p.stack) || 0) }];
+        }),
+      });
 
     // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
     // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's
@@ -4947,16 +5024,27 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.chipContinuity instanceof ChipContinuityTracker &&
           !Object.prototype.hasOwnProperty.call(this.chipContinuity, 'evaluate');
         const deferChipContinuity = (): void => {
+          const task = {
+            entries: continuityEntries.map((entry) => ({ ...entry })),
+            claimed: false,
+          };
+          this.pendingChipContinuityTask = task;
           const priorContinuity = this.chipContinuityInFlight ?? Promise.resolve();
           const nextContinuity = priorContinuity
             .catch(() => undefined)
-            .then(() =>
-              bindToProcessRoot(() =>
+            .then(() => {
+              if (task.claimed) return;
+              return bindToProcessRoot(() =>
                 runInBackgroundDbLane('chip_continuity', async () => {
-                  await this.chipContinuity.evaluate(continuityEntries);
+                  if (task.claimed) return;
+                  task.claimed = true;
+                  if (this.pendingChipContinuityTask === task) {
+                    this.pendingChipContinuityTask = null;
+                  }
+                  await this.chipContinuity.evaluate(task.entries);
                 })
-              )()
-            )
+              )();
+            })
             .catch((err) => {
               this.chipContinuityBackgroundFailed = true;
               reportError(err, 'ServerTableEngine.chipContinuity_background_failed', {
@@ -4967,6 +5055,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.chipContinuityInFlight = nextContinuity;
           void nextContinuity
             .finally(() => {
+              if (this.pendingChipContinuityTask === task) {
+                this.pendingChipContinuityTask = null;
+              }
               if (this.chipContinuityInFlight === nextContinuity) {
                 this.chipContinuityInFlight = null;
               }
@@ -5015,10 +5106,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // name a different next button than the deal actually uses — and this
         // one decides when a horse stands up to dodge the big blind, so
         // disagreeing means it leaves on the wrong hand.
-        const nextButtonSeat = this.predictButtonSeat(players);
-        const nextSbSeat =
-          players.length === 2 ? nextButtonSeat : this.getNextSeat(nextButtonSeat, players);
-        const nextBbSeat = this.getNextSeat(nextSbSeat, players);
+        // predictBlindSeats is the deal's own answer (the cash big blind anchor
+        // included, 2026-12-26), so the horse leaves before the big blind the
+        // deal will actually bill it.
+        const nextBbSeat = this.predictBlindSeats(players)?.bigBlind ?? -1;
         const nextBbPlayer = players.find((p) => p.seat_number === nextBbSeat);
 
         /* BANK THE WIN (owner 2026-11-10, HorseBankTheWin). The line is 4-6x
@@ -5169,10 +5260,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // now it would put this boundary, and the deal, back behind the slow
         // cash-out. Nor is this sweep clean: the next deal sweeps again.
         if (departuresStillSettling) return;
-        await this.executePendingSeatMoves({ announcedOnly: true }, pendingMoves, diagnostic);
+        // A move whose reply was lost is asked for on its own before the deal.
+        await this.executePendingSeatMoves(
+          { announcedOnly: true, unansweredMoves: 'skip' },
+          pendingMoves,
+          diagnostic
+        );
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        const emptySeatMovesProof = this.lastReadCashHandEmptySeatMovesProof;
+        this.lastReadCashHandEmptySeatMovesProof = null;
+        if (emptySeatMovesProof && Array.isArray(pendingMoves) && pendingMoves.length === 0) {
+          this.notePostHandEmptySeatMovesProof(
+            emptySeatMovesProof.clusterId,
+            emptySeatMovesProof.tableGen,
+            emptySeatMovesProof.gameGen,
+            emptySeatMovesProof.planGen
+          );
+        }
         this.markPostHandLeaveSweepClean(
           typeof usedCommittedZeroLeaveSignalGen === 'number'
             ? usedCommittedZeroLeaveSignalGen
@@ -5245,13 +5351,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         });
       };
       if (!this.dealWaitsForRecount()) {
+        const tournamentRecountPriority =
+          this.tournamentMovePauseOwners.size > 0 ||
+          this.handForHandPaused ||
+          this.holdBeforeNextHand ||
+          this.finalTableDealPaused ||
+          this.terminalCloseoutPaused ||
+          this.maintenancePaused ||
+          !this.running
+            ? 'high'
+            : 'midhand';
         const postDealCount = !this.isTournamentTable()
           ? await bindToProcessRoot(() =>
               runInBackgroundDbLane('table_unlock', () =>
                 reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
               )
             )()
-          : await reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate());
+          : await runWithEventDbPriority(tournamentRecountPriority, () =>
+              reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+            );
         if (!this.lifecycleCanMutate()) return;
         emitTableUnlocked(postDealCount);
         return;
@@ -5530,6 +5648,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * database locks; the caller retains the announced-only filter. This list belongs to this boundary only.
    */
   protected lastCommittedZeroLeaveSignalGen: number | null = null;
+  protected lastReadCashHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
 
   protected async readCashHandDepartures(
     diagnostic?: LeavePendingAttempt,
@@ -5547,6 +5671,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     usedCommittedZeroLeaveProof?: boolean;
     usedCommittedZeroLeaveSignalGen?: number;
   }> {
+    this.lastReadCashHandEmptySeatMovesProof = null;
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
         ? explicitZeroLeaveSignalGen
@@ -5591,13 +5716,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       typeof this.leaveSignalGeneration === 'number' &&
       this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
       !this.dealingHaltLock &&
-      !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
+      !hasTestMethodOverride(this, 'processLeavePending') &&
       (this.heldDepartures?.size ?? 0) === 0 &&
       (this.deferredBankTheWin?.size ?? 0) === 0 &&
       (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
       (this.leaveHeldByClock?.size ?? 0) === 0 &&
       Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.every((p) => p.leave_pending !== true);
+    const moveGenerationsAtReadStart =
+      prefetchedPendingMovesPromise && prefetched
+        ? {
+            clusterId: prefetched.clusterId,
+            tableGen: prefetched.tableGen,
+            gameGen: prefetched.gameGen,
+            planGen: prefetched.planGen,
+          }
+        : currentClusterId
+          ? {
+              clusterId: currentClusterId,
+              tableGen: tableMovesPlannedGeneration(this.tableId),
+              gameGen: gameWideMovesPlannedGeneration(currentClusterId),
+              planGen: movesPlannedGeneration(currentClusterId),
+            }
+          : null;
     if (!canSkipDepartureDbRead && prefetchedLeaveSeatsPromise) {
       if (dealWait) {
         dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
@@ -5680,6 +5821,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       diagnostic?.selectFailure('move_read');
       throw moves.reason;
     }
+    this.lastReadCashHandEmptySeatMovesProof =
+      moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
+        ? moveGenerationsAtReadStart
+        : null;
     return {
       cashedOutIds: leaves.value,
       pendingMoves: moves.value,

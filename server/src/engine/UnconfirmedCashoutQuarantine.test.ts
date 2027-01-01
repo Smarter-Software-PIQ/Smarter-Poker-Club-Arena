@@ -74,6 +74,7 @@ vi.mock('../services/financialPush.js', () => ({ pushFinancialUpdate: vi.fn() })
 vi.mock('../services/playerTimeoutSignal.js', () => ({ signalPlayerTimeout: vi.fn() }));
 
 const { ServerTableEngine } = await import('./ServerTableEngine.js');
+const { __resetOccupanciesInDoubt } = await import('../services/supabase/endedOccupancies.js');
 
 const TABLE = 'aaaaaaaa-0000-4000-8000-000000000077';
 const CLUB = 'cccccccc-0000-4000-8000-000000000077';
@@ -138,6 +139,8 @@ function makeEngine() {
 }
 
 beforeEach(() => {
+  // Kept by the process since 2026-12-25, so one test must not inherit another's.
+  __resetOccupanciesInDoubt();
   vi.clearAllMocks();
   mocks.evaluate.mockResolvedValue([]);
   mocks.blindOff.mockResolvedValue(true);

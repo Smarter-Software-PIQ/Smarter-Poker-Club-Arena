@@ -1,0 +1,16 @@
+{
+  "source": "src/engine/HorseOmahaPairedRiverPriced.ts",
+  "measured": {
+    "OMAHA_PAIRED_RIVER_FIT": {
+      "whose": "people",
+      "measures": "FIT-BEGIN: the full fit of 2026-11-18 (614 recorded river bets by people on paired boards, 29 people, 2026-10-19 to 2026-11-18; docs/horse-option-authority.d/omahaPairedBoardRiverIsPriced.md, section"
+    },
+    "OMAHA_PAIRED_RIVER_RERAISE_RATE": {
+      "whose": "people",
+      "measures": "A person's measured re-raise rate by game, the rate the engine's preflop re-raise defence was fitted on (HorseOmahaPreflopReraiseDefence, RANGE_WIDTH_*: 0.117 for PLO4 people over 576 recorded re-rais"
+    }
+  },
+  "rules": {
+    "OMAHA_PAIRED_RIVER_SIZE_CAP": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

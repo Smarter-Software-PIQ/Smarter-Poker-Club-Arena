@@ -38,6 +38,7 @@ import { readClubContextParam } from '../../utils/clubScopedPath';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useCanCreateClubGames } from '../../hooks/useCanCreateClubGames';
 import {
   tournamentService,
   tournamentUnregisterSuccessText,
@@ -70,6 +71,16 @@ import { ClubPageSection } from '../../components/club/ClubPageSection';
 import { useTournamentStageViews } from '../../hooks/useTournamentStageView';
 import { dayCompleteLabel, lobbyDayNumber, nextDayStartsLabel } from '../../utils/multiDaySchedule';
 import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
+import {
+  compareStartsWhenFullRow,
+  compareTournamentLobbyRow,
+  isClosedRunningTournamentRow,
+  STARTS_WHEN_FULL_LOBBY_GROUP,
+  tournamentLobbyGroup,
+} from './tournamentLobbyOrder';
+import { hasPaidEntryOnBoard, selectStartHere } from './startHereSelection';
+import { usePaidEntryHistory } from './usePaidEntryHistory';
+import TournamentStartHere from './TournamentStartHere';
 import {
   TOURNAMENT_SMART_FILTERS,
   groupMultiFlightSeries,
@@ -113,6 +124,8 @@ interface Tournament extends TournamentEntryWindowRow {
   /** Rake already taken from entries: part of the gross guarantee credit. */
   totalRake: number;
   guaranteedPrize: number;
+  satelliteSeats: number;
+  satellite_seats?: number | null;
   startTime: string;
   status:
     | 'ANNOUNCED'
@@ -249,40 +262,9 @@ function TournamentLobbyBoard() {
   )
     ? smartFilter
     : 'all';
-  const [isInUnion, setIsInUnion] = useState(false);
+  const canCreateGames = useCanCreateClubGames(clubId, user?.id);
 
   const isMounted = useIsMounted();
-
-  // Membership belongs to this mounted club/viewer, including late answers.
-  useEffect(() => {
-    const controller = new AbortController();
-    setIsInUnion(false);
-    if (clubId) {
-      void runWithRequestDeadline(
-        async (signal) => {
-          const resolvedId = await resolveClubUUID(clubId, signal);
-          if (signal.aborted) return;
-          const { data, error } = await supabase
-            .from('union_clubs')
-            .select('union_id')
-            .eq('club_id', resolvedId)
-            .limit(1)
-            .abortSignal(signal)
-            .maybeSingle();
-          if (error) throw error;
-          if (!signal.aborted && !controller.signal.aborted && isMounted.current) {
-            setIsInUnion(Boolean(data?.union_id));
-          }
-        },
-        { signal: controller.signal }
-      ).catch((error) => {
-        // Preserve the existing fail-open creation affordance; server authority remains final.
-        if (!controller.signal.aborted)
-          reportError(error, 'TournamentLobbyPage.unionMembershipUnreadable');
-      });
-    }
-    return () => controller.abort();
-  }, [clubId]);
 
   // Ref to avoid stale closure in subscription callback
   const statusFilterRef = useRef(statusFilter);
@@ -448,6 +430,7 @@ function TournamentLobbyBoard() {
                     spin_multiplier,
                     satellite_target_id,
                     satellite_target,
+                    satellite_seats,
                     late_reg_mins,
                     late_reg_levels,
                     rebuy_levels,
@@ -793,6 +776,8 @@ function TournamentLobbyBoard() {
           addon_levels: t.addon_levels || 1,
           isRebuy: t.is_rebuy || false,
           guaranteedPrize: t.guaranteed_prize || 0,
+          satelliteSeats: Number(t.satellite_seats) || 0,
+          satellite_seats: t.satellite_seats ?? null,
           variant: t.variant || 'freezeout',
           tournamentType: t.tournament_type || '',
           free_buy: t.free_buy ?? null,
@@ -1018,35 +1003,24 @@ function TournamentLobbyBoard() {
       }
       return true;
     })
-    .sort((a, b) => {
-      // Pinned tournaments always first
-      if (a.isPinned && !b.isPinned) return -1;
-      if (!a.isPinned && b.isPinned) return 1;
-      // Then by status priority: RUNNING > REGISTERING > ANNOUNCED > COMPLETED
-      const statusPriority: Record<string, number> = {
-        LATE_REG: 0,
-        RUNNING: 0,
-        // Multi-day, between days: under way, just below the events dealing.
-        BAGGED: 1,
-        REGISTERING: 2,
-        ANNOUNCED: 3,
-        COMPLETED: 4,
-        CANCELLED: 5,
-      };
-      const aPriority = statusPriority[a.status] ?? 6;
-      const bPriority = statusPriority[b.status] ?? 6;
-      if (aPriority !== bPriority) return aPriority - bPriority;
-      // Then by start time
-      return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
-    });
+    .sort((a, b) => compareTournamentLobbyRow(a, b));
 
   const groupedTournaments = useMemo(() => {
+    const now = Date.now();
     const seriesEntries = groupMultiFlightSeries(filteredTournaments);
     return seriesEntries
       .reduce(
         (acc, entry) => {
           const lead = entry.kind === 'series' ? entry.tournaments[0] : entry.tournament;
-          const group = tournamentLobbyTimeGroup(lead.startTime);
+          /* Seat-first games get their own section: their stored start is the
+             minute the lobby opened, not a start (tournamentLobbyOrder.ts). */
+          const group = isClosedRunningTournamentRow(lead, now)
+            ? { label: 'Running', order: 999 }
+            : tournamentLobbyGroup(
+                { ...lead, startsWhenFull: tournamentStartsWhenFull(lead) },
+                tournamentLobbyTimeGroup,
+                now
+              );
           const entryCount = entry.kind === 'series' ? entry.tournaments.length : 1;
           const existing = acc.find((g) => g.label === group.label);
           if (existing) {
@@ -1064,8 +1038,40 @@ function TournamentLobbyBoard() {
           entries: TournamentSeriesEntry<Tournament>[];
         }>
       )
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => a.order - b.order)
+      .map((group) =>
+        group.label === STARTS_WHEN_FULL_LOBBY_GROUP.label
+          ? {
+              ...group,
+              entries: [...group.entries].sort((a, b) =>
+                compareStartsWhenFullRow(
+                  a.kind === 'series' ? a.tournaments[0] : a.tournament,
+                  b.kind === 'series' ? b.tournaments[0] : b.tournament
+                )
+              ),
+            }
+          : group
+      );
   }, [filteredTournaments]);
+
+  /* START HERE: shown only to a signed-in player who has never entered a paid
+     tournament, built from the rows already on this board. */
+  const startHereRows = useMemo(
+    () => tournaments.map((t) => ({ ...t, startsWhenFull: tournamentStartsWhenFull(t) })),
+    [tournaments]
+  );
+  const [startHerePreference, setStartHerePreference] = usePlayerPreference<string>(
+    'TournamentLobbyPage:startHere',
+    'show'
+  );
+  const hasPaidEntry = usePaidEntryHistory(user?.id, hasPaidEntryOnBoard(startHereRows));
+  const startHere =
+    user?.id && !loading && !loadError && personal === 'browse'
+      ? selectStartHere(startHereRows, {
+          hasPaidEntry,
+          dismissed: startHerePreference !== 'show',
+        })
+      : null;
 
   /* Multi-day cards: read the stage view for the BAGGED rows and for a badged
      event in play (its Day 2 is the same row, so day_number cannot say which
@@ -1274,6 +1280,8 @@ function TournamentLobbyBoard() {
               diamond_spin_ceiling: tournament.diamond_spin_ceiling,
               isRebuy: tournament.isRebuy,
               guaranteedPrize: tournament.guaranteedPrize,
+              satelliteSeats: tournament.satelliteSeats,
+              satellite_seats: tournament.satellite_seats,
               satellite_target_id: tournament.satellite_target_id,
               satellite_target: tournament.satellite_target,
               isBounty: tournament.isBounty,
@@ -1463,6 +1471,19 @@ function TournamentLobbyBoard() {
           </button>
         )}
       </nav>
+      {startHere && (
+        <TournamentStartHere
+          picks={startHere}
+          canRegister={Boolean(user?.id)}
+          titleOf={(t) => mttTitle(t, t.name)}
+          priceOf={(t) => formatBuyInShort(t.buyInPrize, t.buyInFee, t)}
+          clockOf={(startTime) =>
+            new Date(startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          }
+          onRegister={(id) => void handleRegister(id)}
+          onDismiss={() => setStartHerePreference('dismissed')}
+        />
+      )}
       <h2 className="arena-section-title">
         Find Your Game<small>{filteredTournaments.length} Events</small>
       </h2>
@@ -1822,7 +1843,7 @@ function TournamentLobbyBoard() {
             foot="foot"
           >
             <p className={`arena-ops-copy ${styles.emptyCopy}`}>No Tournaments Found</p>
-            {personal === 'browse' && clubId && !isInUnion && (
+            {personal === 'browse' && clubId && canCreateGames && (
               /* 2026-08-27: this linked to /clubs/:id/create-tournament, a
                  route that has never existed — the button 404'd into the
                  catch-all. The create-table picker is the real entry: its

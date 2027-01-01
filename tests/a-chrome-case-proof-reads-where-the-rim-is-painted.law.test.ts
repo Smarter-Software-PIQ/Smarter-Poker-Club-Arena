@@ -29,7 +29,7 @@ const rule = (css: string, selector: string) => {
 };
 
 describe('a chrome-case proof reads where the rim is painted', () => {
-  it('reads the rim from the case element, where both chrome cases paint it', () => {
+  it('checks the compiled Matte Silver V2 rim on each live body case', () => {
     const spade = read('src/components/console/SpadeConsole.css');
     expect(rule(spade, '.sc.sc--sd.sc--sd')).toContain(
       "border-image-source: url('/assets/club-buttons/console/smarterdesign-v1/chrome-case.webp')"
@@ -43,16 +43,26 @@ describe('a chrome-case proof reads where the rim is painted', () => {
     // The Agent Portal can replace the wallet case with its refusal while
     // Playwright resolves a visible element. Verify the live locator's own CSS.
     const proof = spec.slice(
-      spec.indexOf('async function expectSpadeConsoleCase'),
+      spec.indexOf('async function expectMatteSilverCase'),
       spec.indexOf('async function expectNoRawBackendCopy')
     );
-    expect(proof).toContain("expect(page).toHaveCSS('border-image-source', /chrome-case/)");
-    for (const frame of ['frame', 'console']) {
-      expect(proof).toContain(`expect(${frame}).toHaveCSS('border-image-source', SPADE_RIM)`);
+    for (const frame of ['frame', 'page', 'console']) {
+      expect(proof).toContain(`await expectMatteSilverCase(${frame});`);
     }
-    expect(spec).toContain(
-      String.raw`const SPADE_RIM = /\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case/`
-    );
+    for (const [property, value] of Object.entries({
+      'border-image-source': 'none',
+      'outline-style': 'solid',
+      'outline-width': '2px',
+      'outline-color': 'rgb(163, 178, 190)',
+      'outline-offset': '-2px',
+      'border-radius': '10px',
+    })) {
+      expect(proof).toContain(`expect(frame).toHaveCSS('${property}', '${value}')`);
+    }
+    const tokens = read('src/styles/club-engine.css');
+    expect(tokens).toContain('--sd-body-outline: 2px solid #a3b2be');
+    expect(tokens).toContain('--sd-body-offset: -2px');
+    expect(tokens).toContain('--sd-body-radius: 10px');
     expect(spec).not.toMatch(/getComputedStyle\(element, '::before'\)\.borderImageSource/);
   });
 

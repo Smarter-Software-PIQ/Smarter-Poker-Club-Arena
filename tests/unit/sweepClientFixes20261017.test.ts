@@ -33,8 +33,8 @@ describe('the 2026-10-17 sweep: client fixes', () => {
 
   it('reads every accepted friend into the Send picker, past any row cap', () => {
     const src = read('src/pages/PlayerWalletPage.tsx');
-    const picker = src.slice(src.indexOf('const loadFriends = useCallback'));
-    const body = picker.slice(0, picker.indexOf('}, [user?.id, isMounted]);'));
+    const picker = src.slice(src.indexOf('const readFriends = useCallback'));
+    const body = picker.slice(0, picker.indexOf('[user?.id]\n  );'));
     const code = body.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(code).not.toContain('.limit(');
     expect(body).toContain(".order('id', { ascending: true })");
@@ -52,7 +52,7 @@ describe('the 2026-10-17 sweep: client fixes', () => {
       ['src/pages/PlayerStatsPage.tsx', "usePageTitle('Player Stats')"],
       ['src/pages/NotFoundPage.tsx', "usePageTitle('Page Not Found')"],
       ['src/pages/ClubPlayersDoor.tsx', "usePageTitle('Players')"],
-      ['src/pages/club/ClubDataSimplePage.tsx', "usePageTitle('Club Data')"],
+      ['src/pages/club/ClubDataSimplePage.tsx', 'usePageTitle(dataTitle)'],
       ['src/pages/ClubHomePage.tsx', 'usePageTitle(club?.name ?? null)'],
     ] as const) {
       expect(read(file), file).toContain(name);

@@ -16,6 +16,14 @@ One nine-handed turbo, 25 to enter, 621 Horses on 69 tables, through entry, ever
 
 The delay is production's own ruler, `fn_ca_hand_gap_unintended_delay`. Limits are in `judge.mjs`: typical delay +30 ms, p95 +100 ms, late hands +5 points, add-on break 1.5 times plus 10 s, Horses missed +2% of the field, hands dealt under 60% of the serving engine's. Every limit is against the serving engine on the same machine, minutes apart.
 
+## The Practice Stall
+
+After the event is measured, `link.mjs` loses every third database answer for twelve seconds, the shape of the December 25 stall at 9:49:50 PM Central. Two minutes later `stall.sql` counts the tables that can deal and have not finished a hand in 100 seconds. A candidate with more than one frozen table over the serving engine's count is `failure`. If either engine's stall was not read, the summary says `not read: the practice stall` and nothing is refused for it.
+
+## Twice The Field
+
+`players=1242` plays 138 tables, about double an evening's load. It never writes a status: it answers how much room there is, not whether to ship.
+
 ## Whether It Refuses A Release
 
 `scripts/ci/tournament-load-policy.json` decides, read from protected main at each cutoff by `scripts/ci/select-daily-engine.py`:
@@ -29,6 +37,7 @@ No answer, `error`, an answer against another serving engine and an unreadable s
 
 ```bash
 gh workflow run tournament-load-check.yml -f candidate=<sha> -f serving=<sha>
+gh workflow run tournament-load-check.yml -f candidate=<sha> -f players=1242
 ```
 
 Leave `serving` out to use the live engine. Nothing is written on the commit unless `publish=true`.

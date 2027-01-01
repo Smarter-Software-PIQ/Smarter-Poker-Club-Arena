@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { sameUnchangedLobbyOrder } from './support/lobbyFavoriteOrderProof';
 import { tableRouteIdentity } from './support/tableRouteIdentity';
 import { isOwnedLiveSeatRead } from './support/ownedSeatRefreshRead';
@@ -9,6 +10,7 @@ import {
 import { spinSngBoardsOpen } from '../../server/src/maintenance/dailyWindow';
 import { FAVORITE_DISPLAY_HORIZON_MS } from '../../src/components/lobby/tournamentFavoriteOrder';
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 import { createClient } from '@supabase/supabase-js';
 import {
   missingFixtureError,
@@ -25,10 +27,13 @@ import {
   CLEANUP_FREEZE_ALLOWANCE_MS,
   createTemporaryCustomizationAccount,
   cleanupTemporaryCustomizationAccount,
+  isWeeklyPayoutWindowBusy,
   requireCustomizationCertificationEnvironment,
   requireMembershipWindow,
   type TemporaryCustomizationAccount,
+  withCauses,
 } from './support/temporaryCustomizationAccount';
+import { recordNonVerdict } from './support/nonVerdict';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { observeSetupFailure } from './support/setupFailureObservation';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
@@ -531,6 +536,17 @@ async function pressCashSpectatorAction(
   }
 }
 
+// A shared sweep can cross a break between cases. During last hand the
+// entry button becomes a countdown, and during the restart View cannot
+// prepare a table. Charge only the bounded readiness wait separately.
+async function awaitPlayableLobby(testInfo: TestInfo) {
+  const original = testInfo.timeout;
+  const start = performance.now();
+  testInfo.setTimeout(original + TABLE_READINESS_TIMEOUT);
+  await requirePlayableTables();
+  testInfo.setTimeout(original + Math.ceil(performance.now() - start));
+}
+
 async function openLobby(page: Page, openSection = true) {
   // The Diamond Spins offer opens on the answer to this read. Listen before
   // navigating: it leaves as soon as the club resolves.
@@ -676,23 +692,31 @@ test.describe('the mobile lobby chrome on production', () => {
       }
     }
     if (failures.length > 1)
-      throw new AggregateError(failures, 'Cold return and preference restoration failed');
+      throw new AggregateError(
+        failures,
+        withCauses('Cold return and preference restoration failed:', failures)
+      );
     if (failures.length === 1) throw failures[0];
   });
 
-  test('MY WALLETS lives in Cashier and keeps its count on the title line and unclipped', async ({
+  test('MY WALLETS lives in Cashier and keeps its vault count visible and unclipped', async ({
     page,
   }) => {
     await openLobby(page);
     await expect(page.locator('.lobby-wallets-trigger')).toHaveCount(0);
     await page.getByRole('link', { name: 'Cashier', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Cashier', exact: true })).toBeVisible();
-    const small = page.locator('.cashier-my-wallets .lobby-wallets-trigger__copy small');
+    const trigger = page
+      .getByRole('group', { name: 'Wallet Actions' })
+      .getByRole('button', { name: 'Wallet Balances', exact: true });
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-describedby', 'cashier-wallet-count');
+    const count = trigger.locator('#cashier-wallet-count');
 
     /* The number the viewer's role decides, in the wallet's own words. Not a
        placeholder, and not the empty bay that a wiped count leaves behind. */
-    await expect(small).toHaveText(/^\d+ Balances?$/, { timeout: 20_000 });
-    const printed = await small.textContent();
+    await expect(count).toHaveText(/^[1-9]\d* Balances?$/, { timeout: 20_000 });
+    const printed = await count.textContent();
 
     /* ...and there is still a count once every balance has had time to load.
        The 2026-09-10 defect was a count published and then taken back; a
@@ -700,50 +724,45 @@ test.describe('the mobile lobby chrome on production', () => {
        legitimately move in that window (the live role arriving adds a row to
        a cached one); the bay going empty may not. */
     await page.waitForTimeout(4_000);
-    expect(await small.textContent(), 'the count was taken back after it printed').toMatch(
-      /^\d+ Balances?$/
+    expect(await count.textContent(), 'the count was taken back after it printed').toMatch(
+      /^[1-9]\d* Balances?$/
     );
 
     const wallets = page.getByRole('region', { name: 'My Wallets', exact: true });
-    const trigger = wallets.getByRole('button', { name: /^Wallet Balances/i });
-    /* The approved Balance Ledger (#12021, 5474be8e4) prints the title at the
-       left of the chrome and the count on the same line at the right, beside
-       the caret. That replaced the older centred title with the count under
-       it; the fixture twin in mobile-lobby-chrome.spec.ts moved to this same
-       geometry in that commit. This is the deployed half of that contract. */
-    const m = await trigger.evaluate((button) => {
-      const title = button.querySelector('strong')!;
-      const count = button.querySelector('small')!;
+    // The mobile vault stacks the icon, title and number. Measure the
+    // visible digit text independently of its screen-reader-only suffix.
+    const geometry = await trigger.evaluate((button) => {
+      const title = button.querySelector(':scope > span')!;
+      const number = button.querySelector('#cashier-wallet-count')!;
       const range = document.createRange();
       range.selectNodeContents(title);
-      const titleText = range.getBoundingClientRect();
-      range.selectNodeContents(count);
-      const countText = range.getBoundingClientRect();
+      const label = range.getBoundingClientRect();
+      range.selectNodeContents(number.firstChild!);
+      const digits = range.getBoundingClientRect();
       const frame = button.getBoundingClientRect();
-      const caret = button.querySelector('.lobby-wallets-trigger__chevron')!;
+      const inside = (rect: DOMRect) =>
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.left >= frame.left - 1 &&
+        rect.right <= frame.right + 1 &&
+        rect.top >= frame.top - 1 &&
+        rect.bottom <= frame.bottom + 1;
       return {
-        clipped:
-          countText.left < frame.left ||
-          countText.right > frame.right ||
-          countText.top < frame.top ||
-          countText.bottom > frame.bottom ||
-          countText.width > count.getBoundingClientRect().width + 0.5,
-        titleInset: titleText.left - frame.left,
-        titleEnd: titleText.right,
-        countStart: countText.left,
-        caretGap: caret.getBoundingClientRect().left - countText.right,
-        verticalOverlap:
-          Math.min(titleText.bottom, countText.bottom) - Math.max(titleText.top, countText.top),
+        contained: inside(label) && inside(digits),
+        gap: digits.top - label.bottom,
+        countFits: digits.width <= number.getBoundingClientRect().width + 1,
       };
     });
-    expect(m.clipped, `${printed} is clipped`).toBe(false);
-    expect(m.titleInset, 'Wallet Balances title starts inside its frame').toBeGreaterThanOrEqual(0);
-    expect(m.titleInset, 'Wallet Balances title is left aligned in its frame').toBeLessThan(10);
-    expect(m.titleEnd, `${printed} overlaps the Wallet Balances title`).toBeLessThan(m.countStart);
-    expect(m.caretGap, `${printed} sits beside the caret`).toBeGreaterThanOrEqual(2);
-    expect(m.caretGap, `${printed} sits beside the caret`).toBeLessThan(24);
-    expect(m.verticalOverlap, `${printed} shares the title's line`).toBeGreaterThan(0);
+    expect(geometry.contained, `${printed} and its title fit inside the vault key`).toBe(true);
+    expect(geometry.countFits, `${printed} is clipped`).toBe(true);
+    expect(geometry.gap, 'the count sits below the title without overlap').toBeGreaterThanOrEqual(
+      -1
+    );
+    await expect(trigger).toHaveAccessibleDescription(/^[1-9]\d* Balances?$/);
     const balances = wallets.getByRole('region', { name: 'Wallet Balances', exact: true });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(balances).toBeHidden();
+    await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(balances).toBeVisible();
     await trigger.click();
@@ -983,6 +1002,7 @@ test.describe('the mobile lobby chrome on production', () => {
     expect(/^ca-customization-cert-.*@example\.invalid$/.test(process.env.SP_EMAIL || '')).toBe(
       true
     );
+    await awaitPlayableLobby(testInfo);
     const participation: string[] = [];
     await page.route(
       /\/(?:action|leave|rest\/v1\/(?:table_seats|tournament_players|wallet_transactions|rpc\/(?:fn_cash_game_join|fn_table_waitlist_join|atomic_table_buyin|fn_lightning_join|fn_lightning_buy_in|fn_take_seat_and_buy_in)))(?:[/?#]|$)/,
@@ -1164,6 +1184,7 @@ test.describe('the mobile lobby chrome on production', () => {
     expect(/^ca-customization-cert-.*@example\.invalid$/.test(process.env.SP_EMAIL || '')).toBe(
       true
     );
+    await awaitPlayableLobby(testInfo);
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const publishableKey =
       process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
@@ -1171,6 +1192,7 @@ test.describe('the mobile lobby chrome on production', () => {
       throw new Error('Public admission client configuration is missing');
     const client = createClient(supabaseUrl, publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: createPasswordGrantFetch() },
     });
     const { data: auth, error: authError } = await client.auth.signInWithPassword({
       email: process.env.SP_EMAIL!,
@@ -1240,13 +1262,23 @@ test.describe('the mobile lobby chrome on production', () => {
       const minBuyIn = Number(table!.min_buy_in);
       expect(Number.isFinite(minBuyIn)).toBe(true);
       expect(minBuyIn).toBeGreaterThan(0);
+      // The game is the subject, not its table: a must-move game is listed under
+      // its front table, which can change while this runs (run 51907551533).
+      let tableId = table!.id;
       const openDetails = async () => {
-        const row = page.locator(`tr[data-id="${table!.id}"]:visible`);
+        const row = page.locator(`tr[data-id="${tableId}"]:visible`);
         const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
         if (!(await panel.isVisible()))
           await row.getByRole('button', { name: /^Details:/ }).click();
         await expect(panel).toBeVisible();
-        expect(new URL(page.url()).searchParams.get('game')).toBe(table!.id);
+        const shown = new URL(page.url()).searchParams.get('game');
+        expect(shown).toBeTruthy();
+        if (shown !== tableId) {
+          const moved = await client.from('tables').select('cluster_id').eq('id', shown!).limit(1);
+          expect(moved.error).toBeNull();
+          expect(moved.data?.[0]?.cluster_id, 'the card must stay on the chosen game').toBe(gameId);
+          tableId = shown!;
+        }
         return panel;
       };
       const expectUnadmitted = async () => {
@@ -1285,7 +1317,7 @@ test.describe('the mobile lobby chrome on production', () => {
       const view = await openDetails();
       await view.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
       await expect(
-        page.locator(`.table-tab-bar:visible [data-tabid="${table!.id}"]`)
+        page.locator(`.table-tab-bar:visible [data-tabid="${tableId}"]`)
       ).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
       await expect(page.getByTestId('spectator-footer-bar')).toBeVisible({ timeout: 20_000 });
       expect(browserAdmissions).toEqual([]);
@@ -1317,6 +1349,7 @@ test.describe('the mobile lobby chrome on production', () => {
       /^ca-customization-cert-.*@example\.invalid$/.test(process.env.SP_EMAIL || ''),
       'This read-only journey may use only the reserved certificate identity'
     ).toBe(true);
+    await awaitPlayableLobby(testInfo);
     // Use this group's existing 120-second budget: navigation only, with no
     // additional natural-hand observation or participation phase.
     const participation: string[] = [];
@@ -1782,7 +1815,10 @@ test.describe('the mobile lobby chrome on production', () => {
         })
         .toEqual([]);
       appearance.push({ mode, geometry, ...paint });
+      // The heading is its own table row above the game. A game already fully on
+      // screen does not scroll, which can leave its heading above the top edge.
       await sampleRow.scrollIntoViewIfNeeded();
+      await heading.scrollIntoViewIfNeeded();
       await expect(sampleRow).toBeInViewport();
       await expect(heading).toBeInViewport();
       await testInfo.attach(`chrome-arena-${mode}-phone.png`, {
@@ -2037,7 +2073,7 @@ test.describe('the mobile lobby chrome on production', () => {
     if (journeyError && cleanupFailure)
       throw new AggregateError(
         [journeyError, cleanupFailure],
-        'Favorite Journey And Cleanup Failed'
+        withCauses('Favorite Journey And Cleanup Failed:', [journeyError, cleanupFailure])
       );
     if (journeyError) throw journeyError;
     if (cleanupFailure) throw cleanupFailure;
@@ -2223,12 +2259,51 @@ test.describe('the mobile lobby chrome on production', () => {
   });
 });
 
+// Once one preference-lifecycle case in this shard has waited out the full 600s
+// weekly-payout membership window and confirmed payout rounds are still busy,
+// subsequent cases re-probe once instead of stacking 6 x 600s waits past the
+// 45-minute shard timeout (Monday 2026-12-28 run 52262923379 job 161640299005).
+let weeklyPayoutWindowExhaustedInWorker = false;
+
 const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustomizationAccount }>({
   preferenceAccount: [
     async ({ baseURL }, provide, testInfo) => {
       if (!baseURL) throw new Error('Configured BASE_URL required');
       const environment = requireCustomizationCertificationEnvironment();
-      await requireMembershipWindow(environment);
+      if (weeklyPayoutWindowExhaustedInWorker) {
+        if (await isWeeklyPayoutWindowBusy(environment)) {
+          const reason = await recordNonVerdict(testInfo, {
+            title: testInfo.title,
+            detail:
+              'Weekly accounting payout rounds remain active after exhausting the 600s membership window earlier in this shard; standing down temporary account creation',
+            tag: 'weekly-payout-busy',
+            evidence: { reason: 'weekly_payout_still_busy_after_prior_600s_wait' },
+          });
+          testInfo.skip(true, reason);
+          return;
+        }
+        weeklyPayoutWindowExhaustedInWorker = false;
+      }
+      try {
+        await requireMembershipWindow(environment);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === 'Weekly payout still busy before reserved membership'
+        ) {
+          weeklyPayoutWindowExhaustedInWorker = true;
+          const reason = await recordNonVerdict(testInfo, {
+            title: testInfo.title,
+            detail:
+              'Weekly accounting payout rounds held reserved membership open past the 600s fixture budget; standing down temporary account creation',
+            tag: 'weekly-payout-busy',
+            evidence: { reason: error.message },
+          });
+          testInfo.skip(true, reason);
+          return;
+        }
+        throw error;
+      }
       const account = await createTemporaryCustomizationAccount(
         environment,
         'preferences-lifecycle',
@@ -2292,7 +2367,10 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
           } catch (attachmentError) {
             throw new AggregateError(
               [error, attachmentError],
-              'Preference setup and evidence attachment failed.'
+              withCauses('Preference setup and evidence attachment failed:', [
+                error,
+                attachmentError,
+              ])
             );
           }
           throw error;
@@ -2478,7 +2556,9 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
     async ({ page, preferenceAccount }, testInfo) => {
       test.setTimeout(300_000);
       await ensureClubMembership(page, testInfo.project.use.baseURL!, CLUB_ID);
-      await page.goto(`clubs/${CLUB_ID}`, { waitUntil: 'domcontentloaded' });
+      // Membership already opens the lobby. Reopening the UUID here races the
+      // just-joined club's canonical navigation in WebKit.
+      const exactUrl = await settledClubAddress(page);
       await prepareCashLobbyActions(page);
       await openLobbyGameSection(page, 'HOLDEM');
       const tabs = page.getByRole('tablist', { name: 'Game Type', exact: true });
@@ -2486,7 +2566,6 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       await expect(
         tabs.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
       ).toHaveAttribute('aria-selected', 'true');
-      const exactUrl = await settledClubAddress(page);
       await page.getByRole('button', { name: 'Filters And Sort', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Game Filters', exact: true });
       const seats = dialog.getByRole('slider', { name: 'Minimum Seats', exact: true });

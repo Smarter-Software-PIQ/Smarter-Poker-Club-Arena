@@ -66,7 +66,6 @@ import {
   // caps
   maySitOnKey,
   mttBulletsAllowed,
-  addOnDecision,
   gameKey,
   // mutex
   evaluateSit,
@@ -462,51 +461,7 @@ describe('T13/T14/T15 - sit counting', () => {
   });
 });
 
-describe('T16/T17 - add-ons and bullets', () => {
-  it('T16 takes the add-on whenever alive and funded', () => {
-    expect(
-      addOnDecision({
-        alive: true,
-        hasAddOn: true,
-        fee: 10,
-        available: 100,
-        lateRegWindowOpen: true,
-      })
-    ).toEqual({ take: true });
-  });
-  it('T16 skips only for the enumerated reasons', () => {
-    expect(
-      addOnDecision({
-        alive: false,
-        hasAddOn: true,
-        fee: 10,
-        available: 100,
-        lateRegWindowOpen: true,
-      }).skip
-    ).toBe('busted');
-    expect(
-      addOnDecision({
-        alive: true,
-        hasAddOn: false,
-        fee: 10,
-        available: 100,
-        lateRegWindowOpen: true,
-      }).skip
-    ).toBe('no_addon');
-    expect(
-      addOnDecision({ alive: true, hasAddOn: true, fee: 10, available: 1, lateRegWindowOpen: true })
-        .skip
-    ).toBe('cannot_pay');
-    expect(
-      addOnDecision({
-        alive: true,
-        hasAddOn: true,
-        fee: 10,
-        available: 100,
-        lateRegWindowOpen: false,
-      }).skip
-    ).toBe('late_reg_window_closed');
-  });
+describe('T17 - bullets', () => {
   it('T17 caps paid bullets at three and freerolls at min(event_max, 3)', () => {
     expect(mttBulletsAllowed({ eventMax: 9, isFreeroll: false, allowsReentry: true })).toBe(3);
     expect(mttBulletsAllowed({ eventMax: 9, isFreeroll: false, allowsReentry: false })).toBe(1);
@@ -684,12 +639,8 @@ describe('T25/T26/T27/T28 - booking', () => {
 });
 
 describe('T29/T32/T33 - rest days, windows, kill switch', () => {
-  it('T29 a rest day blocks new cash but never the add-on or the yield', () => {
+  it('T29 a rest day blocks new cash but never the yield', () => {
     expect(evaluateSit({ ...baseSit, isRestDay: true })).toBe('rest_day');
-    expect(
-      addOnDecision({ alive: true, hasAddOn: true, fee: 1, available: 10, lateRegWindowOpen: true })
-        .take
-    ).toBe(true);
     expect(killAllowsAction('yield')).toBe(true);
   });
   it('T32 the two-hour window runs on the key, so cashing one of four trips it', () => {

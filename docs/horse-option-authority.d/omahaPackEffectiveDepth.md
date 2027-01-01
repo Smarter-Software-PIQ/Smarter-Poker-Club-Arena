@@ -12,4 +12,4 @@ EMERG lane PACK 2026-11-19 (owner 7:31 PM Chicago: stop the PLO4/PLO5 bleeding; 
 
 ## Off Status
 
-- Off status: needs a test. Replay on fresh PLO hands with a person where the pack depth differs, both actions priced. Never evaluated.
+- Off status: dead. It cannot change an action: the Omaha packs deviate only at a table dealt exactly two seats with one live opponent (plo4ReferenceDeviation), where the effective depth and the depth it replaces are the same number. 0 changes in 15,231 replayed decisions (2026-12-11 to 12-13).

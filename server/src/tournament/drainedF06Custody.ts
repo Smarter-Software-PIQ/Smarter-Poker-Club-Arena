@@ -4,6 +4,7 @@ import {
   bindToProcessRoot,
   runWithTournamentDataAuthority,
 } from '../services/supabase/dataActorContext.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { reportError } from '../services/errorReporter.js';
 import { f06DrainedCustodyOutcomesTotal } from '../observability/engineInstruments.js';
 import type { ServerTableEngine } from '../engine/ServerTableEngine.js';
@@ -122,13 +123,15 @@ export const readF06RecoveryAdmission = bindToProcessRoot(
     pendingTables: readonly string[];
   }> => {
     const read = async () => {
-      const { data, error } = await supabase.rpc('fn_f06_assert_drained_manager_custody', {
-        p_tournament_id: tournamentId,
-        p_lease_generation: leaseGeneration,
-        p_origin_generation: original?.originGeneration ?? null,
-        p_sources: original?.sources ?? [],
-        p_expected: original?.proof ?? null,
-      });
+      const { data, error } = await runWithEventDbPriority('high', () =>
+        supabase.rpc('fn_f06_assert_drained_manager_custody', {
+          p_tournament_id: tournamentId,
+          p_lease_generation: leaseGeneration,
+          p_origin_generation: original?.originGeneration ?? null,
+          p_sources: original?.sources ?? [],
+          p_expected: original?.proof ?? null,
+        })
+      );
       /* THREE OUTCOMES, NOT ONE TOKEN (2026-09-21, CLAUDE.md 10.86 rules 1+2).
          This condition used to be one `if` ending in one bare
          `f06_drained_custody_unproven`, so a definite refusal from the
@@ -255,7 +258,9 @@ export const prepareF06SuccessorAdmission = bindToProcessRoot(
     for (const tableId of state.pendingTables) {
       try {
         await runWithTournamentDataAuthority({ tournamentId, leaseGeneration }, () =>
-          resumeRetainedHandSubmission(tableId, instanceId, leaseGeneration)
+          runWithEventDbPriority('high', () =>
+            resumeRetainedHandSubmission(tableId, instanceId, leaseGeneration)
+          )
         );
       } catch (error) {
         // Pending/unknown journal outcomes hold the real owner. They are not

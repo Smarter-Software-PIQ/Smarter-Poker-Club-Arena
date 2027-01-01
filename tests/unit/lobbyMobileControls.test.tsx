@@ -180,6 +180,8 @@ describe('the club identity card', () => {
     expect(view.getByRole('heading', { name: 'Kings Club' })).toBeTruthy();
     expect(view.getByRole('link').getAttribute('href')).toBe('/wallet');
     expect(view.getByText('199')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Copy Player ID' })).toBeNull();
+    expect(view.getByText('KingFish')).toBeTruthy();
     fireEvent.click(view.getByRole('button', { name: 'Copy Club ID 25450' }));
     fireEvent.click(view.getByRole('button', { name: 'Copy Player ID RF42' }));
     fireEvent.click(view.getByRole('button', { name: 'Share & Invite' }));

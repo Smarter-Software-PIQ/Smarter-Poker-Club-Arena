@@ -81,7 +81,12 @@ describe('the lobby board', () => {
   it('stays listed on the club lobby and the tournament lobby, sorted with events under way', () => {
     const club = read('src/pages/ClubHomePage.tsx');
     expect(club).toMatch(/LOBBY_TOURNAMENT_STATUSES = \[[^\]]*'BAGGED'/);
-    expect(club).toMatch(/u === 'RUNNING' \|\| u === 'IN_PROGRESS' \|\| u === 'BAGGED'\) return 1/);
+    // The club lobby sorts with the shared start order since 2027-01-01, where
+    // a bagged event is closed to entry and sits with the events under way.
+    expect(club).toContain('tournamentStartOrderKey(');
+    expect(read('src/lib/tournamentStartOrder.ts')).toMatch(
+      /closed: !finished && \(status === 'BAGGED' \|\| \(underWay && !lateRegOpen\)\)/
+    );
     const lobby = read('src/pages/tournament/TournamentLobbyPage.tsx');
     expect(lobby).toMatch(
       /\.in\('status', \['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'\]\)/

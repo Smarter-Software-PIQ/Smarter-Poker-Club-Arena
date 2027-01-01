@@ -481,7 +481,13 @@ export async function readStageAttention(tournamentId: string): Promise<StageAtt
     if (data.needs_attention === false) {
       return {
         status: 'ok',
-        attention: { needsAttention: false, stageNo: null, dayNo: null, reason: null, blockedAt: null },
+        attention: {
+          needsAttention: false,
+          stageNo: null,
+          dayNo: null,
+          reason: null,
+          blockedAt: null,
+        },
       };
     }
     const stageNo = int(data.stage_no);

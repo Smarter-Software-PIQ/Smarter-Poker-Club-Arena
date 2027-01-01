@@ -18,23 +18,23 @@
  * The law:
  *
  *   1. A bust holds the qualifier boundary unless:
- *      (a) the last authoritative 'continuing' or 'unresolved' answer (whose
+ *      (a) the prize pool is provably open: this manager's own row says it is
+ *          not final and no call that could close it is unanswered (2026-12-26;
+ *          no ticket exists before the pool is final, and only this manager
+ *          closes it), at any field size, blind level or age, OR
+ *      (b) the last authoritative 'continuing' or 'unresolved' answer (whose
  *          qualifierIds already exclude 0-chip players), less every bust
  *          reported since before the read began, is still more than
- *          SATELLITE_BUBBLE_MARGIN (1) above the full-ticket count, OR
- *      (b) the last authoritative answer was 'entry_open', the prize pool is
- *          still unfinalized on this manager, the blind level has not changed
- *          since the read, and the watermark is younger than
- *          SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS.
- *   2. Without such a watermark (none yet, 'qualifying', 'unresolved' or
- *      'continuing' at or inside the margin, prize pool finalized, blind level
- *      advanced, an unreadable read, or expired age) every bust holds exactly
- *      as before.
+ *          SATELLITE_BUBBLE_MARGIN (1) above the full-ticket count.
+ *   2. With neither ('qualifying', at or inside the margin, a close asked and
+ *      not answered or its reply lost, an unread row, an unreadable read, or
+ *      expired age) every bust holds exactly as before.
  *   3. The field estimate only runs low: a bust reported while the read is in
  *      flight is subtracted again, so the boundary is held sooner, never later.
  *   4. Busts on different tables accumulate, so the field holds the moment
  *      their sum could reach the tickets.
  */
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => ({ read: vi.fn(), settle: vi.fn(), report: vi.fn() }));
@@ -186,42 +186,100 @@ describe('a bust far from the tickets does not freeze the satellite', () => {
     expect(m.satelliteQualifierBoundaryPending).toBe(true);
   });
 
-  it('entry_open vouches for busts until prize pool finalizes, level advances, or entry-open age expires', async () => {
+  it('an open pool never freezes a table, at any level, age or field size, with no read at all', () => {
     const { m, engines, bust } = satellite();
     let now = 1_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
-    m.currentLevel = 5;
-    m.prizePoolFinalized = false;
-    rpc.read.mockResolvedValue({ state: 'entry_open' });
-    expect(await m.checkSatelliteQualifierCompletion()).toBe('continue');
-    // Busts during the same late-reg level keep every table dealing.
-    bust(TABLES[0]);
-    bust(TABLES[1], 2);
+    m.tournamentCache = { prize_pool_finalized: false };
+    for (let level = 1; level <= 11; level++) {
+      m.currentLevel = level;
+      now += 10 * 60_000;
+      bust(TABLES[level % 2], 2);
+    }
     expect(m.satelliteQualifierBoundaryPending).toBe(false);
+    expect(rpc.read).not.toHaveBeenCalled();
     for (const engine of engines.values())
       expect(engine.parkForTerminalCloseout).not.toHaveBeenCalled();
-    // Advancing the blind level withdraws the entry_open watermark immediately.
-    m.currentLevel = 6;
+  });
+
+  it('a close that is asked and not answered, or whose reply was lost, holds every bust', async () => {
+    const { m, bust } = satellite();
+    m.tournamentCache = { prize_pool_finalized: false };
+    let answer!: (v: { data: unknown; error: unknown }) => void;
+    const asked = m.askingToClosePool(() => new Promise((resolve) => (answer = resolve)));
     bust(TABLES[0]);
     expect(m.satelliteQualifierBoundaryPending).toBe(true);
-
-    // Re-arm entry_open at level 6, then finalize prize pool: next bust holds.
     m.satelliteQualifierBoundaryPending = false;
-    expect(await m.checkSatelliteQualifierCompletion()).toBe('continue');
-    m.prizePoolFinalized = true;
-    bust(TABLES[1]);
+    answer({ data: null, error: { message: 'upstream request timeout' } });
+    await asked;
+    bust(TABLES[0]); // it may have committed
     expect(m.satelliteQualifierBoundaryPending).toBe(true);
-
-    // Re-arm entry_open unfinalized, then expire SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS.
     m.satelliteQualifierBoundaryPending = false;
-    m.prizePoolFinalized = false;
-    expect(await m.checkSatelliteQualifierCompletion()).toBe('continue');
-    now += TournamentManagerBase.SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS - 1;
+    await expect(
+      m.askingToClosePool(() => Promise.reject(new Error('fetch failed')))
+    ).rejects.toThrow('fetch failed');
     bust(TABLES[0]);
-    expect(m.satelliteQualifierBoundaryPending).toBe(false);
-    now += 1;
-    bust(TABLES[1]);
     expect(m.satelliteQualifierBoundaryPending).toBe(true);
+    m.satelliteQualifierBoundaryPending = false;
+    for (const data of [
+      { ok: false, reason: 'addon_period_open' },
+      { ok: true, entry_closed: false },
+      { ok: true, entry_closed: true, finalization_deferred: true, reason: 'addon_required' },
+    ]) {
+      await m.askingToClosePool(async () => ({ data, error: null })); // answered: still open
+      bust(TABLES[0]);
+      expect(m.satelliteQualifierBoundaryPending).toBe(false);
+    }
+    for (const data of [
+      { ok: true, prize_pool: 'unreadable' },
+      { ok: false, reason: 'already_finalized' },
+      null,
+    ]) {
+      await m.askingToClosePool(async () => ({ data, error: null })); // may be final
+      bust(TABLES[0]);
+      expect(m.satelliteQualifierBoundaryPending).toBe(true);
+      m.satelliteQualifierBoundaryPending = false;
+    }
+  });
+
+  it('the pool becoming final holds the field, and every bust after it needs the count', () => {
+    const { m, bust } = satellite();
+    m.tournamentCache = { prize_pool_finalized: false };
+    m.markPrizePoolFinalized();
+    expect(m.satelliteQualifierBoundaryPending).toBe(true);
+    m.satelliteQualifierBoundaryPending = false;
+    bust(TABLES[0]);
+    expect(m.satelliteQualifierBoundaryPending).toBe(true);
+  });
+
+  it('every call that can close the pool is made through askingToClosePool', () => {
+    const source = readFileSync(new URL('./TournamentManagerBase.ts', import.meta.url), 'utf8');
+    const closers = [
+      'fn_close_tournament_entry_window',
+      'fn_apply_prize_guarantee',
+      'fn_close_tournament_addon_period',
+    ];
+    for (const name of closers) {
+      const calls = source.split(`supabase.rpc('${name}'`).length - 1;
+      const guarded = [
+        ...source.matchAll(
+          new RegExp(`askingToClosePool\\(\\(\\) =>\\s*supabase\\.rpc\\('${name}'`, 'g')
+        ),
+      ].length;
+      expect(calls, name).toBe(1);
+      expect(guarded, name).toBe(1);
+    }
+    for (const file of readdirSync(new URL('..', import.meta.url), { recursive: true })) {
+      const path = String(file);
+      if (
+        !path.endsWith('.ts') ||
+        path.includes('.test.') ||
+        path.endsWith('TournamentManagerBase.ts')
+      )
+        continue;
+      const text = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+      for (const name of closers) expect(text, path).not.toMatch(new RegExp(`rpc\\(\\s*'${name}'`));
+    }
   });
 
   it('unresolved far from the tickets keeps the field watermark and still holds at the margin', async () => {

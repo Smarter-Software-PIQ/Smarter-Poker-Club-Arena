@@ -112,7 +112,6 @@ export default function UnionMinCashoutPanel({
   const [selectedPresetKey, setSelectedPresetKey] = useState<string>('freeroll');
   const [profitMultText, setProfitMultText] = useState('2');
   const [principalMultText, setPrincipalMultText] = useState('4');
-  const [expiryDaysText, setExpiryDaysText] = useState('30');
   const [presetBusy, setPresetBusy] = useState(false);
   const [presetError, setPresetError] = useState<string | null>(null);
   const [presetStatus, setPresetStatus] = useState<string | null>(null);
@@ -166,7 +165,6 @@ export default function UnionMinCashoutPanel({
         if (current) {
           setProfitMultText(String(current.profitMultiplier));
           setPrincipalMultText(String(current.principalMultiplier));
-          setExpiryDaysText(String(current.expiryDays));
         }
       }
     })();
@@ -182,7 +180,6 @@ export default function UnionMinCashoutPanel({
     const p = presetsSnapshot?.presets[nextKey];
     setProfitMultText(String(p?.profitMultiplier ?? 2));
     setPrincipalMultText(String(p?.principalMultiplier ?? 4));
-    setExpiryDaysText(String(p?.expiryDays ?? 30));
   };
 
   const loadAudit = useCallback(async () => {
@@ -294,7 +291,6 @@ export default function UnionMinCashoutPanel({
     if (!unionId || presetBusy) return;
     const profit = Number(profitMultText);
     const principal = Number(principalMultText);
-    const expiry = Number(expiryDaysText);
     if (!Number.isFinite(profit) || profit < 1 || profit > 6) {
       setPresetError('Profit Multiplier Must Be Between 1x And 6x.');
       return;
@@ -307,10 +303,6 @@ export default function UnionMinCashoutPanel({
       setPresetError('Principal Multiplier Must Be Greater Than Or Equal To Profit Multiplier.');
       return;
     }
-    if (!Number.isInteger(expiry) || expiry < 7 || expiry > 90) {
-      setPresetError('Expiry Window Must Be Between 7 And 90 Days.');
-      return;
-    }
     setPresetBusy(true);
     setPresetError(null);
     setPresetStatus(null);
@@ -321,7 +313,7 @@ export default function UnionMinCashoutPanel({
         selectedPresetKey,
         profit,
         principal,
-        expiry
+        null
       );
       if (!res.ok) {
         setPresetError(res.error);
@@ -649,15 +641,15 @@ export default function UnionMinCashoutPanel({
             <label
               style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px' }}
             >
-              Expiry Days (7-90)
+              Expiry
               <input
                 className="admin-input"
                 data-testid="union-preset-expiry-input"
                 type="text"
-                inputMode="numeric"
-                value={expiryDaysText}
-                disabled={presetBusy}
-                onChange={(e) => setExpiryDaysText(e.target.value)}
+                value="Never"
+                readOnly
+                disabled
+                aria-label="Promo Chips Never Expire"
                 style={{ maxWidth: '90px' }}
               />
             </label>
@@ -723,9 +715,9 @@ export default function UnionMinCashoutPanel({
                     style={{
                       background:
                         club.source === 'club'
-                          ? 'rgba(245, 158, 11, 0.2)'
+                          ? 'rgba(134, 218, 255, 0.2)'
                           : 'rgba(69, 153, 255, 0.16)',
-                      color: club.source === 'club' ? '#FBBF24' : '#7DD3FC',
+                      color: club.source === 'club' ? '#f4f8ff' : '#7DD3FC',
                     }}
                   >
                     {club.source === 'club' ? 'Custom Override' : 'Union Standard'}

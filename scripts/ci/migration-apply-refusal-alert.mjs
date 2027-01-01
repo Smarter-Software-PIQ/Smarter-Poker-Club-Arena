@@ -76,6 +76,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { GH_ALLOW_ESCAPES_FLAG, ghApiText } from './lib/gh-text.mjs';
 
 export const LOG_ISSUE = '11599';
 export const APPLY_WORKFLOW_PATH = '.github/workflows/apply-merged-migration.yml';
@@ -96,8 +97,8 @@ export const APPLY_STEP_NAME = 'Apply the migration';
  * timeout. tests/the-apply-run-reports-its-own-refusal.law.test.ts holds the
  * workflow to it.
  */
-export const APPLY_JOB_MIN_TIMEOUT_MINUTES = 35;
-export const GH_ALLOW_ESCAPES_FLAG = '--allow-escape-sequences';
+export const APPLY_JOB_MIN_TIMEOUT_MINUTES = 50;
+export { GH_ALLOW_ESCAPES_FLAG, ghApiText };
 // CSI (colour and cursor), OSC (title/hyperlink) and two-byte escapes.
 const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -\/]*[@-~]|\][^\x07\x1b]*\x07?|[@-Z^_])/g;
 
@@ -526,44 +527,6 @@ export function resolveOwningPr(commit, pulls = []) {
   const m = PR_NUM_IN_SUBJECT_RE.exec(subject);
   if (m) return { number: Number(m[1]), url: null };
   return null;
-}
-
-/** Pure. True when this gh is too old to know GH_ALLOW_ESCAPES_FLAG. */
-function ghRefusedTheFlag(err) {
-  const text = `${err?.stderr ?? ''}\n${err?.message ?? ''}`;
-  return text.includes('unknown flag') && text.includes(GH_ALLOW_ESCAPES_FLAG);
-}
-
-/**
- * Read a non-JSON GitHub REST body (a job log) as text.
- *
- * A job log carries terminal colour codes. gh from 2.97 refuses to print a
- * non-JSON body that holds them ("the response contains terminal escape
- * sequences") unless passed GH_ALLOW_ESCAPES_FLAG; older gh prints them and
- * does not know the flag ("unknown flag", refused by the argument parser
- * before any request is made). The log is parsed here as data and never
- * written to a terminal, so the flag is always asked for, and the ONE answer
- * "unknown flag" selects the old form. Any other failure is thrown as it is:
- * it is not retried. Same rule as gh_api_get_text in
- * scripts/release/three-hourly-readiness.py.
- *
- * `run(file, args, options)` has execFileSync's shape, so a test can stand in
- * for gh.
- */
-export function ghApiText(endpoint, run = execFileSync) {
-  const options = {
-    encoding: 'utf8',
-    maxBuffer: 20 * 1024 * 1024,
-    // stderr is captured so the "unknown flag" answer can be read off the error.
-    stdio: ['ignore', 'pipe', 'pipe'],
-  };
-  const base = ['api', endpoint];
-  try {
-    return run('gh', [...base, GH_ALLOW_ESCAPES_FLAG], options);
-  } catch (err) {
-    if (!ghRefusedTheFlag(err)) throw err;
-    return run('gh', base, options);
-  }
 }
 
 /** Real GitHub API implementation backed by `gh api` using GH_TOKEN. */

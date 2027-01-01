@@ -32,7 +32,7 @@ const assetRoot = `${import.meta.env.BASE_URL}assets/club-buttons/game-cards/hea
 export const HEADS_UP_PREMIUM_CANVAS: LayeredCanvas = { width: 733, height: 979 };
 
 export const HEADS_UP_PREMIUM_ASSETS = {
-  chassis: `${assetRoot}/chassis.png`,
+  chassis: `${assetRoot}/cobalt-v1.svg`,
   reference: `${assetRoot}/source/approved-reference.png`,
 } as const;
 
@@ -79,6 +79,8 @@ export function HeadsUpPremiumCard({
   actions: ArenaGameCardActions;
 }) {
   const { destination } = useTournamentCardText(data);
+  const action = HEADS_UP_PREMIUM_ZONES.primaryAction;
+  const half = (action.width - 16) / 2;
   return (
     <div className="agc-layered agc-headsup-premium">
       <LayeredChassis src={HEADS_UP_PREMIUM_ASSETS.chassis} />
@@ -125,9 +127,20 @@ export function HeadsUpPremiumCard({
         value={destination || data.format || 'Standard'}
       />
 
+      {actions.secondaryLabel && (
+        <LayeredActionButton
+          canvas={C}
+          zone={{ ...action, width: half }}
+          name="secondaryAction"
+          label={actions.secondaryLabel}
+          tone="silver"
+          disabled={!actions.onSecondary || actions.secondaryDisabled}
+          onClick={actions.onSecondary}
+        />
+      )}
       <LayeredActionButton
         canvas={C}
-        zone={HEADS_UP_PREMIUM_ZONES.primaryAction}
+        zone={actions.secondaryLabel ? { ...action, x: action.x + half + 16, width: half } : action}
         name="primaryAction"
         label={actions.primaryLabel}
         tone={actions.primaryTone === 'neutral' ? 'silver' : actions.primaryTone || 'blue'}

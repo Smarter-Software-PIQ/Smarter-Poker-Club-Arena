@@ -6,10 +6,10 @@
   flex-direction: column;
   gap: 8px;
 }
-.rakeback-workspace .rb-results .arena-switch {
+.rakeback-workspace .rb-results .vip-tabs {
   margin: 0;
 }
-.rakeback-workspace .rb-results[data-first='history'] .arena-switch {
+.rakeback-workspace .rb-results[data-first='history'] .vip-tabs {
   order: -2;
 }
 .rakeback-workspace .rb-results[data-first='history'] .rakeback-history {
@@ -17,17 +17,15 @@
 }
 .rakeback-workspace .rb-feature {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr);
-  gap: 15px;
-  align-items: center;
-  padding: 8px 3px;
-}
-.rakeback-workspace .rb-feature > div {
-  display: grid;
-  gap: 3px;
-  color: #bdd1e2;
-  font-size: 14px;
+  gap: 6px;
+  color: #c7e3ff;
+  font:
+    700 14px/1.3 'Roboto Condensed',
+    sans-serif;
   overflow-wrap: anywhere;
+}
+.rakeback-workspace .rb-feature small {
+  font-size: 14px;
 }
 .rakeback-workspace .rb-feature strong {
   font:
@@ -35,22 +33,23 @@
     sans-serif;
   color: #74dfff;
 }
-.rakeback-workspace.arena-workspace .arena-case {
+.rakeback-workspace.arena-workspace .vip-panel {
   padding: 14px;
   min-width: 0;
 }
 .rakeback-workspace .rb-meters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
+  gap: 8px;
   margin: 0;
 }
 .rakeback-workspace .rb-meters > div {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
+  gap: 6px;
   align-items: center;
   justify-content: center;
-  min-height: 62px;
+  min-height: 108px;
   min-width: 0;
 }
 .rakeback-workspace .rb-meters dd {
@@ -95,12 +94,89 @@
   --bg-secondary: #071421;
 }
 
-.rakeback-workspace .rb-results .period-row:nth-child(3n + 2) {
-  --lobby-icon: url('../components/lobby/console-art/cash-spade.webp');
+.rakeback-workspace .rb-meters dt {
+  display: grid;
+  justify-items: center;
+  text-align: center;
 }
-.rakeback-workspace .rb-results .period-row:nth-child(3n) {
-  --lobby-icon: url('../components/lobby/console-art/mtt-chip.webp');
+.rakeback-workspace .rb-meters img {
+  width: 64px;
+  height: 52px;
+  object-fit: contain;
 }
-.rakeback-workspace .rb-feature > div {
-  font: 700 13px/1.25 var(--lobby-font);
+.rakeback-workspace .rb-results .period-row {
+  grid-template-columns: minmax(0, 1fr) minmax(68px, 34%);
+  overflow-wrap: anywhere;
+}
+.rakeback-workspace .rb-results .period-earned {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+.rakeback-workspace .periods-list {
+  display: grid;
+  gap: 6px;
+}
+.rakeback-workspace .rb-results .period-row {
+  display: grid;
+  gap: 3px;
+  align-items: center;
+}
+.rakeback-workspace .period-row > span {
+  font-size: 14px;
+  color: #c6dff7;
+}
+
+.rakeback-workspace.vip-rewards .arena-workspace-mast h1 {
+  font:
+    850 clamp(1.0625rem, 4.7vw, 1.5625rem)/1.16 Inter,
+    system-ui,
+    sans-serif;
+}
+.rakeback-workspace .arena-mast-lettering small {
+  font-size: 13px;
+}
+
+.rakeback-workspace .rb-opt {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: #e1efff;
+  font:
+    500 16px/1.45 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.rakeback-workspace .rb-opt :is(p, h2) {
+  margin: 0;
+}
+.rakeback-workspace .rb-opt h2 {
+  color: white;
+  font-size: 20px;
+}
+.rakeback-workspace .rb-opt :is(button, a, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 11px;
+  border-radius: 10px;
+  border: 1px solid #a1bfda;
+  color: white;
+  background: #123964;
+  text-align: center;
+  text-decoration: none;
+  font:
+    700 16px/1.35 Inter,
+    sans-serif;
+}
+.rakeback-workspace .rb-opt button {
+  background: linear-gradient(#1b68cd, #103d91);
+}
+.rakeback-workspace .rb-opt button:disabled {
+  opacity: 0.68;
+}
+.rakeback-workspace .rb-opt :focus-visible {
+  outline: 3px solid #aee2ff;
+  outline-offset: 2px;
 }

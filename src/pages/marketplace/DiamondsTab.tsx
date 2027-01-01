@@ -46,7 +46,7 @@ function DiamondPackageArt({ tier }: { tier: number }) {
   return (
     <span
       className={styles.packageArt}
-      data-tier={Math.min(Math.max(tier, 0), 5)}
+      data-tier={Math.min(tier, 7)}
       style={{ '--diamond-package-atlas': `url(${DIAMOND_PACKAGE_ATLAS})` } as CSSProperties}
       aria-hidden="true"
     />

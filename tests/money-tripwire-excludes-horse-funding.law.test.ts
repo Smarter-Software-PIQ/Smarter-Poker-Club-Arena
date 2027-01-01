@@ -58,12 +58,15 @@ describe('horse funding still raises an alert', () => {
 
   it('exempts only the club bank to player wallet route from the freeze', () => {
     expect(live).toContain(
-      "l.from_type = 'club_treasury' AND l.to_type = 'player_wallet' AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex WHERE ex.category = coalesce(l.category, '')) AS fund"
+      "l.from_type = 'club_treasury' AND l.to_type = 'player_wallet' AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex WHERE ex.category = coalesce(l.category, '')) AND EXISTS (SELECT 1 FROM public.profiles hp WHERE hp.id = l.to_entity_id AND hp.is_horse) AS fund"
     );
+    // 2026-12-25: every reading of the routine asks who was paid. A label is not proof.
+    expect(live.match(/AS fund\) x/g)).toHaveLength(3);
+    expect(live.match(/hp\.is_horse\) AS fund\) x/g)).toHaveLength(3);
   });
 
   it('runs the PostgreSQL proof in CI', () => {
-    const ci = readFileSync('.github/workflows/the-money-tripwire-is-proven.yml', 'utf8');
+    const ci = readFileSync('.github/workflows/migration-pg17-proofs.yml', 'utf8');
     expect(ci).toContain('run: bash tests/sql/money-tripwire-2026-12-11/run.sh');
   });
 });

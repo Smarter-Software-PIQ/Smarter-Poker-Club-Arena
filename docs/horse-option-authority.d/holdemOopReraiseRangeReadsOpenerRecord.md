@@ -54,4 +54,4 @@ Reading:
 
 ## Off Status
 
-- Off status: needs a test. The companion of holdemOopReraiseRangeHoldsVsReraise: graded with it, with the opener-response record filled.
+- Off status: owner hold. The owner holds changes to cash preflop ranges. The companion of holdemOopReraiseRangeHoldsVsReraise: one package, one prepared grade, not run.

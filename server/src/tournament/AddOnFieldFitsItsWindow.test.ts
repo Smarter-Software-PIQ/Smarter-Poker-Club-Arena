@@ -1,9 +1,20 @@
-import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
 import type { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
+// These cases measure how fast a willing field is served, so `count` horses are
+// all willing: the share is lifted to 1. The draw itself has its own law
+// (onlyEightyPercentOfHorsesAddOn).
+const share = vi.hoisted(() => ({ everyoneWilling: true }));
+vi.mock('../services/FreeBuy.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../services/FreeBuy.js')>();
+  return {
+    ...real,
+    horseAddOnRateFor: (row: Parameters<typeof real.horseAddOnRateFor>[0]) =>
+      share.everyoneWilling ? 1 : real.horseAddOnRateFor(row),
+  };
+});
 const eventId = '00000000-0000-4000-8000-000000000077';
 class Harness extends TournamentManagerBase {
   delays: number[] = [];
@@ -43,11 +54,14 @@ afterEach(() => {
   vi.useRealTimers();
   setMaintenanceFrozen(false);
 });
-function field(count: number, fail?: string) {
+// `count` is the horses that take the add-on, so the load on the break stays the
+// one these cases were written for.
+function field(count: number, failFirst = false) {
   const ids = Array.from(
     { length: count },
     (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
   );
+  const fail = failFirst ? ids[0] : undefined;
   const receipts = new Set<string>();
   const calls: string[] = [];
   const load = { inFlight: 0, max: 0 };
@@ -92,15 +106,7 @@ function field(count: number, fail?: string) {
     receipts.add(id);
     return { data: { success: true }, error: null } as any;
   }) as any);
-  // Owner, October 25, 2026: every seated, funded horse adds on outside a
-  // Midway Free Buy (ruling change from PR #8408's 74% draw, lead-20, Dec 14).
-  // Every participation bucket is selected, so the whole field is expected.
-  const selected = ids.filter(
-    (id) =>
-      createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
-        1000 <
-      1000
-  );
+  const selected = ids.slice();
   expect(selected).toHaveLength(count);
   return { ids, receipts, calls, selected, load };
 }
@@ -131,7 +137,7 @@ it('serves a 500-player field in bounded admissions inside sixty seconds', async
 it('an ambiguous early player does not starve later identities', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-23T06:30:00Z'));
-  const f = field(100, '00000000-0000-4000-8000-000000000000'),
+  const f = field(100, true),
     m = new Harness();
   for (let i = 0; i < 10; i++) {
     const offered = m.offer();

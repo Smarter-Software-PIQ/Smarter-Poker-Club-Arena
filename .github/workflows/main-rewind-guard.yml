@@ -48,6 +48,10 @@ jobs:
           # cat-file -e, which are all commit-graph work - so those blobs were paid
           # for on every run and never read.
           filter: blob:none
+          # A partial clone still downloads every current blob during checkout.
+          # Keep the full graph and materialize just one tracked file.
+          sparse-checkout: /AGENTS.md
+          sparse-checkout-cone-mode: false
 
       - name: Was anything dropped from main?
         id: check
@@ -88,10 +92,9 @@ jobs:
           fi
 
           COUNT=$(git rev-list --count "$AFTER..$BEFORE")
-          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
-          echo "dropped=yes" >> "$GITHUB_OUTPUT"
-
           {
+            echo "count=$COUNT"
+            echo "dropped=yes"
             echo "list<<COMMITS"
             git log --oneline --max-count=30 "$AFTER..$BEFORE"
             echo "COMMITS"

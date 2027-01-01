@@ -138,6 +138,7 @@ export function wiredResponse(board: readonly number[], k: ResponseKey): WiredRe
   const exactN = key[2] === k.street && key[3] === k.line ? pop.n : 0;
   if (board.length >= 3 && k.band !== 'all') {
     const t = textureFold({
+      game: k.game,
       street: k.street,
       board,
       band: k.band,
@@ -666,6 +667,25 @@ export function wiredValue(c: WireValueCtx): WireValueResult | null {
     };
   };
   const respCellMemo = new Map<string, WiredResponse | null>();
+  const baseCellMemo = new Map<string, WiredResponse | null>();
+  const anchorBlockerMemo = new Map<number, number>();
+  const blockersOnAnchor = (fold: number, off: number): number => {
+    if (off !== 0 || s.board.length < 3 || !(fold > 1e-6)) return 1;
+    let x = anchorBlockerMemo.get(fold);
+    if (x === undefined) {
+      const b = blockerAdjustedFold(
+        s.hole,
+        s.board,
+        s.hole.length,
+        { lo: 0, hi: 1 },
+        fold,
+        `${s.seed}|blk`
+      );
+      x = Number.isFinite(b.p) ? b.p / fold : 1;
+      anchorBlockerMemo.set(fold, x);
+    }
+    return x;
+  };
   const responseUncached = (
     frac: number,
     allIn: boolean,
@@ -709,41 +729,54 @@ export function wiredValue(c: WireValueCtx): WireValueResult | null {
         const isRaiseLine = effLine === 'raise' || effLine === 'check_raise';
         nMin = Math.min(nMin, isRaiseLine ? r.exactN : r.n);
       }
-      // THE EQUILIBRIUM ANCHOR (2026-11-26, lane prior-anchor; the prior-anchor law): each responder folds at the
-      // indifference point of the wager he faces (joint minimum defence over the live responders, anchorFold),
-      // shrunk n / (n + 20) toward his own lifetime folds to a first wager of that size on this street where the
-      // provider has them; the pooled cell (83% Horse play in its window) is no longer his prior. The hero's
-      // blockers and the board texture keep moving the anchored fold by the ratio they move the pooled cell.
+      // THE PRIOR OF A RESPONDER (2026-11-26 lane prior-anchor; people cells 2026-12-25, sweepH): what PEOPLE do
+      // facing this wager (peopleTables.v1.json: street, line, size and players, the board texture applied), and
+      // where no people cell is measured the indifference point of the wager (joint minimum defence over the live
+      // responders, anchorFold). Either is shrunk n / (n + 20) toward his own lifetime folds to a first wager of
+      // that size on this street where the provider has them. No cell that pools people and Horses is anyone's
+      // prior. The hero's blockers move the fold by the ratio they move the people cell.
       const nResp = Math.max(1, c.live.filter((x) => !x.allIn).length);
       const aF = anchorFold(Math.max(0, frac), nResp);
       const first = effLine !== 'raise' && effLine !== 'check_raise';
       const rec = first && off === 0 ? o.firstWagerFolds?.[frac <= 0.7 ? 'sm' : 'bg'] : undefined;
+      let base: WiredResponse | null | undefined = off === 0 ? baseCellMemo.get(ck) : r;
+      if (base === undefined) {
+        base = wiredResponse(s.board, {
+          game,
+          mode,
+          street: stName,
+          line: effLine,
+          band,
+          players: playersNow,
+        });
+        baseCellMemo.set(ck, base);
+      }
+      const prior = base ? clamp01(base.fold) : aF;
       const own =
         rec && rec.opps > 0
-          ? (Math.max(0, Math.min(rec.opps, rec.folds)) + HUD_ANCHOR_K_FLOOR * aF) /
+          ? (Math.max(0, Math.min(rec.opps, rec.folds)) + HUD_ANCHOR_K_FLOOR * prior) /
             (rec.opps + HUD_ANCHOR_K_FLOOR)
-          : aF;
-      const pooled =
-        off === 0
-          ? wiredResponse(s.board, {
-              game,
-              mode,
-              street: stName,
-              line: effLine,
-              band,
-              players: playersNow,
-            })
-          : null;
-      const adj = r && pooled && pooled.fold > 1e-6 ? r.fold / pooled.fold : 1;
+          : prior;
+      // blockers are exact card removal, not a population: with no people cell they move the indifference fold itself
+      const adj =
+        r && base && base.fold > 1e-6 ? r.fold / base.fold : base ? 1 : blockersOnAnchor(aF, off);
       const foldA = clamp01(own * (Number.isFinite(adj) ? adj : 1));
+      const raiseShare =
+        base && base.fold < 1 - 1e-6
+          ? clamp01(base.raise / (1 - base.fold))
+          : HUD_ANCHOR_RAISE_SHARE;
       resp.push({
         seat: o.seat,
         fold: foldA,
-        raise: Math.max(0, Math.min(1 - foldA, (1 - foldA) * HUD_ANCHOR_RAISE_SHARE)),
+        raise: Math.max(0, Math.min(1 - foldA, (1 - foldA) * raiseShare)),
         callChips: 0,
-        source: `equilibrium anchor fold ${Math.round(aF * 100) / 100} at ${Math.round(frac * 100) / 100} pot x ${nResp}${
+        source: `${
+          base
+            ? `people fold ${Math.round(prior * 100) / 100} [${base.source}]`
+            : `equilibrium anchor fold ${Math.round(aF * 100) / 100}`
+        } at ${Math.round(frac * 100) / 100} pot x ${nResp}${
           rec && rec.opps > 0 ? `, own ${rec.folds}/${rec.opps} k ${HUD_ANCHOR_K_FLOOR}` : ''
-        }${adj !== 1 ? `, blockers/texture x${Math.round(adj * 100) / 100}` : ''}`,
+        }${adj !== 1 ? `, blockers x${Math.round(adj * 100) / 100}` : ''}`,
       });
       measured = Math.max(measured, 1);
       nMin = Math.min(nMin, (rec?.opps ?? 0) + HUD_ANCHOR_K_FLOOR);

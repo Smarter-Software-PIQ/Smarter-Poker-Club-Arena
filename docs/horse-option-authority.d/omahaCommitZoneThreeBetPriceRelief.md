@@ -12,4 +12,4 @@ No switch row and no evaluation is recorded in this file. Evidence NOT MET. It w
 
 ## Off Status
 
-- Off status: needs a test. A replay on fresh PLO hands with a person. Its lane keeps it off and records no evaluation.
+- Off status: needs a test. It acts only in PLO6 tournaments before the flop (never cash), which no replay can judge before the tournament context is on the decision record; the option registry holds it off-only until then (HorseOptionSwitch.ts).

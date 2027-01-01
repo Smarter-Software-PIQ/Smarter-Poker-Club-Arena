@@ -31,17 +31,51 @@ describe('leaderboard 1:1 visual, UX, and mobile hardening', () => {
     }
   });
 
-  it('hides the sticky mobile prize bar while the search input is focused', () => {
-    expect(page).toContain('onFocus={() => setSearchFocused(true)}');
+  it('hides the sticky mobile prize bar and closes the drawer while the search input is focused', () => {
+    expect(page).toMatch(
+      /onFocus=\{\(\) => \{\s*setSearchFocused\(true\);\s*setPrizeDrawerOpen\(false\);/
+    );
     expect(page).toContain('onBlur={() => setSearchFocused(false)}');
     expect(page).toMatch(/const showStickyPrizeBar =[\s\S]*!searchFocused/);
   });
 
-  it('supports rank (#14) search, match count, and URL-synced period/metric deep links', () => {
-    expect(page).toContain("normalizedSearch.replace(/^#/, '')");
+  it('clears the sticky mobile prize dock when scrolling or focusing scope buttons, tabs, and metric pills', () => {
+    expect(css).toMatch(
+      /\.leaderboard-page\.has-sticky-prize-bar\s*:is\(\.scope-toggle button,\s*\[role='tab'\],\s*\.lb-metric-pills button\)\s*\{\s*scroll-margin-bottom:\s*calc\(var\(--bottom-nav-stack-base,\s*72px\)\s*\+\s*64px\)/
+    );
+  });
+
+  it('supports rank (#14) search on both tabs, accurate match count, and full URL deep-link round-trip', () => {
+    expect(page.match(/normalizedSearch\.replace\(\/\^#\/, ''\)/g)?.length).toBeGreaterThanOrEqual(
+      2
+    );
     expect(page).toContain('lb-search-count');
+    expect(page).toContain('filteredTournamentStats.length');
+    expect(page).toContain("params.get('scope') === 'global'");
+    expect(page).toContain("params.set('scope', 'global')");
+    expect(page).toContain("params.set('tab', 'tournaments')");
     expect(page).toContain("params.get('period')");
     expect(page).toContain("params.get('metric')");
+  });
+
+  it('keys live value-pulse tracking by board context so view switches never false-pulse rows', () => {
+    expect(page).toContain('previousValuesContextRef');
+    expect(page).toMatch(/previousValuesContextRef\.current !== contextKey/);
+  });
+
+  it('uses unique React useId SVG gradient IDs and resets sparkline selection on data change', () => {
+    expect(icons).toContain('useId');
+    expect(icons).not.toContain('id="lb-trophy-metal"');
+    expect(icons).not.toContain('id="lb-prize-trophy-metal"');
+    expect(icons).not.toContain('id="lb-spark-area"');
+    expect(icons).toContain('r={9} fill="transparent"');
+    expect(icons).toMatch(/setSelectedDate\(null\);\s*\}, \[points, dates\]\)/);
+  });
+
+  it('renders Paid Zone cutoff for Top 1, Top 2, Top 3, and Top 4+ prize plans', () => {
+    expect(page).toMatch(/paidCutoffRank >= 1 &&\s*paidCutoffRank < 3/);
+    expect(page).toContain('activePrizes.length === 3');
+    expect(page).toContain('Prize Cutoff · Top {paidCutoffRank} Paid');
   });
 
   it('ties Your Standing progress to the real club prize bubble and draws a paid-zone cutoff', () => {
@@ -65,10 +99,20 @@ describe('leaderboard 1:1 visual, UX, and mobile hardening', () => {
     expect(page).toMatch(/canManagePrizes && settings[\s\S]*?Manage/);
   });
 
-  it('preserves brushed-chrome title, chamfered HUD frame, sculpted wings, interactive sparkline, and sticky desktop sidebar', () => {
-    expect(css).toContain('background-clip: text');
+  it('preserves the VIP mast and steel standing card, sculpted wings, interactive sparkline, and sticky desktop sidebar', () => {
+    const finish = read('src/styles/vipRewards.css');
+    expect(page).toContain("import '../styles/vipRewards.css'");
+    expect(page).toContain('leaderboard-page arena-workspace vip-rewards');
+    expect(page).toMatch(
+      /<ArenaWorkspaceHeader[\s\S]*?id="leaderboard-title"[\s\S]*?panoramaSrc=\{skyline\}/
+    );
+    expect(finish).toMatch(/\.arena-workspace-mast h1[^{]*\{[^}]*color: #f7fbff/);
     expect(css).toContain('.lb-standing-frame');
-    expect(css).toContain('clip-path: polygon(');
+    expect(page).toContain('lb-standing-card lb-metallic-panel vip-panel');
+    expect(css).toContain('.lb-standing-card.vip-panel');
+    expect(finish).toMatch(
+      /\.vip-panel,[^{]*\{[^}]*var\(--vip-rim\) border-box[^}]*border-radius: 14px/
+    );
     expect(css).toContain('contain: layout style');
     expect(css).toMatch(/\.lb-sidebar-standing\s*\{[^}]*position:\s*sticky/);
     expect(icons).toContain('selectedDate');

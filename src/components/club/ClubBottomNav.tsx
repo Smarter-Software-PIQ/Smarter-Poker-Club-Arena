@@ -44,7 +44,6 @@ const PHONE_FOOTER_ART = `${import.meta.env.BASE_URL}images/club-footer/club-are
 // Native columns retained from the member frame. Only empty gaps are omitted.
 const MEMBER_PHONE_SLICES = [
   [0, 377],
-  [473, 274],
   [843, 244],
   [1183, 234],
   [1514, 352],
@@ -191,7 +190,7 @@ export default function ClubBottomNav({ clubId }: ClubBottomNavProps) {
       items.push({ key: 'data', label: 'Data', to: clubRoot ? `${clubRoot}/data` : '/data' });
     }
     items.push({ key: 'stats', label: 'Stats', to: withClubContext('/stats', resolvedClubId) });
-    return items;
+    return canSeeData ? items : items.filter((item) => item.key !== 'players');
   }, [resolvedClubId, canSeeData]);
 
   const footerArt = canSeeData ? APPROVED_FOOTER_ART : APPROVED_PLAYER_FOOTER_ART;
@@ -245,7 +244,7 @@ export default function ClubBottomNav({ clubId }: ClubBottomNavProps) {
                   <span
                     key={start}
                     className={styles.memberMobileSlice}
-                    style={{ left: `${(left / 1481) * 100}%`, width: `${(width / 1481) * 100}%` }}
+                    style={{ left: `${(left / 1207) * 100}%`, width: `${(width / 1207) * 100}%` }}
                   >
                     <img
                       src={APPROVED_PLAYER_FOOTER_ART}

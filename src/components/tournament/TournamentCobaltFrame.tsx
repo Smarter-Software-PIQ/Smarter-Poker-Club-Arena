@@ -3,14 +3,13 @@ import './TournamentCobalt.css';
 
 // The owner's approved board is retained byte-for-byte. These viewports use
 // only its decorative artwork; tournament names, values and controls remain
-// real DOM. Nine slices preserve the bevels when the dashboard changes height.
+// real DOM. Nine slices preserve the bevels when the break card changes height.
 const ART = `${import.meta.env.BASE_URL}assets/club-buttons/cobalt-dashboard/approved-reference.webp`;
 export const COBALT_ART_WIDTH = 1366;
 export const COBALT_ART_HEIGHT = 1025;
 
-type FrameVariant = 'dashboard' | 'break' | 'silver' | 'status';
+type FrameVariant = 'break' | 'silver' | 'status';
 export const COBALT_FRAMES = {
-  dashboard: { x: 35, y: 525, width: 719, height: 309, side: 24, top: 17, bottom: 20 },
   // Left outer silver bevel starts at x=802 (x=1325 is dark outer margin).
   break: { x: 802, y: 137, width: 523, height: 687, side: 20, top: 18, bottom: 20 },
   silver: { x: 848, y: 520, width: 435, height: 64, side: 24, top: 12, bottom: 12 },
@@ -89,7 +88,6 @@ function precomputeFrameSlices(variant: FrameVariant): readonly PrecomputedSlice
 }
 
 const FRAME_SLICES: Record<FrameVariant, readonly PrecomputedSlice[]> = {
-  dashboard: precomputeFrameSlices('dashboard'),
   break: precomputeFrameSlices('break'),
   silver: precomputeFrameSlices('silver'),
   status: precomputeFrameSlices('status'),
@@ -98,8 +96,16 @@ const FRAME_SLICES: Record<FrameVariant, readonly PrecomputedSlice[]> = {
 export const TournamentCobaltFrame = memo(function TournamentCobaltFrame({
   variant = 'dashboard',
 }: {
-  variant?: FrameVariant;
+  variant?: FrameVariant | 'dashboard';
 }) {
+  if (variant === 'dashboard') {
+    return (
+      <span
+        className="tournament-cobalt__chrome tournament-cobalt__chrome--dashboard"
+        aria-hidden="true"
+      />
+    );
+  }
   const slices = FRAME_SLICES[variant];
   return (
     <span

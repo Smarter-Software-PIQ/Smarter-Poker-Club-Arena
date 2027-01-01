@@ -135,6 +135,17 @@ describe('the hand prune resumes where it left off', () => {
     expect(sql).not.toMatch(/REFERENCES\s+public\./i);
   });
 
+  it('a newly due hand is read before the kept ones are read again (2026-12-26)', () => {
+    /* The hourly restart above reread every kept hand first. At 1.5 million kept
+       hands that is ten days in which nothing newly due is cleared. */
+    const sql = migrationCorpus().find((m) => m.name.startsWith('20261226151434'))!.sql;
+    expect(sql).toMatch(/v_recheck := v_resume_after IS NOT NULL AND NOT EXISTS \(SELECT 1/);
+    // the forward position never moves in a reread run
+    expect(sql).toContain('resume_after=CASE WHEN v_recheck THEN resume_after ELSE v_resume_after');
+    // and the hour-long restart is gone from the resulting body
+    expect(sql).toContain("<> '19abfbfc497385b8f3f9457a508846f7'");
+  });
+
   it('no later redefinition of the pruner drops the cursor', () => {
     const offenders = migrationCorpus()
       .filter((m) => version(m) > INSTALLS)

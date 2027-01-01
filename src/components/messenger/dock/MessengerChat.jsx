@@ -2,10 +2,32 @@ import MessengerChips from './MessengerChips';
 import { PokerAlias } from './PokerAlias';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
-import { dockFailureText, dockName, dockAccount, dockAccountLabel } from './messengerDock.mjs';
+import {
+  SMARTER_POKER_SUPPORT_ID,
+  classifyOfficialThreadMessage,
+  dockFailureText,
+  dockName,
+  dockAccount,
+  dockAccountLabel,
+  formatBatchOfficialHandoff,
+  formatBugReportHandoff,
+  groupOfficialAlertStorms,
+  isOfficialBroadcastAccount,
+  isOfficialMessengerAccount,
+  officialBugReportControls,
+  parseOfficialBugReport,
+  publishReliabilityIncidentTriage,
+  readReliabilityIncidentOnce,
+  reliabilityHandoffText,
+  reliabilityIncidentBadge,
+  reliabilityIncidentControls,
+  reliabilityMessageParts,
+  subscribeReliabilityIncidentUpdates,
+} from './messengerDock.mjs';
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
+  forgetMessengerSendOperation,
   restoreMessengerSendOperations,
   performMessengerSend,
   takeClearedDraftRevision,
@@ -21,6 +43,8 @@ import { UPLOAD_ROUTE, attachmentUploadRequest, readUploadGrant } from './dockPr
 import { useDockAttachment } from './useDockAttachment';
 import DockMediaViewer from './DockMediaViewer';
 import DockInvoiceCard from './DockInvoiceCard';
+import VipOfferCard from './VipOfferCard';
+import { isVipOfferMessage } from './vipOfferMessage';
 import { isPayableInvoiceMessage } from './invoiceDisplay.mjs';
 
 const MESSAGE_ROUTES = {
@@ -284,6 +308,31 @@ function uploadDockFileWithProgress(
     xhr.send(file);
   });
 }
+const DOCK_URL_SPLIT_RE = /(https?:\/\/[^\s<>"')\]}]+)/g;
+const DOCK_URL_TEST_RE = /^https?:\/\/[^\s<>"')\]}]+$/i;
+
+function renderDockBodyWithLinks(body) {
+  if (typeof body !== 'string' || !body.includes('http')) return body;
+  const parts = body.split(DOCK_URL_SPLIT_RE);
+  if (parts.length <= 1) return body;
+  return parts.map((part, index) =>
+    DOCK_URL_TEST_RE.test(part) ? (
+      <a
+        key={`url-${index}`}
+        className="dock-message-link"
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  );
+}
+
 function extractReplyPrefix(content) {
   if (typeof content !== 'string') return { replyQuote: null, body: '' };
   const match = /^\[REPLY:([^\]]+)\]\s*/.exec(content);
@@ -497,6 +546,430 @@ function DockMedia({ media, dimensions = null, replyQuote, owner }) {
     </>
   );
 }
+async function copyDockText(value) {
+  const textValue = typeof value === 'string' ? value : '';
+  if (!textValue) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(textValue);
+      return true;
+    }
+  } catch {
+    /* fallback below */
+  }
+  if (typeof document === 'undefined') return false;
+  const area = document.createElement('textarea');
+  area.value = textValue;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  return ok;
+}
+function DockBugScreenshot({ url, owner }) {
+  const isDirectHttps =
+    typeof url === 'string' && /^https:\/\//i.test(url) && !/\/messenger_media\//i.test(url);
+  const { ref, src: signedSrc, status } = useDockAttachment(isDirectHttps ? '' : url, owner);
+  const [viewing, setViewing] = useState(false);
+  const resolvedSrc = isDirectHttps ? url : signedSrc;
+  if (!url) return null;
+  if (!isDirectHttps && status === 'pending') {
+    return (
+      <div ref={ref} className="dock-official-screenshot-pending">
+        Loading Screenshot...
+      </div>
+    );
+  }
+  if (!resolvedSrc) return null;
+  return (
+    <div className="dock-official-screenshot">
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          setViewing(true);
+        }}
+      >
+        <img src={resolvedSrc} alt="Bug Report Screenshot" loading="lazy" />
+      </button>
+      {viewing && (
+        <DockMediaViewer
+          url={resolvedSrc}
+          label="Bug Report Screenshot"
+          onClose={() => setViewing(false)}
+        />
+      )}
+    </div>
+  );
+}
+function DockOfficialCard({
+  message,
+  actorId,
+  conversationId,
+  mediaOwner,
+  supabaseClient,
+  onOpenPath,
+  occurrenceCount = 1,
+  earlierOccurrences = null,
+  statusOverride = null,
+  onTriageIncident = null,
+  onResolveBug = null,
+  onIncidentStatusLoaded = null,
+}) {
+  const incident = reliabilityIncidentControls(message);
+  const bug = !incident ? officialBugReportControls(message) : null;
+  const parsedBug = bug ? parseOfficialBugReport(message) : null;
+  const content = message.content || message.text || '';
+  const parts = reliabilityMessageParts(content);
+  const [incidentResult, setIncidentResult] = useState(null);
+  const [copiedKey, setCopiedKey] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const [canShare, setCanShare] = useState(false);
+  const [actionBusy, setActionBusy] = useState('');
+  const copyTimer = useRef(null);
+  const onLoadedRef = useRef(onIncidentStatusLoaded);
+  onLoadedRef.current = onIncidentStatusLoaded;
+
+  useEffect(() => {
+    setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+    return () => clearTimeout(copyTimer.current);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setIncidentResult(null);
+    if (incident?.incidentId && supabaseClient) {
+      readReliabilityIncidentOnce(supabaseClient, incident.incidentId).then((res) => {
+        if (!alive) return;
+        setIncidentResult(res);
+        const computed = reliabilityIncidentBadge(res, message.media_metadata);
+        if (computed) onLoadedRef.current?.(message.id, computed.state, res);
+      });
+    }
+    const unsub = incident?.incidentId
+      ? subscribeReliabilityIncidentUpdates((update) => {
+          if (!alive || update.incidentId !== incident.incidentId) return;
+          onLoadedRef.current?.(message.id, update.triageState, null);
+          if (supabaseClient) {
+            readReliabilityIncidentOnce(supabaseClient, incident.incidentId).then((res) => {
+              if (alive) setIncidentResult(res);
+            });
+          }
+        })
+      : () => {};
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [incident?.incidentId, message.id, message.media_metadata, supabaseClient]);
+
+  if (!incident && !bug) return null;
+
+  const computedIncidentBadge = incident
+    ? reliabilityIncidentBadge(incidentResult, message.media_metadata)
+    : null;
+  const isResolvedBug = Boolean(statusOverride === 'resolved' || parsedBug?.resolved);
+  const badge = incident
+    ? statusOverride
+      ? {
+          state: statusOverride,
+          label:
+            statusOverride === 'resolved'
+              ? 'Resolved'
+              : statusOverride === 'claimed'
+                ? 'Claimed'
+                : 'Open',
+        }
+      : computedIncidentBadge
+    : {
+        state: isResolvedBug ? 'resolved' : 'open',
+        label: isResolvedBug ? 'Resolved' : 'Open',
+      };
+  const bodyText = parsedBug ? parsedBug.description || parts.body : parts.body;
+  const lines = bodyText ? bodyText.split('\n') : [];
+  const autoCollapsed = Boolean(incident && badge?.state === 'resolved' && !expanded);
+  const clamped = !autoCollapsed && !expanded && lines.length > 16;
+  const shownBody = clamped ? lines.slice(0, 16).join('\n') : bodyText;
+  const earlierList = Array.isArray(earlierOccurrences) ? earlierOccurrences : [];
+
+  const triggerCopy = async (key, textValue) => {
+    const ok = await copyDockText(textValue);
+    if (ok) {
+      setCopiedKey(key);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedKey(''), 3000);
+    }
+  };
+
+  const handoffPayload = () =>
+    incident ? reliabilityHandoffText(incidentResult, content) : formatBugReportHandoff(message);
+
+  const openHref = incident?.href || bug?.queueHref || null;
+
+  return (
+    <div
+      className="dock-official-card"
+      data-testid={incident ? 'dock-incident-card' : 'dock-bug-card'}
+    >
+      <div className="dock-official-card-head">
+        <strong>
+          {parsedBug?.subject && parsedBug.subject !== 'No Subject'
+            ? parsedBug.subject
+            : parts.label}
+        </strong>
+        <span className="dock-official-pills">
+          {occurrenceCount > 1 && (
+            <span className="dock-official-count">{`x${occurrenceCount}`}</span>
+          )}
+          {badge && (
+            <span className={`dock-official-pill dock-official-pill-${badge.state}`}>
+              {badge.label}
+            </span>
+          )}
+        </span>
+      </div>
+      {parsedBug && (parsedBug.reference || parsedBug.priority || parsedBug.page) && (
+        <div className="dock-official-meta">
+          {parsedBug.priority && <span>{parsedBug.priority.toUpperCase()}</span>}
+          {parsedBug.reference && <span>{parsedBug.reference}</span>}
+          {parsedBug.page && <span>{parsedBug.page}</span>}
+        </div>
+      )}
+      <div className="dock-official-actions">
+        {openHref && (
+          <a
+            href={openHref}
+            className="dock-official-btn"
+            onClick={(event) => {
+              if (incident?.incidentId && conversationId && typeof window !== 'undefined') {
+                try {
+                  window.sessionStorage.setItem(
+                    'sp:last-incident-origin',
+                    JSON.stringify({
+                      incidentId: incident.incidentId,
+                      conversationId,
+                      messageId: message.id,
+                      at: Date.now(),
+                    })
+                  );
+                } catch {
+                  /* ignore */
+                }
+              }
+              if (typeof onOpenPath === 'function') {
+                event.preventDefault();
+                onOpenPath(openHref);
+              }
+            }}
+          >
+            {incident ? 'Open Incident' : 'Open Queue'}
+          </a>
+        )}
+        <button
+          type="button"
+          className="dock-official-btn"
+          onClick={() => void triggerCopy('handoff', handoffPayload())}
+        >
+          {copiedKey === 'handoff'
+            ? 'Handoff Copied'
+            : incident
+              ? 'Copy Agent Handoff'
+              : 'Copy AI Handoff'}
+        </button>
+        {bug && (
+          <button
+            type="button"
+            className="dock-official-btn"
+            onClick={() => void triggerCopy('raw', content)}
+          >
+            {copiedKey === 'raw' ? 'Report Copied' : 'Copy Report'}
+          </button>
+        )}
+        {canShare && (
+          <button
+            type="button"
+            className="dock-official-btn"
+            onClick={() => {
+              const payload = handoffPayload();
+              if (payload)
+                void navigator
+                  .share({ title: 'Smarter.Poker Alert', text: payload })
+                  .catch(() => {});
+            }}
+          >
+            Share
+          </button>
+        )}
+        {incident?.incidentId &&
+          typeof onTriageIncident === 'function' &&
+          badge?.state !== 'claimed' &&
+          badge?.state !== 'resolved' && (
+            <button
+              type="button"
+              className="dock-official-btn"
+              disabled={Boolean(actionBusy)}
+              onClick={async () => {
+                setActionBusy('claim');
+                try {
+                  await onTriageIncident({
+                    messageId: message.id,
+                    incidentId: incident.incidentId,
+                    triageState: 'claimed',
+                  });
+                } finally {
+                  setActionBusy('');
+                }
+              }}
+            >
+              {actionBusy === 'claim' ? 'Claiming...' : 'Claim'}
+            </button>
+          )}
+        {incident?.incidentId &&
+          typeof onTriageIncident === 'function' &&
+          badge?.state !== 'resolved' && (
+            <button
+              type="button"
+              className="dock-official-btn dock-official-btn-resolve"
+              disabled={Boolean(actionBusy)}
+              onClick={async () => {
+                setActionBusy('resolve');
+                try {
+                  await onTriageIncident({
+                    messageId: message.id,
+                    incidentId: incident.incidentId,
+                    triageState: 'resolved',
+                  });
+                } finally {
+                  setActionBusy('');
+                }
+              }}
+            >
+              {actionBusy === 'resolve' ? 'Resolving...' : 'Resolve'}
+            </button>
+          )}
+        {parsedBug?.reporterUserId && parsedBug.reporterUserId !== actorId && (
+          <a
+            href={`/hub/messenger?compose=true&uid=${encodeURIComponent(parsedBug.reporterUserId)}`}
+            className="dock-official-btn"
+            onClick={(event) => {
+              const dmHref = `/hub/messenger?compose=true&uid=${encodeURIComponent(parsedBug.reporterUserId)}`;
+              if (typeof onOpenPath === 'function') {
+                event.preventDefault();
+                onOpenPath(dmHref);
+              }
+            }}
+          >
+            Message Reporter
+          </a>
+        )}
+        {parsedBug?.sourceTable &&
+          parsedBug?.sourceId &&
+          typeof onResolveBug === 'function' &&
+          !isResolvedBug && (
+            <>
+              <button
+                type="button"
+                className="dock-official-btn dock-official-btn-resolve"
+                disabled={Boolean(actionBusy)}
+                onClick={async () => {
+                  setActionBusy('resolve');
+                  try {
+                    await onResolveBug({
+                      messageId: message.id,
+                      sourceTable: parsedBug.sourceTable,
+                      sourceId: parsedBug.sourceId,
+                      notifyReporter: false,
+                    });
+                  } finally {
+                    setActionBusy('');
+                  }
+                }}
+              >
+                {actionBusy === 'resolve' ? 'Resolving...' : 'Resolve Ticket'}
+              </button>
+              {parsedBug.reporterUserId && parsedBug.reporterUserId !== actorId && (
+                <button
+                  type="button"
+                  className="dock-official-btn dock-official-btn-resolve"
+                  disabled={Boolean(actionBusy)}
+                  onClick={async () => {
+                    setActionBusy('notify');
+                    try {
+                      await onResolveBug({
+                        messageId: message.id,
+                        sourceTable: parsedBug.sourceTable,
+                        sourceId: parsedBug.sourceId,
+                        notifyReporter: true,
+                      });
+                    } finally {
+                      setActionBusy('');
+                    }
+                  }}
+                >
+                  {actionBusy === 'notify' ? 'Resolving...' : 'Resolve & Notify'}
+                </button>
+              )}
+            </>
+          )}
+      </div>
+      {autoCollapsed ? (
+        <button type="button" className="dock-official-toggle" onClick={() => setExpanded(true)}>
+          Resolved Incident · Show Full Details
+        </button>
+      ) : (
+        <>
+          {shownBody && <div className="dock-official-body">{shownBody}</div>}
+          {(lines.length > 16 || (incident && badge?.state === 'resolved')) && (
+            <button
+              type="button"
+              className="dock-official-toggle"
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {expanded ? 'Collapse Report' : `Show Full Report (${lines.length} Lines)`}
+            </button>
+          )}
+        </>
+      )}
+      {parsedBug?.screenshotUrl && (
+        <DockBugScreenshot url={parsedBug.screenshotUrl} owner={mediaOwner} />
+      )}
+      {earlierList.length > 0 && (
+        <div className="dock-official-storm">
+          <button
+            type="button"
+            className="dock-official-toggle"
+            onClick={() => setShowEarlier((v) => !v)}
+          >
+            {showEarlier
+              ? `Hide ${earlierList.length} Earlier`
+              : incident
+                ? `${earlierList.length} Earlier ${earlierList.length === 1 ? 'Update' : 'Updates'}`
+                : `${earlierList.length} Earlier ${earlierList.length === 1 ? 'Report' : 'Reports'} On This Page`}
+          </button>
+          {showEarlier && (
+            <div className="dock-official-storm-list">
+              {earlierList.map((oldMsg) => (
+                <div key={oldMsg.id} className="dock-official-storm-item">
+                  <small>{new Date(oldMsg.created_at).toLocaleString()}</small>
+                  <div>{(oldMsg.content || '').slice(0, 260)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 export default function MessengerChat({
   actorId,
   identity,
@@ -511,6 +984,7 @@ export default function MessengerChat({
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [sendProblem, setSendProblem] = useState('');
   const [typing, setTyping] = useState(false);
   const [engaged, setEngaged] = useState(false);
   const [older, setOlder] = useState(false);
@@ -520,6 +994,14 @@ export default function MessengerChat({
   const [dragOver, setDragOver] = useState(false);
   const [newAvailable, setNewAvailable] = useState(false);
   const [emojis, setEmojis] = useState(false);
+  const [officialFilter, setOfficialFilter] = useState('all');
+  const [officialStatusById, setOfficialStatusById] = useState({});
+  const [clearingResolved, setClearingResolved] = useState(false);
+  const [batchCopied, setBatchCopied] = useState(false);
+  const [recordClub, setRecordClub] = useState(null);
+  const incidentResultsRef = useRef({});
+  const syncedTicketKeysRef = useRef(new Set());
+  const batchCopyTimerRef = useRef(null);
   const uploadAbort = useRef(null);
   const pendingPreviewUrl = useRef(null);
   const mounted = useRef(true);
@@ -651,7 +1133,22 @@ export default function MessengerChat({
                 offset;
           } else if (before)
             scroll.current.scrollTop += scroll.current.scrollHeight - previousHeight;
-          else if (nearBottom.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+          else if (nearBottom.current) {
+            const rows = [...scroll.current.querySelectorAll('[data-message-id]')];
+            const lastRow = rows.at(-1);
+            if (
+              lastRow &&
+              lastRow.getBoundingClientRect().height > scroll.current.clientHeight * 0.75
+            ) {
+              scroll.current.scrollTop +=
+                lastRow.getBoundingClientRect().top -
+                scroll.current.getBoundingClientRect().top -
+                8;
+              nearBottom.current = false;
+            } else {
+              scroll.current.scrollTop = scroll.current.scrollHeight;
+            }
+          }
         });
       } catch (failure) {
         if (current() && sequence.current === requestSequence) {
@@ -697,6 +1194,15 @@ export default function MessengerChat({
       });
     const refresh = (payload) => {
       if (!current()) return;
+      if (payload?.eventType === 'UPDATE' && isMessageId(payload.new?.id)) {
+        setMessages((previous) =>
+          previous.some((m) => m.id === payload.new.id)
+            ? reconcileMessengerMessage(previous, payload.new)
+            : previous
+        );
+      } else if (payload?.eventType === 'DELETE' && isMessageId(payload.old?.id)) {
+        setMessages((previous) => previous.filter((m) => m.id !== payload.old.id));
+      }
       if (payload?.eventType === 'INSERT' && !nearBottom.current) {
         dockMessageReads.cancel(paceKey);
         setNewAvailable(true);
@@ -923,6 +1429,13 @@ export default function MessengerChat({
       // The acknowledged read still refreshes badges if this panel was
       // minimized while the request was in flight. No unmounted UI write.
       services.broadcastSync('smarter_poker_unread_sync', 'refresh_unread');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('sp:messenger-read-updated', {
+            detail: { conversationId: id, throughMessageId: boundary.last },
+          })
+        );
+      }
       if (!mounted.current) return;
       readThrough.current = boundary.last;
       confirmed = true;
@@ -992,6 +1505,21 @@ export default function MessengerChat({
       if (current()) setError(dockFailureText(failure));
     }
   };
+  // A refused message has no Retry, so without this it would sit in the chat and
+  // block the same words for good, even after the reason was put right.
+  const removeRefused = (requestId) => {
+    const operation = ops.current.get(requestId);
+    if (!operation?.refusal || operation.receipt || operation.inFlight) return;
+    try {
+      forgetMessengerSendOperation(window.localStorage, operation);
+    } catch {
+      setSendProblem('This message could not be removed. Try again.');
+      return;
+    }
+    ops.current.delete(requestId);
+    setSendProblem('');
+    setMessages((previous) => previous.filter((message) => message.id !== `temp-${requestId}`));
+  };
   const send = (content = draft.text, consume = true, metadata = null) => {
     if (!current() || !content.trim() || content.length > 2000) return;
     const captured = continuity.state(id).draft;
@@ -1010,6 +1538,11 @@ export default function MessengerChat({
     const pending = [...ops.current.values()].find(
       (operation) => !operation.receipt && JSON.parse(operation.body).content === wireContent
     );
+    if (pending?.refusal) {
+      setSendProblem(messengerOperationMessage(pending).sendProblem);
+      return;
+    }
+    setSendProblem('');
     if (pending) {
       void attempt(pending, consume ? captured : null);
       return;
@@ -1151,7 +1684,197 @@ export default function MessengerChat({
   };
   const mediaOwner = { services, actorId, identity };
   const name = dockName(conversation);
-  const account = dockAccount(conversation, actorId);
+  const account = dockAccount(conversation, actorId, undefined, recordClub);
+  const official = isOfficialMessengerAccount(conversation);
+  const officialBroadcaster = isOfficialBroadcastAccount(conversation);
+  useEffect(() => () => clearTimeout(batchCopyTimerRef.current), []);
+  useEffect(() => {
+    if (!officialBroadcaster || !messages.length) return undefined;
+    const targets = [];
+    const idsByKey = new Map();
+    for (const msg of messages) {
+      if (!msg || msg.is_deleted || msg.media_metadata?.resolved === true) continue;
+      const parsed = parseOfficialBugReport(msg);
+      if (!parsed?.sourceTable || !parsed?.sourceId) continue;
+      const key = `${parsed.sourceTable}:${parsed.sourceId}`;
+      if (syncedTicketKeysRef.current.has(key)) continue;
+      syncedTicketKeysRef.current.add(key);
+      targets.push({ sourceTable: parsed.sourceTable, sourceId: parsed.sourceId });
+      const list = idsByKey.get(key) || [];
+      list.push(msg.id);
+      idsByKey.set(key, list);
+    }
+    if (!targets.length) return undefined;
+    let alive = true;
+    void (async () => {
+      try {
+        const resp = await services.request('/api/messenger/bug-reports', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'ticket_statuses', targets }),
+          actorId,
+          currentActor: () => identity.current,
+        });
+        const data = await resp.json().catch(() => null);
+        if (!alive || !current() || !resp.ok || !data?.statuses) return;
+        const resolvedUpdates = {};
+        for (const [key, info] of Object.entries(data.statuses)) {
+          if (info?.resolved) {
+            for (const msgId of idsByKey.get(key) || []) resolvedUpdates[msgId] = 'resolved';
+          }
+        }
+        if (Object.keys(resolvedUpdates).length > 0) {
+          setOfficialStatusById((prev) => ({ ...prev, ...resolvedUpdates }));
+        }
+      } catch {
+        /* best-effort background /admin status sync */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [officialBroadcaster, messages, actorId, services]);
+
+  const handleDockTriageIncident = async ({ messageId, incidentId, triageState }) => {
+    try {
+      const resp = await services.request('/api/messenger/bug-reports', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'triage_incident', incidentId, triageState, messageId }),
+        actorId,
+        currentActor: () => identity.current,
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || data?.success !== true)
+        throw new Error(data?.error || 'Could Not Update Incident');
+      const now = data.triaged?.triagedAt || new Date().toISOString();
+      publishReliabilityIncidentTriage(incidentId, triageState, now);
+      setOfficialStatusById((prev) => ({ ...prev, [messageId]: triageState }));
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId || m.media_metadata?.incident_id === incidentId
+            ? {
+                ...m,
+                media_metadata: {
+                  ...(m.media_metadata || {}),
+                  owner_triage_status: triageState,
+                  owner_triaged_at: now,
+                  ...(triageState === 'resolved'
+                    ? { resolved: true, resolved_at: now }
+                    : { resolved: false }),
+                },
+              }
+            : m
+        )
+      );
+      services.broadcastSync('smarter_poker_unread_sync', 'refresh_unread');
+      return true;
+    } catch (failure) {
+      if (current()) setError(dockFailureText(failure));
+      return false;
+    }
+  };
+
+  const handleDockResolveBug = async ({
+    messageId,
+    sourceTable,
+    sourceId,
+    notifyReporter = false,
+  }) => {
+    try {
+      const resp = await services.request('/api/messenger/bug-reports', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'resolve', sourceTable, sourceId, notifyReporter }),
+        actorId,
+        currentActor: () => identity.current,
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || data?.success !== true)
+        throw new Error(data?.error || 'Could Not Resolve Ticket');
+      const now = new Date().toISOString();
+      setOfficialStatusById((prev) => ({ ...prev, [messageId]: 'resolved' }));
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                media_metadata: { ...(m.media_metadata || {}), resolved: true, resolved_at: now },
+              }
+            : m
+        )
+      );
+      services.broadcastSync('smarter_poker_unread_sync', 'refresh_unread');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('sp:messenger-read-updated', { detail: { conversationId: id } })
+        );
+      }
+      return true;
+    } catch (failure) {
+      if (current()) setError(dockFailureText(failure));
+      return false;
+    }
+  };
+
+  const handleDockClearResolved = async (resolvedIds) => {
+    if (clearingResolved || !resolvedIds.length) return;
+    setClearingResolved(true);
+    try {
+      const resp = await services.request('/api/messenger/delete-message', {
+        method: 'POST',
+        body: JSON.stringify({ messageIds: resolvedIds, deleteType: 'for_me' }),
+        actorId,
+        currentActor: () => identity.current,
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || data?.success !== true)
+        throw new Error(data?.error || 'Could Not Clear Resolved Alerts');
+      const hidden = new Set(
+        Array.isArray(data.hiddenIds) && data.hiddenIds.length ? data.hiddenIds : resolvedIds
+      );
+      if (current()) {
+        setMessages((prev) => prev.filter((m) => !hidden.has(m.id)));
+        services.broadcastSync('smarter_poker_unread_sync', 'refresh_unread');
+        onRead();
+      }
+    } catch (failure) {
+      if (current()) setError(dockFailureText(failure));
+    } finally {
+      if (current()) setClearingResolved(false);
+    }
+  };
+
+  const isDockMsgResolved = (msg) =>
+    Boolean(
+      officialStatusById[msg.id] === 'resolved' ||
+      msg.media_metadata?.resolved === true ||
+      msg.media_metadata?.owner_triage_status === 'resolved'
+    );
+  const resolvedDockIds = officialBroadcaster
+    ? messages
+        .filter((m) => !m.is_deleted && isMessageId(m.id) && isDockMsgResolved(m))
+        .map((m) => m.id)
+    : [];
+  const openDockMessages = officialBroadcaster
+    ? messages.filter((m) => !m.is_deleted && !isDockMsgResolved(m))
+    : [];
+  const filteredDockMessages =
+    !officialBroadcaster || officialFilter === 'all'
+      ? messages
+      : messages.filter((m) => {
+          if (officialFilter === 'open') return !isDockMsgResolved(m);
+          if (officialFilter === 'bug') {
+            const kind = classifyOfficialThreadMessage(m);
+            return kind === 'bug_report' || kind === 'help_ticket';
+          }
+          return classifyOfficialThreadMessage(m) === officialFilter;
+        });
+  const dockStormGroups = officialBroadcaster
+    ? groupOfficialAlertStorms(filteredDockMessages)
+    : filteredDockMessages.map((m) => ({ latest: m, earlier: [], incidentId: null }));
+  const openSupport = () => {
+    const supportPath = `/hub/messenger?compose=true&uid=${SMARTER_POKER_SUPPORT_ID}`;
+    if (typeof services.openHubPath === 'function') services.openHubPath(supportPath);
+    else services.openMessenger();
+  };
   return (
     <div
       className={`dock-chat ${dragOver ? 'dock-chat-dragover' : ''}`}
@@ -1159,6 +1882,7 @@ export default function MessengerChat({
       onFocusCapture={() => setEngaged(true)}
       onPointerDown={() => setEngaged(true)}
       onDragOver={(event) => {
+        if (officialBroadcaster) return;
         if (Array.from(event.dataTransfer?.types || []).includes('Files')) {
           event.preventDefault();
           setDragOver(true);
@@ -1168,6 +1892,7 @@ export default function MessengerChat({
         if (!event.currentTarget.contains(event.relatedTarget)) setDragOver(false);
       }}
       onDrop={(event) => {
+        if (officialBroadcaster) return;
         event.preventDefault();
         setDragOver(false);
         const dropped = Array.from(event.dataTransfer?.files || []).find((f) =>
@@ -1251,9 +1976,9 @@ export default function MessengerChat({
         db={services.supabase}
         viewer={actorId}
         conversation={conversation}
-        account={account}
+        onClub={setRecordClub}
       />
-      {conversation.relationshipTags?.length > 0 && (
+      {!official && conversation.relationshipTags?.length > 0 && (
         <div className="dock-chat-relationships" aria-label="Club Relationships">
           {conversation.relationshipTags.map((tag) => (
             <p key={tag.clubId}>{tag.label}</p>
@@ -1271,6 +1996,14 @@ export default function MessengerChat({
             }}
           >
             Retry
+          </button>
+        </div>
+      )}
+      {sendProblem && (
+        <div className="dock-chat-error" role="alert">
+          {sendProblem}
+          <button type="button" onClick={() => setSendProblem('')}>
+            Dismiss
           </button>
         </div>
       )}
@@ -1298,6 +2031,55 @@ export default function MessengerChat({
           >
             Retry
           </button>
+        </div>
+      )}
+      {officialBroadcaster && messages.length > 0 && (
+        <div className="dock-official-triage" data-testid="dock-official-triage-bar">
+          {[
+            ['all', 'All'],
+            ['open', 'Open'],
+            ['incident', 'Incidents'],
+            ['bug', 'Bugs'],
+          ].map(([filterKey, filterLabel]) => (
+            <button
+              key={filterKey}
+              type="button"
+              aria-pressed={officialFilter === filterKey}
+              className={`dock-official-chip ${officialFilter === filterKey ? 'dock-official-chip-active' : ''}`}
+              onClick={() => setOfficialFilter(filterKey)}
+            >
+              {filterLabel}
+            </button>
+          ))}
+          {openDockMessages.length > 0 && (
+            <button
+              type="button"
+              className="dock-official-chip"
+              onClick={async () => {
+                const brief = formatBatchOfficialHandoff(
+                  openDockMessages,
+                  incidentResultsRef.current
+                );
+                if (brief && (await copyDockText(brief))) {
+                  setBatchCopied(true);
+                  clearTimeout(batchCopyTimerRef.current);
+                  batchCopyTimerRef.current = setTimeout(() => setBatchCopied(false), 3000);
+                }
+              }}
+            >
+              {batchCopied ? 'Copied All' : `Copy Open (${openDockMessages.length})`}
+            </button>
+          )}
+          {resolvedDockIds.length > 0 && (
+            <button
+              type="button"
+              className="dock-official-chip dock-official-chip-danger"
+              disabled={clearingResolved}
+              onClick={() => void handleDockClearResolved(resolvedDockIds)}
+            >
+              {clearingResolved ? 'Clearing...' : `Clear (${resolvedDockIds.length})`}
+            </button>
+          )}
         </div>
       )}
       <div
@@ -1336,7 +2118,11 @@ export default function MessengerChat({
         {!loading && !messages.length && !error && (
           <p className="dock-empty">Start A Conversation With {name}</p>
         )}
-        {messages.map((message) => {
+        {!loading && messages.length > 0 && dockStormGroups.length === 0 && (
+          <p className="dock-empty">No Matching Alerts In This Filter</p>
+        )}
+        {dockStormGroups.map((group) => {
+          const message = group.latest;
           const own = message.sender_id === actorId;
           const { replyQuote, body } = extractReplyPrefix(message.content || '');
           const media =
@@ -1346,14 +2132,17 @@ export default function MessengerChat({
             !message.is_deleted &&
             message.message_type === 'invoice' &&
             isPayableInvoiceMessage(message.media_metadata);
+          const structuredOfficial =
+            !message.is_deleted &&
+            Boolean(reliabilityIncidentControls(message) || officialBugReportControls(message));
           return (
             <div
               key={message.id}
               data-message-id={message.id}
-              className={`dock-message ${own ? 'dock-own' : ''}`}
+              className={`dock-message ${own ? 'dock-own' : ''} ${officialBroadcaster || structuredOfficial ? 'dock-official-message' : ''}`}
             >
               <div
-                className={`dock-message-bubble ${visualMedia ? 'dock-media-bubble' : ''} ${payableInvoice ? 'dock-invoice-bubble' : ''}`}
+                className={`dock-message-bubble ${visualMedia || isVipOfferMessage(message) ? 'dock-media-bubble' : ''} ${payableInvoice ? 'dock-invoice-bubble' : ''} ${structuredOfficial ? 'dock-official-bubble' : ''}`}
                 data-media-frame={visualMedia ? media.kind : undefined}
                 title={new Date(message.created_at).toLocaleString()}
               >
@@ -1384,10 +2173,34 @@ export default function MessengerChat({
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
                     <DockAudio url={media.url} owner={mediaOwner} />
                   </>
+                ) : isVipOfferMessage(message) ? (
+                  <VipOfferCard message={message} />
+                ) : structuredOfficial ? (
+                  <DockOfficialCard
+                    message={message}
+                    actorId={actorId}
+                    conversationId={id}
+                    mediaOwner={mediaOwner}
+                    supabaseClient={services.supabase}
+                    onOpenPath={services.openHubPath}
+                    occurrenceCount={1 + group.earlier.length}
+                    earlierOccurrences={group.earlier}
+                    statusOverride={officialStatusById[message.id] || null}
+                    onTriageIncident={officialBroadcaster ? handleDockTriageIncident : null}
+                    onResolveBug={officialBroadcaster ? handleDockResolveBug : null}
+                    onIncidentStatusLoaded={(msgId, stateValue, res) => {
+                      if (res?.incident?.id) incidentResultsRef.current[res.incident.id] = res;
+                      if (stateValue) {
+                        setOfficialStatusById((prev) =>
+                          prev[msgId] === stateValue ? prev : { ...prev, [msgId]: stateValue }
+                        );
+                      }
+                    }}
+                  />
                 ) : (
                   <>
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
-                    {body}
+                    {renderDockBodyWithLinks(body)}
                   </>
                 )}
               </div>
@@ -1395,6 +2208,13 @@ export default function MessengerChat({
                 <small className="dock-message-status">
                   {message.status === 'sending' ? (
                     'Sending...'
+                  ) : message.status === 'failed' && message.sendProblem ? (
+                    <>
+                      <span role="alert">{message.sendProblem}</span>{' '}
+                      <button type="button" onClick={() => removeRefused(message.request_id)}>
+                        Remove
+                      </button>
+                    </>
                   ) : message.status === 'failed' ? (
                     <button
                       type="button"
@@ -1412,7 +2232,7 @@ export default function MessengerChat({
                   )}
                 </small>
               )}
-              {!message.is_deleted && isMessageId(message.id) && (
+              {!officialBroadcaster && !message.is_deleted && isMessageId(message.id) && (
                 <button
                   type="button"
                   className="dock-reply"
@@ -1447,150 +2267,163 @@ export default function MessengerChat({
             void load();
           }}
         >
-          New Messages
+          {officialBroadcaster ? 'New Alert Below' : 'New Messages'}
         </button>
       )}
-      {draft.replyToId && (
-        <div className="dock-reply-banner">
-          Replying To Message{' '}
-          <button
-            type="button"
-            aria-label="Cancel Reply"
-            onClick={() => {
-              continuity.edit(id, 'draft', { text: draft.text, replyToId: null });
-              void continuity.write(id, 'draft');
-            }}
-          >
-            <X size={14} />
+      {officialBroadcaster ? (
+        <div className="dock-official-readonly" data-testid="dock-official-readonly">
+          <span>Automated System Alerts</span>
+          <button type="button" onClick={openSupport}>
+            Message Support
           </button>
         </div>
-      )}
-      {emojis && (
-        <div className="dock-emojis">
-          {[
-            '\u{1f600}',
-            '\u{1f602}',
-            '\u{2764}\u{fe0f}',
-            '\u{1f44d}',
-            '\u{1f389}',
-            '\u{1f60e}',
-          ].map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              aria-label={`Insert ${emoji}`}
-              onClick={() => {
-                editDraft((draft.text + emoji).slice(0, 2000));
-                setEmojis(false);
-                composer.current?.focus();
-              }}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
-      {uploading && (
-        <div className="dock-upload-progress" role="status">
-          <span>{uploadProgress != null ? `Uploading ${uploadProgress}%` : 'Uploading...'}</span>
-          <div className="dock-upload-bar">
-            <div style={{ width: `${Math.max(5, uploadProgress ?? 15)}%` }} />
-          </div>
-          <button
-            type="button"
-            aria-label="Cancel Upload"
-            onClick={() => {
-              try {
-                uploadAbort.current?.abort();
-              } catch {
-                /* ignore */
-              }
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-      {pendingMedia && !uploading && (
-        <div className="dock-media-preview" data-attachment-preview>
-          {pendingMedia.kind === 'video' ? (
-            <video src={pendingMedia.previewUrl} muted playsInline preload="metadata" />
-          ) : (
-            <img src={pendingMedia.previewUrl} alt="Attachment Preview" />
+      ) : (
+        <>
+          {draft.replyToId && (
+            <div className="dock-reply-banner">
+              Replying To Message{' '}
+              <button
+                type="button"
+                aria-label="Cancel Reply"
+                onClick={() => {
+                  continuity.edit(id, 'draft', { text: draft.text, replyToId: null });
+                  void continuity.write(id, 'draft');
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
           )}
-          <span>
-            <strong>{pendingMedia.kind === 'video' ? 'Video Ready' : 'Photo Ready'}</strong>
-            <small>{pendingMedia.name}</small>
-          </span>
-          <button type="button" aria-label="Remove Attachment" onClick={clearPendingMedia}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
-      <form
-        className="dock-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleSubmit();
-        }}
-      >
-        <input ref={file} type="file" accept="image/*,video/*" hidden onChange={upload} />
-        <button
-          type="button"
-          aria-label="Attach Photo Or Video"
-          disabled={uploading}
-          onClick={() => file.current?.click()}
-        >
-          <ImagePlus size={21} />
-        </button>
-        <textarea
-          ref={composer}
-          aria-label={`Message ${name}`}
-          placeholder={uploading ? 'Uploading...' : pendingMedia ? 'Add A Caption...' : 'Aa'}
-          rows={1}
-          maxLength={2000}
-          value={draft.text}
-          onPaste={handlePaste}
-          onChange={(event) => {
-            editDraft(event.target.value);
-            if (Date.now() - typingSent.current > 1500) {
-              typingSent.current = Date.now();
-              void channel.current?.send({
-                type: 'broadcast',
-                event: 'typing',
-                payload: { userId: actorId },
-              });
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+          {emojis && (
+            <div className="dock-emojis">
+              {[
+                '\u{1f600}',
+                '\u{1f602}',
+                '\u{2764}\u{fe0f}',
+                '\u{1f44d}',
+                '\u{1f389}',
+                '\u{1f60e}',
+              ].map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-label={`Insert ${emoji}`}
+                  onClick={() => {
+                    editDraft((draft.text + emoji).slice(0, 2000));
+                    setEmojis(false);
+                    composer.current?.focus();
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+          {uploading && (
+            <div className="dock-upload-progress" role="status">
+              <span>
+                {uploadProgress != null ? `Uploading ${uploadProgress}%` : 'Uploading...'}
+              </span>
+              <div className="dock-upload-bar">
+                <div style={{ width: `${Math.max(5, uploadProgress ?? 15)}%` }} />
+              </div>
+              <button
+                type="button"
+                aria-label="Cancel Upload"
+                onClick={() => {
+                  try {
+                    uploadAbort.current?.abort();
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+          {pendingMedia && !uploading && (
+            <div className="dock-media-preview" data-attachment-preview>
+              {pendingMedia.kind === 'video' ? (
+                <video src={pendingMedia.previewUrl} muted playsInline preload="metadata" />
+              ) : (
+                <img src={pendingMedia.previewUrl} alt="Attachment Preview" />
+              )}
+              <span>
+                <strong>{pendingMedia.kind === 'video' ? 'Video Ready' : 'Photo Ready'}</strong>
+                <small>{pendingMedia.name}</small>
+              </span>
+              <button type="button" aria-label="Remove Attachment" onClick={clearPendingMedia}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          <form
+            className="dock-composer"
+            onSubmit={(event) => {
               event.preventDefault();
               handleSubmit();
-            }
-          }}
-        />
-        <button
-          type="button"
-          aria-label="Choose Emoji"
-          aria-expanded={emojis}
-          onClick={() => setEmojis((value) => !value)}
-        >
-          <Smile size={21} />
-        </button>
-        {draft.text.trim() || pendingMedia ? (
-          <button
-            type="submit"
-            disabled={uploading}
-            aria-label={pendingMedia ? 'Send Attachment' : 'Send Message'}
+            }}
           >
-            <Send size={21} />
-          </button>
-        ) : (
-          <button type="button" aria-label="Send Like" onClick={() => send('\u{1f44d}', false)}>
-            <ThumbsUp size={21} />
-          </button>
-        )}
-      </form>
+            <input ref={file} type="file" accept="image/*,video/*" hidden onChange={upload} />
+            <button
+              type="button"
+              aria-label="Attach Photo Or Video"
+              disabled={uploading}
+              onClick={() => file.current?.click()}
+            >
+              <ImagePlus size={21} />
+            </button>
+            <textarea
+              ref={composer}
+              aria-label={`Message ${name}`}
+              placeholder={uploading ? 'Uploading...' : pendingMedia ? 'Add A Caption...' : 'Aa'}
+              rows={1}
+              maxLength={2000}
+              value={draft.text}
+              onPaste={handlePaste}
+              onChange={(event) => {
+                editDraft(event.target.value);
+                if (Date.now() - typingSent.current > 1500) {
+                  typingSent.current = Date.now();
+                  void channel.current?.send({
+                    type: 'broadcast',
+                    event: 'typing',
+                    payload: { userId: actorId },
+                  });
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  handleSubmit();
+                }
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Choose Emoji"
+              aria-expanded={emojis}
+              onClick={() => setEmojis((value) => !value)}
+            >
+              <Smile size={21} />
+            </button>
+            {draft.text.trim() || pendingMedia ? (
+              <button
+                type="submit"
+                disabled={uploading}
+                aria-label={pendingMedia ? 'Send Attachment' : 'Send Message'}
+              >
+                <Send size={21} />
+              </button>
+            ) : (
+              <button type="button" aria-label="Send Like" onClick={() => send('\u{1f44d}', false)}>
+                <ThumbsUp size={21} />
+              </button>
+            )}
+          </form>
+        </>
+      )}
     </div>
   );
 }

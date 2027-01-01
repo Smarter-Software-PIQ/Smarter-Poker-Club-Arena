@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "fn": "holdemSmallBetAndStationDiscipline",
+  "guard": "if (decision.action !== 'bet' && decision.action !== 'raise' && !allInRaises) return decision;",
+  "why": "acts only on a standing postflop opening bet or facing-bet raise in 2-card NLH cash; a standing call or calling all-in is returned unchanged"
+}

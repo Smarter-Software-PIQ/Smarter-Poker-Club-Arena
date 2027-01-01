@@ -20,13 +20,13 @@
   letter-spacing: -0.02em;
 }
 
-/* Dark lettering on the gold promo pill. */
+/* The award is live copy over the wheel, with no opaque plaque. */
 .agc-spins-premium__promo {
   --size: 3.6cqw;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: #2b1d04;
-  text-shadow: 0 0.15cqw 0 rgb(255 236 170 / 55%);
+  color: #bfeaff;
+  text-shadow: 0 1px 3px #000;
 }
 
 .agc-spins-premium .agc-layered__status {

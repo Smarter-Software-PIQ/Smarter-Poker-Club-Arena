@@ -112,8 +112,18 @@ describe('Cobalt Phase 3 hardening — sprites, FitText pause, preload, formatti
     );
     expect(container.querySelectorAll('svg').length).toBe(0);
     const sprites = container.querySelectorAll<HTMLElement>('.tournament-cobalt__art');
-    // 8 + 8 + 9 + 8 + 3 = 36 sprite elements sharing one approved WebP URL
-    expect(sprites.length).toBe(36);
+    // The dashboard stays matte silver. The break, button and status each have nine slices.
+    expect(container.querySelectorAll('.tournament-cobalt__chrome--dashboard:empty')).toHaveLength(
+      1
+    );
+    for (const variant of ['break', 'silver', 'status']) {
+      expect(
+        container.querySelectorAll(
+          '.tournament-cobalt__chrome--' + variant + ' .tournament-cobalt__slice'
+        )
+      ).toHaveLength(9);
+    }
+    expect(sprites.length).toBe(28);
     for (const sprite of Array.from(sprites)) {
       expect(sprite.style.backgroundImage).toContain('approved-reference.webp');
       expect(sprite.style.backgroundSize).toContain('%');
@@ -215,7 +225,7 @@ describe('Cobalt Phase 3 hardening — sprites, FitText pause, preload, formatti
     expect(formatTournamentChips(125000)).toBe('125,000');
     expect(formatTournamentChips(12.349)).toBe('12.34');
     expect(formatTournamentWholeStack(42500.9)).toBe('42,500');
-    expect(formatTournamentPrize(500, 1)).toBe('500');
+    expect(formatTournamentPrize(500, 1)).toBe('500.00');
     expect(formatTournamentBounty(250, 1)).toBe('250');
     expect(formatTournamentBounty(50, 100)).toBe('50');
     expect(formatTournamentOrdinal(1)).toBe('1st');

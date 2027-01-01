@@ -157,12 +157,19 @@ describe('the follow-up list', () => {
     s.play(
       `update profiles set phone='+13125550100', email='near@example.com' where id=lu('near');`
     );
-    expect(JSON.stringify(read('ann'))).not.toMatch(/312555|@/);
+    // Ids are random and times run to the microsecond: either may hold the same digits
+    // (a uuid with 555 in it stopped publisher 51903327802).
+    const shown = () =>
+      JSON.stringify(read('ann')).replace(
+        /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d\d-\d\d[T ][\d:.]+/g,
+        'x'
+      );
+    expect(shown()).not.toMatch(/312555|@/);
     // Nor through a name somebody chose.
     for (const name of ['1 312-555-0100', 'near@example']) {
       s.play(`update profiles set username='${name}' where id=lu('near');`);
       expect(names('ann')).toContain('Player');
-      expect(JSON.stringify(read('ann'))).not.toMatch(/555|@/);
+      expect(shown()).not.toMatch(/555|@/);
     }
     s.play(`update profiles set username='near' where id=lu('near');`);
     expect(Object.keys(read('ann').players[0]).sort()).toEqual([

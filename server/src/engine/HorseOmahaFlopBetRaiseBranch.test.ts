@@ -210,7 +210,7 @@ describe('the builder: scope', () => {
       expect(v.value.branch(361.6)!.share).toBe(0);
     }
   });
-  it('against a Horse: unpriced (no measured raise share for a Horse)', () => {
+  it('against a Horse: the price a person gets', () => {
     const st = flop();
     const gs = structuredClone(st.gs) as {
       humanUserIds?: string[];
@@ -219,7 +219,7 @@ describe('the builder: scope', () => {
     gs.humanUserIds = [];
     for (const p of gs.players) p.is_horse = true;
     const v = omahaFlopBetRaiseBranchOf(st.hero as never, gs as never, ON, 315, 361.6, true, RAKE);
-    expect(v.kind).toBe('unpriced');
+    expect(v.kind).not.toBe('unpriced');
   });
   it('against a person (kind read from the seat list): priced', () => {
     const st = flop();

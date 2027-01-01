@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseOmahaRiverFirstToActBet.ts",
+  "measured": {
+    "OMAHA_RIVER_FIRST_TO_ACT_BET_CHECKED_TO": {
+      "whose": "pooled",
+      "measures": "After the first actor checks the river heads-up, the in-position player bets this share of the time (same data).",
+      "populations": "untested"
+    },
+    "OMAHA_RIVER_FIRST_TO_ACT_RESPONSE": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  }
+}

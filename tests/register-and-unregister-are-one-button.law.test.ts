@@ -60,7 +60,9 @@ describe('Register and Unregister are the same control', () => {
       plate,
       '.details-header__actions .tournament-register-button.tournament-register-button,'
     );
-    expect(face).toContain("url('/assets/club-buttons/tournament-register-v1.webp')");
+    expect(face).toContain('border: 2px solid #a3b2be');
+    expect(face).toContain('linear-gradient(');
+    expect(face).not.toContain('tournament-register-v1.webp');
     expect(face).toContain('aspect-ratio: 3 / 1');
     expect(plate).not.toContain('btn-unregister');
   });

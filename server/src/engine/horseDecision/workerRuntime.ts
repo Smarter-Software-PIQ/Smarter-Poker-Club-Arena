@@ -1,10 +1,12 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
+import { detachPlain } from '../../lib/detachPlain.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
 import {
   clearDecisionShownJams,
   installDecisionShownJams,
 } from '../opponentHud/ShownJamDecision.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
+import { opponentRecordReceivedBySeat } from './opponentRecordReceived.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
 export { opponentRecordSizesBySeat };
@@ -368,7 +370,7 @@ import {
   OptionTrialHolder,
   optionTrialCounterKeys,
   optionTrialDecisionOf,
-  optionTrialOnStates,
+  optionTrialTreatedStates,
   optionTrialReceiptOf,
   optionTrialScreen,
   optionTrialSideOf,
@@ -411,8 +413,10 @@ import {
   type OptionShadowStageTable,
 } from '../HorseOptionShadowStage.js';
 import {
+  PostDecisionShadowQueue,
   clearStyleOptionsApplied,
   clearStyleShadowEngaged,
+  isolateShadowDecisionOpts,
   styleActionReceiptOf,
   styleActionReceiptPick,
   takeStyleOptionsApplied,
@@ -1519,6 +1523,7 @@ export const defaultHorseDecisionWorkerDependencies: HorseDecisionWorkerDependen
 
 /** SHADOW STAGE (2026-11-20): staged receipts held for the next journaled decision record, at most this many. */
 const STAGED_RECEIPTS_HELD = 8;
+const EMPTY_FROZEN_EFFECTS: readonly HorseMindDecisionEffect[] = Object.freeze([]);
 /** OPPONENT RECORD LONG WINDOW: the writer's queue bound, the load's page bound and the build slice. */
 const OWN_RECORD_QUEUE_MAX = 5000;
 const OWN_RECORD_MAX_PAGES = 200;
@@ -1545,9 +1550,10 @@ interface OptionShadowStageDeferred {
   actedMs: number;
   table: OptionShadowStageTable;
   lane: number;
+  personDealt: boolean;
   /** RARE-SPOT ADMISSION (2026-12-01): the option's `eligible` check held for the answered decision. */
   eligible?: boolean;
-  /** The decision's own frozen read frame (the second look's), for a held eligible pick re-decided after other jobs. */
+  /** The decision's own frozen read frame (the second look's), for a held pick re-decided after other jobs. */
   frame?: HorseDecisionReadFrame | null;
   planContext?: ReturnType<typeof horsePlanBatchBindingFromRequest>['planContext'];
   /** The worker clock when the pick was handed over (the held TTL). */
@@ -1556,6 +1562,23 @@ interface OptionShadowStageDeferred {
   held?: boolean;
   /** The second-look link of this decision (admitted second-look count). */
   look?: StagedLook | null;
+}
+
+/** Off-turn deferred style-shadow counterfactual handed over after FAST_RESULT leaves the worker. */
+interface StyleShadowDeferred {
+  request: FastHorseDecisionRequest;
+  player: FastHorseDecisionRequest['player'];
+  gameState: FastHorseDecisionRequest['gameState'];
+  base: NonNullable<Parameters<HorseDecisionWorkerDependencies['decide']>[4]>;
+  engaged: StyleShadowEngagement;
+  committed: HorseDecision;
+  rngBefore: number;
+  governorScale: number;
+  canary: boolean;
+  personDealt: boolean;
+  lane: number;
+  frame: HorseDecisionReadFrame | null;
+  planContext: ReturnType<typeof horsePlanBatchBindingFromRequest>['planContext'];
 }
 
 /**
@@ -1743,7 +1766,9 @@ export class HorseDecisionWorkerRuntime {
       at,
       binding,
       bindingKey: horsePlanBatchBindingKey(binding)!,
-      effects: deepFreeze(structuredClone(effects)),
+      effects: effects.length
+        ? deepFreeze(detachPlain(effects))
+        : (EMPTY_FROZEN_EFFECTS as unknown as HorseMindDecisionEffect[]),
       effectsKey: horseDecisionEffectsKey(effects)!,
       state: effects.length ? 'issued' : 'no_effects',
       issuedBatchDigest: effects.length ? horsePlanIssuedBatchDigest(binding, effects)! : '',
@@ -1772,6 +1797,17 @@ export class HorseDecisionWorkerRuntime {
   private readonly cancelled = new Map<number, 'cancelled' | 'expired'>();
   /** Requests received but not yet terminal, independent of numeric order. */
   private readonly pendingRequestIds = new Set<number>();
+  /** Live turn decision requests (`DECIDE_FAST`, `DECIDE_DEEP`, `DECIDE_DISCARD`) received but not yet terminal. */
+  private readonly pendingDecisionRequestIds = new Set<number>();
+  /** Non-decision lifecycle/bookkeeping requests (`COMMIT_DECISION_EFFECTS`, `OBSERVE_EXECUTION`, etc.) pending ACK. */
+  private readonly pendingBookkeepingRequestIds = new Set<number>();
+  private static isLiveDecisionRequest(message: { readonly type?: unknown }): boolean {
+    return (
+      message.type === 'DECIDE_FAST' ||
+      message.type === 'DECIDE_DEEP' ||
+      message.type === 'DECIDE_DISCARD'
+    );
+  }
   private accepting = true;
   private started = false;
   private stopped = false;
@@ -1861,9 +1897,15 @@ export class HorseDecisionWorkerRuntime {
   private readonly optionShadowStageGuard = new OptionShadowStageGuard();
   /** The one staged re-decision waiting for its answered decision's job to end (scheduleOptionShadowStage). */
   private optionShadowStageDeferred: OptionShadowStageDeferred | null = null;
-  /** RARE-SPOT ADMISSION (2026-12-01): eligible picks held across a backlog, oldest first (at most
+  /** RARE-SPOT ADMISSION (2026-12-01): eligible picks held across a live decision backlog, oldest first (at most
    *  OPTION_SHADOW_STAGE_ELIGIBLE_HELD). */
   private optionShadowStageHeld: OptionShadowStageDeferred[] = [];
+  /** Off-turn post-decision priority queue holding person-seen and non-blocking staged picks across bookkeeping ACKs. */
+  private readonly postDecisionShadowQueue =
+    new PostDecisionShadowQueue<OptionShadowStageDeferred>();
+  /** Off-turn deferred style-shadow task handed over after FAST_RESULT leaves the worker. */
+  private styleShadowDeferred: StyleShadowDeferred | null = null;
+  private readonly styleShadowHeld = new PostDecisionShadowQueue<StyleShadowDeferred>();
   /** The acted decide's GC profile while it runs (noteDecideGc); see startGcProfile. */
   private openDecideGc: HorseDecisionGcProfile | null = null;
   /** OPPONENT RECORD LONG WINDOW: the window the runtime settings named (null: the default, nothing written or loaded). */
@@ -2328,6 +2370,11 @@ export class HorseDecisionWorkerRuntime {
       return;
     }
     this.pendingRequestIds.add(message.requestId);
+    if (HorseDecisionWorkerRuntime.isLiveDecisionRequest(message)) {
+      this.pendingDecisionRequestIds.add(message.requestId);
+    } else {
+      this.pendingBookkeepingRequestIds.add(message.requestId);
+    }
     /*
      * ONE JOB PER EVENT-LOOP TURN (2026-09-11)
      *
@@ -2483,7 +2530,11 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       this.cancelled.delete(request.requestId);
       this.pendingRequestIds.delete(request.requestId);
-      // SHADOW STAGE (2026-11-20): this job has ended and been answered; only now may its staged pick be scheduled
+      this.pendingDecisionRequestIds.delete(request.requestId);
+      this.pendingBookkeepingRequestIds.delete(request.requestId);
+      // Off-turn post-decision shadow dispatch: this job has ended and been answered; schedule deferred style & option
+      // shadow re-decisions on setImmediate event-loop turns without adding latency to the live turn macrotask.
+      this.scheduleStyleShadow();
       this.scheduleOptionShadowStage();
     }
   }
@@ -4144,13 +4195,13 @@ export class HorseDecisionWorkerRuntime {
           }
         );
       // THE TRIAL (2026-12-03, HorseOptionTrial.ts): null with no trial row (every decision today), and then nothing
-      // below differs from a build without it. ON arm: the verdicts with the option off and on are computed first, from
-      // this decision's own seed, the change is screened, and only a change that passes is applied (the switched states
-      // then carry the option `on`, so the journaled replay state is the state the decision ran with).
+      // below differs from a build without it. A treated hand: the verdicts with the option as switched and flipped are
+      // computed first, from this decision's own seed, the change is screened, and only a change that passes is applied
+      // (the switched states then carry the flipped option, so the journaled replay state is the state it ran with).
       const trialDecision = this.trialDecisionOf(request, optionStatesRead);
       let trialPre: { before: HorseDecision | null; after: HorseDecision | null } | null = null;
       let trialApplied = false;
-      if (trialDecision?.arm === 'on') {
+      if (trialDecision?.treated) {
         const before = this.trialVerdict(
           request,
           decideOptsFor(optionSwitchDecisionOpts(optionStatesRead), false, false),
@@ -4163,7 +4214,7 @@ export class HorseDecisionWorkerRuntime {
                 request,
                 decideOptsFor(
                   optionSwitchDecisionOpts(
-                    optionTrialOnStates(optionStatesRead, trialDecision.trial.option)
+                    optionTrialTreatedStates(optionStatesRead, trialDecision.trial)
                   ),
                   false,
                   false
@@ -4193,7 +4244,7 @@ export class HorseDecisionWorkerRuntime {
         }
       }
       const optionStates: OptionSwitchStates = trialApplied
-        ? optionTrialOnStates(optionStatesRead, trialDecision!.trial.option)
+        ? optionTrialTreatedStates(optionStatesRead, trialDecision!.trial)
         : optionStatesRead;
       const optionBrainOpts = optionSwitchDecisionOpts(optionStates);
       // the decision's own observation counts with the state this decision journals (process switch, see above)
@@ -4481,13 +4532,13 @@ export class HorseDecisionWorkerRuntime {
             this.deps.noteFeature('option_shadow_inline_self_disabled_seen');
         }
       }
-      // THE TRIAL, OFF ARM (2026-12-03): the acted decision above is exactly a build without the trial; the option's
-      // verdict (on, from the same seed) is computed here, after it, and never acted on. Both arms then name before,
+      // THE TRIAL, UNTREATED HAND (2026-12-03): the acted decision above is exactly a build without the trial; the
+      // verdict with the option flipped (from the same seed) is computed here, after it, and never acted on. Both arms then name before,
       // after and applied in one receipt that rides the reply (action kinds only).
       let trialReceipt: OptionTrialReceipt | undefined;
       if (trialDecision) {
         try {
-          if (trialDecision.arm === 'off') {
+          if (!trialDecision.treated) {
             const after =
               captured.value.policyFallback === 'brain_exception'
                 ? undefined
@@ -4495,7 +4546,7 @@ export class HorseDecisionWorkerRuntime {
                     request,
                     decideOptsFor(
                       optionSwitchDecisionOpts(
-                        optionTrialOnStates(optionStates, trialDecision.trial.option)
+                        optionTrialTreatedStates(optionStates, trialDecision.trial)
                       ),
                       false,
                       false
@@ -4722,6 +4773,8 @@ export class HorseDecisionWorkerRuntime {
         opponentRecords,
         // WHICH VIEW IT READ (2026-12-22): record only.
         observerView,
+        // WHAT THE WORKER RECEIVED OF THE SHARED RECORD (2026-12-27): record only, a plain read of the request.
+        recordReceived: opponentRecordReceivedBySeat(request),
         governorScale,
         computeMs,
         // THE DRAW SEED (2026-12-25, replay35): record only, the value this decision's stream was restored to above.
@@ -4841,6 +4894,15 @@ export class HorseDecisionWorkerRuntime {
         } catch {
           this.deps.noteFeature('option_shadow_stage_eligible_failed_seen');
         }
+        let stagedPerson = false;
+        try {
+          stagedPerson = optionShadowPersonPresence(
+            gameState as unknown as Parameters<typeof optionShadowPersonPresence>[0],
+            request.player.user_id
+          ).personDealt;
+        } catch {
+          stagedPerson = false;
+        }
         this.optionShadowStageDeferred = {
           request,
           player,
@@ -4854,14 +4916,11 @@ export class HorseDecisionWorkerRuntime {
           actedMs: computeMs,
           table: stageTable,
           lane: this.laneJobs,
-          ...(eligible
-            ? {
-                eligible: true,
-                frame: ambiguous ? null : readFrame,
-                planContext,
-                handedAt: this.deps.now(),
-              }
-            : {}),
+          personDealt: stagedPerson,
+          ...(eligible ? { eligible: true } : {}),
+          frame: ambiguous ? null : readFrame,
+          planContext,
+          handedAt: this.deps.now(),
           look: stagedLook,
         };
       }
@@ -4875,10 +4934,9 @@ export class HorseDecisionWorkerRuntime {
         this.deps.noteFeature(
           `style_engaged_${styleShadowOptionCode(e.option)}_${styleReceiptFormatCode(styleFormat)}_seen`
         );
-      // SHADOW (2026-11-13): after the committed result is sent, before this turn of the loop ends (so Horse memory
-      // is exactly what the decision read). M2: at most ONE re-decision per decision, never with work queued behind
-      // this one, never when the committed decision already took longer than the budget, and only at the committed
-      // governor scale; every skip is receipted.
+      // OFF-TURN STYLE SHADOW (2026-11-13 / W4A 2026-12-30): FAST_RESULT has already left. Hand over at most ONE
+      // counterfactual re-decision to run on a post-decision setImmediate turn (`scheduleStyleShadow`) so the live
+      // turn macrotask adds ~0 ms latency. Backlog, budget and governor-scale gates stay checked at handoff.
       if (styleEngaged.length > 0 && fastOpts) {
         let scaleMoved = true;
         try {
@@ -4886,8 +4944,9 @@ export class HorseDecisionWorkerRuntime {
         } catch {
           /* an unreadable scale is a moved scale: skip */
         }
-        if (this.pendingRequestIds.size > 1)
-          this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+        const nonBookkeepingPending =
+          this.pendingRequestIds.size - this.pendingBookkeepingRequestIds.size;
+        if (nonBookkeepingPending > 1) this.deps.noteFeature('style_shadow_skipped_backlog_seen');
         else if (!(computeMs <= STYLE_SHADOW_REDECIDE_BUDGET_MS))
           this.deps.noteFeature('style_shadow_skipped_budget_seen');
         else if (scaleMoved) this.deps.noteFeature('style_shadow_skipped_scale_seen');
@@ -4895,17 +4954,30 @@ export class HorseDecisionWorkerRuntime {
           const pick = styleShadowPick(styleEngaged, request.decisionKey)!;
           for (let i = 1; i < styleEngaged.length; i++)
             this.deps.noteFeature('style_shadow_rotated_out_seen');
-          this.styleShadowRedecide(
+          let stylePerson = false;
+          try {
+            stylePerson = optionShadowPersonPresence(
+              gameState as unknown as Parameters<typeof optionShadowPersonPresence>[0],
+              request.player.user_id
+            ).personDealt;
+          } catch {
+            stylePerson = false;
+          }
+          this.styleShadowDeferred = {
             request,
             player,
             gameState,
-            fastOpts,
-            pick,
-            captured.value,
+            base: fastOpts,
+            engaged: pick,
+            committed: captured.value,
             rngBefore,
             governorScale,
-            (styleOpts.styleCanaryOptions ?? []).includes(pick.option)
-          );
+            canary: (styleOpts.styleCanaryOptions ?? []).includes(pick.option),
+            personDealt: stylePerson,
+            lane: this.laneJobs,
+            frame: ambiguous ? null : readFrame,
+            planContext,
+          };
         }
       }
       return captured.value.policyFallback === 'brain_exception' ? 'exception' : 'success';
@@ -5065,8 +5137,8 @@ export class HorseDecisionWorkerRuntime {
    * THE TRIAL'S VERDICT (2026-12-03): one re-decision with `opts`, from this decision's own seed (rngBefore), by the
    * option shadow's method: committed governor scale, counters suspended, once-per-decision receipts suppressed,
    * observation off, no style shadow list, Horse-memory effects captured and discarded, the RNG and the per-decision
-   * registries restored after. Undefined when it threw; a verdict over OPTION_TRIAL_HARD_MS trips the trial in this
-   * worker (the decision is still answered).
+   * registries restored after. Undefined when it threw; a verdict over OPTION_TRIAL_HARD_MS counts as slow
+   * (OptionTrialHolder.noteVerdict; the decision is still answered).
    */
   private trialVerdict(
     request: FastHorseDecisionRequest,
@@ -5113,7 +5185,7 @@ export class HorseDecisionWorkerRuntime {
       takeStyleReadMs();
       const ms = performance.now() - t0;
       this.deps.noteDecision('option_trial_verdict', ms);
-      if (!(ms <= OPTION_TRIAL_HARD_MS)) this.deps.optionTrial?.trip(trial.trial, 'slow');
+      this.deps.optionTrial?.noteVerdict(trial.trial, !(ms <= OPTION_TRIAL_HARD_MS));
     }
     return out;
   }
@@ -5166,9 +5238,9 @@ export class HorseDecisionWorkerRuntime {
       const ms = performance.now() - t0;
       this.deps.noteDecision('option_trial_verdict', ms);
       if (!(ms <= OPTION_TRIAL_HARD_MS * Math.max(1, request.deepEquity))) {
-        this.deps.optionTrial?.trip(trial.trial, 'slow');
+        this.deps.optionTrial?.noteVerdict(trial.trial, true);
         trippedSlow = true;
-      }
+      } else this.deps.optionTrial?.noteVerdict(trial.trial, false);
     }
     return trippedSlow ? undefined : out;
   }
@@ -5205,8 +5277,7 @@ export class HorseDecisionWorkerRuntime {
     let would: HorseDecision | null = null;
     try {
       this.deps.restoreRng(rngBefore);
-      const opts = {
-        ...base,
+      const opts = isolateShadowDecisionOpts(base, {
         // SHADOW STAGE: a staged option flipped to true takes its companions true as well (none otherwise)
         ...(stage
           ? optionShadowStageCompanions(
@@ -5218,9 +5289,7 @@ export class HorseDecisionWorkerRuntime {
           : {}),
         [option]: flippedTo,
         styleShadow: [],
-        telemetry: false,
-        observeMind: false,
-      } as typeof base;
+      });
       const run = this.atGovernorScale(() =>
         withIcmTableSharedCacheReadOnly(() =>
           withBrainTelemetrySuspended(() =>
@@ -5550,38 +5619,179 @@ export class HorseDecisionWorkerRuntime {
   }
 
   /**
-   * SHADOW STAGE (2026-11-20): called when a job has ended. The staged pick its decision handed over is dropped at
-   * once if any work is waiting; otherwise it is put on the lane behind one event-loop turn, so a request that
-   * arrived meanwhile is seen first.
+   * OFF-TURN STYLE SHADOW DISPATCH (W4A, 2026-12-30): runs deferred `styleShadowRedecide` tasks on post-decision
+   * `setImmediate` event-loop turns (`turnEventLoop`) so live turn macrotasks exit immediately after `FAST_RESULT`.
+   */
+  private scheduleStyleShadow(): void {
+    const task = this.styleShadowDeferred;
+    this.styleShadowDeferred = null;
+    if (!task && this.styleShadowHeld.size === 0) return;
+    if (this.stopped || !this.accepting) {
+      if (task) this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      for (const _dropped of this.styleShadowHeld.drainAll())
+        this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      return;
+    }
+    if (this.pendingDecisionRequestIds.size > 0) {
+      if (task) this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      for (const _dropped of this.styleShadowHeld.drainAll())
+        this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      return;
+    }
+    if (this.pendingRequestIds.size > 0) {
+      if (task) {
+        const { evicted } = this.styleShadowHeld.enqueue(task);
+        if (evicted) this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      }
+      return;
+    }
+    if (task) {
+      const { evicted } = this.styleShadowHeld.enqueue(task);
+      if (evicted) this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+    }
+    for (const next of this.styleShadowHeld.drainAll()) {
+      this.operation = this.operation
+        .then(async () => {
+          try {
+            await this.turnEventLoop();
+          } catch {
+            /* a failed yield must never stall or reject the only lane */
+          }
+        })
+        .then(() => {
+          try {
+            this.runStyleShadow(next);
+          } catch {
+            this.deps.noteFeature('style_shadow_redecide_failed_seen');
+          }
+        });
+    }
+  }
+
+  private runStyleShadow(task: StyleShadowDeferred): void {
+    if (this.stopped || !this.accepting || this.pendingDecisionRequestIds.size > 0) {
+      this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      return;
+    }
+    if (this.pendingRequestIds.size > 0) {
+      const { evicted } = this.styleShadowHeld.enqueue(task);
+      if (evicted) this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+      return;
+    }
+    const viaFrame = this.laneJobs !== task.lane;
+    installDecisionHud(task.request.opponentHud);
+    installDecisionRecord(task.request.opponentRecord);
+    installDecisionShownJams(task.request.shownJams);
+    installOmahaTurn4bHudProviders();
+    try {
+      let frameView: ReturnType<typeof decodeHorseDecisionReads> | null = null;
+      if (viaFrame) {
+        try {
+          frameView =
+            task.frame && task.planContext !== undefined
+              ? decodeHorseDecisionReads(
+                  task.frame,
+                  task.request.gameState.players,
+                  horsePlanHandKey(task.request.gameState.actionHistory, task.planContext),
+                  task.planContext
+                )
+              : null;
+        } catch {
+          frameView = null;
+        }
+        if (!frameView) {
+          this.deps.noteFeature('style_shadow_skipped_backlog_seen');
+          return;
+        }
+      }
+      const within = <T>(fn: () => T): T =>
+        frameView
+          ? HorseMind.runInSandbox(frameView, fn)
+          : this.observerReads.runReadOnly(task.request, fn);
+      within(() =>
+        this.styleShadowRedecide(
+          task.request,
+          task.player,
+          task.gameState,
+          task.base,
+          task.engaged,
+          task.committed,
+          task.rngBefore,
+          task.governorScale,
+          task.canary
+        )
+      );
+    } finally {
+      clearDecisionRecord();
+      clearDecisionHud();
+      clearDecisionShownJams();
+    }
+  }
+
+  /**
+   * SHADOW STAGE (2026-11-20 / W4A 2026-12-30): called when a job has ended.
+   * - When another live turn decision (`DECIDE_FAST` / `DECIDE_DEEP` / `DECIDE_DISCARD`) is waiting, non-eligible
+   *   picks drop immediately (counted as backlog) and rare-spot `eligible` picks hold in `optionShadowStageHeld`.
+   * - When NO live turn decision is waiting, non-decision follow-up traffic (`COMMIT_DECISION_EFFECTS`,
+   *   `OBSERVE_EXECUTION`, `OBSERVE_COMPLETED_HAND`, etc.) holds the pick in `postDecisionShadowQueue` (with
+   *   person-seen hands strictly prioritized ahead of Horse-only hands) instead of dropping human shadow coverage.
+   * - Once the lane has no pending requests, queued picks drain in person-priority order behind `turnEventLoop()`
+   *   (`setImmediate`) yields, reading their frozen `readFrame` whenever intervening bookkeeping jobs ran.
    */
   private scheduleOptionShadowStage(): void {
     const task = this.optionShadowStageDeferred;
     this.optionShadowStageDeferred = null;
     // RARE-SPOT ADMISSION (2026-12-01): an eligible pick is counted once when handed over (after the answer)
     if (task?.eligible) this.noteEligible(task, '');
-    if (!task && this.optionShadowStageHeld.length === 0) return;
+    if (!task && this.optionShadowStageHeld.length === 0 && this.postDecisionShadowQueue.size === 0)
+      return;
     if (this.stopped || !this.accepting) {
       if (task) this.noteStagedBacklogSkip(task);
       for (const held of this.optionShadowStageHeld.splice(0))
         this.noteEligibleSkip(held, 'stopped');
+      for (const queued of this.postDecisionShadowQueue.drainAll()) {
+        if (queued.eligible) this.noteEligibleSkip(queued, 'stopped');
+        else this.noteStagedBacklogSkip(queued);
+      }
       return;
     }
-    if (this.pendingRequestIds.size > 0) {
-      // PER-OPTION STAGE COUNTERS (2026-11-27): the same skip under the option it concerns. BACKLOG PERSON SPLIT
-      // (2026-12-01): the answer is already sent, so the seats are read here and a person-present skip is counted
-      // as such (before, every backlog skip was counted Horse-only, so _person_ read 0 by construction).
-      // RARE-SPOT ADMISSION (2026-12-01): an eligible pick is held for the next idle moment instead.
+    if (this.pendingDecisionRequestIds.size > 0) {
+      // A live turn decision is waiting: never run in front of it. Rare-spot `eligible` picks hold; others skip.
       if (task) {
         if (task.eligible) this.holdEligible(task);
         else this.noteStagedBacklogSkip(task);
       }
+      for (const queued of this.postDecisionShadowQueue.drainAll()) {
+        if (queued.eligible) this.holdEligible(queued);
+        else this.noteStagedBacklogSkip(queued);
+      }
       return;
     }
-    // idle: this job's pick first (it still reads the live view its decision read), then the held picks, oldest
-    // first (at most OPTION_SHADOW_STAGE_ELIGIBLE_HELD). Each one starts only if no request is waiting by then (a
-    // request that arrives holds the rest again), so a request waits behind at most the one re-decision running.
-    const runs: OptionShadowStageDeferred[] = task ? [task] : [];
-    runs.push(...this.optionShadowStageHeld.splice(0));
+    if (this.pendingRequestIds.size > 0) {
+      // Only non-decision bookkeeping (`COMMIT_DECISION_EFFECTS`, `OBSERVE_EXECUTION`, etc.) is queued: hold in the
+      // person-prioritized post-decision queue so bookkeeping ACKs leave first and human shadow tasks still run after!
+      if (task) {
+        const { evicted } = this.postDecisionShadowQueue.enqueue(task);
+        if (evicted) {
+          if (evicted.eligible) this.holdEligible(evicted);
+          else this.noteStagedBacklogSkip(evicted);
+        }
+      }
+      return;
+    }
+    // Worker lane is completely idle: prioritize person-seen hands ahead of Horse-only hands via postDecisionShadowQueue,
+    // followed by any held rare-spot eligible picks. Each runs behind its own setImmediate yield (`turnEventLoop`).
+    if (task) {
+      const { evicted } = this.postDecisionShadowQueue.enqueue(task);
+      if (evicted) {
+        if (evicted.eligible) this.holdEligible(evicted);
+        else this.noteStagedBacklogSkip(evicted);
+      }
+    }
+    const runs: OptionShadowStageDeferred[] = [
+      ...this.postDecisionShadowQueue.drainAll(),
+      ...this.optionShadowStageHeld.splice(0),
+    ];
     for (const next of runs)
       this.operation = this.operation
         .then(async () => {
@@ -5672,26 +5882,30 @@ export class HorseDecisionWorkerRuntime {
         this.noteEligibleSkip(task, 'held_expired');
         return;
       }
-    } else if (
-      this.stopped ||
-      !this.accepting ||
-      this.pendingRequestIds.size > 0 ||
-      this.laneJobs !== task.lane
-    ) {
-      this.noteStagedBacklogSkip(task);
-      return;
+    } else {
+      if (this.stopped || !this.accepting || this.pendingDecisionRequestIds.size > 0) {
+        this.noteStagedBacklogSkip(task);
+        return;
+      }
+      if (this.pendingRequestIds.size > 0) {
+        // Non-decision bookkeeping arrived during the setImmediate yield: re-queue with person-hand priority.
+        const { evicted } = this.postDecisionShadowQueue.enqueue(task);
+        if (evicted) this.noteStagedBacklogSkip(evicted);
+        return;
+      }
+      if (
+        !(
+          Math.max(0, this.deps.now() - (task.handedAt ?? this.deps.now())) <=
+          OPTION_SHADOW_STAGE_ELIGIBLE_HELD_TTL_MS
+        )
+      ) {
+        this.noteStagedBacklogSkip(task);
+        return;
+      }
     }
     const viaFrame = this.laneJobs !== task.lane;
     // PEOPLE FIRST (2026-11-21): after the answer, so reading the seats here costs the decision nothing
-    let personDealt = false;
-    try {
-      personDealt = optionShadowPersonPresence(
-        task.gameState as unknown as Parameters<typeof optionShadowPersonPresence>[0],
-        task.request.player.user_id
-      ).personDealt;
-    } catch {
-      /* unreadable seats: counted as Horse-only */
-    }
+    const personDealt = task.personDealt;
     const skipped = (reason: string): void => {
       this.deps.noteFeature(`option_shadow_skipped_${reason}_seen`);
       if (personDealt) this.deps.noteFeature(`option_shadow_skipped_${reason}_person_seen`);
@@ -5759,7 +5973,8 @@ export class HorseDecisionWorkerRuntime {
             frameView = null;
           }
           if (!frameView) {
-            this.noteEligibleSkip(task, 'held_reads_unavailable', personDealt);
+            if (task.eligible) this.noteEligibleSkip(task, 'held_reads_unavailable', personDealt);
+            else this.noteStagedBacklogSkip(task);
             return;
           }
         }
@@ -5906,13 +6121,10 @@ export class HorseDecisionWorkerRuntime {
       let would: HorseDecision;
       try {
         this.deps.restoreRng(rngBefore);
-        const opts = {
-          ...base,
+        const opts = isolateShadowDecisionOpts(base, {
           [engaged.option]: true,
           styleShadow: baseShadow.filter((o) => o !== engaged.option),
-          telemetry: false,
-          observeMind: false,
-        } as typeof base;
+        });
         const run = this.atGovernorScale(() =>
           withBrainTelemetrySuspended(() =>
             withOncePerDecisionReceiptsSuppressed(
@@ -6070,11 +6282,14 @@ export class HorseDecisionWorkerRuntime {
       const deepStyleStates = this.styleSwitch.refresh(performance.now());
       // the second look refreshes and journals the switched non-style options too (same 120 s bound)
       const deepOptionStatesRead = this.optionSwitch.refresh(performance.now());
-      // THE TRIAL (2026-12-03): the second look of an ON-arm hand screens the ON change before applying it,
+      // THE TRIAL (2026-12-25): both verdicts are computed in every hand of the trial, treated or not, so the two kinds
+      // of hand spend the same time here and leave the same receipt; only a treated hand is screened and acts on it.
+      // THE TRIAL (2026-12-03): the second look of a treated hand screens the change before applying it,
       // exactly as the fast look does; an undeclared or stackoff change trips the trial and falls back to OFF.
       const deepTrial = this.trialDecisionOf(request, deepOptionStatesRead);
       let deepTrialApplied = false;
-      if (deepTrial?.arm === 'on') {
+      let deepTrialReceipt: OptionTrialReceipt | undefined;
+      if (deepTrial) {
         const deepOptsWith = (
           deepTrialOptionOpts: ReturnType<typeof optionSwitchDecisionOpts>
         ): NonNullable<Parameters<HorseDecisionWorkerDependencies['decide']>[4]> => ({
@@ -6113,12 +6328,12 @@ export class HorseDecisionWorkerRuntime {
                 readView,
                 deepOptsWith(
                   optionSwitchDecisionOpts(
-                    optionTrialOnStates(deepOptionStatesRead, deepTrial.trial.option)
+                    optionTrialTreatedStates(deepOptionStatesRead, deepTrial.trial)
                   )
                 ),
                 deepTrial
               );
-        if (before && after) {
+        if (deepTrial.treated && before && after) {
           const trialToCall =
             typeof request.gameState.toCall === 'number' &&
             Number.isFinite(request.gameState.toCall)
@@ -6138,9 +6353,19 @@ export class HorseDecisionWorkerRuntime {
           if (why) this.deps.optionTrial?.trip(deepTrial.trial, why);
           else deepTrialApplied = true;
         }
+        try {
+          deepTrialReceipt = optionTrialReceiptOf(
+            deepTrial,
+            before ?? null,
+            after ?? null,
+            deepTrialApplied
+          );
+        } catch {
+          this.deps.noteFeature('option_trial_receipt_failed_seen');
+        }
       }
       const deepOptionStates = deepTrialApplied
-        ? optionTrialOnStates(deepOptionStatesRead, deepTrial!.trial.option)
+        ? optionTrialTreatedStates(deepOptionStatesRead, deepTrial!.trial)
         : deepOptionStatesRead;
       const replayState = horseDecisionReplayState(
         {
@@ -6340,6 +6565,8 @@ export class HorseDecisionWorkerRuntime {
         // were stored on 710 decisions Dec 20-22).
         opponentRecords: retained.opponentRecords,
         observerView: retained.observerView,
+        // WHAT THE WORKER RECEIVED OF THE SHARED RECORD (2026-12-27): record only; the fast look's own request.
+        recordReceived: opponentRecordReceivedBySeat(retained.snapshot),
         // THE DRAW SEED (2026-12-25, replay35): record only; the second look ran on the fast look's own value.
         rngSeed: request.rngBefore,
       });
@@ -6361,6 +6588,7 @@ export class HorseDecisionWorkerRuntime {
         phase13Authority: this.phase13AuthorityReceipts(),
         phase14Authority: this.phase14AuthorityReceipts(request),
         ...(deepOptionReceipts ? { optionReceipts: deepOptionReceipts } : {}),
+        ...(deepTrialReceipt ? { trialReceipt: deepTrialReceipt } : {}),
         decisionRecord: deepDecisionRecord,
       });
       // SHADOW STAGE SECOND-LOOK MOVE (2026-12-01, PLO-OWNER lead-12 lane aces2): the staged re-decision compares

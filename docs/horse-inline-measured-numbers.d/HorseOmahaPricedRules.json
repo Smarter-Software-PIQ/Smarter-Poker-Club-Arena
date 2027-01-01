@@ -1,0 +1,20 @@
+{
+  "source": "src/engine/HorseOmahaPricedRules.ts",
+  "measured": {
+    "OMAHA_PRICED_FOLD_TO_RAISE_POPULATION": {
+      "whose": "pooled",
+      "measures": "The population's fold to a turn or river raise, at the prices those raises laid",
+      "populations": "untested"
+    },
+    "OMAHA_PRICED_RERAISE_SHARE": {
+      "whose": "pooled",
+      "measures": "The share of a bettor's range that raises again when his turn or river bet is raised",
+      "populations": "untested"
+    },
+    "OMAHA_PRICED_SAMPLED_REFERENCE_FOLD": {
+      "whose": "pooled",
+      "measures": "The minimum-defence fold (the raise increment over the pot it is laid into",
+      "populations": "untested"
+    }
+  }
+}

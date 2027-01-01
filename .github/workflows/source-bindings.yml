@@ -7,14 +7,15 @@
 # pull request that skipped the check. #4943 did that: it changed two pinned
 # test files, merged green, and left main refusing the bundle for everyone.
 #
-# This job is UNGATED on purpose, for the same reason the matte gate in ci.yml
+# A pull request is asked by the ungated compile job of ci.yml ("Invariant guards"), which every
+# merge requires; until 2026-12-27 it had a machine of its own here. This asks main itself.
+# Both are UNGATED on purpose, for the same reason the matte gate in ci.yml
 # is. The verifier uses Python/Node builtins without a database, node_modules
 # or qualification execution; it binds exact files and execution projections. A gate here would recreate the exact hole it exists to close, so
 # tests/every-pinned-source-stays-bound.law.test.ts fails if one appears.
 name: Source bindings
 
 on:
-  pull_request:
   push:
     branches:
       - main

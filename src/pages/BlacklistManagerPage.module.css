@@ -18,7 +18,7 @@
   gap: 10px;
   width: min(100%, 1100px);
   margin: 0 auto;
-  padding: 10px 12px 54px;
+  padding: 10px 12px;
   box-sizing: border-box;
 }
 .workspaceHeading,
@@ -35,7 +35,7 @@
 }
 .required,
 .total {
-  color: #ffd700;
+  color: #86daff;
   font:
     800 12px/1.2 'Arial Narrow',
     Arial,
@@ -120,7 +120,7 @@
 .seatedPanel strong {
   display: block;
   margin-bottom: 4px;
-  color: #ffd700;
+  color: #f4f8ff;
 }
 .seatedPanel p {
   max-width: 62ch;

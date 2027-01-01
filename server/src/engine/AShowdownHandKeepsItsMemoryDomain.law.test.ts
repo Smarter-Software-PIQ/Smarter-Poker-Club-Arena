@@ -66,7 +66,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function playACashShowdown() {
+async function playACashShowdown(onDrill?: (engine: Record<string, any>) => void) {
   const ids = ['p1', 'p2'];
   const rc = getFullRakeConfig(SB, BB, 'nlh');
   const engine = new ServerTableEngine(TABLE) as unknown as Record<string, any>;
@@ -99,6 +99,7 @@ async function playACashShowdown() {
     allInFirstPauseMs: 1,
     allInStreetPauseMs: 1,
     allInStreetRevealMs: 1,
+    allInRiverRevealMs: 1,
     allInPreShowdownPauseMs: 1,
     showdownSettleMs: 1,
   });
@@ -112,6 +113,7 @@ async function playACashShowdown() {
   // The jackpot drill answers a tick later, and in that tick the dealing
   // listener's release clears the controller, as it does in production.
   engine.claimBBJDrill = vi.fn(async () => {
+    onDrill?.(engine);
     await new Promise((resolve) => setTimeout(resolve, 5));
     engine.handController = null;
     return null;
@@ -186,6 +188,27 @@ async function playACashShowdown() {
 }
 
 describe('a cash showdown keeps its memory domain (HVH2D-EXE-002)', () => {
+  it('anchors display and history together before the jackpot check resolves', async () => {
+    let endAtDrill: number | null = null;
+    let deadline = 0;
+    let display: Promise<void> | undefined;
+    const { engine } = await playACashShowdown((table) => {
+      endAtDrill = table.lastAcceptedHandEndedAtMs;
+      // The cash loop can enter the result display while settlement is suspended.
+      table.scheduleShowdownLoadSeatsPrewarm = () => () => {};
+      table.sleepUntil = async (at: number) => {
+        deadline = at;
+      };
+      display = table.awaitHandCompletionDisplay(6000);
+    });
+    await display;
+    const [, , hand] = engine.postHandTasks.mock.calls[0];
+    expect(endAtDrill).toBeGreaterThan(0);
+    expect(hand.endedAtMs).toBe(endAtDrill);
+    expect(deadline).toBe(hand.endedAtMs + 6000);
+    expect(engine.lastAcceptedHandEndedAtMs).toBeNull();
+  });
+
   it('hands the post-hand tasks the blinds of its own hand after the controller is gone', async () => {
     const { engine, blinds } = await playACashShowdown();
     // The production ordering really happened: the drill was awaited and the
@@ -228,6 +251,9 @@ describe('source law: the post-hand tasks never read the live controller', () =>
   it('postHandTasks contains no read of this.handController', () => {
     expect(post.length).toBeGreaterThan(5_000);
     expect(post).not.toMatch(/this\.handController/);
+    expect(post).toContain('const acceptedHandEndedAt = originalHand?.endedAtMs ?? Date.now();');
+    expect(post).toContain('endedAt: acceptedHandEndedAt,');
+    expect(post).not.toContain('this.lastAcceptedHandEndedAtMs =');
   });
 
   it('settleCompletedHand takes the controller facts before its first await and passes them on', () => {

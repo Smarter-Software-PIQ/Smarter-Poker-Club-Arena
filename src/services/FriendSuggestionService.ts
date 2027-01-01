@@ -9,6 +9,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { chunkSocialProfileIds } from '../utils/socialGraph';
 import { readPresence } from '../lib/ownProfile';
 import { readLocalSession } from '../lib/authUtils';
 import { blockService } from './BlockService';
@@ -55,6 +56,25 @@ export interface SuggestionReason {
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
+
+// Memberships, mutual connections and old seats survive account deletion.
+// Only render candidates that still have a listed profile.
+async function listedProfiles(ids: string[]): Promise<Map<string, ProfileRow>> {
+  const profiles = new Map<string, ProfileRow>();
+  const batches = await Promise.all(
+    chunkSocialProfileIds([...new Set(ids)]).map((batch) =>
+      supabase
+        .from('ca_listed_profiles')
+        .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url`)
+        .in('id', batch)
+    )
+  );
+  for (const { data, error } of batches) {
+    if (error) throw error;
+    for (const profile of data || []) profiles.set(profile.id, profile as ProfileRow);
+  }
+  return profiles;
+}
 
 class FriendSuggestionServiceClass {
   /**
@@ -219,37 +239,23 @@ class FriendSuggestionServiceClass {
         .limit(100);
       if (mErr) reportError(mErr, 'FriendSuggestionService.getSharedClubUsers_members_error');
 
-      // Batch-fetch profiles (no FK between club_members and profiles)
-      const userIds = (members || []).map((m: any) => m.user_id);
-      const profileMap: Record<string, ProfileRow> = {};
-      if (userIds.length > 0) {
-        try {
-          const { data: profiles, error: profilesError } = await supabase
-            .from('profiles')
-            .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url`)
-            .in('id', [...new Set(userIds)]);
-          if (profilesError) throw profilesError;
-          if (profiles) {
-            for (const p of profiles) profileMap[p.id] = p as ProfileRow;
-          }
-        } catch (e) {
-          reportError(e, 'FriendSuggestionService.userIds');
-          /* non-critical */
-        }
-      }
-
-      return (members || []).map((m: any) => {
-        const userId = m.user_id as string;
-        return {
-          userId,
-          username: playerDisplayName(profileMap[userId]),
-          displayName: playerDisplayName(profileMap[userId]),
-          avatarUrl: profileMap[userId]?.avatar_url ?? undefined,
-          isOnline: false, // answered once for the final list, in getSuggestions
-          score: 0,
-          reasons: [],
-          clubName: clubNames.get(m.club_id) || 'Club',
-        };
+      const profiles = await listedProfiles((members || []).map((m) => m.user_id));
+      return (members || []).flatMap((m) => {
+        const profile = profiles.get(m.user_id);
+        if (!profile) return [];
+        const name = playerDisplayName(profile);
+        return [
+          {
+            userId: m.user_id,
+            username: name,
+            displayName: name,
+            avatarUrl: profile.avatar_url ?? undefined,
+            isOnline: false,
+            score: 0,
+            reasons: [],
+            clubName: clubNames.get(m.club_id) || 'Club',
+          },
+        ];
       });
     } catch (err: unknown) {
       console.warn(
@@ -307,35 +313,23 @@ class FriendSuggestionServiceClass {
          suggestions, while nothing used the column anyway. */
       const { data: opponents, error: oErr } = await supabase
         .from('table_seats')
-        .select(
-          `
-          user_id,
-          profiles:user_id!inner(${PLAYER_NAME_COLUMNS}, avatar_url)
-        `
-        )
+        .select('user_id')
         .in('table_id', tableIds)
         .neq('user_id', userId)
         .gte('joined_at', sevenDaysAgo)
         .limit(50);
       if (oErr) reportError(oErr, 'FriendSuggestionService.getRecentOpponents_opponents_error');
 
-      // Dedupe by user_id
-      const seen = new Set<string>();
-      return (opponents || [])
-        .filter((o: any) => {
-          if (seen.has(o.user_id)) return false;
-          seen.add(o.user_id);
-          return true;
-        })
-        .map((o: any) => ({
-          userId: o.user_id as string,
-          username: playerDisplayName(o.profiles),
-          displayName: playerDisplayName(o.profiles),
-          avatarUrl: o.profiles?.avatar_url ?? undefined,
-          isOnline: false, // answered once for the final list, in getSuggestions
-          score: 0,
-          reasons: [],
-        }));
+      const profiles = await listedProfiles((opponents || []).map((o) => o.user_id));
+      return Array.from(profiles.values(), (profile) => ({
+        userId: profile.id,
+        username: playerDisplayName(profile),
+        displayName: playerDisplayName(profile),
+        avatarUrl: profile.avatar_url ?? undefined,
+        isOnline: false,
+        score: 0,
+        reasons: [],
+      }));
     } catch (err: unknown) {
       console.warn(
         '[FriendSuggestions] getRecentOpponents unexpected error:',
@@ -372,11 +366,14 @@ class FriendSuggestionServiceClass {
       });
       if (error) throw error;
 
-      return (profiles || []).map((p: any) => ({
-        id: p.id as string,
-        arenaName: (p.username as string) || 'Player',
-        avatarUrl: p.avatar_url as string | undefined,
-      }));
+      const listed = await listedProfiles((profiles || []).map((p: ProfileRow) => p.id));
+      return (profiles || [])
+        .filter((p: ProfileRow) => listed.has(p.id))
+        .map((p: any) => ({
+          id: p.id as string,
+          arenaName: (p.username as string) || 'Player',
+          avatarUrl: p.avatar_url as string | undefined,
+        }));
     } catch (err: unknown) {
       reportError(err, 'FriendSuggestionService.getMutualFriends');
       return [];

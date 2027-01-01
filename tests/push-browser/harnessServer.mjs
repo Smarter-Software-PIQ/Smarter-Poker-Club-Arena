@@ -42,6 +42,7 @@ const bundle = await build({
           path: join(ROOT, 'public', path.slice(1)),
         }));
         b.onResolve({ filter: /hooks\/useAuthUser$/ }, () => ({ path: join(HERE, 'harnessAuth.ts') }));
+        b.onResolve({ filter: /core\/MasterBus$/ }, () => ({ path: join(HERE, 'harnessBus.ts') }));
         b.onResolve({ filter: /lib\/supabase$/ }, () => ({ path: join(HERE, 'harnessProfile.ts') }));
       },
     },

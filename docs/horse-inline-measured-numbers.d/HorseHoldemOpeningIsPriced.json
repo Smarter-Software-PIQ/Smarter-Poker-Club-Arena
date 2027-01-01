@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemOpeningIsPriced.ts",
+  "rules": {
+    "HOLDEM_OPENING_BET_SHARE_ANCHOR": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

@@ -35,6 +35,10 @@
 #   CA_HEAVY_QUEUE_MEMORY_GUARD=off  do not hold for memory pressure (default on)
 #   CA_HEAVY_QUEUE_PRESSURE_FILE=<f> read the macOS memory pressure level
 #                                 (1 normal, 2 warn, 4 critical) from file f (tests)
+#   CA_HEAVY_QUEUE_SWAP_CEILING_MB=<n> hold a free slot while macOS swap used
+#                                 reaches n MiB and another heavy job runs
+#                                 (default: 24576 = 24 GiB; 0 = off)
+#   CA_HEAVY_QUEUE_SWAP_FILE=<f>  read swap used MiB from file f (tests)
 #   CA_HEAVY_QUEUE_LEGACY_DIRS=<d...>  old queue folders to read (tests; by
 #                                 default the pre-2026-11-20 SSD folders)
 #   CA_HEAVY_QUEUE_SLOTS=<n>      concurrent heavy jobs (default: cores / 7, min 2)
@@ -255,16 +259,45 @@ hq_pressure_level() {
   printf '%s\n' "$p"
 }
 
-# True when the guard is off, the level is unknown, or the level is normal.
+hq_swap_used_mb() {
+  local s=
+  if [ -n "${CA_HEAVY_QUEUE_SWAP_FILE:-}" ]; then
+    s=$(head -n 1 "$CA_HEAVY_QUEUE_SWAP_FILE" 2>/dev/null | tr -d ' ')
+  else
+    s=$(sysctl -n vm.swapusage 2>/dev/null | sed -n 's/.*used = \([0-9][0-9]*\).*/\1/p')
+  fi
+  case "$s" in '' | *[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$s"
+}
+
+# True when the guard is off, or both kernel pressure and swap usage are below
+# their ceilings (unknown measurements fail open).
 hq_memory_ok() {
-  local p
+  local p s c
   [ "${CA_HEAVY_QUEUE_MEMORY_GUARD:-on}" = off ] && return 0
-  p=$(hq_pressure_level) || return 0
-  [ "$p" -lt 2 ] 2>/dev/null
+  if p=$(hq_pressure_level); then
+    [ "$p" -lt 2 ] 2>/dev/null || return 1
+  fi
+  c=${CA_HEAVY_QUEUE_SWAP_CEILING_MB:-24576}
+  if [ "$c" -gt 0 ] 2>/dev/null && s=$(hq_swap_used_mb); then
+    [ "$s" -lt "$c" ] 2>/dev/null || return 1
+  fi
+  return 0
 }
 
 hq_pressure_name() {
-  case "$(hq_pressure_level 2>/dev/null)" in 2) echo warn ;; 4) echo critical ;; 1) echo normal ;; *) echo unknown ;; esac
+  local p s c
+  p=$(hq_pressure_level 2>/dev/null || true)
+  case "$p" in
+    2) echo warn; return 0 ;;
+    4) echo critical; return 0 ;;
+  esac
+  c=${CA_HEAVY_QUEUE_SWAP_CEILING_MB:-24576}
+  if [ "$c" -gt 0 ] 2>/dev/null && s=$(hq_swap_used_mb 2>/dev/null) && [ "$s" -ge "$c" ] 2>/dev/null; then
+    echo "swap=${s}MiB>=${c}MiB"
+    return 0
+  fi
+  case "$p" in 1) echo normal ;; *) echo unknown ;; esac
 }
 
 # Run lengths (seconds) of the last finished heavy jobs, for the waiting ETA.

@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHoldemPersonaPostflopIsPriced.ts",
+  "rules": {
+    "HOLDEM_PERSONA_PRICED_CBET_FRACTION": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "HOLDEM_PERSONA_PRICED_CHECK_RAISE_FRACTION": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "HOLDEM_PERSONA_PRICED_STAB_FRACTION": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "est": "a call into the holdemEmpiricalPriors table with an anchor size, which is on record there"
+  }
+}

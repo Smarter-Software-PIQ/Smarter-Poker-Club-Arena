@@ -22,6 +22,7 @@ defect (red), and after the migration, where it must not (green). No production
 connection is made and no production row is read or written.
 """
 import json, os, pathlib, re, shutil, subprocess, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -532,6 +533,7 @@ try:
     pinned = dict(re.findall(r"\('(public\.fn_[a-z_]+\([a-z,]*\))',\s*'([0-9a-f]{32})'\)", CANDIDATE.read_text()))
     for signature, digest in pinned.items():
         check(digests.get(signature) == digest, f'the migration pins the installed text of {signature}')
+    pin_cash_cap_hour(q)
     old_cohort = q('SELECT hourly_fingerprint FROM public.fn_lightning_admission_policy();')
 
     for scenario in [scenario_full_ring_at_the_edge, scenario_floor_clock_after_the_open,

@@ -139,7 +139,7 @@ export async function readPublicWinners(
     const batch = ids.slice(offset, offset + 50);
     const { data, error } = await supabase
       .from('tournament_players_public')
-      .select('tournament_id, username')
+      .select('tournament_id, username, listed:ca_listed_profiles!user_id!inner()')
       .in('tournament_id', batch)
       .eq('position', 1)
       .limit(1000)
@@ -148,7 +148,7 @@ export async function readPublicWinners(
     if (data.length >= 1000) {
       const headRes = await supabase
         .from('tournament_players_public')
-        .select('id', { count: 'exact', head: true })
+        .select('id, listed:ca_listed_profiles!user_id!inner()', { count: 'exact', head: true })
         .in('tournament_id', batch)
         .eq('position', 1)
         .abortSignal(signal);

@@ -2,7 +2,8 @@
 // The engine image emit must fit its bounded heap with room to spare.
 //
 // server/Dockerfile compiles the engine with one RUN line,
-// `node --max-old-space-size=<bound> ... tsc --project tsconfig.emit.json`,
+// `node --max-old-space-size=<bound> ./scripts/emit-engine.mjs --project tsconfig.emit.json`
+// (until 2026-12-25: `... tsc --project tsconfig.emit.json`),
 // inside the bounded image builder. On 2026-11-24 main needed about 1001 MiB
 // of that 1024 MiB bound and the next ~100 KB of engine source pushed the emit
 // over it, so every engine pull request died in the release build. The cause
@@ -34,8 +35,19 @@
 // that ops runs from dist. The program is the engine. The new ceiling keeps
 // the 100 MiB margin under the new heap (1152 - 1024 = 128) and leaves about
 // 100 MiB of growth before this check speaks again.
+//
+// 2026-12-25: the 100 MiB lasted nine days. main needed about 1,020 MiB and
+// #14475 could not build. The program was never the need: one `tsc` program
+// holds every source file until the last one is written, and this emit
+// (noCheck, noResolve, isolatedModules) needs one file at a time. The image
+// now emits in batches (server/scripts/emit-engine.mjs; same compiler, same
+// bytes out) and finishes in under 200 MiB, whatever the engine's size. The
+// ceiling stays 1024. What was missing was a word BEFORE the ceiling, so the
+// check now runs the emit at EMIT_HEAP_WARN_MIB first: a pull request that
+// needs more than that passes with a warning that says what to do, long
+// before the ceiling refuses anybody's.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -43,6 +55,19 @@ import { fileURLToPath } from 'node:url';
 
 export const HEADROOM_MARGIN_MIB = 100;
 export const EMIT_HEAP_CEILING_MIB = 1024;
+/** Half the ceiling, and over twice what the batched emit needs (150 MiB on 2026-12-25). Above it: a warning, no refusal. */
+export const EMIT_HEAP_WARN_MIB = 512;
+/** The command the image runs after `node --max-old-space-size=<bound>`; the Dockerfile RUN line must be this one. */
+export const EMIT_COMMAND = './scripts/emit-engine.mjs --project tsconfig.emit.json';
+
+/** What to do when the emit needs more than it should: printed by the warning and by the refusal. */
+export const WHAT_TO_DO = [
+  'The need is one batch of files, not the engine, so find what made a batch large:',
+  '(1) server/scripts/emit-engine.mjs no longer runs in batches, or EMIT_BATCH_SOURCE_BYTES grew: put it back;',
+  '(2) one source file became very large (listed below): move its table to a JSON file read at start, or split it;',
+  '(3) the project lost noCheck, noResolve or isolatedModules, so the emit asks the checker again.',
+  'Do not raise EMIT_HEAP_CEILING_MIB or the Dockerfile heap.',
+].join(' ');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const server = join(root, 'server');
@@ -107,6 +132,36 @@ function largestProgramFiles(count) {
   };
 }
 
+/** Run the image's own emit at a heap limit. */
+function emitAt(limit) {
+  const outDir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'engine-emit-headroom-'));
+  const started = Date.now();
+  const result = spawnSync(
+    process.execPath,
+    [`--max-old-space-size=${limit}`, '--trace-gc', ...EMIT_COMMAND.split(' '), '--outDir', outDir],
+    { cwd: server, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
+  );
+  rmSync(outDir, { recursive: true, force: true });
+  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  return {
+    ok: result.status === 0,
+    exit: result.status ?? result.signal,
+    peak: peakFromTraceGc(output),
+    seconds: ((Date.now() - started) / 1000).toFixed(1),
+    tail: output
+      .split('\n')
+      .filter((line) => !/^\[\d+:/.test(line) && !/^\s*\d+: 0x/.test(line))
+      .slice(-25)
+      .join('\n'),
+  };
+}
+
+/** The verdict of the two runs: 'ok' (fits the warning limit), 'warn' (fits only the ceiling), 'fail'. Pure. */
+export function verdictOf(atWarn, atCeiling) {
+  if (atWarn.ok) return 'ok';
+  return atCeiling?.ok ? 'warn' : 'fail';
+}
+
 function main() {
   const bound = boundFromDockerfile(readFileSync(join(server, 'Dockerfile'), 'utf8'));
   if (EMIT_HEAP_CEILING_MIB > bound - HEADROOM_MARGIN_MIB) {
@@ -114,48 +169,42 @@ function main() {
       `EMIT_HEAP_CEILING_MIB ${EMIT_HEAP_CEILING_MIB} leaves less than ${HEADROOM_MARGIN_MIB} MiB under the ${bound} MiB compiler heap in server/Dockerfile`
     );
   }
-  const limit = EMIT_HEAP_CEILING_MIB;
-  const outDir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'engine-emit-headroom-'));
-  const started = Date.now();
-  const result = spawnSync(
-    process.execPath,
-    [
-      `--max-old-space-size=${limit}`,
-      '--trace-gc',
-      join(server, 'node_modules/typescript/bin/tsc'),
-      '--project',
-      'tsconfig.emit.json',
-      '--outDir',
-      outDir,
-      '--extendedDiagnostics',
-    ],
-    { cwd: server, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
-  );
-  rmSync(outDir, { recursive: true, force: true });
-  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-  const peak = peakFromTraceGc(output);
-  const used = /^Memory used:\s+(\d+)K$/m.exec(output)?.[1];
-  const seconds = ((Date.now() - started) / 1000).toFixed(1);
-  const facts = `fixed ceiling ${limit} MiB (Dockerfile compiler heap ${bound} MiB), observed peak heap ${peak.toFixed(0)} MiB${used ? `, heap at exit ${Math.round(Number(used) / 1024)} MiB` : ''}, ${seconds} s`;
-  if (result.status === 0) {
+  const low = emitAt(EMIT_HEAP_WARN_MIB);
+  const high = low.ok ? undefined : emitAt(EMIT_HEAP_CEILING_MIB);
+  const verdict = verdictOf(low, high);
+  const run = high ?? low;
+  const facts = `warning at ${EMIT_HEAP_WARN_MIB} MiB, fixed ceiling ${EMIT_HEAP_CEILING_MIB} MiB (Dockerfile compiler heap ${bound} MiB), observed peak heap ${run.peak.toFixed(0)} MiB, ${run.seconds} s`;
+  if (verdict === 'ok') {
     console.log(`ENGINE_EMIT_HEAP_HEADROOM ok: ${facts}`);
-    console.log(`ENGINE_EMIT_HEAP_PEAK_MIB=${peak.toFixed(0)}`);
+    console.log(`ENGINE_EMIT_HEAP_PEAK_MIB=${run.peak.toFixed(0)}`);
     return;
   }
   const { total, files, largest } = largestProgramFiles(15);
+  const program = [
+    `Program: ${files} TypeScript files, ${total} syntax nodes. Largest by syntax nodes:`,
+    ...largest.map((row) => `  ${String(row.nodes).padStart(8)}  ${row.file}`),
+  ];
+  if (verdict === 'warn') {
+    const text = `the engine image emit needs more than ${EMIT_HEAP_WARN_MIB} MiB of heap (${facts}). Nothing is blocked yet; at ${EMIT_HEAP_CEILING_MIB} MiB every engine pull request is. ${WHAT_TO_DO}`;
+    console.log(`ENGINE_EMIT_HEAP_HEADROOM warning: ${text}`);
+    console.log(program.join('\n'));
+    if (process.env.GITHUB_ACTIONS === 'true')
+      console.log(`::warning title=The engine image emit is growing::${text}`);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `### The engine image emit is growing\n\n${text}\n`
+      );
+    return;
+  }
   console.error(
     [
-      `ENGINE_EMIT_HEAP_HEADROOM failed: the engine image emit (tsc --project server/tsconfig.emit.json) did not finish inside ${limit} MiB of heap,`,
-      `the fixed ceiling EMIT_HEAP_CEILING_MIB in scripts/ci/engine-emit-heap-headroom.mjs. ${facts}; exit ${result.status ?? result.signal}.`,
-      'Cut what the emit needs (a non-runtime file in the program, a construct that makes the emit consult the checker); raising the ceiling is a deliberate, reviewed edit with a measured reason, and raising the Dockerfile heap is a release-control change.',
-      `Program: ${files} TypeScript files, ${total} syntax nodes. Largest by syntax nodes:`,
-      ...largest.map((row) => `  ${String(row.nodes).padStart(8)}  ${row.file}`),
+      `ENGINE_EMIT_HEAP_HEADROOM failed: the engine image emit (node ${EMIT_COMMAND}) did not finish inside ${EMIT_HEAP_CEILING_MIB} MiB of heap,`,
+      `the fixed ceiling EMIT_HEAP_CEILING_MIB in scripts/ci/engine-emit-heap-headroom.mjs. ${facts}; exit ${run.exit}.`,
+      WHAT_TO_DO,
+      ...program,
       '--- last compiler output ---',
-      output
-        .split('\n')
-        .filter((line) => !/^\[\d+:/.test(line) && !/^\s*\d+: 0x/.test(line))
-        .slice(-25)
-        .join('\n'),
+      run.tail,
     ].join('\n')
   );
   process.exitCode = 1;

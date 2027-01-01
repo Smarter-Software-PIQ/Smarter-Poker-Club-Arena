@@ -35,6 +35,11 @@ second event and a cash table while each is in flight, races each against a
 hand of the tables it touches in both orders, runs a whole table break, checks
 conservation after every step and ends with a mixed run with 0 deadlocks.
 
+LATE COPIES (2026-12-26): the engine sends a purchase or a seat move again
+when its reply is late. The last section sends each three times at once and
+proves one charge, one chair, and that a copy delayed past the player's next
+bust buys nothing.
+
 No network and no production connection. Functions the rebuy reaches that do
 not take part in its locking (session check, receipts, windows, wake, club
 stamp, promo and diamond branches it does not take on a chip event) are
@@ -113,6 +118,27 @@ PORT = '55873'
 LOG = cluster / 'log'
 results = {'checks': [], 'production_mutations': False,
            'migration_sha256': hashlib.sha256(migration.encode()).hexdigest()}
+
+
+# The receipt functions in force on production (2026-12-26), from the migrations
+# that define them.
+RECEIPT_FUNCTIONS = {
+    'fn_claim_entry_purchase_receipt': ('20261027031649', 'd33a0012ccd2cfcc5dd849127aaf8fbc'),
+    'fn_record_entry_purchase_receipt': ('20260908042800', 'a3f605ec417d2977dc684ffc0656a982'),
+}
+
+
+def receipt_function(name):
+    """Its exact text. The harness's stub of the same signature is replaced."""
+    version, md5 = RECEIPT_FUNCTIONS[name]
+    text = next((ROOT / 'supabase/migrations').glob(f'{version}_*.sql')).read_text()
+    start = [m.start() for m in re.finditer(rf'CREATE (?:OR REPLACE )?FUNCTION public\.{name}\s*\(', text)][-1]
+    quote = re.search(r'\bAS\s+(\$\w*\$)', text[start:])
+    body = start + quote.end()
+    end = text.index(quote.group(1), body)
+    assert hashlib.md5(text[body:end].encode()).hexdigest() == md5, name
+    args = {'fn_claim_entry_purchase_receipt': 'text,text,jsonb', 'fn_record_entry_purchase_receipt': 'text,text,jsonb,jsonb'}
+    return f'DROP FUNCTION public.{name}({args[name]});\n' + text[start:end + len(quote.group(1))] + ';'
 
 
 def psql(sql, db='w', check=True, timeout=120):
@@ -432,8 +458,11 @@ INSERT INTO public.tournament_knockout_candidates(id,tournament_id,eliminated_us
   rebuy_prompt_until,table_id,seat_id,seat_joined_at,stack_after)
 SELECT gen_random_uuid(),'{TR}','{u}',7,gen_random_uuid(),'{'pending' if live else 'eliminated'}',
   {"now()+interval '1 hour'" if live else 'NULL'},'{table}',s.id,s.joined_at,0 FROM s;
-WITH w AS (SELECT s.id FROM public.table_seats s WHERE s.table_id='{table}' AND s.left_at IS NULL AND s.stack>0
-           ORDER BY s.id LIMIT 1)
+-- To a live player of the table, or of the event when a mixed run left the
+-- table with none: chips given to nobody would read as chips lost.
+WITH w AS (SELECT s.id FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
+            WHERE tb.tournament_id='{TR}' AND s.left_at IS NULL AND s.stack>0
+           ORDER BY (s.table_id='{table}') DESC, s.id LIMIT 1)
 UPDATE public.table_seats s SET stack=s.stack+1000 FROM w WHERE s.id=w.id;
 UPDATE public.tournament_players tp SET chips=s.stack FROM public.table_seats s
  WHERE s.user_id=tp.user_id AND s.left_at IS NULL AND tp.tournament_id='{TR}';
@@ -2168,6 +2197,61 @@ UPDATE public.tournaments
     check('E4 mixed run: 0 deadlocks and every transaction committed',
           dl_e4 == 0 and all(not v for v in e4_failed.values()), results['e4_mixed'])
     e2_invariants('after E4: mixed run')
+
+    # == LATE COPIES (2026-12-26): the engine sends a purchase or a seat move
+    # again when its reply is late (lateReplyAskAgain.ts, KEYED_WRITE_DOORS).
+    # Three copies at once, with the receipt functions in force on production.
+    psql('\n'.join(receipt_function(n) for n in RECEIPT_FUNCTIONS))
+    check('late copies: the production receipt functions are installed (md5-checked)', True)
+
+    def three_at_once(sql):
+        got = []
+        ths = [threading.Thread(target=lambda: got.append(timed(sql))) for _ in range(3)]
+        [t.start() for t in ths]
+        [t.join() for t in ths]
+        return got
+
+    def answered_as_done(got, word):
+        # A copy refused because the first still holds the player's keys
+        # (55P03) is not an answer the engine takes; the first one's is.
+        return (any(rc == 0 and word in o for _, rc, o in got)
+                and all(rc == 0 or 'TOURNAMENT_PURCHASE_PLAYER_BUSY' in o for _, rc, o in got))
+
+    def paid_by(u):
+        return q(f"SELECT count(*) FROM public.entry_purchase_idempotency_receipts WHERE request->>'user_id'='{u}'")
+
+    late = [bust_pending_bounty(alive_e4[i % len(alive_e4)])[0] for i in range(6)]
+    for u in late:
+        before = q(f"SELECT chip_balance FROM public.club_members WHERE user_id='{u}'")
+        sql = (f"SELECT public.process_tournament_rebuy('{TR}','{u}','rebuy',10,1000,NULL,'horse:7')->>'success';")
+        got = three_at_once(sql)
+        check(f'late copies: rebuy {u[-4:]} sent three times is answered as bought', answered_as_done(got, 't'),
+              [x[2][-120:] for x in got])
+        spent = q(f"SELECT {before}-chip_balance FROM public.club_members WHERE user_id='{u}'")
+        check(f'late copies: rebuy {u[-4:]} charged once', float(spent) == 10 and paid_by(u) == '1', spent)
+    # The player busts AGAIN and only then a delayed copy of the first purchase
+    # runs. With its token it returns the old purchase; it never buys the next.
+    again = psql(f"""BEGIN;
+UPDATE public.table_seats SET stack=0 WHERE user_id='{late[0]}' AND left_at IS NULL;
+UPDATE public.tournament_players SET chips=0 WHERE user_id='{late[0]}';
+SELECT 'kept:'||(public.process_tournament_rebuy('{TR}','{late[0]}','rebuy',10,1000,NULL,'horse:7')->>'success');
+SELECT 'stack:'||stack FROM public.table_seats WHERE user_id='{late[0]}' AND left_at IS NULL;
+ROLLBACK;""", check=False)
+    check('late copies: a copy delayed past the next bust buys nothing',
+          'kept:t' in again.stdout and 'stack:0' in again.stdout, (again.stdout + again.stderr)[-300:])
+
+    for i in range(4):
+        src = [t for t in alive_e4 if live_player_at(t)][i % len(alive_e4)]
+        u = live_player_at(src)
+        dst = next(t for t in alive_e4 if t != src and free_chair(t))
+        chair, req = free_chair(dst), uid('e7e7e7e7', i + 1)
+        got = three_at_once(f"SELECT public.fn_move_tournament_player('{TR}','{u}','{src}','{dst}',{chair},'{req}','live_source')->>'ok';")
+        moved = q(f"SELECT count(*) FROM public.tournament_seat_move_receipts WHERE request_id='{req}'")
+        seated = q(f"SELECT count(*) FROM public.table_seats WHERE user_id='{u}' AND left_at IS NULL AND table_id='{dst}' AND seat_number={chair}")
+        check(f'late copies: move {i + 1} sent three times moves the player once',
+              all(rc == 0 and 't' in o for _, rc, o in got) and moved == '1' and seated == '1',
+              [x[2][-120:] for x in got])
+    e2_invariants('late copies')
 
     results['final'] = final
     results['ok'] = True

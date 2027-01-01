@@ -70,6 +70,9 @@ type Scenario = {
   /** Fake-clock delay, from the deep request, before the deep answer lands. */
   deepDelayMs: number;
   staleDeep?: boolean;
+  /** Trial receipts of the two looks. */
+  fastTrial?: unknown;
+  deepTrial?: unknown;
 };
 
 async function playOneTurn(scenario: Scenario) {
@@ -160,7 +163,8 @@ async function playOneTurn(scenario: Scenario) {
         computeMs: 2,
         governorScale: 1,
         effects: [],
-      };
+        ...(scenario.fastTrial ? { trialReceipt: scenario.fastTrial } : {}),
+      } as FastHorseDecisionResult;
     }
   );
   workerBridge.decideDeep.mockImplementation(
@@ -182,6 +186,7 @@ async function playOneTurn(scenario: Scenario) {
         },
         computeMs: 12,
         governorScale: 1,
+        ...(scenario.deepTrial ? { trialReceipt: scenario.deepTrial } : {}),
       } as unknown as DeepHorseDecisionResult;
       return new Promise((resolve) => setTimeout(() => resolve(result), scenario.deepDelayMs));
     }
@@ -196,7 +201,14 @@ async function playOneTurn(scenario: Scenario) {
     .getState()
     .actionHistory.filter((a) => a.seat === 6)
     .map((a) => a.action);
-  return { fastWitness, deepWitness, heroActs, tableActions, hc };
+  return {
+    fastWitness,
+    deepWitness,
+    heroActs,
+    tableActions,
+    hc,
+    trialReceipts: engine.currentHandTrialReceipts as Array<Record<string, unknown>>,
+  };
 }
 
 describe('a late FAST answer after its second look is retired', () => {
@@ -220,6 +232,54 @@ describe('a late FAST answer after its second look is retired', () => {
     expect(r.heroActs).toHaveLength(1);
     expect(r.tableActions).toEqual(['fold']);
     expect(r.hc.getState().currentPlayerSeat).not.toBe(6);
+  });
+
+  it('LAW: a hand of a trial keeps the receipt of the look the option changed, and says what was acted on', async () => {
+    const same = {
+      trialId: '11111111-2222-4333-8444-555555555555',
+      option: 'cashDefenceTrimColdCalls',
+      arm: 'off',
+      treated: true,
+      game: 'nlh_cash',
+      before: 'call',
+      after: 'call',
+      sizeChanged: false,
+      applied: true,
+      unread: false,
+    };
+    const changed = { ...same, after: 'fold' };
+    // the option changes only the deeper look, whose answer is acted on
+    const replaced = await playOneTurn({
+      deepAction: 'fold',
+      deepDelayMs: 200,
+      fastTrial: same,
+      deepTrial: changed,
+    });
+    expect(replaced.tableActions).toEqual(['fold']);
+    expect(replaced.trialReceipts).toHaveLength(1);
+    expect(replaced.trialReceipts[0]).toMatchObject({
+      before: 'call',
+      after: 'fold',
+      applied: true,
+    });
+    // an untreated hand: the deeper look agrees with the first, the flipped one would not have
+    const kept = await playOneTurn({
+      deepAction: 'call',
+      deepDelayMs: 200,
+      fastTrial: { ...same, arm: 'on', treated: false, applied: false },
+      deepTrial: { ...changed, arm: 'on', treated: false, applied: false },
+    });
+    expect(kept.tableActions).toEqual(['call']);
+    expect(kept.trialReceipts).toHaveLength(1);
+    expect(kept.trialReceipts[0]).toMatchObject({ before: 'call', after: 'fold', applied: false });
+    // an answer that came too late was never a look at this decision
+    const late = await playOneTurn({
+      deepAction: 'fold',
+      deepDelayMs: 20_000,
+      fastTrial: same,
+      deepTrial: changed,
+    });
+    expect(late.trialReceipts).toHaveLength(0);
   });
 
   it('a second-look answer for a stale generation and fence is retired, and the fast call acts once', async () => {

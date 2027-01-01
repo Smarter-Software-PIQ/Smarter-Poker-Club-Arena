@@ -30,7 +30,13 @@ export function twinResolvesMirror(sql: string): boolean {
 }
 
 describe('a resolved twin resolves its firing mirror', () => {
-  const touching = files.filter((f) => read(f).includes(FN));
+  // A file that writes the rule, not one that only points the trigger at it
+  // (20261225162754 changes when the trigger runs and leaves the rule alone).
+  const writesRule = new RegExp(
+    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+public\\.${FN}\\s*\\(`,
+    'i'
+  );
+  const touching = files.filter((f) => writesRule.test(read(f)));
 
   it('the newest rewrite of the twin rule sets the mirror rows resolved', () => {
     expect(touching.length).toBeGreaterThan(0);

@@ -21,6 +21,7 @@ vi.mock('../../src/services/DailyMissionTelemetryService', () => ({
 }));
 import { useDailyMissionActions } from '../../src/components/challenges/dashboard/useDailyMissionActions';
 import { dailyChallengeService } from '../../src/services/DailyChallengeService';
+import { recordDailyMissionOperation } from '../../src/services/DailyMissionTelemetryService';
 import { formatPopupText } from '../../src/utils/popupStyle';
 import { claimAllAnswer } from '../e2e/support/claimAllAnswer';
 
@@ -81,6 +82,21 @@ describe('claim all, when the cap pays part of one reward', () => {
       }
     }
   );
+
+  it.each([
+    [[], 285, 0],
+    [['daily'], 285, 1],
+  ])('leaves one success receipt when diamonds were paid (%j)', async (claimed, paid, count) => {
+    await claimAll(claimed as string[], paid as number);
+    expect(vi.mocked(recordDailyMissionOperation).mock.calls.map(([call]) => call)).toEqual([
+      expect.objectContaining({ event: 'claim_all_succeeded', itemCount: count }),
+    ]);
+  });
+
+  it('leaves no success receipt when nothing was paid', async () => {
+    await claimAll([], 0);
+    expect(recordDailyMissionOperation).not.toHaveBeenCalled();
+  });
 
   it('shows the settlement dialog, and the check expects it, once any reward is finished', async () => {
     const seen = await claimAll(['daily'], 285);

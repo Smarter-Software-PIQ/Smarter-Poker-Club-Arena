@@ -18,6 +18,7 @@ import { reportError } from './errorReporter.js';
 import { noteFire } from '../engine/BrainTelemetry.js';
 import { HorseMind } from '../engine/HorseMind.js';
 import type { MemorySize } from '../engine/HorseOpponentMemory.js';
+import { postflopAggressionIncrements } from '../engine/HorseOpponentStyle.js';
 import {
   HOLDEM_BET_READ_EVERY_HAND_MAX_HANDS,
   holdemBetReadEveryHandBuilder,
@@ -164,6 +165,15 @@ async function readPages(
 export function learnReferenceRow(row: HumanHandRow): boolean {
   const hand = styleEvidenceHandOfRow(row, false);
   if (!hand) return false;
+  // opponentRaiseReferenceCountsEverySeat: the same hand, every seat
+  HorseMind.learnEverySeatReference(
+    hand.handKey,
+    postflopAggressionIncrements(hand.actions as never),
+    typeof row.game_variant === 'string' ? row.game_variant : null,
+    hand.mode === 'tournament' ? 'tournament' : 'cash',
+    String(hand.scope).split(':')[1] as MemorySize,
+    hand.speed === 'lightning'
+  );
   return HorseMind.learnEveryHandStyleReference(
     hand.handKey,
     hand.actions as never,

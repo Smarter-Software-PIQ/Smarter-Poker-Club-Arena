@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
 import {
@@ -20,6 +21,7 @@ import {
   applyHudHandToProfiles,
   emptyHudProfile,
   handRecordFromRow,
+  HUD_STORE_FAMILIES,
   type HudHandRecord,
   type OpponentHudProfile,
 } from '../engine/opponentHud/OpponentHudProfile.js';
@@ -386,6 +388,67 @@ describe('OPPONENT-HUD-FIX-1 item 4 (AUDIT-C 6/10): the backfill starts at hand 
     });
     expect(forced.ok).toBe(false);
     expect(forced.write).toEqual([]);
+  });
+  it('a rebuild built without the by-situation sections never replaces a row that holds them (2026-12-28)', () => {
+    const base = {
+      profiles: [p('a', 3), p('b', 9)],
+      storedHands: new Map([
+        ['plo5|a', 10],
+        ['plo5|b', 4],
+      ]),
+      sinceMs: first,
+      firstRetainedMs: first,
+    };
+    const wipes = planOpponentHudBackfill({ ...base, storedWithSections: new Set(['plo5|b']) });
+    expect(wipes.ok).toBe(false);
+    expect(wipes.refusal).toMatch(/1 stored rows hold hands filed by situation/);
+    expect(wipes.write).toEqual([]);
+    // built with them, or the only row with sections is one it keeps: as always
+    for (const more of [
+      { storedWithSections: new Set(['plo5|b']), rebuildsSections: true },
+      { storedWithSections: new Set(['plo5|a']) },
+    ]) {
+      const plan = planOpponentHudBackfill({ ...base, ...more });
+      expect(plan.ok).toBe(true);
+      expect(plan.write.map((x) => x.user)).toEqual(['b']);
+    }
+    // and the script really tells the plan which stored rows hold them
+    const src = readFileSync(
+      fileURLToPath(new URL('../../scripts/opponent-hud-build.ts', import.meta.url)),
+      'utf8'
+    );
+    expect(src).toMatch(/storedRecordHandsFiled\(r\.profile\) > 0\) storedWithSections\.add/);
+    expect(src).toMatch(/storedWithSections,\s+rebuildsSections: SECTIONS,/);
+  });
+  it('the operator workflow can merge one game alone, for every game the store keeps, and never rebuild one (2026-12-28)', () => {
+    const yml = readFileSync(
+      fileURLToPath(
+        new URL('../../../.github/workflows/opponent-hud-backfill.yml', import.meta.url)
+      ),
+      'utf8'
+    );
+    const input = yml.slice(yml.indexOf('      family:'), yml.indexOf('      slow_ms:'));
+    const options = [...input.matchAll(/^          - (\w+)$/gm)].map((m) => m[1]!);
+    expect(options.sort()).toEqual(['all', ...HUD_STORE_FAMILIES].sort());
+    expect(input).toMatch(/default: all/);
+    // run the step's own checks: the lines that validate the inputs, as the runner would
+    const checks = yml
+      .split('\n')
+      .filter((l) => /BACKFILL_(FAMILY|SCOPE)" (=~|==)/.test(l) && l.includes('::error::'))
+      .join('\n');
+    const run = (scope: string, family: string) =>
+      spawnSync('bash', ['-c', checks], {
+        env: { ...process.env, BACKFILL_SCOPE: scope, BACKFILL_FAMILY: family },
+      }).status;
+    for (const f of HUD_STORE_FAMILIES) expect(run('merge-sections', f), f).toBe(0);
+    expect(run('merge-sections', 'all')).toBe(0);
+    expect(run('rebuild', 'all')).toBe(0);
+    expect(run('rebuild', 'plo6')).toBe(1);
+    expect(run('merge-sections', 'plo6; id')).toBe(1);
+    // the value reaches the script only inside the merge branch, quoted
+    expect(yml).toContain(
+      'if [ "$BACKFILL_FAMILY" != "all" ]; then EXTRA+=(--family "$BACKFILL_FAMILY"); fi'
+    );
   });
   it('the build script defaults --since to the first retained hand and has no wiping override', () => {
     const src = readFileSync(

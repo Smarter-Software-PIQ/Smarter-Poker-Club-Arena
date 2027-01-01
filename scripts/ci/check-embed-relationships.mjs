@@ -43,6 +43,11 @@ import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
  * negatives. Only the exact transform gives the true answer.
  *
  *   400  -> the query is malformed against the real schema. FAIL.
+ *   300  -> PGRST201: two foreign keys join the tables and the select names
+ *           neither, so PostgREST returns the choices and no rows. FAIL. Name
+ *           the key: `club_members!club_members_profiles_fkey(...)`. This was
+ *           read as a pass until 2026-12-25, while the club player search
+ *           answered 300 to everybody.
  *   401/403 -> RLS or column grants. The SHAPE is valid; that is all we test.
  *   2xx  -> fine.
  *
@@ -206,7 +211,13 @@ async function probe(c) {
     unverified.push({ ...c, status: res.status });
     return;
   }
-  if (res.status !== 400) return;
+  if (res.ok) return;
+  if (res.status !== 300 && res.status !== 400) {
+    // A 5xx or a throttle judged nothing. Say so; never count it as a pass.
+    console.log(`[check-embeds] ${c.table} answered ${res.status} (${c.file}:${c.line})`);
+    unreachable++;
+    return;
+  }
   let body = {};
   try {
     body = JSON.parse(await res.text());
@@ -257,7 +268,7 @@ if (!broken.length) {
 
 console.log('');
 console.log('BROKEN EMBEDS DETECTED');
-console.log('(these selects return HTTP 400 and NO ROWS, on every call, in production)');
+console.log('(these selects return HTTP 400 or 300 and NO ROWS, on every call, in production)');
 console.log('');
 for (const b of broken) {
   console.log(`  ${b.file}:${b.line}  —  ${b.table}`);
@@ -266,7 +277,8 @@ for (const b of broken) {
   if (b.hint) console.log(`    hint: ${b.hint}`);
   console.log('');
 }
-console.log('Before adding a foreign key, read the consumer:');
+console.log('PGRST201 (300): name the foreign key in the embed. PGRST200 (400):');
+console.log('before adding a foreign key, read the consumer:');
 console.log('  - the embedded data is never used      -> delete the embed');
 console.log('  - the relationship is real             -> add the FK (and APPLY it)');
 console.log('  - the child outlives the parent        -> do NOT add an FK; look');

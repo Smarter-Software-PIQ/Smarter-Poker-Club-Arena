@@ -165,6 +165,24 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "database_health"
     },
+    "DatabaseLaneClosed": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/lightningLaneSession.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "database_health"
+    },
+    "DatabaseRepliesLate": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/supabase/lateReplyAskAgain.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "database_health"
+    },
     "DatabaseWriteRetriesExhausted": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -522,6 +540,15 @@
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": ["server/src/GameServer.ts", "infra/monitoring/alert-rules.yml"],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "engine_saturation"
+    },
+    "EngineMainThreadFull": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "bash scripts/ci/test-fleet-throughput.sh",
       "incidentClass": "engine_saturation"
     },
     "EngineSheddingPrecisionForHours": {
@@ -895,6 +922,15 @@
       "verificationCommand": "npx vitest run tests/fleet-floor-honours-designed-cash-cap.law.test.ts tests/horse-fleet-alerts-honour-designed-floor.law.test.ts",
       "incidentClass": "lease_authority"
     },
+    "LeaseHeartbeatSessionNotConfigured": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/leaseHeartbeatSession.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/an-alert-that-names-a-metric-has-something-that-emits-it.law.test.ts",
+      "incidentClass": "lease_authority"
+    },
     "HorseDecisionFallbacks": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1063,6 +1099,28 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "client_errors"
     },
+    "HorseBrainDecisionRefused": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/engine/horseDecision/client.ts",
+        "server/src/engine/HorsePhase6Attribution.ts",
+        "server/src/engine/horseDecision/responseValidation.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run server/src/engine/horseDecision/aFallbackSaysWhichPathRejectedIt.law.test.ts",
+      "incidentClass": "horse_brain"
+    },
+    "HorseBrainSolverStoreEmpty": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/horseSolverStoreRows.ts",
+        "server/src/services/GtoChartLoader.ts",
+        "server/src/services/AdaptiveRefreshLoop.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run server/src/observability/anEmptySolverStoreIsSeen.law.test.ts",
+      "incidentClass": "horse_brain"
+    },
     "HorseBrainDecisionRecordsLost": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1109,6 +1167,15 @@
     "HorseBrainOutsideDomainSurge": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": ["server/src/engine/BrainTelemetry.ts", "infra/monitoring/alert-rules.yml"],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "horse_brain"
+    },
+    "HorseFirstDecisionBlindToAKnownPlayer": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/firstDecisionKnowledge.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "horse_brain"
     },
@@ -1985,6 +2052,44 @@
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "table_liveness"
+    },
+    "TournamentRestartLoop": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/tournamentFreezeSignals.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentDatabaseLaneStarved": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/supabase/eventDatabaseBulkhead.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentDatabaseLaneStarvedDatabaseSilent": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/supabase/eventDatabaseBulkhead.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentBustsNotRecorded": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/tournamentFreezeSignals.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
     }
   }
 }

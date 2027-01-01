@@ -657,7 +657,7 @@ describe('the lobby page wires it', () => {
     const narrowAt = page.indexOf('tourns = narrowToNotedPlayers(tourns);');
     expect(narrowAt).toBeGreaterThan(-1);
     expect(page.indexOf('cash = narrowToNotedPlayers(cash);')).toBeGreaterThan(-1);
-    expect(page.indexOf('prioritized.slice(0, ALL_TAB_MTT_CAP)')).toBeGreaterThan(narrowAt);
+    expect(page.indexOf('withinAllTabCap(prioritized, ALL_TAB_MTT_CAP)')).toBeGreaterThan(narrowAt);
     expect(page).toContain('notedFilter.options.length > 0');
     expect(page).toContain('notedSeatColours: notedSeatColours,');
     const clear = page.slice(

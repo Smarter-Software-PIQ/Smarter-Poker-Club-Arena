@@ -22,8 +22,10 @@ export const DSS_READER_SHA256 = 'cfd72fac9f76598ddebe0b4d4e765455970677ee58fda7
 // (titling #6782 "~0\n?"); only that COUNT line changed, the retirement
 // reader step is byte-identical.
 export const DSS_WORKFLOW_SHA256 =
-  'f63c0015f3c19a1e110a2a7bfed3da4aa48cda5d4dbddf50adf00fc3a47d3ec8';
+  'b1c905f63c50a639b30bbde508d53294829bf013ab9c24964f508636c20e11ca';
 export const DSS_HISTORY_VERSION = '20261012040553';
+// 2026-12-31: the unrecorded-migration question gives an install one hour to land its
+// file (--grace-hours 1); retirement proof, historical bytes and grants are unchanged.
 export const DSS_HISTORY_FILE =
   'supabase/migrations/20261012040553_ops_dss_joins_midway_union_at_noon_20261012.sql';
 export const DSS_HISTORY_MD5 = '1e37a105a1c11d7a6d7aa313c8c5053e';

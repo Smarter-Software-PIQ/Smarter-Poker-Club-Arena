@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase';
 
 export type Lane = 'arena' | 'missions';
 export type Action =
+  | 'step'
+  | 'swap'
   | 'status'
   | 'shown'
   | 'claim'
@@ -28,7 +30,33 @@ export type Task = {
   completed: boolean;
   source?: string | null;
 };
+export type PracticeTask = {
+  activity: 'practice' | 'replay' | 'lesson' | 'odds' | PersonalKind;
+  index: number;
+  goal: number;
+  swapped: boolean;
+  step: number;
+  /** A personal mission's question, written by the server from the player's own records. */
+  brief?: MissionBrief;
+};
+export type PersonalKind = 'hand' | 'stats' | 'club';
+export type MissionBrief = {
+  kind: PersonalKind;
+  /** The hand or the tournament the question is about. */
+  ref: string;
+  at?: string;
+  title?: string;
+  /** How many recent hands the statistics cover. */
+  hands?: number;
+  table?: { position: string; hands: number; played: number; raised: number }[];
+  /** Absent once every question is answered. */
+  question?: string;
+  options?: string[];
+};
 export type Pilot = {
+  calendar?: { slot: number; streak: number; items: string[] };
+  practice?: PracticeTask[];
+  weeklyChests?: number;
   program: 'daily_v1';
   lane: Lane;
   date: string;
@@ -47,7 +75,12 @@ export type Pilot = {
   legacyHistory?: LegacyReceipt[];
   legacyTickets?: LegacyTicket[];
   recognition: string[];
-  equipped?: { item: string; catalogSlot: string; equippedAt: string; expiresAt: string | null }[];
+  equipped?: {
+    item: string;
+    catalogSlot: string;
+    equippedAt: string;
+    expiresAt: string | null;
+  }[];
   entitlements?: {
     item: string;
     earnedOn: string;
@@ -86,6 +119,8 @@ export type StreakProtection = {
   /** Yesterday, when today's check-in will forgive it. */
   willProtect: string | null;
   dates: { date: string; source: 'vip' | 'shield' }[];
+  /** Missed dates we made good because World Hub had no claim button. Newest first. */
+  covered?: string[];
 };
 export type RewardTerms = {
   version: number;
@@ -100,7 +135,11 @@ export type RewardTerms = {
   remainingToday: number;
   /** What This Lane Would Pay Now: The Amount In Force, Never More Than The Room Left. */
   offer: number;
-  checkIn: { lane: string; diamonds: number; fundingReason: string | null } | null;
+  checkIn: {
+    lane: string;
+    diamonds: number;
+    fundingReason: string | null;
+  } | null;
 };
 export function diamondsCopy(count: number) {
   return count.toLocaleString('en-US') + (count === 1 ? ' Diamond' : ' Diamonds');
@@ -123,7 +162,10 @@ export type Award = {
   group: string;
   firstDay: number;
 };
-export type Catalog = { index: Award[]; arena: { name: string; ids: string[]; access: string }[] };
+export type Catalog = {
+  index: Award[];
+  arena: { name: string; ids: string[]; access: string }[];
+};
 export const assetRoot = APP_BASE_URL + 'rewards/daily-v2/';
 let catalogPromise: Promise<Catalog> | undefined;
 export function readCatalog(): Promise<Catalog> {
@@ -135,7 +177,7 @@ export function readCatalog(): Promise<Catalog> {
         if (
           !Array.isArray(catalog.index) ||
           !Array.isArray(catalog.arena) ||
-          catalog.arena.length !== 28
+          catalog.arena.length === 0
         ) {
           throw new Error('Reward Collection Could Not Be Loaded');
         }
@@ -194,6 +236,10 @@ async function readProgram(
   const { data, error } = await query.setHeader('Authorization', 'Bearer ' + session.access_token);
   if (error || !data || data.ok === false) {
     const messages: Record<string, string> = {
+      progress_changed: 'Your Progress Changed. Refresh To Resume.',
+      refresh_missions: 'Refresh To See Today’s Missions.',
+      swap_unavailable: 'Choose An Unstarted Mission. One Swap Per Day.',
+      reward_date_changed: 'The Reward Date Changed. Refresh To Continue.',
       incorrect_answer: 'That Answer Did Not Complete The Objective. Try Again.',
       observation_too_short: 'Write An Observation Of At Least Two Words And 12 Characters.',
       choice_changed: 'Your Available Reward Changed. Refresh To See The Current Offer.',

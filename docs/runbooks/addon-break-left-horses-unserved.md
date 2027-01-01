@@ -10,9 +10,8 @@ Runbook for `AddOnBreakLeftHorsesUnserved` in
 sum(increase(poker_tournament_addon_break_unserved_total[10m])) > 0   severity: critical
 ```
 
-Owner rule, October 25, 2026: "EVERY HORSE, IF THEY ARE IN THE TOURNAMENT, AND
-HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD 100% BE ADDING ON IN EVERY SINGLE
-TOURNAMENT IF THEY ARE STILL HAVE THERE SEAT!" (Midway Free Buys: 90%, owner
+Owner rule, December 26, 2026: "CHANGE IT SO ONLY 80% OF THE HORSES AT RANDOM
+TAKE THE ADD ON" (Midway Free Buys: 90%, owner
 November 4). The add-on break (60 seconds, or 90 from a 35 chip buy-in since December 22) closed while Horses selected for the
 add-on were still waiting: their purchase was never sent before the deadline,
 or the database refused it because the period closed while it queued. Nothing

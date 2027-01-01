@@ -33,6 +33,25 @@ class MemoryAttributionTests(unittest.TestCase):
         self.assertEqual(family('/opt/homebrew/bin/python3.13 runner.py run --root /x'), 'python3 runner.py')
         self.assertEqual(family(''), '?')
 
+    def test_spaces_in_volume_paths_flag_values_and_inline_eval_are_attributed(self):
+        family = snapshot.process_family
+        self.assertEqual(
+            family('/opt/homebrew/bin/node /Volumes/SmarterWork 1/agent-work/w/node_modules/.bin/vitest run tests/a.test.ts'),
+            'node vitest',
+        )
+        self.assertEqual(
+            family('/opt/homebrew/bin/node --import tsx /Volumes/SmarterWork 1/agent-work/w/scripts/check.ts --flag'),
+            'node check.ts',
+        )
+        self.assertEqual(
+            family('/opt/homebrew/bin/node -r /repo/register.cjs /repo/dist/worker.mjs'),
+            'node worker.mjs',
+        )
+        self.assertEqual(
+            family('/opt/homebrew/bin/node -e console.log("super-secret-value")'),
+            'node -e',
+        )
+
     def test_no_argument_value_ever_reaches_the_snapshot(self):
         secret = 'synthetic-fixture-value-must-not-appear'
         lines = '\n'.join([
@@ -73,6 +92,66 @@ class MemoryAttributionTests(unittest.TestCase):
             unknown = snapshot.memory_snapshot()
         self.assertIsNone(unknown['pressure'])
         self.assertIsNone(unknown['swap_used_mb'])
+
+    def test_swap_parser_handles_m_g_k_and_malformed_safely(self):
+        self.assertEqual(snapshot.parse_swap_used_mb('total = 2048.00M  used = 1536.25M  free = 511.75M'), 1536)
+        self.assertEqual(snapshot.parse_swap_used_mb('total = 16.00G  used = 2.50G  free = 13.50G'), 2560)
+        self.assertEqual(snapshot.parse_swap_used_mb('total = 2048.00K  used = 1024.00K  free = 1024.00K'), 1)
+        self.assertIsNone(snapshot.parse_swap_used_mb(''))
+        self.assertIsNone(snapshot.parse_swap_used_mb('unparseable output'))
+
+    def test_memory_snapshot_surfaces_top_3_process_families_and_pressure_summary(self):
+        rows = '\n'.join([
+            '4194304 /x/Python big.py',
+            '1048576 node /a/vitest.mjs',
+            '1048576 node /a/vitest.mjs',
+            '524288 /usr/bin/git gc',
+            '10240 /bin/tiny',
+        ])
+        def fake(args, timeout=None):
+            if args[-1] == 'kern.memorystatus_vm_pressure_level':
+                return subprocess.CompletedProcess(args, 0, '2\n')
+            if args[-1] == 'vm.swapusage':
+                return subprocess.CompletedProcess(args, 0, 'total = 4096.00M  used = 1024.00M  free = 3072.00M\n')
+            raise AssertionError('unexpected command: ' + str(args))
+        with patch.object(snapshot, 'command', side_effect=fake):
+            result = snapshot.memory_snapshot(rows)
+        self.assertEqual(result['swap_used_mb'], 1024)
+        self.assertEqual(len(result['top_process_families']), 3)
+        self.assertEqual(result['top_process_families'][0],
+                         {'family': 'Python big.py', 'count': 1, 'rss_mb': 4096, 'rss_gib': 4.0})
+        self.assertEqual(result['top_process_families'][1],
+                         {'family': 'node vitest.mjs', 'count': 2, 'rss_mb': 2048, 'rss_gib': 2.0})
+        self.assertEqual(result['top_process_families'][2],
+                         {'family': 'git', 'count': 1, 'rss_mb': 512, 'rss_gib': 0.5})
+        self.assertIn('pressure=warn', result['pressure_summary'])
+        self.assertIn('swap=1024MiB', result['pressure_summary'])
+        self.assertIn('Python big.py x1 (4096 MiB)', result['pressure_summary'])
+        self.assertNotIn('tiny', result['pressure_summary'])
+
+    def test_firing_payload_includes_swap_top_3_families_and_pressure_summary(self):
+        state, events = snapshot.memory_events(
+            {'open': None, 'pending': []},
+            {
+                'pressure': 'warn',
+                'swap_used_mb': 2048,
+                'top': [
+                    {'family': 'node vitest', 'count': 10, 'rss_gib': 20.0},
+                    {'family': 'Google Chrome', 'count': 4, 'rss_gib': 5.0},
+                    {'family': 'python3 runner.py', 'count': 2, 'rss_gib': 2.0},
+                    {'family': 'git', 'count': 1, 'rss_gib': 0.5},
+                ],
+            },
+            'T1',
+        )
+        self.assertEqual(len(events), 1)
+        payload = events[0]['payload']
+        self.assertEqual(payload['swap_used_mb'], 2048)
+        self.assertEqual(len(payload['top_process_families']), 3)
+        self.assertEqual(payload['top_process_families'][0]['rss_mb'], 20480)
+        self.assertIn('swap=2048MiB', payload['pressure_summary'])
+        self.assertIn('node vitest x10 (20480 MiB)', payload['pressure_summary'])
+        self.assertIn('swap 2048 MiB', payload['alert']['annotations']['summary'])
 
 
 class MemoryPressureAlertTests(unittest.TestCase):

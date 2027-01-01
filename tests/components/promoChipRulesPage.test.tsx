@@ -22,8 +22,18 @@ describe('Promo Chip Rules', () => {
     expect(doc.textContent).not.toMatch(/5%|Quarter|Little At A Time|Steps As You Pay/);
     expect(doc.querySelector('.promo-steps')).toHaveTextContent('Then Your Winnings');
     expect(doc.textContent).not.toMatch(/[24]×|Principal|Qualifying/);
-    expect(doc.textContent).toContain('Your First Cashout Opens 14 Days After You Signed Up');
-    expect(doc.textContent).toContain('Collected On The 15th Of Every Month.');
+    expect(doc.textContent).toContain(
+      'Promo-Only Accounts And Promo Cashouts Open 14 Days After Signup.'
+    );
+    expect(doc.textContent).toContain('Paid From The 15th Of Every Month.');
+    expect(doc.textContent).toContain('Deposited 100 Chips, That Limit Is Gone.');
+    expect(doc.textContent).toContain('No. Cashout Rules Still Apply.');
+    expect(doc.textContent).toContain('Add-Ons Of Any Price Without A Deposit.');
+    expect(doc.textContent).toContain(
+      'All Agents Combined Can Send You Up To 50 Promo Chips Per Club In Any 7 Days.'
+    );
+    expect(doc.textContent).toContain('You Can Keep And Play More Than 50 Promo Chips.');
+    expect(doc.textContent).not.toMatch(/Events Up To 50 Chips|Free Chips Play Stakes Up To/);
     expect(doc.querySelector('a[href$="/legal/tos#promo-play-through"]')).toBeTruthy();
   });
   it('cashes out the free chips at the whole 4x, then winnings for 2x, 14 days after signup', () => {

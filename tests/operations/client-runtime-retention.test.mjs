@@ -107,6 +107,10 @@ const backendToolPaths = [
   'scripts/dev/fixtures/lightning-private-discovery.sql',
 ];
 
+// Run by the same required step: both read what this one decides.
+import './an-overtaken-publish-is-not-a-failure.test.mjs';
+import './club-create-publication-mode.test.mjs';
+
 test('actual build observation overrides an exact agent-tool exclusion', async () => {
   const cwd = temp();
   try {
@@ -218,6 +222,9 @@ test('actual lazy shared-server module/watch graph excludes engine-only churn an
     put(cwd, 'scripts/qualification/current.json', '{"qualified":true}');
     put(cwd, 'scripts/ci/schema-manifest.d/current.json', '{}');
     put(cwd, 'scripts/ci/test-native.py', '# corrected native qualification');
+    put(cwd, 'scripts/ops/unknown-tool.mjs', '// a measurement no build runs');
+    put(cwd, 'infra/monitoring/alert-rules.yml', 'groups: []');
+    put(cwd, 'scripts/ci/schema-manifest.d/promo-unlock-steps.json', '{}');
     for (const path of backendToolPaths) put(cwd, path, '// isolated backend tooling');
     put(cwd, '.github/workflows/ci.yml', 'current verification wiring');
     put(cwd, 'supabase/migrations/20261007071300_rule.sql', '-- database delivery');
@@ -233,7 +240,9 @@ test('actual lazy shared-server module/watch graph excludes engine-only churn an
       'package-lock.json',
       'vite.config.ts',
       'scripts/new-build.mjs',
-      'scripts/ops/unknown-tool.mjs',
+      // 2026-12-26: scripts/ops/ left this list. tests/a-tool-is-not-the-client.law.test.ts
+      // now derives what the build and publisher run and refuses a tool among them.
+      'scripts/unknown-tool.mjs',
       'scripts/ci/unknown.json',
       'scripts/ci/fixtures/unseen/package.json',
       'scripts/dev/fixtures/unknown.sql',
@@ -872,4 +881,67 @@ test('a moved origin names every differing field and is re-admitted against what
     }),
     /differs from its receipt/
   );
+});
+
+test('an obsolete browser run yields only to a proven published descendant on both endpoints', async () => {
+  const { replacedPublication } = await import('../../scripts/ci/client-runtime-retention.mjs');
+  const selected = 'a'.repeat(40);
+  const live = 'b'.repeat(40);
+  const info = Buffer.from(JSON.stringify({
+    ca_sha: live, run_id: '123', built_by: 'publish-club-arena.yml',
+  }));
+  const check = (overrides = {}) => replacedPublication(selected, '122', {
+    read: async () => [info, info],
+    descendant: (from, to) => from === selected && to === live,
+    prove: (baseline) => assert.equal(baseline.run_id, '123'),
+    ...overrides,
+  });
+  assert.equal(await check(), live);
+  assert.equal(await check({ descendant: () => false }), null);
+  assert.equal(await check({ read: async () => [info, Buffer.from('{}')] }), null);
+  assert.equal(await check({ prove: () => { throw new Error('missing job proof'); } }), null);
+  assert.equal(await check({ read: async () => { throw new Error('offline'); } }), null);
+  for (const change of [{ run_id: '122' }, { ca_sha: selected }, { ca_sha: 'short' }, { built_by: 'other' }]) {
+    const bad = Buffer.from(JSON.stringify({ ...JSON.parse(info), ...change }));
+    assert.equal(await check({ read: async () => [bad, bad], descendant: () => true }), null);
+  }
+  const workflow = readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8');
+  assert.match(workflow, /client-runtime-retention\.mjs replaced "\$SELECTED_SHA" "\$SOURCE_RUN_ID"/);
+  assert.match(workflow, /steps\.client-target\.outputs\.superseded != 'true'/);
+});
+
+test('a replacement finishing across admission needs two unchanged origins and final evidence', async () => {
+  const { replacedPublication, requireCompletedPublisher } =
+    await import('../../scripts/ci/client-runtime-retention.mjs');
+  const live = 'b'.repeat(40);
+  const info = Buffer.from(JSON.stringify({
+    ca_sha: live, run_id: '123', built_by: 'publish-club-arena.yml',
+  }));
+  for (const scenario of ['completed', 'still running', 'rollback', 'split', 'rewind', 'missing job', 'wrong repo', 'queued']) {
+    let attempts = 0, waits = 0, reads = 0, ancestry = 0;
+    const result = await replacedPublication('a'.repeat(40), '122', {
+      read: async () => {
+        if (++reads === 2 && scenario === 'rollback') return [Buffer.from('{}'), Buffer.from('{}')];
+        if (reads === 2 && scenario === 'split') return [info, Buffer.from('{}')];
+        return [info, info];
+      },
+      descendant: () => ++ancestry === 1 || scenario !== 'rewind',
+      sleep: async (ms) => { assert.equal(ms, 30_000); waits++; },
+      prove: () => {
+        attempts++;
+        requireCompletedPublisher({
+          path: '.github/workflows/publish-club-arena.yml',
+          head_branch: 'main',
+          event: 'push',
+          repository: { id: scenario === 'wrong repo' ? 8 : 7 },
+          status: scenario === 'queued' ? 'queued' :
+            attempts === 1 || scenario === 'still running' ? 'in_progress' : 'completed',
+        }, '7');
+        if (scenario === 'missing job') throw new Error('missing origin proof');
+      },
+    });
+    assert.equal(result, scenario === 'completed' ? live : null, scenario);
+    assert.equal(waits, ['wrong repo', 'queued'].includes(scenario) ? 0 : 1, scenario);
+    assert.equal(attempts, waits + 1, scenario);
+  }
 });

@@ -164,7 +164,17 @@ describe('OpponentHudStore: option off is a build without the HUD', () => {
     await flush();
     expect(statements).toBe(0);
     expect(alerts).toEqual([]);
-    expect(store.stats()).toEqual({ ready: 0, loading: 0, failed: 0, dirty: 0, ring: 0 });
+    expect(store.stats()).toEqual({
+      ready: 0,
+      loading: 0,
+      failed: 0,
+      dirty: 0,
+      ring: 0,
+      withSections: 0,
+    });
+    // an off store counts no delivery and no filed hand either
+    expect(store.deliveryCounts()).toEqual({});
+    expect(store.sectionCounts()).toEqual({ applied: 0, filed: 0 });
   });
 
   it('switching on catches up from the sync point, then switching off saves once and drops everything', async () => {
@@ -518,6 +528,26 @@ describe('OpponentHudStore', () => {
     ]);
   });
 
+  it('a condition an earlier process raised is resolved by the first clean tick of this one, once', async () => {
+    const alerts: [string, boolean][] = [];
+    const open = new Set(['OpponentHudPersistFailing']);
+    const deps = fakeDeps(new Map());
+    deps.alert = (name, firing) => {
+      alerts.push([name, firing]);
+      if (firing) open.add(name);
+      else open.delete(name);
+    };
+    deps.alertIsOpen = (name) => open.has(name);
+    const store = new OpponentHudStore(deps);
+    store.setArmed(true);
+    await flush();
+    store.tickAlerts();
+    store.tickAlerts();
+    expect(alerts.filter(([n]) => n === 'OpponentHudPersistFailing')).toEqual([
+      ['OpponentHudPersistFailing', false],
+    ]);
+  });
+
   it('nightly verification rebuilds the day from the raw rows and compares; any difference alerts; it never writes a count', async () => {
     const alerts: [string, boolean][] = [];
     const stored = new Map<string, HudStoredRow>();
@@ -866,11 +896,12 @@ describe('OpponentHudStore: owner requirements (15 seconds on every seat change;
           config: {
             version: 2,
             style: { version: 1, options: {} },
-            options: { omahaOpponentLifetimeHud: 'on', [HUD_NLH_RIVER_CONSUMERS[0]]: state },
+            options: { omahaOpponentLifetimeHud: 'off', [HUD_NLH_RIVER_CONSUMERS[0]]: state },
           },
         });
         expect(store.nlhRiverConsumer(), state).toBe(attached);
       }
+      store.setArmed(true);
       store.setNlhRiverConsumer(true);
       expect(river(two).opponentHud?.family).toBe('nlh');
       expect(river(folded).opponentHud?.family).toBe('nlh');
@@ -933,12 +964,13 @@ describe('OpponentHudStore: owner requirements (15 seconds on every seat change;
           config: {
             version: 2,
             style: { version: 1, options: {} },
-            options: { omahaOpponentLifetimeHud: 'on', [HUD_NLH_TURN_CONSUMERS[0]]: state },
+            options: { omahaOpponentLifetimeHud: 'off', [HUD_NLH_TURN_CONSUMERS[0]]: state },
           },
         });
         expect(store.nlhTurnConsumer(), state).toBe(attached);
         expect(store.nlhRiverConsumer(), state).toBe(false);
       }
+      store.setArmed(true);
       store.setNlhTurnConsumer(true);
       expect(at('turn', two).opponentHud?.family).toBe('nlh');
       expect(at('turn', [...two, { user_id: U(3), is_folded: true }]).opponentHud?.family).toBe(
@@ -1722,6 +1754,103 @@ describe('OpponentHudStore: the nightly verification waits for the catch-up of t
       ).toBe('nlh');
       armOpponentHudFromTrial(null);
       expect(store.armed()).toBe(false);
+
+      // 5. W8A BUG-MEM-4: omahaOpponentLifetimeHud = 'on' arms NLH tournament and Omaha tournament HUD delivery,
+      // and recordOn / sixCardRecordOn alone keep store.armed() active without leaking HUD packets.
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: { omahaOpponentLifetimeHud: 'on' },
+        },
+      });
+      expect(store.armed()).toBe(true);
+      expect(store.nlhTournamentConsumer()).toBe(true);
+      expect(store.omahaTournamentConsumer()).toBe(true);
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'nlh',
+            gameMode: 'tournament',
+            stage: 'preflop',
+            players: three,
+            bigBlind: 200,
+          },
+          U(1),
+          T0
+        ).opponentHud?.family
+      ).toBe('nlh');
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'plo4',
+            gameMode: 'tournament',
+            stage: 'turn',
+            players: three,
+            bigBlind: 200,
+          },
+          U(1),
+          T0
+        ).opponentHud?.family
+      ).toBe('plo4');
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'plo6',
+            gameMode: 'cash',
+            stage: 'flop',
+            players: three,
+            bigBlind: 2,
+          },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+
+      // recordOn alone arms store.armed() while keeping opponentHudSnapshotField closed
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: {
+            omahaOpponentLifetimeHud: 'off',
+            opponentSampleGatesStartFromHisSharedRecord: 'shadow',
+          },
+        },
+      });
+      expect(store.armed()).toBe(true);
+      expect(store.recordOn()).toBe(true);
+      expect(
+        opponentHudSnapshotField(
+          { gameVariant: 'plo5', gameMode: 'cash', stage: 'flop', players: three, bigBlind: 2 },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+
+      // sixCardRecordOn alone arms store.armed() while keeping opponentHudSnapshotField closed
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: {
+            omahaOpponentLifetimeHud: 'off',
+            plo6OpponentRecordStartsFromHisSharedRecord: 'shadow',
+          },
+        },
+      });
+      expect(store.armed()).toBe(true);
+      expect(store.sixCardRecordOn()).toBe(true);
+      expect(
+        opponentHudSnapshotField(
+          { gameVariant: 'plo6', gameMode: 'cash', stage: 'flop', players: three, bigBlind: 2 },
+          U(1),
+          T0
+        )
+      ).toEqual({});
     } finally {
       setOpponentHudStoreForTest(null);
       store.stop();

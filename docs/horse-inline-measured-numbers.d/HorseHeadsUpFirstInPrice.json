@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseHeadsUpFirstInPrice.ts",
+  "measured": {
+    "OMAHA_HU_FIRST_IN_PRICE": {
+      "whose": "people",
+      "measures": "The value of the raise to two big blinds over the fold, in big blinds, against people's measured answers"
+    }
+  },
+  "rules": {
+    "HOLDEM_HU_SMALL_OPEN_BB": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

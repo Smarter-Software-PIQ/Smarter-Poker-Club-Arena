@@ -113,4 +113,4 @@ How the row is produced (run from `server/` on the operations Mac; `C` is `/Volu
 
 ## Off Status
 
-- Off status: dead. Measured harm or a failed evaluation, locked off-only: Declared eval-40aba893fbc9 (2026-11-21) VALID FAIL: F6 human-calibrated PLO6 field 400/400 sessions (200,000 pairs / 400,000 hands) -15.510 +/- 2.655 bb/100 (z = -5.84 < -2.0, 256/400 sessions negative).
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: Declared eval-40aba893fbc9 (2026-11-21) VALID FAIL: F6 human-calibrated PLO6 field 400/400 sessions (200,000 pairs / 400,000 hands) -15.510 +/- 2.655 bb/100 (z = -5.84 < -2.0, 256/400 sessions negative). It also borrows PLO4/PLO5 numbers (flop realization, line rates, bluff shares); PLO6 never reads another game's table.

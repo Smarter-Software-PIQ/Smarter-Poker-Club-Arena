@@ -15,14 +15,11 @@ import { join, posix, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { childLocale } from './helpers/childLocale';
 import { scratchPostgresListenOptions, scratchPostgresSocket } from './helpers/scratchPostgres';
+import { postgresBin } from './helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '..');
 
-const PG_BIN = [
-  process.env.PG_BIN,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/usr/lib/postgresql/17/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl'].every((f) => existsSync(join(dir, f))));
+const PG_BIN = postgresBin();
 
 function withoutLocale(): NodeJS.ProcessEnv {
   const env = { ...process.env };
@@ -42,7 +39,7 @@ describe('every child a test starts has a named locale', () => {
   });
 
   it('the shared setup applies it, so every spawned child inherits it', () => {
-    expect(readFileSync(join(ROOT, 'tests/setup.ts'), 'utf8')).toMatch(
+    expect(readFileSync(join(ROOT, 'tests/setupProcess.ts'), 'utf8')).toMatch(
       /Object\.assign\(process\.env, childLocale\(process\.env, process\.platform\)\)/
     );
     expect(process.env.LC_ALL || process.env.LANG).toBeTruthy();

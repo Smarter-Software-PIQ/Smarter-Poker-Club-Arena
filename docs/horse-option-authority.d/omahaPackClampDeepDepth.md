@@ -12,4 +12,4 @@ EMERG lane PACK 2026-11-19: an effective depth above the Omaha pack deepest band
 
 ## Off Status
 
-- Off status: needs a test. Replay on fresh PLO5 cash hands with a person over 250 bb deep, both actions priced. Never evaluated.
+- Off status: dead. Its spot does not arise: the packs deviate only at a table dealt two seats, so it can act only on the button with both stacks over 250 bb and a fold or check chosen, which was 2 decisions in 5,934 PLO4/PLO5 cash hands with a person (2026-12-08 to 12-25). In a replay it opened the pack on 3,244 decisions and changed 0.

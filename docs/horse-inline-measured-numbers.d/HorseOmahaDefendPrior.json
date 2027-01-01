@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaDefendPrior.ts",
+  "rules": {
+    "OMAHA_DEFEND_MAX_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

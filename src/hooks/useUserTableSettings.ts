@@ -238,7 +238,7 @@ export const DEFAULT_USER_TABLE_SETTINGS: UserTableSettings = {
   card_squeeze: false,
   show_stack_in_bb: false,
   show_stack_in_bb_tournament: false,
-  confirm_bb_switch: true,
+  confirm_bb_switch: false,
   auto_time_bank: true,
   enhanced_view: true,
   voice_message: true,
@@ -384,21 +384,21 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'all_in_squeeze',
     label: 'All In Squeeze',
-    description: 'When You Are All In, Squeeze Each Run Out Card Open Yourself. VIP Perk',
+    description: 'Peel The River Or Tap To Open During An All In Runout. VIP Perk',
     vip: true,
   },
   {
     key: 'show_stack_in_bb',
     label: 'Cash Games In Big Blinds',
     description:
-      'Display Every Chip Amount At Cash Tables As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
+      'Display Every Chip Amount At Cash Tables As Big Blinds. Click Any Chip Amount On The Table To Switch, Or Hold It To Peek',
     quick: true,
   },
   {
     key: 'show_stack_in_bb_tournament',
     label: 'Tournaments In Big Blinds',
     description:
-      'Display Every Chip Amount At Tournament Tables As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
+      'Display Every Chip Amount At Tournament Tables As Big Blinds. Click Any Chip Amount On The Table To Switch, Or Hold It To Peek',
     quick: true,
   },
   {
@@ -710,6 +710,27 @@ function runSingleSettingsReadAttempt(userId: string): Promise<SettingsRowResult
   return Promise.race([request, timeout]).finally(() => {
     if (timeoutId) clearTimeout(timeoutId);
   });
+}
+
+// A tap permanently fences stale hydration. A later device can still change
+// River Squeeze. Verify a conflicting echo against a fresh, bounded row read.
+// Every table and menu observing this same bus event shares that one read.
+const riverEchoReads = new WeakMap<object, Promise<boolean | undefined>>();
+function confirmedRiverSwitch(payload: object, userId: string) {
+  const existing = riverEchoReads.get(payload);
+  if (existing) return existing;
+  const request = (async () => {
+    try {
+      const { data, error } = await runSingleSettingsReadAttempt(userId);
+      if (!error && data && typeof data.all_in_squeeze === 'boolean') return data.all_in_squeeze;
+      if (error) reportError(error, 'useUserTableSettings.River_read_failed');
+    } catch (error) {
+      reportError(error, 'useUserTableSettings.River_read_failed');
+    }
+    return undefined;
+  })();
+  riverEchoReads.set(payload, request);
+  return request;
 }
 
 export function fetchUserTableSettingsRow(userId: string): Promise<SettingsRowResult> {
@@ -1068,10 +1089,12 @@ export function useUserTableSettings(userId: string | null | undefined) {
         pendingEchoRef.current.delete(event.payload.scope);
       }
     });
+    let riverEvent = 0;
     const unsub = masterBus.subscribe('SETTINGS_CHANGED', (event) => {
-      if (event.payload?.origin === originIdRef.current) return;
       if (event.payload.userId && event.payload.userId !== userId) return;
       const { setting, value } = event.payload;
+      if (setting === 'all_in_squeeze') riverEvent++;
+      if (event.payload?.origin === originIdRef.current) return;
       if (
         event.payload?.origin?.startsWith('postgres-sync:') &&
         pendingEchoRef.current.has(`${userId || ''}:${setting}`)
@@ -1106,31 +1129,51 @@ export function useUserTableSettings(userId: string | null | undefined) {
           readTableSettingIntent(userId, setting)
         )
           return;
-        // Only an asynchronous database echo can be stale here. Another
-        // mounted control's user gesture is the latest choice, even when this
-        // instance edited the same key earlier. Fence hydration with it too.
+        const apply = () => {
+          /* Derived from the ref and assigned OUTSIDE the updater. React may run
+             an updater in a render it then discards (concurrent interruption,
+             StrictMode double-invoke); mutating the ref in there can leave it
+             holding a value that never became `settings`, and `toggleSetting`
+             would then calculate from a value the user never saw. */
+          const updated = { ...settingsRef.current, [setting]: value };
+          settingsRef.current = updated;
+          if (userId) {
+            invalidateUserTableSettingsRowCache(userId);
+            if (setting === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
+          }
+          try {
+            if (userId) localStorage.setItem(cacheKeyForUser(userId), JSON.stringify(updated));
+          } catch {
+            /* */
+          }
+          setSettings(updated);
+        };
         if (event.payload?.origin?.startsWith('postgres-sync:')) {
-          if (locallyTouchedRef.current.has(setting as keyof UserTableSettings)) return;
+          if (setting === 'all_in_squeeze') {
+            if (!userId || event.payload.userId !== userId || typeof value !== 'boolean') return;
+            if (locallyTouchedRef.current.has(setting)) {
+              if (settingsRef.current.all_in_squeeze === value) return;
+              const ticket = riverEvent;
+              void confirmedRiverSwitch(event.payload, userId).then((confirmed) => {
+                if (
+                  ticket !== riverEvent ||
+                  activeUserIdRef.current !== userId ||
+                  pendingEchoRef.current.has(userId + ':' + setting) ||
+                  readTableSettingIntent(userId, setting) ||
+                  confirmed !== value
+                )
+                  return;
+                apply();
+              });
+              return;
+            }
+            // A live update also outranks an older in-flight mount read.
+            locallyTouchedRef.current.add(setting);
+          } else if (locallyTouchedRef.current.has(setting as keyof UserTableSettings)) return;
         } else {
           locallyTouchedRef.current.add(setting as keyof UserTableSettings);
         }
-        /* Derived from the ref and assigned OUTSIDE the updater. React may run
-           an updater in a render it then discards (concurrent interruption,
-           StrictMode double-invoke); mutating the ref in there can leave it
-           holding a value that never became `settings`, and `toggleSetting`
-           would then calculate from a value the user never saw. */
-        const updated = { ...settingsRef.current, [setting]: value };
-        settingsRef.current = updated;
-        if (userId) {
-          invalidateUserTableSettingsRowCache(userId);
-          if (setting === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
-        }
-        try {
-          if (userId) localStorage.setItem(cacheKeyForUser(userId), JSON.stringify(updated));
-        } catch {
-          /* */
-        }
-        setSettings(updated);
+        apply();
       }
     });
     // Dual-monitor / pop-out multi-window sync via a single ref-counted
@@ -1139,6 +1182,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
       ? subscribeUserSettingsBroadcast((msg) => {
           if (msg.userId !== userId) return;
           const setting = msg.setting;
+          if (setting === 'all_in_squeeze') riverEvent++;
           if (!Object.prototype.hasOwnProperty.call(DEFAULT_USER_TABLE_SETTINGS, setting)) {
             return;
           }
@@ -1163,6 +1207,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
         })
       : () => {};
     return () => {
+      riverEvent++;
       mutationUnsub();
       unsub();
       unsubBroadcast();

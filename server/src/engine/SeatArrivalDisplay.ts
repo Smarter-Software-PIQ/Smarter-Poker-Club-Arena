@@ -210,10 +210,19 @@ export class SeatArrivalDisplay {
     const users = new Set(roster.map((p) => p.user_id));
     const seats = new Set(roster.map((p) => p.seat_number));
     // The roster's own stacks are the committed ones again. A roster read that
-    // started before the chips committed still reads zero, once.
-    const broke = new Set(roster.filter((p) => !((p.stack ?? 1) > 0)).map((p) => p.user_id));
-    for (const userId of [...this.committedStacks.keys()]) {
-      if (broke.has(userId) && !this.stacksPastOneRoster.has(userId)) {
+    // started before the rebuy or add-on committed still reads the smaller
+    // pre-purchase stack, once.
+    const rosterStackByUser = new Map<string, number>();
+    for (const p of roster) {
+      if (typeof p.stack === 'number') rosterStackByUser.set(p.user_id, p.stack);
+    }
+    for (const [userId, committed] of [...this.committedStacks.entries()]) {
+      const rosterStack = rosterStackByUser.get(userId);
+      if (
+        rosterStack !== undefined &&
+        rosterStack < committed &&
+        !this.stacksPastOneRoster.has(userId)
+      ) {
         this.stacksPastOneRoster.add(userId);
         continue;
       }

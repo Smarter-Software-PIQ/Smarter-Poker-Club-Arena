@@ -8,7 +8,7 @@
  * raises a deduplicated `CashWaitlistStuckOverThreshold` alert via the
  * sanctioned `raiseEngineAlert` path and auto-resolves it once clear.
  */
-import { raiseEngineAlert, resolveEngineAlert } from './engineAlerts.js';
+import { engineAlertIsOpen, raiseEngineAlert, resolveEngineAlert } from './engineAlerts.js';
 import { supabase } from './supabase/client.js';
 
 export const WAITLIST_STUCK_THRESHOLD = 3;
@@ -120,14 +120,11 @@ export async function stillOwedATable(
   return stuck.filter((_, i) => owed[i]);
 }
 
-let currentlyFiring = false;
-
 export async function reportWaitlistStuckHealth(
   candidates: readonly StuckWaitlistGame[]
 ): Promise<void> {
   const stuck = candidates.length > 0 ? await stillOwedATable(candidates) : [];
   if (stuck.length > 0) {
-    currentlyFiring = true;
     const detail = stuck
       .map(
         (s) =>
@@ -141,8 +138,7 @@ export async function reportWaitlistStuckHealth(
       summary: `${stuck.length} Full Cash Game(s) Held >= 3 Waiters For > 30s Without Opening A 2nd Table`,
       description: `Games: ${detail}. Check Cluster Tick And Feeder Admissibility.`,
     });
-  } else if (currentlyFiring) {
-    currentlyFiring = false;
+  } else if (engineAlertIsOpen(ALERT_NAME, ALERT_COMPONENT)) {
     await resolveEngineAlert(
       ALERT_NAME,
       ALERT_COMPONENT,
@@ -271,12 +267,10 @@ export function parseCashSeatServiceReportMetrics(
   };
 }
 
-let slaCurrentlyFiring = false;
 let lastSlaCheckMs = 0;
 
-/** Test helper to reset module-level SLA alert and cadence state. */
+/** Test helper to reset the module-level cadence state. */
 export function resetWaitlistDeliverySlaStateForTests(): void {
-  slaCurrentlyFiring = false;
   lastSlaCheckMs = 0;
 }
 
@@ -289,7 +283,6 @@ export async function reportWaitlistDeliverySla(
 ): Promise<WaitlistDeliverySlaEvaluation> {
   const evaluation = evaluateWaitlistDeliverySla(metrics);
   if (evaluation.degraded) {
-    slaCurrentlyFiring = true;
     await raiseEngineAlert({
       alertname: WAITLIST_SLA_ALERT_NAME,
       component: WAITLIST_SLA_COMPONENT,
@@ -297,8 +290,7 @@ export async function reportWaitlistDeliverySla(
       summary: 'Waitlist Seat Offer Delivery SLA Degraded Over Rolling 24h Window',
       description: `Human Offers: ${metrics.totalHumanOffers}. ${evaluation.reasons.join('. ')}. Check Push Dispatch And Realtime Offer Delivery.`,
     });
-  } else if (slaCurrentlyFiring) {
-    slaCurrentlyFiring = false;
+  } else if (engineAlertIsOpen(WAITLIST_SLA_ALERT_NAME, WAITLIST_SLA_COMPONENT)) {
     await resolveEngineAlert(
       WAITLIST_SLA_ALERT_NAME,
       WAITLIST_SLA_COMPONENT,

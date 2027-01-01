@@ -86,6 +86,7 @@ function parseRevenueSeries(
     value.includes_live_day !== false ||
     value.scope !== expectedScope ||
     value.club_id !== expectedClubId ||
+    // server-limit-ok: the range this page asks for (p_days), so the answer must be to this question.
     value.range_days !== 7 ||
     typeof value.range_start !== 'string' ||
     typeof value.range_end !== 'string' ||
@@ -160,6 +161,13 @@ const NAV_ITEMS: Array<{
     description: 'Diamond Games, Incidents, Books And Adjustments',
     path: '/diamond-staff-desk',
     tone: 'blue',
+    staffOnly: true,
+  },
+  {
+    label: 'Money Freeze',
+    description: 'What Stopped Chip Moves, And The Owner Unfreeze',
+    path: '/money-freeze',
+    tone: 'red',
     staffOnly: true,
   },
   {

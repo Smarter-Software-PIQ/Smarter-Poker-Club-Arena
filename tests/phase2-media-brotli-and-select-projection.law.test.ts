@@ -4,7 +4,7 @@
  *
  * Permanently enforces the Phase 2 Wave C performance and zero-regression invariants:
  * 1. All 36 remaining `>=300 KB` UI-rendered PNGs across the 10 target UI surfaces
- *    (DiamondArenaCard, EmptyState, SpadeConsole, ClubLobbyCommandTop, PremiumMttRows,
+ *    (DiamondArenaCard, SpadeConsole, ClubLobbyCommandTop, PremiumMttRows,
  *    StickyLobbyFilters, ArenaGameCard, BuyInModal, InsuranceModal, and Marketplace/VIP
  *    All-Throwables art) load additive `*-opt-v1.webp` assets under strict byte ceilings
  *    (`41.05 MiB -> 4.83 MiB`), while every original `.png` remains byte-for-byte
@@ -372,10 +372,6 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
         expectedFragments: ['console/diamond-arena-card-v1/top-opt-v1.webp'],
       },
       {
-        file: 'src/components/common/EmptyState.module.css',
-        expectedFragments: ['lobby/lobby-command-chassis-v2-opt-v1.webp'],
-      },
-      {
         file: 'src/components/console/SpadeConsole.css',
         expectedFragments: [
           'console/spade-console-v2/top-opt-v1.webp',
@@ -387,28 +383,16 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
         ],
       },
       {
-        file: 'src/components/lobby/ClubLobbyCommandTop.css',
-        expectedFragments: [
-          'lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp',
-          'club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp',
-        ],
-      },
-      {
         file: 'src/components/lobby/PremiumMttRows.css',
         expectedFragments: [
-          'chrome-arena-mtt-v1/card-opt-v1.webp',
-          'chrome-arena-mtt-v1/card-featured-opt-v1.webp',
           'chrome-arena-mtt-v1/standard-opt-v1.webp',
           'chrome-arena-mtt-v1/bounty-opt-v1.webp',
           'chrome-arena-mtt-v1/freezeout-opt-v1.webp',
           'chrome-arena-mtt-v1/satellite-opt-v1.webp',
           'chrome-arena-mtt-v1/freeroll-opt-v1.webp',
           'chrome-arena-mtt-v1/lightning-opt-v1.webp',
-          'chrome-arena-mtt-v1/date-divider-opt-v1.webp',
           'chrome-arena-mtt-v1/deepstack-opt-v1.webp',
           'chrome-arena-mtt-v1/rebuy-opt-v1.webp',
-          'chrome-arena-emblems-v2/card-opt-v1.webp',
-          'chrome-arena-emblems-v2/card-featured-opt-v1.webp',
           'chrome-arena-emblems-v2/standard-opt-v1.webp',
           'chrome-arena-emblems-v2/bounty-opt-v1.webp',
           'chrome-arena-emblems-v2/freezeout-opt-v1.webp',
@@ -421,10 +405,6 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
           'game-card-icons/lightning-chip-v1-opt-v1.webp',
           'game-card-icons/fixed-limit-chip-v1-opt-v1.webp',
         ],
-      },
-      {
-        file: 'src/components/lobby/StickyLobbyFilters.css',
-        expectedFragments: ['lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp'],
       },
       {
         file: 'src/components/lobby/game-cards/ArenaGameCard.css',
@@ -459,6 +439,25 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
           `${consumer.file} must not load oversized ${legacyPngFragment}`
         ).not.toContain(legacyPngFragment);
       }
+    }
+
+    // Access and error states must render even when the artwork cannot load.
+    const states = readText('src/components/common/EmptyState.module.css');
+    expect(states).not.toMatch(/url\(|clip-path:/);
+    expect(states).toContain('--sd-body-outline');
+    expect(states).toContain('--sd-body-radius');
+
+    const lobbyRows = readText('src/components/lobby/PremiumMttRows.css');
+    expect(lobbyRows).not.toMatch(/(?:date-divider|card|card-featured)-opt-v1\.webp/);
+    expect(lobbyRows).toContain('tr.premium-lobby-date > td::after');
+    expect(lobbyRows).toContain('linear-gradient(115deg, #103364, #04132b 72%)');
+
+    // The former raster plate is replaced by a resolution-independent control.
+    for (const name of ['ClubLobbyCommandTop', 'StickyLobbyFilters', 'LobbyGameSections']) {
+      const css = readText('src/components/lobby/' + name + '.css');
+      expect(css).not.toMatch(/filter-plate|table-leather-v1|club-nav-shell/);
+      expect(css).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
+      expect(css).toContain('inset 0 0 0 2px #a3b2be');
     }
 
     // ManageTab.tsx must retain the canonical DB CHECK constraint URI while SEO OG image stays PNG

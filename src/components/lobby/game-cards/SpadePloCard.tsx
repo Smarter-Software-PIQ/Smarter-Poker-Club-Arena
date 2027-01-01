@@ -40,7 +40,7 @@ export const SPADE_PLO_ASSETS = {
      up 36 source px (42 canvas units), Dan 2026-10-16: "RAISE THE 'RUNNING'
      AND EMPTY UP HIGHER SO ITS NOT SO CLOSE TO THE DESCRIPTION FONTS". Only
      the pill block moved; the strip it left is the well's own texture. */
-  chassis: `${assetRoot}/chassis-5df05c9d8f72.png`,
+  chassis: `${assetRoot}/cobalt-v1.svg`,
   reference: `${assetRoot}/source/approved-reference.png`,
 } as const;
 

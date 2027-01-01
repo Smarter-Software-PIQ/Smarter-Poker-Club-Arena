@@ -45,4 +45,4 @@ Machine-read (README.md, "The Replay row").
 
 ## Off Status
 
-- Off status: needs a test. Re-raise against call by class on fresh PLO4/PLO5 hands with a person. The cell was chosen from 61 recorded 4-bets.
+- Off status: needs a test. Most of its changes are made with two or more players still in, which the grading instrument cannot price. A multiway preflop pricer was built and tested on 53,699 recorded calls and raises on 2026-12-25 and failed its own test (sweep41/C/multiway/TEST.md, 6e089866270b): no raise cell could be judged. It changed 47 decisions in 14 days, 6 of them heads-up against a person.

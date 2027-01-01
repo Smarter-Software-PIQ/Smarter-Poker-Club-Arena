@@ -48,7 +48,39 @@ export function isRealtimeTransportLoss(status: string, err?: unknown): boolean 
  */
 export const TRANSPORT_LOSS_REPORT_CEILING_MS = 10 * 60_000;
 
+/**
+ * OS-suspended mobile sockets often deliver their queued onclose/CHANNEL_ERROR
+ * fan-out milliseconds AFTER document.visibilityState flips back to 'visible'.
+ * Suppress false Realtime.transport_lost error rows during this brief resume
+ * grace window while still recording outageReportedAt and letting
+ * realtimeLiveness.ts handle immediate reconnect + revival telemetry.
+ */
+export const RESUME_SUPPRESSION_WINDOW_MS = 3_000;
+
 let outageReportedAt: number | null = null;
+let wasDocumentHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+let lastVisibilityResumeAt: number | null = null;
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.visibilityState === 'hidden') {
+        wasDocumentHidden = true;
+      } else if (wasDocumentHidden) {
+        wasDocumentHidden = false;
+        lastVisibilityResumeAt = Date.now();
+      }
+    },
+    { passive: true }
+  );
+}
+
+/** Record a hidden -> visible resume transition (also used by tests). */
+export function notePageVisibilityResume(now: number = Date.now()): void {
+  wasDocumentHidden = false;
+  lastVisibilityResumeAt = now;
+}
 
 /** Report a shared-socket failure at most once per outage (see above). */
 export function noteRealtimeTransportLoss(
@@ -61,12 +93,16 @@ export function noteRealtimeTransportLoss(
     return;
   outageReportedAt = now;
   // Mobile browsers suspend WebSockets when a tab is backgrounded or when the
-  // device is offline. Record the outage timestamp so channel fan-out stays
+  // device is offline, and often deliver the queued close event right as the
+  // tab returns to visible. Record the outage timestamp so channel fan-out stays
   // suppressed, but do not file a client_error_events telemetry row for OS tab
-  // suspension or airplane/offline transitions.
+  // suspension, immediate resume wake-up, or airplane/offline transitions.
   if (
     (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
-    (typeof navigator !== 'undefined' && navigator.onLine === false)
+    (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+    (lastVisibilityResumeAt !== null &&
+      now >= lastVisibilityResumeAt &&
+      now - lastVisibilityResumeAt <= RESUME_SUPPRESSION_WINDOW_MS)
   ) {
     return;
   }
@@ -102,6 +138,8 @@ export function isRealtimeTopicRefusal(err?: unknown): boolean {
 /** Test-only: forget the current outage. */
 export function __resetRealtimeTransportLossForTests(): void {
   outageReportedAt = null;
+  wasDocumentHidden = false;
+  lastVisibilityResumeAt = null;
 }
 
 /**

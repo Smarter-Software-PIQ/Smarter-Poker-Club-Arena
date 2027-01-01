@@ -1,3 +1,5 @@
+import './DynamicWallet.css';
+
 export type ClubWalletArtworkKind =
   | 'diamonds'
   | 'club_bank'
@@ -13,48 +15,49 @@ export type ClubWalletArtworkKind =
   | 'spins_wallet'
   | 'union_spins';
 
-const CLUB_BUTTONS_ASSET_ROOT = `${import.meta.env.BASE_URL}assets/club-buttons`;
+const assets = `${import.meta.env.BASE_URL}assets`;
+const emblem = (name: string) =>
+  `${assets}/club-buttons/wallets/emblems/wallet-emblem-${name}-v1.webp`;
+const reserve = {
+  desktop: `${assets}/club-buttons/wallets/desktop/wallet-backup-bbj-wallet-v1.webp`,
+  mobile: `${assets}/club-buttons/wallets/mobile/wallet-backup-bbj-wallet-v1.webp`,
+};
+const treasury = `${assets}/promotions/promo-icon-rakeback-v1.webp`;
+const rewards = `${import.meta.env.BASE_URL}rewards/daily-v2/legacy`;
 
-type ClubWalletArtworkSources = {
-  desktop: string;
-  mobile: string;
+// BBJ keeps its original responsive artwork. All balances remain live text.
+export const CLUB_WALLET_ARTWORK: Record<ClubWalletArtworkKind, string | typeof reserve> = {
+  diamonds: emblem('diamonds'),
+  club_bank: `${assets}/promotions/promo-icon-first-deposit-v1.webp`,
+  promo_wallet: emblem('promo'),
+  union_promo: `${assets}/promotions/promo-icon-welcome-back-v1.webp`,
+  agent_wallet: emblem('agent'),
+  player_wallet: emblem('player'),
+  union_bank: `${rewards}/Mystery-Vault.webp`,
+  rake_treasury: treasury,
+  union_rake: `${assets}/promotions/promo-icon-claim-reward-v1.webp`,
+  backup_bbj: reserve,
+  union_backup_bbj: reserve,
+  spins_wallet: `${rewards}/Bonus-Spin.webp`,
+  union_spins: `${import.meta.env.BASE_URL}rewards/daily-v2/sapphirebutton.webp`,
 };
 
-const walletSources = (filename: string): ClubWalletArtworkSources => ({
-  desktop: `${CLUB_BUTTONS_ASSET_ROOT}/wallets/desktop/${filename}-v1.webp`,
-  mobile: `${CLUB_BUTTONS_ASSET_ROOT}/wallets/mobile/${filename}-v1.webp`,
-});
-
-/**
- * Canonical Club Arena wallet-art mapping. The artwork supplies only the
- * icon, title and frame; every balance remains live DOM text in the empty bay.
- */
-export const CLUB_WALLET_ARTWORK: Record<ClubWalletArtworkKind, ClubWalletArtworkSources> = {
-  diamonds: walletSources('wallet-diamonds'),
-  club_bank: walletSources('wallet-club-bank'),
-  promo_wallet: walletSources('wallet-promo-wallet'),
-  union_promo: walletSources('wallet-promo-wallet'),
-  agent_wallet: walletSources('wallet-agent-wallet'),
-  player_wallet: walletSources('wallet-player-wallet'),
-  union_bank: walletSources('wallet-union-bank'),
-  rake_treasury: walletSources('wallet-rake-treasury'),
-  union_rake: walletSources('wallet-rake-treasury'),
-  backup_bbj: walletSources('wallet-backup-bbj-wallet'),
-  union_backup_bbj: walletSources('wallet-backup-bbj-wallet'),
-  spins_wallet: walletSources('wallet-spins-treasury'),
-  union_spins: walletSources('wallet-spins-treasury'),
-};
-
-export const CLUB_BBJ_ARTWORK = `${CLUB_BUTTONS_ASSET_ROOT}/bbj/bbj-dynamic-plaque-v1.webp`;
+export const CLUB_BBJ_ARTWORK = `${assets}/club-buttons/bbj/bbj-dynamic-plaque-v1.webp`;
 
 export function ClubWalletShell({ kind }: { kind: ClubWalletArtworkKind }) {
   const artwork = CLUB_WALLET_ARTWORK[kind];
-
+  if (typeof artwork !== 'string') {
+    return (
+      <picture className="dw__row-picture dw__bbj-reserve" aria-hidden="true">
+        <source media="(max-width: 640px)" srcSet={artwork.mobile} />
+        <img className="dw__row-shell" src={artwork.desktop} alt="" />
+      </picture>
+    );
+  }
   return (
-    <picture className="dw__row-picture" aria-hidden="true">
-      <source media="(max-width: 640px)" srcSet={artwork.mobile} />
-      <img className="dw__row-shell" src={artwork.desktop} alt="" />
-    </picture>
+    <span className="dw__row-picture" aria-hidden="true">
+      <img className="dw__row-shell" src={artwork} alt="" />
+    </span>
   );
 }
 

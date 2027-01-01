@@ -166,15 +166,15 @@ describe('LAW: client media budgets, Web Audio graph cleanup, zero-I/O gates, an
 
     const nlhTemplate = readText('src/components/lobby/game-cards/nlhPremiumTemplate.ts');
     expect(nlhTemplate).toContain('spade-nlh-premium-v1');
-    expect(nlhTemplate).toContain('chassis-alpha-v2-opt-v1.webp');
+    expect(nlhTemplate).toContain('cobalt-v1.svg');
     expect(nlhTemplate).not.toContain('chassis-alpha-v2.png');
 
     const registry = readText('src/components/lobby/game-cards/arenaGameCardRegistry.ts');
-    expect(registry).toContain('spade-nlh-premium-v1/chassis-alpha-v2-opt-v1.webp');
-    expect(registry).toContain('mtt/cash-style-v3/chassis-opt-v1.webp');
+    expect(registry).toContain('spade-nlh-premium-v1/cobalt-v1.svg');
+    expect(registry).toContain('mtt/cash-style-v3/cobalt-v1.svg');
 
     const mttCard = readText('src/components/lobby/game-cards/MttPremiumCard.tsx');
-    expect(mttCard).toContain('mtt/cash-style-v3/chassis-opt-v1.webp');
+    expect(mttCard).toContain('mtt/cash-style-v3/cobalt-v1.svg');
     expect(mttCard).not.toContain('mtt/cash-style-v3/chassis.png');
 
     const purchaseConsole = readText('src/components/table/PurchaseConsole.tsx');

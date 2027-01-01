@@ -223,6 +223,11 @@ export function composeDocument({ shell, page, css, fonts = null }) {
   doc = setMeta(doc, 'property', 'og:url', canonical);
   doc = setMeta(doc, 'name', 'twitter:title', title);
   doc = setMeta(doc, 'name', 'twitter:description', seo.description);
+  // Each public page names its own share card; the shell's is the home card.
+  if (seo.index && seo.image) {
+    doc = setMeta(doc, 'property', 'og:image', seo.image);
+    doc = setMeta(doc, 'name', 'twitter:image', seo.image);
+  }
 
   if (seo.brandedShare) {
     for (const [attr, name, value] of [

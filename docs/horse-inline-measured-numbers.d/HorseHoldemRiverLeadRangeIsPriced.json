@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseHoldemRiverLeadRangeIsPriced.ts",
+  "assumed": {
+    "VILLAIN_RAISE_BLUFF_SHARE": "Share of villain's river raises over an OOP lead that are bluffs (remaining 82% value).",
+    "drawAdj": "Value / thin-value OOP leads"
+  },
+  "rules": {
+    "HOLDEM_RIVER_LEAD_STATION_BLUFF_FOLD_CAP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

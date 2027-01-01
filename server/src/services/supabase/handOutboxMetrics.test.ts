@@ -82,10 +82,14 @@ describe('HandOutboxMetrics', () => {
     expect(lines).toContain('poker_hand_projection_outbox_sample_age_seconds 0');
   });
 
-  it('an empty outbox is depth 0 and age 0; before the first sample it is -1', () => {
+  it('withholds depth and age samples before the first read and reports 86400s staleness so blind/backlog alerts stay honest', () => {
     const m = new HandOutboxMetrics();
-    expect(m.toPrometheus()).toContain('poker_hand_projection_outbox_depth -1');
-    expect(m.toPrometheus()).toContain('poker_hand_projection_outbox_sample_age_seconds -1');
+    const lines = m.toPrometheus();
+    expect(lines.some((l) => l.startsWith('poker_hand_projection_outbox_depth '))).toBe(false);
+    expect(
+      lines.some((l) => l.startsWith('poker_hand_projection_outbox_oldest_age_seconds '))
+    ).toBe(false);
+    expect(lines).toContain('poker_hand_projection_outbox_sample_age_seconds 86400');
   });
 
   it('empty outbox reads as 0 rows, 0 age', async () => {

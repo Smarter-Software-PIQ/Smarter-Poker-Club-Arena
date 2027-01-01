@@ -192,14 +192,32 @@ async function openPackCards(page: Page, view: 'top-up' | 'vault', buyer: keyof 
   await page.waitForLoadState('networkidle');
 }
 
-/** Every rendered line of the pack copy, against the flat black plate of the shell raster (1105 x 1133). */
+for (const view of ['top-up', 'vault'] as const) {
+  test(`eight different package portraits fit the phone in ${view}`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await openPackCards(page, view, 'VIP');
+    await expect(page.locator('[data-tier]')).toHaveCount(8);
+    const portraits = await page.locator('[data-tier]').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return [style.backgroundImage, style.backgroundPosition].join(' ');
+      })
+    );
+    expect(portraits).toHaveLength(8);
+    expect(portraits.some((value) => value.startsWith('none'))).toBe(false);
+    expect(new Set(portraits).size).toBe(8);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(393);
+  });
+}
+
+/** Every rendered line of the pack copy, against the content area inside the slim chrome (1105 x 1133). */
 const strayCopy = (page: Page) =>
   page.evaluate(() => {
     const stray: string[] = [];
     const cards = [...document.querySelectorAll('.diamond-package')];
     for (const card of cards) {
       const shell = [card, ...card.querySelectorAll('*')].find((node) =>
-        getComputedStyle(node).backgroundImage.includes('club-utility-shell')
+        getComputedStyle(node).borderImageSource.includes('chrome-stat.webp')
       )!;
       const box = shell.getBoundingClientRect();
       const badge = card.querySelector('.diamond-package__badge')?.getBoundingClientRect();

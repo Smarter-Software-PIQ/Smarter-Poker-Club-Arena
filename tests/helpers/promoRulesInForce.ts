@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { PromoStory } from './promoStory';
 
 const fixture = (name: string) =>
   readFileSync(join(__dirname, '../fixtures/promo-scenarios', name), 'utf8');
@@ -42,3 +43,29 @@ export const PROMO_WORLD = `
   create table if not exists cron.job_run_details(jobid bigint, runid bigint, status text, end_time timestamptz);
   insert into cron.job values(1,'promo-principal-product-expiry',true);
   insert into cron.job_run_details values(1,1,'succeeded',now());`;
+
+/**
+ * The rule in force since Dan's order of 2026-12-25 17:14: a promo is freed when its
+ * whole 4x is paid, never in steps. Installed the way production got there, so every
+ * later promo law is played on it and not on the steps it replaced.
+ */
+export const installWhole4x = (story: PromoStory) => {
+  const dir = join(__dirname, '../../supabase/migrations');
+  const names = readdirSync(dir);
+  const sql = (part: string) => {
+    const name = names.find((n) => n.includes(part));
+    if (!name) throw new Error(`no migration named ${part}`);
+    return readFileSync(join(dir, name), 'utf8');
+  };
+  const winnings =
+    /CREATE (?:OR REPLACE )?FUNCTION smarter_private\.promo_winnings_play_through\([\s\S]*?AS (\$\w*\$)[\s\S]*?\1;/.exec(
+      sql('_promo_deposits_are_asked_for_reloaded')
+    )![0];
+  story.play(
+    'CREATE SCHEMA IF NOT EXISTS smarter_private;' +
+      winnings +
+      sql('_promo_notices_name_the_quarters')
+  );
+  story.migrate('_promo_chips_unlock_five_percent_at_a_time.sql');
+  story.migrate('_promo_chips_cash_out_at_4x_in_one_piece.sql');
+};

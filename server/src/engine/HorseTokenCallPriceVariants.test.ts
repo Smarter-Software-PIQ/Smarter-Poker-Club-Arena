@@ -60,6 +60,12 @@ function actions(fx: ComplaintFixture, opts?: Record<string, unknown>) {
 
 const folds = (a: Record<string, number>[]) => a.reduce((n, x) => n + (x.fold ?? 0), 0);
 
+/** Per profile, the action kind each seed chose, in seed order. */
+function kindsBySeed(fx: ComplaintFixture, opts?: Record<string, unknown>): string[][] {
+  const [node] = replayHand(fx, { ords: [ORD], opts, seeds: pinnedRawSeeds(COMPLAINT_SEEDS) });
+  return node.profiles.map((p) => p.decisions.map((d) => d.kind as string));
+}
+
 describe('the token-price call bar in PLO4 and PLO5 (derived fixtures, PLO6-AUDIT-010)', () => {
   afterEach(() => HorseMind.reset());
 
@@ -103,14 +109,39 @@ describe('the token-price call bar in PLO4 and PLO5 (derived fixtures, PLO6-AUDI
   it.each([
     ['plo4', '2d Qs 7d Kh'],
     ['plo5', '6d Qs 4d 9c Jd'],
-  ] as const)('%s %s: a tournament is out of scope', (variant, hole) => {
-    const fx = derived(variant, hole, (fixture) => {
-      fixture.fmt = 'tour';
-      for (const a of fixture.actions) {
-        const node = a.publicNode as unknown as Record<string, unknown> | undefined;
-        if (node) node.mode = 'tournament';
-      }
-    });
-    expect(actions(fx)).toEqual(actions(fx, OFF));
-  });
+  ] as const)(
+    // DECLARED CHANGE (2026-12-28, hand 63633494; lead-28 ruling): this test was "%s %s: a tournament is out of scope"
+    // and asserted `expect(actions(fx)).toEqual(actions(fx, OFF))`. Its node is an all-in call at a token price, and
+    // an all-in call at a true price under 0.15 is now a token in an Omaha high tournament (HorseTokenCallPrice.ts,
+    // tokenCallIsATokenOfPotAndStack).
+    '%s %s: a tournament all-in call at a token price is on the curve (2026-12-28): fold to call only',
+    (variant, hole) => {
+      const fx = derived(variant, hole, (fixture) => {
+        fixture.fmt = 'tour';
+        for (const a of fixture.actions) {
+          const node = a.publicNode as unknown as Record<string, unknown> | undefined;
+          if (node) node.mode = 'tournament';
+        }
+      });
+      const on = kindsBySeed(fx);
+      const off = kindsBySeed(fx, OFF);
+      expect(on.length).toBe(off.length);
+      let differing = 0;
+      on.forEach((profile, i) => {
+        // the all-in call is the one answer the OFF arm gives here besides the fold
+        const calls = new Set(off[i].filter((k) => k !== 'fold'));
+        expect(calls.size).toBe(1);
+        const [theCall] = [...calls];
+        let changed = false;
+        profile.forEach((kind, seed) => {
+          // per profile and seed: the OFF answer, or a fold turned into the all-in call; never anything else
+          if (kind === off[i][seed]) return;
+          expect([off[i][seed], kind]).toEqual(['fold', theCall]);
+          changed = true;
+        });
+        if (changed) differing++;
+      });
+      expect(differing).toBeGreaterThan(0);
+    }
+  );
 });

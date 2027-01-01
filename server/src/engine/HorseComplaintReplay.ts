@@ -33,13 +33,21 @@
 import { HorseLogic, type HorseGameStateV2, type HorseProfileMods } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { restoreFastRandom, seedFastRandom } from './HorseEval.js';
+import { seedHorseBetSizeRandom } from './horsePublicBetSize.js';
 import { harnessStreamSeedFor } from './harnessStreamSeed.js';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HORSE_HYBRID_PROFILES } from './HorseHybridProfile.js';
 import { omahaCallClass } from './HorseOmahaBigBetCalls.js';
 import type { ActionType, Card, CardRank, CardSuit, HorseStyle, SeatPlayer } from '../types.js';
-import { RANKS as DECK_RANKS, SUITS as DECK_SUITS } from './PokerEngine.js';
+import {
+  RANKS as DECK_RANKS,
+  SUITS as DECK_SUITS,
+  calculateContestablePot,
+  calculatePots,
+} from './PokerEngine.js';
+import { horseVariantRulesFor } from './VariantRules.js';
 import type { HorsePublicDeductions } from './HorsePublicDeductions.js';
+import { TOURNAMENT_CONTEXT_INCOMPLETE } from './HorseTournamentPreflop.js';
 import {
   publicMemoryDomainIsValid,
   type HorsePublicMemoryDomain,
@@ -323,6 +331,9 @@ export function isLiveActionHistoryAction(action: string): boolean {
 /** The recorded tournament format, when the snapshot captured one. */
 function replayFormat(pn: ComplaintPublicNode): 'mtt' | 'spin' | 'sng' | 'hu_sng' | undefined {
   if (pn.mode !== 'tournament') return undefined;
+  // Live names the event's own structure only under a complete context; otherwise the seat shape decides, and three
+  // or more dealt in is never a heads-up table.
+  if (replayedIncompleteTournamentMarks(pn) && pn.seats.length > 2) return 'mtt';
   const f = (pn.tournamentStage as { format?: unknown } | null | undefined)?.format;
   return f === 'mtt' || f === 'spin' || f === 'sng' || f === 'hu_sng' ? f : undefined;
 }
@@ -378,6 +389,87 @@ function validBountyNumbers(b: Record<string, unknown> | null | undefined): bool
 export function recordedBountyEvent(pn: ComplaintPublicNode | undefined): boolean {
   const ts = pn?.tournamentStage as Record<string, unknown> | null | undefined;
   return !!ts && (ts.isPko === true || ts.isBounty === true || ts.isMysteryBounty === true);
+}
+
+/**
+ * THE MARKS THE LIVE ENGINE PUTS ON A TOURNAMENT CONTEXT IT CANNOT VOUCH FOR (2026-12-28, PLO lead-28 bbcall3;
+ * docs/horse-root-causes.d/a-replayed-tournament-context-carried-no-incomplete-mark.md). A live decision always reads
+ * schemaVersion 1 with contextStatus and contextIssues (ServerTableEngineTurns.horseTournamentContext), and every
+ * trusted reader stands aside unless the status is 'complete'. The stored stage says the same in other words: status
+ * 'unavailable' with a reason. Copied as it was, it carried none of the live marks, so a replayed decision read a
+ * context the live one was refused. Two sources, as live:
+ *  - the feed: a stage that was not captured (the reason, the issues, and the declared provisional facts, the
+ *    satellite flag among them, which live sends beside the incomplete status);
+ *  - the table: a button seat nobody was dealt in on. Live refuses that context although the stage itself was captured.
+ * Null: nothing refuses the context. A fact the record does not hold stays absent; it is never made up.
+ * everyReplayedTournamentContextCarriesTheLiveMarks.law.test.ts holds this to the real engine's projection.
+ */
+export function replayedIncompleteTournamentMarks(
+  pn: Pick<ComplaintPublicNode, 'dealerSeat' | 'seats' | 'tournamentStage'>
+): Record<string, unknown> | null {
+  const ts = pn.tournamentStage;
+  if (!ts) return null;
+  const issues: string[] = [];
+  let status: 'incomplete' | 'warming' | 'stale' = 'incomplete';
+  if (ts.status === 'unavailable') {
+    const named = Array.isArray(ts.issues)
+      ? (ts.issues as unknown[]).filter((i): i is string => typeof i === 'string')
+      : [];
+    issues.push(...(named.length > 0 ? named : [String(ts.reason ?? 'context_missing')]));
+    if (ts.reason === 'context_warming') status = 'warming';
+    else if (ts.reason === 'context_stale') status = 'stale';
+  }
+  const dealt = pn.seats.map((row) => row[0]);
+  if (!dealt.includes(pn.dealerSeat)) {
+    const canBeEmpty =
+      Number.isSafeInteger(pn.dealerSeat) && pn.dealerSeat >= 1 && pn.dealerSeat <= 10;
+    issues.push(
+      canBeEmpty && dealt.length > 2 ? 'dead_button_atlas_unsupported' : 'dealer_seat_missing'
+    );
+  }
+  if (issues.length === 0) return null;
+  const provisional = (ts.status === 'unavailable' ? ts.provisional : null) as Record<
+    string,
+    unknown
+  > | null;
+  return {
+    ...(provisional ?? {}),
+    schemaVersion: 1,
+    contextStatus: status,
+    contextIssues: [TOURNAMENT_CONTEXT_INCOMPLETE, ...issues],
+  };
+}
+
+/** Whether the replayed state knows which dealt players sat out: from the decision's record, or not at all. */
+export type ReplaySitOuts = 'recorded' | 'not_recorded';
+
+/**
+ * THE CHIP FIELDS A LIVE TOURNAMENT DECISION IS HANDED AND THE STORED NODE DOES NOT KEEP (2026-12-28, PLO lead-28
+ * bbcall3; docs/horse-root-causes.d/a-replayed-tournament-decision-had-no-pots.md): `pots`, `contestablePot` and
+ * `variantRules`. The prize arbiter runs only on a state with pots, so without them no replayed tournament decision
+ * reached it. All three are the engine's own functions of the public seats (side pots included), as the table sends
+ * them (HandController computeLivePots, getContestablePotForCall). The pots name the seats' ids: whoever renames the
+ * ids makes them again on the new ones (ReplayOpponentMemory.withSeatIds).
+ */
+export function replayedChipFields(
+  players: readonly SeatPlayer[],
+  decidingUserId: string,
+  toCall: unknown,
+  variant: string | null | undefined
+): {
+  pots: ReturnType<typeof calculatePots>;
+  contestablePot: number;
+  variantRules: ReturnType<typeof horseVariantRulesFor>;
+} {
+  const seats = [...players];
+  return {
+    pots: calculatePots(seats).map((pot) => ({
+      ...pot,
+      eligiblePlayers: [...pot.eligiblePlayers],
+    })),
+    contestablePot: calculateContestablePot(seats, decidingUserId, Number(toCall) || 0),
+    variantRules: horseVariantRulesFor(variant),
+  };
 }
 
 /** Retained public state at `node`, with history strictly before it.
@@ -557,11 +649,15 @@ export function stateAt(
         isFullRaise: a.isFullRaise === true,
         ...(a.dead ? { dead: true } : {}),
       })),
+    ...(pn.mode === 'tournament'
+      ? replayedChipFields(players, heroRow.user_id, pn.toCall, pn.variant ?? hand.variant)
+      : {}),
     ...(pn.mode === 'tournament' && ts
       ? {
           tournament: {
             ...tsWithoutBounty,
             ...bountyFields,
+            ...(replayedIncompleteTournamentMarks(pn) ?? {}),
             currentBigBlind: pn.bigBlind,
             currentSmallBlind: pn.smallBlind,
             currentAnte: pn.ante ?? 0,
@@ -571,7 +667,10 @@ export function stateAt(
         }
       : {}),
   } as unknown as HorseGameStateV2;
-  return { hero, gs, pn, bounty };
+  // Who sat out: the stored node does not say it, only a decision record does (ReplayLiveDecisionInputs
+  // .withRecordedTournamentContext marks them and says 'recorded'). Without one the state says that it is not known.
+  const sitOuts: ReplaySitOuts = 'not_recorded';
+  return { hero, gs, pn, bounty, sitOuts };
 }
 
 /** fold / check / call / raise / jam. An all-in that cannot raise is a call. */
@@ -691,7 +790,11 @@ export function replayAt(
   };
   const nodeKey = replayNodeKey(st);
   for (const seed of seeds) {
-    seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
+    const stream = harnessStreamSeedFor(seeds, nodeKey, seed);
+    seedFastRandom(stream);
+    // the size stream is the operating system's at load: unseeded, a rule that draws from it (omahaBetSizeByPublicState)
+    // answered the same job differently on every run. Its seed is derived as the cross-build replay derives it.
+    seedHorseBetSizeRandom((stream ^ 0x5bd1e995) >>> 0);
     HorseMind.reset();
     drainFires();
     const d = HorseLogic.decide(st.hero, st.gs, profile.style, profile.mods, {

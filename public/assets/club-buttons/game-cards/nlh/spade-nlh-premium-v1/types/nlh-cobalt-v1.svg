@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 214 174" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#164780"/><stop offset="1" stop-color="#06182e"/></linearGradient>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#147dfa"/><stop offset=".52" stop-color="#074eb5"/><stop offset="1" stop-color="#062e77"/></linearGradient>
+  </defs>
+  <text x="107" y="106" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="64">NLH</text>
+</svg>

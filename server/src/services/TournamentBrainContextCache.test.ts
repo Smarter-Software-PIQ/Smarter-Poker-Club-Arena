@@ -620,7 +620,12 @@ describe('TournamentBrainContext lifecycle cache', () => {
       stacks: [2500, 1500],
       stackByUser: { 'horse-1': 1500, 'horse-2': 2500 },
       reloadsByUser: { 'horse-1': 0, 'horse-2': 0, 'recovery-pending': 1 },
+      // the loader's own count of open offers rides on the context (data only): the missing stack is that offer
+      pendingRecoveryPlayers: 1,
     });
+    expect(snapshot.context!.playersLeft - snapshot.context!.stacks.length).toBe(
+      snapshot.context!.pendingRecoveryPlayers
+    );
     expect(snapshot.context?.stackByUser).not.toHaveProperty('recovery-pending');
     expect(snapshot.contextProvenance.source?.contextStatus).toBe('incomplete');
     expect(snapshot.contextProvenance.source?.mttFormatContract).toBe('mtt-v1');

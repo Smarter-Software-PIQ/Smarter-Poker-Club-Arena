@@ -16,6 +16,8 @@ interface CreditRequestWidgetProps {
   userId: string;
   clubId: string;
   approverUserId?: string;
+  /** The viewer owns this club: nobody is above them to ask. */
+  ownsClub?: boolean;
   canRequest: boolean;
   /** Presentation only: the server rechecks current club-manager authority. */
   canReview: boolean;
@@ -108,6 +110,7 @@ function CreditRequestsForScope({
   userId,
   clubId,
   approverUserId,
+  ownsClub = false,
   canRequest,
   canReview,
   currentCreditLimit,
@@ -299,7 +302,11 @@ function CreditRequestsForScope({
         </button>
       )}
       {canRequest && !approverUserId && (
-        <p>A Credit Request Recipient Could Not Be Verified For This Club.</p>
+        <p>
+          {ownsClub
+            ? 'You Own This Club, So Credit Requests Come To You.'
+            : 'A Credit Request Recipient Could Not Be Verified For This Club.'}
+        </p>
       )}
       {showRequestForm && (
         <div className="request-form">

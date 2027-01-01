@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  settledMissionCards,
+  missionFrameHasPaint,
   missionFrameCoordinateRoundoff,
   missionFrameEdgeIsContinuous,
 } from './e2e/support/missionFrameGeometry';
@@ -48,4 +50,55 @@ describe('mission frame geometry keeps its one CSS pixel contract', () => {
       ).toBe(false);
     }
   });
+});
+
+describe('mission perimeter paint', () => {
+  const stroke = ' 0px 0px 0px 1px inset';
+  const vip = {
+    vip: true,
+    visible: true,
+    radius: '14px',
+    railLayers: 0,
+    shadow: 'color(srgb 0.8 0.4 0.2)' + stroke,
+  };
+  it.each(['rgb(220, 180, 0)', 'rgba(184, 196, 201, 0.35)', 'color(srgb 0.8 0.4 0.2)'])(
+    'accepts a visible VIP stroke in %s',
+    (color) => {
+      expect(missionFrameHasPaint({ ...vip, shadow: color + stroke })).toBe(true);
+    }
+  );
+  it.each([
+    { visible: false },
+    { radius: '14px 0px' },
+    { shadow: 'none' },
+    { shadow: 'rgba(0, 0, 0, 0)' + stroke },
+    { shadow: 'color(srgb 1 1 1 / 0)' + stroke },
+    { shadow: vip.shadow.replace('1px', '2px') },
+    { shadow: vip.shadow.replace(' inset', '') },
+    { railLayers: 6 },
+  ])('rejects an invalid VIP frame %j', (change) => {
+    expect(missionFrameHasPaint({ ...vip, ...change })).toBe(false);
+  });
+  it('still requires all six visible rails for chamfered cards', () => {
+    const bevel = { ...vip, vip: false, railLayers: 6, shadow: 'none' };
+    expect(missionFrameHasPaint(bevel)).toBe(true);
+    expect(missionFrameHasPaint({ ...bevel, railLayers: 5 })).toBe(false);
+    expect(missionFrameHasPaint({ ...bevel, visible: false })).toBe(false);
+    expect(missionFrameHasPaint({ ...vip, vip: false })).toBe(false);
+  });
+});
+
+it('waits for the last staggered wrapper and rejects hidden or disappearing cards', () => {
+  const card = (opacity: string, visible = true) =>
+    ({ parentElement: { opacity }, checkVisibility: () => visible }) as unknown as Element;
+  vi.stubGlobal('getComputedStyle', (wrapper: Element) => wrapper);
+  try {
+    expect(settledMissionCards([card('1'), card('0')])).toBe(1);
+    expect(settledMissionCards([card('1'), card('0.99')])).toBe(1);
+    expect(settledMissionCards([card('1'), card('1', false)])).toBe(1);
+    expect(settledMissionCards([])).toBe(0);
+    expect(settledMissionCards([card('1'), card('1')])).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

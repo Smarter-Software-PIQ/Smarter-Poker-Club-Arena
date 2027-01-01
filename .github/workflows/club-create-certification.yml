@@ -176,6 +176,12 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: |
+          # Checkout The Exact Published Revision above can restore an older
+          # published SHA predating current Ubuntu mirror/third-party repo
+          # hardening. Restore main's shared apt entry point and mirror list
+          # before installing system browser dependencies.
+          git fetch --no-tags --quiet origin "+refs/heads/${{ github.event.repository.default_branch }}:refs/remotes/origin/${{ github.event.repository.default_branch }}" 2>/dev/null || true
+          git checkout "refs/remotes/origin/${{ github.event.repository.default_branch }}" -- scripts/ci/ubuntu-apt.sh scripts/ci/ubuntu-apt-mirror.py scripts/ci/ubuntu-apt-mirrors.txt 2>/dev/null || true
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
       - name: Wait For This Exact Revision On Both Public Endpoints
         id: live
@@ -327,7 +333,7 @@ jobs:
   # passing run that covers it closes it. One failed run stays a red check.
   # Rules: scripts/ci/certification-failure-streak.mjs; route:
   # scripts/ci/record-post-deploy-verdict.mjs; pinned by
-  # tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.test.ts.
+  # tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.law.test.ts.
   certification-verdict:
     needs: [certify]
     if: ${{ always() && needs.certify.result != 'skipped' && needs.certify.outputs.superseded != 'true' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}

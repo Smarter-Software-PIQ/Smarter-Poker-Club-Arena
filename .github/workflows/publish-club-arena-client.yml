@@ -17,6 +17,9 @@ on:
       tests_proven:
         required: true
         type: string
+      proven_head:
+        required: false
+        type: string
       selection_base:
         required: true
         type: string
@@ -33,6 +36,7 @@ jobs:
       superseded: ${{ steps.newer.outputs.superseded }}
     steps:
       - name: Checkout the exact selected protected client source
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
@@ -64,6 +68,7 @@ jobs:
       - name: Recheck the original exact publication after target admission
         id: proof
         env:
+          PROVEN_CLIENT_HEAD: ${{ inputs.tests_proven == 'true' && inputs.proven_head || '' }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/publisher-client-singleflight.mjs "${{ inputs.target_sha }}" "${{ inputs.selection_base }}"
       - name: Preserve immutable selected qualification inputs
@@ -91,7 +96,16 @@ jobs:
     # Runs unless this exact TREE already passed the same suite on the pull
     # request head. See "Has this exact tree already passed" above - it compares
     # tree hashes, not merge lineage, and fails closed.
-    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true'
+    #
+    # NOTHING SHIPS, NOTHING IS TESTED HERE (2026-12-26). When admission proved
+    # that players keep the client they have (publish 'false': an engine,
+    # database or docs merge), no bundle waits for these sixteen machines. 11 of
+    # 48 runs measured used them anyway, and three such merges in nine minutes
+    # queued 48 machines in front of the next real publication. The next one
+    # still tests this commit: scripts/ci/publisher-ui-selection-base.mjs moves
+    # its base only to a run whose sixteen shards all passed.
+    # Law: tests/a-run-that-ships-nothing-tests-nothing.law.test.ts
+    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true' && inputs.publish != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -145,6 +159,9 @@ jobs:
           fi
 
       - name: Checkout Club Arena at the publish target
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
@@ -152,6 +169,27 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      # A download that hangs or drops gets one fresh try (2026-12-25: one held the
+      # production lock for its whole 25 minutes). A second failure stops the job.
+      # Law: tests/a-hung-checkout-never-holds-publishing.law.test.ts
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -230,6 +268,9 @@ jobs:
       # in publish-needed. The bundle this job builds IS what production gets,
       # so this checkout is the one that decides whether a queued commit ships.
       - name: Checkout Club Arena at the publish target
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
@@ -243,6 +284,27 @@ jobs:
           # for on every run and never read.
           filter: blob:none
 
+      # A download that hangs or drops gets one fresh try (2026-12-25: one held the
+      # production lock for its whole 25 minutes). A second failure stops the job.
+      # Law: tests/a-hung-checkout-never-holds-publishing.law.test.ts
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       # STAGE MARKERS REMOVED (2026-08-21).
       #
       # Three steps here used to `git push HEAD:refs/heads/ci-marker/<sha>-*`
@@ -546,6 +608,7 @@ jobs:
           fi
 
       - name: Checkout exact selected protected source
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
@@ -595,11 +658,12 @@ jobs:
       needs.build-and-store.outputs.superseded != 'true' &&
       inputs.component == 'client' &&
       (needs.client-tests.result == 'success' ||
-       (needs.client-tests.result == 'skipped' && inputs.tests_proven == 'true')) &&
+       (needs.client-tests.result == 'skipped' && (inputs.tests_proven == 'true' || inputs.publish == 'false'))) &&
       (inputs.publish == 'false' || needs.build-and-store.result == 'success')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     concurrency:
       group: publish-club-arena-production
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read

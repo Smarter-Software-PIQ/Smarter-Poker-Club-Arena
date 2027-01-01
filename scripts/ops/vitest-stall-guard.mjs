@@ -94,6 +94,18 @@ export function injectVitestTimeouts(command, args, options = {}) {
 }
 
 /**
+ * THE GUARD JUDGES BY OUTPUT, SO THERE MUST BE OUTPUT (2026-12-25). Vitest 4.1
+ * sees that an AI agent started it (AI_AGENT, CLAUDECODE) and picks a reporter
+ * that prints nothing for a file that passes. A healthy push with more than
+ * four minutes of tests then looked exactly like a hung one: it was killed,
+ * naming no file, and the agent was told to repair a test that was fine.
+ */
+export function injectVisibleReporter(command, args) {
+  if (!isVitestBinary(command) || hasFlag(args, ['--reporter', '--reporters'])) return [...args];
+  return [...args, '--reporter=default'];
+}
+
+/**
  * Tracks Vitest test-file progress from streamed stdout/stderr lines so a stall
  * diagnostic can name the exact hung test file(s).
  */
@@ -250,11 +262,7 @@ export function filterLiveNonZombiePids(pids) {
   return live;
 }
 
-export async function terminateProcessTree(
-  rootPid,
-  graceMs = DEFAULT_KILL_GRACE_MS,
-  options = {}
-) {
+export async function terminateProcessTree(rootPid, graceMs = DEFAULT_KILL_GRACE_MS, options = {}) {
   if (!Number.isInteger(rootPid) || rootPid <= 1) return;
   const useProcessGroup = options.useProcessGroup !== false;
   const tracked = new Set(collectDescendantPids(rootPid));
@@ -369,7 +377,7 @@ export function runWithStallGuard({
   stdout = process.stdout,
   stderr = process.stderr,
 }) {
-  const effectiveArgs = injectVitestTimeouts(command, args, {
+  const effectiveArgs = injectVitestTimeouts(command, injectVisibleReporter(command, args), {
     env,
     teardownTimeoutMs,
     testTimeoutMs,

@@ -1,9 +1,10 @@
 import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { ScheduleRefusalNotice } from '../components/tournament/ScheduleRefusalNotice';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
-import { payoutSharePercent } from '../utils/tournamentPrizeFunding';
+import { payoutSharePercent, wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import type { FollowTournamentPlayer } from '../utils/followTournamentPlayer';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -35,10 +36,8 @@ import {
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../server/src/tournament/tournamentUnit';
 import type { Tournament } from '../types/database.types';
-import {
-  ClubScheduleArtwork,
-  MttArtworkEditButton,
-} from '../components/tournament/MttArtworkEditor';
+import { MttArtworkEditButton } from '../components/tournament/MttArtworkEditor';
+import { RecurringSchedules } from '../components/tournament/RecurringSchedules';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import './TournamentPage.css';
 import '../components/ops/ArenaOps.css';
@@ -116,6 +115,7 @@ import { InviteLinkIcon } from '../components/table/TableMenuIcons';
 import { uuid } from '../utils/uuid';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
 import { featuredNow, hasStarted } from '../lib/featuredOnItsDay';
+import { compareTournamentLobbyRow } from './tournament/tournamentLobbyOrder';
 
 type TournFilter = 'all' | 'freeroll' | 'micro' | 'highroller';
 
@@ -271,6 +271,7 @@ export default function TournamentPage() {
   const membershipRevision = useRef(0);
   const [isOwner, setIsOwner] = useState(false);
   const [isInUnion, setIsInUnion] = useState(false);
+  const [scheduleChange, setScheduleChange] = useState<string | null>(null);
   const [canRebuyNow, setCanRebuyNow] = useState(false);
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
@@ -989,7 +990,7 @@ export default function TournamentPage() {
               .select(
                 'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
                   extra +
-                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+                  ', bounty_pool, total_rake, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
               )
               .eq('id', id)
               .maybeSingle()
@@ -1122,7 +1123,9 @@ export default function TournamentPage() {
                     toastRef.current.info(
                       data?.rebuysOpen === true
                         ? 'Late Registration Closed. Rebuys Are Still Open'
-                        : 'Late registration closed'
+                        : data?.rebuysClosed === true
+                          ? 'Rebuys Are Now Closed'
+                          : 'Late registration closed'
                     );
                   setSelectedTournament((current) =>
                     current?.id === selectedTournament.id ? updated : current
@@ -1317,13 +1320,18 @@ export default function TournamentPage() {
       })),
     [tournaments]
   );
-  const sortedTournaments = useMemo(
-    () =>
-      [...filteredTournaments].sort(
-        (a, b) => Number(featuredToday.has(b)) - Number(featuredToday.has(a))
-      ),
-    [filteredTournaments, featuredToday]
-  );
+  const sortedTournaments = useMemo(() => {
+    const now = Date.now();
+    const toOrderRow = (t: (typeof filteredTournaments)[number]) => ({
+      ...(t as any),
+      isPinned: featuredToday.has(t),
+      status: String((t as any).status ?? ''),
+      startTime: String((t as any).start_time ?? ''),
+    });
+    return [...filteredTournaments].sort((a, b) =>
+      compareTournamentLobbyRow(toOrderRow(a), toOrderRow(b), now)
+    );
+  }, [filteredTournaments, featuredToday]);
 
   // ─── Countdown Timer Hook (Initiative 2) ───────────────────────────
   const [countdownStr, setCountdownStr] = useState<Record<string, string>>({});
@@ -1769,6 +1777,8 @@ export default function TournamentPage() {
           ))}
         </nav>
 
+        {isOwner && clubId && <ScheduleRefusalNotice clubId={clubId} refreshKey={scheduleChange} />}
+
         {isOwner && !isInUnion && clubId && (
           <MttBrandingStudio
             key={'studio' + clubId}
@@ -1788,7 +1798,18 @@ export default function TournamentPage() {
             }}
           />
         )}
-        {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
+        {isOwner && !isInUnion && clubId && (
+          <RecurringSchedules
+            key={clubId}
+            kind="club"
+            ownerId={clubId}
+            onChanged={setScheduleChange}
+            onRemoved={(ids) => {
+              setTournaments((rows) => rows.filter((row) => !ids.includes(row.id)));
+              setSelectedTournament((row) => (row && ids.includes(row.id) ? null : row));
+            }}
+          />
+        )}
         {isOwner && !isInUnion && (
           <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">
             <button type="button" className="tourn-word" onClick={() => setShowCreateModal(true)}>
@@ -1847,7 +1868,7 @@ export default function TournamentPage() {
                 <div className="tourn-row arena-ledger-row">
                   <span className="sc-label">Prize Pool</span>
                   <span className="tourn-value tourn-value--gold">
-                    {compactChips(tourn.prize_pool)}
+                    {compactChips(wholePrizePool(tourn.prize_pool))}
                   </span>
                 </div>
                 {tourn.status === 'REGISTERING' && tournamentStartsWhenFull(tourn) ? (
@@ -1928,7 +1949,7 @@ export default function TournamentPage() {
             <div className="tourn-row arena-ledger-row">
               <span className="sc-label">Prize Pool</span>
               <span className="tourn-value tourn-value--gold">
-                {compactChips(selectedTournament.prize_pool)}
+                {compactChips(wholePrizePool(selectedTournament.prize_pool))}
               </span>
             </div>
 
@@ -2137,7 +2158,7 @@ export default function TournamentPage() {
                     )}
                     <RankingTab
                       tournament={selectedTournament}
-                      entries={liveEntries}
+                      entries={liveEntries.filter((entry) => !entry.unlisted)}
                       tables={rankingTables}
                       blindLevels={rankingBlindLevels}
                       currentUserId={user?.id}
@@ -2249,10 +2270,8 @@ export default function TournamentPage() {
                   <span className="tourn-value tourn-value--muted">
                     {payoutSharePercent(payout.percentage, selectedPayouts)}%
                   </span>
-                  {/* Whole chips. This printed `Math.trunc(x * 100) / 100`,
-                      a decimal, on a forward-facing page. */}
                   <span className="tourn-value">
-                    {amount === null ? '-' : compactChips(amount)}
+                    {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                   </span>
                 </div>
               );
@@ -2298,7 +2317,7 @@ export default function TournamentPage() {
                     <div key={i} className="tourn-row arena-ledger-row">
                       <span className="sc-label">{ordinal(p.place)}</span>
                       <span className="tourn-value tourn-value--gold">
-                        {amount === null ? '-' : compactChips(amount)}
+                        {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                       </span>
                     </div>
                   );

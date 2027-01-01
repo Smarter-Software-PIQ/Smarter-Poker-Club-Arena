@@ -289,20 +289,6 @@ function MembershipCard({
               {pokerAlias}
             </strong>
           </span>
-          {onCopyPlayerId && playerId != null && (
-            <button type="button" aria-label="Copy Player ID" onClick={onCopyPlayerId}>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <rect x="8" y="8" width="14" height="14" rx="1" />
-                <path d="M5 16H2V2h14v3" />
-              </svg>
-            </button>
-          )}
         </div>
         <MembershipId label="Club" value={clubId} copy={onCopyClubId} />
         <MembershipId

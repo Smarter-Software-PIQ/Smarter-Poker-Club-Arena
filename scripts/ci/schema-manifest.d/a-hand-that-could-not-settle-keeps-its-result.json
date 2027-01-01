@@ -1,0 +1,5 @@
+{
+  "_owner": "fix/pa25-d-voided-hand-record",
+  "_comment": "Migration 20261225163623: the engine hands over the result of a finished Lightning hand it could not settle. Stored in smarter_private.lightning_unsettled_hands, which no role reads.",
+  "functions": ["fn_lightning_keep_unsettled_hand"]
+}

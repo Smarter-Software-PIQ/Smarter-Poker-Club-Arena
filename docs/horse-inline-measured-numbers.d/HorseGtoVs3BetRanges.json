@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseGtoVs3BetRanges.ts",
+  "rules": {
+    "V73_EQUITY_MULTIPLIER": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

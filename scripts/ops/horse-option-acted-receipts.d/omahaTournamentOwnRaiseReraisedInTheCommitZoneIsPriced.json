@@ -1,0 +1,16 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (do not edit by hand)",
+  "option": "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_commit_zone_reraise_price_error",
+      "omaha_commit_zone_reraise_priced_changed",
+      "omaha_commit_zone_reraise_priced_seen"
+    ],
+    "prefixes": ["omaha_commit_zone_reraise_priced_changed"],
+    "unlessOn": []
+  }
+}

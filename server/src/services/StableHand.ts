@@ -1372,24 +1372,6 @@ export function mttBulletsAllowed(opts: {
   return Math.min(MTT_PAID_BULLET_CAP, 1 + 2);
 }
 
-/** Section 10. An add-on is taken whenever the horse is alive, the event has
- *  one, and the fee is payable. The only legal skips are enumerated. */
-export type AddOnSkip = 'busted' | 'cannot_pay' | 'no_addon' | 'late_reg_window_closed';
-
-export function addOnDecision(opts: {
-  alive: boolean;
-  hasAddOn: boolean;
-  fee: number;
-  available: number;
-  lateRegWindowOpen: boolean;
-}): { take: boolean; skip?: AddOnSkip } {
-  if (!opts.alive) return { take: false, skip: 'busted' };
-  if (!opts.hasAddOn) return { take: false, skip: 'no_addon' };
-  if (!opts.lateRegWindowOpen) return { take: false, skip: 'late_reg_window_closed' };
-  if (opts.fee > opts.available) return { take: false, skip: 'cannot_pay' };
-  return { take: true };
-}
-
 /** Late-reg timing by persona, as a fraction of the late-reg window. */
 export function lateRegFraction(persona: MttPersona): number {
   if (persona === 'mtt_grinder') return 0.05;

@@ -26,10 +26,12 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
 const C = 'c'.repeat(40);
-const st = (state: string, description = '', target_url = '') => ({
+const NOW = Date.parse('2026-12-26T17:41:38Z');
+const st = (state: string, description = '', target_url = '', created_at?: string) => ({
   state,
   description,
   target_url,
+  created_at,
 });
 
 describe('a Backup certification refusal is raised, and closed by a later certification', () => {
@@ -47,6 +49,7 @@ describe('a Backup certification refusal is raised, and closed by a later certif
       { sha: C, status: st('success') },
     ]);
     expect(d.pass).toBeNull();
+    // C's certificate carries no time, so it is not known to be fresh: B is raised too.
     expect(d.raise.map((r: any) => r.sha)).toEqual([A, B]);
     expect(d.raise[0].detail).toBe(
       'failure: check_lightning_eviction_invariants: 16 stranded anchors (https://x/run/1)'
@@ -61,15 +64,43 @@ describe('a Backup certification refusal is raised, and closed by a later certif
       ])
     ).toEqual({
       raise: [],
+      unsettled: [],
       pass: C,
     });
+  });
+  it('a run that tested nothing is not a refusal while a fresh certificate is ready (alert 464172)', () => {
+    const rows = (certifiedAt: string) => [
+      { sha: A, status: st('error', 'Backup Engine reached no verdict: it tested nothing.') },
+      { sha: C, status: st('success', '', '', certifiedAt) },
+    ];
+    const ready = decide(rows('2026-12-26T17:18:09Z'), NOW);
+    expect(ready.raise).toEqual([]);
+    expect(ready.unsettled.map((u: any) => u.sha)).toEqual([A]);
+    expect(ready.pass).toBe(C);
+    // Nothing certified within one cycle: the next cutover is at risk, so it is raised.
+    expect(decide(rows('2026-12-26T14:00:00Z'), NOW).raise.map((r: any) => r.sha)).toEqual([A]);
+    expect(decide(rows('not a time'), NOW).raise).toHaveLength(1);
+    expect(decide([rows('')[0]], NOW).raise).toHaveLength(1);
+  });
+  it('a real refusal is raised however fresh the last certificate is', () => {
+    const d = decide(
+      [
+        { sha: A, status: st('failure', 'swap rehearsal failed') },
+        { sha: B, status: st('error', 'no verdict') },
+        { sha: C, status: st('success', '', '', '2026-12-26T17:18:09Z') },
+      ],
+      NOW
+    );
+    expect(d.raise.map((r: any) => r.sha)).toEqual([A]);
+    expect(d.unsettled.map((u: any) => u.sha)).toEqual([B]);
+    expect(d.pass).toBeNull();
   });
   it('never revisits a refusal older than a certified candidate (no churn)', () => {
     const d = decide([
       { sha: C, status: st('success') },
       { sha: A, status: st('failure', 'old') },
     ]);
-    expect(d).toEqual({ raise: [], pass: C });
+    expect(d).toEqual({ raise: [], unsettled: [], pass: C });
   });
   it('keeps the detail to one line of 500 characters', () => {
     const d = decide([{ sha: A, status: st('failure', `x\ny${'z'.repeat(900)}`) }]);
@@ -158,6 +189,11 @@ describe("the afternoon rehearsal runs on tonight's build at 3 PM Chicago and re
   });
   it('the pull-request workflow keeps its own shape (the afternoon is its own file)', () => {
     const pr = yamlParse(read('.github/workflows/window-migrations-install-before-merge.yml'));
-    expect(Object.keys(pr.on)).toEqual(['pull_request_target', 'workflow_dispatch']);
+    // workflow_run (2026-12-31): a queued merge group, answered by main's copy; still no schedule here.
+    expect(Object.keys(pr.on)).toEqual([
+      'pull_request_target',
+      'workflow_dispatch',
+      'workflow_run',
+    ]);
   });
 });

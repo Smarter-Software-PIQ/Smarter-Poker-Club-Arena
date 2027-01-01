@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ClubBottomNav from '../../src/components/club/ClubBottomNav';
@@ -232,7 +232,7 @@ describe('ClubBottomNav approved footer contract', () => {
   it('uses real top-level fallbacks when no club can be resolved', async () => {
     await renderAt('/stats');
 
-    expect(hrefs()).toEqual(['/clubs', '/players', '/cashier', '/clubs', '/stats']);
+    expect(hrefs()).toEqual(['/clubs', '/cashier', '/clubs', '/stats']);
     expect(hrefs().some((href) => href?.includes('/clubs//'))).toBe(false);
   });
 
@@ -253,11 +253,11 @@ describe('ClubBottomNav approved footer contract', () => {
    * PLAYER ACCOUNTS DONT SEE THE DATA BUTTON OR PAGES."
    */
   describe('the Data door is for the owner, admins and agents', () => {
-    it('a player gets five doors on the member art, and no Data', async () => {
+    it('a player gets four doors on the member art, and no Data', async () => {
       scopeState.scope = null;
       await renderAt(`/clubs/${CLUB}/members`, CLUB);
 
-      expect(labels()).toEqual(['Diamond Spins', 'Players', 'Cashier', 'Game Lobby', 'Stats']);
+      expect(labels()).toEqual(['Diamond Spins', 'Cashier', 'Game Lobby', 'Stats']);
       expect(hrefs().some((href) => href?.endsWith('/data'))).toBe(false);
       const art = screen
         .getAllByRole('presentation')
@@ -277,12 +277,16 @@ describe('ClubBottomNav approved footer contract', () => {
       expect(hrefs()).toContain(`/clubs/${CLUB}/data`);
     });
 
-    it('asks once per account and club, then remembers', async () => {
+    /* UPDATED 2026-12-24: the remembered answer paints the footer at once (no
+       flicker on the next page), and the database is asked again so a role
+       change reaches the footer without closing the app. */
+    it('paints the remembered door at once, then asks the database again', async () => {
       const first = await renderAt(`/clubs/${CLUB}/members`, CLUB);
       first.unmount();
       await renderAt(`/clubs/${CLUB}/cashier`, CLUB);
 
-      expect(scopeState.calls).toBe(1);
+      expect(labels()).toEqual(LABELS);
+      await waitFor(() => expect(scopeState.calls).toBe(2));
       expect(labels()).toEqual(LABELS);
     });
   });

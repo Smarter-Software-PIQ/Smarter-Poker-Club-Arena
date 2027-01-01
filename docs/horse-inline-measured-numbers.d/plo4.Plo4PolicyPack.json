@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/plo4/Plo4PolicyPack.ts",
+  "rules": {
+    "PLO4_POLICY_PACK": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

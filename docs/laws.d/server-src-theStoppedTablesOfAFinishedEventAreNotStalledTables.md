@@ -1,0 +1,3 @@
+# server/src/theStoppedTablesOfAFinishedEventAreNotStalledTables.law.test.ts
+
+A table engine that is not running, under a manager whose finish or cancellation is committed, reports no dealable seat in the liveness snapshot, so the stopped tables of an event that is over are never counted as stalled (poker_stalled_tables, the fleet stall maximum, the liveness verdict, the deal-rate list); the stopped table of an event that is still RUNNING keeps counting, an ended event stays in the not-running gauges, and the committed-cancellation latch is set once from the settled closure receipt and never cleared.

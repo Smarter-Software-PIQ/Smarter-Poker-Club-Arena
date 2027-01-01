@@ -94,7 +94,7 @@ export function DiamondSceneHealth() {
               {/* Under 45 a second while moving is visibly rough on a phone. */}
               <div
                 className="admin-stat-value"
-                style={{ color: fps == null ? undefined : fps >= 45 ? '#31A24C' : '#F7C52A' }}
+                style={{ color: fps == null ? undefined : fps >= 45 ? '#31A24C' : '#ff8a93' }}
               >
                 {fps == null ? '-' : `${Math.round(fps)} FPS`}
               </div>

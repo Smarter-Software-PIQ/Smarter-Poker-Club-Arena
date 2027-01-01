@@ -18,7 +18,7 @@
  *
  *   - the frame is same-origin and talks to nobody: no postMessage, no
  *     window.parent, no sandbox that would make it a foreign origin;
- *   - it is the only <iframe> element in the app;
+ *   - only the separate Micro Tasks drawer may host a sandboxed task (2026-12-26);
  *   - a swipe that starts on the hub page still moves the strip;
  *   - the frame heading back into /hub/club-arena converts the tab in place
  *     rather than booting a second Club Arena inside the first;
@@ -51,8 +51,8 @@ const walk = (dir: string, out: string[] = []): string[] => {
   return out;
 };
 
-describe('the hub frame is the one sanctioned iframe, and it talks to nobody', () => {
-  it('is the only <iframe> element in src/', () => {
+describe('the hub and task frames stay isolated', () => {
+  it('is the only file rendering an iframe in src/', () => {
     const offenders = walk(join(ROOT, 'src'))
       .filter((p) => /<iframe\b/.test(readFileSync(p, 'utf8')))
       .map((p) => relative(ROOT, p))
@@ -62,10 +62,17 @@ describe('the hub frame is the one sanctioned iframe, and it talks to nobody', (
     expect(offenders).toEqual(['src/components/table/HubFrame.tsx']);
   });
 
-  it('uses no postMessage, no window.parent, no sandbox', () => {
+  it('keeps the Hub unsandboxed and requires a restricted sandbox for every task', () => {
     expect(FRAME).not.toMatch(/\.postMessage\(/);
     expect(FRAME).not.toMatch(/window\.parent\b/);
-    expect(FRAME).not.toMatch(/\bsandbox\s*=/);
+    const [hub, task] = FRAME.split('export function TaskFrame');
+    expect(hub).not.toMatch(/\bsandbox\s*=/);
+    expect(FRAME.match(/<iframe\b/g)).toHaveLength(2);
+    expect(task).toContain("const own = src === '/hub/player-survey'");
+    expect(task).toContain(
+      "sandbox={own ? 'allow-forms allow-scripts allow-same-origin' : 'allow-forms allow-scripts'}"
+    );
+    expect(task).not.toMatch(/allow-(?:popups|top-navigation|downloads)/);
     // The same holds for the container that hosts it (a CALL, not the word -
     // its comments are allowed to explain what is forbidden).
     expect(MULTI).not.toMatch(/\.postMessage\(/);

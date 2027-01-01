@@ -11,7 +11,8 @@
  *     AvatarGallery resolves previews/tiles through getAvatarWithFallback.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
 import {
@@ -131,7 +132,7 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
       { file: 'src/pages/UnionDashboardPage.tsx' },
       { file: 'src/components/gameplay/PlayerNotesPanel.tsx' },
       { file: 'src/pages/NotificationsPage.tsx' },
-      { file: 'src/components/customization/AvatarGallery.tsx' },
+      { file: 'src/components/customization/AvatarHead.tsx' },
       { file: 'src/components/modals/CompleteProfileModal.tsx' },
     ];
 
@@ -183,38 +184,53 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
     expect(decodeURIComponent(img.src)).toContain('<path');
   });
 
-  it('forbids generateAvatarSvg, generateDefaultAvatar, and player-avatar-initials across all Club Arena UI source files', () => {
+  it('forbids generateAvatarSvg, generateDefaultAvatar, and player-avatar-initials across all Club Arena UI source files', async () => {
     const walk = (dir: string, out: string[] = []): string[] => {
-      for (const entry of readdirSync(dir)) {
-        if (entry === 'node_modules' || entry === 'dist' || entry.startsWith('.')) continue;
-        const full = join(dir, entry);
-        if (statSync(full).isDirectory()) walk(full, out);
-        else if (/\.(?:tsx?|jsx?)$/.test(full)) out.push(full);
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) {
+          continue;
+        }
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full, out);
+        else if (/\.(?:tsx?|jsx?)$/.test(entry.name)) out.push(full);
       }
       return out;
     };
 
-    const offenders: string[] = [];
-    for (const full of walk(resolve(ROOT, 'src'))) {
-      const rel = full.replace(ROOT + '/', '');
-      if (rel === 'src/utils/avatarGenerator.ts') continue;
-      const src = readFileSync(full, 'utf8');
-      if (/\bgenerateAvatarSvg\b/.test(src)) {
-        offenders.push(
-          `${rel}: calls/imports generateAvatarSvg (use getAvatarWithFallback / handleAvatarImageError)`
-        );
-      }
-      if (/\bgenerateDefaultAvatar\b/.test(src)) {
-        offenders.push(
-          `${rel}: calls/imports generateDefaultAvatar (use getDefaultPokerAvatarUrl / handleAvatarImageError)`
-        );
-      }
-      if (/player-avatar-initials/.test(src)) {
-        offenders.push(
-          `${rel}: renders player-avatar-initials (default avatar must be Shadow Ninja)`
-        );
-      }
-    }
+    const files = walk(resolve(ROOT, 'src'))
+      .sort()
+      .filter((full) => full.replace(ROOT + '/', '') !== 'src/utils/avatarGenerator.ts');
+    const perFile = new Array<string[]>(files.length);
+    let nextIndex = 0;
+    await Promise.all(
+      Array.from({ length: 32 }, async () => {
+        while (nextIndex < files.length) {
+          const idx = nextIndex;
+          nextIndex += 1;
+          const full = files[idx];
+          const rel = full.replace(ROOT + '/', '');
+          const src = await readFile(full, 'utf8');
+          const found: string[] = [];
+          if (/\bgenerateAvatarSvg\b/.test(src)) {
+            found.push(
+              `${rel}: calls/imports generateAvatarSvg (use getAvatarWithFallback / handleAvatarImageError)`
+            );
+          }
+          if (/\bgenerateDefaultAvatar\b/.test(src)) {
+            found.push(
+              `${rel}: calls/imports generateDefaultAvatar (use getDefaultPokerAvatarUrl / handleAvatarImageError)`
+            );
+          }
+          if (/player-avatar-initials/.test(src)) {
+            found.push(
+              `${rel}: renders player-avatar-initials (default avatar must be Shadow Ninja)`
+            );
+          }
+          perFile[idx] = found;
+        }
+      })
+    );
+    const offenders = perFile.flat();
 
     expect(offenders).toEqual([]);
 

@@ -36,6 +36,8 @@ import {
   installReplaySolverStore,
   replayPhaseModeOpts,
   withLiveChipState,
+  replayTournamentContextUsed,
+  withRecordedTournamentContext,
   replayPlanContext,
   type ReplaySolverStore,
   type ReplayStoredHudProfiles,
@@ -67,14 +69,29 @@ import {
   styleSwitchDecisionOpts,
 } from '../engine/HorseStyleSwitch.js';
 import {
+  replayTrialArmSet,
+  type ReplayTrialHands,
+  type ReplayTrialMark,
+} from './ReplayTrialState.js';
+import {
   OMAHA_BET_READ_EVERY_HAND_GAMES,
   OPPONENT_RECORD_RECENT_HOURS,
   omahaBetReadEveryHandBuilder,
   omahaBetReadLearn,
+  omahaBetReadLongBuilder,
   omahaBetReadReset,
   type OmahaBetReadHand,
 } from '../engine/HorseOmahaBetRead.js';
-import { holdemBetReadLearn, holdemBetReadReset } from '../engine/HorseHoldemBetRead.js';
+import {
+  holdemBetReadLearn,
+  holdemBetReadLongBuilder,
+  holdemBetReadReset,
+} from '../engine/HorseHoldemBetRead.js';
+import {
+  ownRecordRowOf,
+  ownRecordStoredHandsOf,
+  type OwnRecordRow,
+} from '../engine/HorseOwnRecordLongWindow.js';
 import {
   AsOfOpponentMemory,
   decisionTimeMs,
@@ -210,7 +227,19 @@ export interface PeopleExportDay {
  *  with its own time), the replayed record holds them the way a worker does: a hand later than the installed boot and
  *  strictly before the decision is learned into the record (the live learner), and at each boot the hands of the 72 h
  *  before it go to the every-hand layer, one game at a time, newest first up to its cap
- *  (HorseOmahaBetRead.omahaBetReadEveryHandBuilder), which a decision reads only with that option on. */
+ *  (HorseOmahaBetRead.omahaBetReadEveryHandBuilder), which a decision reads only with that option on.
+ *  A HAND'S SPEED (opt-in, `handSpeeds` given; horse-memory-replay.ts passes the history's own, 2026-12-25 sweepD;
+ *  docs/horse-root-causes.d/the-replayed-bet-read-record-had-no-speed-and-no-long-layer.md): production's learner is told
+ *  each hand's public speed (table or Lightning) at the boot read and at completion, and files the hand into that mode's
+ *  rows too; omahaBetReadIsModeSplit reads only those. The export hand carries no speed, so the replayed mode rows were
+ *  empty and that option read nothing of its own. With the speeds given a timed hand is learned with its speed.
+ *  THE LONG LAYER (opt-in, `longWindow` given with `boots`; horse-memory-replay.ts --betread-long-window): production
+ *  with horse.opponentRecordWindowDays above 3 loads, once per boot, the stored increments of the hands accepted in
+ *  (boot - longDays, boot - 72 h], each at its age weight (workerRuntime.loadOwnRecordLongLayer), which a decision
+ *  reads only with omahaOwnRecordReadsLongWindow / holdemOwnRecordReadsLongWindow on. Here the stored row of a timed
+ *  export hand is the learner's own (the `sink` of omahaBetReadLearn / holdemBetReadLearn through ownRecordRowOf and
+ *  ownRecordStoredHandsOf: the writer's and the reader's code), computed once, and the layer is rebuilt at each boot
+ *  with the boot as its clock. No table is read and no setting is changed: the window is the caller's. */
 export class AsOfBetRead {
   private readonly days: PeopleExportDay[];
   private at = 0;
@@ -250,12 +279,44 @@ export class AsOfBetRead {
   readonly otherHands: number;
   othersLearnedLive = 0;
   everyHandLayerHands = 0;
+  /** every history hand's public speed, or null (the record of before: pooled rows only) */
+  private readonly handSpeeds: ReadonlyMap<string, 'table' | 'lightning' | null> | null;
+  /** timed hands learned with a known speed (the mode rows hold exactly these) */
+  learnedWithSpeed = 0;
+  /** the long layer's window, or null (no layer: the record of before) */
+  readonly longWindow: { longDays: number; halfLifeDays: number } | null;
+  /** the stored row of each timed hand (ascending by time; null = the hand adds nothing), built once */
+  private longRows: Array<{ atMs: number; row: OwnRecordRow }> | null = null;
+  /** true when the hands' speeds were given */
+  get speedsGiven(): boolean {
+    return this.handSpeeds !== null;
+  }
+  /** the hands in the installed long layer (PLO4/PLO5 and NLH), and how many times it was rebuilt */
+  longLayerOmahaHands = 0;
+  longLayerHoldemHands = 0;
+  longLayerRebuilds = 0;
   constructor(
     days: readonly PeopleExportDay[],
     handTimes: ReadonlyMap<string, number> | null = null,
     boots: readonly number[] | null = null,
-    others: ReadonlyArray<{ h: PeopleExportHand; atMs: number }> | null = null
+    others: ReadonlyArray<{ h: PeopleExportHand; atMs: number }> | null = null,
+    more: {
+      handSpeeds?: ReadonlyMap<string, 'table' | 'lightning' | null> | null;
+      longWindow?: { longDays: number; halfLifeDays: number } | null;
+    } = {}
   ) {
+    this.handSpeeds = more.handSpeeds ?? null;
+    this.longWindow = more.longWindow ?? null;
+    if (this.longWindow !== null) {
+      if (boots === null)
+        throw new Error(
+          'AsOfBetRead: the long layer needs the engine boots (it is loaded once per boot)'
+        );
+      const { longDays, halfLifeDays } = this.longWindow;
+      if (!Number.isInteger(longDays) || longDays * 24 <= OPPONENT_RECORD_RECENT_HOURS)
+        throw new Error('AsOfBetRead: the long window must be whole days above the boot read');
+      if (!(halfLifeDays > 0)) throw new Error('AsOfBetRead: the half-life must be above 0');
+    }
     if (others !== null && boots === null)
       throw new Error('AsOfBetRead: the hands the boot read does not load need the engine boots');
     this.others =
@@ -290,6 +351,60 @@ export class AsOfBetRead {
     this.dayRuleHands = this.days.reduce((n, d) => n + d.hands.length, 0);
     omahaBetReadReset();
     holdemBetReadReset();
+    if (this.longWindow !== null) this.buildLongRows();
+  }
+  /** The hand as the learner is told it: with its time and, when the speeds were given, its public speed. */
+  private learnerHandOf(h: PeopleExportHand, atMs: number | null): OmahaBetReadHand | null {
+    const hand = productionBetReadHandOf(h);
+    if (!hand) return null;
+    const speed = this.handSpeeds?.get(h.id) ?? null;
+    return {
+      ...hand,
+      ...(atMs !== null ? { handTimestampMs: atMs } : {}),
+      ...(speed !== null ? { speed } : {}),
+    };
+  }
+  /** The stored row of every timed hand, once: each hand is learned into a scratch record with the writer's sink and
+   *  the record is reset after (the constructor's state). The rows are what production's writer would have stored. */
+  private buildLongRows(): void {
+    const rows: Array<{ atMs: number; row: OwnRecordRow }> = [];
+    for (const { h, atMs } of this.timed) {
+      const hand = this.learnerHandOf(h, atMs);
+      if (!hand) continue;
+      if (h.gv === 'nlh') {
+        if (h.cc2 === true || h.bomb === true) continue;
+        holdemBetReadLearn(hand, (incs) => {
+          const row = ownRecordRowOf(h.id, 'nlh', atMs, this.handSpeeds?.get(h.id) ?? null, incs);
+          if (row) rows.push({ atMs, row });
+        });
+      } else if (h.gv === 'plo4' || h.gv === 'plo5') {
+        const family = h.gv;
+        omahaBetReadLearn(hand, (incs, speed) => {
+          const row = ownRecordRowOf(h.id, family, atMs, speed, incs);
+          if (row) rows.push({ atMs, row });
+        });
+      }
+    }
+    omahaBetReadReset();
+    holdemBetReadReset();
+    this.longRows = rows;
+  }
+  /** A boot with a long window: the stored hands of (boot - longDays, boot - 72 h] become the long layer of the record
+   *  just reset, weighted by their age at the boot (production's loadOwnRecordLongLayer with the boot as `now`). */
+  private rebuildLongLayer(from: number, bootMs: number): void {
+    const w = this.longWindow!;
+    const since = bootMs - w.longDays * 86_400_000;
+    const stored = ownRecordStoredHandsOf(
+      this.longRows!.filter((x) => x.atMs > since && x.atMs <= from).map((x) => x.row)
+    );
+    const window = { ...w, throughMs: from, nowMs: bootMs };
+    const ob = omahaBetReadLongBuilder(window);
+    const hb = holdemBetReadLongBuilder(window);
+    this.longLayerOmahaHands = ob ? ob.add(stored.omaha) : 0;
+    this.longLayerHoldemHands = hb ? hb.add(stored.holdem) : 0;
+    ob?.commit();
+    hb?.commit();
+    this.longLayerRebuilds++;
   }
   /** A boot: the hands of (from, boot] the boot read does not load become the every-hand layer (the reset dropped the
    *  one before), one game at a time, newest first; the live learner goes on from the boot. */
@@ -320,7 +435,7 @@ export class AsOfBetRead {
     }
   }
   private learnOne(h: PeopleExportHand, atMs: number | null): void {
-    const hand = productionBetReadHandOf(h);
+    const hand = this.learnerHandOf(h, atMs);
     if (!hand) return;
     if (h.gv === 'nlh') {
       // the Hold'em learner of the same worker call (workerRuntime, HorseExploitHydrator.hydrateOmahaBetRead)
@@ -333,10 +448,11 @@ export class AsOfBetRead {
       return;
     }
     this.hands++;
-    if (omahaBetReadLearn(atMs !== null ? { ...hand, handTimestampMs: atMs } : hand)) {
+    if (omahaBetReadLearn(hand)) {
       this.learned++;
       this.inRecord++;
       if (hand.shown.size === 0) this.learnedWithoutAShownCard++;
+      if (hand.speed === 'table' || hand.speed === 'lightning') this.learnedWithSpeed++;
     }
   }
   /** Learn everything due at `tMs`; `excludeHandId` is the hand being decided (hand as-of only: it is never learned
@@ -365,6 +481,7 @@ export class AsOfBetRead {
           while (i < this.timed.length && this.timed[i]!.atMs <= from) i++;
           this.nextTimed = i;
           if (this.others) this.rebuildEveryHand(from, this.bootsMs[b]!);
+          if (this.longWindow !== null) this.rebuildLongLayer(from, this.bootsMs[b]!);
         }
         if (this.bootAt < 0) this.beforeFirstBoot++;
       }
@@ -476,6 +593,10 @@ export interface MemoryMode {
   betReadBoots?: number;
   /** the hands the boot read does not load were given (--betread-every-hand): their count */
   betReadEveryHand?: number;
+  /** the bet-read learner was told each hand's public speed (the mode rows are filled as production fills them) */
+  betReadSpeed?: 'history';
+  /** the long layer was rebuilt at each boot from the export hands (--betread-long-window): its window in days */
+  betReadLongWindowDays?: number;
 }
 
 /** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
@@ -541,6 +662,8 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
   if (inputs.betRead?.bootsMs) mode.betReadBoots = inputs.betRead.bootsMs.length;
   if (inputs.betRead && inputs.betRead.otherHands > 0)
     mode.betReadEveryHand = inputs.betRead.otherHands;
+  if (inputs.betRead?.speedsGiven) mode.betReadSpeed = 'history';
+  if (inputs.betRead?.longWindow) mode.betReadLongWindowDays = inputs.betRead.longWindow.longDays;
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
       'memory-on replay: opponent history and the production bet-read learner are both required (a memory-off grade missed the leaks of 2026-11-28); pass allowMemoryOff to run without them, and the output says so'
@@ -576,6 +699,8 @@ export interface ReplayJob {
         el?: unknown;
         /** the live decision's own draw seed (HorseDecisionRecord `rs`): the live arm is replayed once more on it */
         rs?: unknown;
+        /** the tournament context the live decision read (HorseDecisionRecord `tc`, its block resolved by the job) */
+        tc?: unknown;
       };
     }>;
   }>;
@@ -586,6 +711,9 @@ export interface ReplayLine {
   street: string;
   ord: number;
   tag: string | null;
+  /** the hand is one an option trial flipped (ReplayTrialState; --trial-hands): the trial, the hand's recorded state and,
+   *  on a flipped node, the option's state every arm was decided with. Absent for every other hand. */
+  trial?: ReplayTrialMark;
   learned?: number;
   /** with --observer-memory: the hands the deciding Horse's observer view has learned */
   observerLearned?: number;
@@ -593,6 +721,14 @@ export interface ReplayLine {
    *  (no floor, or a record from before the field); 'no_record' = the node carries no live record; 'unreadable' = the
    *  record carries an `ov` the pin refuses (the job altered it: never replayed as if the table had no figure) */
   ownVpip?: 'recorded' | 'none_recorded' | 'no_record' | 'unreadable';
+  /** tournament nodes: how the replayed decision got its tournament context (ReplayLiveDecisionInputs, record `tc`) */
+  tournamentContext?: import('./ReplayLiveDecisionInputs.js').ReplayTournamentContext;
+  /** which context the decision read: the recorded one, the rebuilt incomplete form, or the captured stage alone */
+  tournamentContextUsed?: import('./ReplayLiveDecisionInputs.js').ReplayTournamentContextUsed;
+  /** the status the read context states of itself (`complete`, `incomplete`, ...); absent on the captured stage alone */
+  tournamentContextStatus?: string;
+  /** recorded_inexact only: which recorded input is past a cap or was not storable */
+  tournamentContextInexact?: string[];
   /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
   liveHud?: boolean;
   /** the live decision was a Lightning early look (record `el`): the actions it saw and the actions the replayed state
@@ -676,7 +812,7 @@ export interface ReplayLine {
   error?: string;
 }
 
-/** The arms' option sets: `off` = the switch rows as production holds them; each arm adds options on. */
+/** The arms' option sets: `off` = the switch rows as production holds them; each arm adds options on (`-name`: off). */
 export function armsOf(
   rows: readonly SwitchRow[],
   armSpecs: Readonly<Record<string, readonly string[]>> = {}
@@ -702,7 +838,18 @@ export function armsOf(
   const arms: Record<string, Record<string, 'on' | 'off'>> = { off: base };
   for (const [arm, list] of Object.entries(armSpecs)) {
     const set = { ...base };
-    for (const o of list) set[o] = 'on';
+    for (const o of list) {
+      if (!o.startsWith('-')) {
+        set[o] = 'on';
+        continue;
+      }
+      // `-name` turns a registered option OFF in this arm: what one rule of the production set forces is the decision
+      // with it off (sweepH, 2026-12-25). An unknown name is refused, never read as "nothing changed".
+      const name = o.slice(1);
+      if (!OPTION_SWITCH_PLAIN_NAMES.includes(name))
+        throw new Error(`arm ${arm}: ${name} is not a registered option to turn off`);
+      set[name] = 'off';
+    }
     if (optionSwitchStatesFrom(set) === null)
       throw new Error(`arm ${arm}: the registry refuses the set`);
     arms[arm] = set;
@@ -759,6 +906,9 @@ export function replayJob(
     } | null;
     /** the published runtime settings (horse-memory-replay.ts --runtime-settings); absent: the compiled defaults */
     runtimeSettings?: Readonly<Record<string, number>> | null;
+    /** the hands an option trial flipped and what to do with them (ReplayTrialState; --trial-hands with
+     *  --trial-treated honour | exclude); absent: every hand is decided with the one switch set, as before */
+    trial?: ReplayTrialHands | null;
   }
 ): {
   meta: MemoryMode & {
@@ -774,6 +924,8 @@ export function replayJob(
     /** 'rebuilt' = the platform's shared row of every seated player was rebuilt from the history as of each decision
      *  (--platform-rows), as the live worker holds it; 'none' = the decisions read no such row (replay35, 2026-12-25) */
     platformRows: 'rebuilt' | 'none';
+    /** the opponents' own answers to a re-raise and to a 3-bet (learnHistoryAnswerRecords), rebuilt with the platform rows */
+    answerRecords: 'rebuilt' | 'none';
     /** 'loaded' = the no-ante push/fold charts a short live Hold'em stack answers from before the flop; 'none' = empty */
     pushFoldCharts: ReplaySolverStore;
     /** stored lifetime profiles laid over the as-of HUD packet (players); 0 = none given */
@@ -788,6 +940,8 @@ export function replayJob(
     memoryArm: ReplayMemoryArm;
     /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
     observer: 'none' | { window: number; views: number; rebuilds: number; viewKey?: string };
+    /** present only with --trial-hands: the mode, the trials, and the nodes flipped, refused and kept */
+    trial?: ReturnType<ReplayTrialHands['meta']>;
     /** present only with style evidence arms: the floor hands given and learned, the arms, the floor arm's
      *  counters and every engine boot's seed report */
     styleEvidence?: {
@@ -845,6 +999,19 @@ export function replayJob(
     };
     try {
       if (!node) throw new Error(`no action ord ${n.ord}`);
+      // THE HAND'S OWN TRIAL STATE (trialsafe31, 2026-12-26; ReplayTrialState.ts). A hand an option trial flipped ran
+      // with that option in its other state, which no switch row says. Named mode: `exclude` refuses the hand,
+      // `honour` flips the one decision the hand's receipt names and refuses every trial-street node it cannot
+      // know. The memories still learn the hand in its turn: it was played.
+      const trialAt = opts.trial ? opts.trial.at(hand.handId, n.street, n.ord) : null;
+      if (trialAt) {
+        line.trial = trialAt.mark;
+        if (trialAt.do === 'refuse') {
+          line.refused = trialAt.why;
+          opts.onLine(line);
+          continue;
+        }
+      }
       const ob = decisionTrafficBand(
         opts.bands ?? null,
         hand.variant,
@@ -897,8 +1064,13 @@ export function replayJob(
             ? 'unreadable'
             : 'none_recorded';
       if (n.record) line.liveHud = Array.isArray(n.record.hi) && n.record.hi.length > 0;
-      line.bounty = st0.bounty;
-      if (st0.bounty === 'missing') {
+      // A record that carries the tournament context block holds the bounty figures the decision read (tc40).
+      const tcBlock =
+        !!n.record?.tc &&
+        typeof (n.record.tc as { k?: unknown }).k === 'object' &&
+        (n.record.tc as { k?: unknown }).k !== null;
+      line.bounty = st0.bounty === 'missing' && tcBlock ? 'recorded' : st0.bounty;
+      if (st0.bounty === 'missing' && !tcBlock) {
         line.refused = 'bounty_figures_missing';
         opts.onLine(line);
         continue;
@@ -928,7 +1100,27 @@ export function replayJob(
       }
       const hud = opts.memory.hud ?? null;
       // the chip fields a live snapshot carries and the stored node does not, rebuilt by the engine's own functions
-      const st = withLiveChipState(history || hud ? withSeatIds(st0, hand) : st0);
+      // THE RECORDED TOURNAMENT CONTEXT IS PINNED (tc40, 2026-12-25): the projection the live decision read, from its
+      // record `tc`, replaces the context stateAt built from the stored stage (counts and flags only).
+      const tcPin =
+        st0.pn.mode === 'tournament'
+          ? withRecordedTournamentContext(
+              history || hud ? withSeatIds(st0, hand) : st0,
+              n.record,
+              hand.tournamentId
+            )
+          : null;
+      if (tcPin) {
+        line.tournamentContext = tcPin.context;
+        line.tournamentContextUsed = replayTournamentContextUsed(tcPin.st.gs, tcPin.context);
+        const status = (tcPin.st.gs as { tournament?: { contextStatus?: unknown } | null })
+          .tournament?.contextStatus;
+        if (typeof status === 'string') line.tournamentContextStatus = status;
+        if (tcPin.inexact) line.tournamentContextInexact = [...tcPin.inexact];
+      }
+      const st = withLiveChipState(
+        tcPin ? tcPin.st : history || hud ? withSeatIds(st0, hand) : st0
+      );
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
       // the memory this decision reads: the deciding Horse's own observer view composed as the live worker composes
       // it, or (without --observer-memory) the one floor memory
@@ -1034,7 +1226,11 @@ export function replayJob(
       const order = Object.entries(arms);
       if (nodeIndex++ % 2 === 1) order.reverse();
       const done: NonNullable<ReplayLine['arms']> = {};
-      for (const [arm, set] of order) {
+      for (const [arm, armSet] of order) {
+        const set =
+          trialAt?.do === 'flip'
+            ? replayTrialArmSet(armSet, trialAt.trial, opts.armSpecs?.[arm])
+            : armSet;
         const o = {
           ...brainOpts(set, node.userId ?? ''),
           ...phaseOpts,
@@ -1179,12 +1375,14 @@ export function replayJob(
       solverStore: solverRows ? 'loaded' : 'none',
       // the platform's shared rows the live worker holds (ReplayOpponentMemory learnHistoryPlatformRows; --platform-rows)
       platformRows: opts.memory.history?.platformRows === true ? 'rebuilt' : 'none',
+      answerRecords: opts.memory.history?.platformRows === true ? 'rebuilt' : 'none',
       pushFoldCharts: chartRows ? 'loaded' : 'none',
       handReceipts: opts.memory.history ? 'live-writer' : 'none',
       handReceiptOptions: [...HAND_OPTION_RECEIPT_OPTIONS],
       storedHudProfiles: storedProfiles?.size ?? 0,
       planCarried,
       memoryArm: !opts.memory.history ? 'off' : opts.memory.observer ? 'per-horse' : 'pooled',
+      ...(opts.trial ? { trial: opts.trial.meta() } : {}),
       observer: opts.memory.observer
         ? {
             window: opts.memory.observer.window,

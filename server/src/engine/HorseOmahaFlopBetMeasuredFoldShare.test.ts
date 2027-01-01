@@ -223,12 +223,13 @@ describe('the builder: scope', () => {
     );
     expect(v.foldShareOf(v.opponentIndex + 1, 315, 200)).toBeNull();
   });
-  it('against a Horse: unpriced (the model is a person measurement)', () => {
+  it('against a Horse: exactly the price a person gets', () => {
     const st = flop();
     const gs = structuredClone(st.gs) as Gs;
     gs.humanUserIds = [];
     for (const p of gs.players) p.is_horse = true;
-    expect(build(st, gs, ON).kind).toBe('unpriced');
+    expect(build(st, gs, ON).kind).toBe('priced');
+    expect(JSON.stringify(build(st, gs, ON))).toBe(JSON.stringify(build(st, asPerson(st), ON)));
   });
   it('facing a bet, on the turn, or at a tournament: off', () => {
     const st = flop();

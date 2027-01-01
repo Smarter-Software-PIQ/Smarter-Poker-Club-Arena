@@ -143,7 +143,7 @@ describe('the focus trap holds the whole console, plates included', () => {
     await user.tab();
     expect(document.activeElement).toBe(consoleCloseX());
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Customization' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Club Name'));
   });
 
   it('shift-tabs from the first field back onto a plate', async () => {
@@ -151,7 +151,7 @@ describe('the focus trap holds the whole console, plates included', () => {
     renderCreate(<CreateClubModal isOpen onClose={vi.fn()} />);
     await screen.findByText('3 Club Slots Remaining');
 
-    screen.getByRole('button', { name: 'Hide Customization' }).focus();
+    screen.getByLabelText('Club Name').focus();
     await user.tab({ shift: true });
     // Create Club is disabled on a pristine form, so the final stop is the
     // console X; one more reverse tab reaches the painted Close plate.
@@ -221,6 +221,9 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
     await user.type(screen.getByLabelText('Club Name'), 'Alpha Room');
     await user.keyboard('{Escape}');
 
+    // Escape is heard on the document, outside React's own events, so the guard is drawn a
+    // moment after the key returns; a slow machine looked before it was there (2026-12-25).
+    await waitFor(() => expect(guardDialog()).toBeInTheDocument());
     const guard = guardDialog() as HTMLElement;
     expect(guard).toBeVisible();
     expect(guard.textContent).toContain('Stay Saved As A Draft On This Device');
@@ -234,7 +237,7 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
 
     // Escape answers the guard the way it answered the native dialog: cancel.
     await user.keyboard('{Escape}');
-    expect(guardDialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(guardDialog()).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Club Name')).toHaveValue('Alpha Room');
 
@@ -273,7 +276,7 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
     const onClose = vi.fn();
     renderCreate(<CreateClubModal isOpen onClose={onClose} />);
     await user.keyboard('{Escape}');
-    expect(guardDialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(guardDialog()).not.toBeInTheDocument());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -292,7 +295,7 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
 
     await waitFor(() => expect(closePlate()).toBeDisabled());
     await user.keyboard('{Escape}');
-    expect(guardDialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(guardDialog()).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(state.create).toHaveBeenCalledTimes(1);
 
@@ -328,8 +331,15 @@ describe('a draft belongs to one account', () => {
     const view = renderCreate(<CreateClubModal isOpen onClose={vi.fn()} />);
     await user.type(screen.getByLabelText('Club Name'), 'Alpha Room');
 
-    const savedA = JSON.parse(window.localStorage.getItem(`${DRAFT_PREFIX}:user-a`) || 'null');
-    expect(savedA?.name).toBe('Alpha Room');
+    // The draft is saved by an effect, after the render that shows the last letter. Read at once, a busy
+    // machine finds nothing saved yet (#15187, run 52847180176).
+    const draftA = () =>
+      JSON.parse(window.localStorage.getItem(`${DRAFT_PREFIX}:user-a`) || 'null') as {
+        name: string;
+        requestId: string;
+      } | null;
+    await waitFor(() => expect(draftA()?.name).toBe('Alpha Room'));
+    const savedA = draftA()!;
     expect(window.localStorage.getItem(DRAFT_PREFIX)).toBeNull();
 
     // Same browser, same mounted page, a second account signs in.
@@ -643,24 +653,57 @@ describe('custom logo selection', () => {
 });
 
 describe('quick club creation', () => {
-  it('creates with no typing and keeps customization out of the default path', async () => {
+  it('creates with a name and nothing else, and keeps customization out of the way', async () => {
     const user = userEvent.setup();
-    state.create.mockResolvedValue({ id: 'club-default', name: 'Server Default' });
+    state.create.mockResolvedValue({ id: 'club-default', name: 'Alpha Room' });
     const onSuccess = vi.fn();
     render(<CreateClubModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Club Name')).toHaveValue('');
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('club-default'));
     expect(state.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: expect.stringMatching(/^Poker Club [0-9a-f]{8}$/),
-        requires_approval: false,
+      expect.objectContaining({ name: 'Alpha Room', requires_approval: false })
+    );
+  });
+  it('keeps Create Club unavailable, and says why, until the owner types a name', async () => {
+    const user = userEvent.setup();
+    render(<CreateClubModal isOpen onClose={vi.fn()} />);
+    await screen.findByText('3 Club Slots Remaining');
+    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    const create = screen.getByRole('button', { name: 'Create Club' });
+    const name = screen.getByLabelText('Club Name');
+    expect(name).toBeVisible();
+    expect(name).toHaveValue('');
+    expect(screen.getByText('Type A Club Name To Continue')).toBeVisible();
+    expect(create).toBeDisabled();
+    await user.type(name, 'Al');
+    expect(screen.getByText('Use At Least 3 Characters In The Club Name')).toBeVisible();
+    await user.clear(name);
+    await user.type(name, 'Poker Club 344050e9');
+    expect(screen.getByText('Choose Your Own Club Name')).toBeVisible();
+    expect(create).toBeDisabled();
+    // A name that cannot be used is never offered to the availability check.
+    expect(state.checkNameAvailability).not.toHaveBeenCalledWith('Poker Club 344050e9');
+    await user.clear(name);
+    await user.type(name, 'Alpha Room');
+    await waitFor(() => expect(create).toBeEnabled());
+    expect(state.create).not.toHaveBeenCalled();
+  });
+  it('asks again for a name an older version made up and saved in the draft', async () => {
+    window.localStorage.setItem(
+      `${DRAFT_PREFIX}:user-a`,
+      JSON.stringify({
+        name: 'Poker Club 22222222',
+        description: 'Home Game',
+        requestId: '22222222-2222-4222-8222-222222222222',
       })
     );
+    renderCreate(<CreateClubModal isOpen onClose={vi.fn()} />);
+    await screen.findByText('Type A Club Name To Continue');
+    expect(screen.getByLabelText('Club Name')).toHaveValue('');
+    expect(screen.getByLabelText('Description (Optional)')).toHaveValue('Home Game');
   });
   it('keeps one creation request when a response is lost and the owner retries', async () => {
     const user = userEvent.setup();
@@ -668,8 +711,7 @@ describe('quick club creation', () => {
       .mockRejectedValueOnce(new Error('Connection Lost'))
       .mockResolvedValueOnce({ id: 'club-default', name: 'Original Default' });
     render(<CreateClubModal isOpen onClose={vi.fn()} />);
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Connection Lost'));
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
@@ -684,8 +726,7 @@ describe('committed creation recovery and account ownership', () => {
     const user = userEvent.setup();
     state.create.mockRejectedValueOnce(new Error('Connection Lost'));
     const first = render(<CreateClubModal isOpen onClose={vi.fn()} />);
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith('Connection Lost'));
     const request = state.create.mock.calls[0][0].request_id;
@@ -760,8 +801,7 @@ describe('committed creation recovery and account ownership', () => {
   it('does not dispatch when the creation intent cannot be persisted', async () => {
     const user = userEvent.setup();
     render(<CreateClubModal isOpen onClose={vi.fn()} />);
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
       throw new DOMException('Quota Exceeded', 'QuotaExceededError');
     });
@@ -771,12 +811,8 @@ describe('committed creation recovery and account ownership', () => {
         'Club Creation Could Not Be Saved On This Device. Please Try Again.'
       )
     );
-    const name = (screen.getByText(/Your Default Name Is/).textContent || '').match(
-      /Poker Club ([a-f0-9]{8})/i
-    )?.[1];
-    expect(name).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
-    expect(screen.getByText(/Your Default Name Is/)).toHaveTextContent(new RegExp(name!, 'i'));
+    expect(screen.getByLabelText('Club Name')).toHaveValue('Alpha Room');
     expect(state.create).not.toHaveBeenCalled();
     expect(state.completeOpening).not.toHaveBeenCalled();
   });
@@ -813,8 +849,7 @@ describe('committed creation recovery and account ownership', () => {
     const user = userEvent.setup();
     const onSuccess = vi.fn();
     render(<CreateClubModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
     await waitFor(() => expect(state.resolveCreationRequest).toHaveBeenCalled());
     state.checkNameAvailability.mockResolvedValue(false);
@@ -842,8 +877,7 @@ describe('committed creation recovery and account ownership', () => {
     const user = userEvent.setup();
     const onSuccess = vi.fn();
     const view = render(<CreateClubModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
     await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1));
     const request = state.create.mock.calls[0][0].request_id;
@@ -875,8 +909,7 @@ describe('committed creation recovery and account ownership', () => {
     const onClose = vi.fn();
     const onSuccess = vi.fn();
     const view = render(<CreateClubModal isOpen onClose={onClose} onSuccess={onSuccess} />);
-    await screen.findByText('Name Available');
-    await user.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/ }));
+    await makeCreatable(user, 'Alpha Room');
     await user.click(screen.getByRole('button', { name: 'Create Club' }));
     await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1));
     const originalIntent = window.localStorage.getItem(`${DRAFT_PREFIX}:user-a`);

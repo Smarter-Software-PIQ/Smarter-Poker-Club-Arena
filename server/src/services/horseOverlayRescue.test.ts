@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { horseOverlayRescueDue, horseOverlayRescueEntries } from './horseOverlayRescue.js';
+import {
+  OVERLAY_RESCUE_WINDOW_MS,
+  OVERLAY_WARNING_WINDOW_MS,
+  horseOverlayRescueDue,
+  horseOverlayRescueEntries,
+} from './horseOverlayRescue.js';
 
 const now = Date.parse('2026-11-08T03:30:00Z');
 const base = {
@@ -20,6 +25,13 @@ describe('final twenty-minute net overlay rescue (owner 2026-11-13; was ten)', (
         now
       )
     ).toBe(false);
+  });
+  it('warns only after the rescue has had ten minutes to cover the guarantee', () => {
+    expect(OVERLAY_RESCUE_WINDOW_MS - OVERLAY_WARNING_WINDOW_MS).toBeGreaterThanOrEqual(600_000);
+    const warns = (at: number) => horseOverlayRescueDue(base, at, OVERLAY_WARNING_WINDOW_MS);
+    expect(warns(now)).toBe(false); // twenty minutes left: the rescue starts, nobody is told yet
+    expect(warns(now + 599_999)).toBe(false);
+    expect(warns(now + 600_000)).toBe(true);
   });
   it('uses the paused level clock and the earliest configured deadline', () => {
     expect(horseOverlayRescueDue({ ...base, on_break: true }, now)).toBe(false);

@@ -5,7 +5,15 @@
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-option-guard-replay.sh \
 #     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18] [--horse-only-days 4] [--tournaments]
-#     [--betread-every-hand <dir>]
+#     [--betread-every-hand <dir>] [--until <ISO, UTC>]
+#
+# --until <ISO> (pin31, 2026-12-26): the pull is bounded ABOVE. No hand created at or after the instant is read by any step: every
+# read of hand_history carries `h.created_at < --until` ($UB below), the day lists end on the last day before it, and a cached day
+# is neither read nor written for the day the instant falls in (a cached day is a whole day). Without it every step read up to
+# NOW, so a look-back over development days also read the hands of every window that had opened since: the lane could not
+# replay Nov 22 to Dec 21 on Dec 26 without reading hands of booked grading windows. What it does NOT bound: tables that hold
+# no hand and are read as they stand today (the switch rows, runtime settings, engine boots, the stored opponent profiles,
+# the solver store, and the bounty events of the tournaments the bounded hands belong to). tests/a-guard-pull-can-be-bounded-above.law.test.ts
 #
 # --tournaments (guard v2, 2026-12-11): the job and the valuation hands include people's tournament hands, and the
 # bounty events of those hands are pulled (tournaments row, entry debits, registrations, collections, chests) so the
@@ -20,7 +28,7 @@
 # the replay unchanged: the live learner learns them since each boot in both arms, and each boot's 72 h go to the
 # every-hand layer that option omahaBettorRecordCoversRaisesAndEveryHand reads. Without it the replay is as before.
 #
-# Steps, each SELECT-only behind `SET default_transaction_read_only = on`:
+# Steps, each SELECT-only inside BEGIN READ ONLY (q below; the server refuses a write):
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
 #      the option, its `on` arm adds it (so the same run serves an option that is live ON or OFF). When <option> is
 #      declared to pre-empt ON options (docs/horse-option-preemption.json) they are off in `off` too and an arm
@@ -57,7 +65,7 @@
 #    read, 3 attempts: scripts/ops/horse-guard-db-read.py). Nothing was judged. Before this a dead
 #    connection hung the run until a person killed it. Any other code: a step failed.
 set -euo pipefail
-OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; HODAYS=4; TOURN=no; ALLG=no; PULLONLY=no; EVERY=""
+OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; HODAYS=4; TOURN=no; ALLG=no; PULLONLY=no; EVERY=""; UNTIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --option) OPTION=$2; shift 2 ;;
@@ -71,6 +79,7 @@ while [ $# -gt 0 ]; do
     --tournaments) TOURN=yes; shift ;;
     --all-games) ALLG=yes; shift ;;
     --pull-only) PULLONLY=yes; shift ;;
+    --until) UNTIL=$2; shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 64 ;;
   esac
 done
@@ -79,6 +88,21 @@ done
 [ -n "$OUT" ] || { echo "--out <dir>" >&2; exit 64; }
 [ -z "$MIX" ] || [[ "$MIX" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || { echo "--mix-since <ISO with zone>" >&2; exit 64; }
 [[ "$HDAYS" =~ ^[0-9]+$ ]] || { echo "--hist-days <n>" >&2; exit 64; }
+[ -z "$UNTIL" ] || [[ "$UNTIL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || { echo "--until <ISO with zone>" >&2; exit 64; }
+# UB: the upper bound of EVERY read of hand_history (empty without --until). UNTIL_DAY: the UTC day the instant falls in when it
+# is not a midnight (that day is pulled in part, so it is never read from or written to the whole-day cache).
+UB=""; UNTIL_DAY=""
+if [ -n "$UNTIL" ]; then
+  UNTIL_DAY=$(python3 - "$SINCE" "$UNTIL" <<'PY'
+import datetime as d, sys
+iso = lambda s: d.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(d.timezone.utc)
+s, u = iso(sys.argv[1]), iso(sys.argv[2])
+if u <= s: sys.exit(3)
+print("" if u == u.replace(hour=0, minute=0, second=0, microsecond=0) else u.date())
+PY
+  ) || { echo "--until must be after --since" >&2; exit 64; }
+  UB=" and h.created_at < timestamptz '$UNTIL'"
+fi
 [[ "$HODAYS" =~ ^[0-9]+$ ]] || { echo "--horse-only-days <n>" >&2; exit 64; }
 [ -z "$EVERY" ] || [ -d "$EVERY" ] || { echo "--betread-every-hand <dir>" >&2; exit 64; }
 : "${GUARD_PSQL:?set GUARD_PSQL to a read-only psql command for production}"
@@ -99,11 +123,16 @@ trap 'rc=$?; if [ -e "$GUARD_DB_UNREACHABLE_MARK" ]; then echo "DATABASE UNREACH
 [ -n "$CACHE" ] && mkdir -p $CACHE/hist-whole $CACHE/betread-whole
 # an empty answer is an answer (a week with no hand): grep's exit 1 on no line must not end the run under pipefail; a
 # failed read still does (pipefail keeps psql's own code, and the bounded reader's mark makes it 76)
-q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | { grep -v '^SET$' || true; }; }
-days() { python3 - "$1" "$2" <<'PY'
+# Each read is its own read-only transaction, opened by a string of its own. A default for LATER transactions, set in the
+# same string as the read, protected nothing: that string was already one read-write transaction (2026-12-25).
+q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY" -c "SET LOCAL statement_timeout = '300s'" -c "$1" -c "ROLLBACK" | { grep -v '^SET$' || true; }; }
+days() { python3 - "$1" "$2" "$UNTIL" <<'PY'
 import datetime as d, sys
 s = d.datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00')).astimezone(d.timezone.utc).date() - d.timedelta(int(sys.argv[2]))
 e = d.datetime.now(d.timezone.utc).date()
+if len(sys.argv) > 3 and sys.argv[3]:
+    u = d.datetime.fromisoformat(sys.argv[3].replace('Z', '+00:00')).astimezone(d.timezone.utc) - d.timedelta(microseconds=1)
+    e = min(e, u.date())
 print(' '.join(str(s + d.timedelta(n)) for n in range((e - s).days + 1)))
 PY
 }
@@ -120,7 +149,7 @@ esac
 [ "$ALLG" = no ] || GV="'plo4','plo5','plo6','nlh'"
 # cash only unless --tournaments
 if [ "$TOURN" = yes ]; then TSQL="true"; else TSQL="h.tournament_id is null"; fi
-echo "option $OPTION since $SINCE mix-since ${MIX:-$SINCE} tournaments $TOURN build $(git -C $ROOT rev-parse --short=12 HEAD)"
+echo "option $OPTION since $SINCE${UNTIL:+ until $UNTIL} mix-since ${MIX:-$SINCE} tournaments $TOURN build $(git -C $ROOT rev-parse --short=12 HEAD)"
 
 # 1. switch rows, option forced off
 q "select coalesce(jsonb_agg(jsonb_build_object('option',option,'state',state) order by option),'[]') from ca_horse_style_switch" > $R/switch-live.json
@@ -159,14 +188,14 @@ hist_day() {
    (select jsonb_agg((a - 'publicNode' - 'observationIdentity') || case when a->>'stage'='river' then jsonb_build_object('publicNode', a->'publicNode') else '{}'::jsonb end order by o)
      from jsonb_array_elements(h.actions) with ordinality t(a,o)) act
    from hand_history h where $1
-    and h.created_at >= timestamptz '$2 00:00+00' and h.created_at < timestamptz '$2 00:00+00' + interval '1 day' order by h.created_at, h.id) t"
+    and h.created_at >= timestamptz '$2 00:00+00' and h.created_at < timestamptz '$2 00:00+00' + interval '1 day'$UB order by h.created_at, h.id) t"
 }
 i=0
 for day in $(days "$SINCE" "$HDAYS"); do
   f=$(printf 'part%05d.jsonl.gz' $i); i=$((i+1))
-  if [ -n "$CACHE" ] && [ -s $CACHE/hist-whole/h-$day.jsonl.gz ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/hist-whole/h-$day.jsonl.gz $R/hist/$f; continue; fi
+  if [ -n "$CACHE" ] && [ -s $CACHE/hist-whole/h-$day.jsonl.gz ] && [[ "$day" < "$YDAY" ]] && [ "$day" != "$UNTIL_DAY" ]; then cp $CACHE/hist-whole/h-$day.jsonl.gz $R/hist/$f; continue; fi
   hist_day "h.has_human and h.game_variant in ('nlh','plo4','plo5','plo6')" "$day" | gzip > $R/hist/$f
-  if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $R/hist/$f $CACHE/hist-whole/h-$day.jsonl.gz; fi
+  if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]] && [ "$day" != "$UNTIL_DAY" ]; then cp $R/hist/$f $CACHE/hist-whole/h-$day.jsonl.gz; fi
 done
 # 2a. THE HORSE-ONLY HANDS A LIVE HORSE LEARNED FROM (replay35, 2026-12-25). A live Horse's observer view learns every
 #     hand it is dealt, a person in it or not; the history above is the people hands only. Dec 18-25 PLO4 cash had
@@ -184,10 +213,10 @@ if [ "$HODAYS" -gt 0 ]; then
   [ -n "$CACHE" ] && mkdir -p $CACHE/hist-horse-only-whole/$HOTAG
   for day in $(days "$SINCE" "$HODAYS"); do
     f=$(printf 'part%05d.jsonl.gz' $j); j=$((j+1)); c=$CACHE/hist-horse-only-whole/$HOTAG/h-$day.jsonl.gz
-    if [ -n "$CACHE" ] && [ -s $c ] && [[ "$day" < "$YDAY" ]]; then cp $c $R/hist/$f
+    if [ -n "$CACHE" ] && [ -s $c ] && [[ "$day" < "$YDAY" ]] && [ "$day" != "$UNTIL_DAY" ]; then cp $c $R/hist/$f
     else
       hist_day "not h.has_human and $TSQL and h.game_variant in ($GV)" "$day" | gzip > $R/hist/$f
-      if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $R/hist/$f $c; fi
+      if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]] && [ "$day" != "$UNTIL_DAY" ]; then cp $R/hist/$f $c; fi
     fi
     HO=$((HO + $(gzip -dc $R/hist/$f | wc -l | tr -d ' ')))
   done
@@ -196,14 +225,14 @@ printf '{"horseOnlyDays": %s, "horseOnlyHands": %s, "games": "%s", "tournaments"
 echo "Horse-only history: days $HODAYS, hands $HO (games $(echo "$GV" | tr -d "'"), tournaments $TOURN)"
 for day in $(days "$SINCE" "$HDAYS"); do
   g=$R/betread/p-$day.json
-  if [ -n "$CACHE" ] && [ -s $CACHE/betread-whole/p-$day.json ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/betread-whole/p-$day.json $g; continue; fi
+  if [ -n "$CACHE" ] && [ -s $CACHE/betread-whole/p-$day.json ] && [[ "$day" < "$YDAY" ]] && [ "$day" != "$UNTIL_DAY" ]; then cp $CACHE/betread-whole/p-$day.json $g; continue; fi
   q "select coalesce(jsonb_agg(x order by x->>'id'),'[]'::jsonb) from (select jsonb_build_object('id', h.id, 'gv', h.game_variant, 'cc', to_jsonb(h.community_cards), 'cc2', h.community_cards2 is not null, 'bomb', h.bomb_pot is not null,
      'players', (select jsonb_agg(jsonb_build_object('seat',(p->>'seat')::int,'userId',p->>'userId')) from jsonb_array_elements(h.players) p),
      'shown', (select coalesce(jsonb_object_agg(s->>'user_id', h.hole_cards->(s->>'user_id')),'{}'::jsonb) from jsonb_array_elements(coalesce(h.showdown,'[]'::jsonb)) s where (s->>'mucked')::boolean is not true and h.hole_cards ? (s->>'user_id')),
      'actions', (select jsonb_agg(jsonb_build_object('seat',(a->>'seat')::int,'action',a->>'action','amount',a->'amount','stage',a->>'stage','origin',a->>'origin','dead',coalesce((a->>'dead')::boolean,false),'pot',a->'publicNode'->'pot','toCall',a->'publicNode'->'toCall') order by o) from jsonb_array_elements(h.actions) with ordinality t(a,o))) x
      from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ('plo4','plo5','plo6','nlh')
-      and h.created_at >= timestamptz '$day 00:00+00' and h.created_at < timestamptz '$day 00:00+00' + interval '1 day') q" > $g
-  if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $g $CACHE/betread-whole/p-$day.json; fi
+      and h.created_at >= timestamptz '$day 00:00+00' and h.created_at < timestamptz '$day 00:00+00' + interval '1 day'$UB) q" > $g
+  if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]] && [ "$day" != "$UNTIL_DAY" ]; then cp $g $CACHE/betread-whole/p-$day.json; fi
 done
 echo "history parts $i, bet-read days $(ls $R/betread | wc -l | tr -d ' ')"
 # the engine boots: the live bet-read record restarts at each (72 h rebuild), so the replayed one does too
@@ -243,7 +272,7 @@ q "select jsonb_build_object(
   'actions', (select coalesce(jsonb_agg((x.e - 'observationIdentity') || jsonb_build_object('ord', x.o) order by x.o), '[]'::jsonb)
               from jsonb_array_elements(h.actions) with ordinality x(e, o))
   ) from hand_history h where h.has_human and $TSQL and h.game_variant in ($GV)
-    and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/people.jsonl.gz
+    and h.created_at >= timestamptz '$SINCE'$UB" | gzip > $R/ext/people.jsonl.gz
 echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
 # 3b. the live decision records of the job hands (inputs24, 2026-12-21): the record-only input fields the replay pins
 #     (`ov`, the Horse's own judged VPIP at a floored table, which the stored public node leaves out) or checks (`or`,
@@ -252,9 +281,9 @@ echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
 #     INSIDE a value, so `ov: {h: 0, v: null}` (a Horse with no judged hand yet) reached the replay as `{h: 0}`, which the
 #     pin refuses: 195 of 17,232 nodes replayed with no own figure (PLO6 preflop excess +49% +/- 9, n 32).
 q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg((select jsonb_object_agg(kv.key, kv.value) from jsonb_each(e) kv
-     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el', 'rs'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
+     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'tc', 'el', 'rs'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
    from ca_horse_decision_records r join hand_history h on h.id = r.hand_id
-   where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/records.jsonl.gz
+   where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'$UB" | gzip > $R/ext/records.jsonl.gz
 echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz | wc -l | tr -d ' ')"
 # 3c. the opponent HUD the live PLO4/PLO5 and NLH decisions carried (omahaOpponentLifetimeHud; inputs24, 2026-12-21): every
 #     PLO4/PLO5/NLH cash hand of every person dealt into a job hand, all time, public projection only (seats, stacks, public
@@ -269,14 +298,15 @@ HUDV="'plo4','plo5','nlh'"
 if [[ "$GV" == *plo4* || "$GV" == *plo5* || "$GV" == *nlh* ]]; then
   # the people of the job, read once: as a subquery of every weekly read it made one week's read run for minutes
   PPL=$(q "select coalesce(string_agg(quote_literal(u), ','), '''none''') from (select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl join profiles p on p.id::text = pl->>'userId'
-       where h.has_human and $TSQL and h.game_variant in ($HUDV) and h.created_at >= timestamptz '$SINCE' and not coalesce(p.is_horse, false)) x")
+       where h.has_human and $TSQL and h.game_variant in ($HUDV) and h.created_at >= timestamptz '$SINCE'$UB and not coalesce(p.is_horse, false)) x")
   FIRST=$(q "select coalesce(to_char(min(h.created_at) at time zone 'UTC', 'YYYY-MM-DD'), '') from hand_history h where h.has_human and h.tournament_id is null
-     and h.game_variant in ($HUDV) and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in ($PPL))")
+     and h.game_variant in ($HUDV)$UB and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in ($PPL))")
   i=0
   if [ -n "$FIRST" ]; then
     for wk in $(python3 -c "import datetime as d,sys
 s=d.date.fromisoformat(sys.argv[1]); e=d.datetime.now(d.timezone.utc).date()
-while s<=e: print(s); s+=d.timedelta(7)" "$FIRST"); do
+if sys.argv[2]: e=min(e,(d.datetime.fromisoformat(sys.argv[2].replace('Z','+00:00')).astimezone(d.timezone.utc)-d.timedelta(microseconds=1)).date())
+while s<=e: print(s); s+=d.timedelta(7)" "$FIRST" "$UNTIL"); do
       q "select row_to_json(t) from (select h.id, h.created_at, h.ended_at, h.game_variant, h.tournament_id, h.bomb_pot, h.community_cards,
            h.community_cards2, h.community_cards3, h.big_blind,
            (select jsonb_agg(jsonb_build_object('seat', p->'seat', 'userId', p->>'userId', 'stack', p->'stack')) from jsonb_array_elements(h.players) p) players,
@@ -286,7 +316,7 @@ while s<=e: print(s); s+=d.timedelta(7)" "$FIRST"); do
            (select jsonb_agg(jsonb_build_object('user_id', s->>'user_id', 'mucked', s->'mucked', 'hand_name', s->>'hand_name')) from jsonb_array_elements(coalesce(h.showdown, '[]'::jsonb)) s) showdown,
            h.winners
          from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ($HUDV)
-           and h.created_at >= timestamptz '$wk 00:00+00' and h.created_at < timestamptz '$wk 00:00+00' + interval '7 days'
+           and h.created_at >= timestamptz '$wk 00:00+00' and h.created_at < timestamptz '$wk 00:00+00' + interval '7 days'$UB
            and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in ($PPL))) t" | gzip > $R/hud/$(printf 'part%05d.jsonl.gz' $i)
       i=$((i+1))
     done
@@ -311,7 +341,7 @@ if [[ "$GV" == *nlh* ]]; then
   echo "push/fold charts $(gzip -dc $R/push-fold-charts.json.gz | python3 -c "import json,sys; r=json.load(sys.stdin); assert r, 'no push/fold charts'; print(len(r))")"
 fi
 q "with ids as (select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl
-     where h.has_human and h.tournament_id is null and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE')
+     where h.has_human and h.tournament_id is null and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'$UB)
    select o.profile from opponent_hud_profiles o join ids on ids.u = o.user_id join profiles p on p.id::text = o.user_id
    where p.is_horse and o.family in ('plo4', 'plo5', 'nlh')" | gzip > $R/hud-stored.jsonl.gz
 echo "stored HUD profiles $(gzip -dc $R/hud-stored.jsonl.gz | wc -l | tr -d ' ')"
@@ -327,7 +357,7 @@ q "select row_to_json(t) from (select h.id, h.created_at ca, h.game_variant gv, 
  (select jsonb_agg(jsonb_build_object('u',f.user_id,'net',f.net_bb,'ev',f.ev_net_bb,'rake',f.rake_paid,'inv',f.invested,'ret',f.returned)) from ca_hand_facts f where f.hand_id=h.id) facts,
  h.winners w
  from hand_history h where h.has_human and $TSQL and h.game_variant in ($GV)
-  and h.created_at >= timestamptz '$MS' and h.created_at >= timestamptz '$SINCE' - interval '14 days') t" | gzip > $OUT/full/f-all.jsonl.gz
+  and h.created_at >= timestamptz '$MS' and h.created_at >= timestamptz '$SINCE' - interval '14 days'$UB) t" | gzip > $OUT/full/f-all.jsonl.gz
 echo "full hands $(gzip -dc $OUT/full/f-all.jsonl.gz | wc -l | tr -d ' ')"
 
 # 5. bounty events of the job's tournament hands (empty without --tournaments): ids of people, never cards
@@ -347,7 +377,7 @@ if [ "$TOURN" = yes ]; then
                from tournament_bounty_chests c left join tournament_bounty_awards a on a.id = c.award_id where c.tournament_id = t.id))), '{}'::jsonb)
    from tournaments t where (t.is_pko or t.is_bounty or t.is_mystery_bounty)
     and t.id in (select distinct h.tournament_id from hand_history h where h.has_human and h.tournament_id is not null
-                   and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE')" > $R/bounty-events.json
+                   and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'$UB)" > $R/bounty-events.json
 else
   echo '{}' > $R/bounty-events.json
 fi
@@ -371,7 +401,8 @@ if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else B
 pid=$!
 # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
 while kill -0 $pid 2>/dev/null; do
-  n=$(sed -n 's/^done \([0-9]*\) nodes.*/\1/p' $log)
+  # the log may not exist yet at the first look: a missing file must not end the run (set -e), it means "not done"
+  n=$(sed -n 's/^done \([0-9]*\) nodes.*/\1/p' $log 2>/dev/null || true)
   if [ -n "$n" ] && [ "$(wc -l < $outl.tmp)" -ge $((n+1)) ]; then sleep 2; kill $pid 2>/dev/null || true; break; fi
   sleep 5
 done
@@ -381,6 +412,8 @@ echo "replay $(grep '^done' $log)"
 
 # 7. valuation (the legacy figures; guard v2 values the same decisions with horse-option-guard.mjs --replay-dir)
 # Exit 75 from the valuation = UNKNOWN (the replay does not reproduce the option's live receipts): passed on.
+# Exit 10 = a PART verdict (some of the option's cells judged, the others named NOT JUDGEABLE): the report is written, its
+# figures are the judged cells' alone (ops exit legend: 10 = report written, flags to watch). Exit 0 = every cell judged.
 set +e
 nice -n 10 python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" value --replay $R --full $OUT/full --option "$OPTION" \
   --since "$SINCE" --mix-since "$MS" --json $OUT/guard.json > $OUT/guard.txt; vrc=$?

@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/multiway/JointResponseCalibration.ts",
+  "measured": {
+    "JOINT_RESPONSE_CALIBRATION": {
+      "whose": "league",
+      "measures": "fitted on Horse responses in the P13.2 paired league (development seeds only), every game and street"
+    }
+  }
+}

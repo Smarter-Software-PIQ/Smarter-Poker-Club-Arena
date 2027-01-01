@@ -46,7 +46,6 @@ import type { SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { EvAction, EvRaiseBranch, EvVerdict } from './HorseEvEngine.js';
 import { omahaPricedInScope } from './HorseOmahaPricedWiring.js';
-import { omahaOpponentKindOf } from './HorseOmahaPricedMode.js';
 import { omahaFlopEvCounts } from './HorseOmahaFlopFacingBetEv.js';
 import {
   OMAHA_PRICED_SITES_FLOP_RAISE_SHARE,
@@ -104,8 +103,6 @@ export function omahaFlopBetRaiseBranchOf(
       return { kind: 'unpriced', reason: 'opponent_cannot_raise' };
     if (!fin(pot) || !(pot > 0) || !fin(effective) || !(effective > 0))
       return { kind: 'unpriced', reason: 'no_price' };
-    if (omahaOpponentKindOf(gs, opp.user_id) !== 'person')
-      return { kind: 'unpriced', reason: 'no_measured_raise_share_for_kind' };
     const rho = OMAHA_PRICED_SITES_FLOP_RAISE_SHARE;
     const counts = omahaFlopEvCounts(player.cards, board, player.knownDeadCards ?? [], rho);
     if (counts === null) return { kind: 'unpriced', reason: 'no_sample' };

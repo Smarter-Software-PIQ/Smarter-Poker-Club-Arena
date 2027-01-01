@@ -452,7 +452,7 @@ describe('main-game vacancies take the first completed hand boundary', () => {
       .mockResolvedValue({ cashedOutIds: [], pendingMoves: pending });
     await engine.postHandTasks(players, 1);
     expect(engine.executePendingSeatMoves).toHaveBeenCalledWith(
-      { announcedOnly: true },
+      { announcedOnly: true, unansweredMoves: 'skip' },
       pending,
       expect.anything()
     );
@@ -465,7 +465,7 @@ describe('main-game vacancies take the first completed hand boundary', () => {
       .mockResolvedValue({ cashedOutIds: [], pendingMoves: null });
     await engine.postHandTasks(players, 1);
     expect(engine.executePendingSeatMoves).toHaveBeenCalledWith(
-      { announcedOnly: true },
+      { announcedOnly: true, unansweredMoves: 'skip' },
       null,
       expect.anything()
     );

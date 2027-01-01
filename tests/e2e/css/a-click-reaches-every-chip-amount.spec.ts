@@ -12,6 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { build, type BuildResult } from 'esbuild';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { misreadWagers } from '../support/wagerOwnership';
 
 const ROOT = process.cwd();
 const FIGURES = [
@@ -128,6 +129,12 @@ async function open(page: Page, attributes: string) {
     if (pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament() });
     if (pathname === '/rest/v1/tournament_players_public')
       return route.fulfill({ json: players, headers: { 'content-range': '0-29/30' } });
+    if (pathname.startsWith('/avatars/table/'))
+      return route.fulfill({
+        body: readFileSync(resolve(ROOT, 'tests/e2e/fixtures/table-art/vip_wolf@2x.webp')),
+        contentType: 'image/webp',
+        headers: { 'access-control-allow-origin': '*' },
+      });
     const art = resolve(ROOT, 'public', pathname.slice(1));
     if (pathname.startsWith('/assets/') && art.startsWith(resolve(ROOT, 'public'))) {
       const file = existsSync(art) ? art : art.replace(/\.webp$/, '.png');
@@ -145,6 +152,14 @@ async function open(page: Page, attributes: string) {
   await expect(page.locator('#root > *').first(), errors.join('\n')).toBeAttached();
   return errors;
 }
+
+// THE CASE IS TIMED BY ITS WORK (2026-12-25). A case here presses every figure on the table twice,
+// up to twenty presses with a redraw after each, under Playwright's one 30 second limit for a whole
+// case. Hosted WebKit machines run at half speed on some days (the same shard took 5.7 to 11.4
+// minutes), and this case then ran out of time half way with every step passing: #14476 and #14497
+// each paid for a second full run. Each press still has its own 5 second limit, so a click that
+// does nothing fails exactly as fast as before.
+test.describe.configure({ timeout: 120_000 });
 
 const press = async (page: Page, x: number, y: number) =>
   test.info().project.use.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
@@ -164,17 +179,21 @@ const figures = (page: Page) =>
 const allInBB = (texts: string[]) => texts.length > 0 && texts.every((t) => /BB\b/.test(t));
 const allInChips = (texts: string[]) => texts.length > 0 && texts.every((t) => !/BB\b/.test(t));
 
-/** First press: the question, answered with "Don't Ask Again". */
-async function answerOnce(page: Page, selector: string) {
+/** A new player is never asked: the first press switches, the second switches back. */
+async function switchesAtOnce(page: Page, selector: string) {
   const [x, y] = middle((await page.locator(selector).first().boundingBox())!);
   await press(page, x, y);
-  await expect(prompt(page)).toBeVisible();
-  await prompt(page).getByLabel("Don't Ask Again").check();
-  await prompt(page).getByRole('button', { name: 'Switch' }).click();
-  await expect(prompt(page)).toHaveCount(0);
   await expect.poll(async () => allInBB(await figures(page))).toBe(true);
+  await expect(prompt(page)).toHaveCount(0);
   await press(page, x, y);
   await expect.poll(async () => allInChips(await figures(page))).toBe(true);
+}
+
+/** Press and keep holding. Real touch where the browser can hold one, else the mouse. */
+async function holdDown(page: Page, x: number, y: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  return () => page.mouse.up();
 }
 
 /** Every figure on the surface: one press to BB, the next one back. */
@@ -209,6 +228,8 @@ const SIZES = [
   ['large phone', 430, 932],
   ['small phone', 375, 667],
 ] as const;
+/** A phone's own layout width (TablePage draws every phone at 600). */
+const BET_SIZES = [...SIZES, ['phone layout', 600, 1298]] as const;
 
 test('all-tables view: a press on a tile opens that table and never switches it', async ({
   page,
@@ -242,7 +263,7 @@ for (const [name, width, height] of SIZES) {
     const errors = await open(page, `${TABLE} data-action="none"`);
     await expect(page.locator('.seat__stack')).toHaveCount(6);
     await page.waitForTimeout(600); // the seats finish arriving
-    await answerOnce(page, '.seat-wrapper:not(.seat-wrapper--hero) .seat__stack');
+    await switchesAtOnce(page, '.seat-wrapper:not(.seat-wrapper--hero) .seat__stack');
     await pressEveryFigure(page, FIGURES.slice(0, 6));
     expect(errors).toEqual([]);
   });
@@ -254,7 +275,7 @@ for (const [name, width, height] of SIZES) {
     const errors = await open(page, `${TABLE} data-tournament="true" data-action="none"`);
     await expect(page.locator('.tournament-dock__seg--avg')).toBeVisible();
     await page.waitForTimeout(600);
-    await answerOnce(page, '.tournament-dock__seg--avg');
+    await switchesAtOnce(page, '.tournament-dock__seg--avg');
     await pressEveryFigure(page, ['.tournament-dock__seg--avg']);
     // The dock collapses on a click anywhere else; never on its average stack.
     await expect(page.locator('html')).not.toHaveAttribute('data-dock-toggled', 'true');
@@ -278,7 +299,7 @@ for (const [name, width, height] of SIZES) {
       await page.waitForTimeout(900);
       const caption = page.locator('.hand-replay__caption-text');
       const opened = await caption.innerText();
-      await answerOnce(page, wanted[0]);
+      await switchesAtOnce(page, wanted[0]);
       await pressEveryFigure(page, wanted);
       // The stage plays on a click; a click on an amount is not one.
       expect(await caption.innerText()).toBe(opened);
@@ -286,11 +307,33 @@ for (const [name, width, height] of SIZES) {
     });
   }
 
+  test(`cash table, ${name}: holding any amount peeks, and letting go puts it back`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, `${TABLE} data-action="none"`);
+    await expect(page.locator('.seat__stack')).toHaveCount(6);
+    await page.waitForTimeout(600);
+    for (const selector of FIGURES.slice(0, 6)) {
+      const [x, y] = middle((await page.locator(selector).first().boundingBox())!);
+      const letGo = await holdDown(page, x, y);
+      await expect
+        .poll(async () => allInBB(await figures(page)), { message: `holding ${selector} peeks` })
+        .toBe(true);
+      await letGo();
+      await expect
+        .poll(async () => allInChips(await figures(page)), {
+          message: `letting go of ${selector} puts every figure back`,
+        })
+        .toBe(true);
+    }
+  });
+
   test(`the question, ${name}: never covers the action bar, and Cancel changes nothing`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    await open(page, `${TABLE} data-action="active"`);
+    await open(page, `${TABLE} data-action="active" data-ask-first="true"`);
     await expect(page.locator('.seat__stack')).toHaveCount(6);
     await page.waitForTimeout(600);
     const before = await figures(page);
@@ -312,3 +355,115 @@ for (const [name, width, height] of SIZES) {
     }
   });
 }
+
+for (const [name, width, height] of BET_SIZES) {
+  test(`bet in BB, ${name}: what is typed is BB, what is sent is chips, and both are printed`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const errors = await open(page, `${TABLE} data-action="active"`);
+    await expect(page.locator('.seat__stack')).toHaveCount(6);
+    await page.waitForTimeout(600);
+    const [x, y] = middle(
+      (await page
+        .locator('.seat-wrapper:not(.seat-wrapper--hero) .seat__stack')
+        .first()
+        .boundingBox())!
+    );
+    await press(page, x, y);
+    await expect.poll(async () => allInBB(await figures(page))).toBe(true);
+    await page.locator('.action-btn--raise').click();
+    const amount = page.locator('.raise-value__amount');
+    await expect(amount).toHaveText('2 BB');
+    await amount.click();
+    /* The keypad stays inside its box at its longest, clear of the - and + keys. */
+    for (const typed of ['1.5', '9999', '6.25']) {
+      await page.locator('.raise-value__input').fill(typed);
+      const room = (await page.locator('.raise-value').boundingBox())!;
+      for (const part of [
+        '.raise-value__input',
+        '.raise-value__unit',
+        '.raise-value__live-preview',
+      ]) {
+        const b = (await page.locator(part).boundingBox())!;
+        expect(b.x, `${part} at ${typed}`).toBeGreaterThanOrEqual(room.x);
+        expect(b.x + b.width, `${part} at ${typed}`).toBeLessThanOrEqual(room.x + room.width);
+        expect(b.y + b.height, `${part} at ${typed}`).toBeLessThanOrEqual(room.y + room.height + 1);
+      }
+    }
+    await expect(page.getByTestId('raise-typing-preview')).toContainText('12.5 Chips');
+    // The button is already the bet being typed, not the last one.
+    await expect(page.locator('.raise-confirm')).toHaveText('Bet 6.25 BB (12.5)');
+    await page.keyboard.press('Enter');
+    await expect(amount).toHaveText('6.25 BB');
+    await expect(page.getByTestId('raise-exact-chips')).toHaveText('12.5 Chips');
+    await expect(page.locator('.raise-confirm')).toHaveText('Bet 6.25 BB (12.5)');
+    /* Nothing in the box is cut off or laid over its neighbour, and what is not
+       a control never covers one. */
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    const value = await box('.raise-value');
+    const figure = await box('.raise-value__amount');
+    const chips = await box('.raise-value__chips');
+    expect(figure.y + figure.height).toBeLessThanOrEqual(chips.y + 1);
+    expect(chips.y + chips.height).toBeLessThanOrEqual(value.y + value.height + 1);
+    expect(chips.height).toBeGreaterThanOrEqual(11);
+    if (width < 1024) {
+      // On the panel's top rail: over no stack, no control and no bet figure.
+      const effective = await box('.raise-effective');
+      expect(await page.locator('.raise-effective').innerText()).toMatch(/92\.2 BB/);
+      const covers = async (selector: string) => {
+        for (const other of await page.locator(selector).all()) {
+          const b = await other.boundingBox();
+          if (
+            b &&
+            b.x < effective.x + effective.width &&
+            effective.x < b.x + b.width &&
+            b.y < effective.y + effective.height &&
+            effective.y < b.y + b.height
+          )
+            return true;
+        }
+        return false;
+      };
+      for (const selector of [
+        '.seat-wrapper:not(.seat-wrapper--hero) .seat__stack',
+        '.raise-value',
+        '.raise-adjust',
+        '.raise-slider-vertical',
+      ])
+        expect(await covers(selector), `the effective stack covers ${selector}`).toBe(false);
+    } else await expect(page.locator('.raise-effective')).toHaveCount(0);
+    await page.locator('.raise-confirm').click();
+    await expect(page.locator('html')).toHaveAttribute('data-sent', 'raise 12.5');
+    expect(errors).toEqual([]);
+  });
+}
+
+/* A replay draws the same felt with its own pass, and is what players open to
+   settle whose bet was whose (ChrisMorgan21, 2026-12-25). */
+for (const [name, width, height] of [...SIZES, ['smallest phone', 320, 568]] as const)
+  test(`shared replay, ${name}: every bet and the button read as their own player's`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    for (const button of [1, 3, 5, 6, 8]) {
+      const errors = await open(page, `data-surface="shared-replay-nine" data-button="${button}"`);
+      await expect(page.locator('.seat__stack')).toHaveCount(9);
+      const replay = page.locator('.hand-replay');
+      await replay.focus();
+      let most = 0;
+      for (let step = 1; step <= 12; step++) {
+        await page.keyboard.press('ArrowRight');
+        await expect
+          .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
+            message: `${name}, button on seat ${button}, step ${step}`,
+            timeout: 5_000,
+          })
+          .toBe('');
+        most = Math.max(most, await page.locator('.table-scaler .seat__bet-chips').count());
+      }
+      expect(most, 'every seat had a bet up').toBeGreaterThanOrEqual(9);
+      expect(errors).toEqual([]);
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });

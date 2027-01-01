@@ -11,6 +11,15 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "the bug report delivery reaches status delivered"
     },
+    "alert-route-drill": {
+      "kind": "in-function",
+      "resolvers": [
+        "fn_ca_alert_route_drill",
+        "ca_owner_alert_trial_watch",
+        "ca_owner_pages_say_waiting"
+      ],
+      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed and OwnerAlertRouteBroken; 20261231203636: the hourly trial watch resolves OwnerAlertOnTrial when the name finishes its trial or is no longer mapped"
+    },
     "ca-stall-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_table_stall_watch_ingest", "ca_tournament_day_held_signal"],
@@ -54,6 +63,14 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (rabbit-hunt-certification.yml resolved verdict)"
     },
+    "club-arena.club-pages-after-publish": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (club-pages-after-publish.yml resolved verdict)"
+    },
+    "club-arena.standalone-club-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (standalone-club-certification.yml resolved verdict)"
+    },
     "club-invite-notifications": {
       "kind": "in-function",
       "resolvers": ["fn_club_invite_emit_joined", "club_invite_join_deliver"],
@@ -86,9 +103,13 @@
     },
     "engine-crash-alarm": {
       "kind": "twin-event",
-      "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves)",
-      "resolvers": ["fn_ca_engine_crash_watch_step", "fn_ca_engine_crash_watch_selfcheck"],
-      "condition": "the engine answers /health again (30 seconds after the page), and the 15-second watch runs again"
+      "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves); the one-path and silent-second-place warnings close through ca_engine_probe_path_alert and fn_ca_engine_second_probe_report",
+      "resolvers": [
+        "fn_ca_engine_crash_watch_step",
+        "fn_ca_engine_crash_watch_selfcheck",
+        "fn_ca_engine_second_probe_report"
+      ],
+      "condition": "the engine answers /health again (30 seconds after the page), and the 15-second watch runs again; the failed path answers again, and the ops Mac reports again"
     },
     "engine-cutover-watch": {
       "kind": "in-function",
@@ -120,11 +141,23 @@
       "since": "20261121011654 (ca-horse-exposure-watch-hourly)",
       "condition": "fn_ca_horse_exposure_watch resolves prior exposure observation when window clears"
     },
+    "host-credential-watch": {
+      "kind": "twin-event",
+      "via": "operations/ops-mac/credential_watch.py (daily, from heartbeat.sh) posts resolved on the same event_key and problem_key",
+      "since": "2026-12-25",
+      "condition": "the provider accepts the credential again; no untracked .env file in the two shared checkouts is readable by others"
+    },
     "host-heartbeat": {
       "kind": "in-function",
       "resolvers": ["record_host_heartbeat", "host_heartbeat_check"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24); HostVolumeNotMounted & HostEnvCredentialRejected resolved in operations/ops-mac/heartbeat.sh",
       "condition": "the host heartbeats again (silence); the volume is mounted and back above 5% free (disk); accepted Supabase credentials clear HostEnvCredentialRejected"
+    },
+    "local.lead-watcher-runtime": {
+      "kind": "twin-event",
+      "via": "operations/ops-mac/lead_watcher_watch.py (every heartbeat) posts resolved on the same event_key and problem_key",
+      "since": "2026-12-31",
+      "condition": "the program compiles, a check completed in the last 15 minutes, Meta is not refusing it, and its watchdog has reported no fault for 7 hours"
     },
     "install-queue": {
       "kind": "in-function",
@@ -168,7 +201,7 @@
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
-      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files"
+      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files; its clone is neither shallow nor partial"
     },
     "meta-oauth-canary": {
       "kind": "twin-event",
@@ -186,6 +219,12 @@
     "migration-install-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
+    },
+    "horse-top-up": {
+      "kind": "in-function",
+      "resolvers": ["fn_horse_top_up_batch", "fn_seed_horses_to_floor"],
+      "since": "20261224172057 (ca-horse-top-up-batches)",
+      "condition": "a later top-up for the same club finishes, or finds no Horse short"
     },
     "money-tripwire": {
       "kind": "in-function",
@@ -234,6 +273,18 @@
       "since": "20261206195814 (member_timeout_report)",
       "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
     },
+    "diamond-running-supply": {
+      "kind": "in-function",
+      "resolvers": ["smarter_private.fn_ca_diamond_running_supply_check"],
+      "since": "20270101081506: the running Diamond supply is compared with the register every hour",
+      "condition": "the running supply and the register agree in one snapshot, with the opening row there"
+    },
+    "private-match-close-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_private_close_refused_watch"],
+      "since": "20261231161326: a creator refused when closing a private match",
+      "condition": "the match is closed, refunded, started or finished, so no waiting entry is left in it"
+    },
     "production-integrity-audit": {
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"
@@ -243,6 +294,12 @@
       "resolvers": ["fn_ca_promo_run_scheduled_leak_audit"],
       "since": "20261222143556_classify_and_resolve_all_remaining_operational_alert_sources",
       "condition": "fn_ca_promo_run_scheduled_leak_audit emits promo_untracked_leak:active:resolved and resolves mirror rows once leak_count returns to 0"
+    },
+    "promo-unlock-sweep": {
+      "kind": "in-function",
+      "resolvers": ["ca_promo_sweep_error_is_heard"],
+      "since": "20261231021218_a_spent_promo_fee_never_pays_for_the_next_promo",
+      "condition": "no account in ca_promo_profit_sweep_state has a last_error"
     },
     "provider-account-watch": {
       "kind": "in-function",

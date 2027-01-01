@@ -22,30 +22,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { handPathGuardSQL } from '../../scripts/ci/hand-path-shared-writes.mjs';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '../..');
 const MIGRATION_REL =
   'supabase/migrations/20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql';
 const MIGRATION_SQL = readFileSync(resolve(ROOT, MIGRATION_REL), 'utf8');
 
-function findPgBin(): string | null {
-  for (const dir of [
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/bin',
-  ]) {
-    try {
-      execFileSync(join(dir, 'initdb'), ['--version'], { stdio: 'ignore' });
-      return dir;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
-const PG_BIN = findPgBin();
+const PG_BIN = postgresBin();
 const maybeDescribe = PG_BIN ? describe : describe.skip;
 
 maybeDescribe(
@@ -530,6 +514,59 @@ maybeDescribe(
     it('installs through handPathGuardSQL, reinstates bubbaflex at 1,500, and enforces the 1,500 VIP payout target end to end', () => {
       const guarded = handPathGuardSQL(MIGRATION_REL, MIGRATION_SQL, MIGRATION_SQL);
       psql(guarded);
+      psql(`
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone text, ADD COLUMN IF NOT EXISTS is_horse boolean DEFAULT false;
+ALTER TABLE public.sp_signup_welcome_back_awards ADD COLUMN IF NOT EXISTS phone text;
+CREATE TABLE public.ca_promo_play_through_settings(id boolean primary key default true, enforced_from timestamptz);
+INSERT INTO public.ca_promo_play_through_settings(id, enforced_from) VALUES (true, now() - interval '1 day');
+CREATE TABLE public.ca_signup_promo_verified_phones(user_id uuid primary key, phone_hash text not null, verified_at timestamptz not null default now());
+CREATE TABLE public.ca_signup_promo_identity_claims(identity_kind text not null, identity_hash text not null, user_id uuid not null, operation_id uuid not null, claimed_at timestamptz not null default now(), PRIMARY KEY (identity_kind, identity_hash));
+CREATE TABLE public.anti_cheat_device_sightings(user_id uuid not null, device_id text not null);
+CREATE TABLE public.ca_money_rpc_registry(proname text primary key,status text,notes text);
+ALTER TABLE public.chip_ledger ADD COLUMN idempotency_key text UNIQUE, ADD COLUMN performed_by uuid, ADD COLUMN to_label text, ADD COLUMN description text;
+ALTER TABLE public.chip_transactions ADD COLUMN from_user_id uuid, ADD COLUMN notes text, ADD COLUMN balance_after numeric;
+ALTER TABLE public.union_wallets ADD COLUMN updated_at timestamptz;
+CREATE TABLE public.union_wallet_transactions(union_id uuid,club_id uuid,wallet text,direction text,amount numeric,balance_after numeric,tx_type text,notes text);
+CREATE TABLE public.ca_promo_principal_custody(kind text,entity_id uuid,amount numeric);
+CREATE TABLE public.ca_promo_profit_custody(LIKE public.ca_promo_principal_custody);
+CREATE TABLE public.ca_promo_integrity_custody(LIKE public.ca_promo_principal_custody);
+CREATE FUNCTION public.fn_ca_ledger_declaration_save(text[]) RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{}'::jsonb $f$;
+CREATE FUNCTION public.fn_ca_ledger_declaration_restore(jsonb) RETURNS void LANGUAGE sql AS $f$ SELECT $f$;
+CREATE FUNCTION public.fn_ca_declare_ledger(text,text,uuid,uuid,text,text[]) RETURNS void LANGUAGE sql AS $f$ SELECT $f$;
+CREATE FUNCTION public.fn_ca_signup_promo_claim_identity(p_user_id uuid, p_operation_id uuid) RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE v_phone text; v_dev text;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service only'; END IF;
+  SELECT phone_hash INTO v_phone FROM public.ca_signup_promo_verified_phones WHERE user_id = p_user_id;
+  IF v_phone IS NULL THEN RETURN jsonb_build_object('success',false,'enforced',true,'error_code','signup_promo_phone_required'); END IF;
+  SELECT encode(extensions.digest('signup-device:'||lower(device_id),'sha256'),'hex') INTO v_dev
+    FROM public.anti_cheat_device_sightings WHERE user_id = p_user_id LIMIT 1;
+  IF v_dev IS NULL THEN RETURN jsonb_build_object('success',false,'enforced',true,'error_code','signup_promo_device_required'); END IF;
+  IF EXISTS (SELECT 1 FROM public.ca_signup_promo_identity_claims WHERE user_id IS DISTINCT FROM p_user_id AND ((identity_kind='phone' AND identity_hash=v_phone) OR (identity_kind='device' AND identity_hash=v_dev))) THEN
+    RETURN jsonb_build_object('success',false,'enforced',true,'error_code','signup_promo_identity_used');
+  END IF;
+  INSERT INTO public.ca_signup_promo_identity_claims(identity_kind,identity_hash,user_id,operation_id)
+  VALUES ('phone',v_phone,p_user_id,p_operation_id),('device',v_dev,p_user_id,p_operation_id)
+  ON CONFLICT (identity_kind,identity_hash) DO NOTHING;
+  RETURN jsonb_build_object('success',true,'enforced',true);
+END $fn$;
+-- Pre-existing phone-verified player missing ca_signup_promo_verified_phones (pre-2026-11-16 regression case):
+INSERT INTO public.profiles(id, username, phone_verified, phone, is_horse)
+VALUES ('55555555-6666-7777-8888-999999999999', 'legacy_verified', true, '+1 (555) 234-5678', false);
+INSERT INTO public.club_members(club_id, user_id, chip_balance)
+VALUES ('a41434bb-8d0c-400a-8f0d-e8b3d65afed4', '55555555-6666-7777-8888-999999999999', 15);
+INSERT INTO public.anti_cheat_device_sightings(user_id, device_id)
+VALUES ('55555555-6666-7777-8888-999999999999', '11111111-2222-3333-4444-555555555555');
+`);
+      const manualPath = 'supabase/migrations/20261229133751_bankroll_challenge_manual_entry.sql';
+      const manualSql = readFileSync(resolve(ROOT, manualPath), 'utf8');
+      psql(handPathGuardSQL(manualPath, manualSql, manualSql));
+      const hardeningPath =
+        'supabase/migrations/20261230022000_bankroll_challenge_activation_hardening.sql';
+      const hardeningSql = readFileSync(resolve(ROOT, hardeningPath), 'utf8');
+      psql(handPathGuardSQL(hardeningPath, hardeningSql, hardeningSql));
 
       // 1. Verify bubbaflex is reinstated to active with target_amount = 1500 and peak_balance = 58.
       const bubba = JSON.parse(
@@ -634,6 +671,109 @@ maybeDescribe(
       SELECT 'OK';
     `);
       expect(e2e.trim()).toBe('OK');
+      psql(`
+DO $test$
+DECLARE
+  u uuid := gen_random_uuid();
+  u_legacy uuid := '55555555-6666-7777-8888-999999999999';
+  u_dup uuid := gen_random_uuid();
+  u_hold uuid := gen_random_uuid();
+  c uuid := 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
+  start_fund numeric;
+  result jsonb;
+BEGIN
+  -- 1. Legacy pre-Nov-16 phone-verified player was backfilled and can preview + activate!
+  IF NOT EXISTS (SELECT 1 FROM public.ca_signup_promo_verified_phones WHERE user_id = u_legacy) THEN
+    RAISE EXCEPTION 'legacy verified phone backfill missing';
+  END IF;
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub',u_legacy::text,true);
+  result := public.fn_bankroll_challenge_entry();
+  IF result->>'mode' IS DISTINCT FROM 'activate' THEN RAISE EXCEPTION 'legacy preview %', result; END IF;
+  IF public.fn_bankroll_challenge_entry('activate',c,15,(result->>'seq')::bigint)->>'mode' IS DISTINCT FROM 'entered' THEN
+    RAISE EXCEPTION 'legacy activate failed';
+  END IF;
+
+  -- 2. Duplicate device/phone is blocked AT PREVIEW (never told to deposit 25 chips)!
+  INSERT INTO public.profiles(id,username,phone_verified,phone) VALUES (u_dup,'dup_dev',true,'+15559990001');
+  INSERT INTO public.ca_signup_promo_verified_phones(user_id,phone_hash)
+  VALUES (u_dup, encode(extensions.digest('signup-phone:15559990001','sha256'),'hex'));
+  INSERT INTO public.anti_cheat_device_sightings(user_id,device_id)
+  VALUES (u_dup, '11111111-2222-3333-4444-555555555555');
+  INSERT INTO public.club_members(club_id,user_id,chip_balance) VALUES(c,u_dup,0);
+  PERFORM set_config('request.jwt.claim.sub',u_dup::text,true);
+  result := public.fn_bankroll_challenge_entry();
+  IF result->>'mode' IS DISTINCT FROM 'blocked' THEN RAISE EXCEPTION 'dup device should block at preview %', result; END IF;
+
+  -- 3. Promo custody hold is blocked AT PREVIEW (never shown surrender confirmation)!
+  INSERT INTO public.profiles(id,username,phone_verified,phone) VALUES (u_hold,'held',true,'+15559990002');
+  INSERT INTO public.ca_signup_promo_verified_phones(user_id,phone_hash)
+  VALUES (u_hold, encode(extensions.digest('signup-phone:15559990002','sha256'),'hex'));
+  INSERT INTO public.anti_cheat_device_sightings(user_id,device_id)
+  VALUES (u_hold, gen_random_uuid()::text);
+  INSERT INTO public.club_members(club_id,user_id,chip_balance) VALUES(c,u_hold,50);
+  INSERT INTO public.ca_promo_principal_custody(kind,entity_id,amount) VALUES('player_wallet',u_hold,25);
+  PERFORM set_config('request.jwt.claim.sub',u_hold::text,true);
+  result := public.fn_bankroll_challenge_entry();
+  IF result->>'mode' IS DISTINCT FROM 'blocked' OR position('Promo Hold' IN COALESCE(result->>'message','')) = 0 THEN
+    RAISE EXCEPTION 'promo hold should block at preview %', result;
+  END IF;
+
+  -- 4. First-time user: missing device sighting blocks at preview, then succeeds once sighted.
+  INSERT INTO public.profiles(id,username,phone_verified,phone) VALUES (u,'first',true,'+15559990003');
+  INSERT INTO public.ca_signup_promo_verified_phones(user_id,phone_hash)
+  VALUES (u, encode(extensions.digest('signup-phone:15559990003','sha256'),'hex'));
+  INSERT INTO public.club_members(club_id,user_id,chip_balance) VALUES(c,u,0);
+  PERFORM set_config('request.jwt.claim.sub',u::text,true);
+  IF public.fn_bankroll_challenge_entry()->>'mode' IS DISTINCT FROM 'blocked' THEN RAISE EXCEPTION 'missing device should block preview'; END IF;
+  INSERT INTO public.anti_cheat_device_sightings(user_id,device_id) VALUES (u, gen_random_uuid()::text);
+  IF public.fn_bankroll_challenge_entry('activate',c,0,0)->>'mode' IS DISTINCT FROM 'changed' THEN RAISE EXCEPTION 'zero'; END IF;
+  INSERT INTO public.ca_bankroll_challenge_entries(user_id,club_id,status,target_amount,ended_reason,ended_detail,ended_at)
+  VALUES(u,c,'ended',1500,'transfer','chips_before_signup_bonus',now());
+  UPDATE public.club_members SET chip_balance=24.99 WHERE user_id=u;
+  IF public.fn_bankroll_challenge_entry('activate',c,24.99,0)->>'mode' IS DISTINCT FROM 'entered' THEN RAISE EXCEPTION 'small'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.ca_bankroll_challenge_entries WHERE user_id=u AND target_amount=1000 AND prior_signup_refusal->>'ended_detail'='chips_before_signup_bonus') THEN RAISE EXCEPTION 'lost history or stale target'; END IF;
+  PERFORM public.fn_bankroll_challenge_entry('activate',c,24.99,0);
+  IF (SELECT start_amount FROM public.ca_bankroll_challenge_entries WHERE user_id=u) IS DISTINCT FROM 24.99 THEN RAISE EXCEPTION 'top up'; END IF;
+  UPDATE public.club_members SET chip_balance=1000 WHERE user_id=u;
+  -- Also test clock_timestamp vs now() race: finish.created_at slightly before started_at with chain_seq > manual_start_seq!
+  INSERT INTO public.chip_ledger(from_type,to_type,to_entity_id,amount,pre_to_balance,post_to_balance,category,club_id,created_at)
+  VALUES ('table_stack','player_wallet',u,975.01,24.99,1000,'table_cashout',c,clock_timestamp() - interval '1 second');
+  result := public.fn_bankroll_challenge_my_status();
+  IF result->>'bonus_paid' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'earned milestone %',result; END IF;
+
+  -- 5. Surrender flow + non-empty post-surrender deposit_required message + single 25-chip deposit from zero.
+  u := gen_random_uuid();
+  INSERT INTO public.profiles(id,username,phone_verified,phone) VALUES (u,'second',true,'+15559990004');
+  INSERT INTO public.ca_signup_promo_verified_phones(user_id,phone_hash)
+  VALUES (u, encode(extensions.digest('signup-phone:15559990004','sha256'),'hex'));
+  INSERT INTO public.anti_cheat_device_sightings(user_id,device_id) VALUES (u, gen_random_uuid()::text);
+  INSERT INTO public.club_members(club_id,user_id,chip_balance) VALUES(c,u,55);
+  PERFORM set_config('request.jwt.claim.sub',u::text,true);
+  SELECT promo_wallet INTO start_fund FROM public.union_wallets;
+  PERFORM public.fn_bankroll_challenge_entry('surrender',c,54,0);
+  IF (SELECT chip_balance FROM public.club_members WHERE user_id=u)<>55 THEN RAISE EXCEPTION 'stale'; END IF;
+  PERFORM public.fn_bankroll_challenge_entry('surrender',c,55,0);
+  PERFORM public.fn_bankroll_challenge_entry('surrender',c,55,0);
+  IF (SELECT promo_wallet FROM public.union_wallets)<>start_fund+55 OR (SELECT chip_balance FROM public.club_members WHERE user_id=u)<>0 THEN RAISE EXCEPTION 'surrender'; END IF;
+  -- Non-zero non-25 balance after surrender returns accurate non-empty message:
+  UPDATE public.club_members SET chip_balance=10 WHERE user_id=u;
+  result := public.fn_bankroll_challenge_entry();
+  IF result->>'mode' IS DISTINCT FROM 'deposit_required' OR position('Currently Holds 10 Chips' IN COALESCE(result->>'message','')) = 0 THEN
+    RAISE EXCEPTION 'non-empty post-surrender message %', result;
+  END IF;
+  UPDATE public.club_members SET chip_balance=25 WHERE user_id=u;
+  INSERT INTO public.chip_ledger(from_type,from_entity_id,to_type,to_entity_id,amount,pre_to_balance,post_to_balance,category,club_id)
+  VALUES ('agent_wallet',gen_random_uuid(),'player_wallet',u,25,0,25,'agent_send',c);
+  result := public.fn_bankroll_challenge_entry();
+  IF public.fn_bankroll_challenge_entry('activate',c,25,(result->>'seq')::bigint)->>'mode' IS DISTINCT FROM 'entered' THEN RAISE EXCEPTION 'deposit %',result; END IF;
+  INSERT INTO public.chip_ledger(from_type,to_type,to_entity_id,amount,category,club_id)
+  VALUES ('agent_wallet','player_wallet',u,1,'agent_send',c);
+  IF (SELECT status FROM public.ca_bankroll_challenge_entries WHERE user_id=u) IS DISTINCT FROM 'ended' THEN RAISE EXCEPTION 'extra funds'; END IF;
+  PERFORM public.fn_bankroll_challenge_entry('activate',c,25,(result->>'seq')::bigint);
+  IF (SELECT status FROM public.ca_bankroll_challenge_entries WHERE user_id=u) IS DISTINCT FROM 'ended' THEN RAISE EXCEPTION 'restart'; END IF;
+END;
+$test$;`);
 
       // 3. Negative controls: non-VIP diamond purchase & non-VIP chip transfer still end active entries!
       const negatives = psql(`

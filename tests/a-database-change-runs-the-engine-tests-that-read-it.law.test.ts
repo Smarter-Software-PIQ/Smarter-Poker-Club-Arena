@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { allShards } from './helpers/ciShards';
 import { classifyChangedPaths, engineSuiteChanged } from '../scripts/ci/classify-ci-changes.mjs';
 import {
   READER_MARK,
@@ -293,13 +294,32 @@ describe('the workflow', () => {
     for (const file of left) expect(script(readersJob)).toContain(`npm test -- ${file}\n`);
   });
 
-  it('runs both halves of the reader set', () => {
+  it('runs every part of the reader set, and each fixed step on exactly one of them', () => {
     const step = readersJob.steps.at(-1);
+    const shards: number[] = allShards(readersJob.strategy.matrix.shard);
     expect(step.env.SERVER_TEST_SCOPE).toBe('repository-readers');
-    expect(readersJob.strategy.matrix.shard).toEqual([1, 2]);
-    expect(step.run).toMatch(
-      /export SERVER_TIMING_LAWS=alone\nnpm test -- --shard="\$SERVER_TEST_SHARD\/2" --passWithNoTests\nexport SERVER_TIMING_LAWS=apart\nnpm test -- --shard="\$SERVER_TEST_SHARD\/2"(?: --exclude [\w/.]+)*\n$/
+    // Consecutive from 1, and the divisor is their number: a wrong pair leaves
+    // some files on no machine at all, and every check stays green.
+    expect(shards).toEqual(shards.map((_, index) => index + 1));
+    // Two took 22 and 15 minutes on 2026-12-26, the longest wait of a database change.
+    expect(shards.length).toBeGreaterThanOrEqual(5);
+    expect(readersJob.name).toBe(
+      'Engine tests that read the repository ${{ matrix.shard }}/${{ strategy.job-total }}'
     );
+    expect(step.run).toContain(`[[ "$SERVER_TEST_SHARD" =~ ^[1-${shards.length}]$ ]]`);
+    const share = '--shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS"';
+    expect(step.env.SERVER_TEST_SHARDS).toBe('${{ strategy.job-total }}');
+    const run = step.run.split('\n').filter((line: string) => /^(export|npm)/.test(line));
+    expect(run[0]).toBe('export SERVER_TIMING_LAWS=alone');
+    expect(run[1]).toBe(`npm test -- ${share} --passWithNoTests`);
+    expect(run[2]).toBe('export SERVER_TIMING_LAWS=apart');
+    expect(run[3].replace(/ --exclude [\w/.]+/g, '')).toBe(`npm test -- ${share}`);
+    expect(run).toHaveLength(4);
+    const fixed = readersJob.steps
+      .map((one: { if?: string }) => /^matrix\.shard == (\d+)$/.exec(one.if ?? '')?.[1])
+      .filter(Boolean)
+      .map(Number);
+    expect(fixed).toEqual([1, 2]);
   });
 
   it('the required check passes only when the right one of the two passed', () => {

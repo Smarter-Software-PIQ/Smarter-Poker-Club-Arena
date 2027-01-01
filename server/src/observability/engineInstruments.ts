@@ -124,6 +124,7 @@ const WALLET_SEAT_RPCS = new Set([
   'fn_nit_enforce',
   'fn_ca_operator_floor_state',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_withdraw',
   'fn_cash_hourly_table_drain_candidate',
 ]);
 
@@ -600,6 +601,11 @@ export const horseDecisionWorkerReady: Gauge = alwaysOnRegistry.gauge(
 export const horseJournalWritersStopped: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_journal_writers_stopped',
   'Horse decision journal writers that are not capturing (paused, failed or starting); 0 when every shard captures or no journal is configured.'
+);
+/** Read by HorseBrainSolverStoreEmpty (alert-rules.yml); horseSolverStoreRows.ts says why it exists. */
+export const horseSolverStoreRows: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_solver_store_rows',
+  'The fewest rows any READY horse decision worker holds of a solver store (store="charts": push/fold charts, 240 when complete; store="postflop": open-node cells); 0 = the Horses decide without it, -1 = no ready worker has reported.'
 );
 export const horseDecisionWorkerQueueDepth: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_queue_depth',
@@ -1112,6 +1118,33 @@ export const horseReferenceAgreementTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_reference_agreement_total',
   'Live FAST horse decisions whose final policy action equals the reference node action (labels: variant, format=cash|tournament, agreement=exact|action|differ|unrecorded)'
 );
+/**
+ * WHAT A HORSE KNEW AT ITS FIRST DECISION AGAINST A PLAYER (2026-12-27, observability/firstDecisionKnowledge.ts).
+ * Record only. blind = the platform held 20+ hands of the opponent and the deciding Horse held none.
+ */
+export const HORSE_FIRST_DECISION_KNOWLEDGE_STATES = [
+  'blind',
+  'thin',
+  'whole',
+  'new_player',
+  'unmeasured',
+] as const;
+export type HorseFirstDecisionKnowledgeState =
+  (typeof HORSE_FIRST_DECISION_KNOWLEDGE_STATES)[number];
+export const horseFirstDecisionKnowledgeTotal: Counter = alwaysOnRegistry.counter(
+  'poker_horse_first_decision_knowledge_total',
+  'First decisions of a Horse against an opponent at a table, by what the Horse held of the platform record (labels: variant, format=cash|tournament, state=blind|thin|whole|new_player|unmeasured). Record only.'
+);
+/** 1 once the shared memory is switched on for every game (firstDecisionKnowledge SHARED_MEMORY_EXPECTED_LIVE). */
+export const horseSharedMemoryExpected: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_shared_memory_expected',
+  '1 when the shared opponent memory is expected live, so a blind first decision is a regression and may alert; 0 before.'
+);
+horseSharedMemoryExpected.set(0);
+for (const variant of [...HORSE_POLICY_LEDGER_VARIANTS, 'other'])
+  for (const format of HORSE_POLICY_LEDGER_FORMATS)
+    for (const state of HORSE_FIRST_DECISION_KNOWLEDGE_STATES)
+      horseFirstDecisionKnowledgeTotal.inc(0, { variant, format, state });
 for (const variant of HORSE_POLICY_LEDGER_VARIANTS) {
   for (const outcome of HORSE_POLICY_LEDGER_OUTCOMES)
     horsePolicyDecisionsTotal.inc(0, { variant, outcome });
@@ -1329,8 +1362,8 @@ for (const reason of FINISH_REFUSAL_REASONS) {
 }
 
 /**
- * Horses still waiting for the add-on when the add-on break closed (owner rule
- * October 25, 2026: every seated, funded Horse adds on). Counted, by how many,
+ * Horses drawn for the add-on (owner rule December 26, 2026: 80% at random)
+ * still waiting for it when the add-on break closed. Counted, by how many,
  * at the moment the persisted deadline ends the held-field pass; the alert
  * AddOnBreakLeftHorsesUnserved fires on any increase. Seeded at 0 so the series
  * exists before the first miss (anAlertCannotWaitForAFailureToExist).
@@ -1682,6 +1715,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'parked_for_pause',
   'tournament_move_pause',
   'terminal_closeout_pause',
+  'adopt_moved_presence',
   'apply_arrival_sitout_intents',
   'rebuy_pause',
   'mystery_bounty_hold',
@@ -1690,6 +1724,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'post_hand_hold',
   'idle_not_enough_players',
   'seat_move_planned_under_rest',
+  'deal_error_backoff',
 ]);
 
 export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
@@ -1777,6 +1812,7 @@ export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
   'sit_out_eviction',
   'allocate_hand_number',
   'refresh_blinds',
+  'deal_error_backoff',
 ]);
 
 export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(

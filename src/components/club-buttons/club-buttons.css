@@ -78,8 +78,7 @@
    club lobby, where it is the club's own door and stands on its own; the
    cashier, where a player arrives having run out; and inside a buy-in, rebuy or
    add-on modal, where it follows the balance row and needs only the gap.
-   Nothing is drawn here - the shell is painted - so this is placement and
-   nothing else. */
+   Layout is shared and appearance is scoped to the entry button. */
 .diamonds-to-chips,
 .lobby-diamond-games,
 .promotions-diamond-games,
@@ -104,8 +103,8 @@
 /* The promotions page carries the door too: the games ARE a promotion the club
    runs, and the 2026-09-11 merge with main found the rewrite had dropped it. */
 .promotions-diamond-games {
-  margin: 0.75rem auto 0;
-  max-width: 520px;
+  margin: 0;
+  max-width: none;
 }
 
 .cb-action {
@@ -138,7 +137,17 @@
   position: absolute;
   inset: 0;
   z-index: -2;
-  background: url('/assets/club-buttons/action-primary-shell.webp') center / 100% 100% no-repeat;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
+    stretch;
 }
 
 .cb-action::after {
@@ -245,11 +254,9 @@
   min-height: calc(62px * var(--club-density));
   padding: 5px 11px 5px 8px;
   border-style: solid;
-  border-width: 10px 58px 10px 70px;
-  border-image-source: url('/assets/club-buttons/wallet-row-shell.png');
-  border-image-slice: 48 260 48 255 fill;
-  border-image-width: 10px 58px 10px 70px;
-  border-image-repeat: stretch;
+  border-width: 10px;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
   background: var(--club-black-1000);
   color: var(--club-text-primary);
   cursor: pointer;
@@ -746,6 +753,181 @@
   }
 }
 
+/* Diamond Spins uses a panoramic header in Promotions and the same gem on compact entry controls. */
+.cb-action.diamond-spins-entry {
+  container-type: inline-size;
+  grid-template-columns: 18% minmax(0, 1fr) auto;
+  gap: 3%;
+  padding: 10px 4%;
+  aspect-ratio: auto;
+  min-width: 0;
+  border: 2px solid #a3b2be;
+  border-radius: 10px;
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    radial-gradient(ellipse at left, #144574, #03132c 70%);
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
+  overflow: hidden;
+}
+.diamond-spins-entry::before {
+  display: none;
+}
+.diamond-spins-entry .cb-action__icon {
+  background: url('/rewards/daily-v2/diamonds.webp') center / contain no-repeat;
+  aspect-ratio: 1;
+}
+.diamond-spins-entry .cb-action__icon svg {
+  display: none;
+}
+.diamond-spins-entry .cb-action__copy {
+  justify-items: start;
+  text-align: left;
+  gap: 4px;
+}
+.diamond-spins-entry .cb-action__label {
+  font:
+    italic 800 clamp(14px, 5.3cqw, 23px)/1.12 Inter,
+    system-ui,
+    sans-serif;
+  white-space: normal;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow: visible;
+}
+.diamond-spins-entry .cb-action__sublabel {
+  display: block;
+  font:
+    650 clamp(11px, 3.55cqw, 15px)/1.2 Inter,
+    system-ui,
+    sans-serif;
+  color: #b6dfff;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.diamond-spins-entry .cb-action__indicator {
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    linear-gradient(#1584f4, #004ec3 55%, #033d98);
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
+  border-radius: 20px;
+  border: 2px solid #a3b2be;
+  font:
+    800 21px/1 Inter,
+    system-ui,
+    sans-serif;
+  padding: 3px 12px;
+}
+.promotions-diamond-games .diamond-spins-entry {
+  --cb-plate-w: 100%;
+  max-width: none;
+  width: 100%;
+  display: block;
+  padding: 0;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__icon {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  background: #021128 url('../lobby/console-art/diamond-showcase.webp') center 32% / cover no-repeat;
+  box-shadow:
+    inset 0 3px 7px #b9e3ff45,
+    inset 0 -9px 12px #0007;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__copy {
+  display: block;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__label {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 14px;
+  border-top: 1px solid #669bdb;
+  border-bottom: 1px solid #48baff;
+  background: linear-gradient(145deg, #091727, #030b14 74%);
+  text-transform: uppercase;
+  font:
+    italic 900 clamp(20px, 5.4vw, 34px) / 1.05 Arial,
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__sublabel {
+  box-sizing: border-box;
+  min-height: 54px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  padding: 6px 86px 6px 5%;
+  border-top: 1px solid #3976aa;
+  background: linear-gradient(#123761, #03132c 80%);
+  box-shadow:
+    inset 0 1px #9edcff55,
+    inset 0 -3px 8px #0007;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__indicator {
+  position: absolute;
+  right: 3%;
+  bottom: 9px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__indicator::before {
+  content: 'Play';
+  font:
+    italic 800 14px/1 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.promotions-diamond-games:has(.diamond-spins-earn) .diamond-spins-entry {
+  border-radius: 12px 12px 0 0;
+  border-bottom: 0;
+}
+.diamond-spins-earn {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px;
+  position: relative;
+  border: 2px solid #a3b2be;
+  border-top: 1px solid #66c6ff;
+  border-radius: 0 0 12px 12px;
+  color: white;
+  background: linear-gradient(#1258b7, #003572 55%, #032554);
+  font: 800 clamp(13px, 3.6vw, 16px) / 1.2 var(--club-font-ui);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.diamond-spins-earn:focus-visible {
+  outline: 3px solid #9ceaff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .diamond-spins-earn {
+    animation: diamond-earn-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes diamond-earn-pulse {
+  50% {
+    color: #bceeff;
+    text-shadow: 0 0 10px #57ccff;
+    box-shadow: inset 0 0 18px #159dff;
+  }
+}
+
+/* The full balance already appears in the entry explanation at every width. */
+.diamond-spins-entry .cb-action__value {
+  display: none;
+}
+
 @media (max-width: 430px) {
   .cb-action {
     width: 100%;
@@ -755,8 +937,7 @@
     display: none;
   }
   .cb-wallet-row {
-    border-width: 8px 44px 8px 52px;
-    border-image-width: 8px 44px 8px 52px;
+    border-width: 8px;
     min-height: 58px;
     padding-inline: 4px 6px;
   }

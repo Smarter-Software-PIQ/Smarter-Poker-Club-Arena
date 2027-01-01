@@ -4,10 +4,11 @@
  * ===========================================================================
  *
  * Phase 2 Track B typed service wrappers for:
- *   - Expiring-soon human drill-down (fn_ca_promo_operator_expiring_humans)
+ *   - What the next payout date may cost, and by whom (fn_ca_promo_payout_forecast)
  *   - Per-player promo forensic ledger (fn_ca_promo_player_forensic_ledger)
  *   - Freeroll shared-device/IP farming flags (fn_ca_freeroll_shared_infra_flags)
  *   - Promo ROI analytics breakdown (fn_ca_promo_roi_summary)
+ *   - Who deposits, by first promo, and shared browsers (fn_ca_promo_who_deposits)
  *   - Promo cashouts due on the payout day (fn_ca_promo_cashouts_due)
  *   - Audit export + RFC-4180 CSV formatting (fn_ca_promo_audit_export)
  *   - Per-campaign promo multiplier/expiry presets (fn_ca_promo_campaign_presets / fn_set_promo_campaign_preset)
@@ -22,19 +23,6 @@ import {
   parseClubEffectiveCashoutCaps,
   type ClubEffectiveCashoutCaps,
 } from './CashoutSettingsService';
-
-export interface ExpiringHumanPlayer {
-  userId: string;
-  username: string | null;
-  displayName: string;
-  clubId: string;
-  clubName: string;
-  openGrants: number;
-  remainingPrincipal: number;
-  earliestExpiresAt: string;
-  hoursRemaining: number;
-  walletBalance: number;
-}
 
 export interface PlayerForensicGrant {
   id: string;
@@ -148,6 +136,31 @@ export interface PromoCashoutsDue {
   requests: PromoCashoutDue[];
 }
 
+export interface PromoForecastPlayer {
+  playerId: string;
+  playerName: string;
+  amount: number;
+  feesPaid: number;
+  /** His first cashout is not open yet: the day it opens. Null when he may ask today. */
+  canAskFrom: string | null;
+}
+
+/** What the next payout date may cost the club. */
+export interface PromoPayoutForecast {
+  payoutOpensAt: string;
+  askedCount: number;
+  askedTotal: number;
+  couldCount: number;
+  couldTotal: number;
+  /** Players with enough chips who may not ask until their promo fees are paid. */
+  blockedCount: number;
+  blockedTotal: number;
+  /** Every fee these players have paid the club. */
+  feesPaid: number;
+  /** Players who could ask and have not, largest first. */
+  couldAsk: PromoForecastPlayer[];
+}
+
 export interface PromoAuditExportPayload {
   scopeType: 'club' | 'union';
   scopeId: string;
@@ -161,7 +174,7 @@ export interface PromoAuditExportPayload {
 export interface PromoCampaignPreset {
   profitMultiplier: number;
   principalMultiplier: number;
-  expiryDays: number;
+  expiryDays: number | null;
   source: 'club' | 'union' | 'union_default' | 'standard_default';
 }
 
@@ -213,54 +226,9 @@ export function promoPresetRefusalText(reason: string): string {
     case 'principal_below_profit':
       return 'Principal Multiplier Must Be Greater Than Or Equal To Profit Multiplier.';
     case 'invalid_expiry_days':
-      return 'Expiry Window Must Be Between 7 And 90 Days.';
+      return 'Promo Chips Do Not Expire.';
     default:
       return 'Promo Campaign Preset Could Not Be Saved.';
-  }
-}
-
-export async function readExpiringHumans(
-  scopeType: 'club' | 'union',
-  scopeId: string,
-  days = 7,
-  limit = 50
-): Promise<ExpiringHumanPlayer[]> {
-  if (!scopeId) return [];
-  try {
-    const resolved =
-      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
-    if (!isUuidString(resolved)) return [];
-    const { data, error } = await supabase.rpc('fn_ca_promo_operator_expiring_humans', {
-      p_scope_type: scopeType,
-      p_scope_id: resolved,
-      p_days: days,
-      p_limit: limit,
-    });
-    if (error || !data || typeof data !== 'object') return [];
-    const res = data as Record<string, unknown>;
-    if (res.ok !== true || !Array.isArray(res.players)) return [];
-    const out: ExpiringHumanPlayer[] = [];
-    for (const raw of res.players) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-      const r = raw as Record<string, unknown>;
-      if (typeof r.user_id !== 'string' || typeof r.club_id !== 'string') continue;
-      out.push({
-        userId: r.user_id,
-        username: typeof r.username === 'string' && r.username.trim() ? r.username : null,
-        displayName:
-          typeof r.display_name === 'string' && r.display_name.trim() ? r.display_name : 'Player',
-        clubId: r.club_id,
-        clubName: typeof r.club_name === 'string' && r.club_name.trim() ? r.club_name : 'Club',
-        openGrants: countInt(r.open_grants),
-        remainingPrincipal: money(r.remaining_principal),
-        earliestExpiresAt: typeof r.earliest_expires_at === 'string' ? r.earliest_expires_at : '',
-        hoursRemaining: Math.max(0, finiteNumber(r.hours_remaining, 0)),
-        walletBalance: money(r.wallet_balance),
-      });
-    }
-    return out;
-  } catch {
-    return [];
   }
 }
 
@@ -385,6 +353,56 @@ export async function readFreerollSharedInfraFlags(
   }
 }
 
+/** Null: could not be read, or not installed yet. Never a zero the club would believe. */
+export async function readPromoPayoutForecast(clubId: string): Promise<PromoPayoutForecast | null> {
+  if (!clubId) return null;
+  try {
+    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
+    if (!isUuidString(resolved)) return null;
+    const { data, error } = await supabase.rpc('fn_ca_promo_payout_forecast', {
+      p_club_id: resolved,
+    });
+    if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const res = data as Record<string, unknown>;
+    if (
+      res.ok !== true ||
+      typeof res.payout_opens_at !== 'string' ||
+      !Number.isFinite(Date.parse(res.payout_opens_at)) ||
+      !Array.isArray(res.players)
+    )
+      return null;
+    const couldAsk: PromoForecastPlayer[] = [];
+    for (const raw of res.players) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const r = raw as Record<string, unknown>;
+      if (typeof r.player_id !== 'string' || r.asked === true) continue;
+      couldAsk.push({
+        playerId: r.player_id,
+        playerName: typeof r.player_name === 'string' && r.player_name ? r.player_name : 'Player',
+        amount: money(r.amount),
+        feesPaid: money(r.fees_paid),
+        canAskFrom:
+          typeof r.can_ask_from === 'string' && Number.isFinite(Date.parse(r.can_ask_from))
+            ? r.can_ask_from
+            : null,
+      });
+    }
+    return {
+      payoutOpensAt: res.payout_opens_at,
+      askedCount: countInt(res.asked_count),
+      askedTotal: money(res.asked_total),
+      couldCount: countInt(res.could_count),
+      couldTotal: money(res.could_total),
+      blockedCount: countInt(res.blocked_count),
+      blockedTotal: money(res.blocked_total),
+      feesPaid: money(res.fees_paid),
+      couldAsk,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Every pending promo cashout waiting for its payout day. Null: could not be read. */
 export async function readPromoCashoutsDue(clubId: string): Promise<PromoCashoutsDue | null> {
   if (!clubId) return null;
@@ -416,6 +434,73 @@ export async function readPromoCashoutsDue(clubId: string): Promise<PromoCashout
       });
     }
     return { count: countInt(res.count), total: money(res.total), requests };
+  } catch {
+    return null;
+  }
+}
+
+/** Who the promo chips reached and who of them deposits. Null when it cannot be read. */
+export interface PromoWhoDeposits {
+  depositors: { players: number; given: number; fees: number };
+  freePlayers: { players: number; given: number; fees: number; neverPlayed: number };
+  /** By the first promo each player ever got, for players who joined in the window. */
+  firstPromos: { bucket: PromoRoiBucketKey; players: number; depositors: number }[];
+  sharedBrowsers: {
+    given: number;
+    players: { userId: string; name: string; clubId: string | null }[];
+  }[];
+}
+
+type Row = Record<string, unknown>;
+const rowsOf = (raw: unknown): Row[] =>
+  Array.isArray(raw) ? raw.filter((r): r is Row => !!r && typeof r === 'object') : [];
+
+export async function readPromoWhoDeposits(
+  scopeType: 'club' | 'union',
+  scopeId: string,
+  days = 30
+): Promise<PromoWhoDeposits | null> {
+  try {
+    const resolved =
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) return null;
+    const { data, error } = await supabase.rpc('fn_ca_promo_who_deposits', {
+      p_scope_type: scopeType,
+      p_scope_id: resolved,
+      p_days: days,
+    });
+    const res = data as Row | null;
+    if (error || !res || res.ok !== true || !res.depositors || !res.free_players) return null;
+    const paid = res.depositors as Row;
+    const free = res.free_players as Row;
+    return {
+      depositors: {
+        players: countInt(paid.players),
+        given: money(paid.given),
+        fees: money(paid.fees),
+      },
+      freePlayers: {
+        players: countInt(free.players),
+        given: money(free.given),
+        fees: money(free.fees),
+        neverPlayed: countInt(free.never_played),
+      },
+      firstPromos: rowsOf(res.first_promos)
+        .filter((r) => PROMO_PRESET_KEYS.some((k) => k.key === r.bucket))
+        .map((r) => ({
+          bucket: r.bucket as PromoRoiBucketKey,
+          players: countInt(r.players),
+          depositors: countInt(r.depositors),
+        })),
+      sharedBrowsers: rowsOf(res.shared_browsers).map((r) => ({
+        given: money(r.given),
+        players: rowsOf(r.players).map((u) => ({
+          userId: String(u.user_id),
+          name: typeof u.name === 'string' && u.name ? u.name : 'Unknown Player',
+          clubId: typeof u.club_id === 'string' ? u.club_id : null,
+        })),
+      })),
+    };
   } catch {
     return null;
   }
@@ -654,7 +739,7 @@ function parsePresetsPayload(
     presets[key] = {
       profitMultiplier: finiteNumber(p.profit_multiplier, 2),
       principalMultiplier: finiteNumber(p.principal_multiplier, 4),
-      expiryDays: countInt(p.expiry_days) || 30,
+      expiryDays: p.expiry_days == null ? null : countInt(p.expiry_days) || null,
       source: src,
     };
   }
@@ -692,7 +777,7 @@ export async function savePromoCampaignPreset(
   presetKey: string,
   profitMultiplier: number,
   principalMultiplier: number,
-  expiryDays: number
+  expiryDays: number | null = null
 ): Promise<
   | { ok: true; snapshot: PromoCampaignPresetsSnapshot }
   | { ok: false; reason: string; error: string }

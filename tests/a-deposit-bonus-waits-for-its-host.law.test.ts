@@ -67,7 +67,7 @@ it('a switch is never on without a number, and only a host can move it', () => {
 
 it('a press on the card texts the host, and every promo opens on a press', () => {
   const words = read('src/lib/promoCampaigns.ts');
-  expect(words).toContain('`sms:${c.contactPhone}?&body=${encodeURIComponent(words)}`');
+  expect(words).toContain('`sms:${c.contactPhone}${separator}body=${encodeURIComponent(words)}`');
   const card = read('src/components/lobby/PromoCampaignCard.tsx');
   // The text carries the Poker Alias, never the player number (Dan, 2026-12-25).
   expect(card).toContain('depositTextHref(c, pokerAlias)');

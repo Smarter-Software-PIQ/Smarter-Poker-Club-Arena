@@ -41,7 +41,7 @@ CREATE TABLE public.engine_maintenance_break (id boolean DEFAULT true NOT NULL P
   enforce_freeze boolean DEFAULT false NOT NULL);
 CREATE FUNCTION public.fn_active_maintenance_release_boundary() RETURNS timestamptz LANGUAGE sql STABLE AS 'SELECT NULL::timestamptz';
 CREATE FUNCTION public.fn_platform_frozen() RETURNS boolean LANGUAGE sql SET search_path TO 'public', 'pg_temp' AS $$ SELECT false $$;
-CREATE TABLE public.profiles (id uuid PRIMARY KEY, role text);
+CREATE TABLE public.profiles (id uuid PRIMARY KEY, role text, is_horse boolean NOT NULL DEFAULT false);
 CREATE TABLE public.financial_alerts (id uuid DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY, severity text NOT NULL,
   source text NOT NULL, message text NOT NULL, context jsonb DEFAULT '{}'::jsonb, resolved boolean DEFAULT false NOT NULL,
   resolved_at timestamptz, created_at timestamptz DEFAULT now() NOT NULL, resolved_by uuid, resolution text);

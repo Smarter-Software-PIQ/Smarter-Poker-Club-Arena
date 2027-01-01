@@ -182,8 +182,12 @@ RUN --mount=type=bind,from=postgres-debs,source=/opt/postgres-debs,target=/opt/p
 # that same SQL schema 1.6.4. This single-version fixture retains that provenance.
 FROM supautils-builder AS cron-builder
 ADD --checksum=sha256:d89bcf7197f8b883ac1726ece0fbd72305e91dfa149f69d95e003a3eb6a7dcfd https://codeload.github.com/citusdata/pg_cron/tar.gz/9490f9cc9803f75105f2f7d89839a998f011f8d8 /tmp/pg-cron.tar.gz
-ADD --checksum=sha256:47134f2c718dfb6bdad59da4fde12af4fb82db1f7725c02729aaf7521392bc0c https://raw.githubusercontent.com/supabase/postgres/18464f5d928cc2bfb2f9d5b018894d808f5c705f/nix/ext/pg_cron/pg_cron-heap-tables.patch /tmp/pg-cron-heap.patch
-RUN mkdir /tmp/pg-cron \
+# The 26-line patch is kept here: raw.githubusercontent.com answered 200 with something else
+# five times in two days (December 24 to 26, 2026) and failed five pull requests.
+# Source: supabase/postgres 18464f5d928cc2bfb2f9d5b018894d808f5c705f nix/ext/pg_cron/pg_cron-heap-tables.patch
+COPY pg_cron-heap-tables.patch /tmp/pg-cron-heap.patch
+RUN echo '47134f2c718dfb6bdad59da4fde12af4fb82db1f7725c02729aaf7521392bc0c  /tmp/pg-cron-heap.patch' | sha256sum -c - \
+    && mkdir /tmp/pg-cron \
     && tar -xzf /tmp/pg-cron.tar.gz --strip-components=1 -C /tmp/pg-cron \
     && cd /tmp/pg-cron \
     && patch --batch --fuzz=0 -p1 < /tmp/pg-cron-heap.patch \

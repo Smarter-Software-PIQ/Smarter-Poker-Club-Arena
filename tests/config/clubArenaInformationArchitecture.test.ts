@@ -96,21 +96,25 @@ describe('Club Arena information architecture', () => {
       isClubStaff: false,
       canViewFinance: false,
       canControlClub: false,
+      dataScope: null,
     });
     expect(getClubNavigationCapabilities('agent')).toEqual({
       isClubStaff: true,
       canViewFinance: false,
       canControlClub: false,
+      dataScope: 'downline',
     });
     expect(getClubNavigationCapabilities('super_agent')).toEqual({
       isClubStaff: true,
       canViewFinance: true,
       canControlClub: false,
+      dataScope: 'downline',
     });
     expect(getClubNavigationCapabilities('owner')).toEqual({
       isClubStaff: true,
       canViewFinance: true,
       canControlClub: true,
+      dataScope: 'club',
     });
   });
 
@@ -150,16 +154,20 @@ describe('Club Arena information architecture', () => {
     const union = getArenaSectionNavigation('/unions/union-1/statements');
 
     expect(rewards?.label).toBe('Rewards Circuit');
-    expect(rewards?.items.map((item) => item.path)).toEqual(
-      expect.arrayContaining([
-        '/wallet',
-        '/transactions',
-        '/vip',
-        '/bonuses',
-        '/challenges',
-        '/marketplace',
-      ])
-    );
+    expect(rewards?.items.map((item) => item.path)).toEqual([
+      '/rewards',
+      '/wallet',
+      '/transactions',
+      '/vip',
+      '/rakeback',
+      '/promotions',
+      '/bonuses',
+      '/marketplace',
+    ]);
+    for (const nested of ['/challenges', '/achievements']) {
+      expect(getArenaSectionNavigation(nested)?.items).toEqual(rewards?.items);
+      expect(rewards?.items.map((item) => item.path)).not.toContain(nested);
+    }
     expect(community?.items[0]).toEqual({ label: 'Overview', path: '/community' });
     expect(community?.items.map((item) => item.path)).toEqual(
       expect.arrayContaining(['/search', '/friends', '/messages'])
@@ -293,16 +301,12 @@ describe('Club Arena information architecture', () => {
       getClubNavigationCapabilities('member')
     );
 
-    /* PHASE 6 (2026-09-06) added Hand Review at `staff`, which is where the two
-       queues either side of it already sit: an agent who can see a conduct
-       report and a financial dispute can see that a player flagged a hand.
-       The hole cards on that page are a DIFFERENT question and a different
-       set - owner, co_owner and admin only, enforced by
-       `fn_ca_operator_read_hand` rather than by this list. */
+    /* Hand Review is for the owner, co-owner and admin, whom the database has
+       answered since October 20 (fn_ca_is_club_staff). An agent is not offered a
+       page that refuses him. */
     expect(agentItems.map((item) => item.path)).toEqual([
       '/clubs/shark-club/reports',
       '/clubs/shark-club/disputes',
-      '/clubs/shark-club/hand-review',
     ]);
     expect(ownerItems.map((item) => item.path)).toEqual([
       '/clubs/shark-club/reports',
@@ -312,4 +316,12 @@ describe('Club Arena information architecture', () => {
     ]);
     expect(memberItems).toEqual([]);
   });
+});
+
+it('keeps achievement and mission deep links under Bonuses', () => {
+  for (const path of ['/achievements', '/challenges', '/challenges/monthly']) {
+    const items = getArenaSectionNavigation(path)?.items ?? [];
+    expect(getActiveArenaSectionPath(path, items)).toBe('/bonuses');
+    expect(items.some((item) => item.path === path)).toBe(false);
+  }
 });

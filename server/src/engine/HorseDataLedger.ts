@@ -1,7 +1,7 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  * HORSE DATA LEDGER (Phase 1 of the real-time build plan, Dan 2026-09-04)
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  *
  * Dan: "Horses need to make real time decisions on 500 different data points
  * in real time, and need to be able to know how to access this data, what
@@ -539,7 +539,7 @@ export const TAG_CONSUMERS: LedgerEntry[] = [
     'V87'
   ),
 
-  // ── V49 FREQUENCY LEAKS. Emitted by SQL over horse_daily_play, read by the
+  // -- V49 FREQUENCY LEAKS. Emitted by SQL over horse_daily_play, read by the
   // nightly audit (fn_audit_frequency_leaks) and by the panel card. The same
   // bands HorseSelfTuner.BENCH tunes the dials against, so the audit and the
   // tuner cannot disagree about what a leak is.
@@ -604,11 +604,11 @@ const DECLARED_LEDGER_ENTRIES: LedgerEntry[] = HORSE_OPTION_DECLARATIONS.flatMap
 ]);
 
 export const HORSE_DATA_LEDGER: LedgerEntry[] = [
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // HORSE DECISION CONTROLS. Boolean switches use off as the league b-side;
   // the two Phase 4 evaluation controls are offline-only and fail closed at
   // the live worker boundary.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   flag(
     'decisionTimeMs',
     'turn-request epoch captured before worker FIFO wait; pins the hourly mood boundary',
@@ -3129,7 +3129,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'option_trial_*',
     'horseDecision workerRuntime + HorseOptionTrial.OptionTrialHolder (THE TRIAL, 2026-12-03, PLO-OWNER lead-14 worker TRIAL)',
-    'the randomised split trial of one option (dark until the lead arms one): option_trial_capable_seen (this worker reads trials; at most once a minute; the database entry check E9 reads it), option_trial_config_invalid_seen / _stale_seen / _unreadable_seen (the delivered trial reading was not usable: no trial), option_trial_<option>_running_seen / option_trial_none_seen (the trial in force changed), option_trial_<option>_<on|off>_<changed|same|unread>_seen (one in-trial decision by arm: the verdict of the option differed from before, did not, or could not be read), option_trial_<option>_tripped_<undeclared|stackoff|slow>_seen and option_trial_tripped_<trial id>_seen (the trial stopped in this worker; the database stops it everywhere at three workers), option_trial_verdict_failed_seen / option_trial_receipt_failed_seen (a verdict or its receipt threw; the acted decision is unchanged); occurrence counters, named *_seen',
+    'the randomised split trial of one option (dark until the lead arms one): option_trial_harm_capable_seen (this worker reads harm trials, configuration version 2; at most once a minute; the database entry check reads it; option_trial_capable_seen was the version 1 name, not sent since 2026-12-25), option_trial_config_invalid_seen / _stale_seen / _unreadable_seen (the delivered trial reading was not usable: no trial), option_trial_<option>_running_seen / option_trial_none_seen (the trial in force changed), option_trial_<option>_<on|off>_<changed|same|unread>_seen (one in-trial decision by the state of the option in that hand: the verdict differs between the two states of the option, does not, or could not be read), option_trial_<option>_tripped_<undeclared|stackoff|slow>_seen and option_trial_tripped_<trial id>_seen (the trial stopped in this worker; the database stops it everywhere at three workers), option_trial_verdict_failed_seen / option_trial_receipt_failed_seen (a verdict or its receipt threw; the acted decision is unchanged); occurrence counters, named *_seen',
     '2026-12-03'
   ),
   receipt(
@@ -4286,9 +4286,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V86'
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // STYLE PARAMS. base style x profile dials x variant overlay x persona.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   ...(
     [
       ['tightness', 'preflop width multiplier (profile dial x variant tightnessMul)'],
@@ -4313,11 +4313,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     })
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // PROFILE KEYS. profiles.horse_profile (jsonb). Read at sit-down today
   // (Phase 5 adds the 5-minute hot reload). Written by onboarding and by
   // HorseSelfTuner nightly.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   ...(
     [
       [
@@ -4364,10 +4364,10 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     })
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // HORSEMIND COUNTERS. One OpponentStats per observed player, shared by the
   // whole fleet (Dan 2026-09-04: shared memory stays shared).
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   mind('hands', 'distinct hands observed', 'HorseMind.bandFor / tableExploit (confidence)'),
   mind('vpip', 'voluntarily put money in preflop', 'HorseMind.bandFor (limp/call reads)'),
   mind('pfr', 'first voluntary preflop action was a raise', 'HorseMind.bandFor (open/3-bet reads)'),
@@ -4449,9 +4449,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   mind('postPassive', 'postflop passive actions', 'HorseMind.tableExploit (AF)'),
   mind('rChecks', 'recency window: checks', 'HorseMind counter-adaptation blend (V7)'),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // GAME STATE. What the engine hands the brain every decision.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   state(
     'players',
     'every public seat: stack, bet, folded/all-in/sitting-out, totalInvested; private cards are always empty here and hero cards travel separately'
@@ -4575,9 +4575,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'HorseDecisionWorkerRuntime.assertPhase6TournamentSnapshot; HorseLogic.icmRisk / decidePreflopV7 / endgameAdjust / satelliteRead / evaluateTournamentUtility'
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // TABLES. What the services compile and where it goes.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   table(
     'horse_observation_discovery_epochs',
     'minute',
@@ -4932,12 +4932,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     )
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // RECEIPTS. Telemetry keys, with the ratio the daily audit expects on a
   // normal fleet day. Ratios are set from 2026-09-03 production fires
   // (decide 3.67M; decide_omaha 1.90M; decide_nlh 1.50M) with a wide margin,
   // so a healthy day never trips them and a dead layer always does.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   receipt('decide', 'HorseLogic.decide', 'every live decision', 'V15'),
   receipt(
     'horse_error_log_write_exception_seen',
@@ -6793,7 +6793,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'omaha_river_medium_bet_strong_hand_call_unpriced',
     'HorseLogic wager_rules (HorseOmahaRiverMediumBetCalls, omahaRiverMediumBetStrongHandCalls)',
-    'a river fold of two pair or better in the spot whose hand does not hold up against the bettor’s possible holdings 1.5 times as often as the price asks: the fold kept',
+    "a river fold of two pair or better in the spot whose hand does not hold up against the bettor's possible holdings 1.5 times as often as the price asks: the fold kept",
     'V94'
   ),
   receipt(
@@ -6973,7 +6973,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'horse_fallback_priced_call',
     'ServerTableEngineTurns worker fallback and LightningHorse.decideLightningHorse catch (HorseOmahaFacingBetEquity.omahaFallbackPricedCall)',
-    "a PLO4/PLO5 cash postflop seat whose policy answer did not arrive while it faced a person's bet or raise, and whose liveness fold became the call because the calibrated equity times the measured realization beat the price (origin stays horse_fallback; LIVEGRADE CR-1, hand 60117459)",
+    'a PLO4/PLO5 cash postflop seat whose policy answer did not arrive while it faced a bet or raise, and whose liveness fold became the call because the calibrated equity times the measured realization beat the price (origin stays horse_fallback; LIVEGRADE CR-1, hand 60117459)',
     'V94'
   ),
   receipt(
@@ -12208,7 +12208,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'token_call_price_scaled',
     'HorseLogic committed-call bar (tokenCallPrice, PLO6-AUDIT-010)',
-    'a cash Omaha high call priced under 0.15 of the pot had its stack-off premiums scaled to the price',
+    "a call priced under 0.15 of the pot (Omaha high cash; an Omaha high tournament or No-Limit Hold'em call that is also under 0.15 of the stack) had its stack-off premiums scaled to the price",
     'V89'
   ),
   receipt(

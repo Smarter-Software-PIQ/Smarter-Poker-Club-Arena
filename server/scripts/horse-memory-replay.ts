@@ -4,7 +4,7 @@
  *
  *   npx tsx scripts/horse-memory-replay.ts --job job.json --switch switch-rows.json --out out.jsonl \
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
- *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
+ *     [--arms a=optA+optB,b=optC,c=-optD] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
  *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
  *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof [--betread-boots <engine-boots.json>
  *       [--betread-every-hand <dir of q-YYYY-MM-DD.jsonl.gz>]]]
@@ -55,6 +55,14 @@
  * streets and the live phase modes need no input (meta.planCarried).
  * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md
  *
+ * --trial-hands <exposed-hands file> --trial-treated honour|exclude (2026-12-26, trialsafe31; given together, no default):
+ * the hands a randomised option trial flipped (scripts/ops/horse-trial-exposed-hands.mjs build --scope reach|whole-arm).
+ * `exclude` refuses every node of every such hand. `honour` knows one decision of a hand, the one its receipt names:
+ * it decides that node with the trial's option flipped, on every arm, the trial-street nodes before it as switched,
+ * and refuses every other trial-street node of the hand (not recorded per hand). Lines carry `trial`, the meta line
+ * counts. Without them every hand is decided with the one --switch set and the run line says no list was given.
+ * Record: docs/horse-root-causes.d/a-replay-did-not-know-which-hands-a-trial-had-flipped.md
+ *
  * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
  * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
  * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
@@ -82,17 +90,31 @@
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
  *
+ * A HAND'S SPEED (2026-12-25, sweepD): with --betread-hand-asof every export hand is learned with the public speed the
+ * history gives it (table or Lightning), as production's learner is told it, so the mode rows omahaBetReadIsModeSplit
+ * reads are filled (meta.betReadSpeed 'history'). No flag: without it that option read an empty record in every replay.
+ * --betread-long-window (needs --betread-boots and --runtime-settings): the long layer of the two bet records
+ * (omahaOwnRecordReadsLongWindow / holdemOwnRecordReadsLongWindow), rebuilt at each boot from the export hands of
+ * (boot - horse.opponentRecordWindowDays, boot - 72 h] at their age weight (meta.betReadLongWindowDays). The window is
+ * the settings file's; give --betread export days that reach that far back. Production stores the same increments in
+ * horse_own_record_hands; this reads no table. Record:
+ * docs/horse-root-causes.d/the-replayed-bet-read-record-had-no-speed-and-no-long-layer.md
+ *
  * --platform-rows (needs --history; memread28 2026-12-24): rebuild, as of each decision, the platform's shared row of
  * each player's game, format and table-size class (the live worker's pooled public profile rows, which the replay
  * otherwise lacks: its exploit rows are keyed by card family and size). Required for any grade of an option that reads
  * the row of this game and format (holdemThinViewBandReadsThePlatformRecord): without it such an option reads nothing.
  * Every arm reads the rows, as the live worker does. Limits: ReplayOpponentMemory.ts learnHistoryPlatformRows.
  *
+ * A run that is not a result leaves with exit 70 and no "done" line (2026-12-28, src/benchmark/ReplayStops.ts): an error on
+ * a node, a tournament decision without its pots, complete recorded contexts with not one answer of the prize step. A
+ * job with a recorded tournament context that is not whole is refused before anything runs.
+ *
  * Without --history and --betread it refuses unless --allow-memory-off is given; the first output line names the mode
  * ({"meta": {"memory": "on" | "off", "betRead": "production" | "none", ...}}). It imports the engine only from this
  * checkout (tests/repo-code-imports-only-inside-the-repository.law.test.ts).
  */
-import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
@@ -110,16 +132,20 @@ import {
 import type { GtoChartRow } from '../src/engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { ReplayLineFile } from '../src/benchmark/ReplayLineFile.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
+import { REPLAY_STOP_EXIT, ReplayStops, jobContextFault } from '../src/benchmark/ReplayStops.js';
 import {
   AsOfBetRead,
   engineBootInstantsOf,
   replayJob,
   type PeopleExportDay,
   type ReplayJob,
+  type ReplayLine,
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
+import { ReplayTrialHands } from '../src/benchmark/ReplayTrialState.js';
 import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
 import { ReplayOneOpponentMemory } from '../src/benchmark/ReplayOneOpponentMemory.js';
 import {
@@ -127,6 +153,12 @@ import {
   type FloorHandRow,
 } from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
+import { readJsonOfAnySize } from '../src/engine/HorseReplayJsonOfAnySize.js';
+import {
+  OPPONENT_RECORD_HALF_LIFE_DAYS_SETTING,
+  OPPONENT_RECORD_WINDOW_DAYS_SETTING,
+  opponentRecordWindowOf,
+} from '../src/engine/HorseOwnRecordLongWindow.js';
 import { parseHudPopulation, type HudPopulation } from '../src/engine/opponentHud/OpponentHud.js';
 
 const args = process.argv.slice(2);
@@ -140,7 +172,13 @@ const need = (n: string): string => {
   return v;
 };
 
-const job = JSON.parse(readFileSync(need('job'), 'utf8')) as ReplayJob;
+// Every hand of the window: read member by member, never as one string (HorseReplayJsonOfAnySize).
+const job = readJsonOfAnySize(need('job')) as ReplayJob;
+const contextFault = jobContextFault(job);
+if (contextFault) {
+  console.error(`REFUSED: a recorded tournament context is not whole, ${contextFault}`);
+  process.exit(REPLAY_STOP_EXIT);
+}
 const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as SwitchRow[];
 const seeds = (opt('seeds') ?? '1,7,42').split(',').map(Number);
 const armSpecs = Object.fromEntries(
@@ -157,6 +195,8 @@ let history: AsOfOpponentMemory | null = null;
 let historyHands: HistoryHand[] = [];
 /** every history hand's settled time (the clock --betread-hand-asof learns the bet-read export on) */
 const handTimes = new Map<string, number>();
+/** every history hand's public speed (the bet-read learner files a hand into its mode's rows too, as production does) */
+const handSpeeds = new Map<string, 'table' | 'lightning' | null>();
 const hd = opt('history');
 if (hd) {
   const hands = [];
@@ -171,6 +211,7 @@ if (hd) {
       if (h) {
         hands.push(h);
         handTimes.set(h.id, h.settledAtMs);
+        handSpeeds.set(h.id, h.speed);
       }
     }
   // --platform-rows (memread28, 2026-12-24): also rebuild, as of each decision, the shared row of each player's game,
@@ -248,12 +289,39 @@ if (bd) {
       }
     console.error(`every-hand export hands ${others.length}`);
   }
+  // --betread-long-window (needs --betread-boots and --runtime-settings naming a window above 3 days): the long layer
+  // of the two bet records, rebuilt at each boot from the export hands (AsOfBetRead "THE LONG LAYER"). The window is
+  // the settings file's own (horse.opponentRecordWindowDays, horse.opponentRecordHalfLifeDays), so the layer and the
+  // decisions' options can never name two windows.
+  let longWindow: { longDays: number; halfLifeDays: number } | null = null;
+  if (args.includes('--betread-long-window')) {
+    if (!boots) throw new Error('--betread-long-window needs --betread-boots');
+    const sf = opt('runtime-settings');
+    if (!sf)
+      throw new Error(
+        "--betread-long-window needs --runtime-settings (the window is the settings' own)"
+      );
+    const st = JSON.parse(readFileSync(sf, 'utf8')) as Record<string, number>;
+    longWindow = opponentRecordWindowOf({
+      opponentRecordWindowDays: st[OPPONENT_RECORD_WINDOW_DAYS_SETTING],
+      opponentRecordHalfLifeDays: st[OPPONENT_RECORD_HALF_LIFE_DAYS_SETTING],
+    });
+    if (!longWindow)
+      throw new Error(
+        `--betread-long-window: ${OPPONENT_RECORD_WINDOW_DAYS_SETTING} in ${sf} names no long window (it must be whole days above 3)`
+      );
+  }
   betRead = new AsOfBetRead(
     days,
     args.includes('--betread-hand-asof') ? handTimes : null,
     boots,
-    others
+    others,
+    { handSpeeds: args.includes('--betread-hand-asof') ? handSpeeds : null, longWindow }
   );
+  if (longWindow)
+    console.error(
+      `bet-read long layer: window ${longWindow.longDays} days, half-life ${longWindow.halfLifeDays} days, rebuilt at each boot from the export hands`
+    );
 }
 
 let hud: { asOf: OpponentHudAsOf; population: Record<string, HudPopulation> | null } | null = null;
@@ -383,8 +451,20 @@ const storedProfiles = hs
   : null;
 if (storedProfiles) console.error(`stored HUD profiles ${storedProfiles.size}`);
 
-const out = createWriteStream(need('out'));
-const lines: string[] = [];
+// THE HANDS AN OPTION TRIAL FLIPPED (trialsafe31, 2026-12-26; src/benchmark/ReplayTrialState.ts). The list and the mode
+// are named together; neither has a default, so a job says which of the two its bars need.
+const trialFile = opt('trial-hands');
+const trialMode = opt('trial-treated');
+if ((trialFile === undefined) !== (trialMode === undefined))
+  throw new Error(
+    '--trial-hands <exposed-hands file> and --trial-treated honour|exclude are given together'
+  );
+const trialHands = trialFile
+  ? ReplayTrialHands.from(JSON.parse(readFileSync(trialFile, 'utf8')), trialMode)
+  : null;
+// written as they are made: a control job's lines do not fit in memory (ReplayLineFile)
+const stops = new ReplayStops();
+const out = new ReplayLineFile(need('out'), (line) => stops.line(line as ReplayLine));
 const settingsFile = opt('runtime-settings');
 const { meta } = replayJob(job, rows, {
   runtimeSettings: settingsFile
@@ -405,17 +485,28 @@ const { meta } = replayJob(job, rows, {
     observer,
   },
   bands,
-  onLine: (line) => lines.push(JSON.stringify(line)),
+  trial: trialHands,
+  onLine: (line) => out.add(line),
 });
-out.write(`${JSON.stringify({ meta })}\n`);
-for (const l of lines) out.write(`${l}\n`);
-out.end(() => {
+void out.finish(meta).then(() => {
+  console.error(stops.statement());
+  const fault = stops.fault();
+  if (fault) process.exitCode = REPLAY_STOP_EXIT;
   console.error(
-    `done ${lines.length} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
+    `${fault ? `TOOL CRASH: ${fault}; the run ended after` : 'done'} ${out.lines} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
+      (meta.trial
+        ? `; trial hands ${meta.trial.mode}: ${meta.trial.listed} listed, ${meta.trial.handsSeen} in the job, nodes flipped ${meta.trial.nodesFlipped}, refused ${meta.trial.nodesRefused}`
+        : '; trial hands: no list given (a window that overlaps an option trial needs --trial-hands)') +
       (betRead
         ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card), NLH hands learned ${betRead.nlhLearned}` +
           (betRead.handAsOf
             ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time ${betRead.bootsMs ? 'not learned' : 'on the day rule'}`
+            : '') +
+          (betRead.speedsGiven
+            ? `; ${betRead.learnedWithSpeed} learned with their public speed`
+            : '') +
+          (betRead.longWindow
+            ? `; long layer ${betRead.longWindow.longDays} days rebuilt ${betRead.longLayerRebuilds} times, last ${betRead.longLayerOmahaHands} PLO and ${betRead.longLayerHoldemHands} NLH hands`
             : '') +
           (betRead.bootsMs
             ? `${betRead.otherHands > 0 ? `; every-hand export ${betRead.otherHands} hands, ${betRead.othersLearnedLive} learned live` : ''}; engine boots ${betRead.bootsMs.length}, record rebuilt ${betRead.rebuilds} times from the ${betRead.bootWindowMs / 3_600_000} h before a boot, ${betRead.beforeFirstBoot} decisions before the first boot given`

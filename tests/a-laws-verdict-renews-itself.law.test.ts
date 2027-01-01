@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 import {
   CONTEXT,
   MAX_COMPANIONS,
@@ -71,6 +72,29 @@ const passed = (main: string, minutes = 5) => ({
 
 type Any = Record<string, any>;
 
+/** What GitHub answers `checksPass`: one entry per commit the query names. */
+function checksAnswer(query: string, runsOf: (sha: string) => Any[] | null) {
+  const repository: Any = {};
+  for (const [, alias, sha] of query.matchAll(/(h\d+): object\(oid:"(\w+)"\)/g)) {
+    const runs = runsOf(sha);
+    repository[alias] = runs && {
+      statusCheckRollup: {
+        contexts: {
+          pageInfo: { hasNextPage: false },
+          nodes: runs.map((r) => ({
+            __typename: 'CheckRun',
+            databaseId: r.id,
+            name: r.name,
+            conclusion: r.conclusion?.toUpperCase() ?? null,
+            checkSuite: { app: { databaseId: r.app?.id } },
+          })),
+        },
+      },
+    };
+  }
+  return { data: { repository } };
+}
+
 /** A GitHub that holds one pull request (or several) and records every write. */
 function fakeGitHub(options: Any = {}) {
   const state = {
@@ -102,6 +126,10 @@ function fakeGitHub(options: Any = {}) {
     let m: RegExpExecArray | null;
     if (path === 'graphql') {
       expect(body.query).not.toMatch(/mutation/);
+      if (body.query.includes('statusCheckRollup'))
+        return checksAnswer(body.query, (sha) =>
+          sha === state.unreadable ? null : state.checkRuns
+        );
       return {
         data: {
           repository: {
@@ -170,9 +198,6 @@ function fakeGitHub(options: Any = {}) {
       };
     if ((m = /^repos\/o\/r\/commits\/([0-9a-f]{40})$/.exec(path)))
       return { files: state.commits.find((c: Any) => c.sha === m![1]).files };
-    if (state.unreadable && path.includes(`${state.unreadable}/check-runs?`))
-      throw new Error('403');
-    if (path.includes('/check-runs?')) return { check_runs: state.checkRuns };
     if (path.includes('/status?')) return { statuses: [] };
     if (path.startsWith('repos/o/r/commits?')) return [{ sha: 'c0ffee'.padEnd(40, '0') }];
     throw new Error(`unexpected GET ${path}`);
@@ -887,7 +912,7 @@ describe('4. the workflow', () => {
     expect(wf.on.workflow_dispatch.inputs.pr.required).toBe(false);
     expect(wf.concurrency.group).toMatch(/^laws-on-current-main-/);
     expect(wf.concurrency['cancel-in-progress']).toBe(
-      "${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}"
+      "${{ (github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled') || github.event_name == 'push' }}"
     );
     // It must not listen to itself: that is the loop.
     expect(wf.on.workflow_run.workflows).not.toContain(wf.name);
@@ -913,7 +938,7 @@ describe('4. the workflow', () => {
       .map((f) => parse(readFileSync(join(WORKFLOWS, f), 'utf8')));
     for (const name of produces) {
       const from = all.filter((w) =>
-        Object.values(w?.jobs ?? {}).some((j: any) => j.name === name)
+        Object.values(w?.jobs ?? {}).some((j: any) => checkName(j.name ?? '') === name)
       );
       expect(
         from.map((w) => heard.has(w.name)),

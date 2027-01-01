@@ -1,11 +1,16 @@
-import type { KeyboardEvent, MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   EFFORT_LABELS,
   holdLine,
+  taskWords,
   microTaskImageSrcSet,
+  microTaskSuccessLine,
   microTaskTimeLine,
+  needsPhone,
   payLine,
+  phoneLine,
+  watchMicroTaskCardView,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
 import './ClubPromotions.css';
@@ -65,14 +70,14 @@ export function EffortLabel({ offer }: { offer: EarnOffer }) {
  *  steps for says the partner's whole description instead. */
 export function TaskSteps({ offer }: { offer: EarnOffer }) {
   if (!offer.toDo) {
-    return <p className="micro-steps__words">{offer.details || offer.description}</p>;
+    return <p className="micro-steps__words">{taskWords(offer.details || offer.description)}</p>;
   }
   return (
     <div className="micro-steps">
       <b>What You Do</b>
       <ol>
         {offer.toDo.map((step) => (
-          <li key={step}>{step}</li>
+          <li key={step}>{taskWords(step)}</li>
         ))}
       </ol>
     </div>
@@ -87,6 +92,9 @@ export function OfferFacts({ offer }: { offer: EarnOffer }) {
       <span className="micro-facts__pay">{payLine(offer)}</span>
       {hold && <span>{hold}</span>}
       {offer.paidBefore && <span>Players Have Been Paid For This</span>}
+      {!offer.featured && !offer.moneyTask && (
+        <span>Never Pay To Earn Diamonds. Stop If Asked To Buy Anything.</span>
+      )}
       {offer.warnings && (
         <span className="micro-facts__warnings">
           {offer.warnings.map((warning) => (
@@ -95,6 +103,60 @@ export function OfferFacts({ offer }: { offer: EarnOffer }) {
         </span>
       )}
     </div>
+  );
+}
+
+/** THE TASK'S PICTURE. The app's own when the partner sent one, on a plain panel so a
+ *  square icon is whole, and ours otherwise or when theirs will not load. The box
+ *  around it has its own shape, so neither changes the size of anything. */
+export function TaskPicture({
+  offer,
+  className,
+  lazy = false,
+}: {
+  offer: EarnOffer;
+  className: string;
+  lazy?: boolean;
+}) {
+  const [lost, setLost] = useState<string | null>(null);
+  const [wide, setWide] = useState<string | null>(null);
+  const image = offer.image || promoBannerUrl('fallback');
+  const srcSet = microTaskImageSrcSet(image);
+  const loading = lazy ? 'lazy' : undefined;
+  const app = offer.appImage;
+  if (app && lost !== app) {
+    return (
+      <img
+        key={app}
+        className={`${className} micro-app-picture`}
+        data-wide={wide === app || undefined}
+        src={app}
+        alt=""
+        width={1600}
+        height={640}
+        loading={loading}
+        decoding="async"
+        onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+          if (naturalWidth >= naturalHeight * 1.7) setWide(app);
+        }}
+        onError={() => setLost(app)}
+      />
+    );
+  }
+  return (
+    <img
+      key={image}
+      className={className}
+      src={image}
+      srcSet={srcSet}
+      sizes={srcSet ? '(max-width: 640px) 100vw, 680px' : undefined}
+      alt=""
+      width={1600}
+      height={800}
+      loading={loading}
+      decoding="async"
+      onError={showFallbackArt}
+    />
   );
 }
 
@@ -129,10 +191,19 @@ export default function MicroTaskCard({
   /** Without it the card has no save key. */
   onToggleSave?: (offerId: string) => void;
 }) {
-  const image = offer.image || promoBannerUrl('fallback');
-  const srcSet = microTaskImageSrcSet(image);
+  const id = useId();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const toPhone = needsPhone(offer);
   const rating = offer.rating === null ? null : offer.rating.toFixed(1);
   const ratingWords = `Rated ${rating} Out Of 5 From ${offer.ratingCount} Player ${offer.ratingCount === 1 ? 'Rating' : 'Ratings'}`;
+
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    return watchMicroTaskCardView(node, offer);
+    // The card is the same task while its id stays; a newer feed row must not send a second view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offer.id, offer.provider, offer.title, offer.category, offer.listingProof]);
 
   const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -142,46 +213,20 @@ export default function MicroTaskCard({
     }
   };
 
-  const handleSaveClick = (e: MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    onToggleSave?.(offer.id);
-  };
-
-  return (
+  const card = (
     <div
+      ref={cardRef}
       role="button"
       tabIndex={0}
       className="micro-task-card micro-task-card-v3"
       data-featured={offer.featured ? 'true' : undefined}
+      aria-labelledby={`${id}-title ${id}-pay ${id}-go`}
+      aria-describedby={`${id}-says`}
       onClick={() => onStart(offer)}
       onKeyDown={handleCardKeyDown}
     >
       <div className="micro-task-card__hero">
-        <img
-          className="micro-task-card__banner"
-          src={image}
-          srcSet={srcSet}
-          sizes={srcSet ? '(max-width: 640px) 100vw, 680px' : undefined}
-          alt=""
-          width={1600}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          onError={showFallbackArt}
-        />
-        {onToggleSave && (
-          <button
-            type="button"
-            className={
-              saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
-            }
-            aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
-            aria-pressed={saved}
-            onClick={handleSaveClick}
-          >
-            <BookmarkIcon saved={saved} />
-          </button>
-        )}
+        <TaskPicture offer={offer} className="micro-task-card__banner" lazy />
         {rating && (
           <span className="micro-task-card__rating" role="img" aria-label={ratingWords}>
             <StarIcon />
@@ -192,19 +237,49 @@ export default function MicroTaskCard({
       </div>
 
       <div className="micro-task-card__body">
-        <div className="micro-task-card__title">{offer.title}</div>
+        <div className="micro-task-card__title" id={`${id}-title`}>
+          {taskWords(offer.title)}
+        </div>
         <div className="micro-task-card__meta">
-          <b className="micro-task-card__diamonds">
+          <b className="micro-task-card__diamonds" id={`${id}-pay`}>
+            {offer.milestones.length > 1 && 'Up To '}
             {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
           </b>
+
           <EffortLabel offer={offer} />
           <span>{microTaskTimeLine(offer)}</span>
+          {microTaskSuccessLine(offer) ? <span>{microTaskSuccessLine(offer)}</span> : null}
           <OfferFlagBadges offer={offer} />
         </div>
-        <TaskSteps offer={offer} />
-        <OfferFacts offer={offer} />
-        <span className="micro-task-card__go">Start</span>
+        <div className="micro-task-card__says" id={`${id}-says`}>
+          <TaskSteps offer={offer} />
+          <OfferFacts offer={offer} />
+          {toPhone && <span className="micro-runs-on">{phoneLine(offer)}</span>}
+        </div>
+        <span className="micro-task-card__go" id={`${id}-go`}>
+          {toPhone ? 'View Requirements' : 'Start'}
+        </span>
       </div>
+    </div>
+  );
+  if (!onToggleSave) return card;
+  // Beside the card, not inside it: a key inside a key cannot be reached by a screen reader.
+  return (
+    <div className="micro-task-slot">
+      {card}
+      <button
+        type="button"
+        className={
+          saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
+        }
+        aria-label={
+          saved ? `Remove ${taskWords(offer.title)} From Saved` : `Save ${taskWords(offer.title)}`
+        }
+        aria-pressed={saved}
+        onClick={() => onToggleSave(offer.id)}
+      >
+        <BookmarkIcon saved={saved} />
+      </button>
     </div>
   );
 }

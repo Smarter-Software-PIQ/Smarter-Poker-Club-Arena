@@ -81,6 +81,10 @@
       "pct": 0.9,
       "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
     },
+    "public/assets/promotions/promo-mast-v1.webp": {
+      "pct": 0.6,
+      "reason": "Artwork. Opaque 4:1 strip cut from promo-header-hero-v1.webp (recorded above at 0.9%), with no alpha channel and no frame to carry a matte. Cleaned a copy on 2026-12-25 and marked the 3,638 pixels it took: the brushed metal wall rail where it meets the left edge (718) and the reflection of the gift and chips on the floor at the bottom edge (2,920), mean brightness 105 and never above 161, so nothing white. The cleaned copy converges to 0.0%, but the picture shows holes cut in the rail and the floor."
+    },
     "public/assets/promotions/promo-icon-bad-beat-jackpot-v1.webp": {
       "pct": 0.6,
       "reason": "Promotion icon cut out of a pure BLACK render background on 2026-12-22 (flood fill from the corners), so a white matte cannot be present: the reading is the silver edge and highlights of the object itself. Looked at the cutout composited on the navy card panel."

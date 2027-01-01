@@ -1,0 +1,3 @@
+# server/src/engine/aNlhTournamentPostflopUtilitySpinsHuAndPkoDiscipline.law.test.ts
+
+Pins Wave-8 W8C NLH and Omaha tournament postflop discipline, Phase-7 tournament utility deep-SPR synthetic all-in jam suppression, postflop range-contracted fold preservation and tournament maniac call-down 8-observation sample gating, holdem_premium_aggression postflop raise/danger yield and cash 105bb AKo 5-bet cap, 2-handed WTA Spin and HU SNG nearBubble suppression, HU/Spin <=3-handed BB min-open priced defense and 12-15bb BTN/SB playable min-opens, non-lone <=12bb PKO bounty-head call pricing, <=0.15 token-call preservation, identity blindness, zero RNG drift, and option-off byte-identity.

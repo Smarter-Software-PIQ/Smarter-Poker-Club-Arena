@@ -56,7 +56,7 @@ import { readScopeOf } from '../../engine/HorseMind.js';
 import { getLiveHorseDecisionWorker } from '../../engine/horseDecision/index.js';
 import { claimLocalPostCommitEnvelope, wakeHandProjection } from './handProjection.js';
 import { countLoggedHandMemoryDomain } from './handMemoryDomainSignal.js';
-import { countHandedOffHandMemoryDomain } from './handMemoryDomainReadback.js';
+import { learnHandedOffHand } from './handMemoryDomainReadback.js';
 import { bindHorseObservationIdentity } from '../../engine/HorseObservationIdentity.js';
 import {
   ACCEPTED_ROSTER_RESULT_FIELD,
@@ -275,10 +275,11 @@ export async function resumeRetainedHandSubmission(
   )
     throw new Error('retained_hand_submission_receipt_unproven');
   // HVH2D-EXE-002: the one call whose transaction committed the retained
-  // hand counts it; a later call answers financial_handoff false.
+  // hand counts it and feeds the profile stores; a later call answers
+  // financial_handoff false.
   if (data.financial_handoff === true) {
     invalidateExactHorseOpponentProfilesCache();
-    countHandedOffHandMemoryDomain(data.submission_id);
+    learnHandedOffHand(data.submission_id);
   }
   // Recovery has already settled the original request. Read its immutable
   // terminal once; do not repeat settlement or any opponent-memory learning.
@@ -323,8 +324,8 @@ export async function resumeRetainedHandSubmission(
     // A journal outage cannot change an already accepted financial outcome.
     reportError(cause, 'hand_submission.accepted_terminal_failed');
   }
-  // Existing durable projection work owns notifications; a wake is not proof.
-  void wakeHandProjection().catch((cause) => reportError(cause, 'hand_submission.projection_wake'));
+  // Existing durable projection work owns notifications and single-flight drain_failed reporting.
+  void wakeHandProjection().catch(() => undefined);
   return { handNumber, submissionId: data.submission_id };
 }
 
@@ -1516,19 +1517,16 @@ export async function logHandHistory(params: {
       params.roster
     );
 
-  // THE TRIAL (2026-12-03): one row per in-trial decision, only for a committed hand a person was dealt into. Same
-  // fire-and-forget contract as the receipts above; absent on every hand while no trial runs.
-  if (
-    handId &&
-    inserted.settlementCommitted &&
-    rosterHasHuman === true &&
-    params.horseTrialReceipts?.length
-  )
+  // THE TRIAL (2026-12-03): one row for a committed hand in which the option under trial changed a decision, whoever
+  // was dealt in (a Horse-only hand can stop a harmful option, never pass one). Same fire-and-forget contract as the
+  // receipts above; absent on every hand while no trial runs.
+  if (handId && inserted.settlementCommitted && params.horseTrialReceipts?.length)
     void writeHorseTrialReceipts(
       trialReceiptRows(handId, params.horseTrialReceipts, {
         paid: params.winners,
         contributions: params.contributions,
         roster: params.roster,
+        facts: params.atomicCommit.acceptedPostCommitFacts?.stats_facts?.facts,
         bigBlind: params.bigBlind,
       })
     );
@@ -1797,12 +1795,11 @@ async function insertHandHistoryRow(
         // row to it instead of racing it for the table mutex (claim before
         // the wake; processHandPostCommitObligations releases it).
         if (hasPostCommitObligations) claimLocalPostCommitEnvelope(historyId);
-        void wakeHandProjection().catch((err) =>
-          reportError(err, 'HandProjection.commit_wake_failed', {
-            handId: historyId,
-            handNumber: row.hand_number,
-          })
-        );
+        // beginDrain() already owns single-flight HandProjection.drain_failed
+        // reporting and armCausalRetry(); catching silently here prevents N
+        // concurrent hand commits joining one slow outbox read from fanning
+        // out N duplicate HandProjection.commit_wake_failed alerts.
+        void wakeHandProjection().catch(() => undefined);
         return {
           id: historyId,
           settlementCommitted: true,

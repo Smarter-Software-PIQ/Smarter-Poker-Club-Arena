@@ -1,0 +1,18 @@
+{
+  "source": "src/engine/HorseOmahaFlopDefenceTree.ts",
+  "measured": {
+    "OMAHA_FLOP_DEFENCE_FOLD_TO_RAISE_PRIOR": {
+      "whose": "mixed",
+      "measures": "His fold to a flop raise by kind (ATTRIBUTION 3.1",
+      "populations": "untested"
+    },
+    "OMAHA_FLOP_DEFENCE_RIVER_STEP_ODDS": {
+      "whose": "people",
+      "measures": "The river step from the turn (0.680)"
+    },
+    "OMAHA_FLOP_DEFENCE_TURN_SIZE": {
+      "whose": "people",
+      "measures": "His turn barrel after a called flop bet, share of the pot (ATTRIBUTION 1.4, heads-up, n 81)."
+    }
+  }
+}

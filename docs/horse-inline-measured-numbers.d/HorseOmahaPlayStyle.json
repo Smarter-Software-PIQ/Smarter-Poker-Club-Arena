@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaPlayStyle.ts",
+  "rules": {
+    "OMAHA_PRESSURE_IP_FOLD_EQUITY_MUL": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

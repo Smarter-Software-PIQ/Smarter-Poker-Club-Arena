@@ -46,6 +46,20 @@ test.describe('Production Create A Club Certificate', () => {
   }, testInfo) => {
     test.setTimeout(240_000 + PLATFORM_FREEZE_WORST_CASE_MS);
     await page.setViewportSize({ width: 393, height: 852 });
+    // New Terms can go live during this run (run 52222434125, 2026-12-28): a reload then asks
+    // again, over the page. The player reads them and agrees, so this does too.
+    await page.addLocatorHandler(
+      page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
+      async () => {
+        await page
+          .getByRole('checkbox', {
+            name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
+            exact: true,
+          })
+          .check();
+        await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+      }
+    );
     const stamp = `${Date.now()}`.slice(-9);
     const clubName = `Crest Cert ${stamp}`;
 
@@ -62,15 +76,17 @@ test.describe('Production Create A Club Certificate', () => {
     const dialog = page.getByRole('dialog', { name: 'Create A Club', exact: true });
     await expect(dialog).toBeVisible({ timeout: 30_000 });
     await expect(dialog.getByText('Club Crest Vault', { exact: true })).toBeHidden();
-    await expect(dialog.getByLabel('Club Name', { exact: true })).toBeHidden();
+    // The name is the one thing only the owner can supply, so it is asked for first.
+    await expect(dialog.getByLabel('Club Name', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Type A Club Name To Continue', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Create Club', exact: true })).toBeDisabled();
     const defaultsScreenshot = 'test-results/create-club-defaults-mobile.png';
     await page.screenshot({ path: defaultsScreenshot, fullPage: true });
     await testInfo.attach('Default Create Club Screen', {
       path: defaultsScreenshot,
       contentType: 'image/png',
     });
-    // The production fixture needs its guarded retirement name. This optional
-    // customization is fixture identification, not a required user step.
+    // Only the crest and the description are optional.
     await dialog.getByRole('button', { name: 'Customize Club (Optional)', exact: true }).click();
     await expect(dialog.getByText('Club Crest Vault', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('radio')).toHaveCount(10);

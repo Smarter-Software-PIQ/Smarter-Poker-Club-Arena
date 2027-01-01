@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOpenerAnswersThreeBet.ts",
+  "rules": {
+    "OPENER_FOUR_BET_BASELINE": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

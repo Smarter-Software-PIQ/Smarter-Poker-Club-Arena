@@ -22,7 +22,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  UNUSUAL_LINE_END,
+  gradedCodeLineCount,
   gradedCodeStatus,
+  gradedItemPath,
   parseGradedCode,
   repoReader,
 } from '../ops/horse-option-graded-code-lib.mjs';
@@ -79,13 +82,64 @@ export function gradedCodeTouchReport({ docs, read, changedPaths, states }) {
   const changed = changedPaths === null ? null : new Set(changedPaths);
   const touched = [];
   let checked = 0;
+  // WHAT THE LAW REFUSES, THIS REFUSES (n08, 2026-12-26). Two things the law fails on were silent here, so the first
+  // word an author got was still the late red shard this step exists to replace:
+  //   - a lone carriage return, U+2028 or U+2029 in a file named on ANY Graded-Code line (the law reads every line,
+  //     whether or not its doc still claims the grade: a comment ends at each of them and no editor shows it);
+  //   - a doc that says MET and carries more than one Graded-Code line (only the first was ever read).
+  for (const option of Object.keys(docs).sort()) {
+    const text = docs[option];
+    const docPath = `${AUTHORITY_DIR}/${option}.md`;
+    const state = states.known ? (states.states[option] ?? 'no row') : 'unknown';
+    const lines = gradedCodeLineCount(text);
+    if (
+      lines > 1 &&
+      parseAuthorityDocEvidence(text) === 'met' &&
+      (changed === null || changed.has(docPath))
+    ) {
+      touched.push({
+        option,
+        state,
+        files: [docPath],
+        regions: [],
+        graded: 'more than one line',
+        status: 'stale',
+        kind: 'two_lines',
+        why: gradedCodeStatus({ evidence: 'met', text, read }).why,
+      });
+      continue;
+    }
+    const any = parseGradedCode(text);
+    if (!any) continue;
+    for (const file of [...new Set(any.items.map((i) => gradedItemPath(i)))]) {
+      if (changed !== null && !changed.has(file)) continue;
+      let source;
+      try {
+        source = read(file);
+      } catch {
+        continue; // a file a stale line names and the tree no longer has: not the line-end law's subject either
+      }
+      const at = UNUSUAL_LINE_END.exec(source);
+      if (!at) continue;
+      touched.push({
+        option,
+        state,
+        files: [file],
+        regions: [],
+        graded: `${any.graded} on ${any.commit}`,
+        status: 'stale',
+        kind: 'line_end',
+        why: `${file} holds U+${at[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} at character ${at.index}: a line end that is not LF or CR LF. A // comment ends there and an editor does not show it; replace it with a line feed.`,
+      });
+    }
+  }
   for (const option of Object.keys(docs).sort()) {
     const text = docs[option];
     if (parseAuthorityDocEvidence(text) !== 'met') continue;
     const line = parseGradedCode(text);
-    if (!line) continue; // no line, or a malformed one: the law's own tests speak for those
+    if (!line) continue; // no line, a malformed one, or two (named above): the law's own tests speak for those
     checked++;
-    const paths = [...new Set(line.items.map((i) => i.split('#')[0]))];
+    const paths = [...new Set(line.items.map((i) => gradedItemPath(i)))];
     const docPath = `${AUTHORITY_DIR}/${option}.md`;
     const files = changed === null ? paths : paths.filter((p) => changed.has(p));
     const docChanged = changed !== null && changed.has(docPath);
@@ -127,7 +181,14 @@ export function formatGradedCodeTouch(report, { changedKnown = true } = {}) {
       lines.push(
         `ok    ${head}: this change touches ${t.files.join(', ')} and the graded code is unchanged (comments, formatting or code outside a graded region).`
       );
-    else {
+    else if (t.kind === 'line_end' || t.kind === 'two_lines') {
+      lines.push(
+        t.kind === 'line_end'
+          ? `STOP  ${head}: a graded file holds a line end the hash law refuses.`
+          : `STOP  ${head}: its authority file carries more than one Graded-Code line.`
+      );
+      lines.push(`      ${t.why}`);
+    } else {
       lines.push(
         `STOP  ${head}: this change touches ${t.files.join(', ')} and the graded code no longer matches.`
       );

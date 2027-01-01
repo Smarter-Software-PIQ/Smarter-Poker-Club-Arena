@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import AccountMicroTasks from '../components/lobby/AccountMicroTasks';
 import ClubPromotions, { type PromoView } from '../components/lobby/ClubPromotions';
@@ -93,11 +94,24 @@ function PromotionsAccount({
      Micro Tasks, All Offers. It opens on All Offers so nothing is hidden until
      the player asks for less. */
   const [savedView, saveView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
-  /* A door may ask for one view (?view=micro) without changing the player's own choice. */
+  /* A door may ask for the tasks (?view=micro) without changing the player's own
+     choice, and for one of them (&task=<offer id>), which opens once and then leaves the
+     address, so Back and a reload do not open it again. microTaskPath writes it. */
   const [askedView, setAskedView] = useState<PromoView | null>(null);
+  const [openTask, setOpenTask] = useState<string | null>(null);
   useEffect(() => {
-    setAskedView(new URLSearchParams(location.search).get('view') === 'micro' ? 'micro' : null);
+    const asked = new URLSearchParams(location.search);
+    const task = asked.get('task');
+    if (task) setOpenTask(task);
+    setAskedView(task || asked.get('view') === 'micro' ? 'micro' : null);
   }, [location.key, location.search]);
+  const onOpenedTask = useCallback(() => {
+    setOpenTask(null);
+    const asked = new URLSearchParams(location.search);
+    if (!asked.has('task')) return;
+    asked.delete('task');
+    navigate({ pathname: location.pathname, search: asked.toString() }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
   const view = askedView ?? savedView;
   const setView = useCallback(
     (next: PromoView) => {
@@ -107,12 +121,20 @@ function PromotionsAccount({
     [saveView]
   );
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
-  const [showReferral, setShowReferral] = useState(false);
+  const [showReferral, setShowReferral] = useState(
+    () => new URLSearchParams(location.search).get('invite') === '1'
+  );
   /* Each pill counts the cards its view shows, plus the club's announced events. */
   const [memberOffers, setMemberOffers] = useState<{
     active: number;
     upcoming: number;
-    micro: number;
+    /** Null when the tasks could not be read, which is not zero. */
+    micro: number | null;
+  } | null>(null);
+  const [referralOffer, setReferralOffer] = useState<{
+    clubId: string;
+    amount: number;
+    playersOnly: boolean;
   } | null>(null);
   const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
   const onAccountTasks = useCallback(
@@ -228,6 +250,8 @@ function PromotionsAccount({
       : clubId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId)
         ? clubId
         : null;
+
+  const currentOffer = referralOffer?.clubId === resolvedClubUuid ? referralOffer : null;
 
   // The short link needs no player number; only the old ref link does.
   const referralLink =
@@ -385,17 +409,19 @@ function PromotionsAccount({
   };
 
   const now = new Date();
-  const filteredPromos = promotions.filter((p) => {
-    const start = new Date(p.start_date);
-    const end = new Date(p.end_date);
+  const filteredPromos = promotions
+    .filter((p) => {
+      const start = new Date(p.start_date);
+      const end = new Date(p.end_date);
 
-    if (filter === 'active') {
-      return start <= now && end >= now;
-    } else if (filter === 'upcoming') {
-      return start > now;
-    }
-    return true;
-  });
+      if (filter === 'active') {
+        return start <= now && end >= now;
+      } else if (filter === 'upcoming') {
+        return start > now;
+      }
+      return true;
+    })
+    .sort((a, b) => Number(a.type === 'freeroll') - Number(b.type === 'freeroll'));
 
   // Stagger promo cards
   useEffect(() => {
@@ -460,6 +486,155 @@ function PromotionsAccount({
       return true;
     }).length;
 
+  // Only announced events go here. Claimable campaigns use the promo engine.
+  const announcedPanel = view !== 'micro' &&
+    (loading || Boolean(loadError) || promotions.length > 0) && (
+      <section className="arena-case arena-ops-case" aria-label="Club Offers">
+        <h2 className="arena-section-title">
+          Club Offers
+          <small>
+            {filteredPromos.length} {filter.charAt(0).toUpperCase() + filter.slice(1)}
+          </small>
+        </h2>
+
+        {loading ? (
+          <ArenaState tone="loading" title="Reading The Offer Index" />
+        ) : loadError ? (
+          <ArenaState
+            tone="error"
+            title="Offers Unavailable"
+            message={loadError}
+            actions={
+              <button type="button" onClick={() => void loadPromotions()}>
+                Try Again
+              </button>
+            }
+          />
+        ) : filteredPromos.length === 0 ? (
+          <ArenaState
+            tone="empty"
+            title={
+              filter === 'active'
+                ? 'No Active Promotions'
+                : filter === 'upcoming'
+                  ? 'No Upcoming Promotions'
+                  : 'No Promotions'
+            }
+            message={
+              filter === 'active'
+                ? 'There Are No Promotions Running Right Now. Check Back Soon.'
+                : filter === 'upcoming'
+                  ? 'No Promotions Are Scheduled Yet. Stay Tuned.'
+                  : 'No Promotions Have Been Created For This Club Yet.'
+            }
+          />
+        ) : (
+          <ul className="promo-list arena-ops-rows arena-ops-rows--single" aria-label="Offers">
+            {filteredPromos.map((promo, index) => {
+              const running = new Date(promo.end_date) > now && new Date(promo.start_date) <= now;
+              const endingSoon =
+                running && new Date(promo.end_date).getTime() - now.getTime() < 86400000;
+              return (
+                /* One chrome row: the render beside the words, the figures on
+                   one line, Claim a chrome key at the end. The stagger still
+                   lifts each row in, from the sheet rather than inline. */
+                <li
+                  key={promo.id}
+                  className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
+                  data-type={promo.type}
+                  data-find={promo.id}
+                >
+                  <button
+                    type="button"
+                    className="promo-row__open"
+                    aria-expanded={openPromo === promo.id}
+                    aria-label={`${promo.title} Details`}
+                    onClick={() => setOpenPromo(openPromo === promo.id ? null : promo.id)}
+                  />
+                  <span className="promo-row__render" aria-hidden="true">
+                    <img
+                      src={promoIconUrl(getTypeIcon(promo.type))}
+                      alt=""
+                      width={96}
+                      height={96}
+                      loading="lazy"
+                    />
+                  </span>
+                  <span className="promo-row__lines">
+                    <span className="promo-row__type">{formatPromoType(promo.type)}</span>
+                    <span className="promo-row__title">{promo.title}</span>
+                    {promo.description && (
+                      <span className="promo-row__desc">{promo.description}</span>
+                    )}
+                    <span className="promo-row__meta">
+                      <span className="promo-row__fact">
+                        <span className="promo-row__label">Runs</span>
+                        <span className="promo-row__figure">
+                          {formatDate(promo.start_date)} To {formatDate(promo.end_date)}
+                        </span>
+                      </span>
+                      {promo.prize_pool != null && promo.prize_pool > 0 && (
+                        <span className="promo-row__fact">
+                          <span className="promo-row__label">Prize</span>
+                          <span className="promo-row__figure" data-tone="blue">
+                            {compactChips(wholePrizePool(promo.prize_pool))}
+                          </span>
+                        </span>
+                      )}
+                      {running && (
+                        <span className="promo-row__fact">
+                          <span className="promo-row__label">Left</span>
+                          <span
+                            className="promo-row__figure"
+                            data-tone={endingSoon ? 'red' : 'blue'}
+                          >
+                            {getTimeRemaining(promo.end_date)}
+                          </span>
+                        </span>
+                      )}
+                    </span>
+                    {openPromo === promo.id && (
+                      <span className="promo-row__details">
+                        <span>
+                          {running
+                            ? 'Running Now'
+                            : new Date(promo.start_date) > now
+                              ? `Starts ${formatDate(promo.start_date)}`
+                              : `Ended ${formatDate(promo.end_date)}`}
+                        </span>
+                        <span>{promo.requirements || 'Open To Every Member Of This Club.'}</span>
+                      </span>
+                    )}
+                    {/* Leaderboard promotions carry their standings in the same row. */}
+                    {promo.type === 'leaderboard' && (
+                      <span className="promo-row__board">
+                        <LeaderboardCard
+                          promotionId={promo.id}
+                          title={`${promo.title || 'Leaderboard'} Rankings`}
+                          limit={5}
+                          showCurrentUser={true}
+                          variant="glass"
+                        />
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    );
+  const diamondSpins = (
+    <DiamondsToChipsButton
+      clubId={clubId ?? null}
+      alwaysShow
+      size="large"
+      className="promotions-diamond-games"
+      onGo={(to) => navigate(to)}
+    />
+  );
+
   return (
     <StandardContentLayout className="promotions-page arena-workspace">
       {/* #SmarterDesign (Dan 2026-11-27): the chrome mast with the club's name
@@ -490,12 +665,16 @@ function PromotionsAccount({
             [
               'all',
               'All Offers',
-              promotions.length + offersCount.active + offersCount.upcoming + offersCount.micro,
+              offersCount.micro === null
+                ? null
+                : promotions.length + offersCount.active + offersCount.upcoming + offersCount.micro,
             ],
           ] as const
         ).map(([key, label, total]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            <b>{loading || (user?.id && !memberOffers) ? '-' : formatInt(total)}</b>
+            <b>
+              {loading || (user?.id && !memberOffers) || total === null ? '-' : formatInt(total)}
+            </b>
             <span>{label}</span>
           </button>
         ))}
@@ -516,7 +695,14 @@ function PromotionsAccount({
         </section>
       )}
       {user?.id && !clubId && (
-        <AccountMicroTasks userId={user.id} view={view} onView={setView} onCount={onAccountTasks} />
+        <AccountMicroTasks
+          userId={user.id}
+          view={view}
+          onView={setView}
+          onCount={onAccountTasks}
+          openTask={openTask}
+          onOpenedTask={onOpenedTask}
+        />
       )}
       {user?.id && !clubId && view !== 'micro' && (
         <section className="arena-case arena-ops-case club-offers-list" aria-label="Choose A Club">
@@ -552,6 +738,8 @@ function PromotionsAccount({
       )}
       {user?.id && offerClub?.scope === inviteScope && (
         <ClubPromotions
+          diamondSpins={diamondSpins}
+          announcedPanel={announcedPanel}
           key={inviteScope}
           clubId={offerClub.id}
           userId={user.id}
@@ -560,12 +748,18 @@ function PromotionsAccount({
           triviaHref={buildClubTriviaFreerollHref(offerClub.id)}
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
           onSummary={setMemberOffers}
+          onReferralOffer={setReferralOffer}
           view={view}
           onView={setView}
+          openTask={openTask}
+          onOpenedTask={onOpenedTask}
           announced={promotions}
           pokerAlias={profileOwner === user.id ? pokerAlias : null}
         />
       )}
+      {!(user?.id && offerClub?.scope === inviteScope) && announcedPanel}
+      {!(user?.id && offerClub?.scope === inviteScope) && diamondSpins}
+
       {user?.id && canWatchTutorial(location.pathname) && (
         <>
           <InstallGuideButtons busy={!!guide} onSelect={setGuide} />
@@ -582,162 +776,6 @@ function PromotionsAccount({
         </>
       )}
 
-      {/* Announced events only. An offer a player claims is a promo engine
-          campaign above, which pays: the Claim that stood here recorded a row
-          and moved no chips. An empty list says nothing under a full page. */}
-      {view !== 'micro' && (loading || loadError || promotions.length > 0) && (
-        <section className="arena-case arena-ops-case" aria-label="Club Offers">
-          <h2 className="arena-section-title">
-            Club Offers
-            <small>
-              {filteredPromos.length} {filter.charAt(0).toUpperCase() + filter.slice(1)}
-            </small>
-          </h2>
-
-          {loading ? (
-            <ArenaState tone="loading" title="Reading The Offer Index" />
-          ) : loadError ? (
-            <ArenaState
-              tone="error"
-              title="Offers Unavailable"
-              message={loadError}
-              actions={
-                <button type="button" onClick={() => void loadPromotions()}>
-                  Try Again
-                </button>
-              }
-            />
-          ) : filteredPromos.length === 0 ? (
-            <ArenaState
-              tone="empty"
-              title={
-                filter === 'active'
-                  ? 'No Active Promotions'
-                  : filter === 'upcoming'
-                    ? 'No Upcoming Promotions'
-                    : 'No Promotions'
-              }
-              message={
-                filter === 'active'
-                  ? 'There Are No Promotions Running Right Now. Check Back Soon.'
-                  : filter === 'upcoming'
-                    ? 'No Promotions Are Scheduled Yet. Stay Tuned.'
-                    : 'No Promotions Have Been Created For This Club Yet.'
-              }
-            />
-          ) : (
-            <ul className="promo-list arena-ops-rows arena-ops-rows--single" aria-label="Offers">
-              {filteredPromos.map((promo, index) => {
-                const running = new Date(promo.end_date) > now && new Date(promo.start_date) <= now;
-                const endingSoon =
-                  running && new Date(promo.end_date).getTime() - now.getTime() < 86400000;
-                return (
-                  /* One chrome row: the render beside the words, the figures on
-                   one line, Claim a chrome key at the end. The stagger still
-                   lifts each row in, from the sheet rather than inline. */
-                  <li
-                    key={promo.id}
-                    className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
-                    data-type={promo.type}
-                    data-find={promo.id}
-                  >
-                    <button
-                      type="button"
-                      className="promo-row__open"
-                      aria-expanded={openPromo === promo.id}
-                      aria-label={`${promo.title} Details`}
-                      onClick={() => setOpenPromo(openPromo === promo.id ? null : promo.id)}
-                    />
-                    <span className="promo-row__render" aria-hidden="true">
-                      <img
-                        src={promoIconUrl(getTypeIcon(promo.type))}
-                        alt=""
-                        width={96}
-                        height={96}
-                        loading="lazy"
-                      />
-                    </span>
-                    <span className="promo-row__lines">
-                      <span className="promo-row__type">{formatPromoType(promo.type)}</span>
-                      <span className="promo-row__title">{promo.title}</span>
-                      {promo.description && (
-                        <span className="promo-row__desc">{promo.description}</span>
-                      )}
-                      <span className="promo-row__meta">
-                        <span className="promo-row__fact">
-                          <span className="promo-row__label">Runs</span>
-                          <span className="promo-row__figure">
-                            {formatDate(promo.start_date)} To {formatDate(promo.end_date)}
-                          </span>
-                        </span>
-                        {promo.prize_pool != null && promo.prize_pool > 0 && (
-                          <span className="promo-row__fact">
-                            <span className="promo-row__label">Prize</span>
-                            <span className="promo-row__figure" data-tone="blue">
-                              {compactChips(promo.prize_pool)}
-                            </span>
-                          </span>
-                        )}
-                        {running && (
-                          <span className="promo-row__fact">
-                            <span className="promo-row__label">Left</span>
-                            <span
-                              className="promo-row__figure"
-                              data-tone={endingSoon ? 'red' : 'blue'}
-                            >
-                              {getTimeRemaining(promo.end_date)}
-                            </span>
-                          </span>
-                        )}
-                      </span>
-                      {openPromo === promo.id && (
-                        <span className="promo-row__details">
-                          <span>
-                            {running
-                              ? 'Running Now'
-                              : new Date(promo.start_date) > now
-                                ? `Starts ${formatDate(promo.start_date)}`
-                                : `Ended ${formatDate(promo.end_date)}`}
-                          </span>
-                          <span>{promo.requirements || 'Open To Every Member Of This Club.'}</span>
-                        </span>
-                      )}
-                      {/* Leaderboard promotions carry their standings in the same row. */}
-                      {promo.type === 'leaderboard' && (
-                        <span className="promo-row__board">
-                          <LeaderboardCard
-                            promotionId={promo.id}
-                            title={`${promo.title || 'Leaderboard'} Rankings`}
-                            limit={5}
-                            showCurrentUser={true}
-                            variant="glass"
-                          />
-                        </span>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {/* THE DIAMOND GAMES (Dan 2026-09-07; restored 2026-09-11). The wheel,
-          the board and the curve are a promotion the club runs, so the door
-          belongs on this page. It went missing when the Rewards Circuit rewrite
-          landed on main and this branch's own copy of the page was replaced by
-          it; the merge put it back on the component every other surface uses,
-          rather than as a second banner that could drift from the rest. One
-          rule decides when it shows, and it lives in DiamondsToChipsButton. */}
-      <DiamondsToChipsButton
-        clubId={clubId ?? null}
-        alwaysShow
-        size="large"
-        className="promotions-diamond-games"
-        onGo={(to) => navigate(to)}
-      />
-
       {/* Referral Modal */}
       <RewardsOverlayPortal>
         <ReferralModal
@@ -746,6 +784,8 @@ function PromotionsAccount({
           referralCode={referralCode}
           referralLink={referralLink}
           totalReferrals={totalReferrals}
+          referralAmount={currentOffer?.amount}
+          staffInvite={currentOffer?.playersOnly}
           clubId={resolvedClubUuid}
         />
       </RewardsOverlayPortal>

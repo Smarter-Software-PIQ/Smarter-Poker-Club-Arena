@@ -12,7 +12,7 @@
  * THE BUDGET. Dan: the overview must fit a 375px phone with no vertical scroll,
  * between the page header and the locked footer. That is roughly
  * `100dvh - 230px` of chrome. The section is a flex column with a fixed-height
- * hero, a three-row stat grid, one wrapping tag row, and an info grid that
+ * hero, a three-row stat grid, one horizontal tag row, and an info grid that
  * takes the remainder. The info grid is the ONLY flexible band, and it carries
  * `tl-scroll` with `min-height: 0` — so on a viewport shorter than the design
  * target the overflow happens INSIDE that panel and the footer never moves,
@@ -87,6 +87,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What a short scheduled event still needs, under its start countdown. */
+.dov-short {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0;
+  min-width: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.dov-short strong {
+  font-size: 1rem;
 }
 
 .dov-hero__blinds {
@@ -167,27 +183,11 @@
 
 /* ─────────────────────────────────────────────────────────────────────────
    BAND 3 — RULE TAGS
-   One wrapping row of `.tl-badge` chips. These were six separate coloured
-   paragraphs, each costing a full line of a screen that has none to spare.
+   One line, never stacked: components/common/OneLineLabels chooses the type
+   size and the words.
    ───────────────────────────────────────────────────────────────────────── */
 .dov-tags {
   flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.dov-tags .tl-badge {
-  box-sizing: border-box;
-  max-width: 100%;
-  min-height: 3rem;
-  padding: 0.375rem 1.5rem;
-  font-size: 1.6875rem;
-  line-height: 1.15;
-  color: #fff;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────

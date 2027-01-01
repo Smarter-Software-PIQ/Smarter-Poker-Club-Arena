@@ -17,7 +17,7 @@ interface HostView {
 /** THE HOST'S SWITCH (Dan, 2026-12-22). The first deposit bonus stays hidden in
  *  a club until its owner turns it on and links a mobile number, and hidden
  *  from an agent's players until that agent does the same. A player's press on
- *  the card then writes a text to that number. The server decides who sees
+ *  the card offers Messenger and a separate SMS draft. The server decides who sees
  *  this panel and refuses a switch with no number behind it. */
 const PromoDepositSetup = forwardRef<
   HTMLElement,
@@ -97,7 +97,7 @@ const PromoDepositSetup = forwardRef<
         answer.enabled
           ? view.scope === 'agent' && !answer.club_on
             ? 'Saved. It Shows To Your Downline As Soon As Your Club Owner Turns It On'
-            : `The Bonus Is On. ${players} Can Text You To Deposit`
+            : `The Bonus Is On. ${players} Can Request It In Messenger Or Text You`
           : 'The Bonus Is Off And Hidden'
       );
       onSaved();
@@ -120,7 +120,7 @@ const PromoDepositSetup = forwardRef<
       </h2>
       <p>
         {view.enabled
-          ? `On. ${players} See This Bonus And Text ${view.phone ? phoneWords(view.phone) : 'You'} To Deposit.`
+          ? `On. ${players} Can Request This Bonus In Messenger Or Text ${view.phone ? phoneWords(view.phone) : 'You'} To Deposit.`
           : `Off. ${players} Do Not See This Bonus Until You Turn It On And Link Your Mobile Number.`}
         {view.scope === 'agent' && !view.club_on
           ? ' Your Club Owner Has Not Turned It On For This Club Yet.'

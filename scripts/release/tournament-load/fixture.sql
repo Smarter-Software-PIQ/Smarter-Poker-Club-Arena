@@ -23,7 +23,12 @@ GRANT USAGE ON SCHEMA smarter_private TO anon, authenticated, service_role;
 
 BEGIN;
 -- Only this event plays: no other schedule opens and no cash table is dealt.
+-- The copy reads clubs and schedules moments apart, so a schedule may name a club
+-- the copy does not hold, and the owning-club guard then refused the whole event
+-- (CLUB_NOT_FOUND, seven checks on 2026-12-28).
+ALTER TABLE public.tournament_schedules DISABLE TRIGGER ALL;
 UPDATE public.tournament_schedules SET active = false WHERE active;
+ALTER TABLE public.tournament_schedules ENABLE TRIGGER ALL;
 ALTER TABLE public.tables DISABLE TRIGGER ALL;
 ALTER TABLE public.table_seats DISABLE TRIGGER ALL;
 ALTER TABLE public.cash_games DISABLE TRIGGER ALL;
@@ -41,7 +46,7 @@ UPDATE smarter_private.daily_window_policy
                       FROM (SELECT 13 - extract(hour FROM now() AT TIME ZONE 'UTC')::int AS o) z)
  WHERE singleton;
 
-CREATE TEMP TABLE field AS
+CREATE TEMP TABLE seeded AS
 SELECT DISTINCT ON (m.user_id) m.user_id
   FROM public.club_members m
   JOIN public.union_clubs u ON u.club_id = m.club_id
@@ -51,6 +56,39 @@ SELECT DISTINCT ON (m.user_id) m.user_id
    AND m.membership_lifecycle_status = 'active'
    AND p.id::text NOT LIKE '00000000-%'
  ORDER BY m.user_id;
+
+-- The platform has about 1,000 Midway Horses, so a double evening needs more
+-- than the copy holds. The missing ones are invented: a copy of a Horse, with
+-- its club memberships and its assigned club, under a new account. None is made for the usual field.
+CREATE TEMP TABLE invented AS
+SELECT gen_random_uuid() AS id, s.user_id AS source, row_number() OVER (ORDER BY s.user_id) AS n
+  FROM seeded s
+ ORDER BY s.user_id
+ LIMIT greatest(0, :players + 20 - (SELECT count(*) FROM seeded));
+ALTER TABLE auth.users DISABLE TRIGGER USER;
+ALTER TABLE public.profiles DISABLE TRIGGER USER;
+ALTER TABLE public.club_members DISABLE TRIGGER USER;
+ALTER TABLE public.ca_horse_club_assignments DISABLE TRIGGER USER;
+INSERT INTO auth.users (id, aud, role, created_at, updated_at, email)
+SELECT id, 'authenticated', 'authenticated', now(), now(), 'load-' || id || '@example.invalid' FROM invented;
+INSERT INTO public.profiles
+SELECT (jsonb_populate_record(NULL::public.profiles, to_jsonb(p) || jsonb_build_object(
+         'id', i.id, 'username', 'load-field-' || i.n, 'referral_code', NULL, 'player_number', NULL, 'phone', NULL))).*
+  FROM invented i JOIN public.profiles p ON p.id = i.source;
+INSERT INTO public.club_members
+SELECT (jsonb_populate_record(NULL::public.club_members, to_jsonb(m) || jsonb_build_object('user_id', i.id))).*
+  FROM invented i JOIN public.club_members m ON m.user_id = i.source;
+-- A Horse enters only through the club it is assigned to on the club list.
+INSERT INTO public.ca_horse_club_assignments
+SELECT (jsonb_populate_record(NULL::public.ca_horse_club_assignments, to_jsonb(a) || jsonb_build_object('horse_id', i.id))).*
+  FROM invented i JOIN public.ca_horse_club_assignments a ON a.horse_id = i.source;
+ALTER TABLE auth.users ENABLE TRIGGER USER;
+ALTER TABLE public.profiles ENABLE TRIGGER USER;
+ALTER TABLE public.club_members ENABLE TRIGGER USER;
+ALTER TABLE public.ca_horse_club_assignments ENABLE TRIGGER USER;
+
+CREATE TEMP TABLE field AS
+SELECT user_id FROM seeded UNION ALL SELECT id FROM invented;
 ALTER TABLE public.club_members DISABLE TRIGGER USER;
 UPDATE public.club_members m SET chip_balance = 100000 FROM field f WHERE f.user_id = m.user_id;
 ALTER TABLE public.club_members ENABLE TRIGGER USER;

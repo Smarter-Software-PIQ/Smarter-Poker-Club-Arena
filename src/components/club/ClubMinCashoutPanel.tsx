@@ -110,7 +110,6 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
   const [selectedPresetKey, setSelectedPresetKey] = useState<string>('freeroll');
   const [profitMultText, setProfitMultText] = useState('2');
   const [principalMultText, setPrincipalMultText] = useState('4');
-  const [expiryDaysText, setExpiryDaysText] = useState('30');
   const [presetBusy, setPresetBusy] = useState(false);
   const [presetError, setPresetError] = useState<string | null>(null);
 
@@ -173,7 +172,6 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
           if (p) {
             setProfitMultText(String(p.profitMultiplier));
             setPrincipalMultText(String(p.principalMultiplier));
-            setExpiryDaysText(String(p.expiryDays));
           }
         }
       } catch {
@@ -191,7 +189,6 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
     const p = presetsSnapshot?.presets[nextKey];
     setProfitMultText(String(p?.profitMultiplier ?? 2));
     setPrincipalMultText(String(p?.principalMultiplier ?? 4));
-    setExpiryDaysText(String(p?.expiryDays ?? 30));
   };
 
   const loadAudit = useCallback(async () => {
@@ -371,7 +368,6 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
     if (!clubId || presetBusy) return;
     const profit = Number(profitMultText);
     const principal = Number(principalMultText);
-    const expiry = Number(expiryDaysText);
     if (!Number.isFinite(profit) || profit < 1 || profit > 6) {
       setPresetError('Profit Multiplier Must Be Between 1x And 6x.');
       return;
@@ -384,10 +380,6 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
       setPresetError('Principal Multiplier Must Be Greater Than Or Equal To Profit Multiplier.');
       return;
     }
-    if (!Number.isInteger(expiry) || expiry < 7 || expiry > 90) {
-      setPresetError('Expiry Window Must Be Between 7 And 90 Days.');
-      return;
-    }
     setPresetBusy(true);
     setPresetError(null);
     try {
@@ -397,7 +389,7 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
         selectedPresetKey,
         profit,
         principal,
-        expiry
+        null
       );
       if (!res.ok) {
         setPresetError(res.error);
@@ -710,14 +702,14 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-                Expiry (7-90d)
+                Expiry
                 <input
                   data-testid="club-preset-expiry-input"
                   type="text"
-                  inputMode="numeric"
-                  value={expiryDaysText}
-                  disabled={presetBusy}
-                  onChange={(e) => setExpiryDaysText(e.target.value)}
+                  value="Never"
+                  readOnly
+                  disabled
+                  aria-label="Promo Chips Never Expire"
                   style={{ maxWidth: 80 }}
                 />
               </label>

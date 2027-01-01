@@ -72,6 +72,7 @@ import {
   isOffSite,
 } from '../../utils/hubTab';
 import { openInBrowser } from '../../lib/openExternal';
+import { setPresenceScene } from '../../lib/presenceLocation';
 
 /** The container's swipe handlers, on the shape a native TouchEvent satisfies. */
 export interface HubFrameSwipeHandlers {
@@ -191,6 +192,16 @@ export function HubFrame({
      Latches true on first activation and never resets. */
   const [armed, setArmed] = useState(active);
   if (active && !armed) setArmed(true);
+
+  /* While this page fills the active tab it reports where the person is by
+     itself (it is a window of its own), so the arena around it says nothing
+     (src/lib/presenceLocation.ts). No bridge: this only sets arena state. */
+  useEffect(() => {
+    if (!active) return;
+    const owner = `hub:${tabId}`;
+    setPresenceScene(owner, { kind: 'hub' });
+    return () => setPresenceScene(owner, null);
+  }, [active, tabId]);
   /* 8. A PAGE THAT IS STILL COMING says so. A whole Next.js app takes seconds
      to boot, and a black slot with nothing on it reads as "broken". The
      overlay names the page it is fetching and, if the frame has not fired
@@ -408,3 +419,19 @@ export function HubFrame({
 }
 
 export default HubFrame;
+
+/** External tasks run with an opaque origin, without popups, downloads or top navigation. */
+export function TaskFrame({ src, title }: { src: string; title: string }) {
+  const own = src === '/hub/player-survey';
+  return (
+    <section className="micro-frame">
+      <p>If This Task Cannot Load Inside Smarter.Poker, Close It And Choose Another Task.</p>
+      <iframe
+        title={title}
+        src={src}
+        sandbox={own ? 'allow-forms allow-scripts allow-same-origin' : 'allow-forms allow-scripts'}
+        referrerPolicy="no-referrer"
+      />
+    </section>
+  );
+}

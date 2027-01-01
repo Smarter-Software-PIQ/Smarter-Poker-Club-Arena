@@ -257,6 +257,32 @@
 
 .card-squeeze-host.card-squeeze-host[data-rs-hold='drag'] {
   cursor: grab;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-touch-callout: none;
+  outline: 2px solid #a7e4ff;
+  outline-offset: 1px;
+}
+
+/* Keep the instruction on the back, clear of the pot and adjacent seats. */
+.card-squeeze__hint {
+  position: absolute;
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  z-index: 4;
+  pointer-events: none;
+  text-align: center;
+  padding: 3px 1px;
+  background: #071931ed;
+  color: white;
+  font:
+    700 11px/1.15 system-ui,
+    sans-serif;
+  border-block: 1px solid #98cfff;
+}
+
+.card-squeeze-host[data-rs-dragging='on'] .card-squeeze__hint {
+  opacity: 0;
 }
 
 .card-squeeze-host.card-squeeze-host[data-rs-hold][data-rs-dragging='on'] {
@@ -265,7 +291,7 @@
 
 .card-squeeze-host[data-rs-hold='drag'] .card-squeeze {
   animation: none;
-  transform: rotateY(calc(var(--rs-drag, 0) * 90deg)) scale(calc(1 - var(--rs-drag, 0) * 0.015));
+  transform: rotateY(calc(var(--rs-drag, 0) * 180deg)) scale(calc(1 - var(--rs-drag, 0) * 0.015));
   transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -277,7 +303,7 @@
    the same two cues the keyframes give at 28-37.5%, driven by the hand. */
 .card-squeeze-host[data-rs-hold='drag'] .card-squeeze__spine {
   animation: none;
-  opacity: clamp(0, calc((var(--rs-drag, 0) - 0.6) * 2.5), 1);
+  opacity: clamp(0, min(calc(var(--rs-drag, 0) * 10 - 4), calc(6 - var(--rs-drag, 0) * 10)), 1);
   transition: opacity 120ms linear;
 }
 
@@ -301,11 +327,11 @@
 
 @keyframes ccCardSqueezeFrom {
   0% {
-    transform: rotateY(calc(var(--rs-drag, 0) * 90deg)) scale(1);
+    transform: rotateY(calc(var(--rs-drag, 0) * 180deg)) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
   }
   37.5% {
-    transform: rotateY(90deg) scale(0.985);
+    transform: rotateY(max(90deg, calc(var(--rs-drag, 0) * 180deg))) scale(0.985);
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
   75% {
@@ -443,7 +469,7 @@
   }
   /* Opened - by their hand or by the ceiling - the face arrives by fading. */
   .card-squeeze-host[data-rs-hold='released'] .card-squeeze__face--front {
-    animation: ccCardCrossFade
+    animation: ccCardContinueFade
       calc(var(--rs-flip, 0.25s) * var(--rs-speed, var(--animation-speed, 1))) linear both !important;
     opacity: 1;
   }
@@ -484,10 +510,21 @@
   }
 }
 
+/* Continue a reduced-motion drag from the visible fraction instead of
+   flashing the back again when a fully opened card is released. */
+@keyframes ccCardContinueFade {
+  from {
+    opacity: var(--rs-drag, 0);
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* The back of an interactive card leaving under reduced motion. */
 @keyframes ccCardCrossOut {
   0% {
-    opacity: 1;
+    opacity: calc(1 - var(--rs-drag, 0));
   }
   100% {
     opacity: 0;

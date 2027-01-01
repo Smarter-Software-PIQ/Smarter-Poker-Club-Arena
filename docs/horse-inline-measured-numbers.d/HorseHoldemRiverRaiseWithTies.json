@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseHoldemRiverRaiseWithTies.ts",
+  "assumed": {
+    "HOLDEM_RIVER_CHOP_BET_RAISE_PRIOR": "People's raise of a heads-up river bet"
+  },
+  "rules": {
+    "HOLDEM_RIVER_RAISE_OWN_PRIOR": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "HOLDEM_RIVER_RAISE_OWN_Z": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at"
+  }
+}

@@ -1,0 +1,492 @@
+{
+  "schema": "horse-opponent-people-averages/v1",
+  "version": "people-2026-12-25",
+  "whose": "people",
+  "source": {
+    "from": "2026-11-07T09:45:35.63314+00:00",
+    "to": "2026-12-22T05:58:55.242081+00:00",
+    "hands": 31219,
+    "people": 66
+  },
+  "gates": {
+    "minN": 40,
+    "minPeople": 8,
+    "personShareMax": 0.2
+  },
+  "cells": {
+    "plo4:cash:hu:vpip": {
+      "mean": 0.8055,
+      "se": 0.036052,
+      "n": 509,
+      "players": 37,
+      "topWeight": 0.1847,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:hu:pfr": {
+      "mean": 0.2554,
+      "se": 0.045435,
+      "n": 509,
+      "players": 37,
+      "topWeight": 0.1847,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:hu:rfi": {
+      "mean": 0.3115,
+      "se": 0.04589,
+      "n": 321,
+      "players": 37,
+      "topWeight": 0.1558,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:hu:threeBet": {
+      "mean": 0.1376,
+      "se": 0.038802,
+      "n": 221,
+      "players": 34,
+      "topWeight": 0.2,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:hu:foldTo3Bet": {
+      "mean": 0.0636,
+      "se": 0.02137,
+      "n": 236,
+      "players": 35,
+      "topWeight": 0.178,
+      "from": "plo4:cash:all"
+    },
+    "plo4:cash:hu:betCheckedTo": {
+      "mean": 0.3065,
+      "se": 0.025309,
+      "n": 600,
+      "players": 36,
+      "topWeight": 0.2,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:hu:foldToBet": {
+      "mean": 0.4265,
+      "se": 0.027848,
+      "n": 419,
+      "players": 36,
+      "topWeight": 0.2,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:hu:riverCall": {
+      "mean": 0.4714,
+      "se": 0.054575,
+      "n": 78,
+      "players": 23,
+      "topWeight": 0.2,
+      "from": "plo4:cash:hu"
+    },
+    "plo4:cash:short:vpip": {
+      "mean": 0.6637,
+      "se": 0.042478,
+      "n": 3205,
+      "players": 49,
+      "topWeight": 0.117,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:pfr": {
+      "mean": 0.1878,
+      "se": 0.020023,
+      "n": 3205,
+      "players": 49,
+      "topWeight": 0.117,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:rfi": {
+      "mean": 0.2586,
+      "se": 0.030456,
+      "n": 1949,
+      "players": 49,
+      "topWeight": 0.116,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:threeBet": {
+      "mean": 0.0598,
+      "se": 0.007989,
+      "n": 1588,
+      "players": 47,
+      "topWeight": 0.1241,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:foldTo3Bet": {
+      "mean": 0.1094,
+      "se": 0.049399,
+      "n": 64,
+      "players": 19,
+      "topWeight": 0.1719,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:betCheckedTo": {
+      "mean": 0.3165,
+      "se": 0.028364,
+      "n": 2853,
+      "players": 47,
+      "topWeight": 0.163,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:foldToBet": {
+      "mean": 0.4162,
+      "se": 0.014246,
+      "n": 1951,
+      "players": 48,
+      "topWeight": 0.1886,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:short:riverCall": {
+      "mean": 0.4154,
+      "se": 0.032573,
+      "n": 285,
+      "players": 37,
+      "topWeight": 0.2,
+      "from": "plo4:cash:short"
+    },
+    "plo4:cash:full:vpip": {
+      "mean": 0.6521,
+      "se": 0.045313,
+      "n": 6189,
+      "players": 53,
+      "topWeight": 0.1487,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:pfr": {
+      "mean": 0.1942,
+      "se": 0.024444,
+      "n": 6189,
+      "players": 53,
+      "topWeight": 0.1487,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:rfi": {
+      "mean": 0.2609,
+      "se": 0.031621,
+      "n": 3308,
+      "players": 50,
+      "topWeight": 0.1678,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:threeBet": {
+      "mean": 0.0933,
+      "se": 0.023337,
+      "n": 3440,
+      "players": 53,
+      "topWeight": 0.1456,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:foldTo3Bet": {
+      "mean": 0.0428,
+      "se": 0.015008,
+      "n": 165,
+      "players": 31,
+      "topWeight": 0.2,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:betCheckedTo": {
+      "mean": 0.3197,
+      "se": 0.028424,
+      "n": 5508,
+      "players": 50,
+      "topWeight": 0.1888,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:foldToBet": {
+      "mean": 0.4126,
+      "se": 0.02324,
+      "n": 3706,
+      "players": 47,
+      "topWeight": 0.1948,
+      "from": "plo4:cash:full"
+    },
+    "plo4:cash:full:riverCall": {
+      "mean": 0.403,
+      "se": 0.024008,
+      "n": 554,
+      "players": 38,
+      "topWeight": 0.2,
+      "from": "plo4:cash:full"
+    },
+    "plo5:cash:hu:vpip": {
+      "mean": 0.8859,
+      "se": 0.032649,
+      "n": 667,
+      "players": 17,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:hu:pfr": {
+      "mean": 0.5456,
+      "se": 0.080393,
+      "n": 667,
+      "players": 17,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:hu:rfi": {
+      "mean": 0.6231,
+      "se": 0.086883,
+      "n": 408,
+      "players": 17,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:hu:threeBet": {
+      "mean": 0.3685,
+      "se": 0.094864,
+      "n": 281,
+      "players": 15,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:hu:foldTo3Bet": {
+      "mean": 0.0274,
+      "se": 0.010564,
+      "n": 3098,
+      "players": 17,
+      "topWeight": 0.2,
+      "from": "plo5:cash:all"
+    },
+    "plo5:cash:hu:betCheckedTo": {
+      "mean": 0.3443,
+      "se": 0.030944,
+      "n": 833,
+      "players": 16,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:hu:foldToBet": {
+      "mean": 0.3613,
+      "se": 0.029895,
+      "n": 486,
+      "players": 16,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:hu:riverCall": {
+      "mean": 0.4857,
+      "se": 0.060393,
+      "n": 90,
+      "players": 12,
+      "topWeight": 0.2,
+      "from": "plo5:cash:hu"
+    },
+    "plo5:cash:short:vpip": {
+      "mean": 0.7982,
+      "se": 0.04663,
+      "n": 4694,
+      "players": 25,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:pfr": {
+      "mean": 0.4207,
+      "se": 0.097679,
+      "n": 4694,
+      "players": 25,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:rfi": {
+      "mean": 0.5136,
+      "se": 0.104973,
+      "n": 2560,
+      "players": 24,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:threeBet": {
+      "mean": 0.2851,
+      "se": 0.093883,
+      "n": 2143,
+      "players": 23,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:foldTo3Bet": {
+      "mean": 0.0287,
+      "se": 0.01581,
+      "n": 628,
+      "players": 11,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:betCheckedTo": {
+      "mean": 0.3012,
+      "se": 0.032045,
+      "n": 5485,
+      "players": 24,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:foldToBet": {
+      "mean": 0.4025,
+      "se": 0.015793,
+      "n": 3087,
+      "players": 24,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:short:riverCall": {
+      "mean": 0.4165,
+      "se": 0.050844,
+      "n": 476,
+      "players": 18,
+      "topWeight": 0.2,
+      "from": "plo5:cash:short"
+    },
+    "plo5:cash:full:vpip": {
+      "mean": 0.8024,
+      "se": 0.044336,
+      "n": 14928,
+      "players": 26,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:pfr": {
+      "mean": 0.3886,
+      "se": 0.07778,
+      "n": 14928,
+      "players": 26,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:rfi": {
+      "mean": 0.4785,
+      "se": 0.084156,
+      "n": 7581,
+      "players": 26,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:threeBet": {
+      "mean": 0.254,
+      "se": 0.079689,
+      "n": 6975,
+      "players": 24,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:foldTo3Bet": {
+      "mean": 0.0287,
+      "se": 0.011039,
+      "n": 2420,
+      "players": 17,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:betCheckedTo": {
+      "mean": 0.3083,
+      "se": 0.03588,
+      "n": 17694,
+      "players": 24,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:foldToBet": {
+      "mean": 0.4327,
+      "se": 0.020993,
+      "n": 9836,
+      "players": 23,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    },
+    "plo5:cash:full:riverCall": {
+      "mean": 0.3703,
+      "se": 0.041923,
+      "n": 1516,
+      "players": 18,
+      "topWeight": 0.2,
+      "from": "plo5:cash:full"
+    }
+  },
+  "pools": [
+    {
+      "what": "plo4 cash, hands played: people and Horses, kept apart (no Horse is in a cell)",
+      "unit": "rate, a player at most a fifth of the weight, standard error over players",
+      "groups": [
+        {
+          "name": "people",
+          "n": 9903,
+          "players": 61,
+          "mean": 0.6637,
+          "se": 0.04085
+        },
+        {
+          "name": "Horses at the same tables",
+          "n": 44416,
+          "players": 549,
+          "mean": 0.2896,
+          "se": 0.003712
+        }
+      ],
+      "p": 0,
+      "pooled": false
+    },
+    {
+      "what": "plo4 cash, fold to a 3-bet: people at each table size, put together for a size that is thin",
+      "unit": "rate, a player at most a fifth of the weight, standard error over players",
+      "groups": [
+        {
+          "name": "short",
+          "n": 64,
+          "players": 19,
+          "mean": 0.1094,
+          "se": 0.049399
+        },
+        {
+          "name": "full",
+          "n": 165,
+          "players": 31,
+          "mean": 0.0428,
+          "se": 0.015008
+        }
+      ],
+      "p": 0.1971,
+      "pooled": true
+    },
+    {
+      "what": "plo5 cash, hands played: people and Horses, kept apart (no Horse is in a cell)",
+      "unit": "rate, a player at most a fifth of the weight, standard error over players",
+      "groups": [
+        {
+          "name": "people",
+          "n": 20289,
+          "players": 28,
+          "mean": 0.8078,
+          "se": 0.041726
+        },
+        {
+          "name": "Horses at the same tables",
+          "n": 92732,
+          "players": 483,
+          "mean": 0.4575,
+          "se": 0.003344
+        }
+      ],
+      "p": 0,
+      "pooled": false
+    },
+    {
+      "what": "plo5 cash, fold to a 3-bet: people at each table size, put together for a size that is thin",
+      "unit": "rate, a player at most a fifth of the weight, standard error over players",
+      "groups": [
+        {
+          "name": "short",
+          "n": 628,
+          "players": 11,
+          "mean": 0.0287,
+          "se": 0.01581
+        },
+        {
+          "name": "full",
+          "n": 2420,
+          "players": 17,
+          "mean": 0.0287,
+          "se": 0.011039
+        }
+      ],
+      "p": 1,
+      "pooled": true
+    }
+  ]
+}

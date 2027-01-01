@@ -53,7 +53,7 @@ vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     // Count receipt reads separately from money RPCs and presence.
     rpc: (...args: unknown[]) =>
-      args[0] === 'fn_profile_presence'
+      args[0] === 'fn_profile_presence' || args[0] === 'fn_duplicate_movement_guard_lookup'
         ? Promise.resolve({ data: [], error: null })
         : args[0] === 'fn_cashier_recovery_receipts' ? mocks.read(args[1]) : mocks.rpc(...args),
     from: (table: string) => {
@@ -79,7 +79,7 @@ vi.mock('../../src/lib/supabase', () => ({
                     agent_id: ids.actor,
                   },
                 ]
-              : table === 'profiles'
+              : table === 'ca_listed_profiles'
                 ? [{ id: ids.agent, display_name: 'Agent One' }]
                 : [],
           error: null,

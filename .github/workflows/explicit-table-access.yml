@@ -2,6 +2,13 @@ name: Explicit table access
 on:
   pull_request:
     branches: [main]
+    # The only files it reads: a table is declared nowhere else.
+    paths:
+      - 'supabase/migrations/**'
+      - 'scripts/ci/check-explicit-table-access.mjs'
+      - 'scripts/ci/recording-only.mjs'
+      - 'tests/explicit-table-access.test.mjs'
+      - '.github/workflows/explicit-table-access.yml'
   push:
     branches: [main]
 # Pull request runs are pure checks on refs/pull/N/merge: a newer push

@@ -86,8 +86,10 @@ const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
 const at = (iso: string) => Date.parse(iso);
 const C = 'three-hourly';
-const ORDINARY = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
-const WINDOWED = '-- @install-window: daily-maintenance\nBEGIN;\nSELECT 1;\nCOMMIT;\n';
+const ORDINARY =
+  'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
+const WINDOWED =
+  '-- @install-window: daily-maintenance\nBEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
 const mig = (sql: string | undefined, changeType = 'ADDED') => ({
   path: 'supabase/migrations/20261126000000_x.sql',
   changeType,
@@ -102,7 +104,7 @@ describe('a migration merges only inside its install window', () => {
     const v = verdict('2026-11-26T04:54:00Z', [mig(ORDINARY)]);
     expect(v.state).toBe('failure');
     expect(v.description).toMatch(
-      /next 4:15 AM CST\. Open: gh workflow run migration-merge-window\.yml -f mode=keep$/
+      /^Engine DB change.* merges .*next 4:15 AM CST\. Everything else publishes now$/
     );
   });
 
@@ -272,6 +274,8 @@ describe('a migration merges only inside its install window', () => {
       '40 * * * *',
     ]);
     expect(wf.permissions).toEqual({
+      actions: 'read',
+      checks: 'read',
       contents: 'read',
       'pull-requests': 'read',
       statuses: 'write',
@@ -513,7 +517,7 @@ describe('a missed merge window is paged (2026-11-26)', () => {
     );
     const watch = read('scripts/ci/merge-window-watch.mjs');
     expect(
-      /^(Install window open|Migrations merge|Release controls merge|Outage override)/.test(
+      /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/.test(
         DRAFT_HELD
       )
     ).toBe(false);
@@ -1281,7 +1285,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
     expect(DRAFT_HELD.length).toBeLessThanOrEqual(140);
     // The missed-window watch reads only window-dependent texts; a draft is not one of them.
     expect(read('scripts/ci/merge-window-watch.mjs')).toContain(
-      'const MIGRATION_STATUS = /^(Install window open|Migrations merge|Release controls merge|Outage override)/;'
+      'const MIGRATION_STATUS = /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/;'
     );
   });
 
@@ -1314,7 +1318,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
       expect(INACTIVE_HELD).toMatch(/push or edit the PR/);
       // It is not a text the missed-window watch samples.
       expect(
-        /^(Install window open|Migrations merge|Release controls merge|Outage override)/.test(
+        /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/.test(
           INACTIVE_HELD
         )
       ).toBe(false);

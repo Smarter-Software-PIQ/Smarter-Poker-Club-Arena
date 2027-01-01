@@ -1101,8 +1101,10 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
           })),
           fetchHealth: vi.fn(async () => healthyEngine()),
           readFile: vi.fn((p?: string) =>
-            // the two records check 11f refuses without are the real ones; every other file is the old stub
-            /^docs\/horse-(fitted-shades|measured-tables)\.json$/.test(String(p))
+            // the records checks 11f and 11g refuse without are the real ones; every other file is the old stub
+            /^docs\/horse-(fitted-shades|measured-tables)\.json$|\/everyPreflopOptionPassesTheRouteGates\.lists\.json$/.test(
+              String(p)
+            )
               ? readFileSync(resolve(String(p)), 'utf8')
               : JSON.stringify({ version: 1, windows: [] })
           ),
@@ -1504,6 +1506,8 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       });
       mDefaultOn.deps.readFile = vi.fn((filePath: string) => {
         if (filePath.includes('HorseOptionSwitch.ts')) return switchTsSource;
+        if (filePath.endsWith('/everyPreflopOptionPassesTheRouteGates.lists.json'))
+          return readFileSync(resolve(filePath), 'utf8'); // check 11g refuses without it
         return JSON.stringify({ version: 1, windows: [] });
       });
 
@@ -1797,12 +1801,12 @@ describe('per-game evidence (2026-12-01): MET only for the games named, checked 
         .games
     ).toEqual([5]);
   });
-  it('the real omahaFlopRaiseIsPriced file reads MET for PLO5 only', () => {
+  it('the real omahaFlopRaiseIsPriced file no longer reads MET: its evidence is not shown (2026-12-25)', () => {
     const real = readFileSync(
       resolve(__dirname, '../../docs/horse-option-authority.d/omahaFlopRaiseIsPriced.md'),
       'utf8'
     );
-    expect(parseAuthorityDocEvidenceGames(real)).toEqual({ evidence: 'met', games: [5] });
+    expect(parseAuthorityDocEvidenceGames(real).evidence).toBe('not_met');
   });
 });
 

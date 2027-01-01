@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaSmallBetRangeProtection.ts",
+  "rules": {
+    "EQ_FOLD_FALLBACK": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

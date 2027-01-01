@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseHoldemFacingBetTwoSided.ts",
+  "measured": {
+    "HOLDEM_FACING_RAISE_OWN_PRIOR_BETS": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    }
+  },
+  "assumed": {
+    "NLH_WAGER_BASE_RATE": "People-anchored baseline wager/raise rates in NLH cash (used to measure relative tightness/looseness)."
+  },
+  "rules": {
+    "HOLDEM_RECENCY_SPIRAL_FREQ_RATIO": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

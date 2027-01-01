@@ -300,7 +300,10 @@ describe('owner reconciliation 2026-11-11: one held seat in tournaments, cash un
     for (const p of engine.seatedPlayers)
       if (p.seat_number !== 2) engine.dealtInUserIds.add(p.user_id);
     engine.seatedPlayers[1].entry_hold = 'moved';
-    expect(engine.predictBlindSeats(engine.seatedPlayers).button).toBe(3);
+    // The cash big blind anchor (2026-12-26): the big blind moves to 4, the
+    // small blind is 3 and the button the eligible seat before it, 1 (seat 2
+    // has never been dealt here, so it is skipped).
+    expect(engine.predictBlindSeats(engine.seatedPlayers).button).toBe(1);
     const admitted = engine.admitMovedSeats(engine.seatedPlayers);
     expect(admitted.some((p: { seat_number: number }) => p.seat_number === 2)).toBe(false);
     expect([...engine.waitingForButton]).toEqual([[2, 'u2']]);

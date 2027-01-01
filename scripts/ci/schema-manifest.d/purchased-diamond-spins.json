@@ -1,0 +1,4 @@
+{
+  "_owner": "feat/purchased-diamonds-unrestricted-spin-payouts",
+  "functions": ["fn_ca_my_diamond_spin_funding_preview"]
+}

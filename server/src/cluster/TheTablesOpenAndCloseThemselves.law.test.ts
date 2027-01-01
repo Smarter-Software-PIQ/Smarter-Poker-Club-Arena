@@ -268,7 +268,7 @@ describe('the engine executes at the hand boundary and announces at the start', 
     );
     expect(step).toMatch(/await this\.readCashHandDepartures\(diagnostic\)/);
     expect(step).toMatch(
-      /await this\.executePendingSeatMoves\(\{ announcedOnly: true \}, pendingMoves, diagnostic\);/
+      /await this\.executePendingSeatMoves\(\s*\{ announcedOnly: true, unansweredMoves: 'skip' \},\s*pendingMoves,\s*diagnostic\s*\);/
     );
     expect(step.indexOf('readCashHandDepartures(')).toBeLessThan(
       step.indexOf('executePendingSeatMoves(')

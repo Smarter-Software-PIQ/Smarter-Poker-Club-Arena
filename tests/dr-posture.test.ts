@@ -6,6 +6,7 @@
  * that the runbook and the secret-backup script are present, name the one
  * component that lives on a single disk, and never leak a value.
  */
+import { loadAwareTestTimeout } from '../scripts/ci/load-aware-test-timeout.mjs';
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -203,19 +204,23 @@ describe('the Backup Engine refuses partial restores and proves automatic recove
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it('runs Lightning eviction invariants standby suite in DR posture', () => {
-    const result = spawnSync(
-      'python3',
-      ['-B', '-m', 'unittest', '-v', 'server/standby/test_lightning_eviction_invariants.py'],
-      {
-        cwd: root('.'),
-        encoding: 'utf8',
-        timeout: 60000,
-        env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
-      }
-    );
-    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-  }, 65000);
+  it(
+    'runs Lightning eviction invariants standby suite in DR posture',
+    () => {
+      const result = spawnSync(
+        'python3',
+        ['-B', '-m', 'unittest', '-v', 'server/standby/test_lightning_eviction_invariants.py'],
+        {
+          cwd: root('.'),
+          encoding: 'utf8',
+          timeout: loadAwareTestTimeout(60_000),
+          env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
+        }
+      );
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    },
+    loadAwareTestTimeout(65_000)
+  );
 
   it('every server/standby/test_*.py file on disk is wired into dr-posture or CI workflows', () => {
     const standbyTests = readdirSync(root('server/standby')).filter(
@@ -674,6 +679,28 @@ ACL_SQL
     const [created, logged] = rest.split('LOGGED\n');
     return { head: head.trim(), created: created.trim().split('\n').filter(Boolean), logged };
   };
+
+  it('finds a line in a long list every time, and never through a pipe that ends early', () => {
+    // `printf list | grep -q` stops at the first match; the writer then dies of SIGPIPE and
+    // pipefail turns "found" into "missing". A list longer than the pipe shows it every time.
+    const result = standbyShell(`
+      list=$(printf 'authenticated\\n'; seq 1 200000)
+      has_line "$list" authenticated && echo found-first
+      has_line "$list" 200000 && echo found-last
+      has_line "$list" authentic || echo part-is-not-a-line
+      has_line "$list" '*' || echo star-is-a-star
+      has_line '' authenticated || echo empty-list
+    `);
+    expect(result.stdout.trim().split('\n'), result.stderr).toEqual([
+      'found-first',
+      'found-last',
+      'part-is-not-a-line',
+      'star-is-a-star',
+      'empty-list',
+    ]);
+    const script = readFileSync(root(STANDBY), 'utf8').replace(/^\s*#.*$/gm, '');
+    expect(script).not.toMatch(/printf '%s(\\n)?' "\$\w+" \| *grep -\w*q/);
+  });
 
   it('creates every role the archive grants to, without login or attributes, and names the unlisted ones', () => {
     const result = standbyShell(

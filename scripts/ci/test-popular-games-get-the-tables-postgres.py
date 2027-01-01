@@ -30,6 +30,7 @@ last-human stamp of 20261112022000 and the game roster trigger of
 No production connection is made.
 """
 import ast, json, os, pathlib, re, shutil, subprocess, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -279,6 +280,7 @@ try:
         got = q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));")
         check(got == digest, f'preimage digest matches installed {sig}')
 
+    pin_cash_cap_hour(q)
     c = cap()
     check(c >= 5, f'the hour has a cap of at least five tables ({c})')
     # The floor: c counted Horse-only tables, every one a different game.
@@ -391,23 +393,25 @@ try:
     # 5. The trigger counts each table once per Chicago day.
     q("INSERT INTO profiles(id,is_horse) VALUES(md5('woowoo')::uuid,false);")
     target = m_tables[1]
-    before = int(q(f"SELECT coalesce(sum(human_tables),0) FROM cash_game_human_days WHERE game_id='{uid('M1')}' "
-                   "AND day=(clock_timestamp() AT TIME ZONE 'America/Chicago')::date;"))
-    q(f"INSERT INTO table_seats(table_id,user_id,seat_number) VALUES('{target}',md5('woowoo')::uuid,7);")
-    q(f"UPDATE table_seats SET is_sitting_out=true WHERE table_id='{target}' AND user_id=md5('woowoo')::uuid;")
-    q(f"UPDATE table_seats SET leave_pending=true WHERE table_id='{target}' AND user_id=md5('woowoo')::uuid;")
-    after = int(q(f"SELECT sum(human_tables) FROM cash_game_human_days WHERE game_id='{uid('M1')}' "
-                  "AND day=(clock_timestamp() AT TIME ZONE 'America/Chicago')::date;"))
+    # The trigger's day is now()'s Chicago day. Each step and its two readings
+    # share one transaction, so they share one day even when midnight passes.
+    counted = (f"SELECT coalesce(sum(human_tables),0) FROM cash_game_human_days WHERE game_id='{uid('M1')}' "
+               "AND day=(now() AT TIME ZONE 'America/Chicago')::date;")
+    before, after = map(int, q(f"""BEGIN;{counted}
+        INSERT INTO table_seats(table_id,user_id,seat_number) VALUES('{target}',md5('woowoo')::uuid,7);
+        UPDATE table_seats SET is_sitting_out=true WHERE table_id='{target}' AND user_id=md5('woowoo')::uuid;
+        UPDATE table_seats SET leave_pending=true WHERE table_id='{target}' AND user_id=md5('woowoo')::uuid;
+        {counted}COMMIT;""").split())
     check(after == before + 1, f'trigger: a person at a table counts that table once today ({before} -> {after})')
     check(q(f"SELECT count(*) FROM cash_game_roster WHERE game_id='{uid('M1')}' AND user_id=md5('woowoo')::uuid AND left_at IS NULL;") == '1',
           'trigger: the roster row is written exactly as before')
     check(q(f"SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE table_id='{target}';") == '0',
           'a table with a person on it is never ranked or displaced')
     other = live_table('M1', 'Main 2', 3, 5, main_index=2)
-    q(f"INSERT INTO table_seats(table_id,user_id,seat_number) VALUES('{other}',md5('woowoo')::uuid,6);")
-    again = int(q(f"SELECT sum(human_tables) FROM cash_game_human_days WHERE game_id='{uid('M1')}' "
-                  "AND day=(clock_timestamp() AT TIME ZONE 'America/Chicago')::date;"))
-    check(again == after + 1, 'trigger: a second table of the game counts once more')
+    before, after = map(int, q(f"""BEGIN;{counted}
+        INSERT INTO table_seats(table_id,user_id,seat_number) VALUES('{other}',md5('woowoo')::uuid,6);
+        {counted}COMMIT;""").split())
+    check(after == before + 1, 'trigger: a second table of the game counts once more')
 
     # 6. A person is never refused; ACLs; RLS; live-proof; replay.
     q("INSERT INTO profiles(id,is_horse) VALUES(md5('emo')::uuid,false);")

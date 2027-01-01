@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { finishedPublisherRun } from './finished-publisher.mjs';
+import { fetchPasswordGrantWithRetry } from '../ci/password-grant-retry.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const ID = /^[1-9][0-9]*$/;
@@ -138,12 +140,16 @@ export async function readEcoIdentity({ environment = process.env, fetchImpl = f
   // name or an owner's permissions never authorize a personal account login.
   if (environment.SP_EMAIL.trim().toLowerCase() !== 'daniel@smarter.poker')
     throw new Error('Configured identity is not the canonical authorized service account.');
-  const login = await fetchImpl(`${origin}/auth/v1/token?grant_type=password`, {
-    method: 'POST', headers: { apikey: environment.VITE_SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: environment.SP_EMAIL, password: environment.SP_PASS }), signal: AbortSignal.timeout(15000),
+  const loginGrant = await fetchPasswordGrantWithRetry({
+    url: `${origin}/auth/v1/token?grant_type=password`,
+    apikey: environment.VITE_SUPABASE_ANON_KEY,
+    email: environment.SP_EMAIL,
+    password: environment.SP_PASS,
+    fetchImpl,
+    initOverrides: { signal: AbortSignal.timeout(15000) },
   });
-  if (!login.ok) throw new Error('Configured ECO verification identity authentication failed.');
-  const session = await login.json();
+  if (!loginGrant.ok) throw new Error('Configured ECO verification identity authentication failed.');
+  const session = loginGrant.session;
   if (!session.access_token || !session.user?.id || session.user.email?.toLowerCase() !== 'daniel@smarter.poker') throw new Error('Configured ECO verification session is incomplete.');
   const profileResponse = await fetchImpl(`${origin}/rest/v1/profiles?id=eq.${encodeURIComponent(session.user.id)}&select=role`, {
     headers: { apikey: environment.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access_token}` }, signal: AbortSignal.timeout(15000),
@@ -218,7 +224,8 @@ export async function pin(file, environment = process.env) {
   const source = git('rev-parse', 'HEAD');
   if (source !== environment.GITHUB_SHA)
     throw new Error('Verification checkout differs from its admitted source.');
-  git('fetch', '--no-tags', '--filter=blob:none', 'origin', 'main');
+  // No blob filter: in a complete clone it would stay in the config every worktree shares.
+  git('fetch', '--no-tags', 'origin', 'main');
   git('merge-base', '--is-ancestor', source, 'origin/main');
   git('merge-base', '--is-ancestor', CASE_FIX, source);
   const endpoints = [];
@@ -254,7 +261,7 @@ export async function pin(file, environment = process.env) {
     Authorization: `Bearer ${environment.GITHUB_TOKEN}`,
     Accept: 'application/vnd.github+json',
   };
-  const run = await jsonResponse(api, headers);
+  const run = await finishedPublisherRun(() => jsonResponse(api, headers));
   if (
     String(run.repository?.id) !== environment.GITHUB_REPOSITORY_ID ||
     run.path !== '.github/workflows/publish-club-arena.yml' ||

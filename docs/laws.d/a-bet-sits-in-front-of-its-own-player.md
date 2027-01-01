@@ -1,3 +1,3 @@
 # tests/a-bet-sits-in-front-of-its-own-player.law.test.ts
 
-Dan 2026-10-25: a bet is always in front of the player who made it, on a phone exactly as on desktop and iPad. The portrait placement pass never moves a wager, a top pod dropped below the jackpot carries its bet with it, and at the desktop layout a phone renders every bet rests on the felt nearer its own chair than any other.
+Dan 2026-10-25: a bet is always in front of the player who made it, on a phone exactly as on desktop and iPad. "In front of" is measured from the middle of the portrait and its name plate together, in one place (src/lib/seatOwnership.ts), never from the portrait alone (ChrisMorgan21, 2026-12-25: ZoeA's all-in drawn at bluffsh4rk's plate). With no clear spot a wager gives up the felt's lettering or the rail margin, never its player; the dealer button leaves its owner's bet a lane; and the painted result is checked in the real app and on the live site.

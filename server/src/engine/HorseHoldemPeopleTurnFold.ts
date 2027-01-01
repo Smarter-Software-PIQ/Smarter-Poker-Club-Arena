@@ -93,6 +93,27 @@ export function holdemPeopleTurnFoldMultiplier(
 }
 
 /**
+ * People's RAISE share against this bet (sweep41, 2026-12-25; read by holdemOpeningBluffIsPriced only): the cell of
+ * every line shrunk to people's raise share of all turn bets, the line's cell shrunk to it, each by k pseudo-answers.
+ * 62 of 746 answers are raises; a lead into the flop bettor is raised 7 times in 37. A raise ends a bluff: the Horse's
+ * equity when called is not there.
+ */
+export function holdemPeopleTurnRaiseShare(line: HoldemPeopleTurnLine, ratio: number): number {
+  const top = T.cells['turn|all|all'];
+  if (!(ratio > 0) || !top || !(top.n > 0)) return 0;
+  const k = HOLDEM_PEOPLE_TURN_FOLD_PRIOR_OPPS;
+  let p = top.raise / top.n;
+  for (const key of [
+    `turn|all|${holdemPeopleTurnSizeCell(ratio)}`,
+    `turn|${line}|${holdemPeopleTurnSizeCell(ratio)}`,
+  ]) {
+    const c = T.cells[key];
+    if (c && c.n > 0) p = (c.raise + k * p) / (c.n + k);
+  }
+  return Math.max(0, Math.min(1, p));
+}
+
+/**
  * The mean equilibrium fold of the bets a record was counted on (people's measured mean; g of step 3): the big or
  * the small lifetime cell, or (null) every turn bet for an unsized record.
  */

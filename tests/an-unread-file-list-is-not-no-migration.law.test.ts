@@ -83,7 +83,9 @@ describe('the three required checks behind it', () => {
   it.each(REQUIRED)('%s is never skipped, and is red without a list', (name) => {
     const job = jobs.find((j) => j.name === name);
     expect(job.needs).toContain('scope');
-    expect(job.if).toBe('always()');
+    expect(job.if).toBe(
+      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))"
+    );
     const [first] = job.steps;
     expect(first.if).toBe("needs.scope.result != 'success'");
     expect(first.run).toMatch(/::error::[\s\S]*\nexit 1\n$/);

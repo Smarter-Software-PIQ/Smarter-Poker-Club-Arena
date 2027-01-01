@@ -144,7 +144,9 @@ describe('the page and the footer say the same thing', () => {
   const footer = read('src/components/club/ClubBottomNav.tsx');
 
   it('names the club in the header: "CLUB JAQK - CLUB DATA"', () => {
-    expect(page).toContain("return name ? `${name.toUpperCase()} - CLUB DATA` : 'Club Data';");
+    expect(page).toContain(
+      'return name ? `${name.toUpperCase()} - ${title.toUpperCase()}` : title;'
+    );
     expect(page).toContain('context={clubName}');
   });
 

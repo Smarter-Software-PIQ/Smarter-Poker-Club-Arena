@@ -49,16 +49,13 @@ const DIR = join(
 
 /**
  * Claimed "Evidence MET" on 2026-11-19, before the replay bar was machine-read, AND switched on in production
- * that day (production option-switch read 2026-11-19T19:00:33Z: these three are on). The law itself does not read
- * production. omahaReadIsByStreetAndTexture also claimed MET that day but had no switch row and its own file holds
+ * that day (production option-switch read 2026-11-19T19:00:33Z: three were listed and on). The law itself does not read
+ * production. Two left on 2026-12-26 when their files stopped claiming MET for the current source
+ * (omahaPreflopReraiseDefencePricedInPosition, omahaTurnRiverRaiseIsPriced); one remains. omahaReadIsByStreetAndTexture also claimed MET that day but had no switch row and its own file holds
  * its switch-on (the minimum-raise ladder section); its status paragraph now states "Evidence NOT MET" and it is
  * not listed. Closed: remove an entry, never add one.
  */
-export const GRANDFATHERED_20261119: readonly string[] = [
-  'omahaPreflopReraiseDefencePricedInPosition',
-  'omahaSmallBetIsPriced',
-  'omahaTurnRiverRaiseIsPriced',
-];
+export const GRANDFATHERED_20261119: readonly string[] = ['omahaSmallBetIsPriced'];
 
 /**
  * Status paragraphs that said MET on 2026-11-19 without the words "Evidence MET" or "Evidence NOT MET" (some rows
@@ -186,7 +183,7 @@ describe('LAW: every Horse option records its replay on real audited decisions',
     for (const list of [GRANDFATHERED_20261119, PARTIAL_STATUS_20261119]) {
       expect([...list]).toEqual([...new Set(list)].sort());
     }
-    expect(GRANDFATHERED_20261119.length).toBeLessThanOrEqual(3);
+    expect(GRANDFATHERED_20261119.length).toBeLessThanOrEqual(1);
     expect(PARTIAL_STATUS_20261119.length).toBeLessThanOrEqual(4);
     // What is grandfathered is exactly what claims MET without a run row: nothing else slips through unlisted.
     const metWithoutRun = Object.entries(files)

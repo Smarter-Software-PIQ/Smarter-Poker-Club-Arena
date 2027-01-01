@@ -6,6 +6,7 @@ vi.mock('../services/supabase/client.js', () => ({
 }));
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
 import { ServerTableEngine } from './ServerTableEngine.js';
+import { __resetOccupanciesInDoubt } from '../services/supabase/endedOccupancies.js';
 import {
   executePendingSeatMoves,
   SeatMoveBatchError,
@@ -94,7 +95,10 @@ function sourceEngine() {
   engine.wakeClusterGame = vi.fn();
   return engine;
 }
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  __resetOccupanciesInDoubt();
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('a later unknown transfer cannot erase earlier confirmed outcomes', () => {

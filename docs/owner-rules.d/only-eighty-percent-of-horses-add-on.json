@@ -1,0 +1,10 @@
+{
+  "id": "only-eighty-percent-of-horses-add-on",
+  "rule": "Only 80% of the horses, at random, take the add-on",
+  "words": "not every horse is supposed to take the add on, only 80% of them are... CHANGE IT SO ONLY 80% OF THE HORSES AT RANDOM TAKE THE ADD ON.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-26",
+  "dateAsWritten": "December 26, 2026",
+  "dateSource": "stated in the law",
+  "law": "server/src/tournament/onlyEightyPercentOfHorsesAddOn.law.test.ts"
+}

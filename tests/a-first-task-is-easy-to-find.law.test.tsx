@@ -144,6 +144,10 @@ let posts: { path: string; body: Record<string, unknown> }[];
 let answer: (path: string) => { status: number; body: unknown };
 
 beforeEach(() => {
+  const settings = (
+    window as Window & { happyDOM?: { settings: { disableIframePageLoading: boolean } } }
+  ).happyDOM?.settings;
+  if (settings) settings.disableIframePageLoading = true;
   localStorage.clear();
   clearClubPromoReady();
   mock.native = false;
@@ -158,8 +162,21 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
+      if (String(path).startsWith('/api/offerwall/earn-consent')) {
+        if (init?.body) posts.push({ path: String(path), body: JSON.parse(String(init.body)) });
+        return new Response(
+          JSON.stringify({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          })
+        );
+      }
       if (init?.method !== 'POST') return new Response(JSON.stringify(payload));
-      posts.push({ path, body: JSON.parse(String(init.body)) });
+      const posted = JSON.parse(String(init.body)) as Record<string, unknown>;
+      // Card views are counted separately; these cases watch starts, saves and help.
+      if (posted.event !== 'view') posts.push({ path, body: posted });
       const { status, body } = answer(path);
       return new Response(JSON.stringify(body), { status });
     })
@@ -171,6 +188,7 @@ afterEach(() => {
 });
 
 const seen = vi.fn();
+const summary = vi.fn();
 function Page({ start = 'all' }: { start?: PromoView }) {
   const [view, setView] = useState<PromoView>(start);
   return (
@@ -182,6 +200,7 @@ function Page({ start = 'all' }: { start?: PromoView }) {
         onInvite={vi.fn()}
         tracked={false}
         onTournament={vi.fn()}
+        onSummary={summary}
         view={view}
         onView={(next) => {
           seen(next);
@@ -201,10 +220,15 @@ it('chooses tasks with one row of keys, Easy first, and nothing else', () => {
   expect(titles()).toEqual(['Open A Trading Account', 'Harbor Merge', 'Weather Now', 'Quick Quiz']);
   press('Games');
   expect(titles()).toEqual(['Harbor Merge']);
-  // Every control that stood between a player and the first task is gone, not hidden.
+  const sort = screen.getByRole('combobox', { name: 'Sort By' });
+  fireEvent.change(sort, { target: { value: 'time' } });
+  press('Highest Pay');
+  fireEvent.change(sort, { target: { value: 'name' } });
+  expect(titles()).toEqual(['Harbor Merge', 'Open A Trading Account', 'Quick Quiz', 'Weather Now']);
+  press('Games');
+  expect((sort as HTMLSelectElement).value).toBe('time');
   expect(screen.getAllByRole('searchbox')).toHaveLength(1);
-  for (const role of ['combobox', 'radio', 'tablist'])
-    expect(screen.queryAllByRole(role)).toHaveLength(0);
+  for (const role of ['radio', 'tablist']) expect(screen.queryAllByRole(role)).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /Filter|My Device|Layout|Sort/ })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Start Here' })).toBeNull();
   expect(screen.queryByText(/All Tasks|\d Micro Tasks/)).toBeNull();
@@ -215,6 +239,31 @@ it('offers no Easy key when the server has not said how much work a task is', ()
   expect(keys().map((key) => key.textContent)).toEqual(['Highest Pay', 'Games', 'Surveys']);
   expect(lit().map((key) => key.textContent)).toEqual(['Highest Pay']);
   expect(titles()[0]).toBe('Open A Trading Account');
+});
+
+// 2026-12-27: no reviewed partner task was easy, so a phone opened on our survey alone
+// while seventeen other tasks stood under the next key.
+it('never opens on Easy when it holds nothing but our own survey', () => {
+  const survey = offer('survey', 'Player Survey', 1000, {
+    id: 'smarterpoker:player-survey',
+    provider: 'smarterpoker',
+    category: 'surveys',
+    featured: true,
+  });
+  const awayEasy = offer('away', 'Easy On Another Phone', 20, { deviceMatch: false });
+  menu(state({ offers: [survey, game, trade, awayEasy], starters: [] }));
+  expect(lit().map((key) => key.textContent)).toEqual(['Highest Pay']);
+  // The survey still leads the page that opens.
+  expect(titles()).toEqual(['Player Survey', 'Open A Trading Account', 'Harbor Merge']);
+  press('Easy');
+  expect(titles()).toEqual(['Player Survey']);
+  // Pressed, Highest Pay is by pay alone.
+  press('Highest Pay');
+  expect(titles()).toEqual(['Open A Trading Account', 'Player Survey', 'Harbor Merge']);
+  cleanup();
+  menu(state({ offers: [survey, game, easy], starters: [] }));
+  expect(lit().map((key) => key.textContent)).toEqual(['Easy']);
+  expect(titles()).toEqual(['Player Survey', 'Weather Now']);
 });
 
 it('says when a key has nothing in it, with the way on', () => {
@@ -427,20 +476,28 @@ it('keeps saves on the account, hands this device over once, and survives a lost
 it('explains itself only when asked', async () => {
   withSurvey();
   render(<Page start="micro" />);
-  const how = await screen.findByRole('button', { name: 'How It Works' });
+  const how = await screen.findByRole('button', { name: 'How It Works And Survey Settings' });
+  expect(how.textContent).toBe('?');
+  const survey = /Match Partner Surveys To My Profile/;
+  expect(screen.queryByText(survey)).toBeNull();
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
   fireEvent.click(how);
+  expect(await screen.findByText(survey)).toBeTruthy();
+  const guide = screen.getByLabelText('Geeves Explains Micro Tasks');
+  expect(guide.getAttribute('src')).toContain('micro-tasks-geeves.mp4');
+  expect(guide.querySelector('track[kind="captions"]')).toBeTruthy();
   expect(screen.getByRole('region', { name: 'How It Works' }).textContent).toMatch(
     /Pick A Task.*Finish It.*Get Paid/
   );
   fireEvent.click(how);
+  expect(screen.queryByText(survey)).toBeNull();
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
 });
 
-it('says the next goal and the newest real payout, and nothing when there is none', () => {
+it('hides spin goals and other players’ payouts even with populated data', () => {
   const view = menu(state());
-  expect(screen.getByText('You Are 15 Diamonds From A Diamond Spin')).toBeTruthy();
-  expect(screen.getByText('Ri***t Just Earned 10 Diamonds')).toBeTruthy();
+  expect(screen.queryByText(/Diamond Spin/)).toBeNull();
+  expect(screen.queryByText(/Just Earned/)).toBeNull();
   view.unmount();
   menu(state({ goal: null, recentPayouts: [] }));
   expect(document.body.textContent).not.toContain('You Are');
@@ -469,7 +526,10 @@ const withSurvey = () =>
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
-      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (body.event !== 'view') posts.push({ path, body });
+      }
       return new Response(JSON.stringify({ ...payload, featured: survey }));
     })
   );
@@ -505,10 +565,11 @@ it('opens our own survey from its card with its start sent', async () => {
     fireEvent.click(
       await screen.findByText('Smarter.Poker Player Survey', { selector: '.promo-card__name' })
     );
-    expect(masterBus.emit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
-      path: '/hub/player-survey',
-      requestedBy: 'me',
-    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+    expect(masterBus.emit).not.toHaveBeenCalledWith('OPEN_HUB_TAB', expect.anything());
+    await waitFor(() =>
+      expect(document.querySelector('iframe')?.getAttribute('src')).toBe('/hub/player-survey')
+    );
     await waitFor(() =>
       expect(posts).toContainEqual({
         path: '/api/offerwall/activity',
@@ -551,8 +612,10 @@ it('finds every card on the page by its name, from one box', async () => {
   fireEvent.change(box, { target: { value: 'harbor' } });
   fireEvent.click(screen.getByRole('button', { name: /Harbor Merge/ }));
   await waitFor(() => expect(titles()).toEqual(['Harbor Merge']));
-  // Still one box, and from here it still reaches a promo in another view.
-  expect(document.querySelectorAll('input')).toHaveLength(1);
+  // Still one search box, and from here it still reaches a promo in another view.
+  expect(
+    [...document.querySelectorAll('input')].filter((input) => input.type !== 'checkbox')
+  ).toHaveLength(1);
   fireEvent.change(box, { target: { value: 'weekly rake' } });
   fireEvent.click(screen.getByRole('button', { name: /Weekly Rakeback/ }));
   await waitFor(() => expect(seen).toHaveBeenLastCalledWith('all'));
@@ -560,15 +623,22 @@ it('finds every card on the page by its name, from one box', async () => {
   view.unmount();
 });
 
-it('has no partner task anywhere in an app store build', async () => {
+it('reads the store-safe feed in an app store build and hides install offers', async () => {
   mock.native = true;
   render(<Page />);
   await screen.findByText('Weekly Rakeback');
-  expect(screen.queryByRole('region', { name: 'Best For You Now' })).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
-  expect(readFileSync('src/components/games/DiamondBustPrompt.tsx', 'utf8')).toContain(
-    '!IS_NATIVE_BUILD && user?.id'
-  );
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const feedCall = vi
+    .mocked(fetch)
+    .mock.calls.find(([path]) => String(path).startsWith('/api/offerwall/feed'));
+  expect(feedCall?.[0]).toBe('/api/offerwall/feed');
+  expect((feedCall?.[1] as RequestInit | undefined)?.headers).toMatchObject({
+    'X-Smarter-Native-App': '1',
+  });
+  fireEvent.click(screen.getByText('Micro Tasks', { selector: '.promo-card__name' }));
+  expect(await screen.findByText('Quick Quiz')).toBeTruthy();
+  expect(screen.queryByText('Weather Now')).toBeNull();
+  expect(screen.queryByText('Harbor Merge')).toBeNull();
 });
 
 it('opens the tasks to a player with no club, and asks no club for anything', async () => {
@@ -586,7 +656,8 @@ it('opens the tasks to a player with no club, and asks no club for anything', as
   expect(best.getByText('Weather Now')).toBeTruthy();
   // The first task says what to do here too.
   for (const step of weatherSteps) expect(best.getByText(step)).toBeTruthy();
-  expect(count).toHaveBeenLastCalledWith(5);
+  // Told in an effect after the list is drawn, so it is waited for.
+  await waitFor(() => expect(count).toHaveBeenLastCalledWith(5));
   fireEvent.click(best.getByText('Micro Tasks'));
   const tasks = within(await screen.findByRole('region', { name: 'Micro Tasks' }));
   press('Games');
@@ -609,6 +680,18 @@ it('never says a player with no club has zero tasks when they could not be read'
   expect(count).not.toHaveBeenCalled();
 });
 
+it('tells the club page the tasks were not read, not that there are none', async () => {
+  summary.mockClear();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{}', { status: 503 }))
+  );
+  render(<Page />);
+  await waitFor(() => expect(summary).toHaveBeenCalled());
+  expect(summary.mock.calls.map(([told]) => told.micro)).not.toContain(0);
+  expect(summary.mock.lastCall![0].micro).toBeNull();
+});
+
 it('opens a partner task only once its start is on record', async () => {
   const task = state().offers.find((o) => o.id === 'ogads:game')!;
   const calls: string[] = [];
@@ -617,6 +700,19 @@ it('opens a partner task only once its start is on record', async () => {
       userId: 'me',
       fetchImpl: (async (path: string) => {
         calls.push(path.split('?')[0]);
+        if (path.startsWith('/api/offerwall/feed')) {
+          return new Response(JSON.stringify({ offers: [task] }));
+        }
+        if (path.startsWith('/api/offerwall/earn-consent')) {
+          return new Response(
+            JSON.stringify({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
+            })
+          );
+        }
         return path.startsWith('/api/offerwall/launch')
           ? launchAnswer()
           : new Response('{}', { status: start });
@@ -632,7 +728,11 @@ it('opens a partner task only once its start is on record', async () => {
     retry: true,
   });
   // Nothing was started, so nothing is listed as started.
-  expect(calls).toEqual(['/api/offerwall/launch']);
+  expect(calls).toEqual([
+    '/api/offerwall/earn-consent',
+    '/api/offerwall/feed',
+    '/api/offerwall/launch',
+  ]);
   expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
   expect(
     await launch(() => {
@@ -646,7 +746,7 @@ it('opens a partner task only once its start is on record', async () => {
     error: 'Restricted.',
   });
   expect(await launch(frame)).toMatchObject({ mode: 'frame' });
-  expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toHaveLength(1);
+  expect(readEarnFeedBundle({ offers: [task] }, { userId: 'me' }).inProgressOffers).toHaveLength(1);
 });
 
 it('offers Try Again in the open task, and opens nothing until it works', async () => {
@@ -665,12 +765,26 @@ it('offers Try Again in the open task, and opens nothing until it works', async 
   expect(out).not.toHaveBeenCalled();
   vi.stubGlobal(
     'fetch',
-    vi.fn(
-      async () => new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x' }))
+    vi.fn(async (path: string) =>
+      String(path).startsWith('/api/offerwall/feed')
+        ? new Response(JSON.stringify(payload))
+        : String(path).startsWith('/api/offerwall/earn-consent')
+          ? new Response(
+              JSON.stringify({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              })
+            )
+          : new Response(
+              JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
+            )
     )
   );
   fireEvent.click(again);
-  await waitFor(() => expect(out).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(document.querySelector('iframe')).toBeTruthy());
+  expect(out).not.toHaveBeenCalled();
 });
 
 it("keeps this device's saves when the account could not be read, and sends them later", async () => {
@@ -722,4 +836,32 @@ it('keeps the names the daily phone check presses', async () => {
   const dialog = within(await screen.findByRole('dialog', { name: 'Harbor Merge' }));
   expect(dialog.getByRole('button', { name: 'Launch Task' })).toBeTruthy();
   expect(dialog.getByRole('button', { name: /close/i })).toBeTruthy();
+});
+
+it('shows the possible purchase and the separate reward before launching a gift card task', () => {
+  menu(
+    state({
+      offers: [
+        offer('deal', 'eBay $500 gift card', 1126, {
+          category: 'signups',
+          effort: 'medium',
+          moneyTask: true,
+          warnings: ['Deals May Require A Purchase'],
+          milestones: [
+            { title: 'Register', payoutDiamonds: 11 },
+            { title: 'Landing on Level 1', payoutDiamonds: 111 },
+          ],
+          toDo: ['Register For 11 Diamonds'],
+          buys: 'Enough For 45 Diamond Spins',
+        }),
+      ],
+    })
+  );
+  press('Highest Pay');
+  const card = cardOf('EBay USD 500 Gift Card');
+  expect(card.textContent).toContain('Deals May Require A Purchase');
+  expect(card.textContent).toContain('Register For 11 Diamonds');
+  expect(card.textContent).not.toMatch(/Install The Game|Enough For/);
+  fireEvent.click(card);
+  expect(screen.getByRole('dialog').textContent).toContain('Landing On Level 1');
 });

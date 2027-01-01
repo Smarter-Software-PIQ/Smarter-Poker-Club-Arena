@@ -172,3 +172,10 @@ PG_BIN="${PG_BIN:-${PG17_BINDIR:-/usr/lib/postgresql/17/bin}}" \
 PG_BIN="${PG_BIN:-${PG17_BINDIR:-/usr/lib/postgresql/17/bin}}" \
   TMPDIR="$DATA_CONSOLE_PG_SCRATCH_PARENT" \
   bash "$repo/scripts/ci/test-hand-player-facts-bomb-pot.sh"
+
+# Club Data downline scope (owner 2026-12-24): on production's own reader bodies
+# (the 2026-12-03 schema snapshot), an agent reads only self + downline, never
+# upline or a sibling tree; owner and admin read the whole club; players nothing.
+PG_BIN="${PG_BIN:-${PG17_BINDIR:-/usr/lib/postgresql/17/bin}}" \
+  TMPDIR="$DATA_CONSOLE_PG_SCRATCH_PARENT" \
+  python3 -B "$repo/scripts/ci/test-club-data-downline-scope-postgres.py"

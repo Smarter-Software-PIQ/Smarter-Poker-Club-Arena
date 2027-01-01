@@ -16,13 +16,18 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
+import { migrationFiles, migrationNames } from './helpers/migrationCorpus';
 
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'supabase/migrations');
 
 let mod: {
   PROBE_LAW_FROM: string;
-  missingProbes: (sql: string) => Array<{ fn: string; reason: string }>;
+  CONDITIONAL_PROBE_LAW_FROM: string;
+  missingProbes: (
+    sql: string,
+    opts?: { rejectConditionalOnly?: boolean }
+  ) => Array<{ fn: string; reason: string }>;
   functionsNeedingProbe: (sql: string) => Array<{ qualified: string }>;
   bound: (file: string, classify?: (path: string) => { state: string }) => boolean;
   isVerifiedRecording: (file: string, classify?: (path: string) => { state: string }) => boolean;
@@ -265,13 +270,84 @@ describe('every bound migration on this branch proves what it redefines', () => 
     expect(mod.isVerifiedRecording('20261118202500_no_such_recording.sql')).toBe(false);
   });
 
+  it('refuses the 2026-12-28 shape when rejectConditionalOnly is enabled: probe only called inside IF ... IS NOT NULL', () => {
+    const conditionalProbe = `
+-- @probe-for: public.fn_x
+DO $probe$
+DECLARE v_game uuid;
+BEGIN
+  SELECT id INTO v_game FROM public.tournaments LIMIT 1;
+  IF v_game IS NOT NULL THEN
+    PERFORM public.fn_x(v_game);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`;
+    const sql = `BEGIN;\n${definer('public.fn_x')}${conditionalProbe}COMMIT;\n`;
+    expect(mod.missingProbes(sql, { rejectConditionalOnly: true })).toHaveLength(1);
+    expect(mod.missingProbes(sql, { rejectConditionalOnly: true })[0]!.reason).toContain(
+      'IF ... IS NOT NULL'
+    );
+    const unconditionalSql = `BEGIN;\n${definer('public.fn_x')}${probe('public.fn_x')}COMMIT;\n`;
+    expect(mod.missingProbes(unconditionalSql, { rejectConditionalOnly: true })).toEqual([]);
+  });
+
+  it('refuses IF FOUND, IF EXISTS, and FOR ... IN SELECT empty-DB-skip probes when rejectConditionalOnly is enabled', () => {
+    const shapes = [
+      `
+-- @probe-for: public.fn_x
+DO $probe$
+DECLARE v_game uuid;
+BEGIN
+  SELECT id INTO v_game FROM public.tournaments LIMIT 1;
+  IF FOUND THEN
+    PERFORM public.fn_x(v_game);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`,
+      `
+-- @probe-for: public.fn_x
+DO $probe$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.tournaments) THEN
+    PERFORM public.fn_x(gen_random_uuid());
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`,
+      `
+-- @probe-for: public.fn_x
+DO $probe$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT id FROM public.tournaments LIMIT 1 LOOP
+    PERFORM public.fn_x(r.id);
+  END LOOP;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`,
+    ];
+    for (const body of shapes) {
+      const sql = `BEGIN;\n${definer('public.fn_x')}${body}COMMIT;\n`;
+      expect(mod.missingProbes(sql, { rejectConditionalOnly: true })).toHaveLength(1);
+    }
+  });
+
   it('no bound migration redefines a definer function without a probe', () => {
     const offenders: string[] = [];
-    for (const file of readdirSync(DIR)
-      .filter((f) => f.endsWith('.sql'))
-      .sort()) {
-      if (!mod.bound(file)) continue;
-      for (const p of mod.missingProbes(readFileSync(resolve(DIR, file), 'utf8'))) {
+    const boundFiles = migrationNames().filter((f) => mod.bound(f));
+    for (const { name: file, sql } of migrationFiles(boundFiles)) {
+      const rejectConditionalOnly = file >= mod.CONDITIONAL_PROBE_LAW_FROM;
+      for (const p of mod.missingProbes(sql, { rejectConditionalOnly })) {
         offenders.push(`${file}: ${p.fn} - ${p.reason}`);
       }
     }

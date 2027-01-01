@@ -4,6 +4,7 @@ The injected cashout records calls and value conservation; the existing accounti
 qualification owns that kernel's actual wallet/ledger behavior. No live writes.
 """
 import json, os, pathlib, shutil, subprocess, sys, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[2]
 # 20261129223443: Saturday and Sunday run a third more cash tables (Dan 2026-11-29). Its own disposable PostgreSQL.
@@ -156,6 +157,7 @@ try:
  assert_sql("(SELECT proowner='postgres'::regrole AND prosecdef AND provolatile='s' AND proconfig=ARRAY['search_path=pg_catalog','statement_timeout=5s'] FROM pg_proc WHERE oid='fn_lightning_admission_policy()'::regprocedure)",'producer owner and execution metadata preserved')
  assert q('SELECT fingerprint FROM fn_lightning_admission_policy();')==original_cohort
  assert_sql("(SELECT hourly_contract='cash-hourly-tables/v1' AND hourly_fingerprint>=0 AND hourly_fingerprint<4503599627370496 FROM fn_lightning_admission_policy())",'full catalog producer is readable before activation')
+ pin_cash_cap_hour(q)
  hourly_cohort=q('SELECT hourly_fingerprint FROM fn_lightning_admission_policy();')
  signatures=[
   'fn_cash_hourly_table_range(timestamptz)','fn_cash_hourly_table_census()',
@@ -394,6 +396,8 @@ finally:
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-hourly-cash-census-single-pass-postgres.py')],check=True)
 # 20261201153659: a Lightning pool fills its fullest table first (Dan 2026-12-01). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-fills-its-fullest-table-first-postgres.py')],check=True)
+# 2026-12-26: the same answers, asked of the game's own tables only.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-table-asks-its-own-game.py')],check=True,env={**os.environ,'PG_BIN':str(PG)})
 # 20261202040731: every cash door honours the human wait, pool packing and first-three-tables order.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-doors-honour-dwell-pool-and-rank-postgres.py')],check=True)
 # 20261202174000: cash floor round 2 (lifecycle hygiene, depth consolidation, smooth caps, top-3 ranked swaps, 30d tiebreak).

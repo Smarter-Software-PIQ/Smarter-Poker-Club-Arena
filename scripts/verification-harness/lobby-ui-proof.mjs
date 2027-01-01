@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { finishedPublisherRun } from './finished-publisher.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const ID = /^[1-9][0-9]*$/;
@@ -388,7 +389,8 @@ export async function pin(file, environment = process.env) {
   const source = git('rev-parse', 'HEAD');
   if (source !== environment.GITHUB_SHA)
     throw new Error('Verification checkout differs from its admitted source.');
-  git('fetch', '--no-tags', '--filter=blob:none', 'origin', 'main');
+  // No blob filter: in a complete clone it would stay in the config every worktree shares.
+  git('fetch', '--no-tags', 'origin', 'main');
   git('merge-base', '--is-ancestor', source, 'origin/main');
   git('merge-base', '--is-ancestor', CASE_FIX, source);
   const endpoints = [];
@@ -424,7 +426,7 @@ export async function pin(file, environment = process.env) {
     Authorization: `Bearer ${environment.GITHUB_TOKEN}`,
     Accept: 'application/vnd.github+json',
   };
-  const run = await jsonResponse(api, headers);
+  const run = await finishedPublisherRun(() => jsonResponse(api, headers));
   if (
     String(run.repository?.id) !== environment.GITHUB_REPOSITORY_ID ||
     run.path !== '.github/workflows/publish-club-arena.yml' ||

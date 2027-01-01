@@ -1,3 +1,4 @@
+import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { supabase } from './supabase';
 
 /**
@@ -30,15 +31,19 @@ function readAnswer(body: unknown): LowChipTexts | null {
   };
 }
 
-async function ask(init: RequestInit = {}) {
-  const { data, error } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (error || !token) return { ok: false, body: null };
-  const res = await fetch(ROUTE, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+/** Bounded from the session to the last byte, so a stalled phone never waits forever. */
+function ask(init: RequestInit = {}): Promise<{ ok: boolean; body: unknown }> {
+  return runWithRequestDeadline(async (signal) => {
+    const { data, error } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (error || !token) return { ok: false, body: null };
+    const res = await fetch(ROUTE, {
+      ...init,
+      signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    });
+    return { ok: res.ok, body: (await res.json().catch(() => null)) as unknown };
   });
-  return { ok: res.ok, body: (await res.json().catch(() => null)) as unknown };
 }
 
 /** Null when it cannot be read: the choice is then not offered at all. */

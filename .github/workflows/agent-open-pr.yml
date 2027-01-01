@@ -40,12 +40,14 @@ jobs:
       && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')
       && !startsWith(github.event.workflow_run.head_branch, 'preview/')
       && !startsWith(github.event.workflow_run.head_branch, 'renovate/')
-      && !startsWith(github.event.workflow_run.head_branch, 'revert-')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+      && !startsWith(github.event.workflow_run.head_branch, 'revert-')
+      && !startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     name: Open the missing PR for this branch
     runs-on: ubuntu-latest
     # The GitHub App key lives only here (main-only), not in ci-main.
     environment: github-app-main
-    timeout-minutes: 5
+    # Up to four minutes of it wait for the author's own pull request.
+    timeout-minutes: 12
     steps:
       - name: Checkout reviewed default-branch automation
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -108,7 +110,9 @@ jobs:
             exit 0
           fi
 
-          AHEAD=$(gh api "repos/$REPO/compare/${DEFAULT_BRANCH}...${BRANCH}" --jq '.ahead_by')
+          COMPARISON=$(mktemp)
+          gh api "repos/$REPO/compare/${DEFAULT_BRANCH}...${BRANCH}" > "$COMPARISON"
+          AHEAD=$(jq -r '.ahead_by' "$COMPARISON")
           if [ "$AHEAD" = "0" ]; then
             echo "$BRANCH has no commit beyond $DEFAULT_BRANCH; nothing to propose."
             exit 0
@@ -132,10 +136,33 @@ jobs:
           [ "$HOLD_RC" = "0" ] || { echo "::error::unfinished-work guard failed ($HOLD_RC)"; exit 1; }
 
           [ -n "$TITLE" ] || TITLE="Propose $BRANCH"
+
+          # The description is what the commits say (2026-12-26). A branch that
+          # touches a sensitive path and says nothing about it would open red, so
+          # its author gets four minutes to open the pull request or push the text.
+          # Law: tests/a-proposed-pull-request-says-what-its-commits-say.law.test.ts
+          BODY_FILE=$(mktemp)
+          set +e
+          node scripts/ci/describe-proposed-pull-request.mjs "$COMPARISON" "$SIGNAL_SHA" > "$BODY_FILE"
+          DESCRIBED=$?
+          set -e
+          if [ "$DESCRIBED" = "7" ]; then
+            echo "::notice::$BRANCH touches a sensitive path and no commit has a 'Security review:' section. Waiting for its author."
+            for _ in $(seq 1 12); do
+              sleep 20
+              EXISTING=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
+                --json number --jq 'length')
+              if [ "$EXISTING" != "0" ]; then
+                echo "The author opened the PR for $BRANCH; no duplicate was created."
+                exit 0
+              fi
+            done
+          fi
+          [ -s "$BODY_FILE" ] || echo "Opened from branch proposal $SIGNAL_SHA." > "$BODY_FILE"
           CREATED_URL=""
           if ! CREATED_URL=$(gh pr create --repo "$REPO" --head "$BRANCH" --base "$DEFAULT_BRANCH" \
             --title "$TITLE" \
-            --body "Opened by the reviewed Agent Open PR workflow from branch proposal signal $SIGNAL_SHA. Required checks and protected squash auto-merge remain authoritative." 2>&1); then
+            --body-file "$BODY_FILE" 2>&1); then
             EXISTING=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
               --json number --jq 'length')
             if [ "$EXISTING" != "0" ]; then

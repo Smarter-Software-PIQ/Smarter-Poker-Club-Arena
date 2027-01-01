@@ -6,6 +6,7 @@
  * src/testing/relativeCost.ts: on costs at most RATIO times off.
  */
 import { describe, expect, it } from 'vitest';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { HERO, VILLAIN, decide, type Spot } from './HorseOpponentStyle.contexts.test-support.js';
 import { FX, ON, installFixture, spotOf } from './HorseOpponentStyle.fixtures.test-support.js';
@@ -53,13 +54,15 @@ describe('LAW: keeping the style read in a bounty event is bounded in cost where
           decide(bountySpot(f), { ...opts, telemetry });
         }
       };
-      const cost = measureRelativeCost(
-        () => pass({ ...STYLE, [OPTION]: true }),
-        () => pass(STYLE),
-        { warmupRounds: 1, rounds: 5 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => pass({ ...STYLE, [OPTION]: true }),
+          () => pass(STYLE),
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[style read kept in bounty, telemetry ${telemetry ? 'on' : 'off'}] ${applicable.length} decisions: on ${(cost.subjectMs / applicable.length).toFixed(2)} ms, off ${(cost.referenceMs / applicable.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        medianCostLine(`style read kept in bounty, telemetry ${telemetry ? 'on' : 'off'}`, cost)
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);

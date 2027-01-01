@@ -172,6 +172,7 @@ export interface CarouselProps<T> {
   visibleCards?: number;
   /** Scale of a card one step off centre. 1 disables the size falloff. */
   edgeScale?: number;
+  angledOnPhone?: boolean;
   className?: string;
   ariaLabel?: string;
   /**
@@ -197,6 +198,7 @@ export function Carousel<T>({
   spacing,
   spacingRatio = 0.88,
   edgeScale = 0.82,
+  angledOnPhone = false,
   visibleCards,
   className,
   ariaLabel = 'Cards',
@@ -302,18 +304,36 @@ export function Carousel<T>({
      track on narrow viewports; desktop keeps the pure span solution. */
   const narrowCap =
     trackWidth > 0 && trackWidth < NARROW_TRACK_PX ? trackWidth * 0.66 : Number.POSITIVE_INFINITY;
-  const resolvedItemWidth =
-    itemWidth ??
-    (trackWidth > 0
-      ? effectiveVisible
-        ? Math.min(420, narrowCap, Math.max(190, trackWidth / spanDivisor))
-        : Math.min(300, narrowCap, Math.max(200, trackWidth * 0.55))
-      : 300);
+  const angled = angledOnPhone && total > 1 && trackWidth > 0 && trackWidth < 768;
+  const resolvedItemWidth = angled
+    ? Math.min(230, trackWidth * 0.4)
+    : (itemWidth ??
+      (trackWidth > 0
+        ? effectiveVisible
+          ? Math.min(420, narrowCap, Math.max(190, trackWidth / spanDivisor))
+          : Math.min(300, narrowCap, Math.max(200, trackWidth * 0.55))
+        : 300));
   /* Adjacent centres sit `spacingRatio` of a card apart. Anything below
      (1 + edgeScale) / 2 makes a neighbour physically overlap the centre card,
      which flat cards carrying a club name and live stats cannot survive - the
      3D engine can pack tighter only because depth does the separating. */
-  const step = spacing ?? resolvedItemWidth * spacingRatio;
+  // Fit the projected outer edge inside the track. Perspective projects
+  // the nearer edge by d / (d - depth), just as on World Hub.
+  const half = (resolvedItemWidth * edgeScale) / 2;
+  const inner = resolvedItemWidth / 2 + 4;
+  let turn = 35;
+  const gapAt = (r: number) => inner * (1 + (half * Math.sin(r)) / 1000) + half * Math.cos(r);
+  if (angled) {
+    while (turn < 70) {
+      const r = (turn * Math.PI) / 180;
+      if ((gapAt(r) + half * Math.cos(r)) / (1 - (half * Math.sin(r)) / 1000) <= trackWidth / 2 - 4)
+        break;
+      turn++;
+    }
+  }
+  const step = angled
+    ? gapAt((turn * Math.PI) / 180)
+    : (spacing ?? resolvedItemWidth * spacingRatio);
 
   /* Keep a ref alongside the state. The animation loop and the pointer
      handlers both need the CURRENT position, and a state read inside a
@@ -658,7 +678,12 @@ export function Carousel<T>({
       <div
         ref={trackRef}
         className="sp-carousel__track"
-        style={{ ['--sp-carousel-item-w' as string]: `${resolvedItemWidth}px` } as CSSProperties}
+        style={
+          {
+            perspective: angled ? '1000px' : undefined,
+            ['--sp-carousel-item-w' as string]: `${resolvedItemWidth}px`,
+          } as CSSProperties
+        }
         role="group"
         aria-roledescription="carousel"
         aria-label={ariaLabel}
@@ -694,16 +719,25 @@ export function Carousel<T>({
           const absOffset = Math.abs(offset);
           const isActive = absOffset < ACTIVE_OFFSET;
           const isInteractive = absOffset <= INTERACTIVE_OFFSET;
-          // Linear falloff, clamped. Flat: no Y, no Z, no rotation.
+          const side = Math.sign(offset);
+          const rotation = angled ? -side * turn * Math.min(1, absOffset) : 0;
+          const x =
+            angled && absOffset > 1
+              ? side *
+                (step +
+                  (trackWidth / 2 + resolvedItemWidth - step) * Math.min(1, (absOffset - 1) * 2))
+              : offset * step;
           const scale = Math.max(edgeScale, 1 - absOffset * (1 - edgeScale));
           return (
             <div
               key={getKey(item, index)}
               className={`sp-carousel__item${isActive ? ' is-active' : ''}`}
               style={{
-                transform: `translate(-50%, -50%) translateX(${offset * step}px) scale(${scale})`,
+                transform: `translate(-50%, -50%) translateX(${x}px)${angled ? ` rotateY(${rotation}deg)` : ''} scale(${scale})`,
                 zIndex: Math.round(100 - absOffset * 10),
-                opacity: Math.max(0, 1 - absOffset * 0.28),
+                opacity: angled
+                  ? Math.min(1, Math.max(0, 3 - absOffset * 2))
+                  : Math.max(0, 1 - absOffset * 0.28),
               }}
               /* `inert` rather than aria-hidden. The club card inside is
                  focusable (role="button", tabIndex 0), and aria-hidden on

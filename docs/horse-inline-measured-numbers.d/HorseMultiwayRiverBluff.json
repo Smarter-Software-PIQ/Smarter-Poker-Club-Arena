@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseMultiwayRiverBluff.ts",
+  "rules": {
+    "MULTIWAY_RIVER_BLUFF_AIR_FAIR_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

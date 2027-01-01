@@ -1,7 +1,30 @@
 import { expect, test } from '@playwright/test';
 import { waitForInitialTableReadiness } from './initialTableReadiness';
 
+import { verifyTableRulesFromMenu } from './mobileLiveTableLayout';
+
 export function registerInitialTableReadinessCases() {
+  test('Game Rules waits for a cold dialog after menu dismissal and closes it', async ({
+    page,
+  }) => {
+    await page.setContent(`<div role="menu"><button role="menuitem">Game Rules</button></div>
+      <script>
+        document.querySelector('button').onclick = () => {
+          document.querySelector('[role=menu]').remove();
+          setTimeout(() => {
+            const dialog = document.createElement('dialog');
+            dialog.setAttribute('aria-label','NLH Rules');
+            dialog.innerHTML = '<button aria-label="Close Table Rules">Close</button>';
+            dialog.querySelector('button').onclick = () => dialog.remove();
+            document.body.append(dialog);
+            dialog.showModal();
+          }, 5300);
+        };
+      </script>`);
+    await verifyTableRulesFromMenu(page);
+    await expect(page.locator('dialog')).toHaveCount(0);
+  });
+
   test('initial readiness browser records the mounted felt and cleared banner together', async ({
     page,
   }) => {

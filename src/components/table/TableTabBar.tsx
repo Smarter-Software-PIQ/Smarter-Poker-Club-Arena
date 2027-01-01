@@ -23,7 +23,8 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import TableMenu, { createDefaultMenuSections, type MenuSection } from './TableMenu';
-import { TileViewIcon, SettingsIcon } from './TableMenuIcons';
+import { TileViewIcon } from './TableMenuIcons';
+import { TableActionIcon } from './TableActionIcon';
 import {
   canInstallDesktopPwa,
   computeDesktopTableFit,
@@ -409,7 +410,7 @@ export function TableTabBar({
   }, []);
 
   useEffect(() => {
-    const timeouts = tabs.map((_, i) =>
+    const timeouts = Array.from({ length: tabs.length }, (_, i) =>
       setTimeout(() => setVisibleItems((prev) => new Set(prev).add(i)), i * 60)
     );
     return () => timeouts.forEach((t) => clearTimeout(t));
@@ -852,7 +853,7 @@ export function TableTabBar({
       actions.push({
         id: 'desktop-grid-layout',
         label: 'Grid Layout',
-        icon: <TileViewIcon />,
+        icon: <TableActionIcon name="desktop-grid-layout" />,
         disabled: !canToggleTileView,
         badge: DESKTOP_LAYOUT_MODE_LABELS[desktopLayoutMode],
         keepOpen: true,
@@ -879,7 +880,7 @@ export function TableTabBar({
         actions.push({
           id: 'desktop-table-size',
           label: 'Table Size',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="desktop-table-size" />,
           badge: sizeBadge,
           keepOpen: true,
           onClick: () => {
@@ -889,7 +890,7 @@ export function TableTabBar({
         actions.push({
           id: 'desktop-text-size',
           label: 'Text Size',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="desktop-text-size" />,
           badge: DESKTOP_FONT_SCALE_LABELS[desktopFontScale],
           keepOpen: true,
           onClick: () => {
@@ -903,7 +904,7 @@ export function TableTabBar({
           actions.push({
             id: 'desktop-table-size-reset',
             label: 'Reset Table Size',
-            icon: <SettingsIcon />,
+            icon: <TableActionIcon name="desktop-table-size-reset" />,
             badge: 'Auto',
             keepOpen: true,
             onClick: () => {
@@ -916,7 +917,7 @@ export function TableTabBar({
         actions.push({
           id: 'desktop-fullscreen',
           label: 'Fullscreen',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="desktop-fullscreen" />,
           badge: isFullscreen ? 'On' : 'Off',
           keepOpen: true,
           onClick: () => {
@@ -927,7 +928,7 @@ export function TableTabBar({
       actions.push({
         id: 'desktop-fix-display',
         label: 'Fix Display',
-        icon: <SettingsIcon />,
+        icon: <TableActionIcon name="desktop-fix-display" />,
         badge: 'Alt+0',
         keepOpen: true,
         onClick: () => {
@@ -944,7 +945,7 @@ export function TableTabBar({
         actions.push({
           id: 'desktop-shortcuts',
           label: 'Desktop Shortcuts',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="desktop-shortcuts" />,
           badge: '?',
           onClick: () => {
             masterBus.emit('TABLE_MENU_ACTION', {
@@ -958,7 +959,7 @@ export function TableTabBar({
         actions.push({
           id: 'desktop-popout-table',
           label: 'Pop Out Table',
-          icon: <TileViewIcon />,
+          icon: <TableActionIcon name="desktop-popout-table" />,
           onClick: () => {
             masterBus.emit('TABLE_MENU_ACTION', {
               tableId: activeTabId,
@@ -970,7 +971,7 @@ export function TableTabBar({
       actions.push({
         id: 'desktop-reset-layout',
         label: 'Reset Desktop Layout',
-        icon: <SettingsIcon />,
+        icon: <TableActionIcon name="desktop-reset-layout" />,
         keepOpen: true,
         onClick: () => {
           if (activeIsLobby || isOffRoute) {
@@ -990,7 +991,7 @@ export function TableTabBar({
         actions.push({
           id: 'desktop-install-pwa',
           label: 'Install Desktop App',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="desktop-install-pwa" />,
           onClick: () => {
             void promptDesktopPwaInstall();
           },
@@ -1325,7 +1326,7 @@ export function TableTabBar({
                 'table-tab-bar__tab',
                 isActive && 'table-tab-bar__tab--active',
                 hasCards && 'table-tab-bar__tab--cards',
-                eventName && !hasCards && 'table-tab-bar__tab--event',
+                isTournamentTab && !hasCards && 'table-tab-bar__tab--event',
                 showRebuyNotice && 'table-tab-bar__tab--rebuy',
                 showBackgroundTournamentAlert === 'addon' && 'table-tab-bar__tab--addon-alert',
                 showBackgroundTournamentAlert === 'break' && 'table-tab-bar__tab--break-alert',
@@ -1795,6 +1796,7 @@ export function TableTabBar({
           onClose={handleMenuClose}
           onToggle={handleMenuToggle}
           sections={menuSections}
+          riverTableId={activeIsLobby || isHubId(activeTabId) ? undefined : activeTabId}
           position="bottom-left"
           tableName={
             isHubId(activeTabId)

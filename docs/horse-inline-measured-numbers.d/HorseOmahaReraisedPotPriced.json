@@ -1,0 +1,16 @@
+{
+  "source": "src/engine/HorseOmahaReraisedPotPriced.ts",
+  "measured": {
+    "RERAISED_POT_REALIZATION": {
+      "whose": "league",
+      "measures": "REALIZATION, measured in league self-play (production brain with the live switch rows of 2026-11-24, Hybrid cash profile, sandboxed memory learning on; PLO5 6-max at 100 bb, 40,000 hands, and at 300 b"
+    },
+    "RERAISED_POT_WIDTH_PER_RATE": {
+      "whose": "league",
+      "measures": "RANGE WIDTH, measured in the same self-play (the width at which sampled equity against the top share of holdings is unbiased against the actual holdings, heads-up flops of re-raised pots, server/scrip"
+    }
+  },
+  "rules": {
+    "RERAISED_POT_DEADBAND_POT_SHARE": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

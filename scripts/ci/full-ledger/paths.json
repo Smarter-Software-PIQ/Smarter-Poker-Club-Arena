@@ -1,0 +1,69 @@
+{
+  "why": "The calls a player is waiting for, made against the invented world in world.sql. 'setup' runs first and is not measured; 'call' must return ok. Everything is rolled back.",
+  "paths": [
+    {
+      "name": "cash buy-in",
+      "waits": "a player holding promo chips who sits down in a 1/2 cash game",
+      "setup": "SELECT set_config('request.jwt.claims', jsonb_build_object('sub', fullsize.u(10), 'role', 'authenticated', 'session_id', fullsize.id('session10'))::text, true);",
+      "call": "SELECT atomic_table_buyin(fullsize.u(10), fullsize.id('cash'), 1, 100, false, fullsize.id('club'), gen_random_uuid());",
+      "ok": "SELECT count(*) = 1 FROM table_seats WHERE table_id = fullsize.id('cash') AND user_id = fullsize.u(10) AND left_at IS NULL AND stack = 100"
+    },
+    {
+      "name": "cashout request",
+      "waits": "a player asking for his chips back",
+      "asks": "fn_ca_net_deposits",
+      "setup": "SELECT set_config('request.jwt.claims', jsonb_build_object('sub', fullsize.u(16), 'role', 'authenticated', 'session_id', fullsize.id('session16'))::text, true);",
+      "call": "SELECT fn_cashout_request_v2(fullsize.id('club'), 50, fullsize.u(16), gen_random_uuid(), NULL);",
+      "ok": "SELECT count(*) = 1 FROM cashout_requests WHERE club_id = fullsize.id('club') AND player_id = fullsize.u(16) AND status = 'pending' AND amount = 50"
+    },
+    {
+      "name": "tournament registration",
+      "waits": "a person entering a tournament from the lobby",
+      "setup": "SELECT set_config('request.jwt.claims', jsonb_build_object('sub', fullsize.u(20), 'role', 'authenticated', 'session_id', fullsize.id('session20'))::text, true);",
+      "call": "SELECT fn_register_for_tournament_request(fullsize.id('mtt'), gen_random_uuid());",
+      "ok": "SELECT count(*) = 1 FROM tournament_players WHERE tournament_id = fullsize.id('mtt') AND user_id = fullsize.u(20)"
+    },
+    {
+      "name": "Horse registration",
+      "waits": "a tournament filling before its start",
+      "setup": "",
+      "call": "SELECT fn_register_horse_for_tournament(fullsize.id('mtt'), fullsize.u(120), true);",
+      "ok": "SELECT count(*) = 1 FROM tournament_players WHERE tournament_id = fullsize.id('mtt') AND user_id = fullsize.u(120)"
+    },
+    {
+      "name": "add-on batch",
+      "waits": "every table of the event, for its add-on break to end",
+      "setup": "",
+      "call": "SELECT fn_process_tournament_horse_addons_batch(fullsize.id('addon'), ARRAY[fullsize.u(105), fullsize.u(106), fullsize.u(107), fullsize.u(108)], 6);",
+      "ok": "SELECT count(*) = 4 FROM tournament_players WHERE tournament_id = fullsize.id('addon') AND add_on AND chips = 20000"
+    },
+    {
+      "name": "add-on that pays off a promo",
+      "waits": "every table of the event, for its add-on break to end",
+      "setup": "",
+      "call": "SELECT fn_process_tournament_horse_addons_batch(fullsize.id('addon'), ARRAY[fullsize.u(101), fullsize.u(102), fullsize.u(103), fullsize.u(104)], 6);",
+      "ok": "SELECT (SELECT count(*) = 4 FROM tournament_players WHERE tournament_id = fullsize.id('addon') AND add_on AND chips = 20000) AND (SELECT count(*) = 4 FROM ca_promo_play_through_grants WHERE user_id IN (fullsize.u(101), fullsize.u(102), fullsize.u(103), fullsize.u(104)) AND close_reason = 'met')"
+    },
+    {
+      "name": "cash hand save",
+      "waits": "the table, for its next hand",
+      "setup": "SELECT atomic_table_buyin(fullsize.u(10 + n), fullsize.id('cash'), n + 1, 100, false, fullsize.id('club'), gen_random_uuid()) FROM generate_series(0, 5) n;",
+      "call": "SELECT fn_ca_retain_hand_submission(fullsize.hand(fullsize.id('cash'), 1000001, 20)); SELECT fn_ca_commit_hand_submission(fullsize.id('hand' || fullsize.id('cash') || 1000001), 'fullsize', fullsize.id('lease'));",
+      "ok": "SELECT count(*) = 1 FROM table_seats WHERE table_id = fullsize.id('cash') AND left_at IS NULL AND stack = 120"
+    },
+    {
+      "name": "tournament hand save",
+      "waits": "the table, for its next hand",
+      "setup": "",
+      "call": "SELECT fn_ca_retain_hand_submission(fullsize.hand(fullsize.id('rebuy2'), 2000002, 500)); SELECT fn_ca_commit_hand_submission(fullsize.id('hand' || fullsize.id('rebuy2') || 2000002), 'fullsize', fullsize.id('lease'));",
+      "ok": "SELECT count(*) = 1 FROM table_seats WHERE table_id = fullsize.id('rebuy2') AND left_at IS NULL AND stack = 10500"
+    },
+    {
+      "name": "tournament rebuy",
+      "waits": "a player who has just lost every chip",
+      "setup": "SELECT fn_ca_retain_hand_submission(fullsize.hand(fullsize.id('rebuy1'), 2000001, 10000)); SELECT fn_ca_commit_hand_submission(fullsize.id('hand' || fullsize.id('rebuy1') || 2000001), 'fullsize', fullsize.id('lease')); SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;",
+      "call": "SELECT process_tournament_rebuy(fullsize.id('rebuy'), fullsize.u(102), 'rebuy', NULL, NULL, 3, NULL);",
+      "ok": "SELECT rebuys = 1 AND chips = 10000 FROM tournament_players WHERE tournament_id = fullsize.id('rebuy') AND user_id = fullsize.u(102)"
+    }
+  ]
+}

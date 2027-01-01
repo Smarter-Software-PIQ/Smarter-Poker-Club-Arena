@@ -8,7 +8,7 @@
  * nothing. This records the same two verdicts there.
  *
  *   behind   days are attested and not in git     LedgerAnchorBehind (warning)
- *   changed  an anchored day hashes differently   LedgerAnchorChanged (critical)
+ *   changed  a day is missing or differs          LedgerAnchorChanged (critical)
  *   clean    neither; closes whatever is open
  *
  * One episode is one row: a repeat uses the open row's own key, and a recovery
@@ -53,7 +53,7 @@ export function decide(verdict, days, open, now = new Date()) {
       fire(
         CHANGED,
         'critical',
-        'A chip ledger day already recorded in git now hashes differently in the database, and no restatement explains it. Do not edit the anchor file: read ca_ledger_mutation_log for that day first.'
+        'An archived ledger day is missing or differs in hash, row count, sequence bounds or amount without a matching restatement. Check journal coverage and ca_ledger_mutation_log before changing the archive.'
       ),
     ];
   }

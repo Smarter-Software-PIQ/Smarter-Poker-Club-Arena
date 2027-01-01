@@ -123,7 +123,7 @@ export function scoreClubHealth(r: HealthReadings) {
     parts,
     active,
     trend,
-    color: score >= 70 ? 'green' : score >= 40 ? 'yellow' : 'red',
+    color: score >= 70 ? 'green' : score >= 40 ? 'blue' : 'red',
     status: score >= 70 ? 'Healthy' : score >= 40 ? 'Needs Attention' : 'Critical',
   };
 }

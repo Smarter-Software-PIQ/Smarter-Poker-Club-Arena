@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaFoldModelFittedOnPeople.ts",
+  "measured": {
+    "OMAHA_PERSON_FOLD_CELLS": {
+      "whose": "people",
+      "measures": "[folds, mdfUnits, answers] per cell `variant|street|potType|sizeBucket`, heads-up person answers"
+    },
+    "OMAHA_PERSON_FOLD_FIT": {
+      "whose": "people",
+      "measures": "The fitted constants (archive repairs/FOLD-MODEL/work/fit.json; fit.py time-split CV, cut 2026-11-16 01:04Z: log loss 0.5785 on the later 1,026 answers against 0.5908 for OMAHA_EV_FOLD_MODEL at his du"
+    }
+  }
+}

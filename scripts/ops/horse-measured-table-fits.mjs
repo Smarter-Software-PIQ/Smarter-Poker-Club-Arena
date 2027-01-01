@@ -32,6 +32,11 @@ import { fourBetRangeCells } from './holdem-cash-four-bet-range-fit.mjs';
 import { allInFourBetRangeCells } from './holdem-tournament-all-in-four-bet-range-fit.mjs';
 import { raiseDefencePeopleCells } from './holdem-tournament-raise-defence-people-fit.mjs';
 import { satOutFoldShareCells, satOutFoldShareRecent } from './sat-out-seat-fold-share-fit.mjs';
+import { openAnswerCells } from './holdem-tournament-people-open-answer-fit.mjs';
+import {
+  twoPopulationCells,
+  twoPopulationRecent,
+} from './holdem-tournament-all-in-two-populations-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -180,6 +185,16 @@ export function byPersonFromPerPlayer(refitCells, perPlayerRoot, fields) {
 }
 
 /** The error of a fit that records each cell's per-person error itself (players, topWeight, se). */
+/**
+ * The river prior's two stored tables were counted while a seat the clock had folded still stood in the hand (pooled42,
+ * 2026-12-25; docs/horse-root-causes.d/a-seat-the-clock-folded-stayed-in-the-hand.md). On its original window such a table is
+ * reproduced by the rule it was made with; every other window, a rolling refit included, is counted by the right one.
+ */
+export const clockSeatFlag = (ctx, id) => {
+  const w = MEASURED_TABLE_FITS[id].originalWindow;
+  const same = (a, b) => Date.parse(a) === Date.parse(b);
+  return same(ctx.from, w.from) && same(ctx.to, w.to) ? ['--clock-seat-stays'] : [];
+};
 const byPersonInTable = (cells, root, seOf) =>
   Object.fromEntries(
     Object.entries(cells).map(([k, c]) => {
@@ -199,6 +214,39 @@ const byPersonInTable = (cells, root, seOf) =>
       ];
     })
   );
+
+/** One number per people cell and outcome of omahaMathCore/peopleTables.v1.json: `section:key#field`. */
+export function mathCorePeopleCells(t) {
+  const out = {};
+  for (const [section, cells] of Object.entries(t?.people ?? {}))
+    for (const [key, c] of Object.entries(cells ?? {}))
+      for (const f of ['fold', 'call', 'raise', 'b', 'nv'])
+        if (typeof c?.[f] === 'number') out[`${section}:${key}#${f}`] = { value: c[f], n: c.n };
+  return out;
+}
+/** The per-cell error of a refit of that table: people cells (binomial, floored at one answer in n + 1). */
+export function mathCorePeopleRecent(refit, cells) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [section, rest] = k.split(':');
+      const t = refit?.people?.[section]?.[rest.split('#')[0]];
+      const n = Math.max(1, c.n);
+      const v = Math.min(Math.max(c.value, 1 / (n + 1)), n / (n + 1));
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.people) || 0,
+          value: c.value,
+          se: Math.sqrt((v * (1 - v)) / n),
+          topShare: t?.top ?? null,
+          dominated: Number(t?.top) > ONE_PLAYER_SHARE_MAX,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+}
 
 /** Per-cell error from an observations file (measured-table-observations.mjs): person cells, and 'hero|' hand cells. */
 function byObservations(refitCells, obs) {
@@ -236,6 +284,24 @@ export async function loadTableFile(file, scratchDir) {
 }
 
 // --------------------------------------------------- the short-stack re-shove table (fitfix24, 2026-12-21)
+/** HorseHoldemSmallBetRaiseAnswer.json: people's fold share under and over a raise of .8 pot, a person one unit. */
+export function smallBetRaiseAnswerCells(m) {
+  return Object.fromEntries(
+    Object.entries(m.cells).map(([size, c]) => [
+      `fold|${size}`,
+      {
+        value: c.fold,
+        n: c.n,
+        players: c.players,
+        se: c.se,
+        unit: 'person',
+        topShare: c.topShare,
+        dominated: c.topShare > ONE_PLAYER_SHARE_MAX,
+      },
+    ])
+  );
+}
+
 /** HorseHoldemClosingRaiseRange.json: the density of each region, its error with a player as one observation. */
 export function closingRaiseCells(m) {
   const { players, topPlayerShare, raises } = m.fit;
@@ -304,6 +370,36 @@ export function reraisedAllInCells(m) {
   out['beta:0'] = { value: m.RERAISED_OPENER_ALL_IN_BETA, n: 1 };
   out['people:0'] = { value: m.RERAISED_OPENER_ALL_IN_PEOPLE_FOLD, n: 1 };
   return out;
+}
+
+/** The own Horse-only 4-bet line (ownline31): each measured cell's value and its low (value - 2 SE), by its events. */
+export function reraisedOwnLineCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_OWN_LINE_CELLS ?? {})) {
+    if (c.own !== true) continue;
+    out[`value:${k}`] = { value: c.value, n: c.events };
+    out[`low:${k}`] = { value: c.low, n: c.events };
+  }
+  return out;
+}
+
+/** Each refitted line cell's error: its own opener-bootstrap SE (line8.json). */
+export function reraisedOwnLineRecent(cells, fit) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const cell = fit.cells[k.split(':')[1]];
+      return [
+        k,
+        {
+          n: c.n,
+          players: cell?.players ?? 0,
+          value: c.value,
+          se: cell?.se ?? null,
+          unit: 'person',
+        },
+      ];
+    })
+  );
 }
 
 /** Each refitted cell's error: the realisation's own (a bootstrap over openers, fit7.json); a class weight and a table-wide
@@ -406,6 +502,38 @@ export const allInAnswerRecent = (cells, m) =>
           players: Number(t?.players) || 0,
           value: c.value,
           se: t ? Number(t.se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
+// -------------------------------- the first call's players behind, by the kind of event (lead-28 item 13, 2026-12-27)
+/** HorseHoldemTournamentColdCallBehindByEventKind.data.ts as one number per cell: each kind's call and shove rates. */
+export function coldCallBehindByEventKindCells(m) {
+  const out = {};
+  for (const [kind, table] of Object.entries(m.COLD_CALL_ANSWERS_BY_EVENT_KIND ?? {}))
+    for (const [k, c] of Object.entries(table)) {
+      out[`${kind}:call:${k}`] = { value: Number(c[0]), n: Number(c[7]) };
+      out[`${kind}:shove:${k}`] = { value: Number(c[2]), n: Number(c[7]) };
+    }
+  return out;
+}
+/** Each cell's own error: the table holds it (over players, each once). */
+export const coldCallBehindByEventKindRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([id, c]) => {
+      const [kind, part, ...rest] = id.split(':');
+      const t = m.COLD_CALL_ANSWERS_BY_EVENT_KIND?.[kind]?.[rest.join(':')];
+      return [
+        id,
+        {
+          n: c.n,
+          players: Number(t?.[6]) || 0,
+          value: c.value,
+          se: t ? Number(part === 'call' ? t[1] : t[3]) : null,
           topShare: null,
           dominated: false,
           unit: 'person',
@@ -580,6 +708,50 @@ const fbppSteps = (ctx) => [
     ...pagesOf(ctx.pages),
   ]),
 ];
+/** The two people-average tables: one script, one game family each; the table records its own per-person errors. */
+const peopleAveragesFit = (game) => ({
+  prepare: (ctx) => writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+  steps: (ctx) => [
+    nodeTsx([
+      'scripts/opponent-people-averages-fit.ts',
+      '--game',
+      game,
+      '--in',
+      join(ctx.work, 'in.ndjson.gz'),
+      '--out',
+      join(ctx.work, 'out.json'),
+      '--version',
+      ctx.version,
+      '--from',
+      ctx.from,
+      '--to',
+      ctx.to,
+    ]),
+  ],
+  output: 'out.json',
+  cells: (t) =>
+    Object.fromEntries(
+      Object.entries(t.cells ?? {}).map(([k, c]) => [k, { value: c.mean, n: Number(c.n) || 0 }])
+    ),
+  recent: (ctx, refit, cells) =>
+    Object.fromEntries(
+      Object.entries(cells).map(([k, c]) => {
+        const r = refit.cells[k];
+        return [
+          k,
+          {
+            n: c.n,
+            players: r.players,
+            value: c.value,
+            se: r.se,
+            topShare: r.topWeight,
+            dominated: r.topWeight > ONE_PLAYER_SHARE_MAX,
+            unit: 'person',
+          },
+        ];
+      })
+    ),
+});
 const ppFile = (live) => live.replace(/\.data\.ts$/, '.perPlayer.data.ts');
 
 /**
@@ -589,6 +761,45 @@ const ppFile = (live) => live.replace(/\.data\.ts$/, '.perPlayer.data.ts');
  * cells(table): { cell: { value, n } }; recent(ctx, refit, cells): { cell: { n, players, value, se, topShare,
  * dominated, unit } }; rowAdapter: a drift-lib adapter whose answers give the per-person error directly.
  */
+/** One of the four tables of holdem-tournament-all-in-two-populations-fit.mjs. */
+const twoPopulationFit = (part, population, originalWindow) => {
+  const Who = population === 'people' ? 'People' : 'Horses';
+  const file = `HorseHoldemTournamentAllIn${part === 'answers' ? 'Answers' : 'Ranges'}${Who}.data.ts`;
+  return {
+    table: `src/engine/${file}`,
+    kind:
+      part === 'answers'
+        ? 'nlh-tournament-all-in-answers'
+        : population === 'people'
+          ? 'nlh-shown'
+          : 'nlh-tournament-first-in',
+    unit: 'person (nobody over a fifth of a cell of answers; each player once in a range)',
+    generator: 'scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs',
+    originalWindow,
+    steps: (ctx) => [
+      tsx([
+        '../scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs',
+        part,
+        '--population',
+        population,
+        '--horses',
+        ctx.horses,
+        '--pages',
+        ctx.pages,
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+        '--out',
+        join(ctx.work, file),
+      ]),
+    ],
+    output: file,
+    cells: (m) => twoPopulationCells(m, part),
+    recent: (ctx, refit, cells) => twoPopulationRecent(cells, refit, part),
+  };
+};
+
 export const MEASURED_TABLE_FITS = Object.freeze({
   'all-in-or-fold-ranges': {
     table: 'src/engine/HorseAllInOrFoldRanges.data.ts',
@@ -656,6 +867,7 @@ export const MEASURED_TABLE_FITS = Object.freeze({
         join(ctx.work, 'out.json'),
         '--version',
         ctx.version,
+        ...clockSeatFlag(ctx, 'holdem-facing-bet-people-prior'),
       ]),
     ],
     output: 'out.json',
@@ -692,6 +904,7 @@ export const MEASURED_TABLE_FITS = Object.freeze({
         '--version',
         ctx.version,
         '--each-person-once',
+        ...clockSeatFlag(ctx, 'holdem-facing-bet-people-prior-recent'),
       ]),
     ],
     output: 'out.json',
@@ -835,6 +1048,94 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => raiseDefencePeopleCells(t),
     recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
+  },
+  // sweepH (2026-12-25): what PEOPLE do at the spots the Omaha math core prices an opponent on, in the core's own keys
+  // (answers to wagers, wager frequencies, shown non-value shares, preflop frequencies, texture), measured cells only.
+  // The three pooled tables it replaces (no longer loaded) held every player in one cell and were about 83% Horse play
+  // (docs/horse-root-causes.d/the-math-core-priced-people-on-pooled-cells-that-were-horse-play.md). The Horses at the
+  // same keys go to docs/horse-measured-table-records/omaha-math-core-horses.v1.json, which no engine module loads.
+  'omaha-math-core-people': {
+    table: 'src/engine/omahaMathCore/peopleTables.v1.json',
+    kind: 'plo-raw',
+    unit: 'person (each cell: 40+ opportunities from 8+ people, no person over a third; the one-player rule)',
+    generator: 'server/scripts/omaha-math-core-people-fit.ts',
+    originalWindow: {
+      from: '2026-11-01T06:00:00Z',
+      to: '2026-12-11T06:00:00Z',
+      how: "declared before any number was read (lane record sweep41/H/DEFS-POP.md, sha256 275cdac2d344): Nov 1 00:00 to Dec 10 end, Chicago, 80 twelve-hour pages of kind plo-raw; no hand from Dec 11 on is read (held out as the package's grade window); the table's fitWindow field holds the same two instants",
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        'scripts/omaha-math-core-people-fit.ts',
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--from',
+        new Date(ctx.from).toISOString(),
+        '--to',
+        new Date(ctx.to).toISOString(),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => mathCorePeopleCells(t),
+    recent: (ctx, refit, cells) => mathCorePeopleRecent(refit, cells),
+  },
+  // pooled42 (2026-12-25): what people do with a first-in raise in a tournament, on people only. No option reads it yet
+  // (docs/horse-root-causes.d/the-refuted-tables-have-one-people-only-successor-so-far.md).
+  'holdem-tournament-people-open-answers': {
+    table: 'src/engine/HorseHoldemTournamentPeopleOpenAnswers.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-tournament-people-open-answer-fit.mjs',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'Nov 7 00:00 to Dec 22 00:00 Chicago, the pages of the raise-defence people table cut at --to; source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-tournament-people-open-answer-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => openAnswerCells(t),
+    recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
+  },
+  // pooled42 (2026-12-25): the first guess about a stranger (the OpponentAveragesComeFromPeople options, default OFF).
+  'opponent-people-averages-holdem': {
+    table: 'src/engine/HorseOpponentPeopleAveragesHoldem.json',
+    kind: 'nlh-shown',
+    unit: 'person (at most a fifth of a cell)',
+    generator: 'server/scripts/opponent-people-averages-fit.ts',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'Nov 7 00:00 to Dec 22 00:00 Chicago (BARS-E of lane pooled42, hashed before the option code); source.from / source.to are the first and last hand read',
+    },
+    ...peopleAveragesFit('holdem'),
+  },
+  'opponent-people-averages-omaha': {
+    table: 'src/engine/HorseOpponentPeopleAveragesOmaha.json',
+    kind: 'plo-raw',
+    unit: 'person (at most a fifth of a cell)',
+    generator: 'server/scripts/opponent-people-averages-fit.ts',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'Nov 7 00:00 to Dec 22 00:00 Chicago (BARS-E of lane pooled42, hashed before the option code); source.from / source.to are the first and last hand read',
+    },
+    ...peopleAveragesFit('omaha'),
   },
   'holdem-cash-four-bet-ranges': {
     table: 'src/engine/HorseHoldemCashFourBetRanges.json',
@@ -1472,6 +1773,31 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
   },
+  'holdem-small-bet-raise-answer': {
+    table: 'src/engine/HorseHoldemSmallBetRaiseAnswer.json',
+    kind: 'nlh-small-bet-raise',
+    unit: "person (people's answers to an in-position raise of their small first bet)",
+    generator: 'server/scripts/holdem-small-bet-raise-answer-fit/fit.py',
+    originalWindow: {
+      from: '2026-09-20T06:00:00Z',
+      to: '2026-12-17T06:00:00Z',
+      how: 'declared by the fit (blockraise28, 2026-12-28)',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-small-bet-raise-answer-fit/fit.py',
+          ctx.pages,
+          join(ctx.work, 'out.json'),
+        ],
+      },
+    ],
+    output: 'out.json',
+    cells: (m) => smallBetRaiseAnswerCells(m),
+    recent: (ctx, refit) => smallBetRaiseAnswerCells(refit),
+  },
   'holdem-closing-raise': {
     table: 'src/engine/HorseHoldemClosingRaiseRange.json',
     kind: 'nlh-closing-raise',
@@ -1531,6 +1857,44 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     recent: (ctx, refit, cells) =>
       reraisedAllInRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit7.json'), 'utf8'))),
   },
+  // ownline31 (2026-12-26): the engine's own non-all-in 4-bet line at the re-raised opener's node, HORSES ONLY, read as
+  // a hurdle by the default-off holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables. The same pull kind and the
+  // same Horse-only nodes as the all-in table above. Its window is the 13 whole Chicago days before the fit: the
+  // database promises Horse-only hands for 8 days only (hand_history_retention_policy), so an older window may go.
+  'holdem-tournament-reraised-opener-all-in-own-line': {
+    table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllInOwnLine.data.ts',
+    kind: 'nlh-tournament-reraise',
+    unit: 'person (each Horse opener counted once in a cell; no opener above 30% of a cell)',
+    generator: 'server/scripts/holdem-tournament-reraised-opener-fit/refit8.py',
+    originalWindow: {
+      from: '2026-12-13T06:00:00Z',
+      to: '2026-12-26T06:00:00Z',
+      how: 'the stored table is the output of this fit on this window (Dec 13 .. Dec 26 00:00 Chicago; its header records the window); declared in the lane record ownline31/BARS-AMEND-1.md before the fit',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-reraised-opener-fit/refit8.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => reraisedOwnLineCells(m),
+    recent: (ctx, refit, cells) =>
+      reraisedOwnLineRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'line8.json'), 'utf8'))),
+  },
   'holdem-tournament-all-in-answers': {
     table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
     kind: 'nlh-tournament-all-in-answers',
@@ -1558,6 +1922,27 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => allInAnswerCells(m),
     recent: (ctx, refit, cells) => allInAnswerRecent(cells, refit),
   },
+  // people27 (2026-12-27): the all-in call priced for people and for Horses apart: four tables, one population each.
+  'holdem-tournament-all-in-answers-people': twoPopulationFit('answers', 'people', {
+    from: '2026-10-01T06:00:00Z',
+    to: '2026-12-25T06:00:00Z',
+    how: 'declared before a cell was read (lane people27 DEFS-C): Oct 1 to Dec 24 end, Chicago; hands with a person seated, all before the grade window',
+  }),
+  'holdem-tournament-all-in-answers-horses': twoPopulationFit('answers', 'horses', {
+    from: '2026-12-04T06:00:00Z',
+    to: '2026-12-21T17:40:00Z',
+    how: "declared at the fit (lane people27 DEFS-C): the predecessor's own window and pages, Horses' answers only",
+  }),
+  'holdem-tournament-all-in-ranges-people': twoPopulationFit('ranges', 'people', {
+    from: '2026-11-07T06:00:00Z',
+    to: '2026-12-25T06:00:00Z',
+    how: 'declared before a cell was read (lane people27 DEFS-C): Nov 7 to Dec 24 end, Chicago, the 192 pages of lane nlh32 (kind nlh-shown)',
+  }),
+  'holdem-tournament-all-in-ranges-horses': twoPopulationFit('ranges', 'horses', {
+    from: '2026-12-01T06:00:00Z',
+    to: '2026-12-25T06:00:00Z',
+    how: 'declared at the fit (lane people27 DEFS-C, DEFS-D): re-jams Dec 1 to 24 (lane nlh31), first-in all ins of the event hands of Dec 4 to 21',
+  }),
   'holdem-tournament-cold-call-behind': {
     table: 'src/engine/HorseHoldemTournamentColdCallBehind.data.ts',
     kind: 'nlh-tournament-first-in-all-in',
@@ -1584,6 +1969,36 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'behind.data.ts',
     cells: (m) => coldCallBehindCells(m),
     recent: (ctx, refit, cells) => coldCallBehindRecent(cells, refit),
+  },
+  // lead-28 item 13 (2026-12-27): COLD_CALL_ANSWERS fitted on each kind of event alone (bounty event or not), read by
+  // the default-off holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent. The window opens when the knockout-head
+  // option went on (2026-12-24 06:24 UTC): the play before it is the v1 table's.
+  'holdem-tournament-cold-call-behind-by-event-kind': {
+    table: 'src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts',
+    kind: 'nlh-tournament-first-in-all-in-public',
+    unit: 'person (each player once; no cell with one player above 30% of it)',
+    generator: 'server/scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts',
+    originalWindow: {
+      from: '2026-12-24T06:30:00Z',
+      to: '2026-12-27T06:00:00Z',
+      how: "declared before any rate was read (lane record repair28/refit/REFIT-DECL.md, hashed 2026-12-27 2:59 PM Central): from six minutes after holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole went on to the start of the one-owner option's grade window; its generated header records both ends",
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'by-event-kind.data.ts'),
+        '--from',
+        new Date(ctx.from).toISOString().replace('T', ' ').slice(0, 19),
+        '--to',
+        new Date(ctx.to).toISOString().replace('T', ' ').slice(0, 19),
+      ]),
+    ],
+    output: 'by-event-kind.data.ts',
+    cells: (m) => coldCallBehindByEventKindCells(m),
+    recent: (ctx, refit, cells) => coldCallBehindByEventKindRecent(cells, refit),
   },
   // omahabluff25 (2026-12-22): what a Horse's heads-up Omaha cash river opening bet returned when answered, how often
   // it was folded to and what a check returned, by the hand's band, size and position (every opponent, no label), read

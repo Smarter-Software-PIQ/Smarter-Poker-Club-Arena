@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Current Data reports count Pacific calendar dates for every club.
-const pacificToday = (): string =>
+const pacificToday = (at = new Date()): string =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Los_Angeles',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date());
+  }).format(at);
 
 const CLUB_ID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 
@@ -21,7 +21,9 @@ const { rpcMock, authState, clubRow, unionRow, rosterMock, navigateMock, routeSt
     unionRow: {
       current: { unions: { name: 'Midway Union' } } as { unions: { name: string } } | null,
     },
-    clubRow: { current: { name: 'Club JAQK' } as { name: string } | null },
+    clubRow: {
+      current: { name: 'Club JAQK' } as { name: string; avatar_url?: string | null } | null,
+    },
     authState: { current: { user: { id: 'owner-1' }, isHydrating: false } as any },
   })
 );
@@ -33,6 +35,9 @@ vi.mock('../../src/services/ClubRosterService', () => ({
 vi.mock('../../src/pages/club/ClubDataPage', () => ({
   default: () => <div>Full Report Content</div>,
 }));
+// Where Sessions End makes its own read (tests/unit/clubDropoffCase.test.tsx);
+// these cases read the page's own last request.
+vi.mock('../../src/components/club/ClubDropoffCase', () => ({ default: () => null }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => authState.current }));
 vi.mock('react-router-dom', async () => {
   const { useState } = await import('react');
@@ -83,7 +88,10 @@ import ClubDataSimplePage, {
   refreshIntervalMs,
 } from '../../src/pages/club/ClubDataSimplePage';
 
-const today = pacificToday();
+/* Noon Pacific for the whole file. On 2027-01-01 a publication ran this file across midnight Pacific: `today`
+   was the old day, the page opened on the new one, and six cases failed (alert 467097). */
+const NOON = new Date(`${pacificToday()}T20:00:00Z`);
+const today = pacificToday(NOON);
 const calendarName = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', {
     timeZone: 'UTC',
@@ -140,6 +148,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOON });
   routeState.search = new URLSearchParams();
   rpcMock.mockReset();
   rosterMock.mockReset().mockResolvedValue({ items: [] });
@@ -194,10 +203,13 @@ describe('ClubDataSimplePage', () => {
     rpcMock.mockResolvedValue({ data: { ...live, rows }, error: null });
     render(<ClubDataSimplePage />);
     const list = await screen.findByRole('list', { name: 'Games' });
+    // The list is on the page before its first cards are.
     for (const game of games) {
-      expect(
-        list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
-      ).toHaveTextContent('Spin ' + game);
+      await waitFor(() =>
+        expect(
+          list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
+        ).toHaveTextContent('Spin ' + game)
+      );
     }
     fireEvent.click(screen.getByRole('button', { name: 'Game Ledger' }));
     expect(list).toHaveAttribute('data-view', 'ledger');
@@ -471,7 +483,7 @@ describe('ClubDataSimplePage', () => {
   });
 
   it('keeps the last good figures when a refresh fails, and never paints zeros', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON });
     rpcMock.mockResolvedValueOnce({ data: live, error: null });
     rpcMock.mockResolvedValue({ data: null, error: { code: '57014', message: 'timeout' } });
     render(<ClubDataSimplePage />);
@@ -514,6 +526,47 @@ describe('ClubDataSimplePage', () => {
     expect(await screen.findByRole('link', { name: 'Game Reports' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Open Club Report' })).toBeNull();
     expect(title.closest('header')!.querySelector('small')).toBeNull();
+  });
+
+  /* Dan 2026-12-24: the mast wears the club's logo, never an animal plaque,
+     and an agent's page says Agent Data. */
+  it("seats the club logo and calls an agent's page Agent Data", async () => {
+    clubRow.current = { name: 'Club JAQK', avatar_url: 'https://cdn.example/jaqk-logo.png' };
+    rpcMock.mockResolvedValue({
+      data: { ...live, club_name: 'Club JAQK', scope: 'downline' },
+      error: null,
+    });
+    render(<ClubDataSimplePage authorizedScope="downline" />);
+    const title = await screen.findByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('Agent Data');
+    expect(title).not.toHaveTextContent('Club Data');
+    const header = title.closest('header')!;
+    await waitFor(() =>
+      expect(header.querySelector('img')?.getAttribute('src')).toBe(
+        'https://cdn.example/jaqk-logo.png'
+      )
+    );
+    expect(header.innerHTML).not.toMatch(/wolf|eagle|dragon|royal/i);
+    // Their own account and downline only: no club totals, no whole-club report.
+    expect(await screen.findByText('You And Your Downline')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Agent Totals' })).toBeTruthy();
+    expect(screen.queryByText('Club Totals')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Game Reports' })).toBeNull();
+    expect(headerTitle('Club JAQK', 'Agent Data')).toBe('CLUB JAQK - AGENT DATA');
+  });
+
+  it("calls an owner's page Club Data and shows the club initial when no logo is saved", async () => {
+    clubRow.current = { name: 'Club JAQK', avatar_url: null };
+    rpcMock.mockResolvedValue({
+      data: { ...live, club_name: 'Club JAQK', scope: 'club' },
+      error: null,
+    });
+    render(<ClubDataSimplePage authorizedScope="club" />);
+    const title = await screen.findByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('Club Data');
+    const seat = title.closest('header')!.querySelector('[data-club-logo]');
+    await waitFor(() => expect(seat).toHaveTextContent('C'));
+    expect(seat).toHaveAttribute('data-club-logo', 'initial');
   });
 
   it('preserves the thirty-day reporting bookmark and filters when closing a club report', async () => {
@@ -601,7 +654,7 @@ describe('earned fees and direct player lookup', () => {
     });
     render(<ClubDataSimplePage />);
     expect(await screen.findByText('927.75')).toBeVisible();
-    expect(within(screen.getByLabelText('Club Totals')).getByText('Fee')).toBeVisible();
+    expect(within(screen.getByLabelText('Agent Totals')).getByText('Fee')).toBeVisible();
     expect(screen.queryByText('2,163.29')).not.toBeInTheDocument();
   });
 
@@ -835,6 +888,13 @@ it('retains a pinned historical day after remount and returns to a rolling day f
    invoice's 02:00 Chicago accounting day and say so; the screen counts,
    selects and labels the window by that answer. */
 describe('the union invoice basis', () => {
+  // The page takes the past 90 days, and these weeks are fixed: without a date of
+  // their own the first of them failed every pull request from December 30, 2026.
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-16T18:00:00Z'));
+  });
+
   const unionLive = {
     ...live,
     range: { start: '2026-11-02', end: '2026-11-08', days: 7 },
@@ -1072,7 +1132,7 @@ describe('the union invoice basis', () => {
     });
     render(<ClubDataSimplePage />);
     expect(await screen.findByText('927.75')).toBeVisible();
-    expect(within(screen.getByLabelText('Club Totals')).getByText('Fee')).toBeVisible();
+    expect(within(screen.getByLabelText('Agent Totals')).getByText('Fee')).toBeVisible();
     expect(screen.getByText(/Downline Fees Are The Rake Credited For You And Your/)).toBeTruthy();
     expect(screen.queryByText('My Fees Earned')).toBeNull();
   });
@@ -1221,7 +1281,7 @@ describe('standalone Pacific report answers', () => {
     expect(screen.queryByText(/Union Invoice Basis\./)).toBeNull();
   });
   it('clears held figures when the source refuses incomplete Pacific history', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON });
     rpcMock.mockResolvedValueOnce({ data: live, error: null });
     rpcMock.mockResolvedValue({
       data: null,

@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorsePlo6RiverDefence.ts",
+  "measured": {
+    "PLO6_MW_RIVER_BLUFF_SCALE": {
+      "whose": "pooled",
+      "measures": "Measured multiway PLO6 river non-value ratio relative to heads-up",
+      "populations": "untested"
+    }
+  },
+  "rules": {
+    "WALK": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at"
+  }
+}

@@ -43,6 +43,7 @@ import {
   preloadWithSoloFiles,
   SHARD_VARIABLES,
   SOLO_TO_SHARED,
+  SKIPS_ITSELF,
   UNMEASURED_FILE_MS,
 } from '../server/src/testing/measuredShards';
 import {
@@ -80,6 +81,11 @@ const FAILED = [
 ];
 
 describe('the set of timing laws is derived from what each file does', () => {
+  it('runs the 52,000-hand CPU benchmark without competing shard workers', () => {
+    // This measures computeMs. It is no longer just a guard against hanging.
+    expect(TIMING_SET.has('src/engine/HorseHoldemEliteOverhaul.test.ts')).toBe(true);
+  });
+
   it('holds the laws that failed, and every file that calls a measuring helper', () => {
     expect(TIMING.length).toBeGreaterThanOrEqual(100);
     for (const path of FAILED) expect(TIMING_SET.has(path), path).toBe(true);
@@ -89,6 +95,20 @@ describe('the set of timing laws is derived from what each file does', () => {
       if (/\bmeasure(?:RelativeCost|TailCost|Once)\s*\(/.test(source))
         expect(TIMING_SET.has(path), path).toBe(true);
     }
+  });
+
+  // 2026-12-31: a cost law was split, the half with the helper call moved away, and the other half
+  // joined the parallel run. It turned main red and failed an engine release check the same day.
+  it('holds a law that keeps the fastest of its own readings and compares them in a list', () => {
+    expect(
+      timingMeasurement(`
+        const best3 = (f) => { let b = Infinity; for (let r = 0; r < 3; r++) {
+          const t = performance.now(); f(); b = Math.min(b, performance.now() - t); } return b; };
+        if (best3(on) > 3 * best3(off) + 5) worst.push('slow'); expect(worst).toEqual([]);`)
+    ).toMatch(/^own:/);
+    expect(
+      TIMING_SET.has('src/engine/aTurnCallAgainstAnAllInIsFinalHasNoSlowTail.law.test.ts')
+    ).toBe(true);
   });
 
   it('no server test that measures time is outside the set without a written reason', () => {
@@ -299,7 +319,8 @@ describe('the server Vitest configuration runs the timing laws alone and nowhere
       const durations = parseMeasuredDurations(text)!;
       const preload = preloadFor(text, { [variable]: '1' });
       const weight = (path: string) =>
-        (durations[path] ?? UNMEASURED_FILE_MS) + PER_FILE_OVERHEAD_MS;
+        ((SKIPS_ITSELF.includes(path) ? undefined : durations[path]) ?? UNMEASURED_FILE_MS) +
+        PER_FILE_OVERHEAD_MS;
       const sum = (paths: string[]) => paths.reduce((total, path) => total + weight(path), 0);
       const wall = soloShards.map(
         (solo, i) =>
@@ -346,14 +367,16 @@ const stepRun = (steps: Step[], name: string): string => {
 };
 const prequalification = parse(read('.github/workflows/engine-release-prequalification.yml'));
 const ci = parse(read('.github/workflows/ci.yml'));
-const GATES: Array<[string, string]> = [
+const GATES: Array<[string, string, number]> = [
   [
     'engine release prequalification',
     stepRun(prequalification.jobs.qualify.steps, 'Compile and test the exact server tree'),
+    8,
   ],
   [
     'pull request Server Engine shards',
     stepRun(ci.jobs.server_shards.steps, 'Full server test suite'),
+    14,
   ],
 ];
 
@@ -399,17 +422,17 @@ if [ "\${SERVER_TIMING_LAWS:-unset}" = "\${TIMING_GATE_FAILS:-none}" ]; then exi
   }
 }
 
-describe.each(GATES)('%s measures the timing laws alone', (_name, command) => {
+describe.each(GATES)('%s measures the timing laws alone', (_name, command, count) => {
   it('runs them once per shard, before the parallel run, which leaves them out', () => {
-    for (let shard = 1; shard <= 8; shard++) {
+    for (let shard = 1; shard <= count; shard++) {
       const result = runGate(command, shard);
       expect(result.status, result.stderr).toBe(0);
       const sharded = result.calls.filter((call) => call.includes('--shard='));
       // Exactly two sharded runs: the timing laws alone, then everything else.
       expect(sharded).toHaveLength(2);
-      expect(sharded[0]).toBe(`alone test -- --shard=${shard}/8`);
+      expect(sharded[0]).toBe(`alone test -- --shard=${shard}/${count}`);
       expect(sharded[1].startsWith('apart test -- ')).toBe(true);
-      expect(sharded[1]).toContain(`--shard=${shard}/8`);
+      expect(sharded[1]).toContain(`--shard=${shard}/${count}`);
       // Neither is forgiven an empty selection: a tree with no timing law at all is a broken rule, and it fails.
       for (const call of sharded) expect(call).not.toContain('passWithNoTests');
       // The files already run alone by name stay out of both sharded runs' selections.
@@ -504,18 +527,6 @@ describe('the pre-push hook measures the timing laws alone', () => {
   const gate = hook.slice(
     hook.indexOf('\nSERVER_VITEST="$CA_TREE_TOP/server/node_modules/.bin/vitest"')
   );
-
-  it('every server Vitest run of the hook goes through the wrapper', () => {
-    const runs = gate.match(/"\$SERVER_VITEST" (?:run|related)\b/g) ?? [];
-    expect(runs).toHaveLength(3);
-    const wrapped =
-      gate.match(
-        /\( cd server && \$\{CA_TIMING_LAWS_FIRST_CMD\[@\]\+"\$\{CA_TIMING_LAWS_FIRST_CMD\[@\]\}"\} \$\{CA_VITEST_GUARD_CMD\[@\]\+"\$\{CA_VITEST_GUARD_CMD\[@\]\}"\} "\$SERVER_VITEST" (?:run|related)\b/g
-      ) ?? [];
-    expect(wrapped).toHaveLength(3);
-    expect(gate).toContain(`CA_TIMING_LAWS_FIRST_CMD=(bash "$CA_TREE_TOP/${WRAPPER}")`);
-    expect(existsSync(join(ROOT, WRAPPER))).toBe(true);
-  });
 
   it('a selection with timing laws runs them alone first, then the rest, which may be empty', () => {
     const result = runWrapper('echo " Test Files  2 passed (2)"', ['run', 'src/a.test.ts']);

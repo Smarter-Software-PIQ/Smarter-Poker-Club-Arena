@@ -13,6 +13,8 @@ import { reportError } from '../../utils/errorReporter';
 import './EmojiPicker.css';
 
 interface EmojiPickerProps {
+  includedOnly?: boolean;
+  quick?: string[];
   isOpen: boolean;
   onClose: () => void;
   onSelect: (emoji: string) => void;
@@ -68,7 +70,14 @@ const VIP_EMOJIS = [
   '👽',
 ];
 
-export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPickerProps) {
+export function EmojiPicker({
+  isOpen,
+  onClose,
+  onSelect,
+  position,
+  includedOnly = false,
+  quick = [],
+}: EmojiPickerProps) {
   const { user } = useAuthUser();
   const toast = useToast();
   const [isVIP, setIsVIP] = useState(false);
@@ -193,6 +202,7 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
     const requestedUserId = user.id;
 
     if (isPremium && !hasVIPAccess) {
+      if (includedOnly) return;
       busyRef.current = true;
       const requestId = ++purchaseRequestRef.current;
       accessRequestRef.current += 1;
@@ -257,11 +267,17 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
         if (!busyRef.current) onClose();
       }}
     >
-      <div className="emoji-picker" style={style} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="emoji-picker"
+        role="dialog"
+        aria-label="Table Reactions"
+        style={style}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="emoji-picker__section">
           <span className="emoji-picker__label">Free</span>
           <div className="emoji-picker__grid">
-            {FREE_EMOJIS.map((emoji, index) => (
+            {[...quick, ...FREE_EMOJIS].filter(Boolean).map((emoji, index) => (
               <button
                 key={`free-${index}-${emoji}`}
                 onClick={() => handleSelect(emoji, false)}
@@ -276,14 +292,20 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
 
         <div className="emoji-picker__section">
           <span className="emoji-picker__label">
-            {hasVIPAccess ? ' VIP' : `Premium (${featureCost('emoji_pack', false)})`}
+            {includedOnly
+              ? hasVIPAccess
+                ? 'Premium Emoji'
+                : 'Premium Emoji In Club Shop'
+              : hasVIPAccess
+                ? ' VIP'
+                : `Premium (${featureCost('emoji_pack', false)})`}
           </span>
           <div className="emoji-picker__grid vip">
-            {VIP_EMOJIS.map((emoji, index) => (
+            {VIP_EMOJIS.filter(Boolean).map((emoji, index) => (
               <button
                 key={`vip-${index}-${emoji}`}
                 onClick={() => handleSelect(emoji, true)}
-                disabled={purchasingForActiveUser}
+                disabled={purchasingForActiveUser || (includedOnly && !hasVIPAccess)}
                 aria-busy={purchasingForActiveUser}
                 className={!hasVIPAccess ? 'premium' : ''}
               >
@@ -292,6 +314,11 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
             ))}
           </div>
         </div>
+        {includedOnly && (
+          <button type="button" className="emoji-picker__close" onClick={onClose}>
+            Close
+          </button>
+        )}
       </div>
     </div>
   );

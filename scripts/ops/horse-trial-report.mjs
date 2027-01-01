@@ -5,8 +5,8 @@
 //
 //   node scripts/ops/horse-trial-report.mjs [--trial <uuid>] [--json] [--supabase-workdir <dir>]
 //
-// Without --trial: the running trial, else the newest. It never prints efficacy before the stopping rule allows
-// (a running trial before its horizon prints the split and the counts only). It writes nothing.
+// Without --trial: the running trial, else the newest. It prints no estimate while the trial runs (the split and the
+// counts only), and never a gain or a pass afterwards. It writes nothing.
 // Exit: 0 printed, 2 no trial, 64 usage, 70 a read failed.
 import { fileURLToPath } from 'node:url';
 import { queryReadOnly } from './horse-hand-audit-omaha.mjs';
@@ -47,7 +47,8 @@ function main() {
   let trials;
   try {
     trials = q(
-      `SELECT trial_id, option, game, share_bp, starts_at, expires_at, status, stop_reason, bars_sha256, replaces_bars
+      `SELECT trial_id, option, game, direction, streets, share_bp, starts_at, expires_at, status, stop_reason,
+              bars_sha256, harm_z, min_changed, chip_cap, sample_person, sample_horse, last_check
          FROM public.ca_horse_option_trial ${o.trial ? `WHERE trial_id = '${o.trial}'` : ''}
         ORDER BY (status = 'running') DESC, created_at DESC LIMIT 1`
     );
@@ -63,15 +64,14 @@ function main() {
   let rows;
   try {
     rows = q(
-      `SELECT hand_id, arm, action_ordinal, verdict_before, verdict_after, size_changed, applied, unread,
-              from_node_chips, big_blind
+      `SELECT hand_id, arm, game, ground, applied, luck_free_chips, luck_removed, big_blind
          FROM public.ca_horse_trial_receipts WHERE trial_id = '${trial.trial_id}'`
     );
   } catch (e) {
     console.error(`read failed: ${e.message ?? e}`);
     return 70;
   }
-  const report = trialReport(trial, rows ?? [], Date.now());
+  const report = trialReport(trial, rows ?? []);
   console.log(o.json ? JSON.stringify(report, null, 2) : formatTrialReport(report));
   return 0;
 }

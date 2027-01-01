@@ -6,24 +6,20 @@
 
 Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-engine-launch) for candidate selection, certification, activation and verification, and [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md) for the step-by-step procedure an agent follows unprompted. Hourly tournament breaks remain independent.
 
+**What waits for an engine cutover, and what never does (owner, December 22, 27 and 28, 2026).** Dan, December 28: "NO, THIS DOESN'T TOUCH THE POKER ENGINE! SO YOU ARE NOT REQUIRED TO WAIT". Push, merge and publish as soon as the checks pass: client, World Hub, docs, tests, signup, promotions, rewards, VIP, referrals, messages, reports, and every database change that does not alter the poker engine. Only two things wait: the engine program itself, and a database file whose own "Migration merge window" check says "Engine DB change (name)". That one file waits; nothing else in your task does. Put it in a pull request of its own, publish the rest now, and never tell the owner that a non-engine change is waiting for a cutover. If the check holds a file that does not touch the engine, the check is wrong: fix `scripts/ci/non-engine-migration.mjs` with a case in its law test, do not wait.
+
 **Non-engine delivery: push, publish, verify and finish immediately; never wait for an engine window.** Apply the maintenance cutover only to an actual engine replacement or a specifically identified dependency on new engine behavior. A Club Arena client using existing engine APIs, an unrelated pending engine release, and a generic engine-health check do not create that dependency. Required checks and normal client publication/live proof still apply.
 
 > **Current owner instruction (September 17):** Use [PUBLISHING.md](PUBLISHING.md) for the active push, protected merge, publication and live-verification procedure. Each authorized agent owns its delivery independently and may work and publish in parallel. There is no restoration-owner approval or numbered release queue. This later owner instruction supersedes conflicting historical release directions below. Retired local/custom publishers, autopilot, watchdog/repair release paths and external error telemetry remain inactive. Preserve required technical checks, production safeguards and other agents’ work. The human-only approval restriction is revoked; Silent Revert Guard reports findings for review and is not a merge gate.
 
 # Club Arena -- Agent Instructions
 
-## ↗ RESUMING THE ENGINE-RESTART PROGRAMME? READ `docs/HANDOFF_CURRENT_STATE.md`
+## ↗ TOUCHING THE MAINTENANCE BREAK? READ `docs/HANDOFF_CURRENT_STATE.md`
 
-The hourly `:55` engine break and platform freeze are RETIRED (October 20,
-2026): the engine resets once a day at 04:00 America/Chicago (section 13).
-That daily timing is itself SUPERSEDED: since November 21, 2026 the engine cuts
-over every three hours (the order at the top of this file and section 13).
-If you are picking up the historical engine-restart work, the state, every measured baseline, the open
-defects and the exact next actions are in
-[`docs/HANDOFF_CURRENT_STATE.md`](./docs/HANDOFF_CURRENT_STATE.md) - a 9-phase
-programme; phases 1-3 built (phase 1 merged + live, phases 2+3 in PR #2715),
-next is phase 4 (thaw installments). The plan is
-[`docs/ENGINE-RESTART-PROGRAMME.md`](./docs/ENGINE-RESTART-PROGRAMME.md).
+The hourly-restart programme it was written for is finished history: the hourly
+`:55` break ended October 20, 2026 and the engine now cuts over every three
+hours (the order at the top of this file and section 13). Its measured traps
+still hold.
 
 Read it before touching `server/src/maintenance/**`,
 `server/src/engine/ServerTableEngineBase.ts`,
@@ -153,7 +149,7 @@ Inspect the current tracked workflows for their actual runner, install, build an
 
 Follow `PUBLISHING.md`. The authorized agent finds or creates its PR, handles required checks, completes protected squash merge, and verifies the selected client/engine component. Do not depend on disabled proposal/merge helpers. A newer containing revision can satisfy delivery; an open PR or push cannot.
 
-**Push with `bash scripts/agent-push.sh` from your own worktree (2026-11-05).** Two failures cost agents a session: over SSH the minutes-long `.husky/pre-push` hook leaves the connection idle and git then exits 141 (SIGPIPE) after the hook passes, with no ref pushed and no error text; and pushing to a bare HTTPS URL is refused by the hook with `[push baseline] UNKNOWN: Push destination tracking main is unavailable`. The helper keeps the remote name `origin`, fetches `origin main`, pushes over HTTPS with `gh` credentials and stdin closed, returns git's real exit code, then compares `git ls-remote origin refs/heads/<branch>` with HEAD and exits 3 if the ref did not land. It refuses the shared clone, `main` and a detached HEAD, and never forces or skips hooks.
+**Push with `bash scripts/agent-push.sh` from your own worktree (2026-11-05).** Two failures cost agents a session: over SSH the `.husky/pre-push` hook, minutes long until 2026-12-27, left the connection idle and git then exited 141 (SIGPIPE) after the hook passes, with no ref pushed and no error text; and pushing to a bare HTTPS URL is refused by the hook with `[push baseline] UNKNOWN: Push destination tracking main is unavailable`. The helper keeps the remote name `origin`, fetches `origin main`, pushes over HTTPS with `gh` credentials and stdin closed, returns git's real exit code, then compares `git ls-remote origin refs/heads/<branch>` with HEAD and exits 3 if the ref did not land. It refuses the shared clone, `main` and a detached HEAD, and never forces or skips hooks.
 
 **Engine and Backup hosts: one fail-closed route (2026-11-08).** On 2026-11-07 about 22:00 Chicago an agent's failed logins to engine-01 made its fail2ban jail (4 tries, 24 h) ban the Ops Mac's address for a day, cutting every agent off production. From the Mac reach engine-01 (`5.161.252.33`, engine.smarter.poker) only as `ssh ca-engine` and the Backup host (`49.13.232.218`) only as `ssh ca-backup`: the `~/.ssh/config` blocks for those names, which also match the raw addresses, pin the one correct key with IdentitiesOnly, BatchMode, PreferredAuthentications=publickey, NumberOfPasswordPrompts=0 and a ConnectTimeout, so a bad login fails once and stops. Never pass another `-i` key, turn BatchMode off, or `-F` another config for these hosts, and never retry a refused connection - one refusal means stop and report; a second attempt can extend a ban. Read-only checks still go through their workflows first. Any repo script, runbook or workflow that calls ssh/scp/rsync to either host must carry BatchMode=yes, IdentitiesOnly=yes with one `-i` key and ConnectTimeout (or use the alias): `tests/an-agent-cannot-lock-the-mac-out-of-production.law.test.ts`.
 
@@ -410,6 +406,13 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
     native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
     `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.
+13. **ONLY A CHANGE THAT TOUCHES THE POKER ENGINE WAITS FOR A CUTOVER (owner order, 2026-12-27).**
+    Dan, verbatim: "THATS ONLY AND I REPEAT ONLY FOR THE ENGINE CUT OVER! YOU NEED TO REMOVE THE RESTRICTIONS FOR
+    NORMAL CLUB ARENA MERGES THAT DO NOT TOUCH THE POKER ENGINE!!" A migration waits for the merge window only when
+    it alters something on `scripts/ci/engine-database-surface.json` (read from `server/src`; refresh it with
+    `node scripts/ci/engine-database-surface.mjs --write` when the engine uses a new name), or when it cannot be read.
+    Everything else merges and installs when it is green. Never go back to a list of harmless names. Pinned by
+    `tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts`.
 
 ---
 
@@ -472,6 +475,13 @@ lives on work nobody has merged yet, which no clock can see.
 It writes the file from the correct skeleton too, including the single-
 transaction requirement from the production DDL policy in section 2.
 
+### Ask every rule before you push (2027-01-01)
+
+`node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/<file>.sql`
+takes seconds and prints every reason at once: a missing function probe, an undeclared post-image, grants, cron
+and index rules. CI runs the same command in its first check, drafts included. In one day 21 branches paid for a
+full test batch to learn one of these.
+
 ---
 
 ## 5. CODE SAFETY RULES
@@ -481,7 +491,9 @@ transaction requirement from the production DDL policy in section 2.
 3. No emoji in source files (breaks SWC compiler)
 4. VIP levels must be validated before rendering badges
 5. Format numbers with `.toLocaleString()`, never `.padStart()`
-6. TypeScript: run `npx tsc --noEmit` before committing. Fix ALL errors first.
+6. TypeScript: run `bash scripts/dev/typecheck.sh [client|server]` before committing. Fix ALL errors first.
+   Never run `tsc` directly on the Mac: one check takes up to 10 GB, and fourteen at once restarted the Mac on
+   2026-12-25. The script waits in a line sized by the machine's memory.
 7. POPUPS (Dan 2026-08-20, binding): every popup/toast message renders with
    the First Letter Of Every Word Capitalized, and em dashes are FORBIDDEN in
    popup text. Enforced centrally in `src/utils/popupStyle.ts` via the Toast
@@ -507,8 +519,10 @@ transaction requirement from the production DDL policy in section 2.
      had just replaced.
 
    THE RULES:
-   - `.husky/pre-push` now runs the tests covering what you touched, in about
-     four seconds. Do not `--no-verify` past it.
+   - No test runs before a push (Dan, 2026-12-27). GitHub runs what the change
+     can break and the merge waits for it (`scripts/ci/change-tier.mjs`,
+     `PUBLISHING.md` "Before submission"). Never put a test in the hook, and
+     never `--no-verify` past it.
    - Reproduce the defect locally, implement the repair, and commit the passing
      regression with it. Never skip an applicable check to make a candidate
      pass. Keep unimplemented proposals in the task plan rather than treating
@@ -677,6 +691,22 @@ features, same functionality, same pauses, same timers, same rules.
 
 Anything where horses would be reported as opt-in (a `p_include_horses`
 parameter) MUST default to **true**.
+
+### The one prize exception (owner decision, December 30, 2026)
+
+A UNION leaderboard's prizes go to real players. Dan was shown a written list
+whose first item was "Prizes go to real players only; Horses stay ranked", with
+the line "That also approves the two changes that are your call: Horses can't
+win prizes, and the 500 chips pay 10 places instead of 3". He answered at 21:47
+Chicago: "FULLY BUILD, FIX AND ENHANCE ALL OF THESE". The week before, the best
+Horse had dealt 8,810 hands and the best real player 901.
+
+It is this and nothing more: weekly and monthly prizes of a union's own board,
+rounds from January 3, 2027. A Horse keeps its rank, its history, and every
+other prize, refund, bounty, jackpot and rakeback. A club's own board is not
+covered. The rule lives in one function,
+`smarter_private.leaderboard_pays_real_players`; `false` turns it off. Do not
+read it as permission to leave Horses out of anything else.
 
 ### Why this rule exists
 
@@ -1049,6 +1079,29 @@ result has no reader.
 **If you add a workflow, either put it in the ruleset or accept that only this
 detector will ever tell you it broke.**
 
+**ADDED 2026-12-30, the same rule inside the engine.** The Nightly 35K froze for
+40 minutes and the owner heard it from a player
+(`docs/changelog/2026-12-30-nightly-35k-restart-loop.md`). Four facts that
+record cost, each with the file that proves it:
+
+- `reportError(error, 'Some.key')` is `console.error` and nothing else
+  (`server/src/services/errorReporter.ts`). It pages nobody. A new key is a log
+  line, not an alert.
+- The owner's Messenger and bell page is gated by
+  `public.fn_ca_owner_page_kind` (newest definition:
+  `supabase/migrations/20261226034839_a_money_freeze_reaches_the_owner_and_a_clear_starts_the_coun.sql`;
+  law `tests/a-real-alert-reaches-the-owner.law.test.ts`). A new alert name
+  reaches him only when that function maps it to a kind; until then it sits in
+  `operational_alert_events`.
+- A tournament's database-lane state (its bound, its queue, its parked calls)
+  lives in the engine process (`server/src/services/supabase/eventDatabaseBulkhead.ts`).
+  No database query shows it; read `eventDbBulkhead` on `/health`. An engine
+  restart empties it, which is why the restart cleared that jam.
+- Time a call spent in that queue is never database time. A controller that
+  reads it as a slow database lowers the bound and feeds its own queue. Laws:
+  `server/src/services/supabase/queueWaitIsNotDatabaseSlowness.law.test.ts` and
+  `server/src/services/supabase/aRequestThatNeverLeftHasNoDatabaseTime.law.test.ts`.
+
 ---
 
 ## 10.86 A SIGNAL THAT ANSWERS WHEN IT DOES NOT KNOW (2026-09-06, BINDING)
@@ -1233,6 +1286,31 @@ disappear. It is not a ban on Dan's own tooling.
 Before the first push of any pull request that adds or changes a Horse option, run
 `scripts/ops/horse-option-preflight.sh <option> --base origin/main` and fix every FAIL it names (read
 `docs/ops/horse-option-preflight.md`); it reads and runs tests only.
+
+---
+
+## 10.91 A CHIP MOVE IS ONE TAP, AND IT FOLLOWS THE CHIPS (Dan, 2026-12-31, BINDING)
+
+**Dan, verbatim: "TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY
+NEED TO AUTO SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT".**
+
+On 2026-12-31 he sent 2,500 into a super agent's Agent Wallet by mistake. Claim Back opened on the empty Player
+Wallet (it always did, without reading balances), queued the claim there, refused his next try as "already open",
+and needed a release and a third try. Rules for every form that sends, claims or pulls chips:
+
+1. **Never choose a wallet without reading the balances.** The opening wallet comes from `preferredClaimSource`
+   and the claim from `planInstantClaim` (`src/services/ownerWalletClaim.ts`); each opening reads fresh.
+2. **No second confirmation and no "release it first".** One tap submits. The viewer's own earlier waiting claim
+   on the wallet is replaced by the new one (`fn_cancel_owner_wallet_claim`, then one resend), never a refusal.
+3. **A claim never leaves a future auto-collect behind unless the owner ticked it by name.** An unasked remainder
+   is released in the same tap. This keeps what the December 12 confirmation protected (the 140.69 stacked on one
+   player on 2026-12-11) without the step.
+4. **The duplicate-send failsafe stays** (owner order 2026-12-29, `cashierDuplicateSendGuard.ts`), and so do the
+   confirmations on moves that cannot be undone (diamond gifts, a bankroll surrender).
+
+Pinned by `tests/claim-back-follows-the-chips.law.test.ts` and
+`tests/owner-wallet-claim-single-open-per-wallet.law.test.ts`;
+`docs/changelog/2026-12-31-a-chip-move-is-one-tap.md`.
 
 ---
 
@@ -1519,8 +1597,7 @@ it kept drifting for another 135 commits.
    never pulls, resets, prunes or deletes. `--quiet` speaks only when something
    is wrong. It is ADVISORY in every caller and must stay advisory: a freshness
    guard that can wedge every push in the estate is worse than the staleness it
-   reports (`tests/unit/doctrineIsReadFromMain.test.ts` says the same thing
-   about doctrine). Exit `3` means COULD NOT TELL, and is not `0`.
+   reports. Exit `3` means COULD NOT TELL, and is not `0`.
 
    **THE READER IS `scripts/agent-workspace.sh` (named 2026-09-21).** For nine
    days `.husky/pre-push` was its only caller anywhere in this repo, no workflow
@@ -1529,10 +1606,9 @@ it kept drifting for another 135 commits.
    check could never run in, and it rotted again, to 258 commits. The workspace
    script is where the sibling `check-unpushed-work.sh` has been wired since
    2026-08-23, for the stated reason that an agent claiming a workspace is the
-   most frequent moment anybody looks at this machine. Both callers are pinned
-   by `tests/the-freshness-guard-has-a-reader.law.test.ts`. If you add another
-   caller, keep it advisory; if you remove this one, you have removed the only
-   reader (10.83).
+   most frequent moment anybody looks at this machine. It is pinned by
+   `tests/the-freshness-guard-has-a-reader.law.test.ts` and is the only caller
+   since 2026-12-27; remove it and you have removed the reader (10.83).
 
    **THE JAM IS NOT ALWAYS A COMMIT.** Rule 3 below describes a commit on local
    `main`. On 2026-09-21 there was none - `origin/main...HEAD` was `258 0` and
@@ -1582,10 +1658,21 @@ it kept drifting for another 135 commits.
    and HEAD last, and a `reference-transaction` refusal of the HEAD update
    (measured on Apple git 2.50.1) leaves the tree and index on the target
    branch with HEAD still on `main` - the half-switched "everything staged"
-   state of rule 1, which is worse than the checkout. So no such guard is
-   built. Claim a worktree with `scripts/agent-workspace.sh` and switch
-   branches only there; `guard-shared-clone.sh` still refuses any commit or
-   push from the shared clone, and the freshness check names its branch.
+   state of rule 1, which is worse than the checkout. Since 2026-12-30 Claude
+   Code's Bash tool refuses the command before git runs
+   (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the Mac's
+   `host_terminal` starts in the home folder. Since 2026-12-31 git itself
+   refuses `switch`, `checkout <branch>`, `reset --hard` and every `stash`
+   that touches files there, whatever typed them: `core.fsmonitor`, set only
+   in that clone's own `config.worktree`, names
+   `operations/ops-mac/ca-shared-clone-guard`, which git starts before it
+   rewrites anything (law: `tests/git-itself-keeps-the-shared-clone-on-main`).
+   `git merge --ff-only origin/main`, `git switch main` and file checkouts
+   pass. A repair under rule 2, inventoried first, names itself with
+   `git -c core.fsmonitor=false reset --hard ...`. Claim a worktree with
+   `scripts/agent-workspace.sh` and switch branches only there;
+   `guard-shared-clone.sh` still refuses any commit or push from the shared
+   clone, and the freshness check names its branch.
 
 ---
 
@@ -1643,6 +1730,11 @@ which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
 Mac: six at once took the load average to 41 and left half-made trees behind.
 A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
+Since 2026-12-30 a new worktree leaves out `docs/evidence` and
+`server/release-evidence` (45% of all files). They are not deleted: a commit
+carries them unchanged. `git sparse-checkout add <folder>` brings back one
+folder, `git sparse-checkout disable` all of it; a new evidence file is staged
+with `git add --sparse <file>`.
 
 ---
 
@@ -1912,8 +2004,7 @@ agent does unprompted at 03:30 and 04:00) is
 constants true.
 
 Full history and rationale: `docs/changelog/2026-09-01-scheduled-maintenance-break.md`
-and `docs/changelog/2026-09-01-total-platform-freeze.md`. Remaining backlog:
-issue #2563.
+and `docs/changelog/2026-09-01-total-platform-freeze.md`.
 
 ---
 

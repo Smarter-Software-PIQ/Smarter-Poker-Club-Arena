@@ -1,3 +1,4 @@
+import { requestPairingAndWait } from '../../src/lib/activeLogin';
 /**
  * Device pairing (Dan, 2026-11-01): a login on a different physical device
  * signs the others out; browsers on the SAME physical device coexist, joined
@@ -140,7 +141,7 @@ describe('enrollDevice', () => {
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
-  it('a new browser on an existing account is asked same-or-new, and "new device" registers', async () => {
+  it('a new browser on an existing account registers without a device chooser', async () => {
     rpcMock.mockImplementation((name: string) => {
       if (name === 'ca_claim_active_login')
         return Promise.resolve({
@@ -156,9 +157,8 @@ describe('enrollDevice', () => {
     });
     await enrollDevice(tokenWith(SID_A));
     await settle();
-    // The chooser is shown.
-    expect(document.body.textContent).toContain('Is This The Same Device');
-    expect(clickButton('This Is A New Device')).toBe(true);
+    expect(document.body.textContent).not.toContain('Is This The Same Device');
+    expect(clickButton('This Is A New Device')).toBe(false);
     await settle();
     expect(rpcMock.mock.calls.some((c) => c[0] === 'ca_register_new_device')).toBe(true);
   });
@@ -176,9 +176,9 @@ describe('enrollDevice', () => {
     expect(preferenceDeviceGateObserved(target)).toBeNull();
     await enrollDevice(tokenWith(SID_A));
     await settle();
-    expect(preferenceDeviceGateObserved(target)).toBe('choice');
+    expect(preferenceDeviceGateObserved(target)).toBe('enrolled');
     expect(preferenceDeviceGateObserved({ ...target, userId: SID_B })).toBeNull();
-    expect(clickButton('This Is A New Device')).toBe(true);
+    expect(clickButton('This Is A New Device')).toBe(false);
     await settle();
     expect(preferenceDeviceGateObserved(target)).toBe('enrolled');
     expect(customizationEnrollmentObserved(target)?.device).toBe(DEV);
@@ -197,7 +197,7 @@ describe('enrollDevice', () => {
     });
     await enrollDevice(tokenWith(SID_A));
     await settle();
-    expect(clickButton('Same As Dan Mac')).toBe(true);
+    void requestPairingAndWait(DEV, 'Dan Mac');
     await settle();
     const call = rpcMock.mock.calls.find((c) => c[0] === 'ca_request_pairing');
     expect(call).toBeTruthy();
@@ -220,7 +220,7 @@ describe('enrollDevice', () => {
       });
       await enrollDevice(tokenWith(SID_A));
       await settle();
-      expect(clickButton('Same As Dan Mac')).toBe(true);
+      void requestPairingAndWait(DEV, 'Dan Mac');
       await settle();
       expect(document.body.textContent).toContain('Waiting For Approval');
       const pairingStatus = subscribeCallbacks.at(-1)!;
@@ -398,7 +398,7 @@ describe('approval after iPhone Home Screen resume', () => {
     queryMock.mockResolvedValue({ data: { status: 'approved' }, error: null });
     await enrollDevice(tokenWith(SID_A));
     await settle();
-    clickButton('Same As');
+    void requestPairingAndWait(DEV, 'Safari On iPhone');
     await settle();
     expect(localStorage.getItem(ENROLLED_DEVICE_STORAGE_KEY)).toBe(DEV);
     expect(document.body.textContent).not.toContain('Waiting For Approval');
@@ -502,6 +502,20 @@ describe('owned disposable fixture browser continuity', () => {
     localStorage.removeItem('ca_enrolled_device_id');
     expect(customizationEnrollmentObserved(target)).toBeNull();
   });
+  it('boots only the matching fixture on its exact origin and still needs real enrollment', () => {
+    const device = identity();
+    const session = { user: { id: fixture.id } };
+    const state = fixtureBrowserStorage(device, session);
+    expect(state.origins.map(({ origin }) => origin)).toEqual([device.origin]);
+    expect(state.cookies).toEqual([]);
+    localStorage.clear();
+    for (const { name, value } of state.origins[0].localStorage) localStorage.setItem(name, value);
+    expect(localStorage.getItem('smarter-poker-auth')).toBe(JSON.stringify(session));
+    expect(localStorage.getItem('club_arena_welcome_accepted')).toBe('true');
+    expect(localStorage.getItem('ca_enrolled_device_id')).toBeNull();
+    expect(fixtureEnrollmentObserved(device)).toBe(false);
+    expect(() => fixtureBrowserStorage(device, { user: { id: DEV } })).toThrow(/identity mismatch/);
+  });
   it('reproduces the old fresh-context failure through the real enrollment consumer', async () => {
     deviceDoor();
     freshBrowser();
@@ -510,7 +524,8 @@ describe('owned disposable fixture browser continuity', () => {
     freshBrowser();
     await enrollDevice(tokenWith(SID_B));
     await settle();
-    expect(document.body.textContent).toContain('Is This The Same Device?');
+    expect(document.body.textContent).not.toContain('Is This The Same Device?');
+    expect(rpcMock.mock.calls.at(-1)?.[0]).toBe('ca_register_new_device');
     expect(localStorage.getItem(ENROLLED_DEVICE_STORAGE_KEY)).toBeNull();
   });
   it('reuses only this owned account and origin browser, and observes fresh enrollment both times', async () => {

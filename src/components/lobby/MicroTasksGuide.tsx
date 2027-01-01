@@ -1,9 +1,4 @@
-import {
-  goalLine,
-  recentPayoutLine,
-  type EarnGoal,
-  type EarnRecentPayout,
-} from '../../lib/earnDiamondsFeed';
+import { APP_BASE_URL } from '../../lib/appBase';
 import './MicroTasksGuide.css';
 
 const STEPS = [
@@ -16,6 +11,21 @@ const STEPS = [
 export function HowItWorks() {
   return (
     <section className="micro-guide" aria-label="How It Works">
+      <h3>Geeves Explains Micro Tasks</h3>
+      <video
+        controls
+        playsInline
+        preload="metadata"
+        aria-label="Geeves Explains Micro Tasks"
+        src={APP_BASE_URL + 'micro-tasks-geeves.mp4'}
+      >
+        <track
+          kind="captions"
+          srcLang="en"
+          label="English"
+          src={APP_BASE_URL + 'micro-tasks-geeves.vtt'}
+        />
+      </video>
       <ol className="micro-guide__steps">
         {STEPS.map(([title, line], index) => (
           <li key={title}>
@@ -26,23 +36,5 @@ export function HowItWorks() {
         ))}
       </ol>
     </section>
-  );
-}
-
-/** How far the next Diamond price is, and the newest real payout: one slim line each,
- *  and nothing for what the feed did not say. */
-export function SlimLines({
-  goal,
-  payouts,
-}: {
-  goal?: EarnGoal | null;
-  payouts?: readonly EarnRecentPayout[];
-}) {
-  const recent = recentPayoutLine(payouts);
-  return (
-    <>
-      {goal && <p className="micro-line micro-line--goal">{goalLine(goal)}</p>}
-      {recent && <p className="micro-line">{recent}</p>}
-    </>
   );
 }

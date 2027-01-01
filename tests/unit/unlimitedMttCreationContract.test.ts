@@ -19,7 +19,7 @@ const draft: TournamentConfig = {
   tableSize: 6,
   blindStructure: newTournamentPlayingLevels(BLIND_STRUCTURES.regular),
   payoutStructure: [{ place: 1, percentage: 100 }],
-  payoutPercent: 15,
+  payoutPercent: 10,
   lateRegistrationLevels: 6,
   isRebuy: false,
   addOnAvailable: false,
@@ -40,7 +40,7 @@ describe('unlimited MTT creation and saved schedules', () => {
         expect(payload.maxPlayers).toBeNull();
         expect(payload.tableSize).toBe(6);
         expect(payload.minPlayers).toBe(3);
-        expect(payload.payoutPercent).toBe(15);
+        expect(payload.payoutPercent).toBe(10);
         expect(payload.buyIn).toBe(20);
         expect(config.maxPlayers).toBe(maxPlayers);
       }

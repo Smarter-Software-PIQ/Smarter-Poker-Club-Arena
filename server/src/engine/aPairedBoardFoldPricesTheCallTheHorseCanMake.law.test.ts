@@ -1,12 +1,13 @@
 /**
  * LAW: THE PLO PAIRED-BOARD FOLD PRICES THE CALL THE HORSE CAN MAKE (PLO lead-26 worker hupair31, 2026-12-25,
- * omahaPairedBoardFoldPricesTheCallTheHorseCanMake, default OFF;
+ * first as omahaPairedBoardFoldPricesTheCallTheHorseCanMake, default OFF; the rule's own reading since 2026-12-28, when
+ * the option was retired as superseded: on or off, every node decides the same;
  * docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md).
  *
  * Owner: a cheap all-in call is priced, never folded by a blanket rule. The paired-board fold leaves a call priced
  * under 15% to the brain, but it read that price on the WHOLE bet faced: a Horse with its last big blinds, offered
  * 7 to 1 or better for them, read as facing an expensive call and folded (cheapfold21, Dec 17-23: 36 such folds,
- * calling worth +120.7 bb). With the option on, at three real Horse-only tournament nodes of Dec 20-23 (the deciding
+ * calling worth +120.7 bb). At three real Horse-only tournament nodes of Dec 20-23 (the deciding
  * Horse's own cards only: PLO4 flop, PLO5 flop, PLO6 turn) the fold stands aside and the brain's call stands, with its
  * receipt. Where the bet faced is within the Horse's stack the price is the same number and nothing changes; off is
  * off; the price is pure arithmetic on public chip counts; it never makes a fold; on costs under 2x off.
@@ -93,28 +94,24 @@ describe(`LAW: the PLO paired-board fold prices the call the Horse can make (${O
       expect(c.call).toBe(st.hero.stack);
       expect(c.price).toBeLessThan(LINE);
       expect(c.price).toBeGreaterThan(0);
-      expect(ploPairedBoardMustFold(inputOf(st))).toBe(true);
-      expect(ploPairedBoardMustFold({ ...inputOf(st), priceTheCallTheHorseCanMake: true })).toBe(
-        false
-      );
+      expect(ploPairedBoardMustFold(inputOf(st))).toBe(false);
     }
   );
 
   it.each(SHORT)(
-    'real node %s: off folds on every seed; on, the fold stands aside and the call stands, with its receipt',
+    'real node %s: the fold stands aside and the call stands on every seed, the retired option on or off',
     (_name, fx) => {
       const st = spotOf(fx);
       const p = profileOf(fx);
       const a = replayAt(st, p, SEEDS, BASE);
       const b = replayAt(st, p, SEEDS, ON);
-      expect(a.kinds.fold).toBe(SEEDS.length);
-      expect(optionReceipts(a.receipts)).toEqual([]);
-      expect(b.kinds.fold ?? 0).toBe(0);
-      expect((b.kinds.call ?? 0) + (b.kinds.jam ?? 0)).toBe(SEEDS.length);
-      expect(b.receipts[`${PFX}stood_aside`]).toBe(SEEDS.length);
-      // the fold it replaces is the paired-board fold, not another rule
-      expect(a.receipts.plo_paired_board_fold).toBe(SEEDS.length);
-      expect(b.receipts.plo_paired_board_fold).toBeUndefined();
+      for (const r of [a, b]) {
+        expect(r.kinds.fold ?? 0).toBe(0);
+        expect((r.kinds.call ?? 0) + (r.kinds.jam ?? 0)).toBe(SEEDS.length);
+        expect(optionReceipts(r.receipts)).toEqual([]);
+        expect(r.receipts.plo_paired_board_fold).toBeUndefined();
+      }
+      expect(b.decisions).toEqual(a.decisions);
     },
     300_000
   );
@@ -126,9 +123,6 @@ describe(`LAW: the PLO paired-board fold prices the call the Horse can make (${O
       const p = profileOf(fx);
       expect(toCallOf(st)).toBeLessThanOrEqual(st.hero.stack);
       expect(callable(st).price).toBe(rawPrice(st));
-      expect(ploPairedBoardMustFold({ ...inputOf(st), priceTheCallTheHorseCanMake: true })).toBe(
-        ploPairedBoardMustFold(inputOf(st))
-      );
       const a = replayAt(st, p, [1, 7, 42], BASE);
       const b = replayAt(st, p, [1, 7, 42], ON);
       expect(JSON.stringify(b.decisions)).toBe(JSON.stringify(a.decisions));
@@ -145,9 +139,7 @@ describe(`LAW: the PLO paired-board fold prices the call the Horse can make (${O
     const unmatched = st.gs.pot - c.pot;
     const small = { ...st, gs: { ...st.gs, pot: c.call * 4 + unmatched } } as typeof st;
     expect(callable(small).price).toBeCloseTo(0.2, 6);
-    expect(ploPairedBoardMustFold({ ...inputOf(small), priceTheCallTheHorseCanMake: true })).toBe(
-      true
-    );
+    expect(ploPairedBoardMustFold(inputOf(small))).toBe(true);
     const a = replayAt(small, p, [1, 7, 42], BASE);
     const b = replayAt(small, p, [1, 7, 42], ON);
     expect(a.kinds.fold).toBe(3);

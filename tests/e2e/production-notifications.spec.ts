@@ -8,6 +8,7 @@ import {
   readServiceRows,
   requireCustomizationCertificationEnvironment,
   updateServiceRows,
+  withCauses,
 } from './support/temporaryCustomizationAccount';
 import {
   diamondInvitation,
@@ -16,6 +17,7 @@ import {
 } from './support/cashLobbyOverlays';
 import { recordNonVerdict } from './support/nonVerdict';
 import { fixtureBrowserDevice, verifyFixtureEnrollment } from './support/fixtureBrowserDevice';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 
 /**
  * A PUBLISH THAT LANDS MID-RUN IS NOT A FAILED PROOF (2026-10-26). Each proof
@@ -454,6 +456,7 @@ test('published club entry never opens a club message popup for new or updated m
   expect(receipts).toEqual([{ club_id: clubId }]);
   const client = createClient(environment.supabaseUrl, environment.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createPasswordGrantFetch() },
   });
   const login = await client.auth.signInWithPassword({
     email: account.email,
@@ -632,6 +635,9 @@ test('published club entry never opens a club message popup for new or updated m
     }
   }
   if (failures.length)
-    throw new AggregateError(failures, 'Published club-news proof or isolated cleanup failed.');
+    throw new AggregateError(
+      failures,
+      withCauses('Published club-news proof or isolated cleanup failed:', failures)
+    );
   await standDownIfReplaced(testInfo, 'club-news proof', clientSha, served);
 });

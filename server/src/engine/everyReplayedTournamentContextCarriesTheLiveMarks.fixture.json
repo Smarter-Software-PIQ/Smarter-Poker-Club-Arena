@@ -1,0 +1,215 @@
+{
+  "source": "Dec 25-27 2026, read from the live decision records on Dec 28 2026: stage, seats (numbers and chips only) and the context status live sent; no card, no player, no hand id",
+  "decisions": [
+    {
+      "name": "captured, button dealt in, near the bubble",
+      "node": {
+        "dealerSeat": 3,
+        "actorSeat": 6,
+        "bigBlind": 6000,
+        "smallBlind": 3000,
+        "ante": 6000,
+        "anteType": "big_blind",
+        "seats": [
+          [1, 133208, 0, 0, 0, 0, 1],
+          [2, 69547, 0, 0, 0, 0, 1],
+          [3, 344518, 0, 0, 0, 0, 1],
+          [4, 163853, 3000, 3000, 0, 0, 1],
+          [6, 81656, 6000, 12000, 6000, 0, 0],
+          [7, 92917, 0, 0, 0, 0, 1],
+          [8, 236180, 0, 0, 0, 0, 1],
+          [9, 127022, 12453, 12453, 0, 0, 0]
+        ],
+        "tournamentStage": {
+          "ageMs": 19106,
+          "isPko": false,
+          "rules": "tournament-stage-public-v1",
+          "format": "mtt",
+          "status": "captured",
+          "inMoney": false,
+          "onBreak": false,
+          "version": 1,
+          "entrants": 190,
+          "isBounty": true,
+          "rebuyOpen": false,
+          "satellite": false,
+          "spotsPaid": 29,
+          "finalTable": false,
+          "nearBubble": true,
+          "handForHand": false,
+          "playersLeft": 34,
+          "reentryOpen": false,
+          "currentLevel": 15,
+          "seatsPerTable": 9,
+          "satelliteSeats": 0,
+          "addOnPeriodOpen": false,
+          "isMysteryBounty": true,
+          "registrationOpen": false,
+          "mysteryBountyStage": "pending",
+          "lateRegistrationOpen": false
+        }
+      },
+      "live": {
+        "contextStatus": "complete",
+        "contextIssues": [],
+        "satellite": false,
+        "nearBubble": true,
+        "inMoney": false
+      },
+      "class": "captured"
+    },
+    {
+      "name": "captured, button seat empty",
+      "node": {
+        "dealerSeat": 5,
+        "actorSeat": 7,
+        "bigBlind": 300,
+        "smallBlind": 150,
+        "ante": 0,
+        "anteType": "big_blind",
+        "seats": [
+          [1, 6371, 640, 640, 0, 0, 0],
+          [4, 7552, 0, 0, 0, 0, 1],
+          [6, 29666, 150, 150, 0, 0, 1],
+          [7, 3917, 300, 300, 0, 0, 0],
+          [8, 12462, 0, 0, 0, 0, 1],
+          [9, 8875, 0, 0, 0, 0, 1]
+        ],
+        "tournamentStage": {
+          "ageMs": 4299,
+          "isPko": false,
+          "rules": "tournament-stage-public-v1",
+          "format": "mtt",
+          "status": "captured",
+          "inMoney": false,
+          "onBreak": false,
+          "version": 1,
+          "entrants": 40,
+          "isBounty": false,
+          "rebuyOpen": true,
+          "satellite": false,
+          "spotsPaid": 6,
+          "finalTable": false,
+          "nearBubble": false,
+          "handForHand": false,
+          "playersLeft": 39,
+          "reentryOpen": true,
+          "currentLevel": 2,
+          "seatsPerTable": 9,
+          "satelliteSeats": 0,
+          "addOnPeriodOpen": false,
+          "isMysteryBounty": false,
+          "registrationOpen": true,
+          "mysteryBountyStage": "none",
+          "lateRegistrationOpen": true
+        }
+      },
+      "live": {
+        "contextStatus": "incomplete",
+        "contextIssues": ["TOURNAMENT_CONTEXT_INCOMPLETE", "dead_button_atlas_unsupported"],
+        "satellite": false,
+        "nearBubble": false,
+        "inMoney": false
+      },
+      "class": "captured/empty-button"
+    },
+    {
+      "name": "not captured in the public record, complete in live",
+      "node": {
+        "dealerSeat": 1,
+        "actorSeat": 7,
+        "bigBlind": 3000,
+        "smallBlind": 1500,
+        "ante": 3000,
+        "anteType": "big_blind",
+        "seats": [
+          [1, 28770, 0, 0, 0, 0, 0],
+          [2, 47907, 1500, 1500, 0, 0, 0],
+          [3, 127272, 3000, 6000, 3000, 0, 0],
+          [4, 46254, 0, 0, 0, 0, 1],
+          [5, 40954, 0, 0, 0, 0, 1],
+          [6, 124342, 0, 0, 0, 0, 1],
+          [7, 44324, 0, 0, 0, 0, 0],
+          [9, 67111, 0, 0, 0, 0, 0]
+        ],
+        "tournamentStage": {
+          "issues": ["level_timing_paused"],
+          "reason": "context_incomplete",
+          "status": "unavailable",
+          "version": 1,
+          "provisional": {
+            "rules": "tournament-stage-provisional-v1",
+            "format": "mtt",
+            "entrants": 393,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 59,
+            "playersLeft": 63,
+            "reentryOpen": false,
+            "currentLevel": 15,
+            "satelliteSeats": 0,
+            "registrationOpen": false,
+            "lateRegistrationOpen": false
+          }
+        }
+      },
+      "live": {
+        "contextStatus": "complete",
+        "contextIssues": [],
+        "satellite": false,
+        "nearBubble": true,
+        "inMoney": false
+      },
+      "class": "unavailable"
+    },
+    {
+      "name": "not captured: a satellite whose seats are not final",
+      "node": {
+        "dealerSeat": 1,
+        "actorSeat": 4,
+        "bigBlind": 500,
+        "smallBlind": 250,
+        "ante": 500,
+        "anteType": "big_blind",
+        "seats": [
+          [1, 10576, 0, 0, 0, 0, 1],
+          [3, 4565, 250, 250, 0, 0, 1],
+          [4, 4000, 500, 1000, 500, 0, 0],
+          [5, 5000, 0, 0, 0, 0, 1],
+          [6, 8600, 1100, 1100, 0, 0, 0],
+          [7, 11211, 0, 0, 0, 0, 1],
+          [8, 18379, 0, 0, 0, 0, 1],
+          [9, 18608, 0, 0, 0, 0, 1]
+        ],
+        "tournamentStage": {
+          "issues": ["satellite_award_depth_unavailable"],
+          "reason": "context_incomplete",
+          "status": "unavailable",
+          "version": 1,
+          "provisional": {
+            "rules": "tournament-stage-provisional-v1",
+            "format": "mtt",
+            "entrants": 36,
+            "rebuyOpen": true,
+            "satellite": true,
+            "spotsPaid": 7,
+            "playersLeft": 32,
+            "reentryOpen": true,
+            "currentLevel": 7,
+            "satelliteSeats": 7,
+            "registrationOpen": true,
+            "lateRegistrationOpen": true
+          }
+        }
+      },
+      "live": {
+        "contextStatus": "incomplete",
+        "contextIssues": ["TOURNAMENT_CONTEXT_INCOMPLETE", "satellite_award_depth_unavailable"],
+        "satellite": true,
+        "nearBubble": false,
+        "inMoney": false
+      },
+      "class": "unavailable/satellite"
+    }
+  ]
+}

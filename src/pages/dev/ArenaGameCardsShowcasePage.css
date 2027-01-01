@@ -282,9 +282,9 @@
   align-items: center;
   padding: 0 18px;
   border: 1px solid #38546a;
-  background:
-    url('/assets/club-buttons/wallet-row-shell-e7964bb1791f.webp') center / 100% 100% no-repeat,
-    #030608;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
   color: #c8d1d8;
   font:
     700 11px/1 'Roboto Condensed',

@@ -14,6 +14,15 @@ test('preview preserves legacy gates and reports clean/dirty independently', () 
   });
   const plan = executionPlan({ root, classification: { complete: true, flags: { server: true }, paths: ['supabase/migrations/a.sql'] } });
   assert.equal(plan.mode, 'shadow');
+  assert.equal(plan.readiness.trackedClean, true);
+  writeFileSync(join(root, 'tracked.txt'), 'pending');
+  execFileSync('git', ['-C', root, 'add', 'tracked.txt'], {
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+  });
+  const dirty = executionPlan({ root, classification: { complete: true, flags: {}, paths: [] } });
+  assert.equal(dirty.readiness.trackedClean, false);
+  const adapter = readFileSync(new URL('../../scripts/ci/agent-execution.mjs', import.meta.url), 'utf8');
+  assert.match(adapter, /timeout: args\[0\] === 'status' \? 600_000 : 30_000/);
   assert.equal(executionPlan({ root, classification: { complete: false, flags: { server: true } } }).engineActivationRequired, null);
   assert.equal(plan.checks.find(c => c.id === 'accounting-postgres').selected, true);
   assert.equal(plan.engineActivationRequired, false);
@@ -56,3 +65,26 @@ test('Club Arena consumes exact protected shared source instead of a private imp
   assert.equal(createHash('sha256').update(source).digest('hex'), receipt.sha256);
   assert.equal(typeof inputFingerprint, 'function');
 });
+
+test('push previews keep simulation coverage without walking untracked directories', () => temporary(root => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  const git = (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  writeFileSync(join(root, 'README.md'), 'candidate');
+  git('add', 'README.md');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'change');
+  const head = git('rev-parse', 'HEAD');
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(root, 'git'), '#!/bin/sh\necho "$*" >> calls\nexec "$REAL_GIT" "$@"\n', { mode: 0o755 });
+  const cli = fileURLToPath(new URL('../../scripts/ci/execution-preview.mjs', import.meta.url));
+  const output = execFileSync(process.execPath, [cli, '--push'], {
+    cwd: root, encoding: 'utf8', env: { ...env, REAL_GIT: realGit, PATH: root + ':' + env.PATH,
+      CI_BASE_SHA: base, CI_HEAD_SHA: head, GITHUB_STEP_SUMMARY: '', GITHUB_ACTIONS: 'true' },
+  });
+  assert.doesNotMatch(readFileSync(join(root, 'calls'), 'utf8'), /ls-files .*--others/);
+  assert.match(output, /isolated-simulations/);
+  assert.match(readFileSync(new URL('../../scripts/agent-push.sh', import.meta.url), 'utf8'),
+    /owned node "\$SCRIPT_DIR\/ci\/execution-preview\.mjs" --push/);
+}));

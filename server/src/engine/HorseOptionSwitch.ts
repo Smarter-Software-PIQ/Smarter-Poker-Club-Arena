@@ -926,7 +926,7 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     PREFLOP_HOLD_SOURCE,
     `${PREFLOP_HOLD_REASON}; also measured harm (-0.51 +/- 0.15, manifest section 4)`
   ),
-  nashPushFoldIcm: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // nashPushFoldIcm is NOT held (lifted BY NAME, 2026-12-27; OPTION_SWITCH_PREFLOP_HOLD_LIFTED below).
   // 2026-12-10 PLO lead-17 nlh-icm: it moves the call against a jam and the open jam at pay jumps (preflop ranges)
   holdemTournamentAllInIsPricedOnOpponentPrizeEquity: hold(
     PREFLOP_HOLD_SOURCE,
@@ -1193,74 +1193,74 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   ),
   // 2026-11-21 PLO-OWNER lead-4 (owner rule 8: no rule keyed on person vs Horse; AUDIT-B item 22 + exhaustive
   // origin/main audit, guarded by anOmahaRuleNeverKeysOnPersonVsHorse.law.test.ts): legacy dark Omaha options
-  // that branch on `omahaOpponentKindOf` or opponent `.is_horse` stay locked OFF-ONLY until de-keyed or removed.
+  // that branch on `omahaOpponentKindOf` or opponent `.is_horse` were de-keyed 2026-12-25 and stay locked OFF-ONLY: not graded since.
   // Two of them (`omahaBluffIsPricedAgainstTheTarget`, `omahaFacingBetValueShareIsMeasured`) plus
   // `omahaMultiwayIsPricedInTournaments` also carry the twice-failed PLO4/PLO5 OFF-ONLY ruling (2026-11-21T19:45:40Z).
   omahaBluffShareFromBetRate: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'keys on person vs Horse via omahaOpponentKindOf (HorseOmahaFacingBetEv.ts:225-234): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaPricedPriorsByOpponentKind: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'keys on person vs Horse via omahaOpponentKindOf (HorseOmahaPricedWiring.ts:181, HorseOmahaFacingBetEv.ts:1377): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFlopBetUsesMeasuredFoldShare: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'person-only via omahaOpponentKindOf (HorseOmahaFlopBetMeasuredFoldShare.ts:172): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFlopBetPricesTheRaise: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'person-only via omahaOpponentKindOf (HorseOmahaFlopBetRaiseBranch.ts:107): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFoldModelFittedOnPeople: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'person-only via omahaOpponentKindOf (HorseOmahaFoldModelFittedOnPeople.ts:251): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFlopDefenceIsPriced: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'keys on person vs Horse via omahaOpponentKindOf (HorseOmahaFlopFacingBetEvRule.ts:185, HorseOmahaFlopDefenceTree.ts:185): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFlopVerdictReadsTheBettor: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'keys on person vs Horse via omahaOpponentKindOf (HorseOmahaFlopFacingBetEvRule.ts:149): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaCheckedToBetIsPriced: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21 (AUDIT-B item 22)',
-    'keys on person vs Horse via omahaOpponentKindOf (HorseOmahaCheckedToBet.ts:520): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaBluffIsPricedAgainstTheTarget: Object.freeze({
     status: 'harm' as const,
     reason:
-      'twice-failed PLO4/PLO5 option AND keys on person vs Horse via omahaOpponentKindOf (HorseOmahaBluffPricedAgainstTheTarget.ts:388,448): locked OFF-ONLY',
+      'twice-failed PLO4/PLO5 option; one price for every opponent since 2026-12-25, not graded since: locked OFF-ONLY',
     source:
       'PLO-OWNER lead-4 ruling 2026-11-21T19:45:40Z (twice-failed PLO4/PLO5 OFF-ONLY) + owner rule 8 (AUDIT-B item 22)',
   }),
   omahaFacingBetValueShareIsMeasured: Object.freeze({
     status: 'harm' as const,
     reason:
-      'twice-failed PLO4/PLO5 option AND keys on person vs Horse via omahaOpponentKindOf (HorseLogic.ts:13188,13377): locked OFF-ONLY',
+      'twice-failed PLO4/PLO5 option; one price for every opponent since 2026-12-25, not graded since: locked OFF-ONLY',
     source:
       'PLO-OWNER lead-4 ruling 2026-11-21T19:45:40Z (twice-failed PLO4/PLO5 OFF-ONLY) + owner rule 8',
   }),
   omahaPairedBoardRiverIsPriced: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21',
-    'person-only via omahaOpponentKindOf (HorseLogic.ts:13350): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFacingBetValueIsRangeRelative: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21',
-    'person-only via omahaOpponentKindOf (HorseLogic.ts:13400): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaFacingBetIsPricedByEquity: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21',
-    'person-only via bettor.is_horse !== false (HorseOmahaFacingBetEquity.ts:262): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaMultiwayCheckedToBetIsPriced: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21',
-    'keys on person vs Horse via p.is_horse === true (HorseOmahaMultiwayDiscipline.ts:913,1048,1076,1080): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaSmallBetIsPriced: hold(
     'owner rule 8 (no rule keyed on person vs Horse); PLO-OWNER lead-4 2026-11-21',
-    'keys on person vs Horse via scope.opponent.is_horse === true (HorseOmahaSmallBet.ts:197,271): locked OFF-ONLY'
+    'chose by person v Horse until 2026-12-25; one price for every opponent since, not graded: locked OFF-ONLY'
   ),
   omahaMultiwayIsPricedInTournaments: Object.freeze({
     status: 'harm' as const,
@@ -1346,6 +1346,10 @@ export interface OptionSwitchPreflopHoldLift {
  * rule-2 size or flats, instead of by a strength-jitter and size draw (it changes a 4-bet range). Lifted for this name
  * alone by PLO-OWNER lead-15 on 2026-12-05 under the owner's order of 2026-12-03 18:16 America/Chicago, quoted in the
  * entry. The lift makes the switch accept `on` and `off`; it turns nothing on.
+ * nashPushFoldIcm (default OFF): the folded-to all in at 15 bb or less and the call of a lone first-in all in at 20 bb
+ * effective or less read the prize money where a pay jump is live. Lifted for this name by PLO-OWNER lead-27 on the
+ * owner's ruling of 2026-12-27 00:01 Chicago that all approvals are the lane lead's, quoted in the entry. The lift
+ * makes the switch accept `on` and `off`; it turns nothing on: only its evidence does.
  */
 export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
   Record<string, OptionSwitchPreflopHoldLift>
@@ -1377,6 +1381,13 @@ export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
     file: 'plo-lead7-01TLQer8/LEAD14-STATE.md',
     sha256: '29ebca6b18f02daf74c9a6f06f64e3cbef57d0a12d5089a9bfd1de98beed21b6',
     readAt: '2026-12-05T23:27:31Z (76,070 bytes; append-only, the digest moves as the file grows)',
+  }),
+  nashPushFoldIcm: Object.freeze({
+    source:
+      'hold lifted by lead-27 on the owner\'s ruling of Dec 27 2026 that all approvals are the lane lead\'s; turned on only by its evidence. Owner 2026-12-27 00:01 Chicago: "THESE ARE ALL AND HAVE ALWAYS BEEN 100% ON YOU". Lift for nashPushFoldIcm by name, alone',
+    file: 'plo-lead16-01BNteGa/LEAD16-STATE.md',
+    sha256: '0474465df253758fafed960c682fa3d7764230fd7267bfe5408a2ac53177f839',
+    readAt: '2026-12-27T06:10:25Z (647,041 bytes; append-only, the digest moves as the file grows)',
   }),
 });
 /** The names whose off-only entry is the owner preflop range hold (used by the lift law test). */

@@ -4,8 +4,29 @@ import { resolve } from 'node:path';
 // Portable implementation is byte-identical to the Hub's source, recorded in
 // the delivery checkpoint. These tests exercise the native Arena consumer.
 import {
+  OFFICIAL_MESSENGER_IDS,
+  SMARTER_POKER_OFFICIAL_ID,
+  SMARTER_POKER_SUPPORT_ID,
   dockAccount,
   dockProfilePath,
+  clearReliabilityIncidentClientCache,
+  classifyOfficialThreadMessage,
+  formatBatchOfficialHandoff,
+  formatBugReportHandoff,
+  groupOfficialAlertStorms,
+  isOfficialBroadcastAccount,
+  isOfficialMessengerAccount,
+  normalizeOfficialBugBurstPage,
+  officialBugReportControls,
+  officialConversationPreview,
+  parseOfficialBugReport,
+  publishReliabilityIncidentTriage,
+  readReliabilityIncidentOnce,
+  reliabilityIncidentBadge,
+  reliabilityIncidentControls,
+  resolveBugReportCodeTargets,
+  shouldElevateOfficialConversation,
+  subscribeReliabilityIncidentUpdates,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -178,13 +199,296 @@ it('routes a managed alias only for the verified viewer and matching account', (
   const dm = {
     pokerAlias: 'Ace',
     otherUser: { id: id(4), username: 'Ace' },
-    kingsManager: { viewerId: id(1), playerId: id(4) },
   };
-  expect(dockAccount(dm, id(1))).toHaveProperty(
-    'adminPath',
-    '/hub/club-arena/clubs/kings-club/members/' + id(4)
+  const at = (row: object, viewer = id(1), club: object | null = chosen) =>
+    dockAccount(row, viewer, undefined, club);
+  const chosen = { viewerId: id(1), playerId: id(4), clubId: id(21) };
+  expect(at(dm)).toHaveProperty('adminPath', `/hub/club-arena/clubs/${id(21)}/members/${id(4)}`);
+  expect(at(dm, id(1), { ...chosen, clubId: id(22) }).adminPath).toContain(id(22));
+  expect(at(dm, id(1), null)).not.toHaveProperty('adminPath');
+  expect(at(dm, id(2))).not.toHaveProperty('adminPath');
+  expect(at({ ...dm, is_group: true })).not.toHaveProperty('adminPath');
+  expect(at({ ...dm, otherUser: { id: id(5) } })).not.toHaveProperty('adminPath');
+  // World Hub's old flag for one club opens nothing.
+  const flagged = { ...dm, kingsManager: { viewerId: id(1), playerId: id(4) } };
+  expect(at(flagged, id(1), null)).not.toHaveProperty('adminPath');
+});
+
+it('excludes official Smarter.Poker platform accounts from Kings Club admin paths and relationship clutter, and guards mobile dock scrolling', () => {
+  expect(OFFICIAL_MESSENGER_IDS).toContain('2d1cd6c3-5700-4af9-a271-d4863fdab20d');
+  expect(OFFICIAL_MESSENGER_IDS).toContain('7f5b582a-b07e-40c6-81cc-35fbfd74b885');
+
+  for (const officialId of OFFICIAL_MESSENGER_IDS) {
+    const officialDm = {
+      id: id(90),
+      pokerAlias: 'smarterpoker',
+      otherUser: {
+        id: officialId,
+        username: 'smarterpoker',
+        display_name: 'Smarter.Poker Official',
+      },
+    };
+    expect(isOfficialMessengerAccount(officialDm)).toBe(true);
+    const chosen = { viewerId: id(1), playerId: officialId, clubId: id(21) };
+    expect(dockAccount(officialDm, id(1), undefined, chosen)).not.toHaveProperty('adminPath');
+  }
+
+  expect(
+    isOfficialMessengerAccount({
+      id: id(91),
+      pokerAlias: 'RiverShark',
+      otherUser: { id: id(4), username: 'RiverShark' },
+    })
+  ).toBe(false);
+
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  const chatSource = read('src/components/messenger/dock/MessengerChat.jsx');
+  const cssSource = read('src/components/messenger/dock/MessengerDock.css');
+
+  expect(chatSource).toContain('const official = isOfficialMessengerAccount(conversation);');
+  expect(chatSource).toContain('!official && conversation.relationshipTags?.length > 0');
+  expect(chatSource).toContain(
+    'lastRow.getBoundingClientRect().height > scroll.current.clientHeight * 0.75'
   );
-  expect(dockAccount(dm, id(2))).not.toHaveProperty('adminPath');
-  expect(dockAccount({ ...dm, is_group: true }, id(1))).not.toHaveProperty('adminPath');
-  expect(dockAccount({ ...dm, otherUser: { id: id(5) } }, id(1))).not.toHaveProperty('adminPath');
+
+  expect(cssSource).toMatch(
+    /\.messenger-dock\s+\.dock-conversation\s+strong:has\(a\)\s*\{[\s\S]*?white-space:\s*nowrap;/
+  );
+  expect(cssSource).toMatch(
+    /\.dock-chat-person\s+small\s*\{[\s\S]*?white-space:\s*nowrap;[\s\S]*?text-overflow:\s*ellipsis;/
+  );
+  expect(cssSource).toMatch(
+    /\.dock-chat-messages\s*\{[\s\S]*?-webkit-overflow-scrolling:\s*touch;[\s\S]*?touch-action:\s*pan-y;/
+  );
+});
+
+it('separates Smarter.Poker Official read-only broadcaster from Support, parses structured alerts and bug reports, and wires dock parity with zero hover rules', () => {
+  expect(
+    isOfficialBroadcastAccount({
+      id: id(92),
+      otherUser: { id: SMARTER_POKER_OFFICIAL_ID, username: 'smarterpoker' },
+    })
+  ).toBe(true);
+  expect(
+    isOfficialBroadcastAccount({
+      id: id(93),
+      otherUser: { id: SMARTER_POKER_SUPPORT_ID, username: 'support' },
+    })
+  ).toBe(false);
+
+  expect(
+    officialConversationPreview(
+      'AI AGENT NEEDED\nSeverity: critical\nTitle: Engine Cutover Certificate Missing'
+    )
+  ).toEqual({
+    badge: 'CRITICAL',
+    tone: 'critical',
+    text: 'Engine Cutover Certificate Missing',
+  });
+  expect(
+    officialConversationPreview(
+      'Bug Report [HIGH]\nSubject: Seat 5 Bet Slider Clipped\nReference: CA-99887766'
+    )
+  ).toEqual({
+    badge: 'BUG',
+    tone: 'critical',
+    text: 'Seat 5 Bet Slider Clipped',
+  });
+
+  const ticketUuid = 'a656c500-b763-49d4-bcca-55638b339bf8';
+  const bugMessage = {
+    id: id(94),
+    sender_id: SMARTER_POKER_OFFICIAL_ID,
+    content: [
+      'Bug Report [HIGH]',
+      'Subject: Seat 5 Bet Slider Clipped',
+      'Reference: CA-99887766',
+      'Reporter: River Shark (@rivershark)',
+      'Priority: High',
+      'Page: /table/9',
+      '',
+      'Slider clips at 375x667.',
+      '',
+      'Route: /hub/club-arena/table/9',
+      'Build: d9e8766fae55',
+      'Viewport: 375x667 @2x',
+      '',
+      'Open Ticket Queue: https://smarter.poker/admin?tab=players',
+      `Record: user_feedback ${ticketUuid}`,
+      'Reporter Profile: https://smarter.poker/hub/user/rivershark',
+    ].join('\n'),
+  };
+
+  expect(officialBugReportControls(bugMessage)).toEqual({ queueHref: '/admin?tab=players' });
+  expect(officialBugReportControls({ ...bugMessage, sender_id: id(4) })).toBeNull();
+  const parsed = parseOfficialBugReport(bugMessage);
+  expect(parsed?.subject).toBe('Seat 5 Bet Slider Clipped');
+  expect(parsed?.page).toBe('/hub/club-arena/table/9');
+  expect(parsed?.buildSha).toBe('d9e8766fae55');
+  expect(parsed?.viewport).toBe('375x667 @2x');
+  expect(parsed?.description).toBe('Slider clips at 375x667.');
+
+  const handoff = formatBugReportHandoff(bugMessage);
+  expect(handoff).toContain('SMARTER.POKER BUG REPORT AI HANDOFF');
+  expect(handoff).toContain('Owning Repository: Smarter-Poker-Club-Arena');
+  expect(handoff).toContain('Client Build: d9e8766fae55');
+  expect(handoff).not.toContain('\u2014');
+
+  expect(
+    reliabilityIncidentControls({
+      id: id(95),
+      sender_id: SMARTER_POKER_OFFICIAL_ID,
+      content: 'AI AGENT NEEDED\nBody',
+      media_metadata: { kind: 'reliability_incident', incident_id: ticketUuid },
+    })
+  ).toEqual({
+    incidentId: ticketUuid,
+    href: `/hub/reliability/incidents/${ticketUuid}`,
+  });
+  expect(
+    reliabilityIncidentBadge({
+      state: 'ready',
+      incident: { status: 'resolved', lastResolvedAt: '2026-12-26T20:00:00Z' },
+    })
+  ).toEqual({
+    state: 'resolved',
+    label: 'Resolved',
+    resolvedAt: '2026-12-26T20:00:00Z',
+  });
+
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  const chatSource = read('src/components/messenger/dock/MessengerChat.jsx');
+  const dockSource = read('src/components/messenger/dock/MessengerDock.jsx');
+  const cssSource = read('src/components/messenger/dock/MessengerDock.css');
+
+  expect(chatSource).toContain('DockOfficialCard');
+  expect(chatSource).toContain('data-testid="dock-official-readonly"');
+  expect(chatSource).toContain('Copy AI Handoff');
+  expect(chatSource).toContain('Message Support');
+  expect(chatSource).toContain('New Alert Below');
+  expect(chatSource).toContain('sp:messenger-read-updated');
+  expect(dockSource).toContain('officialConversationPreview');
+  expect(cssSource).not.toMatch(/:hover\b/);
+  expect(cssSource).toMatch(
+    /\.dock-official-message\s+\.dock-message-bubble[\s\S]*?user-select:\s*text;/
+  );
+});
+
+it('Phase 3: coalesces N->1 incident status probes, folds same-page bug bursts, elevates unread CRITICAL alerts, maps route code targets, and wires full dock triage parity', async () => {
+  expect(
+    shouldElevateOfficialConversation({
+      id: id(101),
+      otherUser: { id: SMARTER_POKER_OFFICIAL_ID, username: 'smarterpoker' },
+      unreadCount: 1,
+      lastMessage: 'AI AGENT NEEDED\nSeverity: critical\nTitle: Engine Health Lag',
+    })
+  ).toBe(true);
+  expect(
+    shouldElevateOfficialConversation({
+      id: id(101),
+      otherUser: { id: SMARTER_POKER_OFFICIAL_ID, username: 'smarterpoker' },
+      unreadCount: 0,
+      lastMessage: 'AI AGENT NEEDED\nSeverity: critical\nTitle: Engine Health Lag',
+    })
+  ).toBe(false);
+
+  clearReliabilityIncidentClientCache();
+  let rpcCount = 0;
+  const nonOwnerClient = {
+    rpc: async () => {
+      rpcCount += 1;
+      return { data: null, error: { code: '42501', message: 'not_authorized' } };
+    },
+  };
+  const results = await Promise.all(
+    [1, 2, 3, 4, 5].map((n) => readReliabilityIncidentOnce(nonOwnerClient, id(200 + n)))
+  );
+  expect(rpcCount).toBe(1);
+  expect(results.every((r) => r.state === 'not_authorized')).toBe(true);
+
+  const triagedId = id(301);
+  const events: Array<[string, string]> = [];
+  const off = subscribeReliabilityIncidentUpdates(
+    (evt: { incidentId: string; triageState: string }) => {
+      events.push([evt.incidentId, evt.triageState]);
+    }
+  );
+  publishReliabilityIncidentTriage(triagedId, 'claimed');
+  off();
+  expect(events).toEqual([[triagedId, 'claimed']]);
+  expect(
+    reliabilityIncidentBadge({ state: 'ready', incident: { id: triagedId, status: 'open' } }, null)
+  ).toEqual({
+    state: 'claimed',
+    label: 'Claimed',
+    resolvedAt: null,
+  });
+  expect(
+    reliabilityIncidentBadge(
+      { state: 'not_authorized', incident: null },
+      { owner_triage_status: 'resolved', owner_triaged_at: '2026-12-27T02:00:00Z' }
+    )
+  ).toEqual({
+    state: 'resolved',
+    label: 'Resolved',
+    resolvedAt: '2026-12-27T02:00:00Z',
+  });
+  clearReliabilityIncidentClientCache();
+
+  expect(normalizeOfficialBugBurstPage('/hub/club-arena/table/42?seat=5')).toBe(
+    '/hub/club-arena/table/:id'
+  );
+  const makeBug = (n: number, tableId: number) => ({
+    id: id(400 + n),
+    sender_id: SMARTER_POKER_OFFICIAL_ID,
+    content: [
+      'Bug Report [HIGH]',
+      `Subject: Action Buttons Frozen #${n}`,
+      `Reference: CA-0000000${n}`,
+      'Priority: High',
+      `Page: /table/${tableId}`,
+      '',
+      `Freeze #${n}.`,
+      '',
+      `Route: /hub/club-arena/table/${tableId}`,
+      'Build: b77b0ae69465',
+      'Viewport: 390x844 @3x',
+      'Breadcrumbs: 02:10:00 WS_RECONNECTING | 02:10:03 ERROR TablePage Timeout',
+      '',
+      `Record: user_feedback ${id(500 + n)}`,
+    ].join('\n'),
+  });
+  const bugA = makeBug(1, 10);
+  const bugB = makeBug(2, 20);
+  expect(classifyOfficialThreadMessage(bugA)).toBe('bug_report');
+  const bursts = groupOfficialAlertStorms([bugA, bugB]);
+  expect(bursts).toHaveLength(1);
+  expect(bursts[0].groupKind).toBe('bug_burst');
+  expect(bursts[0].latest.id).toBe(bugB.id);
+  expect(bursts[0].earlier.map((m: { id: string }) => m.id)).toEqual([bugA.id]);
+
+  expect(parseOfficialBugReport(bugB)?.breadcrumbs).toBe(
+    '02:10:00 WS_RECONNECTING | 02:10:03 ERROR TablePage Timeout'
+  );
+  expect(resolveBugReportCodeTargets('/hub/club-arena/table/20', true).files).toContain(
+    'src/pages/TablePage.tsx'
+  );
+  const swarmBrief = formatBatchOfficialHandoff([bugB]);
+  expect(swarmBrief).toContain('SMARTER.POKER MULTI-ISSUE AI SWARM BRIEF\nOpen Items: 1');
+  expect(swarmBrief).toContain('Action Buttons Frozen #2');
+  expect(swarmBrief).not.toContain('\u2014');
+
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  const chatSource = read('src/components/messenger/dock/MessengerChat.jsx');
+  const dockSource = read('src/components/messenger/dock/MessengerDock.jsx');
+  const cssSource = read('src/components/messenger/dock/MessengerDock.css');
+
+  expect(chatSource).toContain('data-testid="dock-official-triage-bar"');
+  expect(chatSource).toContain('Resolve & Notify');
+  expect(chatSource).toContain('Copy Open');
+  expect(chatSource).toContain('reconcileMessengerMessage');
+  expect(chatSource).toContain('renderDockBodyWithLinks');
+  expect(dockSource).toContain('shouldElevateOfficialConversation');
+  expect(cssSource).toContain('.dock-message-link');
+  expect(cssSource).not.toMatch(/:hover\b/);
 });

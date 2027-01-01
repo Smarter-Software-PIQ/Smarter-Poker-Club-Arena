@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHuBbDefence.ts",
+  "rules": {
+    "HU_BB_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one",
+    "HU_BB_UNREAD_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one",
+    "HU_LIMP_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one",
+    "HU_OPENER_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

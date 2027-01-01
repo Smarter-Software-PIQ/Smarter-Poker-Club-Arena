@@ -32,6 +32,13 @@ const body = (sql: string) =>
   sql.slice(sql.indexOf(RUN), sql.indexOf('$function$;', sql.indexOf(RUN)) + '$function$;'.length);
 const BEFORE = body(migration('_signup_promo_chips_granted_at_signup_through_promotion_only.sql'));
 const AFTER = migration('_the_welcome_back_push_counts_as_the_days_one_promo_message.sql');
+const MORNING = migration('_the_welcome_back_bell_waits_for_morning.sql');
+/** The function in force, on a Chicago clock that reads the given hour. */
+const at = (hour: number) => {
+  const zone = "AT TIME ZONE 'America/Chicago'";
+  if (MORNING.split(zone).length !== 2) throw new Error('one hour check expected');
+  return MORNING.replace(zone, `AT TIME ZONE interval '${hour - new Date().getUTCHours()} hours'`);
+};
 const WORLD_HUB = readFileSync(
   resolve(__dirname, 'fixtures/one-promo-message-a-day/world-hub.sql'),
   'utf8'
@@ -120,11 +127,12 @@ describe("the welcome back push and the day's one promo message", () => {
 
   it("the fixture is production's own limit", () => {
     const md5 = (f: string) => psql(`SELECT md5(pg_get_functiondef('public.${f}'::regprocedure));`);
-    expect(md5('fn_promo_told_today(uuid,uuid)')).toBe('99b8eba073a0268f4ff5170b15e23689');
+    expect(md5('fn_promo_told_today(uuid,uuid)')).toBe('06fa5415ed446cd346c52f2fde658de0');
     expect(md5('fn_promo_message_claim(uuid,text,text,text,boolean,uuid)')).toBe(
-      'f0f94affaee4a1047983fe140b856690'
+      '75d3a09af2e1dd884e248d5fb7198907'
     );
     expect(md5('fn_promo_message_finish(uuid,text,text)')).toBe('94d82327903e2874ef71f583dd79e23c');
+    expect(md5('fn_promo_texts_used_up(uuid,uuid)')).toBe('0e07823d8568dbf211815d47203499a4');
   });
 
   it('the function production held pushed to a player told an hour before', () => {
@@ -138,6 +146,18 @@ describe("the welcome back push and the day's one promo message", () => {
     beforeAll(() => {
       psql(BEFORE);
       psql(AFTER);
+      psql(at(12));
+    });
+
+    it('waits for morning: at 3 AM nobody is told or marked, and by 9 AM he is', () => {
+      for (const night of [3, 20]) {
+        psql(at(night));
+        expect(run().play_nudge_count).toBe(0);
+      }
+      expect(psql('SELECT count(*) FROM public.low_chip_notices;')).toBe('0');
+      psql(at(9));
+      expect(run().play_nudge_count).toBe(1);
+      psql(at(12));
     });
 
     it('holds the push on a day the player was told, marks nothing, and sends it the next day', () => {
@@ -148,6 +168,12 @@ describe("the welcome back push and the day's one promo message", () => {
         psql('SELECT play_nudge_notified_at IS NULL FROM public.sp_signup_welcome_back_awards;')
       ).toBe('t');
       psql("UPDATE public.low_chip_notices SET created_at = now() - interval '25 hours';");
+      expect(run().play_nudge_count).toBe(1);
+      expect(pushes()).toBe('1');
+    });
+
+    it('goes out on the day his chips arrived: news does not take the day', () => {
+      told('welcome_back_chips', 1);
       expect(run().play_nudge_count).toBe(1);
       expect(pushes()).toBe('1');
     });

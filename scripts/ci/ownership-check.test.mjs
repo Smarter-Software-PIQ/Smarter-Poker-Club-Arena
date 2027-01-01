@@ -18,6 +18,7 @@ import {
   alertOwnerLane,
   declaredAlerts,
   declaredIncidentClass,
+  declaredIncidents,
   declaredClaims,
   declaredTakeovers,
   claimsTouched,
@@ -347,4 +348,25 @@ test('a claim that covers nothing or gives no reason is refused', () => {
   assert.throws(bad({ x: { paths: [], functions: ['a'] } }), /must say why/);
   assert.throws(bad({ x: { why: 'w', paths: [], functions: [] } }), /covers nothing/);
   assert.throws(bad({ x: { why: 'w' } }), /needs paths and functions/);
+});
+
+// ------------------------------------------------ one owner per incident key
+test('Incident: names the claimed key, and Incident class: is not a key', () => {
+  assert.deepEqual(declaredIncidents('Lane: x\nIncident: `migration-20261224043000-stuck`\n'), ['migration-20261224043000-stuck']);
+  assert.deepEqual(declaredIncidents('**Incident key:** a-first-key, a-second-key'), ['a-first-key', 'a-second-key']);
+  assert.deepEqual(declaredIncidents('Incident class: security_access'), []);
+  assert.deepEqual(declaredIncidents('Incident: the queue stopped on Tuesday'), []);
+});
+
+test('the later of two open pull requests for one incident is refused and told who holds it', () => {
+  const body = 'Lane: migration-install\nIncident: migration-20261224043000-stuck';
+  const rival = { number: 10, title: 'the first fix', functions: [], incidents: ['migration-20261224043000-stuck'], takesOver: [], active: true };
+  const at = (extra) => evaluate({ map, files: [{ path: 'docs/x.md' }], functions: [], body, number: 20, otherPrs: [rival], ...extra });
+  const second = at({});
+  assert.equal(second.blocked, true);
+  assert.match(second.findings.find((f) => f.kind === 'claimed-incident').message, /#10 \(the first fix\)/);
+  assert.equal(at({ number: 5 }).blocked, false, 'the earlier one goes on');
+  assert.equal(at({ otherPrs: [{ ...rival, active: false }] }).blocked, false, 'an abandoned one stops blocking');
+  assert.equal(at({ body: `${body}\nTakes over: #10` }).blocked, false, 'agreed between the two');
+  assert.equal(at({ otherPrs: [{ ...rival, incidents: ['another-problem'] }] }).blocked, false);
 });

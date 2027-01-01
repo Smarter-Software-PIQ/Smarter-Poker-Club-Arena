@@ -1,6 +1,6 @@
 .vip-activity-history {
   --activity-blue: #45adff;
-  --activity-gold: #ffd700;
+  --activity-gold: #f4f8ff;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -45,9 +45,10 @@
   min-height: 120px;
   padding: 22px 44px;
   border: 12px solid transparent;
-  border-image: url('/assets/club-buttons/club-nav-shell.webp') 88 150 fill / 12px stretch;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
   color: #bed5df;
-  background: transparent;
+  background: #03131d;
   text-align: center;
 }
 
@@ -65,7 +66,7 @@
   padding: 0 19px;
   border: 0;
   border-radius: 0;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png');
+  --rewards-control-image: linear-gradient(155deg, #103a68, #051935 70%);
   color: #dcecf3;
   cursor: pointer;
   font-family: var(--club-font-number, 'Roboto Condensed', 'Arial Narrow', sans-serif);
@@ -101,8 +102,9 @@
 .vip-activity-history .summary-card,
 .vip-activity-history .month-card {
   border: 12px solid transparent;
-  border-image: url('/assets/club-buttons/club-utility-shell.webp') 130 fill / 12px stretch;
-  background: transparent;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
+  background: #03131d;
 }
 
 .vip-activity-history .summary-card {
@@ -156,7 +158,7 @@
 
 .vip-activity-history .filter-tab.active {
   color: #f4f7fb;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png');
+  --rewards-control-image: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 
 .vip-activity-history .filter-count {
@@ -187,10 +189,10 @@
   min-height: 92px;
   padding: 7px 7px 7px 2px;
   border-style: solid;
-  border-width: 10px 48px 10px 58px;
-  border-image: url('/assets/club-buttons/wallet-row-shell.png') 48 260 48 255 fill / 10px 48px 10px
-    58px stretch;
-  background: transparent;
+  border-width: 10px;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
+  background: #03131d;
   animation: vipActivityReveal 0.3s ease-out both;
   animation-delay: var(--reveal-delay, 0s);
 }
@@ -206,7 +208,6 @@
   }
 }
 
-/* wallet-row-shell already paints this icon well. */
 .vip-activity-history .timeline-marker {
   display: grid;
   place-items: center;
@@ -355,8 +356,7 @@
 
   .vip-activity-history .timeline-item {
     grid-template-columns: 38px minmax(0, 1fr);
-    border-width: 9px 34px 9px 45px;
-    border-image-width: 9px 34px 9px 45px;
+    border-width: 8px;
   }
 
   .vip-activity-history .timeline-content {
@@ -397,14 +397,6 @@
   inset: 0;
   pointer-events: none;
   background: var(--rewards-control-image) center / 100% 100% no-repeat;
-  clip-path: polygon(
-    7.2% 4.4%,
-    92.8% 4.4%,
-    99.5% 23.7%,
-    99.5% 83.3%,
-    93.1% 99.1%,
-    6.9% 99.1%,
-    0.5% 83.3%,
-    0.5% 24.6%
-  );
+  clip-path: inset(0 round 8px);
+  box-shadow: inset 0 0 0 2px #a3b2be;
 }

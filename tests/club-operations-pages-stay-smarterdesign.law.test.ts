@@ -6,7 +6,7 @@
  * "THAT IS NOT THE #SMARTERDESIGN. WTF?!" and "DO NOT USE THOSE BULKY FRAMES,
  * THATS THE OLD STYLE". The rebuild shipped in PR #12262. This law keeps it from
  * sliding back: each page renders on the arena workspace with the shared mast,
- * none of them brings back the painted plates, and the rail keeps its gold
+ * none of them brings back the painted plates, and the rail keeps its light blue
  * numbers instead of the banned brown badge box.
  *
  * Adding a page to Club Operations? Add it to PAGES. The standard is
@@ -86,6 +86,21 @@ describe('the Club Operations pages stay in #SmarterDesign', () => {
       });
     });
   }
+
+  it('club indicators and chart labels use ice blue or silver', () => {
+    for (const file of [
+      'src/pages/ClubsPage.module.css',
+      'src/components/club/ClubControlActions.css',
+      'src/pages/club/ClubDashboard.module.css',
+      'src/components/club/DiamondOpsKit.css',
+      'src/pages/TournamentPageArena.css',
+      'src/components/club/ClubActivityChart.tsx',
+    ]) {
+      const source = read(file);
+      expect(source, file).not.toMatch(/#ffd700/i);
+      expect(source, file).toMatch(/#(?:86daff|d5e5f3)/i);
+    }
+  });
 
   it('the rail counts in light blue, never gold and never the brown badge box', () => {
     const css = read('src/components/navigation/ClubOperationsRail.module.css');

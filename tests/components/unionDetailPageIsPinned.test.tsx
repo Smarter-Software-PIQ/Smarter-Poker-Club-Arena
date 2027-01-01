@@ -77,7 +77,7 @@ vi.mock('../../src/hooks/useTournamentScheduleList', () => ({
     schedules: fixture.schedules,
     loading: false,
     error: null,
-    updateActive: () => {},
+    updateRow: () => {},
   }),
 }));
 vi.mock('../../src/components/common/Toast', () => ({
@@ -701,13 +701,13 @@ describe('the Union Command page prints the same figures, words and controls', (
         data: null,
         error: { code: '55000', message: 'mtt_week_review_required' },
       } as never);
-      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Turn On Nightly Turbo' }));
       await flush();
       expect(refusal).toHaveBeenCalledWith(
         expect.stringMatching(/Tournament Branding Studio.*Duplicate Weekly Schedule/)
       );
       expect(success).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: 'Reactivate' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Turn On Nightly Turbo' })).toBeTruthy();
     } finally {
       refusal.mockRestore();
       success.mockRestore();
@@ -724,11 +724,13 @@ describe('the Union Command page prints the same figures, words and controls', (
           "a||Table Management|",
           "a||View Details|",
           "button|button|Create Game|",
+          "button|button|Edit Nightly Turbo|",
           "button|button|Reload Library|",
           "button|button|Reload Permissions|",
+          "button|button|Rename Nightly Turbo|",
+          "button|button|Turn Off Nightly Turbo|",
           "button||+ Create XMTT|",
           "button||Clubs|",
-          "button||Deactivate|",
           "button||Financials|",
           "button||Overview|",
           "button||Settings|",
@@ -766,8 +768,12 @@ describe('the Union Command page prints the same figures, words and controls', (
           "dl||Midway Union Live Summary",
           "p|status|",
           "p|status|",
+          "section||Recurring Tournaments",
+          "button||Edit Nightly Turbo",
+          "button||Rename Nightly Turbo",
+          "button||Turn Off Nightly Turbo",
         ],
-        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Permissions And History | Tournament Branding Studio | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Artwork · | Automatic | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
+        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Permissions And History | Tournament Branding Studio | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Tournaments | Turning One Off Stops New Events. You Can Then Remove The Events Nobody Has Entered. | Nightly Turbo | On | Every Day At <time>erica/Chicago | Artwork · | Automatic | Daily Board | Off | Mon At <time> UTC | Fixed Daily Board",
       }
     `);
   });

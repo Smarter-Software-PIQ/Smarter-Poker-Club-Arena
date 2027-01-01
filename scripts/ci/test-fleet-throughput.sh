@@ -27,6 +27,9 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # fires SeatOperationNearTimeout.
 # table-count-follows-the-schedule.test.yml (2026-12-23) proves a big event that
 # ends at its daily hour does not page as a lost shard and a real drop still does.
+# Since 2027-01-01 it also replays two nights of production's own counts (5 tables to
+# 2 stays quiet), proves a small floor that dies is heard by HorseFleetCollapsed and one
+# that loses four in five tables by this alert after 40 minutes.
 # release-gate-daily-window.test.yml (2026-12-24) proves the release gate alarm
 # stays quiet between daily openings and fires when a whole day is missed.
 # cash-pass-after-a-break.test.yml (2026-12-25) proves a cash pass lost right
@@ -37,21 +40,52 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # missing-domain alarm fires on the every-cash-showdown-hand shape and on a
 # partial share, and stays quiet on a healthy fleet, below its 50-hand floor
 # and on the exempt unsupported-variant reason.
-docker run --rm --network none --read-only \
-  --tmpfs /tmp:rw,noexec,nosuid,size=32m --memory 256m --cpus 1 \
-  -v "$repo_root:/work:ro" --workdir /work/tests/monitoring \
-  --entrypoint /bin/promtool \
-  quay.io/prometheus/prometheus@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3 \
-  test rules fleet-throughput.test.yml break-does-not-silence-its-own-alarms.test.yml \
-    fleet-relative-throughput.test.yml lightning-abandoned-and-engine-memory.test.yml \
-    mtt-started-late.test.yml engine-release-owner.test.yml database-replies-lost.test.yml \
-    reliability-controller-health.test.yml hand-memory-domain-missing.test.yml \
-    event-db-bulkhead.test.yml engine-main-event-loop-lag.test.yml \
-    designed-cash-closed-window.test.yml pager-delivery-failing.test.yml \
-    name-and-certificate-expiry.test.yml \
-    monitoring-host-isolation.test.yml \
-    seat-operation-latency.test.yml table-count-follows-the-schedule.test.yml \
-    release-gate-daily-window.test.yml cash-pass-after-a-break.test.yml
+# owner-alert-normal-states.test.yml (2026-12-31, owner list) proves every
+# alert that can reach the owner stays silent on a quiet floor and through the
+# scheduled break and its restart, and still fires for its own fault.
+#
+# engine-main-thread-full.test.yml (2027-01-01) replays December 31 minute by
+# minute: the full main thread is heard at 8:42 PM, and December 27, the busiest
+# evening with no late cash hands, stays quiet.
+#
+# One processor each, as many files at once as the machine has (2026-12-26): one
+# file takes seven of the eleven minutes they took in a line. xargs fails when
+# any file does.
+rule_tests=(
+  fleet-throughput.test.yml
+  break-does-not-silence-its-own-alarms.test.yml
+  fleet-relative-throughput.test.yml
+  lightning-abandoned-and-engine-memory.test.yml
+  mtt-started-late.test.yml
+  engine-release-owner.test.yml
+  database-replies-lost.test.yml
+  reliability-controller-health.test.yml
+  hand-memory-domain-missing.test.yml
+  event-db-bulkhead.test.yml
+  engine-main-event-loop-lag.test.yml
+  designed-cash-closed-window.test.yml
+  pager-delivery-failing.test.yml
+  name-and-certificate-expiry.test.yml
+  monitoring-host-isolation.test.yml
+  seat-operation-latency.test.yml
+  table-count-follows-the-schedule.test.yml
+  release-gate-daily-window.test.yml
+  cash-pass-after-a-break.test.yml
+  next-hand-gap.test.yml
+  owner-alert-normal-states.test.yml
+  engine-main-thread-full.test.yml
+)
+rule_test() {
+  docker run --rm --network none --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,size=32m --memory 256m --cpus 1 \
+    -v "$1:/work:ro" --workdir /work/tests/monitoring \
+    --entrypoint /bin/promtool \
+    quay.io/prometheus/prometheus@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3 \
+    test rules "$2" || { echo "::error::alert rule test failed: $2"; return 1; }
+}
+export -f rule_test
+printf '%s\0' "${rule_tests[@]}" |
+  xargs -0 -n 1 -P "$(nproc)" bash -c 'rule_test "$0" "$1"' "$repo_root"
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
 # incident f1b14fca): below, at and above the ladder envelope, recovery, the

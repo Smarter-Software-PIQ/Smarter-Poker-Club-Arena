@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { classifyMigration } from './recording-only.mjs';
 import { replacesMd5Pins } from './migration-stale-pins.mjs';
+import moneyFunctions from './money-functions.json' with { type: 'json' };
 
 const migrationDir = 'supabase/migrations';
 
@@ -103,7 +104,7 @@ export function namingProblems(file) {
  * offending function.
  */
 const FN_DEF =
-  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\s*\(/gi;
+  /CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\s*\(/gi;
 const FN_REWRITE = /pg_get_functiondef\(\s*'(?:([a-z_][a-z0-9_]*)\.)?([a-z_][a-z0-9_]*)\s*\(/gi;
 const VIEW_DEF =
   /CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\b/gi;
@@ -116,7 +117,7 @@ function stripSqlComments(sql) {
 }
 
 export function definedFunctions(sql) {
-  if (!/function|pg_get_functiondef/i.test(sql)) return new Set();
+  if (!/function|procedure/i.test(sql)) return new Set();
   const code = stripSqlComments(sql);
   const out = new Set();
   for (const re of [FN_DEF, FN_REWRITE]) {
@@ -161,9 +162,35 @@ export const WATCHED_PREIMAGE_FUNCTIONS = new Set([
 ]);
 
 /**
- * Mandatory preimage pin for critical watched guard functions: any NEW
- * migration that runs CREATE [OR REPLACE] FUNCTION on an already-defined
- * watched guard must declare `-- @replaces-md5: <schema>.<fn>(...)=<md5>`
+ * A MONEY FUNCTION IS NEVER REBUILT FROM AN OLD SAVED COPY (2026-12-30).
+ *
+ * fn_ca_guard_integrity_check and fn_ca_resolve_cleared_incidents had been
+ * changed in production by anchored edits, so the last CREATE OR REPLACE in
+ * this folder was older than what ran. A migration written from that copy
+ * would have undone the edits with every check green: only the three guards
+ * above had to name the body they replace. Measured the same day, 649 money
+ * functions had no saved copy equal to the live body, and 161 of December's
+ * 413 money redefinitions named none.
+ *
+ * So a NEW migration that creates or replaces a function that moves, counts or
+ * checks money names the live body it replaces. The installer and the rehearsal
+ * on production's schema then refuse it unless that body is what runs.
+ *
+ * A function counts as money by its name, or by money-functions.json, read from
+ * production on 2026-12-30: the ca_money_rpc_registry, ca_guard_inventory and
+ * fn_ca_guard_watchlist() names the name rule does not cover, and the money
+ * functions no file here has a CREATE for, so nothing else shows they exist.
+ */
+const MONEY_NAME =
+  /(?:^|_)(?:raked?|rakeback|fees?|promos?|bbj|jackpot|settled?|settlements?|incidents?|wallets?|ledger|payouts?|cashouts?|credits?|treasury|commissions?|refunds?|escrow|chips?|diamonds?|reconcile|bount(?:y|ies)|drift|burnin|conservation|supply|invoices?|mint|balances?|prizes?|buyins?|rebuy|money|financial|accounting|guard_integrity|cashier|spend)(?:_|$)/;
+const MONEY_LISTED = new Set(moneyFunctions);
+export const isMoneyFunction = (fn) =>
+  MONEY_LISTED.has(fn) || MONEY_NAME.test(fn.slice(fn.indexOf('.') + 1));
+
+/**
+ * Mandatory preimage pin for critical watched guard functions and for money
+ * functions: any NEW migration that runs CREATE [OR REPLACE] FUNCTION on one
+ * that already exists must declare `-- @replaces-md5: <schema>.<fn>(...)=<md5>`
  * so concurrent PRs cannot silently overwrite each other regardless of
  * version order. Anchored pg_get_functiondef edits already validate their
  * live anchor at install time.
@@ -174,7 +201,7 @@ export function missingPreimagePinProblems(addedSql, baseFiles) {
   FN_DEF.lastIndex = 0;
   for (const m of code.matchAll(FN_DEF)) {
     const fn = `${(m[1] || 'public').toLowerCase()}.${m[2].toLowerCase()}`;
-    if (WATCHED_PREIMAGE_FUNCTIONS.has(fn)) replaced.add(fn);
+    if (WATCHED_PREIMAGE_FUNCTIONS.has(fn) || isMoneyFunction(fn)) replaced.add(fn);
   }
   if (replaced.size === 0) return [];
   const pinned = new Set(
@@ -182,13 +209,20 @@ export function missingPreimagePinProblems(addedSql, baseFiles) {
   );
   const problems = [];
   for (const fn of [...replaced].sort()) {
-    const existsOnBase = baseFiles.some((f) => (f.functions ?? f.objects).has(fn));
-    if (existsOnBase && !pinned.has(fn)) {
-      problems.push(
-        `replaces watched guard ${fn} without -- @replaces-md5: ${fn}(...)=<32-hex-md5>; ` +
-          'declare the live preimage md5 so concurrent PRs cannot silently overwrite each other.'
-      );
-    }
+    // A listed function was read from production, whether or not a file here defines it.
+    const exists =
+      MONEY_LISTED.has(fn) || baseFiles.some((f) => (f.functions ?? f.objects).has(fn));
+    if (!exists || pinned.has(fn)) continue;
+    problems.push(
+      WATCHED_PREIMAGE_FUNCTIONS.has(fn)
+        ? `replaces watched guard ${fn} without -- @replaces-md5: ${fn}(...)=<32-hex-md5>; ` +
+            'declare the live preimage md5 so concurrent PRs cannot silently overwrite each other.'
+        : `replaces money function ${fn} without -- @replaces-md5: ${fn}(<argument types>)=<32-hex-md5>. ` +
+            'The copy in supabase/migrations can be older than what runs. Start from ' +
+            "SELECT pg_get_functiondef(oid), md5(pg_get_functiondef(oid)) FROM pg_proc WHERE oid = '...'::regprocedure " +
+            'in production, make your edit to that text, and put that md5 above BEGIN. ' +
+            'If production has no function with that signature, write =none.'
+    );
   }
   return problems;
 }
@@ -336,7 +370,7 @@ function main() {
     }
     if (overwrites.length > 0) {
       console.error(
-        '[migration-version-collisions] newly added migration would overwrite a newer function body:'
+        '[migration-version-collisions] newly added migration would overwrite a newer function body, or replaces one it does not name:'
       );
       for (const { path, problems } of overwrites) {
         for (const p of problems) console.error(`  ${path}: ${p}`);

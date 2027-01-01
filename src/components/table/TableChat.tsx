@@ -84,6 +84,7 @@ export interface ChatMessage {
 export interface TableChatProps {
   messages: ChatMessage[];
   onSendMessage: (message: string) => void;
+  onOpenReactions?: () => void;
   myPlayerId?: string;
   /**
    * The table this chat belongs to.
@@ -207,6 +208,7 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
 function TableChatImpl({
   messages,
   onSendMessage,
+  onOpenReactions,
   myPlayerId,
   tableId,
   isCollapsed = false,
@@ -683,7 +685,17 @@ function TableChatImpl({
         {/* Input */}
 
         <div className="table-chat__input-container">
-          {/* Emoji toggle removed */}
+          {onOpenReactions && !isDisabled && (
+            <button
+              type="button"
+              className="table-chat__emoji-toggle"
+              onClick={onOpenReactions}
+              aria-label="Table Reactions"
+              title="Table Reactions"
+            >
+              &#9786;
+            </button>
+          )}
           <input
             type="text"
             className="table-chat__input"

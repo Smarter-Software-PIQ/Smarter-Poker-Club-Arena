@@ -31,14 +31,23 @@ const files = readdirSync(MIG_DIR)
   .filter((f) => /^\d{14}_.+\.sql$/.test(f))
   .sort();
 
+const sqlCache = new Map<string, string>();
+const readMig = (f: string): string => {
+  const hit = sqlCache.get(f);
+  if (hit !== undefined) return hit;
+  const sql = readFileSync(join(MIG_DIR, f), 'utf8');
+  sqlCache.set(f, sql);
+  return sql;
+};
+
 function newestMentioning(needle: RegExp): { file: string; sql: string } {
-  const from = files.indexOf(TARGET_MIG);
-  let found = { file: TARGET_MIG, sql: readFileSync(join(MIG_DIR, TARGET_MIG), 'utf8') };
-  for (const f of files.slice(Math.max(0, from))) {
-    const sql = readFileSync(join(MIG_DIR, f), 'utf8');
-    if (needle.test(sql)) found = { file: f, sql };
+  const from = Math.max(0, files.indexOf(TARGET_MIG));
+  for (let i = files.length - 1; i >= from; i -= 1) {
+    const f = files[i];
+    const sql = readMig(f);
+    if (needle.test(sql)) return { file: f, sql };
   }
-  return found;
+  return { file: TARGET_MIG, sql: readMig(TARGET_MIG) };
 }
 
 describe('net guarantee promo conservation and settled tournament alert closure', () => {

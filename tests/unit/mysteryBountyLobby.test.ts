@@ -337,10 +337,10 @@ describe('40. a reload reconstructs everything from server state', () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe('cents are formatted, never floated', () => {
-  it('renders whole amounts whole and grouped', () => {
-    expect(formatCents(500000)).toBe('5,000');
-    expect(formatCents(75000)).toBe('750');
-    expect(formatCents(0)).toBe('0');
+  it('renders chip amounts with two decimal places and grouping', () => {
+    expect(formatCents(500000)).toBe('5,000.00');
+    expect(formatCents(75000)).toBe('750.00');
+    expect(formatCents(0)).toBe('0.00');
   });
 
   it('keeps a genuine sub-chip remainder rather than rounding it away', () => {

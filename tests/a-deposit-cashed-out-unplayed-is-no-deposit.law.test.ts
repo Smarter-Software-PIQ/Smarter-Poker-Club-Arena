@@ -79,7 +79,7 @@ describe('chips bought and cashed out untouched', () => {
     expect(net('part')).toBe(10);
   });
 
-  it('are his own: they leave on the terms he asked under and use no 10x limit', () => {
+  it('are his own: they leave on the terms he asked under and use no promo cashout limit', () => {
     now.play(`select l_new('own'); select l_promo('own',50); select l_dep('own',50);`);
     cashOut(now, 'own', 50, 'pending');
     expect(promoOnly(now, 'own')).toBe(false);

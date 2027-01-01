@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 /**
@@ -48,7 +49,7 @@ import { subscribeTournamentStandings } from '../../services/tournamentStandings
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { reportError } from '../../utils/errorReporter';
 import { money } from '../../utils/buyIn';
-import { compactChips } from '../../utils/format';
+import { compactChips, formatPrizeAtUnit } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   tournamentEntryWindow,
@@ -63,6 +64,7 @@ import {
   tournamentRowUnitCents,
   type TournamentArenaEmbed,
 } from './details/types';
+import { satellitePlanMoney, useSatellitePlanFor } from './details/useSatelliteAwardPlan';
 import './TournamentInfoPanel.css';
 import { PlayerNoteMarker } from '../common/PlayerNoteMarker';
 import { useNoteMarkerLookup } from '../../hooks/useNoteMarkerLookup';
@@ -72,6 +74,7 @@ type TabId = 'ranking' | 'prizes' | 'tables' | 'blinds';
 interface Row {
   user_id: string;
   username: string | null;
+  unlisted?: boolean;
   chips: number | null;
   status: string | null;
   position: number | null;
@@ -94,6 +97,7 @@ interface TournamentRow extends TournamentEntryWindowRow, TournamentArenaEmbed {
   bubble_protection: boolean | null;
   satellite_target_id: string | null;
   satellite_target: string | null;
+  satellite_seats?: number | null;
   bounty_pool: number | null;
   total_rake?: number | null;
   prize_pool_finalized?: boolean | null;
@@ -111,6 +115,7 @@ interface TournamentRow extends TournamentEntryWindowRow, TournamentArenaEmbed {
   spin_multiplier: number | null;
   is_bounty: boolean | null;
   is_pko?: boolean | null;
+  is_mystery_bounty?: boolean | null;
   start_time: string | null;
 }
 
@@ -177,7 +182,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
               supabase
                 .from('tournaments')
                 .select(
-                  'id, name, status, format_contract, variant, tournament_type, spin_multiplier, buy_in_amount, buy_in_fee, prize_pool, guaranteed_prize, bubble_protection, satellite_target_id, satellite_target, bounty_pool, total_rake, current_players, max_players, starting_chips, current_level, level_started_at, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, blind_structure, payout_structure, is_bounty, is_pko, start_time, arena:clubs!tournaments_club_id_fkey(id, asset, is_platform, union_id)'
+                  'id, name, status, format_contract, variant, tournament_type, spin_multiplier, buy_in_amount, buy_in_fee, prize_pool, guaranteed_prize, bubble_protection, satellite_target_id, satellite_target, satellite_seats, bounty_pool, total_rake, current_players, max_players, starting_chips, current_level, level_started_at, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, blind_structure, payout_structure, is_bounty, is_pko, is_mystery_bounty, start_time, arena:clubs!tournaments_club_id_fkey(id, asset, is_platform, union_id)'
                 )
                 .eq('id', tournamentId)
                 .abortSignal(signal)
@@ -264,7 +269,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
     const alive = rows.filter((r) => r.status === 'playing' || r.status === 'registered');
     const stacks = alive.map((r) => num(r.chips)).filter((n) => n > 0);
     const mine = heroUserId ? rows.find((r) => r.user_id === heroUserId) : undefined;
-    const ranked = [...alive].sort((a, b) => num(b.chips) - num(a.chips));
+    const ranked = alive.filter((row) => !row.unlisted).sort((a, b) => num(b.chips) - num(a.chips));
     const ranks = tournamentChipRanks(alive);
     const myRank = mine ? (ranks.get(mine.user_id) ?? 0) : 0;
     const pool = effectivePrizePool(
@@ -302,6 +307,8 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
   const blinds = useMemo(() => asArray(t?.blind_structure), [t]);
   const payouts = useMemo(() => resolvePayoutStructure(t) ?? [], [t]);
   const isSatellite = isSatelliteEvent(t);
+  const isBounty = Boolean(t?.is_bounty || t?.is_pko || t?.is_mystery_bounty);
+  const satellitePlan = useSatellitePlanFor(isSatellite ? (t as any) : null).plan;
   const placeLadderPool = useMemo<number | null>(() => {
     if (!t) return 0;
     if (t.bubble_protection === true && !isSatellite && fieldSize === null) return null;
@@ -313,7 +320,9 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
       t.bubble_protection === true,
       num(t.buy_in_amount),
       isSatellite,
-      t.bounty_pool
+      t.bounty_pool,
+      t.total_rake,
+      t.prize_pool_finalized === true
     );
   }, [fieldSize, isSatellite, payouts, t]);
   /**
@@ -403,11 +412,11 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                   : 'Not Entered'
             )}
             {stat('Entries', `${stats.entriesAlive} / ${stats.entriesTotal}`)}
-            {stat('Prize Pool', compactChips(stats.prizePool))}
+            {stat('Prize Pool', compactChips(wholePrizePool(stats.prizePool)))}
             {stat(
-              t?.is_bounty ? 'Bounty Pool' : 'Buy-In',
-              t?.is_bounty
-                ? compactChips(stats.bountyPool)
+              isBounty ? 'Bounty Pool' : 'Buy-In',
+              isBounty
+                ? compactChips(wholePrizePool(stats.bountyPool))
                 : /* A term of what the server charges: exact, never compacted. */
                   money(num(t?.buy_in_amount) + num(t?.buy_in_fee))
             )}
@@ -454,7 +463,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                     <th>#</th>
                     <th>Player</th>
                     <th className="tip__num">Chips</th>
-                    {t?.is_bounty && <th className="tip__num">KO</th>}
+                    {isBounty && <th className="tip__num">KO</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -471,7 +480,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                         {r.username || 'Player'}
                       </td>
                       <td className="tip__num">{compactChips(num(r.chips))}</td>
-                      {t?.is_bounty && <td className="tip__num">{num(r.bounties_collected)}</td>}
+                      {isBounty && <td className="tip__num">{num(r.bounties_collected)}</td>}
                     </tr>
                   ))}
                   {!loading && !failed && stats.ranked.length === 0 && (
@@ -485,7 +494,73 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
               </table>
             )}
 
-            {tab === 'prizes' && (
+            {tab === 'prizes' && isSatellite && (
+              <table className="tip__table">
+                <thead>
+                  <tr>
+                    <th>Place</th>
+                    <th className="tip__num">Award</th>
+                    <th className="tip__num">Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    const seatsCount = satellitePlan
+                      ? satellitePlan.seats
+                      : Math.max(0, Math.trunc(num(t?.satellite_seats)));
+                    const planMoney = satellitePlanMoney(unitCents);
+                    const seatRows = Array.from({ length: seatsCount }, (_, idx) => (
+                      <tr key={`seat-${idx + 1}`}>
+                        <td>{idx + 1}</td>
+                        <td className="tip__num">1 Seat</td>
+                        <td className="tip__num">
+                          <span className="tip__prize">
+                            {satellitePlan && satellitePlan.ticketValue > 0
+                              ? planMoney(satellitePlan.ticketValue)
+                              : 'Target Seat'}
+                          </span>
+                        </td>
+                      </tr>
+                    ));
+                    const leftOverRow =
+                      satellitePlan &&
+                      satellitePlan.remainderValue > 0 &&
+                      satellitePlan.remainderPosition !== null ? (
+                        <tr key={`leftover-${satellitePlan.remainderPosition}`}>
+                          <td>{satellitePlan.remainderPosition}</td>
+                          <td className="tip__num">
+                            {satellitePlan.remainderPosition <= satellitePlan.seats
+                              ? 'Pool Remainder'
+                              : 'Bubble Cash'}
+                          </td>
+                          <td className="tip__num">
+                            <span className="tip__prize">
+                              {planMoney(satellitePlan.remainderValue)}
+                            </span>
+                          </td>
+                        </tr>
+                      ) : null;
+                    if (seatRows.length === 0 && !leftOverRow && !failed) {
+                      return (
+                        <tr>
+                          <td colSpan={3} className="tip__empty">
+                            Seats Are Calculated From The Prize Pool.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return (
+                      <>
+                        {seatRows}
+                        {leftOverRow}
+                      </>
+                    );
+                  })()}
+                </tbody>
+              </table>
+            )}
+
+            {tab === 'prizes' && !isSatellite && (
               <table className="tip__table">
                 <thead>
                   <tr>
@@ -511,7 +586,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                         <td className="tip__num">{pct}%</td>
                         <td className="tip__num">
                           <span className="tip__prize">
-                            {amount === null ? '-' : compactChips(amount)}
+                            {amount === null ? '-' : formatPrizeAtUnit(amount, unitCents)}
                           </span>
                         </td>
                       </tr>

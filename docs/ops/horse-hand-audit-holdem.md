@@ -6,9 +6,11 @@ heads-up SNG) reported apart. Short Deck, Pineapple, Omaha and fixed-limit are o
 only; bomb pots excluded).
 
 Libraries: `horse-hand-audit-holdem-lib.mjs` (SQL, replay, range model, grading, nodes),
+`horse-hand-audit-holdem-curves.mjs` and `horse-hand-audit-holdem-curves.json` (cash action curves by hand strength
+and hand kind, fitted by `horse-hand-audit-holdem-curves-fit.mjs`),
 `horse-hand-audit-holdem-eval.mjs` (cards, 7-card evaluator, exact equity, weighted ranges),
 `horse-hand-audit-holdem-report.mjs` (summary, Markdown, CSV, window comparison). Tests:
-`tests/unit/horseHandAuditHoldem.test.ts`.
+`tests/unit/horseHandAuditHoldem.test.ts`, `tests/the-holdem-audit-cash-ranges-read-measured-curves.law.test.ts`.
 
 ## Usage
 
@@ -75,18 +77,28 @@ Net per seat = winners + returns - every chip put in (blinds, antes, increments)
 For each decision of a Horse whose cards were shown:
 
 1. Opponent ranges are built from public actions only, street by street, starting from all 1,326 combos:
-   - preflop: a raise keeps the top r of the current range, a call the band [r, r + c], a check all but the top r, where
-     r and c are the measured raise and call shares at that node (unopened / vs limp / vs open / vs 3-bet / vs 4-bet+ /
-     vs jam) by position group and, in tournaments, stack bucket (<12, 12-25, 25+ bb), from the window's own decisions;
-     order by preflop strength (class equity against a random hand);
-   - postflop: strength = mean percentile against all live combos over every runout (exact enumeration); a bet keeps the
-     top q(1 - beta) and the bottom q _ beta, a check keeps the rest; facing a bet a call keeps the band
-     [rho(1 - beta), 1 - f - rho _ beta] and a raise the top rho(1 - beta) plus the bluff band just above the fold line;
-     q = fitted bet share, f = fitted fold prior (heads-up: HorseHoldemLateStreetPriors 2026-11-24.v3 by street, line and
-     size; multiway: measured), rho = measured raise share, beta = the MEASURED bluff share of wagers for that format,
-     bettor kind (people and Horses measured apart, for measurement only), street, line and size, from wagers shown at
-     showdown (a shown wager is a bluff when the bettor's made-hand class has no showdown value; on flop and turn draws
-     without a pair count), each level shrunk 10 spots toward the level above and the top toward s/(1+2s).
+   - cash (`horse-hand-audit-holdem-curves.mjs`, `horse-hand-audit-holdem-curves.json`, refitted and graded 2027-01-01):
+     each action multiplies every live combo's weight by the measured probability of that action given the hand's
+     strength percentile and hand kind (preflop: 169 starting classes; postflop: made-hand class and draw outs), shrunk
+     hierarchically across public situation levels (`SHRINK = 25`, `KIND_SHRINK = 5`, `STRAY = 0.03` spread at the
+     action's own rate rather than a flat floor). Fitted on 768,977 Horse-only NLH cash decisions of 2026-12-16 to
+     2026-12-24 (no person's cards in the fit); people are read on the same curves shifted in log-odds to match people's
+     measured public action frequency in the situation (`PEOPLE_HEED = 0.8`, with people's pot-size bets grouped with
+     larger bets rather than the Horse-only exact-pot bluff bucket). Checked once on unseen Dec 25 to Dec 31 hands
+     (30 of 30 bars met: Horse-only heads-up raises of 20 bb+ equity gap +0.174 to +0.020 +/- 0.004, n 3,736; ALL
+     +0.015 to +0.006 +/- 0.003, n 17,303; person hands with Horse bettor +0.043 to +0.014 +/- 0.005, n 4,269; people's
+     shown hands +0.059 to +0.012 +/- 0.026, n 951);
+   - tournaments (and when `curves` is `null`): preflop, a raise keeps the top r of the current range, a call the band
+     [r, r + c], a check all but the top r, where r and c are the measured raise and call shares at that node (unopened
+     / vs limp / vs open / vs 3-bet / vs 4-bet+ / vs jam) by position group and stack bucket (<12, 12-25, 25+ bb), from
+     the window's own decisions, ordered by preflop strength (class equity against a random hand); postflop, strength =
+     mean percentile against all live combos over every runout (exact enumeration); a bet keeps the top q(1 - beta) and
+     the bottom q _ beta, a check keeps the rest; facing a bet a call keeps the band [rho(1 - beta), 1 - f - rho _ beta]
+     and a raise the top rho(1 - beta) plus the bluff band just above the fold line; q = fitted bet share, f = fitted
+     fold prior (heads-up: HorseHoldemLateStreetPriors 2026-11-24.v3 by street, line and size; multiway: measured),
+     rho = measured raise share, beta = the MEASURED bluff share of wagers for that format, bettor kind (people and
+     Horses measured apart, for measurement only), street, line and size, from wagers shown at showdown, each level
+     shrunk 10 spots toward the level above and the top toward s/(1+2s).
 2. Equity: postflop, exact enumeration of every runout against every combo of each live opponent's range; preflop, a
    169 x 169 class matrix (Monte Carlo, 1,500 boards per pair, fixed seed, cached in the OS temp folder). Multiway
    equity = product of the heads-up equities (independence approximation).
@@ -110,6 +122,31 @@ For each decision of a Horse whose cards were shown:
    steal, short-stack push/fold error (chip-EV against measured ranges), fold to a non-all-in raise at a short stack).
    A correct decision's gain = EV(taken) - EV(fold or check), when positive.
 5. Hindsight (labelled, never mixed in): the same pricing against the opponents' SHOWN cards (exact enumeration).
+6. Rake (2026-12-26). A cash pot that reaches a flop pays rake and the jackpot fee, measured per stake on the audited
+   hands; the price charges them on every pot won after the flop and on a preflop pot that is called. A pot taken before
+   the flop and a tournament pot pay none. A short stack wins only what it can match (already so).
+7. **What the audit may say (2026-12-26).** The shares R above are assumptions. The price was compared once with what
+   each action really earned (`horse-hand-audit-holdem-judge.mjs`, rule `horse-calibration-lib.mjs`), cell by cell: a
+   person live in the pot or not, cash or tournament, street, action. `horse-hand-audit-holdem-judge.json` holds the
+   outcome of every cell: calibrated, biased or cannot be told. A verdict needs the taken action's cell and at least
+   one other option to be calibrated (folding is worth 0 and needs none); after the flop it also needs calling to be
+   calibrated on the flop, the turn and the river in that format (cash: against Horses; tournaments: against people).
+   Everything else reads **CANNOT BE TOLD**: no cost, no leak, no hindsight verdict, and decisions.csv names why in
+   `not_judged`. The street table has a "No verdict" column and the daily report counts these decisions.
+   **Read once, Dec 25 to 26 2026 (9,006 hands with a person, Nov 20 to Dec 14, and 5,000 Horse-only cash hands, Dec 4 to 14).**
+   Calibrated: tournament calls and raises before the flop, with or without a person in the pot (0.01 to 0.02 pot off,
+   1,194 to 4,012 decisions a cell), and tournament checks against people after the flop. Shown WRONG against Horses in cash
+   games: flop and turn calls priced 0.10 to 0.11 pot (4 to 8 bb) too high, checks 0.06 to 0.15 too high, river bets 0.12 too
+   high, river calls 0.06 too low. Out of position a flop call got back 0.54 of its equity's share of the pot and a turn
+   call 0.57 where the price assumes 0.85 (in position 1.01 and 0.92 where it assumes 0.92). Every other cell cannot be told,
+   mostly for lack of hands. Calling is calibrated after the flop in neither format, so **today the audit gives a verdict only
+   before the flop in tournaments**; every cash decision and every decision after the flop reads CANNOT BE TOLD.
+   A leak node (range tier) keeps its counts and is still compared with the earlier windows, but puts chips on its
+   frequency only before the flop and on the river, and only where the cell is calibrated: on the flop and turn the
+   fold-against-call price charges nothing for the streets to come.
+   To check the price again after a change of the shares or the ranges: `node scripts/ops/horse-hand-audit-holdem-judge.mjs
+--in <rows,...> --out scripts/ops/horse-hand-audit-holdem-judge.json` on hands with the Horses' own cards
+   (`--horse-own-cards`); a law refuses a table made with other shares than the audit uses.
 
 ### Tournament jams (equilibrium push/fold, 2026-11-24 correction)
 

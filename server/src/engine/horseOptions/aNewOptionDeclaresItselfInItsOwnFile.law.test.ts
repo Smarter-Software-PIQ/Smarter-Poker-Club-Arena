@@ -44,6 +44,11 @@ import {
   type ActedRegistryEntry,
 } from '../HorseOptionActedReceipts.js';
 import { OMAHA_NAMED_BASIS } from '../HorseOmahaRuleBasis.js';
+import {
+  OPTION_COST_EXEMPT,
+  OPTION_COST_LAWS,
+  amendmentCostLawRefusals,
+} from '../HorseOptionCostProof.js';
 import { OPTION_SHADOW_STAGE_GAMES } from '../HorseOptionShadowStage.js';
 import { OPTION_SWITCH_REGISTRY } from '../HorseOptionSwitch.js';
 import {
@@ -249,6 +254,91 @@ describe('the loader validates every declaration and refuses the whole load on a
     expect(msg).toContain('field releaseDefault is not allowed in an amendment');
     expect(msg).toContain('field omahaGameScope is not allowed in an amendment');
     expect(msg).toContain("an amendment's file is named <name>.<slug>.json");
+  });
+
+  it('an amendment may carry a cost law only to ADD one to a legacy option that has none; never to replace one, never beside an exemption, never twice (2026-12-27)', () => {
+    const LAW = 'engine/horseOptions/aNewOptionDeclaresItselfInItsOwnFile.law.test.ts';
+    const amend = (name: string, slug = 'cost-law') =>
+      asFile(
+        {
+          schema: HORSE_OPTION_DECLARATION_SCHEMA,
+          kind: 'amendment',
+          name,
+          ledger: { receipts: [] },
+          costLaw: LAW,
+        },
+        `${name}.${slug}`
+      );
+    // legacy names of today's registries: one with no cost law and no exemption, one with a law, one with an exemption
+    const NONE = 'omahaFacingBetEv';
+    const HAS_LAW = 'omahaOopReraiseRangeHoldsVsReraise';
+    const EXEMPT = 'omahaRiverBetFoldIsPeopleMeasured';
+    expect(Object.hasOwn(OPTION_COST_LAWS, NONE) || Object.hasOwn(OPTION_COST_EXEMPT, NONE)).toBe(
+      false
+    );
+    expect(Object.hasOwn(OPTION_COST_LAWS, HAS_LAW)).toBe(true);
+    expect(Object.hasOwn(OPTION_COST_EXEMPT, EXEMPT)).toBe(true);
+    // ADMITTED: the loader takes it, and the cost registry has nothing to refuse
+    const [ok] = parseHorseOptionDeclarations([amend(NONE)]);
+    expect(ok!.kind).toBe('amendment');
+    expect(ok!.costLaw).toBe(LAW);
+    expect(amendmentCostLawRefusals([ok!], OPTION_COST_LAWS, OPTION_COST_EXEMPT)).toEqual([]);
+    // REFUSED: the option already has a cost law
+    const [onLaw] = parseHorseOptionDeclarations([amend(HAS_LAW)]);
+    expect(amendmentCostLawRefusals([onLaw!], OPTION_COST_LAWS, OPTION_COST_EXEMPT)).toEqual([
+      `${onLaw!.file}: ${HAS_LAW} already has a cost law (${OPTION_COST_LAWS[HAS_LAW]}); an amendment may only add a cost law to a legacy option that has none`,
+    ]);
+    // REFUSED: the option has an exemption
+    const [onExempt] = parseHorseOptionDeclarations([amend(EXEMPT)]);
+    expect(amendmentCostLawRefusals([onExempt!], OPTION_COST_LAWS, OPTION_COST_EXEMPT)).toEqual([
+      `${onExempt!.file}: ${EXEMPT} has a cost exemption (OPTION_COST_EXEMPT); an amendment may only add a cost law to a legacy option that has neither`,
+    ]);
+    // THE REFUSAL BITES (the mutant): the same amendment against tables that lack the name passes, so it is the
+    // existing law or exemption, and nothing else, that refuses it
+    const { [HAS_LAW]: _law, ...lawsWithout } = OPTION_COST_LAWS;
+    const { [EXEMPT]: _ex, ...exemptWithout } = OPTION_COST_EXEMPT;
+    expect(amendmentCostLawRefusals([onLaw!], lawsWithout, OPTION_COST_EXEMPT)).toEqual([]);
+    expect(amendmentCostLawRefusals([onExempt!], OPTION_COST_LAWS, exemptWithout)).toEqual([]);
+    // a new option's own cost law is not an amendment's: never refused here
+    const [own] = parseHorseOptionDeclarations([asFile(synthetic('scratchAlpha'))]);
+    expect(amendmentCostLawRefusals([own!], { scratchAlpha: LAW }, OPTION_COST_EXEMPT)).toEqual([]);
+    // REFUSED by the loader: two amendments each carrying a cost law for one option
+    expect(refusal([amend(NONE, 'cost-law'), amend(NONE, 'second-cost-law')])).toContain(
+      `cost law of ${NONE} is already declared by`
+    );
+    // the fields an amendment may still never carry
+    const msg = refusal([
+      asFile(
+        {
+          schema: HORSE_OPTION_DECLARATION_SCHEMA,
+          kind: 'amendment',
+          name: NONE,
+          ledger: { receipts: [] },
+          costLaw: LAW,
+          omahaClass: {
+            cls: 'priced',
+            note: 'an amendment may not restate the class of an option',
+          },
+          shadowStage: { games: [4], streets: ['turn'], companions: [] },
+          actedReceipts: { prefixes: ['x_'] },
+          omahaBasis: 'FACING_BET_EV',
+        },
+        `${NONE}.cost-law`
+      ),
+    ]);
+    for (const f of ['omahaClass', 'shadowStage', 'actedReceipts', 'omahaBasis'])
+      expect(msg).toContain(`field ${f} is not allowed in an amendment`);
+    expect(msg).not.toContain('field costLaw is not allowed');
+    // today's amendments on disk are admitted (the module loaded), and each names a legacy option without a legacy law
+    const declared = new Set(
+      HORSE_OPTION_DECLARATIONS.filter((d) => d.costLaw !== undefined).map((d) => d.name)
+    );
+    const legacyLaws = Object.fromEntries(
+      Object.entries(OPTION_COST_LAWS).filter(([n]) => !declared.has(n))
+    );
+    expect(
+      amendmentCostLawRefusals(HORSE_OPTION_DECLARATIONS, legacyLaws, OPTION_COST_EXEMPT)
+    ).toEqual([]);
   });
 
   it('the order of the files never matters: shuffled input, the same frozen declarations', () => {

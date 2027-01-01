@@ -256,6 +256,13 @@ describe('authenticated cutover spectator', () => {
     const start = spec.indexOf("test('an authenticated spectator spans");
     const body = spec.slice(start, spec.indexOf("'cutover-spectator.json'", start));
     expect(body).toContain('admitLastHand: true');
+    const waiting = body.slice(
+      body.indexOf('await keepAnOpenTable('),
+      body.indexOf('const { tableId, initial')
+    );
+    expect(waiting).toContain('await refreshIdleSpectator(');
+    expect(waiting).toContain('expect(await subject()).toBe(fixture.id)');
+    expect(waiting).toContain('armed = { ...current, ...refreshed }');
     expect(body).toContain(
       'classifySpectatorAdmission(health, { target, predecessor: EXPECTED_ENGINE_SHA })'
     );
@@ -277,6 +284,13 @@ describe('authenticated cutover spectator', () => {
       body.indexOf('const { tableId, initial')
     );
     expect(body).toMatch(/await notObserved\([^)]*\);\s+return;/);
+    // A table that closed while it waited is replaced before the break, and is never read as a
+    // silent engine after it. Only a row that says closed excuses the silence.
+    expect(body).toContain("!row.error && row.data?.status === 'closed'");
+    expect(body.indexOf('await keepAnOpenTable(')).toBeLessThan(
+      body.indexOf('const { tableId, initial')
+    );
+    expect(body).toContain('if (!(await tableClosed(tableId))) throw error;');
   });
 });
 

@@ -1,0 +1,3 @@
+# server/src/engine/omahaWideThreeBettorPriceHonorsContinuationAndOopCall.law.test.ts
+
+With omahaWideThreeBettorPriceHonorsContinuationAndOopCall off (absent, false, or truthy non-boolean), 0 decisions change; with it on, V38 maniacPrice38 prices non-all-in Omaha (PLO4/PLO5/PLO6 cash and tournament) continuation calls with a single SPR-, position-, and width-scaled realization margin where the unfloored unknown-opponent baseline also continues (preserving V53 4-bet pressure and folding unplayable rags), and omahaOopReraisedPotStrongRange honors positive V38 maniac_price calls against observed wide re-raisers in PLO4 and PLO5 just as PLO6 does.

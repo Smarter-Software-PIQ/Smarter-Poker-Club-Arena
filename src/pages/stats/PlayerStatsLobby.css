@@ -1,88 +1,5 @@
 /* Owner's Stats view only. Shared profiles keep the standard workspace mast. */
 @media screen {
-  .stats-wolf {
-    position: relative;
-    background: url('../../components/lobby/console-art/membership-silver-wolf.webp') center/100%
-      100% no-repeat;
-    height: clamp(112px, 23vw, 174px);
-    font:
-      600 12px 'Roboto Condensed',
-      sans-serif;
-  }
-  .stats-wolf .arena-workspace-mast {
-    display: flex;
-    height: 77%;
-    min-height: 0;
-    background: none;
-    margin: 0;
-    padding: 0 13% 0 28%;
-    border: none;
-    box-shadow: none;
-  }
-  .stats-wolf .arena-workspace-mast::before,
-  .stats-wolf .arena-workspace-mast::after,
-  .stats-wolf .arena-mast-medallion,
-  .stats-wolf .arena-mast-panorama {
-    display: none;
-  }
-  .stats-wolf .arena-mast-lettering {
-    min-width: 0;
-    width: 100%;
-    display: grid;
-    gap: 6px;
-  }
-  .stats-wolf .arena-mast-lettering span {
-    font:
-      900 12px 'Roboto Condensed',
-      sans-serif;
-    letter-spacing: 2px;
-    color: #8ce8ff;
-    text-transform: none;
-    margin: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .stats-wolf .arena-mast-lettering h1 {
-    font:
-      900 clamp(26px, 8vw, 34px)/1 'Roboto Condensed',
-      sans-serif;
-    letter-spacing: -0.7px;
-    transform: skew(-9deg);
-    margin: 0;
-  }
-  .stats-wolf .arena-workspace-mast > .ca-page-help {
-    width: 44px;
-    height: 44px;
-    top: 1px;
-    right: 4px;
-    padding: 7px;
-  }
-  .stats-wolf-meta {
-    position: absolute;
-    bottom: 0;
-    left: 4%;
-    right: 4%;
-    height: 22%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    color: #c8dfef;
-  }
-  .stats-wolf-meta b {
-    color: #74dfff;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .stats-wolf-meta b:not(:empty)::before {
-    content: '●';
-    padding-right: 6px;
-  }
-  .stats-wolf-meta span {
-    flex-shrink: 0;
-  }
   .stats-lobby.stats-page.arena-workspace {
     --lobby-font: 'Roboto Condensed', 'Arial Narrow', sans-serif;
     --lobby-green: #8ff0c2;
@@ -98,7 +15,7 @@
     background: none;
     box-shadow: none;
   }
-  .stats-page.stats-lobby.arena-workspace :is(.stats-quick, .stats-wolf + .arena-switch) > button {
+  .stats-page.stats-lobby.arena-workspace :is(.stats-quick, .vip-hero + .arena-switch) > button {
     font: 700 14px var(--lobby-font);
     min-height: 44px;
     padding-inline: 3px;
@@ -358,10 +275,6 @@
   }
   .stats-page.stats-lobby .stats-core-rate {
     margin-top: 6px;
-  }
-  .stats-wolf .arena-workspace-mast > .ca-page-help img {
-    width: 29px;
-    height: 29px;
   }
   :root .stats-page.stats-lobby.arena-workspace .stats-hero .hero-stat-value[data-long='true'] {
     font-size: 14px;

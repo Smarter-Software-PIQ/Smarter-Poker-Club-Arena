@@ -249,10 +249,28 @@ describe('the wallet visibility law covers the Backup BBJ reserve too', () => {
     const rowKeys = keys(view.container);
     const amounts = values(view.container);
     expect(rowKeys).toEqual(['diamonds', 'club_bank', 'player_wallet', 'backup_bbj']);
-    expect(view.container.querySelectorAll('picture.dw__row-picture > img')).toHaveLength(
-      rowKeys.length
+    expect(view.container.querySelectorAll('.dw__row-picture')).toHaveLength(rowKeys.length);
+    expect(
+      view.container
+        .querySelector('[data-wallet-key="club_bank"] .dw__row-picture img')
+        ?.getAttribute('src')
+    ).toContain('/assets/promotions/promo-icon-first-deposit-v1.webp');
+    expect(
+      Array.from(view.container.querySelectorAll('.dw__row-shell'), (img) =>
+        img.getAttribute('src')?.split('/').pop()
+      )
+    ).toEqual([
+      'wallet-emblem-diamonds-v1.webp',
+      'promo-icon-first-deposit-v1.webp',
+      'wallet-emblem-player-v1.webp',
+      'wallet-backup-bbj-wallet-v1.webp',
+    ]);
+    expect(
+      view.container.querySelector('picture.dw__bbj-reserve source')?.getAttribute('srcset')
+    ).toContain('/mobile/wallet-backup-bbj-wallet-v1.webp');
+    expect(view.container.querySelector('img.dw__bbj-shell')?.getAttribute('src')).toContain(
+      '/bbj/bbj-dynamic-plaque-v1.webp'
     );
-    expect(view.container.querySelector('img.dw__bbj-shell')).not.toBeNull();
 
     view.rerender(<DynamicWallet {...props} showArtwork={false} />);
     expect(

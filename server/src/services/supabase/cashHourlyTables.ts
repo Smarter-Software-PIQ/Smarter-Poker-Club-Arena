@@ -1,5 +1,13 @@
-import { hourlyCashAdmissionRpcName, hourlyCashCloseRpcName } from '../CashHourlyPolicy.js';
-export { hourlyCashAdmissionRpcName, hourlyCashCloseRpcName } from '../CashHourlyPolicy.js';
+import {
+  hourlyCashAdmissionRpcName,
+  hourlyCashCloseRpcName,
+  hourlyCashWithdrawRpcName,
+} from '../CashHourlyPolicy.js';
+export {
+  hourlyCashAdmissionRpcName,
+  hourlyCashCloseRpcName,
+  hourlyCashWithdrawRpcName,
+} from '../CashHourlyPolicy.js';
 import { supabase } from './client.js';
 import { invalidatePloLightningPostHumanDemandCache } from '../ploLightningPostHumanDemandCache.js';
 import { confirmedCashout, type SeatCashoutReceipt } from './seats.js';
@@ -256,6 +264,49 @@ export function hourlyCashCloseCannotApply(seatedCount: number, hasHuman = false
   return floorPolicyEnabledHere && (seatedCount === 0 || hasHuman);
 }
 
+/**
+ * True when a refusal of the hourly close proves that nobody was cashed out.
+ *
+ * FIRST ATTEMPT (`unanswered` 0). Any SQLSTATE that means PostgreSQL ended the
+ * statement and rolled it back is proof: it was the only request. Everything
+ * else leaves the outcome unknown: no code or a PostgREST code (perhaps never
+ * answered), class 08 and 40003 (the commit itself is unknown), 57P and 58 (the
+ * server stopped), XX (internal error), and 42501/28 (this engine may no longer
+ * own the table, so it must not deal on that answer).
+ *
+ * AFTER AN ATTEMPT WITH NO ANSWER (2026-12-31, review of #15469). The earlier
+ * request may still be running and may still commit. The function first waits
+ * for it on a lock named after the operation, then reads its receipt. A retry
+ * that is cancelled (57014), times out on a lock (55P03) or is chosen as a
+ * victim (40P01, 40001) can fail in that very wait, so it says nothing about
+ * the first request. Only what the function raises after the lock is proof:
+ * class 23, a plain RAISE (P0001), 55000, and the cash-out door's own refusals
+ * by name. scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py shows
+ * the race on production's own body.
+ */
+export function hourlyCloseWasUndone(
+  error: { code?: string | null; message?: string | null },
+  unanswered: number
+): boolean {
+  // Raised by the seat's own guard or the cash-out door, both after the lock.
+  if (error.message?.includes('LIGHTNING_HAND_IN_PROGRESS')) return true;
+  const code = error.code ?? '';
+  if (!/^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return false;
+  if (/^(?:08|28|57P|58|XX)/.test(code) || code === '40003' || code === '42501') return false;
+  if (unanswered === 0) return true;
+  return (
+    code.startsWith('23') ||
+    code === 'P0001' ||
+    code === '55000' ||
+    /^CASHOUT_/.test(error.message ?? '')
+  );
+}
+
+/** Wait before asking again about a close with no answer: 250 ms, doubling, at most 3 s. */
+export function hourlyCashRetryMs(unconfirmed: number): number {
+  return Math.min(3000, 250 * 2 ** Math.max(0, Math.min(10, unconfirmed) - 1));
+}
+
 /** A repeated unknown outcome always uses the original operation identity. */
 export async function closeHourlyCashTable(
   tableId: string,
@@ -270,6 +321,43 @@ export async function closeHourlyCashTable(
     p_lease_generation: leaseGeneration,
   });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return readHourlyCashClose(data, tableId, operationId);
+}
+
+/**
+ * SETTLE A CLOSE WHOSE ANSWER WAS LOST (2026-12-31). fn_cash_hourly_table_withdraw
+ * waits for any earlier request with this id, then returns its receipt, or
+ * withdraws the id so that a request still on its way moves nobody. Either
+ * answer is final. It never pays, so it does not time out on a busy floor the
+ * way the close can.
+ *
+ * Null means this database does not have the function yet. The caller then asks
+ * the close again, as it did before.
+ */
+export async function withdrawHourlyCashClose(
+  tableId: string,
+  operationId: string
+): Promise<HourlyCashClose | null> {
+  const { data, error } = await supabase.rpc(hourlyCashWithdrawRpcName, {
+    p_table_id: tableId,
+    p_operation_id: operationId,
+  });
+  // PostgREST does not know it, or PostgreSQL cannot run it. Never a refusal of authority.
+  if (error && (error.code === 'PGRST202' || /^42(?!501)/.test(error.code ?? ''))) return null;
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  // A withdrawal is final only when it names this very request.
+  if (data?.closed === false && (data.operation_id !== operationId || data.table_id !== tableId))
+    throw new Error('cash_hourly_withdraw_receipt_invalid');
+  return readHourlyCashClose(data, tableId, operationId);
+}
+
+/** One reader for a receipt, whichever call returned it. */
+function readHourlyCashClose(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any,
+  tableId: string,
+  operationId: string
+): HourlyCashClose {
   noteFloorPolicyAnswer(data);
   if (data?.closed === false && typeof data.reason === 'string') {
     if (

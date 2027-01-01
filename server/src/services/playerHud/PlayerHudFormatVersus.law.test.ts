@@ -223,7 +223,8 @@ describe('default off, one call site', () => {
     expect(lightning.match(/playerHudOnAcceptedHand\(/g) ?? []).toHaveLength(1);
     expect(lightning).toMatch(/try \{\s*playerHudOnAcceptedHand\(a\.handRow, id\);\s*\} catch \{/);
     expect(lightning).not.toMatch(/await\s+playerHudOnAcceptedHand/);
-    // and nowhere else in the engine: the two doors a finished hand is accepted through
+    // and nowhere else in the engine: the two doors a finished hand is accepted through, and the
+    // hand the next lease holder committed for the old one (it passes neither door; 2026-12-25)
     const callers: string[] = [];
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -242,6 +243,7 @@ describe('default off, one call site', () => {
       'lightning/LightningHandBackend.ts',
       'services/playerHud/PlayerHudFormatStore.ts',
       'services/supabase/handHistory.ts',
+      'services/supabase/handMemoryDomainReadback.ts',
     ]);
   });
   it('the first executable line of the call site function is the switch', () => {

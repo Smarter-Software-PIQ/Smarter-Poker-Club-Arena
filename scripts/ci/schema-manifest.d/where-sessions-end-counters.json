@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270101154819: hourly counters behind Club Data's Where Sessions End, written by the location report and read by the club's drop-off report.",
+  "tables": ["ca_presence_page_hours"],
+  "functions": ["fn_ca_presence_hours_leave_with_the_account"]
+}

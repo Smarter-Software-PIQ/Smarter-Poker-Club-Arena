@@ -3,16 +3,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseCardString } from './OmahaMathCoreEval.js';
-import { OMAHA_MATH_CORE_ALLOWED_PROVENANCE } from './OmahaMathCoreTables.js';
-import {
-  PLAYBOOK_TEXTURE_TABLE,
-  boardTexture,
-  textureFold,
-} from './OmahaMathCorePlaybookTexture.js';
+import { OMAHA_MATH_CORE_TABLES, peopleCell } from './OmahaMathCoreTables.js';
+import { boardTexture, textureFold } from './OmahaMathCorePlaybookTexture.js';
 
 describe('omahaMathCore PLAYBOOK board texture', () => {
-  it('the table is public provenance', () => {
-    expect(OMAHA_MATH_CORE_ALLOWED_PROVENANCE.has(PLAYBOOK_TEXTURE_TABLE.provenance)).toBe(true);
+  it('the texture cells are measured people cells of public actions', () => {
+    expect(OMAHA_MATH_CORE_TABLES.map((t) => t.provenance)).toContain('public_actions');
+    expect(peopleCell('tex', ['plo4|flop|all|hu'])?.cell.people).toBeGreaterThanOrEqual(8);
   });
 
   it('classifies boards', () => {
@@ -23,22 +20,28 @@ describe('omahaMathCore PLAYBOOK board texture', () => {
     expect(boardTexture([])).toBeNull();
   });
 
-  it('a paired flop raises the pooled fold share against a small heads-up bet; an unpaired rainbow flop lowers it', () => {
+  it("a paired flop raises people's fold share against a heads-up bet; an unpaired two-tone flop lowers it; no game or no cell changes nothing", () => {
     const base = {
+      game: 'plo4' as const,
       street: 'flop' as const,
       band: 'small' as const,
       players: 'hu' as const,
       p: 0.2,
     };
     const paired = textureFold({ ...base, board: parseCardString('KsKd5h') });
-    const dry = textureFold({ ...base, board: parseCardString('Ks9d5h') });
+    const wet = textureFold({ ...base, board: parseCardString('Ks9s5h') });
     expect(paired.p).toBeGreaterThan(0.2);
-    expect(dry.p).toBeLessThan(0.2);
+    expect(wet.p).toBeLessThan(0.2);
     expect(paired.source).toContain('texture paired_rainbow');
+    expect(paired.source).toContain('people plo4|flop|paired_rainbow|hu');
+    // PLO5 has no measured people cell (one person gave most of its rows): the fold share is left as it is
+    expect(textureFold({ ...base, game: 'plo5', board: parseCardString('KsKd5h') }).p).toBe(0.2);
+    expect(textureFold({ ...base, game: undefined, board: parseCardString('KsKd5h') }).p).toBe(0.2);
   });
 
   it("the adjustment is a ratio on the core's own fold probability", () => {
     const k = {
+      game: 'plo4' as const,
       street: 'flop' as const,
       band: 'small' as const,
       players: 'hu' as const,

@@ -45,6 +45,10 @@ const h = vi.hoisted(() => ({
   stateCalls: 0,
   latchCalls: 0,
   skipCalls: [] as Array<Record<string, unknown>>,
+  clubName: 'Test Club',
+  marked: true,
+  steps: null as unknown,
+  stepsCalls: 0,
 }));
 
 vi.mock('../../src/lib/supabase', () => ({
@@ -145,13 +149,13 @@ const checklistState = (): RpcReply => ({
 const newClub = () => ({
   id: 'club-a',
   club_id: 1,
-  name: 'Test Club',
+  name: h.clubName,
   member_count: 1,
   owner_id: h.ownerId,
   union_id: null,
   is_union: false,
-  opening_checklist_started_at: '2026-09-20T10:00:00Z',
-  logo_url: '/hub/club-arena/club-logos/preset-09.webp',
+  opening_checklist_started_at: h.marked ? '2026-09-20T10:00:00Z' : null,
+  logo_url: '/hub/club-arena/club-logos/preset-19.webp',
   avatar_url: null,
   tagline: null,
   chip_treasury: 100000,
@@ -175,9 +179,17 @@ beforeEach(() => {
   h.stateCalls = 0;
   h.latchCalls = 0;
   h.skipCalls = [];
+  h.clubName = 'Test Club';
+  h.marked = true;
+  h.steps = null;
+  h.stepsCalls = 0;
   h.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     if (name === 'fn_club_money_panel')
       return Promise.resolve({ data: { authorized: true, club_treasury: 100000 }, error: null });
+    if (name === 'fn_club_first_steps') {
+      h.stepsCalls += 1;
+      return Promise.resolve({ data: h.steps, error: null });
+    }
     if (name === 'fn_club_opening_checklist_state') {
       h.stateCalls += 1;
       return h.stateReplies.shift() ?? Promise.resolve(checklistState());
@@ -481,5 +493,51 @@ describe('the checklist is finished once (server latch, 2026-09-23)', () => {
       'ClubLaunchSkips.server_read_failed'
     );
     expect(h.skipCalls).toEqual([]);
+  });
+});
+
+/* January 1, 2027: a club is named by its owner, and its first steps are shown
+   to whoever runs it until the server says all three happened. */
+describe('the owner strips on the lobby', () => {
+  const NONE_DONE = { clubId: 'club-a', invited: false, chipsSent: false, gamePlayed: false };
+
+  it('asks the owner of a club with a made-up name to name it, before the first steps', async () => {
+    h.clubName = 'Poker Club 344050e9';
+    h.steps = NONE_DONE;
+    await mountLobby();
+    expect(screen.getByText('Name Your Club')).toBeTruthy();
+    expect(screen.queryByText('Get Your Club Playing')).toBeNull();
+  });
+
+  it('shows a co-owner the first steps, and never the name prompt', async () => {
+    h.ownerId = 'club-owner';
+    h.role = 'co_owner';
+    h.steps = NONE_DONE;
+    await mountLobby();
+    expect(screen.getByText('Get Your Club Playing')).toBeTruthy();
+
+    cleanup();
+    h.clubName = 'Poker Club 344050e9';
+    await mountLobby();
+    expect(screen.queryByText('Name Your Club')).toBeNull();
+  });
+
+  it.each(['admin', 'agent', 'player'])('shows a %s neither, and asks nothing', async (role) => {
+    h.ownerId = 'club-owner';
+    h.role = role;
+    h.clubName = 'Poker Club 344050e9';
+    h.steps = NONE_DONE;
+    await mountLobby();
+    expect(screen.queryByText('Name Your Club')).toBeNull();
+    expect(screen.queryByText('Get Your Club Playing')).toBeNull();
+    expect(h.stepsCalls).toBe(0);
+  });
+
+  it('never asks about a club from before the opening marker', async () => {
+    h.marked = false;
+    h.steps = NONE_DONE;
+    await mountLobby();
+    expect(h.stepsCalls).toBe(0);
+    expect(screen.queryByText('Get Your Club Playing')).toBeNull();
   });
 });

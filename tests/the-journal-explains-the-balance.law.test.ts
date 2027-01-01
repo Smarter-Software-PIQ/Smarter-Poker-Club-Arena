@@ -48,6 +48,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { migrationCorpus } from './helpers/migrationCorpus';
 
 const ROOT = join(__dirname, '..');
 const MIG_DIR = join(ROOT, 'supabase/migrations');
@@ -66,15 +67,20 @@ function stripComments(sql: string): string {
   return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
 }
 
-function boundMigrations(): Migration[] {
-  return readdirSync(MIG_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .map((f) => ({ version: (f.match(/^(\d{14})/) || [])[1] || '', file: f }))
-    .filter((m) => m.version && m.version >= BINDS_FROM)
+let allMigrationsCache: Migration[] | undefined;
+function allMigrations(): Migration[] {
+  return (allMigrationsCache ??= migrationCorpus()
     .map((m) => ({
-      ...m,
-      sql: stripComments(readFileSync(join(MIG_DIR, m.file), 'utf8')),
-    }));
+      version: (m.name.match(/^(\d{14})/) || [])[1] || '',
+      file: m.name,
+      sql: stripComments(m.sql),
+    }))
+    .filter((m) => Boolean(m.version)));
+}
+
+let boundMigrationsCache: Migration[] | undefined;
+function boundMigrations(): Migration[] {
+  return (boundMigrationsCache ??= allMigrations().filter((m) => m.version >= BINDS_FROM));
 }
 
 describe('the journal explains the balance', () => {
@@ -227,29 +233,29 @@ function functionDefinitions(sql: string, file: string, version: string): FnDef[
   return out;
 }
 
-function allMigrations(): Migration[] {
-  return readdirSync(MIG_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-    .map((f) => ({ version: (f.match(/^(\d{14})/) || [])[1] || '', file: f }))
-    .filter((m) => m.version)
-    .map((m) => ({ ...m, sql: stripComments(readFileSync(join(MIG_DIR, m.file), 'utf8')) }));
-}
-
-// Immutable inputs within this test run: parse every retained source once.
-// Re-reading and re-parsing the entire migration estate for each caller could
-// exceed the test budget before any assertion ran. All definitions stay covered.
-let definitionsByName: Map<string, FnDef> | undefined;
+const definitionsByName = new Map<string, FnDef | null>();
 function latestDefinition(name: string): FnDef | undefined {
-  if (!definitionsByName) {
-    definitionsByName = new Map();
-    for (const m of allMigrations()) {
-      for (const d of functionDefinitions(m.sql, m.file, m.version)) {
-        definitionsByName.set(d.name.replace(/^public\./, ''), d);
+  const shortName = name.replace(/^public\./, '').toLowerCase();
+  if (definitionsByName.has(shortName)) {
+    return definitionsByName.get(shortName) ?? undefined;
+  }
+  const all = allMigrations();
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    const m = all[i]!;
+    if (!m.sql.toLowerCase().includes(shortName)) continue;
+    let found: FnDef | undefined;
+    for (const d of functionDefinitions(m.sql, m.file, m.version)) {
+      if (d.name.replace(/^public\./, '') === shortName) {
+        found = d;
       }
     }
+    if (found) {
+      definitionsByName.set(shortName, found);
+      return found;
+    }
   }
-  return definitionsByName.get(name);
+  definitionsByName.set(shortName, null);
+  return undefined;
 }
 
 const INSERTS_JOURNAL = /insert\s+into\s+(public\.)?diamond_transactions\b/i;
@@ -259,6 +265,7 @@ describe('a wallet journal row moves the wallet', () => {
   it('no function written from 20261007112751 on journals a wallet movement it does not make', () => {
     const offenders: string[] = [];
     for (const m of allMigrations().filter((x) => x.version >= WALLET_ROW_BINDS_FROM)) {
+      if (!INSERTS_JOURNAL.test(m.sql)) continue;
       for (const d of functionDefinitions(m.sql, m.file, m.version)) {
         if (!INSERTS_JOURNAL.test(d.body)) continue;
         if (MOVES_WALLET.test(d.body)) continue;

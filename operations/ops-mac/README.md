@@ -11,6 +11,7 @@ Claude desktop app crashed and every watcher it had started died with it.
 | com.smarter-poker.install-queue         | Shared install queue for every agent: waits for each PR to merge, installs its migration through the protected apply-merged-migration workflow (dry then real, outside :44 to :04 UTC), then proves it: readback (every function in the merged file re-executed in a rolled-back transaction; unchanged = production equals the file) plus the migration's own @live-proof                                                                                                                                                                                                                                                                                                                                                          | Always on (KeepAlive; restarted within 30 s if it dies) |
 | com.smarter-poker.ops-heartbeat         | Reports uptime, disk space, queue health and whether the Claude app runs to smarter_private.record_host_heartbeat('ops-mac-studio', ...). Silence over 15 minutes raises a critical Production Alert; a volume under 5% free warns daily. Last, one database infrastructure sample (infra_metrics.py: CPU, memory, swap, disk, connections, realtime; hourly the compute tier and provisioned disk) to smarter_private.record_infra_metrics_sample for the daily digest's Cost Watch                                                                                                                                                                                                                                                | Every 5 minutes                                         |
 | com.smarter-poker.hetzner-network-watch | Reads every Hetzner server of the smarter-poker project with this Mac's own hcloud context (`hetzner_network_watch.py`) and hands the reading to `public.fn_ca_hetzner_network_report`. A blocked public IPv4 or IPv6 (Hetzner's account suspension, 2026-12-18) pages the owner within a minute with the cause and the instruction (pay the open invoice; do not reboot or re-IP); the database also pages `EngineUnreachableFromOutside` after 2 minutes of failed outside health probes, naming the block, and warns `HetznerNetworkWatchSilent` when no readable list has arrived for 5 minutes. It runs here because a Hetzner host whose IP is blocked cannot report it. Log: ~/.smarter-poker/logs/hetzner-network-watch.log | Every minute                                            |
+| com.smarter-poker.engine-second-probe   | The second place the engine is checked from (`engine_second_probe.py`): reads https://engine.smarter.poker/health every 15 seconds and hands the result to `public.fn_ca_engine_second_probe_report`. The database's own watch pages an outage only when this Mac cannot reach the engine either, or hands stop; one path failing alone is the warning `EngineProbePathFailed`. Silent for 5 minutes: `EngineSecondProbeSilent` (warning), and a failed path from the database host pages as an outage again until it reports                                                                                                                                                                                                       |
 
 ## Queue an install (every agent uses this, nothing else)
 
@@ -88,6 +89,25 @@ with `operations/ops-mac/install-mac-housekeeping.sh`. Log:
 `~/Library/Logs/smarter-git-maintenance-run.log`. The hourly guard
 (`com.smarterpoker.git-maintenance-guard`) raises "Git Maintenance Not Keeping
 Up" above 400 pack files and resolves it when a repository is back under.
+
+### A clone that is not whole
+
+Every worktree of a repository shares one clone. The same hourly guard raises
+"Shared Clone Is Not Whole" while a clone is shallow (`.git/shallow` is there)
+or partial (its config has `partialclonefilter` or `promisor = true` for any
+remote, or `extensions.partialclone`), and resolves it when neither is so. The
+alert names each setting with its remote, which may be an address instead of
+`origin`. To repair one, with no fetch running in it:
+
+    git -C <repo> fetch --unshallow origin                        # if shallow
+    git -C <repo> config --unset-all remote.<name>.partialclonefilter
+    git -C <repo> config --unset-all remote.<name>.promisor
+    git -C <repo> fetch --refetch origin                          # the objects left out
+    git -C <repo> fsck --connectivity-only                        # says nothing is missing
+
+Take the settings out first: with the filter there every fetch leaves objects out
+again, and with a promisor there git calls a missing object normal. `tests/no-script-cuts-a-complete-clone.law.test.ts` keeps the
+repository's own scripts from doing either.
 
 ## Database access
 
@@ -195,6 +215,20 @@ A refused (401/403) or missing key raises `HostEnvCredentialRejected` (warning, 
 naming the variable, never its value; an accepted key resolves that variable's rows; a network or server
 error does neither. A key is only sent to the production project URL. On 2026-12-10 the service key was
 refused ("Unregistered API key") and nothing noticed until an agent's production test failed on it.
+
+Once per Chicago day it also runs `credential_watch.py` (2026-12-25), which asks GitHub, Hetzner, Vercel,
+Anthropic and Twilio about the credentials in the same file, and lists untracked `.env*` files in the two
+shared checkouts that other accounts on the Mac can read. `CredentialNeedsRenewal` opens when a provider
+refuses a credential twice, or 14 days before the end that GitHub or Vercel gives. `EnvFileReadableByOthers`
+names files and modes, never contents. Each problem has one open row, which closes itself. Hetzner,
+Anthropic and Twilio do not say when a credential ends.
+
+Every heartbeat also runs `lead_watcher_watch.py` (2026-12-31), which reads the lead watcher's own folder
+(`~/.smarter-poker/lead-watcher`) and keeps one open `LocalScraperRuntimeFailure` row, source
+`local.lead-watcher-runtime`, while its program is damaged, no check has completed for 15 minutes, Meta is
+refusing it, or its watchdog reported a fault in the last 7 hours. The row closes itself. It sends a state, a
+time and a fixed title, never a log line. To install it, copy `lead_watcher_watch.py` and
+`credential_watch.py`, then `heartbeat.sh`.
 
 ## Heartbeat deadline and installation proof
 

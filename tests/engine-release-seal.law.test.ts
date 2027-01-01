@@ -1626,6 +1626,8 @@ printf '{"running":true,"releaseSha":"${B_SHA}","liveness":"ok","instanceId":"%s
     ).toBe('sealed');
   });
 
+  // Here the announcement's age is the mtime of its receipt, which no moved clock moves:
+  // scripts/ci/clock-tests.mjs leaves this file out for that reason.
   it('reserves one recovery window only for a named emergency, never for a failed or missed release', () => {
     expect(
       runSeal([
@@ -4047,5 +4049,45 @@ esac
         /docker\s+(?:container\s+)?(?:run|start|stop|kill|rm|restart|unpause|update)\b[^\n]*club-arena-engine/
       );
     }
+  });
+  it('lets every other host route bring back only the image the seal already names', () => {
+    // 2026-12-31. Two routes besides the release touch the live engine: the
+    // crash drill and the owner-ordered restart. Neither may write the seal,
+    // run engine-up or bring up anything; each holds the release's own engine
+    // lock and falls back only to the forced desired-runtime restore.
+    const runnableOf = (path: string): string =>
+      read(path)
+        .split('\n')
+        .filter((line) => !/^\s*#/.test(line))
+        .join('\n');
+    const drill = runnableOf('server/scripts/engine-crash-drill.sh');
+    const restart = runnableOf('server/scripts/engine-owner-restart.sh');
+    for (const [name, source] of [
+      ['engine-crash-drill.sh', drill],
+      ['engine-owner-restart.sh', restart],
+    ] as const) {
+      expect(source, name).not.toMatch(
+        /docker\s+(run|create|rm|kill|restart|update|pull|build|tag|rename|load|import)\b/
+      );
+      expect(source, name).not.toMatch(/engine-up\.sh/);
+      const sealCommands = [...source.matchAll(/"\$RELEASE_SEAL" ([a-z-]+)/g)].map((m) => m[1]);
+      expect(new Set(sealCommands), name).toEqual(new Set(['get', 'pending-owner']));
+      expect(source, name).toContain(
+        'ENGINE_LOCK="${ENGINE_LOCK_FILE:-/var/lock/club-arena-engine-up.lock}"'
+      );
+      expect(source, name).toContain(
+        'ENGINE_SUPERVISOR_LOCK_HELD=1 ENGINE_SUPERVISOR_FORCE_DESIRED=1'
+      );
+    }
+    expect(drill).not.toMatch(/docker\s+(stop|start)\b/);
+    // The restart stops and starts one container id, read under the lock
+    // after its image was compared with the seal's.
+    expect(
+      (restart.match(/docker\s+(?:stop|start)\b[^\n]*/g) ?? []).map((m) => m.replace(/\s+/g, ' '))
+    ).toEqual([
+      'docker stop -t "$STOP_SECONDS" "$CONTAINER_ID" >/dev/null \\',
+      'docker start "$CONTAINER_ID" >/dev/null \\',
+    ]);
+    expect(restart).toContain('[ "$image" = "$DESIRED_IMAGE" ]');
   });
 });

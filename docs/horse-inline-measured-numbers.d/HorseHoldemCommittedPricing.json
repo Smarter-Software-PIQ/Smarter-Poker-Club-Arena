@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseHoldemCommittedPricing.ts",
+  "measured": {
+    "HOLDEM_DANGER_BOARD_BETTOR_SHOWN": {
+      "whose": "people",
+      "measures": "MEASURED 2026-11-19 (same 30-day NLH cash window and filter, query in scripts/horse-measure/sql/nlh-vpip-floor-and-danger-baseline.sql)"
+    },
+    "HOLDEM_RAISE_FOLD_SHARE_BY_PRICE": {
+      "whose": "people",
+      "measures": "MEASURED 2026-11-19 (read-only SELECT on production hand_history, no-limit hold'em cash with a person seated, no bomb pot, 2026-10-20 05:00Z to 2026-11-19 06:00Z, query in scripts/horse-measure/sql/nl"
+    }
+  }
+}

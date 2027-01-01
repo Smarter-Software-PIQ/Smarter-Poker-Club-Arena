@@ -21,6 +21,7 @@
     "src/engine/opponentRecord/OpponentRecordConstants.json",
     "src/engine/opponentRecord/OpponentWagerReadConstants.json",
     "src/engine/HorseHoldemPeopleTurnFoldTables.json",
+    "src/engine/HorseHoldemSmallBetRaiseAnswer.json",
     "src/engine/HorseHoldemTournamentPeopleFoldTables.json",
     "src/engine/HorseOmahaFacingBetRangeTables.json",
     "src/engine/HorseOmahaMultiwayRiverFoldTables.json",
@@ -35,6 +36,8 @@
     "src/engine/HorsePlo6RiverShownRangeTables.json",
     "src/engine/HorseOmahaPairedBoardFoldPriceTables.json",
     "src/engine/HorsePlo6RiverBluffV2Tables.json",
+    "src/engine/HorseOpponentPeopleAveragesHoldem.json",
+    "src/engine/HorseOpponentPeopleAveragesOmaha.json",
     "src/maintenance/maintenanceSchedulePolicy.json",
     "src/services/horseUnionCashPlan.json"
   ],

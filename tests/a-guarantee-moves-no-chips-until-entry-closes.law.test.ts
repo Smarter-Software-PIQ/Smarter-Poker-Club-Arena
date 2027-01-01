@@ -99,9 +99,9 @@ describe('no overlay chips before registration, rebuys and the add-on have ended
       expect(s.indexOf(funder), funder).toBeGreaterThan(ask);
     }
     expect(s).toContain("'reason','entry_period_open'");
-    // Only the two settlement authorities, which close a finished event, pass.
+    // Only the three terminal settlement authorities, which close a finished event, pass.
     expect(s).toContain(
-      "NOT IN ('engine.fn_settle_tournament_places', 'engine.fn_settle_tournament_final_table_deal')"
+      "NOT IN ('engine.fn_settle_tournament_places', 'engine.fn_settle_tournament_final_table_deal', 'engine.fn_settle_satellite_tournament')"
     );
   });
 

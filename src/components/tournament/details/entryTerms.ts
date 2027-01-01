@@ -53,7 +53,11 @@ export function tournamentEntryTerms(
   const rawCost = Number(t.addon_cost || t.buy_in_amount || 0);
   const cost =
     Number.isFinite(rawCost) && rawCost >= 0
-      ? `${formatPrizeAtUnit(Math.round(rawCost), unitCents)} ${moneyWordAtUnit(unitCents)}`
+      ? `${
+          unitCents === 1
+            ? compactChips(Math.round(rawCost))
+            : formatPrizeAtUnit(Math.round(rawCost), unitCents)
+        } ${moneyWordAtUnit(unitCents)}`
       : 'Unconfirmed';
   const rawStack = Number(t.addon_chips || t.starting_chips || 0);
   const stack =

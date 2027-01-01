@@ -36,6 +36,15 @@
             "tests/unit/hamburgerMenuLaw.test.ts",
             "tests/trivia-live-banner-and-club-freeroll.test.tsx"
           ]
+        },
+        {
+          "asserts": "The rotating Smarter.Poker ad is an 8 to 1 strip right under Club Promotions with its picture drawn",
+          "sources": [
+            "src/components/lobby/SmarterPokerAd.tsx",
+            "src/components/lobby/SmarterPokerAd.css",
+            "src/lib/smarterPokerAds.ts"
+          ],
+          "guards": ["tests/the-lobby-ad-stays-as-dan-approved-it.law.test.tsx"]
         }
       ]
     },
@@ -85,10 +94,11 @@
         {
           "asserts": "On a live dealing table of every seat count (2 to 9) at 1280x800, 1440x900, 1536x864 and 1920x1080, every chair stays on its station (full rings on the rail), nothing paints over the board, no wager covers a plate, caption, the pot or another wager, and no portrait covers another plate",
           "sources": [
-            "src/components/table/opponentAvatarLayout.ts",
             "src/components/table/SeatSlot.css",
             "src/components/table/SeatSlot.tsx",
+            "src/components/table/opponentAvatarLayout.ts",
             "src/hooks/useDesktopTableFit.ts",
+            "tests/e2e/support/dealingTables.ts",
             "tests/e2e/support/desktopLiveTableLayout.ts",
             "tests/e2e/support/livePortraitSources.ts"
           ],
@@ -109,6 +119,19 @@
           "guards": [
             "tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts",
             "tests/hold-any-chip-amount-switches-the-display.law.test.tsx"
+          ]
+        },
+        {
+          "asserts": "At every desktop size the live bets are watched for eight seconds, and no bet, ALL IN puck or dealer button stays nearer another player or over a figure or a name",
+          "sources": [
+            "src/components/table/wagerClearance.ts",
+            "src/components/table/dealerButtonClearance.ts",
+            "src/lib/seatOwnership.ts",
+            "tests/e2e/support/wagerOwnership.ts"
+          ],
+          "guards": [
+            "tests/live-turn/phone-table-layout.pw.ts",
+            "tests/the-dealer-button-never-hides-a-bet.law.test.ts"
           ]
         }
       ]
@@ -137,6 +160,25 @@
           "guards": [
             "tests/unit/multiTableSeatRebuild.test.tsx",
             "tests/the-plus-opens-the-lobby-and-a-live-seat-comes-back.law.test.ts"
+          ]
+        }
+      ]
+    },
+    "tests/e2e/production-phone-table-layout.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "On a live full ring and a live six-max table at 393x852 and 390x700 on a phone profile, the approved phone layout holds and, watched for twenty seconds, no bet, ALL IN puck or dealer button stays nearer another player or over a figure or a name",
+          "sources": [
+            "src/hooks/useProtectedCardLayout.ts",
+            "src/lib/seatOwnership.ts",
+            "src/components/table/dealerButtonClearance.ts",
+            "tests/e2e/support/dealingTables.ts",
+            "tests/e2e/support/mobileLiveTableLayout.ts",
+            "tests/e2e/support/wagerOwnership.ts"
+          ],
+          "guards": [
+            "tests/live-turn/phone-table-layout.pw.ts",
+            "tests/a-bet-sits-in-front-of-its-own-player.law.test.ts"
           ]
         }
       ]
@@ -174,7 +216,6 @@
     "tests/e2e/production-row-channel-owners.spec.ts",
     "tests/e2e/production-seat-move-announcement.spec.ts",
     "tests/e2e/production-table-management.spec.ts",
-    "tests/e2e/showdown-beats.spec.ts",
     "tests/e2e/smoke.spec.ts",
     "tests/e2e/stats-deep.spec.ts",
     "tests/e2e/tournament-buy-in-dialog.spec.ts",

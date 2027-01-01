@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { describeGrant } from '../src/pages/marketplace/marketplaceShared';
+import { throwableService } from '../src/services/ThrowableService';
+import { describeGrant, unavailableReason } from '../src/pages/marketplace/marketplaceShared';
 
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 const MIGRATION_PATH =
@@ -16,12 +17,30 @@ const LIFETIME = read(
 const MANAGE_TAB = read('src/pages/marketplace/ManageTab.tsx');
 
 describe('All Throwables Marketplace Contract', () => {
+  it('counts selectable items, excluding retired art and duplicate favorites', () => {
+    const choices = Object.values(throwableService.getThrowablesByCategory()).flat();
+    const count = new Set(choices.map((item) => item.id)).size;
+    const label = 'Across All ' + count + ' Table Throwables';
+    expect(describeGrant({ type: 'throwable', qty: 10 })).toContain(label);
+    expect(MANAGE_TAB).toContain(label);
+    const migration = read(
+      'supabase/migrations/20261227015921_lifetime_shop_pack_eligibility_and_throwable_catalogue.sql'
+    );
+    expect(migration).toContain(label);
+    expect(migration).toContain(
+      "v_type IN ('throwable', 'time_bank') AND public.sp_is_lifetime_vip(p_user_id)"
+    );
+    expect(
+      unavailableReason({ available: false, availability_reason: 'lifetime_included' }, false, true)
+    ).toBe('included');
+  });
+
   it('describes every purchased credit as usable across the complete table catalog', () => {
     expect(describeGrant({ type: 'throwable', qty: 1 })).toBe(
-      '1 Use Across All 49 Table Throwables'
+      '1 Use Across All 79 Table Throwables'
     );
     expect(describeGrant({ type: 'throwable', qty: 10 })).toBe(
-      '10 Uses Across All 49 Table Throwables'
+      '10 Uses Across All 79 Table Throwables'
     );
   });
 

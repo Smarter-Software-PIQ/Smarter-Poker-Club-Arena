@@ -58,19 +58,19 @@ const sigmoid = (x: number): number => 1 / (1 + Math.exp(-x));
  * His response curve at this decision. LEVEL from the model, SHAPE from the measurement: at the reference bet
  * (OMAHA_SMALL_BET_READ_REFERENCE_SHARE of the pot) he continues exactly as the card-impact model has him continue there
  * (omahaCardImpactKeep: the pot odds, scaled by his own measured continue rate when he is measured), and at any other share the
- * log-odds of continuing move by what the measured curve of his kind (a person or a Horse) moves between that share and the
- * reference. Of the hands that continue, the measured share of his kind at that size raises. The curve starts at a share of 0
+ * log-odds of continuing move by what people's measured curve moves between that share and the
+ * reference. Of the hands that continue, people's measured share at that size raises. The curve starts at a share of 0
  * where every hand continues, so no size below the measured buckets is credited with a larger bucket's fold share. Continuous
  * in everything; no sample threshold. Null outside the table.
  */
 export function omahaSmallBetCurve(
   variant: string,
   street: 'turn' | 'river',
-  opponentIsHorse: boolean,
+  /** people's measured curve for every opponent (identity44): only the literal false compiles, a seat's label cannot */
+  _curveOfAHorse: false,
   read: OmahaCardImpactRead
 ): OmahaCardImpactResponseCurve | null {
-  const points =
-    OMAHA_SMALL_BET_RESPONSE[`${variant}|${street}|${opponentIsHorse ? 'horse' : 'person'}`];
+  const points = OMAHA_SMALL_BET_RESPONSE[`${variant}|${street}|person`];
   if (!points || points.length === 0) return null;
   const measured: OmahaCardImpactResponseCurve = [
     { share: 0, cont: 1, raise: points[0].cont > 0 ? points[0].raise / points[0].cont : 0 },
@@ -191,12 +191,7 @@ export function omahaSmallBetVerdict(
   if (small.length === 0 && pressAmount === null) return keep('unpriced');
   const variant = String(gs.gameVariant ?? '').toLowerCase();
   const impactRead = omahaCardImpactRead(read);
-  const curve = omahaSmallBetCurve(
-    variant,
-    scope.street,
-    scope.opponent.is_horse === true,
-    impactRead
-  );
+  const curve = omahaSmallBetCurve(variant, scope.street, false, impactRead);
   if (!curve) return keep('unpriced');
   const base = omahaCardImpactAmounts(hero, scope.opponent, gs);
   const amounts = [...(ownerAmount > 0 ? [ownerAmount] : []), ...base];
@@ -268,7 +263,7 @@ export function omahaSmallBetComparesSize(
   const curve = omahaSmallBetCurve(
     String(gs.gameVariant ?? '').toLowerCase(),
     scope.street,
-    scope.opponent.is_horse === true,
+    false,
     impactRead
   );
   if (!curve) return null;

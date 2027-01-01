@@ -1567,30 +1567,25 @@ def tournament_diagnostic(value):
 ADDON_POLICY_JS = r"""
 import {createHash} from 'node:crypto';
 export function inspectMttAddonPolicy(api) {
-  // Owner October 25, 2026: every seated, funded horse adds on outside a
-  // Midway Free Buy, so the default selector accepts all 1000 buckets.
-  if (api.HORSE_ADDON_PARTICIPATION_RATE !== 1 || typeof api.horseTakesAddOn !== 'function')
+  // Owner December 26, 2026: 80% of the horses, at random, add on outside a
+  // Midway Free Buy: the first 80% of the field, ranked by its draw.
+  if (api.HORSE_ADDON_PARTICIPATION_RATE !== 0.8 || typeof api.horsesTakingAddOn !== 'function')
     throw new Error('mtt_addon_policy_mismatch');
-  const eventA='00000000-0000-4000-8000-000000000001';
-  const eventB='00000000-0000-4000-8000-000000000002';
-  const bucket=(horse,event)=>createHash('sha256').update(`${horse}|${event}|addon-participation`).digest().readUInt32BE(0)%1000;
-  const horses=new Map();
-  for (let i=0;i<50000 && horses.size<1000;i++) {
-    const horse=`00000000-0000-4000-8000-${(i+1000).toString(16).padStart(12,'0')}`;
-    const b=bucket(horse,eventA);
-    if (!horses.has(b)) horses.set(b,horse);
-  }
-  if (horses.size!==1000) throw new Error('mtt_addon_bucket_coverage_refused');
+  const events=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002'];
+  const draw=(horse,event)=>createHash('sha256').update(`${horse}|${event}|addon-participation`).digest().readUInt32BE(0);
+  const horses=Array.from({length:1000},(_,i)=>`00000000-0000-4000-8000-${(i+1000).toString(16).padStart(12,'0')}`);
   let selected=0;
-  for (const [,horse] of horses) {
+  for (const event of events) for (const size of [1000,137,18,9,1]) {
+    const field=horses.slice(0,size);
+    const wanted=field.slice().sort((a,b)=>draw(a,event)-draw(b,event)||(a<b?-1:1)).slice(0,Math.floor(size*8/10)).sort().join();
     for (let repeat=0;repeat<8;repeat++) {
-      if (api.horseTakesAddOn(horse,eventA)!==true) throw new Error('mtt_addon_policy_mismatch');
+      const got=[...api.horsesTakingAddOn(repeat%2?field.slice().reverse():field,event)];
+      if (got.sort().join()!==wanted) throw new Error('mtt_addon_policy_mismatch');
+      if (size===1000) selected=got.length;
     }
-    if (api.horseTakesAddOn(horse,eventB)!==true) throw new Error('mtt_addon_event_policy_mismatch');
-    selected+=1;
   }
-  return {rate:api.HORSE_ADDON_PARTICIPATION_RATE,buckets:1000,selected,declined:1000-selected,
-    repeatsPerPair:8,stableOnRepeat:true,everyEvent:true,verified:true};
+  return {rate:api.HORSE_ADDON_PARTICIPATION_RATE,field:1000,selected,declined:1000-selected,
+    repeatsPerPair:8,stableOnRepeat:true,everyEvent:true,smallFields:true,verified:true};
 }
 if (process.argv.includes('--inspect-mtt-addon-policy')) {
   const {readFile}=await import('node:fs/promises');
@@ -1603,8 +1598,8 @@ if (process.argv.includes('--inspect-mtt-addon-policy')) {
 
 
 def addon_policy_result(value):
-    expected = {'rate': 1, 'buckets': 1000, 'selected': 1000, 'declined': 0,
-                'repeatsPerPair': 8, 'stableOnRepeat': True, 'everyEvent': True, 'verified': True}
+    expected = {'rate': 0.8, 'field': 1000, 'selected': 800, 'declined': 200,
+                'repeatsPerPair': 8, 'stableOnRepeat': True, 'everyEvent': True, 'smallFields': True, 'verified': True}
     if (not isinstance(value, dict) or set(value) != set(expected) | {'moduleSha256'}
             or any(type(value.get(key)) is not type(wanted) or value[key] != wanted for key, wanted in expected.items())
             or not isinstance(value['moduleSha256'], str)

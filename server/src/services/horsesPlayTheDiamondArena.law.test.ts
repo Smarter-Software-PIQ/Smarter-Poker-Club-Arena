@@ -180,11 +180,11 @@ describe('the arena wallet is the horses own Diamonds', () => {
     expect(compute).toContain('return applyRejoinFloor(buyIn, rejoinFloor, maxB);');
   });
 
-  it('an arena seat sends a fresh idempotency key, and a chip seat sends exactly what it did', () => {
+  it('an arena seat and a chip seat each send a fresh idempotency key (2026-12-26: a late reply is asked for again)', () => {
     const seat = FLEET.slice(FLEET.indexOf('private async seatHorse('));
-    const keys = seat.match(/p_idempotency_key/g) ?? [];
+    const keys = seat.match(/\n\s*p_idempotency_key: randomUUID\(\),/g) ?? [];
     expect(keys.length).toBe(2);
-    expect(seat).toContain('...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),');
+    expect(seat.match(/p_idempotency_key/g)).toHaveLength(2);
     expect(SEED).toContain('diamond: arenaTable,');
   });
 

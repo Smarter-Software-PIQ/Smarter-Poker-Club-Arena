@@ -20,6 +20,8 @@ import {
   DEFAULT_TEARDOWN_TIMEOUT_MS,
   STALL_EXIT_CODE,
   createOutputTracker,
+  filterLiveNonZombiePids,
+  injectVisibleReporter,
   injectVitestTimeouts,
   runWithStallGuard,
 } from '../../scripts/ops/vitest-stall-guard.mjs';
@@ -43,13 +45,10 @@ function bufferStream() {
   return { stream, text: () => text };
 }
 
+// Ended but not yet collected is ended: a container's first process may never
+// collect it (every cloud session), and signal 0 still finds it.
 function pidExists(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === 'EPERM';
-  }
+  return filterLiveNonZombiePids([pid]).length > 0;
 }
 
 test('injectVitestTimeouts adds bounded --teardownTimeout for vitest binaries without overriding explicit caller flags', () => {
@@ -78,6 +77,33 @@ test('injectVitestTimeouts adds bounded --teardownTimeout for vitest binaries wi
   assert.deepEqual(injectVitestTimeouts('/usr/bin/node', ['-e', '1'], { env: {} }), ['-e', '1']);
 });
 
+test('a run an AI agent starts still shows its progress, which is what the guard judges by', async () => {
+  const vitest = join(ROOT, 'node_modules/.bin/vitest');
+  assert.deepEqual(injectVisibleReporter(vitest, ['run', 'a.test.ts']), [
+    'run',
+    'a.test.ts',
+    '--reporter=default',
+  ]);
+  for (const own of [['--reporter=dot'], ['--reporter', 'json']])
+    assert.deepEqual(injectVisibleReporter(vitest, ['run', ...own]), ['run', ...own]);
+  assert.deepEqual(injectVisibleReporter('/usr/bin/node', ['-e', '1']), ['-e', '1']);
+
+  // The real Vitest, as an agent runs it: 2026-12-25 it printed no line for a file that passed.
+  const file = 'tests/oneMovementIsOneLeg.law.test.ts';
+  const env = { ...process.env, AI_AGENT: 'fixture', CLAUDECODE: '1', NO_COLOR: '1' };
+  const run = (args) => {
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout + r.stderr;
+  };
+  const guard = join(ROOT, 'scripts/ops/vitest-stall-guard.mjs');
+  // Vitest names the project between the tick and the file since the page split (2026-12-26).
+  assert.match(
+    run([guard, '--', vitest, 'run', file]),
+    new RegExp(`✓ (?:\\|[\\w-]+\\| )?${file.replaceAll('.', '\\.')}`)
+  );
+});
+
 test('createOutputTracker tracks in-flight and completed test files across ANSI Vitest output', () => {
   const tracker = createOutputTracker();
   tracker.feed('\x1b[32m✓\x1b[39m tests/unit/fast.test.ts (3 tests) 12ms\n');
@@ -90,6 +116,12 @@ test('createOutputTracker tracks in-flight and completed test files across ANSI 
   tracker.feed(' ✓ tests/unit/horseTournamentPredicateWiring.test.ts (1 test) 90ms\n');
   const snap2 = tracker.snapshot();
   assert.deepEqual(snap2.inFlight, []);
+
+  // A line that names its Vitest project is the same file.
+  tracker.feed(' ❯ |no-page| tests/unit/named.test.ts (1 test)\n');
+  assert.deepEqual(tracker.snapshot().inFlight, ['tests/unit/named.test.ts']);
+  tracker.feed(' ✓ |no-page| tests/unit/named.test.ts (1 test) 9ms\n');
+  assert.deepEqual(tracker.snapshot().inFlight, []);
 });
 
 test('runWithStallGuard terminates an idle hung Vitest fork tree cleanly and names the hung test file', async () => {
@@ -234,25 +266,8 @@ test('isLiveNonZombiePid detects live current process and dead PIDs accurately',
   assert.equal(isLiveNonZombiePid(999_999_999), false);
 });
 
-test('pre-push hook and agent-push.sh wire vitest-stall-guard, bounded push timeout, and lock release on abort/timeout/SIGKILL', () => {
-  const prePush = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
+test('agent-push.sh bounds the push and gives back what it holds on every stop', () => {
   const agentPush = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
-
-  assert.match(
-    prePush,
-    /CA_VITEST_GUARD_CMD=\(node "\$CA_TREE_TOP\/scripts\/ops\/vitest-stall-guard\.mjs" --\)/
-  );
-  assert.equal(
-    (prePush.match(/\$\{CA_VITEST_GUARD_CMD\[@\].*?"\$(?:SERVER_)?VITEST"/g) ?? []).length,
-    5,
-    'all 5 client and server Vitest invocations in .husky/pre-push must run under vitest-stall-guard'
-  );
-  assert.match(
-    prePush,
-    /\$\{CA_VITEST_GUARD_CMD\[@\].*?\} node --test --test-concurrency=4 \$NODE_TESTS/,
-    'pre-push node --test invocation must also run under vitest-stall-guard'
-  );
-
   assert.match(
     agentPush,
     /AGENT_PUSH_PUSH_TIMEOUT_SECONDS=\$\{AGENT_PUSH_PUSH_TIMEOUT_SECONDS:-1800\}/

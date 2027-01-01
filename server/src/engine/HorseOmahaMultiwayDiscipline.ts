@@ -848,7 +848,6 @@ const MW_BOARD: Record<string, number> = { flop: 3, turn: 4, river: 5 };
 
 export interface OmahaMwCheckedToOpponent {
   seat: number;
-  horse: boolean;
   allIn: boolean;
   /** still to act on this street */
   behind: boolean;
@@ -910,7 +909,6 @@ export function omahaMultiwayCheckedToBetSpot(
     const opponents = live
       .map((p) => ({
         seat: p.seat,
-        horse: p.is_horse === true,
         allIn: p.is_all_in === true,
         behind: p.is_all_in !== true && !actedThisStreet.has(p.seat),
         range:
@@ -960,19 +958,14 @@ function mwHolds(c: MwCounts, share: number): number {
 const sigmoid = (z: number): number => 1 / (1 + Math.exp(-z));
 const strengthX = (u: number): number => Math.log(clamp(u, 0, 1) + 0.01);
 
-/** His kind's measured response row on this street. */
-export function omahaMwCheckedToResponse(street: string, horse: boolean) {
-  return OMAHA_MW_CHECKED_TO_RESPONSE[`${street}|${horse ? 'horse' : 'person'}`] ?? null;
+/** People's measured response row on this street, for every opponent. */
+export function omahaMwCheckedToResponse(street: string) {
+  return OMAHA_MW_CHECKED_TO_RESPONSE[`${street}|person`] ?? null;
 }
 
 /** The chance a hand of strength u continues facing a bet of `share` of the pot (measured curve). */
-export function omahaMwContinueShare(
-  street: string,
-  horse: boolean,
-  share: number,
-  u: number
-): number {
-  const r = omahaMwCheckedToResponse(street, horse);
+export function omahaMwContinueShare(street: string, share: number, u: number): number {
+  const r = omahaMwCheckedToResponse(street);
   if (!r || !(share > 0)) return 1;
   return clamp(sigmoid(r.ca + r.cu * strengthX(u) + r.cs * Math.log(Math.max(0.05, share))), 0, 1);
 }
@@ -1045,7 +1038,7 @@ export function omahaMultiwayCheckedToBetVerdict(
   let face = 0;
   spot.opponents.forEach((o, j) => {
     if (!o.behind) return;
-    const r = omahaMwCheckedToResponse(street, o.horse);
+    const r = omahaMwCheckedToResponse(street);
     if (!r) return;
     let q = 0;
     let qh = 0;
@@ -1073,11 +1066,11 @@ export function omahaMultiwayCheckedToBetVerdict(
         beatsAllIn *= holdsRange[j];
         return;
       }
-      const r = omahaMwCheckedToResponse(street, o.horse);
+      const r = omahaMwCheckedToResponse(street);
       let fold = 0;
       let t = 0;
       for (const k of slices[j]) {
-        const c = omahaMwContinueShare(street, o.horse, share, k.u);
+        const c = omahaMwContinueShare(street, share, k.u);
         const raise = r ? clamp(sigmoid(r.ra + r.ru * strengthX(k.u)), 0, 1) : 0;
         fold += k.w * (1 - c);
         t += k.w * (1 - c + c * (1 - raise) * k.h + c * raise * (k.h > 0.5 ? k.h : 0));

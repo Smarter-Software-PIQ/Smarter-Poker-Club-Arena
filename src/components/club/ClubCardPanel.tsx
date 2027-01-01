@@ -36,6 +36,7 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
+import { isRetiredClubLogo, resolveClubLogoUrl } from '../../utils/clubLogo';
 import { SHARK_CLUB_ID } from '../../lib/constants';
 import { figureOr, readFigures, rememberFigures } from '../../lib/lobbyFigureCache';
 import { SpadeConsole } from '../console/SpadeConsole';
@@ -96,13 +97,18 @@ export const ClubCardPanel: React.FC<ClubCardPanelProps> = ({
   levelProgressPercent,
   membersToNextLevel,
   levelTierLabel,
-  cardImageUrl,
-  logoUrl,
+  cardImageUrl: storedCardImageUrl,
+  logoUrl: storedLogoUrl,
   entityType = 'club',
   splitFloorLabel = null,
   floorPlaying = null,
   activeSource,
 }) => {
+  // A retired animal crest is no logo, and a card baked from one carries the
+  // animal too, so neither is drawn: the panel falls back as if both were absent.
+  const retiredLogo = isRetiredClubLogo(storedLogoUrl);
+  const logoUrl = resolveClubLogoUrl(storedLogoUrl);
+  const cardImageUrl = retiredLogo ? null : storedCardImageUrl;
   const [cardFailed, setCardFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   // Initialize as loaded if no images to wait for (eliminates 1-frame skeleton flash)

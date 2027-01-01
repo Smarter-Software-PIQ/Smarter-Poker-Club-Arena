@@ -1,0 +1,3 @@
+# tests/an-option-on-an-untested-built-in-curve-does-not-act.law.test.ts
+
+The switch tool refuses `on` and `on_shadow` (a rollback included) for every option that prices on a measured curve written into engine code that pools people and Horses and was never shown to hold for people (`docs/horse-fitted-shades.json` `populationPoolings.builtInCurves`: the two river answer curves of the five-option river bet package and two constants of the Omaha math core); watch-only is allowed and says why. Every record names a constant the file exports and registered options, an engine file that says its cells hold every player pooled and exports counted cells must be on record, and a missing or hollow record refuses an acting state.

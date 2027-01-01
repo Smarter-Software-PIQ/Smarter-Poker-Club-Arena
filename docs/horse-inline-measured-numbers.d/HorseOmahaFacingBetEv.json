@@ -1,0 +1,25 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetEv.ts",
+  "measured": {
+    "OMAHA_EV_PRIOR_BLUFF": {
+      "whose": "people",
+      "measures": "POPULATION PRIOR for the share of a bet that is not value (river"
+    }
+  },
+  "assumed": {
+    "OMAHA_EV_ALL_IN_SHARE": "a rate about how players act that a decision reads, with no measurement on record",
+    "OMAHA_EV_BEHIND_SHARE": {
+      "why": "a rate about how players act that a decision reads, with no measurement on record",
+      "populations": "refuted"
+    },
+    "OMAHA_EV_CALLER_SHARE": {
+      "why": "The field. a caller of this bet, an earlier all-in, a player still to act (who continues with this share).",
+      "populations": "refuted"
+    },
+    "OMAHA_EV_VALUE_SHARE": "VALUE REGION: the share of all holdings (strongest first) the bettor bets for value at this size"
+  },
+  "rules": {
+    "OMAHA_FIVE_SIX_CARD_BIG_BET_MAX_BLUFF_SHARE": "design ceiling (0.34) on 5/6-card Omaha non-core bluff share facing >=0.65 pot bets or raises under W8E nut-density calibration",
+    "OMAHA_STRUCTURAL_FOLD_MIN_PRICE": "minimum true pot-odds floor (0.20, strictly above TOKEN_CALL_PRICE 0.15) before W8E structural bluff-catch vetoes preserve a standing reference fold"
+  }
+}

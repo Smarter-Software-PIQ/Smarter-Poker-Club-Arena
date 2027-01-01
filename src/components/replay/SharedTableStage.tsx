@@ -1,4 +1,6 @@
+import { fitWinningBoards } from '../table/boardClearance';
 import { clearSeatWagers } from '../table/wagerClearance';
+import { settleTable } from '../table/wagerSettlement';
 import { RecordedChips } from './RecordedChips';
 import { RecordedDeal } from './RecordedDeal';
 import { TableScene } from '../table/TableScene';
@@ -25,7 +27,7 @@ import { publicReplayAvatar } from '../../lib/publicReplayAvatar';
 import { isAnonymousSeatName } from '../../lib/anonymousHand';
 import type { SharedTableAppearance } from '../../lib/sharedTableAppearance';
 import { useDeckStyle, type DeckStyle } from '../../hooks/useDeckStyle';
-import { fitRecordedTableLayout } from '../../lib/sharedTableGeometry';
+import { fitRecordedTableLayout, phoneReplayGeometry } from '../../lib/sharedTableGeometry';
 import SeatSlot, { type LastAction, type PositionBadge } from '../table/SeatSlot';
 import PotDisplay from '../table/PotDisplay';
 import TableFelt from '../table/TableFelt';
@@ -142,8 +144,6 @@ export default function SharedTableStage({
     return () => controller.abort();
   }, [appearance, model]);
   const scaler = useRef<HTMLDivElement>(null);
-  const geometry = appearance?.geometry;
-  const layout = geometry?.layout;
   const [measured, setSize] = useState({
     w: 320,
     h: 520,
@@ -151,6 +151,17 @@ export default function SharedTableStage({
     viewport: 390,
     stageHeight: 650,
   });
+  const highestSeat = Math.max(...model.players.map((p) => p.seat));
+  const ring = seatLayoutFor(
+    Math.max(highestSeat, appearance?.maxPlayers ?? (highestSeat <= 6 ? 6 : 9))
+  );
+  const recorded = appearance?.geometry;
+  const hasRecordedSeats = recorded?.seats.length === ring.length;
+  // No usable recording: on a phone, the live phone table's own layout.
+  const geometry = hasRecordedSeats
+    ? recorded
+    : (phoneReplayGeometry(measured.viewport, measured.stageHeight, ring.length) ?? undefined);
+  const layout = geometry?.layout;
   const size =
     geometry && layout
       ? { w: geometry.width, h: geometry.height, left: layout.x, viewport: layout.viewport }
@@ -196,7 +207,20 @@ export default function SharedTableStage({
   }, []);
   // A recorded chair position does not include the rendered wager width.
   useLayoutEffect(() => {
-    if (scaler.current) clearSeatWagers(scaler.current);
+    if (!scaler.current) return;
+    const board = scaler.current.closest('[data-boards]') && fitWinningBoards(scaler.current);
+    clearSeatWagers(scaler.current);
+    settleTable(scaler.current);
+    return () => {
+      if (board) {
+        board
+          .closest('.table-page')
+          ?.querySelector<HTMLElement>('.pot-area')
+          ?.style.removeProperty('translate');
+        board.style.removeProperty('scale');
+        board.style.removeProperty('translate');
+      }
+    };
   });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;
@@ -205,10 +229,6 @@ export default function SharedTableStage({
     [animationSpeed]
   );
   const recordedSeats = useRecordedSeats(appearance?.seatPaints, offset, playing, rate);
-  const highestSeat = Math.max(...model.players.map((p) => p.seat));
-  const ring = seatLayoutFor(
-    Math.max(highestSeat, appearance?.maxPlayers ?? (highestSeat <= 6 ? 6 : 9))
-  );
   const heroSeat = model.players.find((p) => p.userId === heroId)?.seat ?? 0;
   const seats = rotateSeatsForHero(ring, heroSeat);
   const heroVisualIndex = heroSeat > 0 ? seats[heroSeat - 1]?.visualIndex : undefined;
@@ -247,11 +267,11 @@ export default function SharedTableStage({
     outboardSideLanes: false,
     portraitTaper: markerSize.portraitTaper,
   });
-  const hasGeometry = geometry?.seats.length === ring.length;
+  const hasGeometry = !!geometry;
   const fitted = [...fallbackPositions];
-  if (hasGeometry) {
+  if (recorded && hasRecordedSeats) {
     seats.forEach(({ visualIndex }, i) => {
-      const [x, y] = geometry.seats[i];
+      const [x, y] = recorded.seats[i];
       fitted[visualIndex] = { x, y };
     });
   }

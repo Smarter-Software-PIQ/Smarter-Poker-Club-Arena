@@ -60,18 +60,18 @@ fi
 }
 
 describe.each([
-  ['release qualification', qualification],
-  ['pull request CI', pullRequest],
-])('%s gives the HUD CPU budget its own process', (_name, command) => {
+  ['release qualification', qualification, 8],
+  ['pull request CI', pullRequest, 14],
+] as const)('%s gives the HUD CPU budget its own process', (_name, command, count) => {
   it('runs the benchmark once before shard 8 and keeps every parallel shard running', () => {
-    for (let shard = 1; shard <= 8; shard++) {
+    for (let shard = 1; shard <= count; shard++) {
       const result = runQualification(command, shard);
       expect(result.status, result.stderr).toBe(0);
       const isolated = result.calls.filter((call) => call === `test -- ${HUD_TEST}`);
       // The shard's timing laws run alone first, in a sharded run of their own with no exclusions
       // (tests/a-timing-law-is-measured-alone.law.test.ts); the parallel run is the one that excludes by name.
       const parallel = result.calls.filter(
-        (call) => call.includes(`--shard=${shard}/8`) && call.includes('--exclude ')
+        (call) => call.includes(`--shard=${shard}/${count}`) && call.includes('--exclude ')
       );
       expect(isolated).toHaveLength(shard === 8 ? 1 : 0);
       expect(parallel).toHaveLength(1);

@@ -2,14 +2,6 @@ import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { supabase } from '../lib/supabase';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 
-export interface PromoExpiringSoon48h {
-  hasExpiring: boolean;
-  amount: number;
-  earliestExpiresAt: string | null;
-  hoursRemaining: number | null;
-  grantCount: number;
-}
-
 export interface PromoPlayThroughSummary {
   locked: number;
   wallet_locked?: number;
@@ -23,6 +15,10 @@ export interface PromoPlayThroughSummary {
   profit_fee_progress?: number;
   profit_fee_remaining?: number;
   profit_percent?: number;
+  /** The 2x alone. Null from a database that does not send it. */
+  winnings_fee_target?: number | null;
+  winnings_fee_progress?: number | null;
+  winnings_fee_remaining?: number | null;
   expired_locked?: number;
   integrity_available?: boolean;
   override_available?: boolean;
@@ -40,7 +36,6 @@ export interface PromoPlayThroughSummary {
   next_expiry_at: string | null;
   refreshed_live?: boolean;
   computed_at?: string | null;
-  expiring_soon_48h?: PromoExpiringSoon48h | null;
 }
 
 export interface CashoutTimelineItem {
@@ -62,19 +57,25 @@ export interface PlayerCashoutTimeline {
   minCashout: number;
   cooldownHours: number;
   cooldownNextEligibleAt: string | null;
-  lastApprovedAt: string | null;
   maxCashoutPerRequest: number | null;
   maxDailyCashout: number | null;
   used24h: number;
   pendingCount: number;
   hasPendingRequest: boolean;
   isPromoOnly?: boolean;
-  accountCreatedAt?: string | null;
   accountAgeEligibleAt?: string | null;
   promoOnlyMaxCap?: number | null;
   promoOnlyRemainingCap?: number | null;
-  payoutSchedule?: '15th_of_month' | 'standard';
+  /** A depositor holding unlocked promo money: what he can cash out on ordinary terms. */
+  ownCashableNow?: number | null;
+  promoPartOpensAt?: string | null;
+  /** Net deposits that end the promo cashout limit, while it applies. */
+  promoCapLiftsAtDeposit?: number | null;
   payoutOpensAt?: string | null;
+  /** Fees his free chips still need before he may request anything; null when he may. */
+  promoFeesFirst?: number | null;
+  /** The promo chips he received, which deposits must pass to end that wait. */
+  promoReceived?: number | null;
   items: CashoutTimelineItem[];
 }
 
@@ -94,24 +95,6 @@ function parseOptionalTimestamp(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return null;
   return value;
-}
-
-export function parseExpiringSoon48h(raw: unknown): PromoExpiringSoon48h | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const row = raw as Record<string, unknown>;
-  const amount = parseOptionalFiniteNumber(row.amount);
-  const grantCount = parseOptionalFiniteNumber(row.grant_count);
-  if (amount === null || grantCount === null || !Number.isInteger(grantCount)) return null;
-  const earliestExpiresAt = parseOptionalTimestamp(row.earliest_expires_at);
-  const hoursRemaining = parseOptionalFiniteNumber(row.hours_remaining);
-  const hasExpiring = row.has_expiring === true && amount > 0 && grantCount > 0;
-  return {
-    hasExpiring,
-    amount,
-    earliestExpiresAt,
-    hoursRemaining,
-    grantCount,
-  };
 }
 
 /** Missing or malformed money is unavailable, never an invented zero. */
@@ -142,6 +125,12 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     }
     result[key] = Number(value);
   }
+  for (const key of [
+    'winnings_fee_target',
+    'winnings_fee_progress',
+    'winnings_fee_remaining',
+  ] as const)
+    result[key] = parseOptionalFiniteNumber(row[key]);
   for (const key of ['override_available', 'integrity_review_available'] as const) {
     if (row[key] !== undefined && typeof row[key] !== 'boolean')
       throw new Error('Promo Support Is Unavailable');
@@ -222,9 +211,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
   if (row.computed_at !== undefined) {
     result.computed_at = parseOptionalTimestamp(row.computed_at);
   }
-  if (row.expiring_soon_48h !== undefined) {
-    result.expiring_soon_48h = parseExpiringSoon48h(row.expiring_soon_48h);
-  }
   return result;
 }
 
@@ -279,31 +265,29 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
   const maxPerRequest = parseOptionalFiniteNumber(row.max_cashout_per_request);
   const maxDaily = parseOptionalFiniteNumber(row.max_daily_cashout);
   const isPromoOnly = row.is_promo_only === true;
-  const accountCreatedAt = parseOptionalTimestamp(row.account_created_at);
   const accountAgeEligibleAt = parseOptionalTimestamp(row.account_age_eligible_at);
-  const promoOnlyMaxCap = parseOptionalFiniteNumber(row.promo_only_max_cap);
   const promoOnlyRemainingCap = parseOptionalFiniteNumber(row.promo_only_remaining_cap);
-  const payoutSchedule: '15th_of_month' | 'standard' =
-    row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard';
 
   return {
     clubId,
     minCashout,
     cooldownHours,
     cooldownNextEligibleAt: parseOptionalTimestamp(row.cooldown_next_eligible_at),
-    lastApprovedAt: parseOptionalTimestamp(row.last_approved_at),
     maxCashoutPerRequest: maxPerRequest !== null && maxPerRequest > 0 ? maxPerRequest : null,
     maxDailyCashout: maxDaily !== null && maxDaily > 0 ? maxDaily : null,
     used24h,
     pendingCount,
     hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
     isPromoOnly,
-    accountCreatedAt,
     accountAgeEligibleAt,
-    promoOnlyMaxCap,
+    promoOnlyMaxCap: parseOptionalFiniteNumber(row.promo_only_max_cap),
     promoOnlyRemainingCap,
-    payoutSchedule,
+    ownCashableNow: parseOptionalFiniteNumber(row.own_cashable_now),
+    promoPartOpensAt: parseOptionalTimestamp(row.promo_part_opens_at),
+    promoCapLiftsAtDeposit: parseOptionalFiniteNumber(row.promo_cap_lifts_at_deposit),
     payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
+    promoFeesFirst: parseOptionalFiniteNumber(row.promo_fees_first),
+    promoReceived: parseOptionalFiniteNumber(row.promo_received),
     items,
   };
 }
@@ -461,4 +445,225 @@ export async function overrideMemberPromoPlayThrough(
   if (error) throw error;
   if (data?.success !== true) throw new Error(data?.error || 'Promo Unlock Could Not Be Confirmed');
   return data;
+}
+
+export interface ActivePromoGrantAttribution {
+  grant_id: string;
+  source_kind: string;
+  granted_at: string;
+  original_amount: number;
+  remaining_amount: number;
+}
+
+export interface StaffMemberCashoutDiagnostic {
+  club_name: string;
+  wallet_balance: number;
+  in_play_chips: number;
+  cashable_now: number;
+  own_cashable_now: number;
+  promo_locked: number;
+  open_promo_chips: number;
+  restricted_promo_profits: number;
+  net_deposits: number;
+  fees_required: number;
+  fees_paid: number;
+  fees_remaining: number;
+  is_promo_only: boolean;
+  account_age_days: number;
+  min_account_age_days: number;
+  account_age_unlocks_at: string | null;
+  min_cashout: number;
+  blocked: boolean;
+  block_reason: string | null;
+  block_detail: string | null;
+  routes_to: 'agent_immediate' | 'owner_15th';
+  deposit_unlock_eligible: boolean;
+  deposit_needed_to_unblock: number;
+  can_forfeit_dust: boolean;
+  active_grants: ActivePromoGrantAttribution[];
+}
+
+export type PlayerCashoutDiagnostic = StaffMemberCashoutDiagnostic;
+
+export interface BlockedDepositorItem {
+  user_id: string;
+  display_name: string;
+  wallet_balance: number;
+  open_promo_chips: number;
+  net_deposits: number;
+  fees_paid: number;
+  fees_remaining: number;
+}
+
+export interface StaffBlockedDepositorsReport {
+  club_id: string;
+  count: number;
+  items: BlockedDepositorItem[];
+}
+
+export interface ForfeitPromoDustResult {
+  forfeited_amount: number;
+  grants_closed: number;
+  diagnostic: PlayerCashoutDiagnostic;
+}
+
+function parseCashoutDiagnostic(raw: unknown): StaffMemberCashoutDiagnostic {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Cashout Diagnostic Could Not Be Read');
+  }
+  const row = raw as Record<string, unknown>;
+  const rawGrants = Array.isArray(row.active_grants) ? row.active_grants : [];
+  const active_grants: ActivePromoGrantAttribution[] = rawGrants
+    .filter((g): g is Record<string, unknown> => Boolean(g) && typeof g === 'object')
+    .map((g) => ({
+      grant_id: String(g.grant_id ?? ''),
+      source_kind: String(g.source_kind ?? 'other_promo'),
+      granted_at: String(g.granted_at ?? ''),
+      original_amount: Number(g.original_amount ?? 0),
+      remaining_amount: Number(g.remaining_amount ?? 0),
+    }));
+  return {
+    club_name: typeof row.club_name === 'string' ? row.club_name : '',
+    wallet_balance: Number(row.wallet_balance ?? 0),
+    in_play_chips: Number(row.in_play_chips ?? 0),
+    cashable_now: Number(row.cashable_now ?? 0),
+    own_cashable_now: Number(row.own_cashable_now ?? 0),
+    promo_locked: Number(row.promo_locked ?? row.open_promo_chips ?? 0),
+    open_promo_chips: Number(row.open_promo_chips ?? 0),
+    restricted_promo_profits: Number(row.restricted_promo_profits ?? 0),
+    net_deposits: Number(row.net_deposits ?? 0),
+    fees_required: Number(row.fees_required ?? 0),
+    fees_paid: Number(row.fees_paid ?? 0),
+    fees_remaining: Number(row.fees_remaining ?? 0),
+    is_promo_only: Boolean(row.is_promo_only),
+    account_age_days: Number(row.account_age_days ?? 0),
+    min_account_age_days: Number(row.min_account_age_days ?? 14),
+    account_age_unlocks_at:
+      typeof row.account_age_unlocks_at === 'string' ? row.account_age_unlocks_at : null,
+    min_cashout: Number(row.min_cashout ?? 0),
+    blocked: Boolean(row.blocked),
+    block_reason: typeof row.block_reason === 'string' ? row.block_reason : null,
+    block_detail: typeof row.block_detail === 'string' ? row.block_detail : null,
+    routes_to: row.routes_to === 'owner_15th' ? 'owner_15th' : 'agent_immediate',
+    deposit_unlock_eligible: Boolean(row.deposit_unlock_eligible),
+    deposit_needed_to_unblock: Number(row.deposit_needed_to_unblock ?? 0),
+    can_forfeit_dust: Boolean(row.can_forfeit_dust),
+    active_grants,
+  };
+}
+
+/** Read-only staff diagnostic showing why a member can or cannot cash out right now. */
+export async function readStaffMemberCashoutDiagnostic(
+  clubId: string,
+  userId: string,
+  signal?: AbortSignal
+): Promise<StaffMemberCashoutDiagnostic> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID) || !isUUID(userId)) {
+    throw new Error('A Valid Club And Member Are Required');
+  }
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase
+        .rpc('fn_ca_staff_member_cashout_diagnostic', {
+          p_club_id: clubUUID,
+          p_user_id: userId,
+        })
+        .abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  return parseCashoutDiagnostic(data);
+}
+
+/** Player self-serve read-only cashout eligibility breakdown for the active club. */
+export async function readMyCashoutDiagnostic(
+  clubId: string,
+  signal?: AbortSignal
+): Promise<PlayerCashoutDiagnostic> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID)) {
+    throw new Error('A Valid Club Is Required');
+  }
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase
+        .rpc('fn_ca_my_cashout_diagnostic', {
+          p_club_id: clubUUID,
+        })
+        .abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  return parseCashoutDiagnostic(data);
+}
+
+/** One-click player forfeit for sub-1-chip unplayed promo dust. */
+export async function forfeitPromoDust(
+  clubId: string,
+  signal?: AbortSignal
+): Promise<ForfeitPromoDustResult> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID)) {
+    throw new Error('A Valid Club Is Required');
+  }
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase
+        .rpc('fn_ca_forfeit_promo_dust', {
+          p_club_id: clubUUID,
+        })
+        .abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  if (!data || typeof data !== 'object') {
+    throw new Error('Promo Dust Cleanup Could Not Be Confirmed');
+  }
+  const row = data as Record<string, unknown>;
+  return {
+    forfeited_amount: Number(row.forfeited_amount ?? 0),
+    grants_closed: Number(row.grants_closed ?? 0),
+    diagnostic: parseCashoutDiagnostic(row.diagnostic),
+  };
+}
+
+/** Read-only staff anomaly check listing depositors currently blocked by promo rules. */
+export async function readStaffBlockedDepositors(
+  clubId: string,
+  limit = 50,
+  signal?: AbortSignal
+): Promise<StaffBlockedDepositorsReport> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID)) {
+    throw new Error('A Valid Club Is Required');
+  }
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase
+        .rpc('fn_ca_staff_blocked_depositors', {
+          p_club_id: clubUUID,
+          p_limit: limit,
+        })
+        .abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  const row = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const rawItems = Array.isArray(row.items) ? row.items : [];
+  return {
+    club_id: typeof row.club_id === 'string' ? row.club_id : clubUUID,
+    count: Number(row.count ?? rawItems.length),
+    items: rawItems
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        user_id: String(item.user_id ?? ''),
+        display_name: String(item.display_name ?? 'Player'),
+        wallet_balance: Number(item.wallet_balance ?? 0),
+        open_promo_chips: Number(item.open_promo_chips ?? 0),
+        net_deposits: Number(item.net_deposits ?? 0),
+        fees_paid: Number(item.fees_paid ?? 0),
+        fees_remaining: Number(item.fees_remaining ?? 0),
+      })),
+  };
 }

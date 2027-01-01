@@ -30,6 +30,12 @@ interface AdaptiveRefreshLoopOptions<T extends AdaptiveRefreshOutcome> {
   refreshMs: number;
   retryMs: number;
   maxRetryMs: number;
+  /**
+   * The waits after a failed load while the store this loop fills holds nothing (the Horses then decide without it):
+   * retryMs, doubling to at most maxRetryMs. The failed attempts of one boot load count as a single failure, so the first
+   * wait after a boot is retryMs. A store with rows keeps the backoff above. Absent: always the backoff above.
+   */
+  whileEmpty?: { storeIsEmpty: () => boolean; retryMs: number; maxRetryMs: number };
 }
 
 /**
@@ -45,6 +51,7 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
   refreshMs,
   retryMs,
   maxRetryMs,
+  whileEmpty,
 }: AdaptiveRefreshLoopOptions<T>): {
   runNow: () => Promise<T>;
   runBoot: (options?: BootRetryOptions) => Promise<T>;
@@ -60,6 +67,12 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
   if (!Number.isFinite(maxRetryMs) || maxRetryMs < retryMs || maxRetryMs > refreshMs) {
     throw new Error('adaptive_refresh_invalid_max_retry_ms');
   }
+  if (
+    whileEmpty &&
+    !(whileEmpty.retryMs >= retryMs && whileEmpty.maxRetryMs >= whileEmpty.retryMs)
+  ) {
+    throw new Error('adaptive_refresh_invalid_empty_retry_ms');
+  }
 
   let timer: NodeJS.Timeout | null = null;
   let inFlight: Promise<T> | null = null;
@@ -67,6 +80,8 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
   let retryRequired = false;
   let consecutiveFailures = 0;
   let nextAttemptAt = 0;
+  let booting = false;
+  let emptyFailures = 0;
 
   const refreshIsDue = (): boolean => {
     const now = Date.now();
@@ -77,6 +92,14 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
   const markFailure = (): void => {
     retryRequired = true;
     consecutiveFailures += 1;
+    if (whileEmpty?.storeIsEmpty() === true) {
+      const doublings = booting ? 0 : Math.min(emptyFailures, 20);
+      emptyFailures = doublings + 1;
+      const wait = Math.min(whileEmpty.retryMs * 2 ** doublings, whileEmpty.maxRetryMs);
+      // Half a tick early: a load ends a little after the tick that began it, and the tick meant here must not miss it.
+      nextAttemptAt = Date.now() + wait - retryMs / 2;
+      return;
+    }
     const exponent = Math.min(consecutiveFailures - 1, 20);
     nextAttemptAt = Date.now() + Math.min(retryMs * 2 ** exponent, maxRetryMs);
   };
@@ -91,6 +114,7 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
           lastSuccessfulAt = Date.now();
           retryRequired = false;
           consecutiveFailures = 0;
+          emptyFailures = 0;
           nextAttemptAt = 0;
         } else {
           markFailure();
@@ -119,17 +143,22 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
     sleep = defaultSleep,
     random = Math.random,
   }: BootRetryOptions = {}): Promise<T> => {
-    for (let attempt = 0; ; attempt += 1) {
-      const last = attempt >= delaysMs.length;
-      try {
-        const outcome = await runNow();
-        if (outcome.ok || last) return outcome;
-      } catch (err) {
-        if (last) throw err;
+    booting = true;
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        const last = attempt >= delaysMs.length;
+        try {
+          const outcome = await runNow();
+          if (outcome.ok || last) return outcome;
+        } catch (err) {
+          if (last) throw err;
+        }
+        const base = delaysMs[attempt];
+        const jitter = 1 - BOOT_RETRY_JITTER + random() * 2 * BOOT_RETRY_JITTER;
+        await sleep(Math.max(0, Math.round(base * jitter)));
       }
-      const base = delaysMs[attempt];
-      const jitter = 1 - BOOT_RETRY_JITTER + random() * 2 * BOOT_RETRY_JITTER;
-      await sleep(Math.max(0, Math.round(base * jitter)));
+    } finally {
+      booting = false;
     }
   };
 

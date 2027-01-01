@@ -1,3 +1,4 @@
+import { addOnRefusalText } from './addOnRefusalText.js';
 import { readCashAddonReceipt, readDiamondAddonReceipt } from './cashAddonReceipt.js';
 import { horseCashGameAllowed } from '../services/HorseCashSchedule.js';
 import { recordHorsePlo5Departure } from '../services/HorsePlo5DepartureEvidence.js';
@@ -553,7 +554,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             code: 'TRANSPORT',
           };
         }
-        const clean = /insufficient/i.test(msg) ? 'Insufficient wallet balance' : 'Add-on failed';
+        const clean = addOnRefusalText(msg);
         reportError(lastError, `ServerTableEngine.${this.tableId}.addChips_debit_failed`, {
           userId,
           amount: applied,
@@ -2537,6 +2538,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 }
                 await this.awaitInFlightChipContinuity();
                 if (this.isTournamentTable()) return stale();
+                if (!this.tableInfo) return stale();
                 // A reserved seat can be absent from the in-memory roster. Do
                 // not let that fallback bypass the Horse profit floor. Wait for
                 // its actual roster/session to be available before cashing it out.
@@ -3406,6 +3408,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   protected override async closeOperatorCashAtBoundary(): Promise<void> {
     const command = this.operatorCloseRequest;
     if (!command || this.isTournamentTable() || !this.isBetweenHands()) return;
+    this.setLoopPhase('operator_floor_hold');
     const roster = await loadSeatedPlayers(this.tableId);
     if (!this.lifecycleCanMutate() || !this.isBetweenHands()) return;
     this.adoptSeatRoster(roster);
@@ -3426,7 +3429,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       p_table_id: this.tableId,
       p_operation_id: command.operation_id,
     });
-    if (error) throw new Error('operator_cash_close_outcome_unknown');
+    if (error) throw new Error('operator_cash_close_outcome_unknown', { cause: error });
     // stop() joins this dealer loop. Fence it now, then let this boundary
     // return so teardown can join the original loop without awaiting itself.
     if (data === true)
@@ -3613,9 +3616,21 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       // BOTH hold-outs, not just the small blind. Otherwise a player could post
       // their way into the button on their first hand, which is the rule the
       // button hold-out exists to enforce.
+      // Behind the button, before the small blind: under the cash big blind
+      // anchor (2026-12-26) the button is the eligible seat before the small
+      // blind, so an arrival can sit between them. Dealt in there they would
+      // come in behind the blinds and split the button from its small blind.
+      const behindTheButton =
+        sbSeatIndex > 0 &&
+        buttonSeatIndex > 0 &&
+        (buttonSeatIndex < sbSeatIndex
+          ? seat.seat_number > buttonSeatIndex && seat.seat_number < sbSeatIndex
+          : buttonSeatIndex > sbSeatIndex &&
+            (seat.seat_number > buttonSeatIndex || seat.seat_number < sbSeatIndex));
       if (
         (sbSeatIndex > 0 && seat.seat_number === sbSeatIndex) ||
         (buttonSeatIndex > 0 && seat.seat_number === buttonSeatIndex) ||
+        behindTheButton ||
         displacesAnotherEntrant
       ) {
         // HELD, NOT REFUSED. The player has answered; the seat has not

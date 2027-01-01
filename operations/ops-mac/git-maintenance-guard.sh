@@ -10,6 +10,11 @@
 #      holds (lsof), and records that as an informational operational alert;
 #   2. raises a warning in Production Alerts when a repo still holds more
 #      than PACK_LIMIT pack files (maintenance is not keeping up or stopped).
+#   3. raises a warning when a repo's clone is not whole: shallow (a history cut
+#      at .git/shallow) or partial (git fetches with a filter and leaves objects
+#      out). Every worktree of the repo shares it. On 2026-12-31 the shared Club
+#      Arena clone was both: 1,854 objects were missing, and the setting
+#      remote.origin.partialclonefilter made it partial again at every fetch.
 # It never deletes objects, packs, branches or worktrees.
 #
 # A BACKLOG WARNING RESOLVES WHEN THE REPO IS BACK UNDER THE LIMIT (2026-11-24):
@@ -72,6 +77,20 @@ PY
   log "resolve $1 -> $out"
 }
 
+# What keeps a clone from being whole, or nothing; fails when its config cannot
+# be read, which is never taken for a whole clone. A remote is named in full: git
+# also keeps one for an address that was fetched by hand with a filter.
+clone_cut() { # repo
+  local cut='' found
+  [ -s "$1/.git/shallow" ] && cut='shallow (.git/shallow)'
+  found=$(git config -f "$1/.git/config" --get-regexp '^(remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$')
+  [ $? -le 1 ] || return 1
+  found=$(grep -v 'promisor false$' <<< "$found" | tr -d '\t"\\' | tr '\n' ' ')
+  found="${found% }"
+  [ -n "$found" ] && cut="${cut:+$cut, }partial ($found)"
+  printf %s "$cut"
+}
+
 repos="${GUARD_REPOS:-$(git config --global --get-all maintenance.repo)}"
 day=$(date +%Y-%m-%d)
 while IFS= read -r repo; do
@@ -92,10 +111,21 @@ while IFS= read -r repo; do
   packs=$(ls "$repo/.git/objects/pack/"*.pack 2>/dev/null | wc -l | tr -d ' ')
   if [ "$packs" -gt "$PACK_LIMIT" ]; then
     log "$repo: $packs packs exceeds $PACK_LIMIT"
-    record_alert firing warning "pack-backlog:$repo:$day" "Git Maintenance Not Keeping Up" \
-      "$(printf '{"host":"%s","repo":"%s","pack_files":%s,"limit":%s,"action":"git -C <repo> repack -a -d --keep-unreachable; check .git/objects/maintenance.lock"}' "$HOST" "$repo" "$packs" "$PACK_LIMIT")"
+    record_alert firing warning "pack-backlog:$repo:open" "Git Maintenance Not Keeping Up" \
+      "$(printf '{"problem_key":"pack-backlog:%s","host":"%s","repo":"%s","pack_files":%s,"limit":%s,"action":"git -C <repo> repack -a -d --keep-unreachable; check .git/objects/maintenance.lock"}' "$repo" "$HOST" "$repo" "$packs" "$PACK_LIMIT")"
   else
     resolve_alerts "pack-backlog:$repo:" "pack files back at or under $PACK_LIMIT ($packs)"
+  fi
+  if [ -r "$repo/.git/config" ] && cut=$(clone_cut "$repo"); then
+    if [ -n "$cut" ]; then
+      log "$repo: clone is not whole: $cut"
+      record_alert firing warning "clone-not-whole:$repo:open" "Shared Clone Is Not Whole" \
+        "$(printf '{"problem_key":"clone-not-whole:%s","host":"%s","repo":"%s","cut":"%s","action":"operations/ops-mac/README.md, A clone that is not whole"}' "$repo" "$HOST" "$repo" "$cut")"
+    else
+      resolve_alerts "clone-not-whole:$repo:" "the clone is neither shallow nor partial"
+    fi
+  else
+    log "$repo: config not readable, clone not judged"
   fi
 done <<< "$repos"
 log "guard pass complete"

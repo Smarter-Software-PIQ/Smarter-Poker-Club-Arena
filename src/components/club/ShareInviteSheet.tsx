@@ -25,6 +25,7 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useUserStore } from '../../stores/useUserStore';
 import { reportError } from '../../utils/errorReporter';
+import HostClockBountyCard from '../home/HostClockBountyCard';
 import {
   getClubInviteStats,
   getMyInviteLink,
@@ -374,6 +375,14 @@ export function ShareInviteSheet({
               )}
             </div>
           ) : null}
+
+          {!quickStart && (
+            <HostClockBountyCard
+              variant="compact"
+              userId={accountId ?? null}
+              playerHandle={inviterAlias || null}
+            />
+          )}
 
           {!quickStart && (
             <div className="rfc__actions">

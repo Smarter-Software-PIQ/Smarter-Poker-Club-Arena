@@ -40,7 +40,7 @@ const assetRoot = `${import.meta.env.BASE_URL}assets/club-buttons/game-cards/plo
 export const PLO_FOUR_BAY_CANVAS: LayeredCanvas = { width: 1254, height: 1254 };
 
 export const PLO_FOUR_BAY_ASSETS = {
-  chassis: `${assetRoot}/chassis.png`,
+  chassis: `${assetRoot}/cobalt-v1.svg`,
   liveDot: `${assetRoot}/live-dot.png`,
   reference: `${assetRoot}/source/approved-reference.png`,
 } as const;

@@ -25,6 +25,13 @@ export interface HorseTournamentPayoutTerms {
   finalizedPrizeLadder?: HorseFinalizedPrizeLadder;
 }
 
+/** The content binding of a ladder's terms (exported 2026-12-25 for the replay, which rebuilds a recorded ladder: HorseTournamentContextRecord). */
+export function horseFinalizedPrizeLadderDigest(
+  value: Omit<HorseFinalizedPrizeLadder, 'sourceDigest'>
+): string {
+  return ladderDigest(value);
+}
+
 function ladderDigest(value: Omit<HorseFinalizedPrizeLadder, 'sourceDigest'>): string {
   return createHash('sha256')
     .update(

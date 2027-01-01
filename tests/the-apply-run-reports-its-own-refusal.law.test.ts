@@ -36,6 +36,7 @@ import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped CI module
 import * as alert from '../scripts/ci/migration-apply-refusal-alert.mjs';
+import { checkedOutOnce } from './support/checkoutTwice';
 
 const ROOT = join(__dirname, '..');
 const WORKFLOW = '.github/workflows/apply-merged-migration.yml';
@@ -43,7 +44,8 @@ const SCRIPT = 'scripts/ci/migration-apply-refusal-alert.mjs';
 
 type Step = Record<string, any>;
 type Job = Record<string, any> & { steps?: Step[] };
-const wf = parse(readFileSync(join(ROOT, WORKFLOW), 'utf8')) as {
+// Each download is a pair since 2026-12-26; folded back into the one step it was.
+const wf = checkedOutOnce(parse(readFileSync(join(ROOT, WORKFLOW), 'utf8'))) as {
   permissions?: Record<string, string>;
   jobs: Record<string, Job>;
 };

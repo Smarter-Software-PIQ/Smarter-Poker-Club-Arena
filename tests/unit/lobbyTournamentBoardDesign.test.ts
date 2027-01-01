@@ -31,7 +31,7 @@ describe('Club Arena Tournament Board lobby design', () => {
     expect(layout).toContain('{showGlobalHeader && <GlobalHeader />}');
     expect(page).toContain('<ClubIdentityCard');
     expect(page).toContain('className="lobby-top__identity"');
-    expect(page).toContain('club.logo_url || club.avatar_url');
+    expect(page).toContain('resolveClubLogoUrl(club.logo_url, club.avatar_url)');
     /* WAS a pin on `currentUser?.display_name || currentUser?.username ||
        'Player'` - which recorded the DEFECT. `display_name` is exactly
        `full_name` on 264 of 1,308 production rows, so that chain printed the
@@ -175,8 +175,8 @@ describe('Club Arena Tournament Board lobby design', () => {
     expect(wallet).toContain("row.key === 'union_bank' || row.key === 'union_rake'");
     expect(wallet).toContain('ClubWalletShell');
     expect(walletArtwork).toContain('CLUB_WALLET_ARTWORK');
-    expect(walletArtwork).toContain('wallets/desktop/${filename}-v1.webp');
-    expect(walletArtwork).toContain('wallets/mobile/${filename}-v1.webp');
+    expect(walletArtwork).toContain('wallets/emblems/wallet-emblem-${name}-v1.webp');
+    expect(walletArtwork).toContain('wallet-backup-bbj-wallet-v1.webp');
     expect(pageCss).toContain('grid-column: 2');
 
     const lobbyWalletCss = walletCss.slice(
@@ -187,7 +187,7 @@ describe('Club Arena Tournament Board lobby design', () => {
     expect(lobbyWalletCss).toContain('@media (min-width: 641px)');
     expect(lobbyWalletCss).toContain('aspect-ratio: 1800 / 273');
     expect(lobbyWalletCss).toContain('font-variant-numeric: tabular-nums');
-    expect(lobbyWalletCss).not.toContain('linear-gradient');
+    expect(lobbyWalletCss).toContain('linear-gradient(110deg, #103966, #03132c 70%)');
   });
 
   it('uses the approved BBJ plaque without baking the live jackpot amount into the image', () => {

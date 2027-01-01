@@ -9,22 +9,37 @@
 
 .titleRow {
   position: relative;
-  padding: clamp(30px, 7%, 54px) clamp(34px, 9%, 72px);
+  padding: clamp(28px, 6%, 44px) 36% clamp(28px, 6%, 44px) 6%;
   overflow: hidden;
   border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  background-image:
-    url('/assets/club-buttons/lobby/shark-panel-v1/top.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/bottom.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/mid.png');
-  background-position:
-    center top,
-    center bottom,
-    center;
-  background-repeat: no-repeat, no-repeat, repeat-y;
-  background-size: 100% auto;
-  box-shadow: none;
+  background: #020815;
+  border-radius: 10px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
+}
+
+/* Reflect the vault so its lock faces the jewel and the dark end meets the title. */
+.titleRow::before,
+.titleRow::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+}
+.titleRow::before {
+  border-radius: 8px;
+  box-shadow: inherit;
+  background: #000 url('/images/wallet/value-vault-hero-v1.webp') left center / auto 155% no-repeat;
+  transform: scaleX(-1);
+}
+.titleRow::after {
+  background: url('/assets/diamond-spins/mines-cut-sapphire-v2.webp') right 5% center / auto 82%
+    no-repeat;
+  filter: drop-shadow(0 3px 4px #000) drop-shadow(0 0 9px rgb(54 185 255 / 60%));
 }
 
 .title {
@@ -33,39 +48,39 @@
   margin: 6px 0 0;
   color: #f7f9fa;
   font:
-    700 clamp(28px, 9vw, 44px)/0.94 'Roboto Condensed',
+    800 clamp(23px, 6.6vw, 44px)/1 'Roboto Condensed',
     Inter,
     sans-serif;
-  letter-spacing: 0.018em;
+  letter-spacing: 0;
+  text-shadow: 0 3px 5px #000;
   text-transform: capitalize;
 }
 
 .navBar {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  margin: 10px -10px 0;
-  padding: 0 10px 7px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  margin: 10px 0 7px;
 }
 
-.navBar::-webkit-scrollbar {
-  display: none;
+@media (min-width: 620px) {
+  .navBar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .navTab {
   appearance: none;
-  width: 142px;
-  min-width: 142px;
-  aspect-ratio: 348 / 114;
+  min-width: 0;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 9px 18px;
+  padding: 9px 8px;
   border: 0;
   border-radius: 0;
   color: #dceaf1;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png');
+  --rewards-control-image: linear-gradient(155deg, #103a68, #051935 70%);
   box-shadow: none;
   font:
     700 11px/1 'Roboto Condensed',
@@ -78,27 +93,28 @@
 }
 
 .navLabel {
-  white-space: nowrap;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .promoBanner {
   display: grid;
   gap: 8px;
   margin: 6px 0 12px;
-  padding: clamp(24px, 6%, 46px) clamp(32px, 9%, 76px);
+  padding: 18px 16px 18px 84px;
   border: 0;
   border-radius: 0;
-  background-color: transparent;
-  background-image:
-    url('/assets/club-buttons/lobby/shark-panel-v1/top.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/bottom.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/mid.png');
-  background-position:
-    center top,
-    center bottom,
-    center;
-  background-repeat: no-repeat, no-repeat, repeat-y;
-  background-size: 100% auto;
+  background:
+    url('/assets/club-buttons/wallets/emblems/wallet-emblem-diamonds-v1.webp') 14px center / 58px
+      auto no-repeat,
+    linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
+  border-radius: 10px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
 }
 
 .catalogNotice {
@@ -106,17 +122,14 @@
   padding: clamp(22px, 5%, 40px) clamp(30px, 8%, 68px);
   border: 0;
   color: #bfe8fb;
-  background-color: transparent;
-  background-image:
-    url('/assets/club-buttons/lobby/shark-panel-v1/top.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/bottom.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/mid.png');
-  background-position:
-    center top,
-    center bottom,
-    center;
-  background-repeat: no-repeat, no-repeat, repeat-y;
-  background-size: 100% auto;
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
+  border-radius: 10px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   font-size: 12px;
   line-height: 1.45;
 }
@@ -144,7 +157,7 @@
 
 .balance {
   margin: 0 0 12px;
-  color: #7f909b;
+  color: #b8c7d1;
   font:
     700 10px/1.35 'Roboto Condensed',
     Inter,
@@ -169,23 +182,19 @@
   min-height: 154px;
   display: flex;
   flex-direction: column;
-  padding: 18px 12px 30px;
+  padding: 20px 12px 10px;
   overflow: hidden;
   border: 0;
   border-radius: 0;
   color: inherit;
-  background-color: transparent;
-  background-image:
-    url('/assets/club-buttons/lobby/shark-panel-v1/top.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/bottom.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/mid.png');
-  background-position:
-    center top,
-    center bottom,
-    center;
-  background-repeat: no-repeat, no-repeat, repeat-y;
-  background-size: 100% auto;
-  box-shadow: none;
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
+  border-radius: 10px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   text-align: left;
   cursor: pointer;
   transition:
@@ -195,7 +204,10 @@
 }
 
 .cardPopular {
-  box-shadow: none;
+  box-shadow:
+    inset 0 6px 24px rgb(54 185 255 / 35%),
+    inset 0 -14px 24px #03132c,
+    0 0 12px rgb(54 185 255 / 25%);
 }
 
 .cardDisabled {
@@ -217,7 +229,7 @@
   padding: 5px 12px;
   border: 0;
   border-radius: 0;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png');
+  --rewards-control-image: linear-gradient(155deg, #103a68, #051935 70%);
   font:
     800 8px/1.2 'Roboto Condensed',
     Inter,
@@ -260,9 +272,12 @@
   overflow: hidden;
   padding: 8%;
   border: 0;
-  background: transparent url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100%
-    no-repeat;
-  box-shadow: none;
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
+  box-shadow:
+    inset 0 6px 14px #030b14,
+    inset 0 -4px 8px rgb(116 223 255 / 22%);
 }
 
 .packageArt {
@@ -273,6 +288,7 @@
   background-repeat: no-repeat;
   background-size: 300% 200%;
   filter: saturate(1.03) contrast(1.04);
+  clip-path: inset(5% 0);
 }
 
 .packageArt[data-tier='0'] {
@@ -298,13 +314,23 @@
 .packageArt[data-tier='5'] {
   background-position: 100% 100%;
 }
+/* The atlas has six cells. The two largest offers use their own full portraits. */
+.packageArt[data-tier='6'] {
+  background: url('../../components/lobby/console-art/diamond-chrome-laurel.webp') center / contain
+    no-repeat;
+}
+
+.packageArt[data-tier='7'] {
+  background: url('../../components/lobby/console-art/diamond.webp') center / contain no-repeat;
+}
+
 .pkgInfo {
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 .pkgLabel {
-  color: #7f909b;
+  color: #b8c7d1;
   font:
     800 9px/1 'Roboto Condensed',
     Inter,
@@ -324,7 +350,7 @@
 .pkgSub {
   margin-top: 6px;
   overflow: hidden;
-  color: #8999a4;
+  color: #b8c7d1;
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -347,10 +373,17 @@
   border: 0;
   border-radius: 0;
   color: #f4fbff;
-  background: url('/assets/club-buttons/action-primary-shell.webp') center / 100% 100% no-repeat;
+  min-height: 44px;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
+    stretch;
   text-shadow: 0 2px 3px #000;
   font:
-    800 11px/1 'Roboto Condensed',
+    800 14px/1 'Roboto Condensed',
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
@@ -427,12 +460,12 @@
     gap: 12px;
   }
   .titleRow {
-    padding: 42px 60px;
+    padding-block: 42px;
   }
   .promoBanner {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    padding: 30px 48px;
+    padding-block: 24px;
   }
   .promoBonus {
     text-align: right;
@@ -451,9 +484,7 @@
   }
 }
 
-/* The approved plate remains unchanged. Its opaque exterior is clipped on
-   a paint-only layer; labels, focus outlines and native hit areas stay whole.
-   Coordinates follow the outer chrome of the 348 x 114 source raster. */
+/* Round the paint itself so the silver corners follow the glass. */
 .navTab,
 .popularBadge,
 .bonusBadge {
@@ -472,16 +503,12 @@
   inset: 0;
   pointer-events: none;
   background: var(--rewards-control-image) center / 100% 100% no-repeat;
-  clip-path: polygon(
-    7.2% 4.4%,
-    92.8% 4.4%,
-    99.5% 23.7%,
-    99.5% 83.3%,
-    93.1% 99.1%,
-    6.9% 99.1%,
-    0.5% 83.3%,
-    0.5% 24.6%
-  );
+  clip-path: inset(0 round 8px);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 5px 8px rgb(255 255 255 / 23%),
+    inset 0 -7px 12px rgb(0 0 0 / 52%);
 }
 
 /* Retain the established anchored placement; only the paint clips. */

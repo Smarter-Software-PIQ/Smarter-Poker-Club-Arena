@@ -1,0 +1,33 @@
+.river-practice__surface:not([hidden]) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  width: 100%;
+  padding-block: 52px;
+  color: white;
+  background: radial-gradient(ellipse at center, #194564, #091b30);
+  border-radius: 10px;
+  margin-block: 8px;
+}
+.river-practice__surface .community-cards__card {
+  width: min(70%, 196px, 42dvh);
+  height: auto;
+  aspect-ratio: 5 / 7;
+  --cc-card-radius: 6% / 4.3%;
+}
+.river-practice__surface .river-peel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(70%, 196px, 42dvh);
+  z-index: 1;
+}
+.river-practice__surface:has(:focus-visible) {
+  outline: 2px solid #8fd4ff;
+}
+.river-practice__result:not(:empty) {
+  font-weight: 700;
+  text-align: center;
+  padding-block: 10px;
+}

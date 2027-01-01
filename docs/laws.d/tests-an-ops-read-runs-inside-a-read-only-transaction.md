@@ -1,0 +1,3 @@
+# tests/an-ops-read-runs-inside-a-read-only-transaction.law.test.ts
+
+No script under `scripts/ops` sets `default_transaction_read_only` in SQL in place of opening a read-only transaction: in one `psql -c` string the setting and the read share a transaction that had already begun read-write, so it protects nothing. One `psql -f` file, which runs statement by statement, is named as the exception, and there the SET stands on a line of its own. The option guard's pull (`horse-option-guard-replay.sh`) sends BEGIN READ ONLY first, its SQL unchanged, and ROLLBACK last, checked by running its own `q` against a stand-in psql.

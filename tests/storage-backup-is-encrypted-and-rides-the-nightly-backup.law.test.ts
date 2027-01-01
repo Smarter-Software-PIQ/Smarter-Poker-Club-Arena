@@ -16,6 +16,8 @@
  *  - it writes only under /var/lib/club-arena-storage-backup, never the
  *    standby's /var/lib/club-arena-standby, and deletes nothing;
  *  - it reads production in a read-only transaction and never writes to it;
+ *  - it says when the host is running out of room, before the copy refuses
+ *    (2026-12-28: 170 GB arrived in two days and nothing said so);
  *  - the fixture proof (scripts/dr/test_storage_backup.py) has a workflow that
  *    runs it on every change to the tool.
  */
@@ -23,13 +25,22 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { decide, run } from '../scripts/ci/backup-space-alarm.mjs';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const WF_TEXT = read('.github/workflows/storage-backup.yml');
 const WF = parse(WF_TEXT) as {
   on: Record<string, unknown>;
-  jobs: Record<string, { if?: string; environment?: string; steps: Array<{ run?: string }> }>;
+  jobs: Record<
+    string,
+    {
+      if?: string;
+      environment?: string;
+      permissions?: Record<string, string>;
+      steps: Array<{ id?: string; if?: string; run?: string }>;
+    }
+  >;
 };
 const TOOL = read('scripts/dr/storage_backup.py');
 const PROOF = parse(read('.github/workflows/storage-backup-proof.yml')) as {
@@ -56,6 +67,14 @@ describe('storage backup is encrypted and rides the nightly backup', () => {
       "github.event.workflow_run.head_branch == 'main'",
     ])
       expect(cond).toContain(part);
+  });
+
+  it('a push run that only skips never replaces the nightly copy waiting in line', () => {
+    expect(WF_TEXT).not.toMatch(/^concurrency:/m);
+    expect((WF.jobs.copy as { concurrency?: unknown }).concurrency).toEqual({
+      group: 'storage-backup',
+      'cancel-in-progress': false,
+    });
   });
 
   it('reads its secrets only through the main-only ci-main environment', () => {
@@ -86,6 +105,54 @@ describe('storage backup is encrypted and rides the nightly backup', () => {
     const backupBody = TOOL.slice(TOOL.indexOf('def run_backup'), TOOL.indexOf('def run_restore'));
     expect(backupBody).not.toMatch(/put_object|create_bucket/);
     expect(runText).not.toMatch(/storage_backup\.py restore/);
+  });
+
+  it('reads the room left even when the copy fails, and somebody is told', async () => {
+    const space = WF.jobs.copy.steps.find((s) => s.id === 'space');
+    expect(space?.run).toContain('storage_backup.py space');
+    expect(space?.if).toContain('!cancelled()');
+    expect(WF.jobs.room.if).toContain("needs.copy.outputs.space != ''");
+    expect(WF.jobs.room.permissions).toEqual({ contents: 'read', issues: 'write' });
+    expect(WF.jobs.room.environment).toBeUndefined();
+
+    const GIB = 1024 ** 3;
+    const reading = (level: string) => ({
+      level,
+      free_bytes: 90 * GIB,
+      floor_bytes: 40 * GIB,
+      room_bytes: 50 * GIB,
+      pace_bytes_a_day: 53 * GIB,
+      added_7d_bytes: 159 * GIB,
+      added_30d_bytes: 170 * GIB,
+      biggest_bucket: 'academy-films',
+      biggest_bucket_30d_bytes: 158 * GIB,
+    });
+    const issues: Array<{ number: number; title: string; body: string; state: string }> = [];
+    const comments: string[] = [];
+    const github = async (method: string, path: string, payload?: Record<string, string>) => {
+      if (method === 'GET') return issues.filter((i) => i.state === 'open');
+      if (path.endsWith('/comments')) comments.push(payload!.body);
+      else if (method === 'POST')
+        issues.push({ number: 1, state: 'open', title: payload!.title, body: payload!.body });
+      else Object.assign(issues[0], payload);
+      return {};
+    };
+    const read = (level: string) =>
+      run({ GITHUB_REPOSITORY: 'o/r', READING: JSON.stringify(reading(level)) }, github);
+
+    expect(await read('ok')).toBe('none');
+    expect(await read('warning')).toBe('create');
+    expect(await read('warning')).toBe('update');
+    expect(comments).toHaveLength(0); // the same level never writes twice
+    expect(await read('critical')).toBe('update');
+    expect(comments).toHaveLength(1);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].title).toContain('less than a week');
+    expect(issues[0].body).toContain('At the pace now that is 0 days');
+    expect(await read('ok')).toBe('close');
+    expect(issues[0].state).toBe('closed');
+    // "Could not tell" is never "enough room" (CLAUDE.md 10.86).
+    expect(() => decide({ level: 'ok' }, null, '')).toThrow(/unknown/);
   });
 
   it('the fixture proof runs on every change to the tool', () => {

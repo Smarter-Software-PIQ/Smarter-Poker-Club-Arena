@@ -1,3 +1,4 @@
+import { OPTION_SWITCH_OFF_ONLY_NAMES } from '../engine/HorseOptionSwitch.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HorseLogic } from '../engine/HorseLogic.js';
 import { horseSwitchArms, parseHorseSwitchSet } from './HorseSwitchArms.js';
@@ -41,7 +42,9 @@ describe('production switch sets as arms (HorseSwitchArms)', () => {
       ])
     ).toThrow('given twice');
     expect(() => parseHorseSwitchSet({ icmBustPaysPlace: 'on' })).toThrow('not a boolean');
-    expect(() => parseHorseSwitchSet({ nashPushFoldIcm: true })).toThrow('off-only');
+    expect(OPTION_SWITCH_OFF_ONLY_NAMES.length).toBeGreaterThan(0);
+    for (const held of OPTION_SWITCH_OFF_ONLY_NAMES)
+      expect(() => parseHorseSwitchSet({ [held]: true }), held).toThrow('off-only');
     expect(() => parseHorseSwitchSet([{ option: 'styleFoldBluff', state: 'shadow' }])).toThrow(
       'not on or off'
     );
@@ -59,7 +62,8 @@ describe('production switch sets as arms (HorseSwitchArms)', () => {
     expect(absent.baseValue).toBeUndefined();
     expect(absent.a.v24Bounty).toBe(false);
     expect('v24Bounty' in absent.b).toBe(false);
-    expect(() => horseSwitchArms(BASE, 'nashPushFoldIcm', true)).toThrow('off-only');
+    // a held option is taken from the registry, not named here: a lifted hold (nashPushFoldIcm, 2026-12-27) is no longer one
+    expect(() => horseSwitchArms(BASE, OPTION_SWITCH_OFF_ONLY_NAMES[0]!, true)).toThrow('off-only');
   });
 });
 

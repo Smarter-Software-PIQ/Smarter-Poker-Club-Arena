@@ -8,19 +8,38 @@
   --cobalt-silver: #8eabbf;
 }
 
-/* Approved artwork is the sole frame painter. Only straight rails stretch;
-   corner caps keep their dimensions in both the compact dock and break card. */
+/* Only the clock uses Matte Silver. The break card retains its original artwork. */
+.tournament-dock.tournament-cobalt {
+  --cobalt-line: rgb(163 178 190 / 64%);
+  --cobalt-silver: #a3b2be;
+  --cobalt-header: linear-gradient(#1e3853, #07111c);
+  text-shadow: 0 1px 2px #050607;
+}
+.tournament-cobalt__chrome--dashboard {
+  border: 2px solid #a3b2be;
+  border-radius: 9px;
+  background: #06192f;
+  box-shadow:
+    inset 0 2px 5px rgb(116 223 255 / 34%),
+    inset 0 -4px 8px #050607,
+    0 3px 6px #050607;
+}
+
+/* Approved artwork is the sole break frame painter. Only straight rails stretch;
+   corner caps keep their dimensions on both full and minimized break cards. */
 .tournament-cobalt__chrome {
   position: absolute;
   inset: 0;
   z-index: -1;
+  pointer-events: none;
+}
+.tournament-cobalt__chrome:where(:not(.tournament-cobalt__chrome--dashboard)) {
   display: grid;
   grid-template-columns: var(--cobalt-cap, 10px) minmax(0, 1fr) var(--cobalt-cap, 10px);
   grid-template-rows:
     calc(var(--cobalt-cap, 10px) * var(--cobalt-top-ratio, 0.708333)) minmax(0, 1fr)
     calc(var(--cobalt-cap, 10px) * var(--cobalt-bottom-ratio, 0.833333));
   overflow: hidden;
-  pointer-events: none;
   /* Fallback surface stays behind the opaque WebP slices so text remains
      legible if the artwork is still decoding or fails to load. */
   background: #03131d;
@@ -64,8 +83,14 @@
   background: #03131d;
 }
 
+.tournament-cobalt__chrome--break .tournament-cobalt__surface {
+  background:
+    linear-gradient(180deg, rgb(3 19 29 / 20%), #03131d 45%),
+    url('/images/final-table-stage.webp') center top / 100% auto no-repeat #03131d;
+}
+
 .tournament-cobalt__chrome--status .tournament-cobalt__surface {
-  background: #062a3d;
+  background: radial-gradient(ellipse at top, #0e4563, #062a3d);
 }
 
 .tournament-cobalt__chrome--silver .tournament-cobalt__surface {

@@ -41,7 +41,6 @@ import type { SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { OMAHA_EV_FOLD_MODEL, OMAHA_EV_FOLD_PRIOR_STRENGTH } from './HorseMind.js';
 import { omahaPricedInScope } from './HorseOmahaPricedWiring.js';
-import { omahaOpponentKindOf } from './HorseOmahaPricedMode.js';
 import { preflopRaiseCount, type ReraisedAction } from './HorseOmahaReraisedPot.js';
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -248,8 +247,6 @@ export function omahaFoldModelFittedOnPeopleOf(
     if (idx < 0) return { kind: 'unpriced', reason: 'no_model_row' };
     if (opp.is_all_in || !fin(opp.stack) || !(opp.stack > 0))
       return { kind: 'unpriced', reason: 'opponent_cannot_respond' };
-    if (omahaOpponentKindOf(gs, opp.user_id) !== 'person')
-      return { kind: 'unpriced', reason: 'not_measured_for_kind' };
     let counters: { hit: number; opp: number } | null = null;
     try {
       counters = countersOf(opp.user_id);

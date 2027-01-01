@@ -1,0 +1,14 @@
+{
+  "source": "src/engine/HorseOmahaColdCallMeasured.ts",
+  "measured": {
+    "OMAHA_COLD_CALL_CLASS_VALUE": {
+      "whose": "pooled",
+      "measures": "The measured value of the cold call in big blinds against folding, and its standard error (table cash, a seat without a big blind posted, 2026-10-15 to 2026-11-19, hands with a person; n calls)",
+      "populations": "untested"
+    },
+    "OMAHA_COLD_CALL_STRENGTH_CUT": {
+      "whose": "cards",
+      "measures": "The 80th percentile of the two-card strength (omahaMathCore preflopStrength) of random holdings, the same cut as OMAHA_OPEN_MEASURED_CUT (the law test holds the two equal)."
+    }
+  }
+}

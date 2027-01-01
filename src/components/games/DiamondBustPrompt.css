@@ -6,7 +6,9 @@
 }
 .diamond-bust-prompt .ca-modal-content {
   padding: 0;
-  overflow: visible;
+  /* Expanded bonus terms can exceed a short screen. Keep the footer actions reachable. */
+  min-height: 0;
+  overflow-y: auto;
 }
 .diamond-bust-prompt__earn {
   display: block;
@@ -21,7 +23,4 @@
 .diamond-bust-prompt__earn:focus-visible {
   outline: 2px solid #75caff;
   outline-offset: 3px;
-}
-.diamond-bust-prompt__task {
-  min-height: 44px;
 }

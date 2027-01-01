@@ -6,10 +6,7 @@
    1. October 29: Find Your Game is centered above Cash Games and Tournaments.
       The prior title/eyebrow/count row no longer exists.
 
-   2. "'MY WALLETS' NEEDS THE SAME PREMIUM BUTTON LOOK AND FEEL THAT EVERYTHING
-      ELSE HAS" - and on 2026-09-04, "MAKE THE WALLETS LOOK EXACTLY LIKE THIS":
-      the trigger is his master (my-wallets-v1), with only the balance count
-      and the chevron live.
+   2. My Wallets uses a wallet mark, live title and balance count.
 
    Its own sheet, loaded after ClubHomePage.css and ClubLobbyCommandTop.css:
    both of those are pinned by tests in places, and this pass is additive.
@@ -82,13 +79,7 @@
     aspect-ratio: var(--lobby-paired-card-ratio);
   }
 
-  /* ── 2. My Wallets on Dan's 2026-09-04 master (my-wallets-v1) ────────── */
-
-  /* "YOU NEED TO MAKE THE WALLETS LOOK EXACTLY LIKE THIS." The 2172 x 724
-     master IS the button: chrome rail, octagon bay with the steel billfold,
-     the MY WALLETS title and the chevron bay are all paint. Only two things
-     are live and printed into measured coordinates: the balance count under
-     the title and the chevron (which has to turn when the list opens). */
+  /* My Wallets keeps the title and balance count aligned. */
   .club-home--unified-mobile .lobby-wallets-trigger {
     position: relative;
     isolation: isolate;
@@ -100,10 +91,17 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: 0;
-    background: url('/assets/club-buttons/wallets/my-wallets-v1/chassis.png') center / 100% 100%
-      no-repeat;
-    box-shadow: none;
+    background:
+      url('/images/header-wallet-v4.png') 6% center / 23% auto no-repeat,
+      linear-gradient(100deg, #06265640, #03132ce6 54%, #03132c55),
+      #03132c url('/images/wallet/value-vault-hero-v1.webp') left center / cover no-repeat;
+    outline: 2px solid #a3b2be;
+    outline-offset: -2px;
+    border-radius: 10px;
+    box-shadow:
+      inset 0 2px 4px #b5e3ff52,
+      inset 0 -6px 10px #0008,
+      0 4px 9px #0006;
     color: #edf2f6;
   }
 
@@ -123,57 +121,32 @@
     pointer-events: none;
   }
 
-  /* MY WALLETS is painted; the words stay in the DOM for the accessible name. */
+  /* The title and accessible name use the same live copy. */
   .club-home--unified-mobile .lobby-wallets-trigger__copy strong {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
+    left: 32.65%;
+    top: 30%;
+    width: 44%;
+    text-align: center;
+    font:
+      italic 800 5cqw/1.25 Inter,
+      sans-serif;
+    color: white;
   }
 
-  /* The count line, printed into the title bay under MY WALLETS and centred
-     on the painted title (Dan 2026-09-09: it "should just have 5 BALANCES ...
-     and it centered inside that frame").
-
-     WHAT WAS WRONG, MEASURED (corrected 2026-09-09, same day). The first fix
-     for this line said the zone was wrong twice over: too narrow, and left-
-     aligned because `place-items: center` does not centre a bare text node.
-     The second half was not true and this comment carried it for a few hours.
-     Rendered with the old zone and no `text-align`, "5 Balances" sits at
-     54.65% of the plate, dead on the title: a grid item that FITS its cell is
-     centred by `place-items`, text node or not. What Dan photographed was the
-     OVERFLOW case. "Loading Balances" measured 109.7px in a 96.7px zone on a
-     393px phone; an item that overflows an `overflow: hidden` cell is given
-     safe alignment, which snaps it to the start edge, and the rest was cut off
-     the right. So: clipped, and left-aligned BECAUSE clipped. `text-align`
-     changes nothing in either case - a fitting string was already centred,
-     and an overflowing one stays start-aligned with it set - so it is not
-     declared here, and a future reader should not reach for it.
-
-     Two things fixed the picture. ClubHomePage no longer prints a placeholder
-     into this bay at all (the count comes from the viewer's role, before any
-     balance loads), and the zone is now symmetric about the painted title's
-     own optical centre (54.65% of the plate, measured off the master art) and
-     spans the bay between the octagon and the chevron divider, so a two-digit
-     count has room to spare and nothing this bay can be asked to hold reaches
-     the overflow fallback again. */
+  /* Keep two-digit counts centered below the title. */
   .club-home--unified-mobile .lobby-wallets-trigger__copy small {
     position: absolute;
     left: 32.65%;
     top: 57.2%;
     width: 44%;
-    height: 9.1%;
+    height: 14%;
     display: grid;
     place-items: center;
     overflow: hidden;
-    color: #5b83e8;
+    color: #8cd8ff;
     font-family: Inter, system-ui, sans-serif;
-    font-size: 2.35cqw;
+    font-size: 3cqw;
     font-weight: 700;
     line-height: 1;
     letter-spacing: 0.16em;

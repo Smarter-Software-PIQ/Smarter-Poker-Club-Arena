@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   OMAHA_PRICED_MEASURED_BLUFF,
   OMAHA_PRICED_MEASURED_BLUFF_HORSE,
-  omahaOpponentKindOf,
+  omahaPeopleReferenceFor,
   omahaPricedBluffFactor,
   omahaPricedBluffReferenceRatio,
   omahaPricedKindPrior,
@@ -59,22 +59,13 @@ const pooledOf = (bet: number, fold: number, n: number) =>
 // the kind tables act only with omahaPricedPriorsByOpponentKind on (priorsByKind; batch lead ruling R2 B1)
 const BOTH = { rangeContinuous: true, bluffShareFromBetRate: true, priorsByKind: true };
 
-describe('who the opponent is', () => {
-  it('the engine roster of persons decides, else the seat flag, else nobody says', () => {
-    const players = [
-      { user_id: 'a', is_horse: true },
-      { user_id: 'b', is_horse: false },
-      { user_id: 'c' },
-    ];
-    expect(omahaOpponentKindOf({ humanUserIds: ['a'], players }, 'a')).toBe('person');
-    expect(omahaOpponentKindOf({ humanUserIds: ['a'], players }, 'b')).toBe('horse');
-    expect(omahaOpponentKindOf({ players }, 'a')).toBe('horse');
-    expect(omahaOpponentKindOf({ players }, 'b')).toBe('person');
-    expect(omahaOpponentKindOf({ players }, 'c')).toBeNull();
-    expect(omahaOpponentKindOf(null, 'a')).toBeNull();
-    expect(omahaOpponentKindOf({ players }, null)).toBeNull();
+describe('the population a prior is measured on', () => {
+  it('is people for every opponent; nobody asks who he is', () => {
+    expect(omahaPeopleReferenceFor('a')).toBe('person');
+    expect(omahaPeopleReferenceFor(null)).toBeNull();
+    expect(omahaPeopleReferenceFor.length).toBe(1);
   });
-  it('each kind has its own measured prior; a Horse never reads the person table', () => {
+  it("the two measured tables are kept apart; only people's is given to a decision", () => {
     expect(omahaPricedKindPrior('horse').bluff).toBe(OMAHA_PRICED_MEASURED_BLUFF_HORSE);
     expect(omahaPricedKindPrior('person').bluff).toBe(OMAHA_PRICED_MEASURED_BLUFF);
     // the measurement: a Horse's large turn and river bets hold fewer bluffs than a person's
@@ -153,7 +144,7 @@ describe('the read starts at the kind prior: continuous at zero opportunities', 
   });
 });
 
-describe('a whole facing-bet decision prices a Horse on the Horse prior and a person on the person prior', () => {
+describe('a whole facing-bet decision prices every bettor on the same prior', () => {
   const SPOT: PricedSpot = { hole: 'Kh3h2c8s4s', board: '9dQdJh7h', potBefore: 216, bet: 160 };
   const asKind = (kind: 'horse' | 'person') => {
     const st = pricedSpot(SPOT);
@@ -161,19 +152,17 @@ describe('a whole facing-bet decision prices a Horse on the Horse prior and a pe
     st.gs.humanUserIds = kind === 'person' ? [bettor.user_id] : [];
     return { st, bettor };
   };
-  it('the spot reads the bettor`s kind table and the verdict scales it by his own ratio only', () => {
+  it('the spot is equal whoever the bettor is and the verdict scales it by his own ratio only', () => {
     for (const kind of ['horse', 'person'] as const) {
       const { st } = asKind(kind);
       withOmahaPricedMode(BOTH, () => {
         const spot = omahaFacingBetEvSpot(st.hero, st.gs)!;
         const flipped = asKind(kind === 'horse' ? 'person' : 'horse').st;
         const other = omahaFacingBetEvSpot(flipped.hero, flipped.gs)!;
-        // same cards, same line, same size: only the bluff table differs, and the Horse's is lower here
-        expect(spot.valueShare).toBeCloseTo(other.valueShare, 12);
-        if (kind === 'horse') expect(spot.priorBluff).toBeLessThan(other.priorBluff);
-        else expect(spot.priorBluff).toBeGreaterThan(other.priorBluff);
+        expect(spot.valueShare).toBe(other.valueShare);
+        expect(spot.priorBluff).toBe(other.priorBluff);
         // with no opportunity the prior is not scaled at all, whoever he is
-        const read = omahaPricedRead(null, POP, null, kind);
+        const read = omahaPricedRead(null, POP, null, 'person');
         const v = omahaPricedRaise(st.hero, st.gs, {
           read,
           bettorRead: omahaPricedFacingBetRead(null, read),

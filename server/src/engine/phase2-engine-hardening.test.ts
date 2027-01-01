@@ -97,7 +97,9 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
 
       const laneSrc = readServerFile('../services/lightningLaneSession.ts');
       const foldSrc = readServerFile('../services/lightningFoldSession.ts');
-      expect(laneSrc).toContain('idleTimeoutMillis: LIGHTNING_LANE_IDLE_TIMEOUT_MS');
+      // The default for both Lightning pools; only the money lane asks for longer.
+      expect(laneSrc).toContain('idleTimeoutMillis = LIGHTNING_LANE_IDLE_TIMEOUT_MS');
+      expect(laneSrc.match(/MONEY_LANE_IDLE_TIMEOUT_MS/g)).toHaveLength(2);
       expect(laneSrc).not.toContain('idleTimeoutMillis: 0');
       expect(laneSrc).toContain("url.port !== '5432'");
       expect(foldSrc).toContain('idleTimeoutMillis: LIGHTNING_FOLD_IDLE_TIMEOUT_MS');

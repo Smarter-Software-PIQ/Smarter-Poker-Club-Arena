@@ -246,10 +246,15 @@ describe('tournament sheet sort honors its real board', () => {
     }
   );
 
-  it('MTT Starting Time keeps the parent order while ordinary Recommended retains phase order', () => {
+  it('MTT Starting Time keeps parent order for upcoming events while late-reg always leads (Dan 2026-12-26)', () => {
     localStorage.clear();
     const rows = [
-      event('future', 'mtt-v1', 5, 0),
+      event('later', 'mtt-v1', 5, 0, {
+        start_time: new Date(Date.now() + 180 * 60_000).toISOString(),
+      }),
+      event('sooner', 'mtt-v1', 10, 0, {
+        start_time: new Date(Date.now() + 90 * 60_000).toISOString(),
+      }),
       event('late-open', 'mtt-v1', 25, 10, {
         status: 'RUNNING',
         started_at: new Date(Date.now() - 60_000).toISOString(),
@@ -260,10 +265,10 @@ describe('tournament sheet sort honors its real board', () => {
       }),
     ];
     const { press, ids } = tournamentBoard('MTT', rows);
-    expect(ids()).toEqual(['late-open', 'future']);
+    expect(ids()).toEqual(['late-open', 'sooner', 'later']);
     press('starting_soon', 1, true);
-    expect(ids()).toEqual(['future', 'late-open']);
+    expect(ids()).toEqual(['late-open', 'later', 'sooner']);
     press('recommended', 2, false);
-    expect(ids()).toEqual(['late-open', 'future']);
+    expect(ids()).toEqual(['late-open', 'sooner', 'later']);
   });
 });

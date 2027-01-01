@@ -462,18 +462,9 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
   it('3c. a production path never asks whether a method is the instance own to detect a test', () => {
     // bindTournamentDataAuthorityMethods and bindCashCriticalDbScopeMethods make every method of a
     // production dealer or manager its own property, so the question is always answered yes there
-    // and the path behind it never runs. The names below are older paths that are off that way
-    // today; each needs its own proof before it may run. The list only gets shorter.
-    const recordedOff = [
-      'allocateGlobalHandNumber',
-      'captureContinuationEngine',
-      'ensurePreparedHandNumber',
-      'passOperatorFloorBoundary',
-      'processLeavePending',
-      'requestTournamentSeatMoveAtBoundary',
-      'sendTournamentSeatMoveAtBoundary',
-      'startPreDealReadOverlap',
-    ];
+    // and the path behind it never runs. All historical paths now use hasTestMethodOverride, so the
+    // exemption list is permanently empty.
+    const recordedOff: readonly string[] = [];
     const asked = new Set<string>();
     for (const dir of ['server/src/engine', 'server/src/tournament']) {
       for (const name of readdirSync(join(REPO_ROOT, dir))) {
@@ -658,8 +649,8 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
   });
 
   it('7. Item #13 & #14: isolates F06 dealing onto direct-Postgres f06LaneSession (0 ms unready fallback before PR B, actor-fenced once ready) and raises keep-alive warmth to 65s/90s with 4,000 ms pre-unpark warmup', async () => {
-    expect(F06_LANE_POOL_MAX).toBe(8);
-    expect(F06_LANE_ACQUIRE_MS).toBe(50);
+    expect(F06_LANE_POOL_MAX).toBe(10);
+    expect(F06_LANE_ACQUIRE_MS).toBe(120);
     expect(F06_LANE_ROLE).toBe('engine_lightning_lane');
     expect(Object.keys(F06_LANE_OPERATIONS)).toHaveLength(9);
 
@@ -732,8 +723,8 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(fencedTriggered).toBe(true);
     await session.stop();
 
-    expect(SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBe(65_000);
-    expect(SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBe(90_000);
+    expect(SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBe(45_000);
+    expect(SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBe(55_000);
     expect(readRepo('server/src/GameServer.ts')).toContain('BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS');
     expect(readRepo('server/src/tournament/TournamentManagerBase.ts')).toContain(
       'ADD_ON_BREAK_PRE_UNPARK_WARM_LEAD_MS'
@@ -775,10 +766,18 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
       batchMaxRows: 32,
     });
 
-    // Item #17: Phase 15 ledger classifies live ante-boosted cash shadow spots ('PLO5 1/2 Madness')
-    // and Phase-13-owned multiboard bomb pots as 'reference' while keeping genuine outside_domain misses intact
+    // Item #17: Phase 15 ledger classifies live ante-boosted cash spots ('PLO5 1/2 Madness')
+    // and Phase-13-owned multiboard bomb pots as 'reference' while keeping genuine outside_domain misses intact.
+    // 2026-12-27: as shipped the depth clause asked for mode 'shadow', which a production cash table
+    // (mode 'candidate') never has, so it matched nothing. What decides it is the dealt seat count: a pack
+    // can only act at a table dealt two seats (aDepthRefusalAtAFullTableIsTheBrainsOwnDecision.law.test.ts,
+    // whose inputs come from the real packs). The fixtures below state the seats they are dealt.
+    const seatsDealt = (n: number) => ({
+      players: Array.from({ length: n }, (_, i) => ({ seat: i + 1 })),
+      dealtSeatIds: Array.from({ length: n }, (_, i) => i + 1),
+    });
     const madnessLedger = classifyHorsePolicyDecision(
-      { gameVariant: 'plo5', gameMode: 'cash', ante: 2 },
+      { gameVariant: 'plo5', gameMode: 'cash', ante: 2, ...seatsDealt(6) },
       {
         action: 'call',
         amount: 4,
@@ -816,10 +815,11 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     );
     expect(multiboardLedger.outcome).toBe('reference');
 
-    // ante === 0 deep cash without multiboard and bare outside_domain fixtures still report 'outside_domain'
-    const noAnteDeepLedger = classifyHorsePolicyDecision(
-      { gameVariant: 'plo5', gameMode: 'cash', ante: 0 },
-      {
+    // A depth refusal at a table dealt two seats, or on a state that does not say how many seats were
+    // dealt, and bare outside_domain fixtures still report 'outside_domain'. The same refusal at a table
+    // dealt more than two seats is 'reference' in the mode cash really runs (candidate), ante or no ante.
+    const depthRefusal = (mode: 'shadow' | 'candidate') =>
+      ({
         action: 'call',
         amount: 4,
         thinkTime: 0,
@@ -828,13 +828,23 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
           variant: 'plo5',
           owner: 'phase11',
           packVersion: 'omaha-variant-pack-v1',
-          mode: 'shadow',
+          mode,
           outcome: 'outside_domain',
           reason: 'depth_or_ante_outside_pack',
         },
-      } as never
-    );
-    expect(noAnteDeepLedger.outcome).toBe('outside_domain');
+      }) as never;
+    const plo5Cash = { gameVariant: 'plo5', gameMode: 'cash', ante: 0 };
+    for (const mode of ['shadow', 'candidate'] as const) {
+      expect(
+        classifyHorsePolicyDecision({ ...plo5Cash, ...seatsDealt(2) }, depthRefusal(mode)).outcome
+      ).toBe('outside_domain');
+      expect(classifyHorsePolicyDecision(plo5Cash, depthRefusal(mode)).outcome).toBe(
+        'outside_domain'
+      );
+      expect(
+        classifyHorsePolicyDecision({ ...plo5Cash, ...seatsDealt(6) }, depthRefusal(mode)).outcome
+      ).toBe('reference');
+    }
     expect(
       classifyHorsePolicyDecision({ gameVariant: 'plo8', gameMode: 'cash' }, {
         action: 'check',

@@ -62,10 +62,11 @@ describe('the ALL tab shows every cash game', () => {
   });
 
   it('does not cap cash', () => {
-    // Only ONE slice in this branch, and it is the tournament one.
-    const slices = allBranch.match(/\.slice\(/g) || [];
-    expect(slices.length, 'a second .slice() in the ALL branch means cash is capped again').toBe(1);
-    expect(allBranch).toMatch(/selectedTourns[\s\S]{0,200}?\.slice\(0, ALL_TAB_MTT_CAP\)/);
+    // The cap is applied to the tournaments alone; nothing here slices a list.
+    expect(allBranch).not.toMatch(/\.slice\(/);
+    expect(allBranch).toContain(
+      'const selectedTourns = withinAllTabCap(prioritized, ALL_TAB_MTT_CAP);'
+    );
   });
 
   it('passes the whole cash list through', () => {
@@ -74,9 +75,9 @@ describe('the ALL tab shows every cash game', () => {
 });
 
 describe('the ALL tab caps tournaments at ten, and only tournaments', () => {
-  it('uses the named cap', () => {
+  it('uses the named cap without slicing off active pinned, late-reg, or starting-soon MTTs', () => {
     expect(src).toContain('const ALL_TAB_MTT_CAP = 10;');
-    expect(allBranch).toContain('.slice(0, ALL_TAB_MTT_CAP)');
+    expect(allBranch).toContain('withinAllTabCap(prioritized, ALL_TAB_MTT_CAP)');
   });
 });
 
@@ -144,7 +145,7 @@ it('drops starred MTTs beyond 24 hours and ranks pins before applying the existi
   const rankAt = allBranch.indexOf('prioritizeTournamentFavorites(candidates, favoriteGameIds)');
   expect(horizonAt).toBeGreaterThan(-1);
   expect(rankAt).toBeGreaterThan(horizonAt);
-  const capAt = allBranch.indexOf('.slice(0, ALL_TAB_MTT_CAP)');
+  const capAt = allBranch.indexOf('withinAllTabCap(prioritized, ALL_TAB_MTT_CAP)');
   expect(rankAt).toBeGreaterThan(-1);
   expect(capAt).toBeGreaterThan(rankAt);
 });

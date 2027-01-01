@@ -11,6 +11,10 @@
  * never the 4-bet branch), so its output is proved invariant when the 3-bettor switches between
  * person (`humanUserIds` / `is_horse: false`) and Horse (`is_horse: true`).
  *
+ * 2026-12-25 (identity44): `omahaOpponentKindOf` is gone and those options price every opponent on people's measured
+ * tables. They stay OFF-ONLY: none was graded since. Every module a decision reaches is held by
+ * noDecisionReadsWhoIsAPerson.law.test.ts; this file keeps the locks.
+ *
  * Also pins the twice-failed PLO4/PLO5 options ruled OFF-ONLY by PLO-OWNER lead-4 (2026-11-21):
  * `omahaBluffIsPricedAgainstTheTarget`, `omahaFacingBetValueShareIsMeasured`, and
  * `omahaMultiwayIsPricedInTournaments`.
@@ -67,31 +71,16 @@ const TWICE_FAILED_PLO45_OFF_ONLY_OPTIONS = [
  * `omahaOpponentKindOf(` (excluding its own definition in `HorseOmahaPricedMode.ts`).
  * Removing a file from this list is welcome; adding a new caller fails the law.
  */
-const LEGACY_KIND_CALLER_FILES = new Set<string>([
-  'HorseLogic.ts',
-  'HorseOmahaBluffPricedAgainstTheTarget.ts',
-  'HorseOmahaCheckedToBet.ts',
-  'HorseOmahaFacingBetEv.ts',
-  'HorseOmahaFlopBetMeasuredFoldShare.ts',
-  'HorseOmahaFlopBetRaiseBranch.ts',
-  'HorseOmahaFlopFacingBetEvRule.ts',
-  'HorseOmahaFoldModelFittedOnPeople.ts',
-  'HorseOmahaPreflopReraiseDefenceRule.ts',
-  'HorseOmahaPricedWiring.ts',
-]);
+const LEGACY_KIND_CALLER_FILES = new Set<string>([]);
 
 /**
  * Shrinking legacy allowlist of `HorseOmaha*.ts` files permitted to inspect `.is_horse` or
  * `humanUserIds` directly (excluding `HorseOmahaPricedMode.ts`, which defines `omahaOpponentKindOf`).
  */
-const LEGACY_OMAHA_DIRECT_KIND_FILES = new Set<string>([
-  'HorseOmahaFacingBetEquity.ts',
-  'HorseOmahaMultiwayDiscipline.ts',
-  'HorseOmahaSmallBet.ts',
-]);
+const LEGACY_OMAHA_DIRECT_KIND_FILES = new Set<string>([]);
 
-/** Exact upper bound on `omahaOpponentKindOf(` calls in `HorseLogic.ts` (all 3 are OFF-ONLY). */
-const MAX_HORSE_LOGIC_KIND_CALLS = 3;
+/** Exact upper bound on `omahaOpponentKindOf(` calls in `HorseLogic.ts` (removed 2026-12-25). */
+const MAX_HORSE_LOGIC_KIND_CALLS = 0;
 
 function nonTestEngineTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -259,7 +248,7 @@ describe('LAW: no switchable Omaha rule keys on person vs Horse (owner rule 8)',
     ).toEqual([]);
     expect(
       horseLogicCalls,
-      'HorseLogic.ts must not add new omahaOpponentKindOf call sites beyond the 3 locked OFF-ONLY sites'
+      'HorseLogic.ts must not add new omahaOpponentKindOf call sites at all'
     ).toBeLessThanOrEqual(MAX_HORSE_LOGIC_KIND_CALLS);
   });
 

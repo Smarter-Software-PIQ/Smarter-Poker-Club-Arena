@@ -43,6 +43,7 @@ import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { hasRiverNuts } from './HorseRiverNuts.js';
 import { omahaBoatsAbove, omahaNutStatus, variantInfo } from './HorseEval.js';
+import { omahaSmallProbeRaiseLicensed } from './HorseSmallProbeValueRaise.js';
 
 export const OMAHA_RIVER_NUT_RAISE_VARIANTS: ReadonlySet<string> = new Set([
   'plo4',
@@ -136,6 +137,7 @@ export function omahaRiverNutRaiseOnly(
     // A shove for no more than the call is a call, not a raise.
     if (decision.action === 'all_in' && stack <= toCall + 0.005) return same;
     if (omahaRiverRaiseLicense(hero, gs) !== null) return same;
+    if (omahaSmallProbeRaiseLicensed(hero, gs)) return same;
     const legal = Array.isArray(gs.legalActions) ? gs.legalActions : null;
     if (reference && reference.action === 'fold' && (!legal || legal.includes('fold'))) {
       const folded: HorseDecision = { ...decision, action: 'fold' };

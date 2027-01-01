@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseEquilibriumAnchor.ts",
+  "rules": {
+    "HUD_ANCHOR_BAND_POT_SHARE": "a published solver width, realization or break-even reference, or a design width built on one",
+    "HUD_ANCHOR_RAISE_SHARE": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

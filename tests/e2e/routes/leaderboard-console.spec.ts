@@ -274,10 +274,12 @@ for (const width of [375, 393, 430, 1440]) {
     const geometry = await board.evaluate((root) => ({
       width: root.querySelector('.club-page-section')!.getBoundingClientRect().width,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-      clipped: [...root.querySelectorAll<HTMLElement>('.club-page-heading h1')]
+      clipped: [...root.querySelectorAll<HTMLElement>('.arena-workspace-mast h1')]
         .filter((el) => el.scrollWidth > el.clientWidth + 2)
         .map((el) => el.textContent),
     }));
+    await expect(board.locator('.arena-workspace-mast h1')).toBeVisible();
+    await expect(board.locator('.vip-hero > img')).toBeVisible();
     expect(geometry.width).toBeLessThanOrEqual(1200);
     expect(geometry.overflow).toBe(false);
     expect(geometry.clipped).toEqual([]);
@@ -287,7 +289,10 @@ for (const width of [375, 393, 430, 1440]) {
 
     await board.getByRole('button', { name: 'My Clubs', exact: true }).click();
     await board.getByRole('tab', { name: 'Tournament Stats' }).click();
-    await expect(board.getByText('All Recorded Tournaments', { exact: true })).toBeVisible();
+    for (const period of [board.locator('.vip-hero span'), board.locator('p.lb-period-note')]) {
+      await expect(period).toHaveText('All Recorded Tournaments');
+      await expect(period).toBeVisible();
+    }
     await expectLeaderboardNamesToStartEachWordWithACapital(
       page,
       '.player-name',
@@ -340,7 +345,9 @@ for (const width of [375, 393, 430, 1440]) {
   });
 }
 
-test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', async ({ page }) => {
+test('Leaderboard Cache Withholds Identities Until Real Revalidation And Expires Safely', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 393, height: 900 });
   await page.goto('leaderboard');
   const board = page.locator(BOARD);
@@ -360,6 +367,13 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
     await expect(profit).toHaveAttribute('aria-pressed', 'true');
   };
   await selectProfit();
+
+  // The board opens on the scope this account last chose, so a second run on the
+  // same account opens on Global. Pressing Global there loads nothing, and the
+  // wait below never ended (run 51902151868, 2026-12-25). Start from My Clubs.
+  const myClubs = board.getByRole('button', { name: 'My Clubs', exact: true });
+  await myClubs.click();
+  await expect(myClubs).toHaveAttribute('aria-pressed', 'true');
 
   // Use only this browser context's global weekly record. The reserved E2E
   // browser context is disposable; no server-side data is written or changed.
@@ -429,13 +443,13 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
     (response) => ({ ok: true as const, response }),
     (error: unknown) => ({ ok: false as const, error })
   );
-  let warmCachedPaintMs = 0;
+  let warmIdentityGuardMs = 0;
   try {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await selectProfit();
     await board.getByRole('button', { name: 'Global', exact: true }).click();
     await warmRoutes.seen;
-    await expect(board.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+    await expect(board.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'true');
     // Name a board that slipped to another scope or metric as that, not as a
     // cache that did not paint.
     await expect(board.getByRole('button', { name: 'Global', exact: true })).toHaveAttribute(
@@ -445,13 +459,16 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
     await expect(
       board.getByRole('button', { name: leaderboardMetricLabel('profit'), exact: true })
     ).toHaveAttribute('aria-pressed', 'true');
-    await expect(firstRankedName).toContainText(cachePaintMarker);
-    warmCachedPaintMs = Date.now() - warmStartedAt;
+    await expect(firstRankedName).toHaveCount(0);
+    warmIdentityGuardMs = Date.now() - warmStartedAt;
     const sameCacheStillPresent = await page.evaluate(
       (key) => sessionStorage.getItem(key) !== null,
       cacheKey
     );
-    expect(sameCacheStillPresent, 'the warm reload should reuse its own cached record').toBe(true);
+    expect(
+      sameCacheStillPresent,
+      'the warm reload should retain the record without painting it'
+    ).toBe(true);
   } finally {
     await warmRoutes.finish(() =>
       page.unroute('**/rest/v1/rpc/fn_global_leaderboard_period**', warmRoutes.handler)
@@ -466,15 +483,24 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   });
   await expect(firstRankedName).not.toContainText(cachePaintMarker);
 
-  await page.evaluate(
-    ({ key, ttlMs }) => {
+  expect(
+    await page.evaluate((key) => sessionStorage.getItem(key) !== null, cacheKey),
+    'the warm leaderboard cache record should exist before it is expired'
+  ).toBe(true);
+  // Expired by the NEXT document before the app starts, like the marker above.
+  // Expired in this one, a refresh still in flight could store a fresh record
+  // before the reload, and the board then correctly painted it (51902151868).
+  await page.addInitScript(
+    ({ key, ttlMs, once }) => {
+      if (sessionStorage.getItem(once)) return;
       const raw = sessionStorage.getItem(key);
-      if (!raw) throw new Error('Expected the warm leaderboard cache record');
+      if (!raw) return;
       const record = JSON.parse(raw) as { storedAt: number };
       record.storedAt = Date.now() - ttlMs - 1;
       sessionStorage.setItem(key, JSON.stringify(record));
+      sessionStorage.setItem(once, '1');
     },
-    { key: cacheKey, ttlMs: LEADERBOARD_CACHE_TTL_MS }
+    { key: cacheKey, ttlMs: LEADERBOARD_CACHE_TTL_MS, once: 'e2e_cache_expiry_written' }
   );
 
   const expiredRoutes = new HeldRouteLifecycle();
@@ -495,6 +521,10 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
       (key) => sessionStorage.getItem(key) === null,
       cacheKey
     );
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('e2e_cache_expiry_written')),
+      'the reloaded document should have opened on an expired record'
+    ).toBe('1');
     expect(expiredKeyWasRemoved, 'an expired record must be evicted before revalidation').toBe(
       true
     );
@@ -526,10 +556,10 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
         width: 393,
         coldFirstReadyMs,
         coldRpcResponseMs,
-        warmCachedPaintMs,
+        warmIdentityGuardMs,
         warmRpcResponseMs,
         expiredFirstReadyMs,
-        rpcHeldUntilCachedPaint: true,
+        rpcHeldUntilIdentityCheck: true,
         expiredRecordEvictedBeforeRefresh: true,
       })
   );

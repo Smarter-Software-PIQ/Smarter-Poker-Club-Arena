@@ -17,11 +17,12 @@ const ID = 'ramp-fixture';
 const mttPrestartHorseTarget = (
   opts: Omit<
     Parameters<typeof recordedMttPrestartHorseTarget>[0],
-    'format_contract' | 'tournamentId'
+    'format_contract' | 'tournamentId' | 'guaranteedBounty'
   >
 ) =>
   recordedMttPrestartHorseTarget({
     tournamentId: ID,
+    guaranteedBounty: false,
     ...opts,
     format_contract:
       opts.variant === 'spin' ? 'spin-v1' : opts.variant === 'sng' ? 'sng-v1' : 'mtt-v1',
@@ -70,60 +71,103 @@ function replay(isFree = false, over: Record<string, unknown> = {}) {
   return { current, counts };
 }
 
-describe('paid MTTs build a small field from an hour before start', () => {
-  it('opens the ordinary window at T-60, not T-10', () => {
-    expect(MTT_PRESTART_RAMP_MS).toBe(HOUR);
-    expect(mtt(HOUR + 1)).toBe(0);
-    expect(mtt(2 * HOUR)).toBe(0);
-    expect(mtt(HOUR)).toBeGreaterThanOrEqual(3);
-    expect(mtt(HOUR)).toBeLessThanOrEqual(7);
+describe('paid MTTs build a small field from eight hours before start', () => {
+  it('opens the ordinary window at T-8h', () => {
+    expect(MTT_PRESTART_RAMP_MS).toBe(8 * HOUR);
+    expect(mtt(8 * HOUR + 1)).toBe(0);
+    expect(mtt(9 * HOUR)).toBe(0);
+    expect(mtt(8 * HOUR)).toBeGreaterThanOrEqual(3);
+    expect(mtt(8 * HOUR)).toBeLessThanOrEqual(7);
+    expect(mtt(4 * HOUR)).toBeGreaterThan(0);
     expect(mtt(30 * MIN)).toBeGreaterThan(0);
     expect(mtt(11 * MIN)).toBeGreaterThan(0);
   });
 
-  it('trickles progressively closer to start instead of buying a hundred seats', () => {
-    const opening = curveAt(HOUR);
-    const halfway = curveAt(30 * MIN);
+  it('trickles progressively: 3-5 at T-8h, 1-3/hr until T-3h, 1-5/hr until T-1h, then full opening field', () => {
+    const opening = curveAt(8 * HOUR);
+    const t3 = curveAt(3 * HOUR);
+    const t1 = curveAt(1 * HOUR);
     const closing = curveAt(1);
     expect(opening).toBeGreaterThanOrEqual(3);
-    expect(opening).toBeLessThanOrEqual(7);
-    expect(halfway).toBeGreaterThanOrEqual(opening);
-    expect(closing).toBeGreaterThan(halfway);
+    expect(opening).toBeLessThanOrEqual(5);
+    // 5 hours of 1-3/hr -> +5 to +15 between T-8h and T-3h
+    expect(t3 - opening).toBeGreaterThanOrEqual(5);
+    expect(t3 - opening).toBeLessThanOrEqual(15);
+    // 2 hours of 1-5/hr -> +2 to +10 between T-3h and T-1h
+    expect(t1 - t3).toBeGreaterThanOrEqual(2);
+    expect(t1 - t3).toBeLessThanOrEqual(10);
+    // Final hour builds to the full 32-48 prestart field
+    expect(closing).toBeGreaterThan(t1);
     expect(closing).toBeGreaterThanOrEqual(32);
     expect(closing).toBeLessThanOrEqual(48);
     let previous = 0;
-    for (let minute = 60; minute > 0; minute--) {
+    for (let minute = 480; minute > 0; minute -= 8) {
       const next = curveAt(minute * MIN);
       expect(next).toBeGreaterThanOrEqual(previous);
       previous = next;
     }
   });
 
-  it('cannot turn a huge guarantee into a hundred prestart purchases', () => {
+  it('keeps early T-8h to T-1h trickle gentle regardless of guarantee, then scales in final hour', () => {
     for (const guaranteedPrize of [0, 500, 20_000, 5_000_000]) {
-      const { current, counts } = replay(false, { guaranteedPrize, buyInPrizeShare: 1 });
+      // Before T-1h, direct entries stay strictly bounded (handful + 1-3/hr + 1-5/hr <= 30).
+      expect(curveAt(1 * HOUR + 1, { guaranteedPrize, buyInPrizeShare: 1 })).toBeLessThanOrEqual(
+        30
+      );
+      const { current } = replay(false, { guaranteedPrize, buyInPrizeShare: 1 });
       expect(current).toBeGreaterThanOrEqual(32);
-      expect(current).toBeLessThanOrEqual(48);
-      expect(counts.every((count) => count < 100)).toBe(true);
+      expect(current).toBeLessThanOrEqual(180);
     }
   });
 
-  it('uses the same small prestart choice despite different guarantees', () => {
+  it('scales final-hour prestart goal proportionally for high-guarantee majors', () => {
     const ordinary = replay(false, { guaranteedPrize: 0, buyInPrizeShare: 5 });
     const guaranteed = replay(false, { guaranteedPrize: 1_000_000, buyInPrizeShare: 5 });
-    expect(ordinary.current).toBe(guaranteed.current);
     expect(ordinary.current).toBe(mttPrestartPlan(mttPlannedField(0, 5, ID), null, ID));
+    expect(guaranteed.current).toBeGreaterThan(ordinary.current);
+    expect(guaranteed.current).toBeLessThanOrEqual(180);
   });
 
   it('does not mistake a zero net prize share for a free entry', () => {
     expect(
       mttPrestartHorseTarget({
-        msUntilStart: 2 * HOUR,
+        msUntilStart: 9 * HOUR,
         maxPlayers: null,
         variant: 'bounty',
         guaranteedPrize: 500,
         buyInPrizeShare: 0,
         isFree: false,
+      })
+    ).toBe(0);
+  });
+
+  it('adds direct buy-ins alongside satellite qualifiers even when satellite count exceeds the curve', () => {
+    const target = mttPrestartHorseTarget({
+      msUntilStart: 2 * HOUR,
+      maxPlayers: null,
+      variant: 'freezeout',
+      currentPlayers: 298,
+      satelliteQualifiers: 298,
+    });
+    expect(target).toBeGreaterThan(298);
+    expect(target).toBeLessThanOrEqual(298 + MTT_PRESTART_MAX_STEP);
+    // Respects finite capacity (leaves at least 1 seat for a human) even with satellite qualifiers.
+    expect(
+      mttPrestartHorseTarget({
+        msUntilStart: 2 * HOUR,
+        maxPlayers: 300,
+        variant: 'freezeout',
+        currentPlayers: 298,
+        satelliteQualifiers: 298,
+      })
+    ).toBe(299);
+    expect(
+      mttPrestartHorseTarget({
+        msUntilStart: 2 * HOUR,
+        maxPlayers: 299,
+        variant: 'freezeout',
+        currentPlayers: 298,
+        satelliteQualifiers: 298,
       })
     ).toBe(0);
   });
@@ -137,10 +181,10 @@ describe('free entry MTTs build hours ahead', () => {
   it('uses a separate day-long horizon and is populated hours from start', () => {
     expect(MTT_FREEROLL_PRESTART_RAMP_MS).toBe(24 * HOUR);
     expect(mtt(24 * HOUR + 1, null, true)).toBe(0);
-    for (const remaining of [24 * HOUR, 4 * HOUR, 2 * HOUR]) {
+    for (const remaining of [24 * HOUR, 12 * HOUR, 9 * HOUR]) {
       expect(mtt(remaining, null, true)).toBeGreaterThan(0);
     }
-    expect(mtt(4 * HOUR, null, false)).toBe(0);
+    expect(mtt(9 * HOUR, null, false)).toBe(0);
   });
 
   it('keeps the free field increasing through the hours before start', () => {
@@ -253,6 +297,7 @@ describe('prestart clock, format and capacity safety', () => {
   it('honors the persisted MTT contract despite stale SNG spelling', () => {
     expect(
       recordedMttPrestartHorseTarget({
+        guaranteedBounty: false,
         tournamentId: ID,
         msUntilStart: 30 * MIN,
         maxPlayers: null,
@@ -263,6 +308,7 @@ describe('prestart clock, format and capacity safety', () => {
     ).toBeGreaterThan(0);
     expect(() =>
       recordedMttPrestartHorseTarget({
+        guaranteedBounty: false,
         tournamentId: ID,
         msUntilStart: MIN,
         maxPlayers: null,

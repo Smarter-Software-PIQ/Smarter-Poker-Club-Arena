@@ -175,13 +175,18 @@ const OPTION_FIELDS = new Set([
   'secondLookIsNotLive',
 ]);
 /** What an amendment may add to an existing option: receipts and the lists keyed by receipt or file, never the
- *  option's own switch, scope, class, basis, cost law, stage or acted receipts. */
+ *  option's own switch, scope, class, basis, stage or acted receipts. A COST LAW (2026-12-27) only to ADD one to a
+ *  legacy option that has none: a legacy option that leaves off-only must prove its decision cost
+ *  (aPricedOptionProvesItsDecisionCost), the legacy OPTION_COST_LAWS list is frozen, and until then no declared place
+ *  held it. It never replaces or removes one: HorseOptionCostProof refuses an amendment's costLaw for an option that
+ *  already has a cost law or an exemption, and two amendments may not both carry one for the same option. */
 const AMENDMENT_FIELDS = new Set([
   'schema',
   'kind',
   'name',
   'ledger',
   'handReceipts',
+  'costLaw',
   'omahaReferenceRuleBasis',
   'league',
   'referenceDecisionSources',
@@ -644,7 +649,9 @@ export function parseHorseOptionDeclarations(
   const refBasis = new Map<string, string>();
   const league = new Map<string, string>();
   const sources = new Map<string, string>();
+  const costLaws = new Map<string, string>();
   for (const d of out) {
+    if (d.costLaw !== undefined) claim('cost law of', d.name, d.file, costLaws);
     for (const r of d.ledger.receipts) claim('receipt', r.key, d.file, receipts);
     for (const k of d.handReceipts?.ruleReceipts ?? [])
       claim('per-hand rule receipt', k, d.file, handRule);

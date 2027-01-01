@@ -1,0 +1,114 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lane worker plohead28 for lead-28 (BARS-PLOCOMMIT-AMEND-0 point 4 of the declared grade of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: a side that fails or is short stays closed while the rest goes on). Default off (read === true). With it on, the commit-zone re-raise price of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced stands aside out of position (the Horse acts first on the later streets): the price returns null there and the zone's fixed bar decides as before that option. It only takes changes away: every other decision of the price is unchanged, and it does nothing while omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced is off. Omaha tournaments only; cash, Hold'em and every other game untouched.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_commit_zone_reraise_price_aside_out_of_position_seen",
+        "consumer": "HorseLogic.decide omahaCommitZoneReraisePrice (omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition)",
+        "note": "default-off: a node the commit-zone re-raise price would have answered was handed back to the zone's bar because the price stands aside out of position; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "other_game",
+    "why": "Omaha tournaments: outside PLO4/PLO5 cash (it closes one side of the tournament commit-zone re-raise price and adds no rule: the decision there is the one before omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_commit_zone_reraise_price_aside_out_of_position_seen": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "not a rule site: it decides no hand. It counts a tournament commit-zone node out of position that was handed back to the zone's own bar, which has its own basis"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (closes the commit-zone re-raise price out of position; adds no rule; default OFF)"
+  },
+  "costLaw": "engine/anOmahaCommitZoneReraisePriceStandsAside.law.test.ts",
+  "handReceipts": {
+    "ruleReceipts": ["omaha_commit_zone_reraise_price_aside_oop_decided"]
+  },
+  "actedReceipts": {
+    "none": "a stand-aside: with it on a decision is the one of the code before omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced, so it never acts; its counter says a node was handed back, and the changes it takes away are read from the missing omaha_commit_zone_reraise_priced_changed receipts of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced"
+  },
+  "league": [
+    {
+      "name": "{variant}_hu_commit_zone_reraise_price_stands_aside_out_of_position_15bb",
+      "seats": 2,
+      "stackBB": 15,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 30,
+          "medianStackChips": 30,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 7.5,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 30,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "yellow",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [30, 30],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced": true,
+        "omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition": true
+      },
+      "b": {
+        "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced": true
+      },
+      "variants": ["plo4", "plo5", "plo6"]
+    }
+  ]
+}

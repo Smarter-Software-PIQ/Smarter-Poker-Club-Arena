@@ -73,17 +73,37 @@ import {
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
 import { decisionHudCounts } from './opponentHud/OpponentHud.js';
 import {
+  sharedFoldTo3BetRead,
+  sharedOmahaManiacReRaiseWidth,
+  sharedThinViewBandDelta,
+} from './HorseOpponentPreflopSharedReads.js';
+import {
   omahaPresumptionEvidenceOf,
   omahaPresumptionVerdict,
   type OmahaPresumptionVerdict,
 } from './HorseOmahaPresumptionMeasured.js';
 import {
+  decisionRecordContext,
   decisionRecordIdentity,
+  decisionRecordOf,
+  decisionRecordPfOf,
   recordEvidenceWeight,
   recordExploitCounters,
   recordStyleOf,
 } from './opponentRecord/OpponentRecordDecision.js';
 import { OPPONENT_RECORD_CONSTANTS } from './opponentRecord/OpponentRecordConstants.js';
+import {
+  evaluateSoftTendencyRareSpotFromSources,
+  type SoftTendencyRareSpotRead,
+  type SoftTendencyRareStat,
+} from './opponentRecord/HorseOpponentSoftTendencyPrior.js';
+import {
+  SHARED_RECORD_DRIFT,
+  sharedLevelFromCounts,
+  sharedLevelFromRecord,
+  sharedPriorOf,
+} from './HorseOpponentSharedRead.js';
+import { withManiacPosteriorGate, type SharedSampleGateLevels } from './HorseOpponentSharedGate.js';
 import { noteFire, withBrainTelemetrySuspended } from './BrainTelemetry.js';
 import { bettingStructureFor, type BettingStructure } from './BettingStructure.js';
 import {
@@ -95,38 +115,38 @@ import {
   finalRiverCallers,
 } from './HorseRiverCallEvidence.js';
 /**
- * ═══════════════════════════════════════════════════════════════════════════════
- * HORSE MIND — Real-Time Opponent Intelligence (V3 — 2026-07-23)
- * ═══════════════════════════════════════════════════════════════════════════════
+ * ===============================================================================
+ * HORSE MIND - Real-Time Opponent Intelligence (V3 - 2026-07-23)
+ * ===============================================================================
  * The V3 upgrade layer on top of the V2 decision engine. HorseLogic computes
  * WHAT the hand is worth; HorseMind computes WHO it is worth it against.
  *
  * Capabilities (all real-time, all inside the millisecond decision budget):
- *  1. LIVE OPPONENT STATS — VPIP / PFR / 3-bet / aggression factor /
+ *  1. LIVE OPPONENT STATS - VPIP / PFR / 3-bet / aggression factor /
  *     fold-vs-aggression per player, accumulated from the action stream the
  *     engine already passes to every decision. No DB reads, no async, bounded
  *     memory. Works identically for horses and real players at the table.
- *  2. RANGE READING — each live opponent's preflop line THIS hand (limp /
+ *  2. RANGE READING - each live opponent's preflop line THIS hand (limp /
  *     open / call / 3-bet / blind-check) maps to a hand-strength band,
  *     tightened or loosened by that specific player's observed PFR & 3-bet
  *     tendencies. A nit's open means a different range than a maniac's.
- *     V5 (2026-07-24): the band keeps narrowing street by street — every
+ *     V5 (2026-07-24): the band keeps narrowing street by street - every
  *     postflop bet or raise raises the floor of the read.
- *  3. RANGE-CONDITIONED SAMPLING — the Monte Carlo equity loop deals opponent
+ *  3. RANGE-CONDITIONED SAMPLING - the Monte Carlo equity loop deals opponent
  *     hole cards FROM their read range instead of uniformly at random. Top
  *     pair vs a 3-bettor is finally priced like top pair vs a 3-bettor.
- *  4. EXPLOIT ADJUSTMENTS — bluff more into players who fold too much, value
+ *  4. EXPLOIT ADJUSTMENTS - bluff more into players who fold too much, value
  *     bet thinner and bluff less into stations, call down lighter vs maniacs,
  *     respect the raises of passive players. Confidence-weighted so small
  *     samples do not cause wild adjustments.
- *  5. BOARD TEXTURE — wetness scoring (flush/straight coordination, pairing)
+ *  5. BOARD TEXTURE - wetness scoring (flush/straight coordination, pairing)
  *     drives bet sizing (small on dry, big on wet) and bluff discipline.
- *  6. BLOCKER AWARENESS — nut-flush-blocker and top-straight-blocker checks
+ *  6. BLOCKER AWARENESS - nut-flush-blocker and top-straight-blocker checks
  *     upgrade bluff candidate selection on coordinated boards.
  *
  * ZERO external dependencies beyond engine types. All state is in-process,
  * bounded, and shared across tables (stats are per-player, table-agnostic).
- * NEVER refer to the horses as "bots" — they are HORSES only.
+ * NEVER refer to the horses as "bots" - they are HORSES only.
  */
 
 import type { Card, SeatPlayer, ActionRecord } from '../types.js';
@@ -149,6 +169,7 @@ import {
   type ExploitCountersWithLong,
   barrelNarrowingScale,
   callDownRespectShift,
+  EXPLOIT_PRIOR_STRENGTH,
   exploitEnvelopeFor,
   exploitFlopStabIncrements,
   flopStabStatRead,
@@ -161,6 +182,9 @@ import {
   looseCallerWidth,
   maniacRaiseWidth,
   withManiacSampleGate,
+  withManiacCredibilityGate,
+  maniacWidthCredibleButWithheld,
+  presumptionDisproofCredibleButWithheld,
   withManiacShrinkage,
   withManiacShortHandedReach,
   mergeExploitRows,
@@ -183,6 +207,13 @@ import {
   type FlopStabCounters,
   type OpponentExploitRead,
 } from './HorseOpponentExploit.js';
+import {
+  JAM_RECORD_ROW_CAP,
+  addJamEvidence,
+  copyJamCounters,
+  jamHandIncrements,
+  type OpponentJamCounters,
+} from './HorseOpponentJamRate.js';
 import {
   fastCalldownRead,
   observeFastCalldownRiver,
@@ -229,9 +260,9 @@ function isMindAggression(action: { action: string; isFullRaise?: boolean }): bo
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // OPPONENT STATS
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 export interface OpponentStats {
   /** Exact public cash/stake/original-population context, never legacy pooled hydration. */
@@ -254,7 +285,7 @@ export interface OpponentStats {
   folds: number;
   /** times they faced aggression (called, raised over, or folded to a bet) */
   facedAggr: number;
-  // ── V16 DEEP READS (2026-08-26) — observed once per COMPLETED hand ──
+  // -- V16 DEEP READS (2026-08-26) - observed once per COMPLETED hand --
   /** times they called preflop then faced the aggressor's flop c-bet */
   cbetOpps: number;
   /** ... and folded to it */
@@ -267,7 +298,7 @@ export interface OpponentStats {
   bigBetSD: number;
   /** ... where the shown hand was two pair or better (value, not air) */
   bigBetSDStrong: number;
-  // ── V23 RIVER READS (2026-08-28). The most profitable read in the game:
+  // -- V23 RIVER READS (2026-08-28). The most profitable read in the game:
   // does this player fold rivers? Memory-only until V34 (2026-09-02), when
   // it was found that every deploy forgot the answer for exactly the players
   // the read is for; persisted now, GREATEST-merged like every counter.
@@ -281,13 +312,13 @@ export interface OpponentStats {
   riverLastToActBets: number;
   riverTripleCheckRaiseOpps: number;
   riverTripleCheckRaiseFolds: number;
-  /** V7 recency window (exponentially decayed) — detects counter-adaptation */
+  /** V7 recency window (exponentially decayed) - detects counter-adaptation */
   rHands: number;
   rFolds: number;
   rFacedAggr: number;
   rAggr: number;
   rPassive: number;
-  /** V28: checks, lifetime + recent — the missing denominator of the V18
+  /** V28: checks, lifetime + recent - the missing denominator of the V18
    *  self-image (aggression / actions the table SAW, not aggr / (aggr+calls),
    *  which inverted the read for both the nit and the station). */
   checks: number;
@@ -295,11 +326,11 @@ export interface OpponentStats {
    *  Factor is a postflop statistic: preflop calling is structurally normal
    *  (blinds, position, price), so folding it into the same ratio drags a
    *  loose-preflop / hyper-aggressive-postflop player below the "passive"
-   *  bar — and then the horses give that player's POT BETS more respect. */
+   *  bar - and then the horses give that player's POT BETS more respect. */
   postAggr: number;
   postPassive: number;
   rChecks: number;
-  // ── V43 TEMPO READS (2026-09-05). The action log carries a timestamp on
+  // -- V43 TEMPO READS (2026-09-05). The action log carries a timestamp on
   // every record and nothing read it. A river bet of 20bb+ that reached
   // showdown is classed by how fast it was made: snap (under 1.5 s since the
   // previous action) or tank (8 s or more), and whether it was value.
@@ -311,7 +342,7 @@ export interface OpponentStats {
   tankBetSD: number;
   /** ... where the shown hand was two pair or better */
   tankBetSDStrong: number;
-  // ── RIVER CALL READS (2026-10-25). Dan ruled that a hand whose last river
+  // -- RIVER CALL READS (2026-10-25). Dan ruled that a hand whose last river
   // decision was a call is shown at showdown, so every player at the table
   // now sees what an opponent called the river with. Horses learn it too
   // (CLAUDE.md 10.5): the caller-side mirror of bigBetSD.
@@ -319,7 +350,7 @@ export interface OpponentStats {
   riverCallSD: number;
   /** ... where the shown hand was one pair or worse (a light call) */
   riverCallSDWeak: number;
-  // ── FAST CALL-DOWN READ (2026-11-07, HorseFastCalldownRead.ts). River-
+  // -- FAST CALL-DOWN READ (2026-11-07, HorseFastCalldownRead.ts). River-
   // specific recency: decayed once per river opportunity, not per hand, so
   // blank hands do not dilute it. Pooled and memory only (never persisted;
   // HorseMindHydrator's boot replay through observe() rebuilds it).
@@ -327,7 +358,7 @@ export interface OpponentStats {
   rvOpps?: number;
   /** ... and calls or raises of them */
   rvCalls?: number;
-  // ── PROBE BETS (2026-11-08, HorseOpponentExploit probeBetIndexes). How
+  // -- PROBE BETS (2026-11-08, HorseOpponentExploit probeBetIndexes). How
   // many of this player's postflop bets into an unbet street were probes (a
   // big blind, or a fifth of the pot or less). Counted only when the
   // observation knows the big blind. Pooled and memory only, like rvOpps:
@@ -336,7 +367,7 @@ export interface OpponentStats {
   ctBets?: number;
   /** ... of which probes */
   ctProbes?: number;
-  // ── LIMP-RERAISE (2026-11-07, HorseLimpReraiseRead.ts). Pooled and memory
+  // -- LIMP-RERAISE (2026-11-07, HorseLimpReraiseRead.ts). Pooled and memory
   // only, like the probe tallies.
   /** times their preflop limp met a raise behind it and they acted again */
   lrOpps?: number;
@@ -519,7 +550,7 @@ export interface DecisionReadOptions {
    *  (OpponentHudExploit.ts). Present only when true. */
   opponentLifetimeHud?: boolean;
   /** B4 SIX-MAX PREFLOP HUD (2026-11-21, PLO-OWNER lead-4, HorseDecideOpts.omahaPreflopReadIsPricedFromLifetime):
-   *  in 3–6 seat PLO4/PLO5 cash preflop, retires presumedAggressorRead via the lifetime HUD packet and prices
+   *  in 3-6 seat PLO4/PLO5 cash preflop, retires presumedAggressorRead via the lifetime HUD packet and prices
    *  widened maniac-pressure spots on sh + pf.lr + pf.bvo cells (HorseOmahaPreflopHudPriced.ts). Default OFF. */
   opponentLifetimeHudPreflopSixMax?: boolean;
   /** FIXED-LIMIT OMAHA HAS NO PRESUMPTION (2026-11-14, Fixed-Limit lane,
@@ -535,6 +566,9 @@ export interface DecisionReadOptions {
    *  durable shown river record the decision's pooled row carried (HorseLongShownMemory.mergeLongShownBuckets). Only
    *  an explicit true engages; absent, the style read is what it was. */
   styleLongShownMemory?: boolean;
+  /** opponentRaiseReferenceCountsEverySeat (2026-12-25): the reference a raise rate is compared with counts every seat of
+   *  every hand learned. Present only when true. */
+  raiseReferenceCountsEverySeat?: boolean;
   /** opponentMemoryCountsEveryHand (2026-12-22): the reference a raise rate is compared with also counts the hands with
    *  no person dealt in. Only an explicit true engages; absent, the style read is what it was. */
   styleReferenceCountsEveryHand?: boolean;
@@ -554,6 +588,38 @@ export interface DecisionReadOptions {
    *  evidence (HorseOpponentExploit.withManiacSampleGate), so maniacRaiseWidth needs 15 decayed hands and PFR credibly
    *  above the size's regular line. Only an explicit true engages; absent, every read is what it was. */
   holdemManiacSampleGate?: boolean;
+  /** A CREDIBLE READ IS NOT WITHHELD ON A HAND COUNT (2026-12-27, HorseDecideOpts.opponentReadIsNotWithheldOnAHandCount,
+   *  default off): where the sample gate is on, its two 0.90 tests decide without its two floors
+   *  (HorseOpponentExploit.withManiacCredibilityGate); the Omaha presumption's 0.90 disproof is asked from the first
+   *  hand; heads-up PLO4/PLO5/PLO6 raises per hand engage over one half (headsUpOmahaRaiseEnvelope). Only an explicit
+   *  true engages; absent, every read is what it was. */
+  opponentReadIsNotWithheldOnAHandCount?: boolean;
+  /** OPPONENT SAMPLE GATES START FROM HIS SHARED RECORD (2026-12-28, HorseDecideOpts.
+   *  opponentSampleGatesStartFromHisSharedRecord, default off): where the Hold'em maniac sample gate or the Omaha
+   *  presumption disproof runs, its hand/opportunity floors are replaced by the three-level shared-record posterior
+   *  (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) from Hand #1. Only an explicit true engages;
+   *  absent, every read is what it was. */
+  opponentSampleGatesStartFromHisSharedRecord?: boolean;
+  /** PLO6 OPPONENT RECORD STARTS FROM HIS SHARED RECORD (2026-12-29, HorseDecideOpts.
+   *  plo6OpponentRecordStartsFromHisSharedRecord, default off): six-card Omaha only. Where the Omaha presumption
+   *  disproof runs in PLO6, its 15-hand floor is replaced by the three-level shared-record posterior
+   *  (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) from Hand #1 using fitted PLO6 population
+   *  rates. Listed in OPPONENT_RECORD_SIX_CARD_CONSUMERS so {opponentRecord} is delivered to PLO6 decisions when
+   *  active. Only an explicit true engages; absent, every read is what it was. */
+  plo6OpponentRecordStartsFromHisSharedRecord?: boolean;
+  /** OPPONENT PREFLOP READS START FROM HIS SHARED RECORD (2026-12-29, HorseDecideOpts.
+   *  opponentPreflopReadsStartFromHisSharedRecord, default off): bridges foldTo3BetOf (8-opp per-Horse floor),
+   *  OMAHA_MANIAC_RERAISE_MIN_OPPS (12-opp floor in bandFor), and bandFor thin-view VPIP/PFR adjustment from the
+   *  three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) when
+   *  under the raw session/short-memory floor. Only an explicit true engages; absent, every read is what it was. */
+  opponentPreflopReadsStartFromHisSharedRecord?: boolean;
+  /** CROSS-STAT EMPIRICAL BAYES SOFT TENDENCY-CLUSTER PRIOR (2027-01-01, HorseDecideOpts.
+   *  opponentRecordSoftTendencyPriorShiftsRareSpots, default off): computes continuous soft responsibility weights
+   *  across 5 human-only tendency archetypes from fast public stats (vpip, pfr, rfi, betCheckedTo) in {opponentRecord}
+   *  and current-session ExploitCounters to shift ONLY the starting prior on thin rare spots (threeBet, foldTo3Bet,
+   *  foldToBet, riverCall), bounded <= 0.42, asymmetrically damped 0.5x on the exploitable side, and washing out
+   *  smoothly to 100% individualized memory as n_ind grows. Only an explicit true engages. */
+  opponentRecordSoftTendencyPriorShiftsRareSpots?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -909,9 +975,9 @@ const NEUTRAL_EXPLOIT: ExploitProfile = { bluffMod: 1, callDownMod: 1, valueThin
  * one opponent record's style section). */
 const STRONG_HAND_NAMES = STYLE_STRONG_HAND_NAMES;
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // BOARD TEXTURE
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 export interface BoardTexture {
   /** 0 = bone dry, 1 = maximally coordinated */
@@ -925,9 +991,9 @@ export interface BoardTexture {
   straighty: boolean;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // HORSE MIND
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 const MAX_TRACKED_PLAYERS = 4000;
 /** 2026-10-16: the exploit store holds (scope, player) rows, up to four
@@ -945,7 +1011,7 @@ const MAX_HAND_FLAGS = 20_000;
  * of the cap is reclaimed, so this amortizes to O(1) per observe call).
  * Returns the evicted keys so a parallel dirty-set can be pruned with them.
  * Map and Set iterate in insertion order, which is what makes "oldest" here
- * mean "least recently first seen" — and what keeps hands in flight, always
+ * mean "least recently first seen" - and what keeps hands in flight, always
  * among the newest entries, safe from eviction.
  */
 function evictOldest<K>(store: Map<K, unknown> | Set<K>, cap: number): K[] {
@@ -986,9 +1052,9 @@ export interface HorseMindSandbox {
   pairs: Map<string, { n3: number; opp3: number; nR: number; oppR: number }>;
   dirtyPairs: Set<string>;
   plans: Map<string, boolean>;
-  /** V23: raise-response plans — see noteRaisePlan. Sandboxed like plans. */
+  /** V23: raise-response plans - see noteRaisePlan. Sandboxed like plans. */
   raisePlans: Map<string, RaiseResponsePlan>;
-  /** V39: next-street outlooks — see noteOutlook. Sandboxed like plans. */
+  /** V39: next-street outlooks - see noteOutlook. Sandboxed like plans. */
   outlooks: Map<string, { good: Set<string>; scare: Set<string> }>;
   /** V45: the scoped overlay - sandboxed like stats, or a league run's
    *  scoped counters would leak into the live fleet and into the next run. */
@@ -999,6 +1065,10 @@ export interface HorseMindSandbox {
   exploit: Map<string, ExploitCounters>;
   /** V86 flop-only checked-to stab counters, keyed `${scope}|${userId}`. */
   flopStab?: Map<string, FlopStabCounters>;
+  /** How often each opponent moves all in before the flop (HorseHoldemTournamentOpponentJamRate), keyed
+   *  `${scope}|${userId}`. Memory only; read only by holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default
+   *  OFF). Absent on a sandbox built before it: created on first use. */
+  jam?: Map<string, OpponentJamCounters>;
   /** Items 21 and 23 (2026-11-05): the contender and stack-exposure
    *  fingerprint a planned barrel expects to meet on the next street, keyed
    *  like outlooks. Absent only on predecessor snapshots. */
@@ -1146,7 +1216,7 @@ export interface CapturedHorseMindDecision<T> {
 }
 
 /**
- * ═══ V45 SCOPED READS (2026-09-05) ═══════════════════════════════════════
+ * === V45 SCOPED READS (2026-09-05) =======================================
  * A player's stats were one bucket across every game they played. A PLO6
  * VPIP (structurally ~60%) polluted the same player's NLH read; heads-up
  * stats polluted their 6-max read. The scope is the two things that change
@@ -1605,6 +1675,8 @@ export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecor
   }
 }
 
+const HORSE_MIND_RESET_HOOKS_KEY = Symbol.for('ca.horseMind.resetHooks');
+
 export class HorseMind {
   private static stats = new Map<string, OpponentStats>();
   /** V45: the scoped overlay, keyed `${scope}|${userId}`. */
@@ -1617,6 +1689,8 @@ export class HorseMind {
   private static exploitCounters = new Map<string, ExploitCounters>();
   /** V86: decayed flop-only checked-to stab counters, `${scope}|${userId}`. */
   private static flopStabCounters = new Map<string, FlopStabCounters>();
+  /** Preflop all-in record per (scope, player): HorseHoldemTournamentOpponentJamRate. Memory only. */
+  private static jamCounters = new Map<string, OpponentJamCounters>();
   /** Boot-hydrated hand keys so repeated hydration calls are 100% idempotent. */
   private static hydratedHandKeys = new Set<string>();
   private static readonly MAX_HYDRATED_HAND_KEYS = 50_000;
@@ -1691,6 +1765,51 @@ export class HorseMind {
   private static styleSizeShownLightning = new Map<string, SizeBucketTallies>();
   private static styleAggressionLightning = new Map<string, StreetAggression>();
   private static styleHorseReferenceLightning = new Map<string, StreetAggression>();
+  /** opponentRaiseReferenceCountsEverySeat (default OFF; identity44 2026-12-25): the reference counted from EVERY seat of
+   *  every hand learned. Who made an action is never asked: the one above counts Horse seats of hands with a person. Kept
+   *  always (one small row per game, format and table size), read only while the option is on. */
+  private static styleReferenceEverySeat = {
+    pooled: new Map<string, StreetAggression>(),
+    lightning: new Map<string, StreetAggression>(),
+    seen: new Set<string>(),
+  };
+  private static styleReferenceEverySeatDiffered = 0;
+  /** Style reads whose raise signal took another side, or existed at all, only because every seat counts. */
+  static everySeatReferenceDiffered(): number {
+    return this.styleReferenceEverySeatDiffered;
+  }
+  /** The every-seat reference held for one (variant, format, table size), a copy (diagnostics and tests). */
+  static everySeatReferenceOf(
+    variant: string,
+    mode: MemoryMode,
+    size: MemorySize,
+    target: StyleMapTarget = 'pooled'
+  ): StreetAggression | null {
+    const v = memoryVariant(variant);
+    const row = v ? this.styleReferenceEverySeat[target].get(`${v}|${mode}|${size}`) : undefined;
+    return row ? addStreetAggression(undefined, row) : null;
+  }
+  /** One completed hand, once per hand key: the live learner and both boot reads call it. */
+  static learnEverySeatReference(
+    handKey: string,
+    increments: ReadonlyMap<string, StreetAggression>,
+    variant: string | null | undefined,
+    mode: MemoryMode,
+    size: MemorySize,
+    lightning: boolean
+  ): boolean {
+    const all = this.styleReferenceEverySeat;
+    const v = memoryVariant(variant);
+    if (!v || !handKey || all.seen.has(handKey)) return false;
+    all.seen.add(handKey);
+    evictOldest(all.seen, this.STYLE_REFERENCE_OTHER_HANDS_SEEN_MAX);
+    const key = `${v}|${mode}|${size}`;
+    for (const inc of increments.values()) {
+      all.pooled.set(key, addStreetAggression(all.pooled.get(key), inc));
+      if (lightning) all.lightning.set(key, addStreetAggression(all.lightning.get(key), inc));
+    }
+    return true;
+  }
   /** opponentMemoryCountsEveryHand (default OFF; adapt26 2026-12-22): the same reference counted from the hands with NO
    *  person dealt in, kept apart so that with the option off nothing it reads changes. Null until the option arms it
    *  (armEveryHandStyleReference): until then nothing is learned here. Keyed as the reference maps above. */
@@ -1833,9 +1952,9 @@ export class HorseMind {
   /** V12 persistence: pair keys whose counters changed since the last flush. */
   private static dirtyPairs = new Set<string>();
 
-  // ───────────────────────────────────────────────────────────────────────
-  // OBSERVATION — ingest the action stream (idempotent, bounded)
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // OBSERVATION - ingest the action stream (idempotent, bounded)
+  // -----------------------------------------------------------------------
 
   /**
    * Ingest the complete controller history or its growing prefix. A qualified
@@ -1874,11 +1993,11 @@ export class HorseMind {
     if (identity !== undefined && !identifiedHand) return;
     const handKey = identifiedHand ?? `${history[0].timestamp}:${history[0].userId}`;
 
-    // ── BOUNDED-MEMORY GUARDS (V12.3: evict oldest, never clear) ───────────
+    // -- BOUNDED-MEMORY GUARDS (V12.3: evict oldest, never clear) -----------
     // observe() runs at the TOP OF EVERY DECISION and many tables interleave,
     // so a wholesale .clear() could land in the middle of any hand in flight.
     // Every one of them corrupts data when it does, permanently, because the
-    // DB merge is GREATEST-monotonic — an inflated counter never comes back:
+    // DB merge is GREATEST-monotonic - an inflated counter never comes back:
     //   - clearing seenActions mid-hand makes this hand's already-counted
     //     actions look new again, double-counting aggr/passive/folds/facedAggr,
     //     the recency window, AND the pair counters;
@@ -1895,7 +2014,7 @@ export class HorseMind {
     evictOldest(this.handFlags, MAX_HAND_FLAGS);
     if (this.stats.size > MAX_TRACKED_PLAYERS) {
       // Stats are keyed by player, not by hand, so eviction drops the
-      // least-recently-first-seen opponents. Their dirty entries go too — the
+      // least-recently-first-seen opponents. Their dirty entries go too - the
       // DB already holds what was flushed, and the merge is monotonic.
       for (const id of evictOldest(this.stats, MAX_TRACKED_PLAYERS)) this.dirty.delete(id);
     }
@@ -1904,7 +2023,7 @@ export class HorseMind {
     }
 
     let preflopRaises = 0;
-    // V12 anti-exploit: who opened this hand, and who bet each street —
+    // V12 anti-exploit: who opened this hand, and who bet each street -
     // needed to attribute 3-bets and bet-raises to (attacker, victim) pairs.
     let openerId: string | null = null;
     let streetBettor: string | null = null;
@@ -1940,7 +2059,7 @@ export class HorseMind {
       }
       const isAggr = isMindAggression(a);
       // V28 AUDIT FIX: "faced aggression" now means FACED AGGRESSION. The old
-      // counters incremented facedAggr on every call and every fold — a limp
+      // counters incremented facedAggr on every call and every fold - a limp
       // of the big blind counted as "faced aggression and did not fold", and
       // a raise-OVER a bet (the most aggressive answer there is) was excluded
       // from the denominator entirely. A player who folded 5, called 3 and
@@ -1975,8 +2094,8 @@ export class HorseMind {
           this.handFlags.add(seenKey);
           s.hands++;
           // V7 counter-adaptation: exponentially-decayed recency window
-          // (half-life ~24 hands). Recent behavior shifts — an opponent who
-          // STOPPED folding to our bluffs — show up here within ~20 hands
+          // (half-life ~24 hands). Recent behavior shifts - an opponent who
+          // STOPPED folding to our bluffs - show up here within ~20 hands
           // while the lifetime stats would take hundreds to move.
           s.rHands++;
           if (s.rHands >= 24) {
@@ -2044,7 +2163,7 @@ export class HorseMind {
           s.rChecks++;
         } else if (a.action === 'fold') {
           // A fold with no aggression to face is a blind surrender (SB fold
-          // to limps, and the like) — it says nothing about fold-vs-
+          // to limps, and the like) - it says nothing about fold-vs-
           // aggression, so it stays out of BOTH sides of that ratio.
           if (facingAggr) {
             s.folds++;
@@ -2055,9 +2174,9 @@ export class HorseMind {
         }
       }
 
-      // V12 ANTI-EXPLOIT ATTRIBUTION — who attacks whom. isNew-gated so a
+      // V12 ANTI-EXPLOIT ATTRIBUTION - who attacks whom. isNew-gated so a
       // replayed history never double-counts a pair event. (Street reset
-      // moved to the top of the loop — V28.)
+      // moved to the top of the loop - V28.)
       if (preflop) {
         if (isNew && openerId && a.userId !== openerId && preflopRaises === 1) {
           if (isAggr) {
@@ -2075,7 +2194,7 @@ export class HorseMind {
           // dirty, so calling it before the branch minted {0,0,0,0} rows for
           // every non-matching action (a short all-in, a check after a stale
           // bettor). Those rows were flushed to horse_mind_pairs and consumed
-          // the MAX_PAIRS budget, whose overflow does a FULL clear() —
+          // the MAX_PAIRS budget, whose overflow does a FULL clear() -
           // evicting genuine hunter profiles to make room for empty ones.
           const isRaiseOver =
             a.action === 'raise' || (a.action === 'all_in' && a.isFullRaise === true);
@@ -2087,7 +2206,7 @@ export class HorseMind {
           } else if (isPassiveResponse) {
             pairOf(a.userId, streetBettor).oppR++;
           }
-          // ═══ V23 RIVER READS (2026-08-28) ═══ the same street-bettor
+          // === V23 RIVER READS (2026-08-28) === the same street-bettor
           // attribution, read for one more thing: how this player answers
           // RIVER aggression. Fold-to-river-bet is the read that prices both
           // river bluffs and thin value against them.
@@ -2223,21 +2342,21 @@ export class HorseMind {
     }
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // V12 ANTI-EXPLOIT — is this opponent HUNTING this horse?
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // V12 ANTI-EXPLOIT - is this opponent HUNTING this horse?
+  // -----------------------------------------------------------------------
 
   /**
    * 0..1 score of how hard `oppId` is targeting `heroId` specifically,
    * relative to that opponent's own global aggression rates. 0 = no evidence
    * (small sample, or their aggression toward hero matches how they play
    * everyone). Positive scores mean hero's opens are being 3-bet, and hero's
-   * bets raised, at rates their global profile cannot explain — the
+   * bets raised, at rates their global profile cannot explain - the
    * signature of a player who has singled this horse out.
    */
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
   // 2026-10-16 OPPONENT EXPLOIT - decayed reads, gate and accessors
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
 
   private static observeExploitHand(
     actions: ReadonlyArray<{
@@ -2268,6 +2387,30 @@ export class HorseMind {
       );
     for (const [userId, fInc] of exploitFlopStabIncrements(actions, true))
       observeFlopStabRow(this.flopStabCounters, `${scope}|${userId}`, fInc, EXPLOIT_ROW_CAP);
+  }
+
+  /** One completed hand's preflop all-in record (jamHandIncrements), under the hand's scope. Public actions only. */
+  private static observeJamHand(
+    actions: Parameters<typeof jamHandIncrements>[0],
+    scope: ReadScope,
+    bigBlind: number
+  ): void {
+    for (const [userId, inc] of jamHandIncrements(actions, bigBlind)) {
+      const key = `${scope}|${userId}`;
+      const row = this.jamCounters.get(key);
+      this.jamCounters.set(key, addJamEvidence(row, inc));
+      if (!row) evictOldest(this.jamCounters, JAM_RECORD_ROW_CAP);
+    }
+  }
+
+  /**
+   * This opponent's preflop all-in record in the scope of the decision in flight (a copy), or null where the memory
+   * holds none. Read only by holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default OFF).
+   */
+  static jamRecordOf(userId: string): OpponentJamCounters | null {
+    if (!this.decisionScope) return null;
+    const row = this.jamCounters.get(`${this.decisionScope}|${userId}`);
+    return row ? copyJamCounters(row) : null;
   }
 
   /** The decayed exploit counters for (scope, player), for tests and the read frame. */
@@ -3260,15 +3403,33 @@ export class HorseMind {
     );
     // GEAR SHIFT REACH (2026-11-15, option holdemGearShiftReach, default off): no-limit hold'em only; absent, the
     // fifth argument is undefined and the read is what it was.
+    // opponentReadIsNotWithheldOnAHandCount (2026-12-27, default off): only an explicit true reads the option; absent,
+    // every line below is what it was.
+    const noHandFloor = this.decisionReadOptions.opponentReadIsNotWithheldOnAHandCount === true;
+    // opponentSampleGatesStartFromHisSharedRecord (2026-12-28, default off): only an explicit true reads the option;
+    // absent, neither decisionRecordOf nor decisionRecordPfOf is read here and every line below is what it was.
+    const sharedGates =
+      this.decisionReadOptions.opponentSampleGatesStartFromHisSharedRecord === true;
+    // plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29, default off): six-card Omaha only; only an explicit
+    // true reads the option; absent, every line below is what it was.
+    const plo6SharedRecord =
+      this.decisionReadOptions.plo6OpponentRecordStartsFromHisSharedRecord === true &&
+      variant === 'plo6';
+    const gearShiftReach =
+      this.decisionReadOptions.holdemGearShiftReach === true &&
+      family === 'holdem' &&
+      memoryVariant(this.decisionVariant) === 'nlh';
+    const headsUpRaiseLine = noHandFloor && !oneRecord && scope === 'omaha:hu';
     const ungated = opponentExploitRead(
       readCounters,
       scope,
       this.decisionVariant,
       siblings,
-      this.decisionReadOptions.holdemGearShiftReach === true &&
-        family === 'holdem' &&
-        memoryVariant(this.decisionVariant) === 'nlh'
-        ? { gearShift: true }
+      gearShiftReach || headsUpRaiseLine
+        ? {
+            ...(gearShiftReach ? { gearShift: true } : {}),
+            ...(headsUpRaiseLine ? { headsUpRaiseLine: true } : {}),
+          }
         : undefined
     );
     // MANIAC SAMPLE GATE (2026-11-15, option holdemManiacSampleGate, default off): no-limit hold'em only.
@@ -3286,10 +3447,67 @@ export class HorseMind {
           this.decisionReadOptions.holdemManiacSampleGate === true &&
           family === 'holdem' &&
           memoryVariant(this.decisionVariant) === 'nlh'
-        ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
+        ? sharedGates
+          ? withManiacPosteriorGate(
+              ungated,
+              readCounters,
+              scope,
+              this.decisionVariant,
+              this.sharedSampleGateLevels(userId, scope, this.decisionVariant)
+            )
+          : noHandFloor
+            ? withManiacCredibilityGate(ungated, readCounters, scope, this.decisionVariant)
+            : withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
         : ungated;
-    if (gated !== ungated && maniacRaiseWidth(ungated) !== null && maniacRaiseWidth(gated) === null)
+    if (
+      gated !== ungated &&
+      maniacRaiseWidth(ungated) !== null &&
+      maniacRaiseWidth(gated) === null
+    ) {
       noteFire('maniac_sample_gate_withheld_seen');
+      // THE COUNTER THAT MUST READ 0 (gate28): the gate's own 0.90 tests were met and a raw count withheld the read.
+      // With opponentReadIsNotWithheldOnAHandCount or opponentSampleGatesStartFromHisSharedRecord on it cannot fire.
+      if (
+        !shrunk &&
+        !noHandFloor &&
+        !sharedGates &&
+        maniacWidthCredibleButWithheld(ungated, gated, readCounters, scope, this.decisionVariant)
+      )
+        noteFire('opponent_read_credible_but_withheld_seen');
+    }
+    // the shared-record gate acted: its three-level posterior gave a width the sample gate would have withheld
+    if (
+      sharedGates &&
+      gated?.maniacPosterior !== undefined &&
+      maniacRaiseWidth(gated) !== null &&
+      maniacRaiseWidth(withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)) ===
+        null
+    ) {
+      noteFire('opponent_sample_gate_shared_record_seen');
+      this.sharedGateActedInDecision = true;
+    }
+    // the option acted: its tests gave a width the sample gate's floors would have withheld
+    if (
+      !sharedGates &&
+      noHandFloor &&
+      gated?.maniacCredibility !== undefined &&
+      maniacRaiseWidth(gated) !== null &&
+      maniacRaiseWidth(withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)) ===
+        null
+    ) {
+      noteFire('opponent_read_not_withheld_seen');
+      this.readNotWithheldInDecision = true;
+    }
+    // the option acted: heads-up PLO raises per hand engaged over one half where the cell's own edge had not
+    if (
+      headsUpRaiseLine &&
+      maniacRaiseWidth(ungated) !== null &&
+      maniacRaiseWidth(opponentExploitRead(readCounters, scope, this.decisionVariant, siblings)) ===
+        null
+    ) {
+      noteFire('opponent_read_heads_up_raise_line_seen');
+      this.readNotWithheldInDecision = true;
+    }
     // SHORT-HANDED MANIAC REACH (2026-11-15, option holdemManiacShortHandedReach, default off): no-limit hold'em,
     // short-handed and heads-up scopes only; absent, the read is what it was.
     const read =
@@ -3322,6 +3540,12 @@ export class HorseMind {
       // Neutral: identical to the presumption path in every outcome except the
       // one where the presumption would apply; there the opponent's own
       // measured statistics with nothing engaged (see neutralUnknownRead).
+      const neutralProof =
+        sharedGates || plo6SharedRecord
+          ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
+          : noHandFloor
+            ? { noHandFloor: true }
+            : undefined;
       const neutral = neutralUnknownRead(
         read,
         this.probeAdjusted(
@@ -3329,7 +3553,8 @@ export class HorseMind {
           durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
         ),
         scope,
-        this.decisionVariant
+        this.decisionVariant,
+        neutralProof
       );
       if (neutral.outcome === 'presumed') noteFire('plo_opponent_neutral_unknown');
       else if (neutral.outcome === 'disproved') noteFire('plo_opponent_presumption_disproved');
@@ -3347,15 +3572,64 @@ export class HorseMind {
       return read;
     }
     if (family === 'omaha') {
+      const presumptionCounters = this.probeAdjusted(
+        userId,
+        durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
+      );
+      const presumptionProof =
+        sharedGates || plo6SharedRecord
+          ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
+          : noHandFloor
+            ? { noHandFloor: true }
+            : undefined;
       const presumed = presumedAggressorRead(
         read,
-        this.probeAdjusted(
-          userId,
-          durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
-        ),
+        presumptionCounters,
         scope,
-        this.decisionVariant
+        this.decisionVariant,
+        presumptionProof
       );
+      // THE COUNTER THAT MUST READ 0 (gate28): his raising was credibly (0.90) no higher than the average Horse and
+      // only the 15-hand floor kept the presumption on. With the option on it cannot fire.
+      if (
+        !noHandFloor &&
+        !sharedGates &&
+        !plo6SharedRecord &&
+        presumed.outcome === 'presumed' &&
+        presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
+      )
+        noteFire('opponent_read_credible_but_withheld_seen');
+      // the shared-record gate acted: disproved the presumption where the floor-gated baseline kept it presumed
+      if (
+        sharedGates &&
+        presumed.outcome === 'disproved' &&
+        presumedAggressorRead(read, presumptionCounters, scope, this.decisionVariant).outcome ===
+          'presumed'
+      ) {
+        noteFire('opponent_sample_gate_shared_record_seen');
+        this.sharedGateActedInDecision = true;
+      }
+      // the six-card shared-record reader acted: disproved the PLO6 presumption where the floor-gated baseline kept it
+      if (
+        plo6SharedRecord &&
+        presumed.outcome === 'disproved' &&
+        presumedAggressorRead(read, presumptionCounters, scope, this.decisionVariant).outcome ===
+          'presumed'
+      ) {
+        noteFire('plo6_opponent_record_shared_record_seen');
+        this.plo6SharedRecordActedInDecision = true;
+      }
+      // the option acted: disproved under 15 decayed hands
+      if (
+        !sharedGates &&
+        !plo6SharedRecord &&
+        noHandFloor &&
+        presumed.outcome === 'disproved' &&
+        presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
+      ) {
+        noteFire('opponent_read_presumption_disproved_early_seen');
+        this.readNotWithheldInDecision = true;
+      }
       // THE PRESUMPTION READS HIS RECORD (2026-12-08, omahaPresumptionReadsHisRecord, default off; owner ruling 6:33 PM
       // CST "WHY ARE THEY USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"): where the
       // presumption would supply the raise read, his own preflop raise evidence (lifetime record in the packet, else
@@ -3391,6 +3665,179 @@ export class HorseMind {
    */
   /** omahaPresumptionReadsHisRecord: set where the option withheld the presumption in the decision in flight; read and
    *  cleared once by the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  /** opponentReadIsNotWithheldOnAHandCount: set where the option acted on an opponent read of the decision in flight
+   *  (a width its tests gave under the floors, an early disproof, the heads-up raise line); read and cleared once by
+   *  the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  private static readNotWithheldInDecision = false;
+  static takeReadNotWithheld(): boolean {
+    const v = this.readNotWithheldInDecision;
+    this.readNotWithheldInDecision = false;
+    return v;
+  }
+  /** opponentSampleGatesStartFromHisSharedRecord: set where the option acted on an opponent read of the decision in
+   *  flight so HorseLogic.decide records the per-hand receipt (opponent_sample_gate_shared_record_decided). Cleared
+   *  on read and on reset. */
+  private static sharedGateActedInDecision = false;
+  static takeSharedGateActed(): boolean {
+    const v = this.sharedGateActedInDecision;
+    this.sharedGateActedInDecision = false;
+    return v;
+  }
+  /** plo6OpponentRecordStartsFromHisSharedRecord: set where the six-card shared-record option acted on a PLO6
+   *  opponent read of the decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (plo6_opponent_record_shared_record_decided). Cleared on read and on reset. */
+  private static plo6SharedRecordActedInDecision = false;
+  static takePlo6SharedRecordActed(): boolean {
+    const v = this.plo6SharedRecordActedInDecision;
+    this.plo6SharedRecordActedInDecision = false;
+    return v;
+  }
+  /** opponentPreflopReadsStartFromHisSharedRecord: set where the preflop shared-record option acted on a read of the
+   *  decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (opponent_preflop_reads_shared_record_decided). Cleared on read and on reset. */
+  private static preflopSharedReadActedInDecision = false;
+  static takePreflopSharedReadActed(): boolean {
+    const v = this.preflopSharedReadActedInDecision;
+    this.preflopSharedReadActedInDecision = false;
+    return v;
+  }
+  private static sharedPreflopInputs(userId: string) {
+    return {
+      rec: decisionRecordOf(userId),
+      ctx: decisionRecordContext(),
+      pfRead: decisionRecordPfOf(userId),
+    };
+  }
+  private static notePreflopSharedReadActed(): void {
+    noteFire('opponent_preflop_reads_shared_record_seen');
+    this.preflopSharedReadActedInDecision = true;
+  }
+  /** opponentRecordSoftTendencyPriorShiftsRareSpots: set where the soft tendency-cluster prior shifted a thin
+   *  rare-spot read of the decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (opponent_soft_tendency_prior_rare_spot_decided). Cleared on read and on reset. */
+  private static softTendencyPriorActedInDecision = false;
+  static takeSoftTendencyPriorActed(): boolean {
+    const v = this.softTendencyPriorActedInDecision;
+    this.softTendencyPriorActedInDecision = false;
+    return v;
+  }
+  private static noteSoftTendencyPriorActed(): void {
+    noteFire('opponent_soft_tendency_prior_rare_spot_seen');
+    this.softTendencyPriorActedInDecision = true;
+  }
+  private static softTendencyRareSpot(
+    userId: string,
+    stat: SoftTendencyRareStat,
+    priorStrength?: number,
+    ownF3b?: { readonly folds: number; readonly opps: number } | null
+  ): SoftTendencyRareSpotRead | null {
+    const scope = this.decisionScope;
+    const env = scope ? exploitEnvelopeFor(scope, this.decisionVariant) : null;
+    const rawCounters = this.decisionExploitCounters(userId);
+    const counters = rawCounters ? this.probeAdjusted(userId, rawCounters) : undefined;
+    const mv = memoryVariant(this.decisionVariant);
+    const family = mv === 'nlh' || mv === 'plo4' || mv === 'plo5' || mv === 'plo6' ? mv : null;
+    return evaluateSoftTendencyRareSpotFromSources(
+      stat,
+      {
+        rec: decisionRecordOf(userId),
+        ctx: decisionRecordContext(),
+        pfRead: decisionRecordPfOf(userId),
+        sessionCounters: counters ?? null,
+        countersFromOneRecord: this.decisionReadOptions.opponentRecordIsOnePerPlayer === true,
+        sessionParticipation:
+          ownF3b && ownF3b.opps > 0
+            ? {
+                opps: 0,
+                vpipHits: 0,
+                pfrHits: 0,
+                f3bOpps: ownF3b.opps,
+                f3bFolds: ownF3b.folds,
+              }
+            : null,
+        envelope: env
+          ? {
+              vpip: env.vpip.mean,
+              pfr: env.pfr.mean,
+              rfi: env.rfi.mean,
+              betCheckedTo: env.betCheckedTo.mean,
+              threeBet: env.threeBet.mean,
+              foldTo3Bet: env.foldTo3Bet.mean,
+              foldToBet: env.foldToBet.mean,
+              riverCall: env.riverCall.mean,
+            }
+          : null,
+        family,
+      },
+      priorStrength
+    ).read;
+  }
+  /**
+   * Shared-record levels for opponentSampleGatesStartFromHisSharedRecord (default off): reads the installed
+   * OpponentRecordPacket (decisionRecordOf + decisionRecordContext) via sharedLevelFromRecord, falling back to
+   * decisionRecordPfOf (exact context -> mode -> game) via sharedLevelFromCounts when a stat read has no chances.
+   */
+  private static sharedSampleGateLevels(
+    userId: string,
+    scope: ReadScope,
+    variant: string | null | undefined
+  ): SharedSampleGateLevels {
+    const rec = decisionRecordOf(userId);
+    const ctx = decisionRecordContext();
+    let pfr =
+      rec && ctx ? sharedLevelFromRecord(rec.pfr, 'pfr', ctx, OPPONENT_RECORD_CONSTANTS) : null;
+    let threeBet =
+      rec && ctx
+        ? sharedLevelFromRecord(rec.threeBet, 'threeBet', ctx, OPPONENT_RECORD_CONSTANTS)
+        : null;
+    const pfRead = decisionRecordPfOf(userId);
+    const pf = pfRead?.x ?? pfRead?.m ?? pfRead?.g ?? null;
+    if (pf) {
+      const env = exploitEnvelopeFor(scope, variant);
+      if (env) {
+        if ((!threeBet || threeBet.chances === 0) && pf.faced > 0) {
+          threeBet = sharedLevelFromCounts(
+            pf.reRaises,
+            pf.faced,
+            env.threeBet.mean,
+            EXPLOIT_PRIOR_STRENGTH
+          );
+        }
+        if ((!pfr || pfr.chances === 0) && pf.open > 0) {
+          pfr = sharedLevelFromCounts(pf.openRaises, pf.open, env.pfr.mean, EXPLOIT_PRIOR_STRENGTH);
+        }
+      }
+    }
+    return { pfr, threeBet };
+  }
+  /** Three-level shared-record prior for the Omaha presumption disproof (opponentSampleGatesStartFromHisSharedRecord). */
+  private static sharedPresumptionProof(
+    userId: string,
+    scope: ReadScope,
+    variant: string | null | undefined
+  ): {
+    readonly resolveSharedPrior: (
+      pop: number,
+      popStrength: number
+    ) => { readonly prior: number; readonly priorChances: number } | null;
+    readonly noHandFloor: true;
+  } {
+    const levels = this.sharedSampleGateLevels(userId, scope, variant);
+    return {
+      noHandFloor: true,
+      resolveSharedPrior: (pop, popStrength) => {
+        const sp = sharedPriorOf({
+          pop,
+          popStrength,
+          shared: levels.pfr,
+          session: null,
+          sessionInShared: false,
+          drift: SHARED_RECORD_DRIFT.pfr,
+        });
+        return sp ? { prior: sp.prior, priorChances: sp.priorChances } : null;
+      },
+    };
+  }
   private static presumptionWithheldInDecision = false;
   static takePresumptionWithheld(): boolean {
     const v = this.presumptionWithheldInDecision;
@@ -4380,6 +4827,14 @@ export class HorseMind {
             : this.styleReferenceOtherHands?.pooled
           )?.get(`${variant}|${mode}|${size}`)
         : undefined;
+    // opponentRaiseReferenceCountsEverySeat: the one reference in which nobody asked who a player is. It holds every
+    // hand learned, so it stands in for today's (and for the hands opponentMemoryCountsEveryHand adds to today's)
+    const everySeat =
+      variant && this.decisionReadOptions.raiseReferenceCountsEverySeat === true
+        ? lightningSeparate
+          ? this.styleReferenceEverySeat.lightning
+          : this.styleReferenceEverySeat.pooled
+        : null;
     const styleInput: Parameters<typeof classifyOpponentStyle>[0] = {
       scope,
       variant: this.decisionVariant,
@@ -4394,9 +4849,11 @@ export class HorseMind {
       ...(this.decisionReadOptions.styleTightMethodLine === true ? { tightMethodLine: true } : {}),
       sizeBuckets,
       streetAggression: agg ?? null,
-      horseStreetReference: referenceOther
-        ? addStreetAggression(referenceToday ?? undefined, referenceOther)
-        : referenceToday,
+      horseStreetReference: everySeat
+        ? (everySeat.get(`${variant}|${mode}|${size}`) ?? null)
+        : referenceOther
+          ? addStreetAggression(referenceToday ?? undefined, referenceOther)
+          : referenceToday,
       tallies: s
         ? {
             bigBetSD: (inFormat.bigBetSD ?? 0) + w * s.bigBetSD,
@@ -4425,6 +4882,14 @@ export class HorseMind {
         )
       )
         this.styleReferenceEveryHandDiffered++;
+    }
+    if (everySeat && agg) {
+      const now = style.signals.streetRaise;
+      const today = classifyOpponentStyle({ ...styleInput, horseStreetReference: referenceToday })
+        .signals.streetRaise;
+      // another reference moves the signal's size as well as its side: any of it is the option's
+      if (JSON.stringify(now ?? null) !== JSON.stringify(today ?? null))
+        this.styleReferenceEverySeatDiffered++;
     }
     this.fireStyleReadReceipts(style);
     return style;
@@ -4468,7 +4933,7 @@ export class HorseMind {
     return this.stats.get(userId);
   }
 
-  // ── V45 SCOPED READS ────────────────────────────────────────────────────
+  // -- V45 SCOPED READS ----------------------------------------------------
 
   /** Set by HorseLogic.decide for the decision in flight; null outside one. */
   static setDecisionScope(
@@ -4620,8 +5085,25 @@ export class HorseMind {
   /** Test hook: wipe all memory. */
   static reset(): void {
     this.presumptionWithheldInDecision = false;
+    this.readNotWithheldInDecision = false;
+    this.sharedGateActedInDecision = false;
+    this.plo6SharedRecordActedInDecision = false;
+    this.preflopSharedReadActedInDecision = false;
+    this.softTendencyPriorActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
+    const globalResetHooks = (
+      globalThis as unknown as Record<symbol, Array<() => void> | undefined>
+    )[HORSE_MIND_RESET_HOOKS_KEY];
+    if (Array.isArray(globalResetHooks)) {
+      for (const hook of globalResetHooks) {
+        try {
+          hook();
+        } catch {
+          // best-effort test reset hook
+        }
+      }
+    }
     this.stats.clear();
     this.seenActions.clear();
     this.handFlags.clear();
@@ -4635,6 +5117,7 @@ export class HorseMind {
     this.dirtyScoped.clear();
     this.exploitCounters.clear();
     this.flopStabCounters.clear();
+    this.jamCounters.clear();
     this.hydratedHandKeys.clear();
     this.styleBootHandKeys.clear();
     this.durableOpponentVersions.clear();
@@ -4649,6 +5132,8 @@ export class HorseMind {
     this.styleAggressionLightning.clear();
     this.styleHorseReferenceLightning.clear();
     this.styleReferenceOtherHands = null;
+    this.styleReferenceEverySeat = { pooled: new Map(), lightning: new Map(), seen: new Set() };
+    this.styleReferenceEverySeatDiffered = 0;
     this.durableOpponentImportClock.clear();
     this.planFingerprints.clear();
     this.durableOpponentMemory = false;
@@ -4659,11 +5144,11 @@ export class HorseMind {
     this.decisionReadIgnoresProbes = false;
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // V12 PERSISTENCE (2026-08-22) — unlimited learning horizon
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // V12 PERSISTENCE (2026-08-22) - unlimited learning horizon
+  // -----------------------------------------------------------------------
 
-  /** Rows changed since the last flush. Snapshots AND clears the dirty set —
+  /** Rows changed since the last flush. Snapshots AND clears the dirty set -
    *  the caller owns delivery; on failure it should re-mark via requeue(). */
   static exportDirty(): Array<{ user_id: string } & OpponentStats> {
     const out: Array<{ user_id: string } & OpponentStats> = [];
@@ -4686,7 +5171,7 @@ export class HorseMind {
 
   /**
    * Boot-time hydration from the DB. A row is applied only when it knows MORE
-   * than memory does (more observed hands) — a late hydrate must never
+   * than memory does (more observed hands) - a late hydrate must never
    * downgrade stats the engine has already been accumulating live.
    * Returns the number of rows applied.
    */
@@ -4702,7 +5187,7 @@ export class HorseMind {
       const num = (v: unknown): number => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : 0);
       // V28 AUDIT FIX: the import REPLACED the whole object, and the fields
       // that were unpersisted at the time (riverBet*, checks, the recency
-      // window) came in as 0 — any live sample accumulated before the hydrate
+      // window) came in as 0 - any live sample accumulated before the hydrate
       // was destroyed. Those fields keep the larger of live and incoming, so
       // a hydrate can only add information (V34 persists them, and a
       // snapshot older than that migration still reads them as 0).
@@ -4783,7 +5268,7 @@ export class HorseMind {
 
   /**
    * Pair rows changed since the last flush. Snapshots AND clears the dirty
-   * set — the caller owns delivery; on failure it should re-mark via
+   * set - the caller owns delivery; on failure it should re-mark via
    * requeueDirtyPairs().
    */
   static exportDirtyPairs(): Array<{
@@ -4823,7 +5308,7 @@ export class HorseMind {
 
   /** V12.3: drop hydrated pair memory (used when a failed stats hydrate forces
    *  a full-window replay, which would otherwise double-count them). The DB
-   *  copy is untouched — the next boot restores it. */
+   *  copy is untouched - the next boot restores it. */
   static clearPairs(): void {
     this.pairs.clear();
     this.dirtyPairs.clear();
@@ -4835,7 +5320,7 @@ export class HorseMind {
 
   /**
    * Boot-time pair hydration from the DB. A row is applied only when it has
-   * seen MORE opportunities (opp3 + oppR) than memory has — a late hydrate
+   * seen MORE opportunities (opp3 + oppR) than memory has - a late hydrate
    * must never downgrade counters the engine has been accumulating live.
    * Returns the number of rows applied.
    */
@@ -4866,21 +5351,21 @@ export class HorseMind {
     return applied;
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // V12.2 SANDBOX (2026-08-22) — a pollution-free mind for self-play
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // V12.2 SANDBOX (2026-08-22) - a pollution-free mind for self-play
+  // -----------------------------------------------------------------------
 
   /**
    * The league runs thousands of synthetic hands inside the production
    * process. Until V12.2 it had to pass `mind:false`, because HorseMind's
-   * state is static and shared — observing a synthetic hand would write
+   * state is static and shared - observing a synthetic hand would write
    * `league-*` reads into the live opponent memory (and into the DB via the
    * persistence flush). That meant the one layer the league could never
    * measure was the mind itself.
    *
    * A sandbox is a complete spare set of the seven state containers.
    * `runInSandbox` swaps them in, runs the callback, and swaps the live set
-   * back in a finally — the callback is SYNCHRONOUS by contract, and every
+   * back in a finally - the callback is SYNCHRONOUS by contract, and every
    * HorseLogic.decide call is synchronous, so nothing else in the process
    * can observe the swapped state: timers and flushes only run when the
    * event loop yields, which it cannot do mid-callback. The sandbox's dirty
@@ -4974,6 +5459,7 @@ export class HorseMind {
       dirtyScoped: new Set(),
       exploit: new Map(),
       flopStab: new Map(),
+      jam: new Map(),
       planFingerprints: new Map(),
     };
   }
@@ -5022,6 +5508,8 @@ export class HorseMind {
           if (exploit) view.exploit.set(key, { ...exploit });
           const flop = this.flopStabCounters.get(key);
           if (flop) (view.flopStab ??= new Map()).set(key, { ...flop });
+          const jam = this.jamCounters.get(key);
+          if (jam) (view.jam ??= new Map()).set(key, copyJamCounters(jam));
         }
       }
       const game = memoryContext ? memoryVariant(memoryContext.variant) : null;
@@ -5048,7 +5536,16 @@ export class HorseMind {
               });
             // And the same durable shown river read (exact rows only; donors never carry one).
             const rowShown = row ? this.pooledShownRiver?.get(key) : undefined;
-            if (rowShown) (view.pooledShownRiver ??= new Map()).set(key, structuredClone(rowShown));
+            if (rowShown)
+              (view.pooledShownRiver ??= new Map()).set(key, {
+                older: rowShown.older,
+                buckets: {
+                  small: { ...rowShown.buckets.small },
+                  medium: { ...rowShown.buckets.medium },
+                  large: { ...rowShown.buckets.large },
+                  overbet: { ...rowShown.buckets.overbet },
+                },
+              });
             // And the same street read (exact rows only; donors never carry one). No decision reads it yet.
             const rowStreet = row ? this.pooledStreetRead?.get(key) : undefined;
             if (rowStreet)
@@ -5163,6 +5660,7 @@ export class HorseMind {
       dirtyScoped: this.dirtyScoped,
       exploit: this.exploitCounters,
       flopStab: this.flopStabCounters,
+      jam: this.jamCounters,
       planFingerprints: this.planFingerprints,
       donorStaleness: this.donorStaleness,
       pooledProvenance: this.pooledProvenance,
@@ -5194,6 +5692,7 @@ export class HorseMind {
     // knows the older fields) reads as "no exploit memory", never as live.
     this.exploitCounters = sandbox.exploit ?? new Map();
     this.flopStabCounters = sandbox.flopStab ?? new Map();
+    this.jamCounters = sandbox.jam ??= new Map();
     this.scoped = sandbox.scoped;
     this.dirtyScoped = sandbox.dirtyScoped;
     this.seenActions = sandbox.seenActions;
@@ -5262,6 +5761,7 @@ export class HorseMind {
       this.dirtyScoped = live.dirtyScoped;
       this.exploitCounters = live.exploit;
       this.flopStabCounters = live.flopStab;
+      this.jamCounters = live.jam;
       this.sandboxDepth = 0;
       this.decisionScope = liveScope;
       this.decisionVariant = liveVariant;
@@ -5272,9 +5772,9 @@ export class HorseMind {
     }
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // RANGE READING — preflop line THIS hand -> strength band, stat-adjusted
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // RANGE READING - preflop line THIS hand -> strength band, stat-adjusted
+  // -----------------------------------------------------------------------
 
   /**
    * Returns the [lo, hi] preflop-strength band this opponent's current-hand
@@ -5300,15 +5800,15 @@ export class HorseMind {
     let raisesBefore = 0;
     let line: 'none' | 'limp' | 'call' | 'open' | 'threebet' | 'fourbet' | 'check' = 'none';
     // V36 (2026-09-02): a BOMB POT has no preflop street. Every hand at the
-    // table is a random deal, which is the right BASE — but the postflop
+    // table is a random deal, which is the right BASE - but the postflop
     // narrowing below still applies, and it never did: `line` stayed 'none'
     // and the function returned null, so a player who bet the flop, barrelled
     // the turn and bombed the river of a bomb pot was still sampled from all
     // 1,326 combos. sawPreflop tells the two cases apart.
     let sawPreflop = false;
     let actedPostflop = false;
-    // V5 (2026-07-24): dynamic hand reading — postflop actions keep narrowing
-    // the band. V7: the narrowing is BET-SIZE AWARE via an exact pot replay —
+    // V5 (2026-07-24): dynamic hand reading - postflop actions keep narrowing
+    // the band. V7: the narrowing is BET-SIZE AWARE via an exact pot replay -
     // a pot-sized turn barrel narrows far more than a min-bet. Per-street the
     // strongest sizing signal wins.
     const streetWeight = new Map<string, number>();
@@ -5404,10 +5904,10 @@ export class HorseMind {
         if (a.userId === userId) {
           if (a.action === 'fold') return null;
           actedPostflop = true;
-          // V28 AUDIT FIX: this used to add on ANY action, including CALL —
+          // V28 AUDIT FIX: this used to add on ANY action, including CALL -
           // and readOut.checked below counts "acted with no aggression
-          // weight" as a checked street. A player who CALLED two barrels —
-          // the strongest passive range in poker — read as checked=2, and
+          // weight" as a checked street. A player who CALLED two barrels -
+          // the strongest passive range in poker - read as checked=2, and
           // the sampler then discarded their trips-or-better at 79%. Hero's
           // equity against a two-street caller was inflated by exactly the
           // top of their range, driving thin value and river bluffs into a
@@ -5427,7 +5927,7 @@ export class HorseMind {
             }
             // Size class -> narrowing weight. RETUNED (duplicate-deal
             // ablation): absolute size is a FALSE signal against texture-led
-            // sizers — good players (and this engine) size UP on wet boards
+            // sizers - good players (and this engine) size UP on wet boards
             // with their whole range, so "big = strong" misreads a wet-board
             // semi-bluff as value and a dry-board value bet as weak. The real
             // signal is the DEVIATION from the texture-expected size: bigger
@@ -5464,7 +5964,7 @@ export class HorseMind {
       }
       if (a.userId === userId) {
         if (isAggr) {
-          // V28 AUDIT FIX: there was no 4-bet tier — any raise with a raise
+          // V28 AUDIT FIX: there was no 4-bet tier - any raise with a raise
           // in front read as 'threebet' [0.62, 1.0], the top ~11%. Real
           // 4-bet ranges are the top 2-3%, and this priced hero's hand
           // against a range four times too wide in the BIGGEST preflop pots
@@ -5486,7 +5986,7 @@ export class HorseMind {
     void bigBlind;
 
     // V36: no preflop street (a bomb pot) and this player has acted postflop
-    // — a random starting hand, narrowed by what they did with it.
+    // - a random starting hand, narrowed by what they did with it.
     const anteOnly = !sawPreflop && actedPostflop;
     if (line === 'none' && !anteOnly) return null;
 
@@ -5514,7 +6014,7 @@ export class HorseMind {
           hi = 1.0;
           break;
         case 'fourbet':
-          // V28: the 4-bet/5-bet tier — premiums plus the occasional bluff.
+          // V28: the 4-bet/5-bet tier - premiums plus the occasional bluff.
           lo = 0.86;
           hi = 1.0;
           break;
@@ -5585,12 +6085,34 @@ export class HorseMind {
         }
         noteThinViewBandRead(lo !== before);
       }
+    } else if (this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true) {
+      // opponentPreflopReadsStartFromHisSharedRecord (default OFF): reached ONLY when both the Omaha exact row and
+      // the own row hold under 8 hands AND thinViewBandReadsPlatformRecord is off (strictly one owner per read).
+      const sharedBand = sharedThinViewBandDelta(
+        this.sharedPreflopInputs(userId),
+        this.decisionScope,
+        this.decisionVariant,
+        omahaEnv,
+        line,
+        s
+          ? {
+              chances: s.hands,
+              vpip: this.vpipRateOf(userId, s) * s.hands,
+              pfr: this.pfrRateOf(userId, s) * s.hands,
+            }
+          : null
+      );
+      if (sharedBand.acted) {
+        lo += sharedBand.deltaLo;
+        this.notePreflopSharedReadActed();
+      }
     }
 
     // 2026-10-16 OPPONENT EXPLOIT: a credibly non-horse opener's range is
     // the share of hands THEY raise, not the seat's. A 100% raiser's open is
     // nearly any hand; a nit's is the top of the deck. Null read = no change.
     const read = this.opponentRead(userId);
+    let widthApplied = false;
     if (read) {
       // 2026-10-22 MANIAC PRESSURE: a seat that shoves or pots every hand
       // re-raises with the same range it opens with. Its 3-bet is read at its
@@ -5611,19 +6133,62 @@ export class HorseMind {
         read.stats.threeBet.n >= OMAHA_MANIAC_RERAISE_MIN_OPPS
           ? Math.min(maniacWhole, Math.max(0.02, read.stats.threeBet.mean))
           : null;
+      const sharedMeasuredReRaise =
+        measuredReRaise === null &&
+        this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true &&
+        this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
+        maniacWhole !== null &&
+        read.presumed !== true &&
+        (line === 'threebet' || line === 'fourbet')
+          ? sharedOmahaManiacReRaiseWidth(
+              this.sharedPreflopInputs(userId),
+              this.decisionScope,
+              this.decisionVariant,
+              maniacWhole,
+              read.stats.threeBet.n > 0
+                ? {
+                    hits: read.stats.threeBet.mean * read.stats.threeBet.n,
+                    opps: read.stats.threeBet.n,
+                  }
+                : null
+            )
+          : null;
+      if (sharedMeasuredReRaise !== null && sharedMeasuredReRaise < maniacWhole!) {
+        this.notePreflopSharedReadActed();
+      }
+      const softMeasuredReRaise =
+        measuredReRaise === null &&
+        sharedMeasuredReRaise === null &&
+        this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true &&
+        this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
+        maniacWhole !== null &&
+        read.presumed !== true &&
+        (line === 'threebet' || line === 'fourbet')
+          ? (() => {
+              const soft3b = this.softTendencyRareSpot(userId, 'threeBet');
+              return soft3b && Math.abs(soft3b.shiftLogit) > 1e-6
+                ? Math.min(maniacWhole, Math.max(0.02, soft3b.posteriorRate))
+                : null;
+            })()
+          : null;
+      if (softMeasuredReRaise !== null && softMeasuredReRaise < maniacWhole!) {
+        this.noteSoftTendencyPriorActed();
+      }
+      const effectiveMeasuredReRaise =
+        measuredReRaise ?? sharedMeasuredReRaise ?? softMeasuredReRaise;
       // The receipt obeys the decision's telemetry gate and fires once per
       // decision, however many range reads the decision makes (audit
       // 2026-11-15, item 10).
       if (
-        measuredReRaise !== null &&
-        measuredReRaise < maniacWhole! &&
+        effectiveMeasuredReRaise !== null &&
+        effectiveMeasuredReRaise < maniacWhole! &&
         this.decisionReadOptions.omahaManiacReRaiseReceipt === true &&
         !this.maniacReRaiseReceiptFired
       ) {
         this.maniacReRaiseReceiptFired = true;
         noteFire('omaha_maniac_reraise_width_measured');
       }
-      const maniac = measuredReRaise ?? maniacWhole;
+      const maniac = effectiveMeasuredReRaise ?? maniacWhole;
       const width =
         line === 'open'
           ? openerRangeWidth(read)
@@ -5647,13 +6212,39 @@ export class HorseMind {
       // the score bar for that share (Short Deck its own combo scale); the
       // Omaha reservoir maps a band through its own percentile CDF, where
       // `1 - width` is already the share.
-      if (width !== null)
+      if (width !== null) {
+        widthApplied = true;
         lo =
           this.decisionScope === null || this.decisionScope.startsWith('holdem:')
             ? strengthBarForTopShare(width)
             : this.decisionScope.startsWith('sixplus:')
               ? shortDeckStrengthBarForTopShare(width)
               : 1 - width;
+      }
+    }
+    if (
+      !widthApplied &&
+      this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true &&
+      (line === 'threebet' || line === 'fourbet')
+    ) {
+      const soft3b = this.softTendencyRareSpot(userId, 'threeBet');
+      if (soft3b && Math.abs(soft3b.shiftLogit) > 1e-6) {
+        const lineScale = line === 'fourbet' ? 0.5 : 1;
+        const flatShare = Math.max(0.01, Math.min(0.95, soft3b.flatPosteriorRate * lineScale));
+        const softShare = Math.max(0.01, Math.min(0.95, soft3b.posteriorRate * lineScale));
+        const barOf = (w: number): number =>
+          this.decisionScope === null || this.decisionScope.startsWith('holdem:')
+            ? strengthBarForTopShare(w)
+            : this.decisionScope.startsWith('sixplus:')
+              ? shortDeckStrengthBarForTopShare(w)
+              : 1 - w;
+        const deltaLo = Math.max(-0.14, Math.min(0.14, barOf(softShare) - barOf(flatShare)));
+        const nextLo = Math.max(0.04, Math.min(hi - 0.02, lo + deltaLo));
+        if (Math.abs(nextLo - lo) > 1e-6) {
+          lo = nextLo;
+          this.noteSoftTendencyPriorActed();
+        }
+      }
     }
 
     // V5/V7: every postflop street they bet or raised narrows the read
@@ -5703,7 +6294,7 @@ export class HorseMind {
   }
 
   /**
-   * V5: true when the previous street checked through — nobody bet or raised
+   * V5: true when the previous street checked through - nobody bet or raised
    * on it. A missed c-bet / checked-through street caps the field's ranges
    * and invites a probe.
    */
@@ -5721,9 +6312,9 @@ export class HorseMind {
     return sawStreet;
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // EXPLOIT PROFILE — how to deviate vs this specific player
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // EXPLOIT PROFILE - how to deviate vs this specific player
+  // -----------------------------------------------------------------------
 
   static isLagBully(userId: string): boolean {
     const read = this.opponentRead(userId);
@@ -5877,8 +6468,10 @@ export class HorseMind {
     // fold-to-bet (the lifetime fold rate mixes preflop folds and bluffed a
     // tight-preflop maniac more). Null read = the legacy profile, unchanged.
     const read = this.opponentRead(userId);
-    if (!read) return legacy;
-    let bluff = postflopBluffMod(read);
+    if (!read && this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots !== true) {
+      return legacy;
+    }
+    let bluff = read ? postflopBluffMod(read) : null;
     // STYLE READ, PRE-REPAIR (2026-11-14): the over-folder increase of this read stands on the same stored
     // fold-to-bet counter the legacy branch below stands down for. A cash table-speed profile built before the
     // showdown-memory repair holds folds without the calls, so while its post-release count is under the engagement
@@ -5894,10 +6487,46 @@ export class HorseMind {
       } else if (options.styleFoldRatePreRepairShadow === true)
         noteStyleShadowEngaged('styleFoldRatePreRepair', 1);
     }
-    const thinRead = readValueThinMod(read);
+    const thinRead = read ? readValueThinMod(read) : null;
     const thin = withheld && thinRead !== null && thinRead < 1 ? null : thinRead;
-    const shift = callDownRespectShift(read);
-    if (bluff === null && thin === null && shift === 0) return legacy;
+    const shift = read ? callDownRespectShift(read) : 0;
+    let softBluff: number | null = null;
+    let softThin: number | null = null;
+    if (
+      this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true &&
+      (bluff === null || thin === null)
+    ) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet');
+      const softRc = this.softTendencyRareSpot(userId, 'riverCall');
+      const fbDelta = softFb ? softFb.posteriorRate - softFb.flatPosteriorRate : 0;
+      const rcDelta = softRc ? softRc.posteriorRate - softRc.flatPosteriorRate : 0;
+      if (Math.abs(fbDelta) > 1e-4 || Math.abs(rcDelta) > 1e-4) {
+        if (bluff === null) {
+          const rawBluffScale = Math.max(0.72, Math.min(1.22, 1 + 0.9 * fbDelta - 0.6 * rcDelta));
+          if (
+            rawBluffScale > 1 &&
+            this.foldToBetPreRepairExcluded(userId) &&
+            options.styleFoldRatePreRepair === true
+          ) {
+            softBluff = null;
+          } else if (Math.abs(rawBluffScale - 1) > 1e-4) {
+            softBluff = legacy.bluffMod * rawBluffScale;
+          }
+        }
+        if (thin === null) {
+          const rawThinScale = Math.max(0.85, Math.min(1.18, 1 + 0.5 * rcDelta - 0.4 * fbDelta));
+          if (Math.abs(rawThinScale - 1) > 1e-4) {
+            softThin = legacy.valueThinMod * rawThinScale;
+          }
+        }
+        if (softBluff !== null || softThin !== null) {
+          this.noteSoftTendencyPriorActed();
+        }
+      }
+    }
+    const effBluff = bluff ?? softBluff;
+    const effThin = thin ?? softThin;
+    if (effBluff === null && effThin === null && shift === 0) return legacy;
     let callDownMod = shift !== 0 ? 1 - shift : legacy.callDownMod;
     // LATER LAYERS KEEP THE STYLE READ (2026-11-15, rule 4): STYLE READ #2 must
     // hold on the read that decides. A frequent bet-when-checked-to engages
@@ -5910,9 +6539,9 @@ export class HorseMind {
       callDownMod = Math.min(1, legacy.callDownMod);
     }
     return {
-      bluffMod: bluff ?? legacy.bluffMod,
+      bluffMod: effBluff ?? legacy.bluffMod,
       callDownMod,
-      valueThinMod: thin ?? legacy.valueThinMod,
+      valueThinMod: effThin ?? legacy.valueThinMod,
     };
   }
 
@@ -5982,8 +6611,8 @@ export class HorseMind {
 
     // Fold-vs-aggression: bluff the folders, hammer value into the stations.
     // V7 COUNTER-ADAPTATION: blend the lifetime rate with the exponentially
-    // decayed recent window. An opponent who ADAPTS — starts calling down the
-    // horse that was bluffing them — shifts the blended rate within ~20 hands
+    // decayed recent window. An opponent who ADAPTS - starts calling down the
+    // horse that was bluffing them - shifts the blended rate within ~20 hands
     // instead of hundreds, so the exploit backs off before it becomes a leak.
     // RETUNED (duplicate-deal ablation): the recent window only enters the
     // blend when it is STATISTICALLY INCOMPATIBLE with the lifetime rate
@@ -6009,7 +6638,7 @@ export class HorseMind {
           bluffMod = blend(1.45);
           // V28 AUDIT FIX: valueThinMod was only ever RAISED (stations), so the
           // documented "a nit calls only what a smaller bet asks" half of V18
-          // exploit sizing was dead — the consumer multiplies by
+          // exploit sizing was dead - the consumer multiplies by
           // (valueThinMod - 1) and the term could never be negative. A folder
           // now thins the value bar downward too.
           valueThinMod = blend(0.85);
@@ -6024,8 +6653,8 @@ export class HorseMind {
     // Same change-point gate as the fold-rate blend.
     // POSTFLOP-ONLY AF when there is enough of it (2026-08-31). Measured on
     // 58 live players with real samples: the all-streets ratio misclassified
-    // TEN of them across a decision threshold — 2 genuine maniacs read as
-    // normal, 8 more mis-bucketed — and the population average moved 1.87 ->
+    // TEN of them across a decision threshold - 2 genuine maniacs read as
+    // normal, 8 more mis-bucketed - and the population average moved 1.87 ->
     // 1.37 when preflop calls came out. This ratio decides how much respect
     // an opponent's BETS get, so it must be measured where the bets are.
     // Falls back to the all-streets ratio until the postflop sample exists,
@@ -6146,9 +6775,9 @@ export class HorseMind {
     return this.styleRead(userId).evidence.state !== 'supported_individual_read';
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // V7 BARREL PLANS — per-hand multi-street bluff intent
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // V7 BARREL PLANS - per-hand multi-street bluff intent
+  // -----------------------------------------------------------------------
 
   /**
    * When a horse fires a bluff/semi-bluff bet, it decides THEN whether this is
@@ -6165,7 +6794,7 @@ export class HorseMind {
       this.decisionEffectSink.push({ type: 'plan', handKey, userId, barrelIntent });
       return;
     }
-    // V28: evict the oldest quarter, never .clear() — see noteRaisePlan.
+    // V28: evict the oldest quarter, never .clear() - see noteRaisePlan.
     if (this.plans.size > this.MAX_PLANS) evictOldest(this.plans, this.MAX_PLANS);
     this.plans.set(`${handKey}|${userId}`, barrelIntent);
   }
@@ -6176,7 +6805,7 @@ export class HorseMind {
   }
 
   /**
-   * ═══ V39 STREET OUTLOOK (2026-09-03) ═══ what the bet was thinking about
+   * === V39 STREET OUTLOOK (2026-09-03) === what the bet was thinking about
    * the next card: the cards that improve hero, the cards that scare hero.
    * Written beside the barrel plan when a bluff / semi-bluff fires; read on
    * the next street against the card that actually arrived. Same bounded
@@ -6239,7 +6868,7 @@ export class HorseMind {
   }
 
   /**
-   * ═══ ITEMS 21 AND 23 PLAN FINGERPRINT (2026-11-05) ═══
+   * === ITEMS 21 AND 23 PLAN FINGERPRINT (2026-11-05) ===
    * Beside the barrel plan and its outlook, the bet records the next-street
    * state it expects: which players are still contending (hero included),
    * and the effective stack and pot once the wager is matched once. The next
@@ -6301,11 +6930,11 @@ export class HorseMind {
   }
 
   /**
-   * ═══ V23 RAISE-RESPONSE PLANS (2026-08-28) ═══
+   * === V23 RAISE-RESPONSE PLANS (2026-08-28) ===
    * When a horse bets or raises postflop, it decides THEN what a raise back
-   * would mean: commit (range top), call once (medium/draws — see a card,
+   * would mean: commit (range top), call once (medium/draws - see a card,
    * never escalate), or fold (this was a stab). Stored per (hand, player,
-   * street) so the answer to a check-raise is the one the bet already gave —
+   * street) so the answer to a check-raise is the one the bet already gave -
    * the big_fold_river/bet_fold_line reviews are full of lines where the bet
    * and the response to the raise were decided by two different dice rolls.
    */
@@ -6323,7 +6952,7 @@ export class HorseMind {
       return;
     }
     // V28 AUDIT FIX: .clear() wiped EVERY hand in flight when the cap
-    // tripped — the exact wholesale-clear failure mode the V12.3 doctrine at
+    // tripped - the exact wholesale-clear failure mode the V12.3 doctrine at
     // the top of this file forbids for every other container. A cleared plan
     // meant the answer to a check-raise reverted to an independent dice roll:
     // the bet_fold_line reviews this feature exists to eliminate. Evict the
@@ -6344,7 +6973,7 @@ export class HorseMind {
   }
 
   /** V23: fold-to-river-bet frequency (0..1), or null below an
-   *  8-opportunity sample. Memory-only — see the OpponentStats note. */
+   *  8-opportunity sample. Memory-only - see the OpponentStats note. */
   /** Conditional public frequency; unknown stays unknown. A high rate alone
    * is not proof of a bluff and never forces a call. The consumer must price
    * the acting holding against a qualified public-range model. */
@@ -6587,7 +7216,22 @@ export class HorseMind {
     const k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     if (!Number.isFinite(n) || !Number.isFinite(k)) return 0;
     const m = BREAK_EVEN_PRIOR_STRENGTH;
-    return (k + m * pop) / (n + m) - pop;
+    const flatShift = (k + m * pop) / (n + m) - pop;
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet', m);
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        const prior = Math.max(
+          1e-6,
+          Math.min(1 - 1e-6, 1 / (1 + Math.exp(-(Math.log(pop / (1 - pop)) + softFb.shiftLogit))))
+        );
+        const softShift = (k + m * prior) / (n + m) - pop;
+        if (Math.abs(softShift - flatShift) > 1e-6) {
+          this.noteSoftTendencyPriorActed();
+          return softShift;
+        }
+      }
+    }
+    return flatShift;
   }
 
   /**
@@ -6636,6 +7280,31 @@ export class HorseMind {
   static foldToBetCountersOf(userId: string): { hit: number; opp: number } | null {
     if (!this.decisionScope) return null;
     const c = this.decisionExploitCounters(userId);
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet');
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        const recFb = decisionRecordOf(userId)?.foldToBet;
+        const oneRec = this.decisionReadOptions.opponentRecordIsOnePerPlayer === true;
+        const shOpp =
+          !oneRec && recFb && Array.isArray(recFb.post) && recFb.post[1] > 0
+            ? Math.min(32, recFb.post[1])
+            : 0;
+        const shHit = shOpp > 0 && recFb ? Math.max(0, Math.min(1, recFb.mean)) * shOpp : 0;
+        const sessOpp = c ? Math.max(0, Number(c.foldToBetOpp ?? 0)) : 0;
+        const sessHit =
+          c && sessOpp > 0 ? Math.max(0, Math.min(sessOpp, Number(c.foldToBet ?? 0))) : 0;
+        const ownOpp = shOpp + (Number.isFinite(sessOpp) ? sessOpp : 0);
+        const ownHit = shHit + (Number.isFinite(sessHit) ? sessHit : 0);
+        const pseudoOpp =
+          8 * softFb.clusterWashout * Math.min(1, Math.abs(softFb.shiftLogit) / 0.08);
+        if (pseudoOpp > 1e-4) {
+          this.noteSoftTendencyPriorActed();
+          const opp = ownOpp + pseudoOpp;
+          const hit = Math.max(0, Math.min(opp, ownHit + pseudoOpp * softFb.shiftedPrior));
+          return { hit, opp };
+        }
+      }
+    }
     if (!c) return null;
     const opp = Math.max(0, Number(c.foldToBetOpp ?? 0));
     const hit = Math.max(0, Math.min(opp, Number(c.foldToBet ?? 0)));
@@ -6675,10 +7344,25 @@ export class HorseMind {
     const n = Math.max(0, Number(c?.foldToBetOpp ?? 0));
     const k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     const m = OMAHA_EV_FOLD_PRIOR_STRENGTH;
-    const fold =
-      Number.isFinite(n) && Number.isFinite(k)
-        ? (k + m * cell.population) / (n + m)
-        : cell.population;
+    let priorPop = cell.population;
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet', m);
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        priorPop = Math.max(
+          1e-6,
+          Math.min(
+            1 - 1e-6,
+            1 /
+              (1 +
+                Math.exp(-(Math.log(cell.population / (1 - cell.population)) + softFb.shiftLogit)))
+          )
+        );
+        if (Math.abs(priorPop - cell.population) > 1e-6) {
+          this.noteSoftTendencyPriorActed();
+        }
+      }
+    }
+    const fold = Number.isFinite(n) && Number.isFinite(k) ? (k + m * priorPop) / (n + m) : priorPop;
     let mul = (cell.foldOverMdf * fold) / cell.population;
     if (isProvenWinner(userId, this.activeWinnerScope()) && !this.isLagBully(userId))
       mul *= WINNER_BLUFF_MOD;
@@ -6715,10 +7399,25 @@ export class HorseMind {
       k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     }
     const m = OMAHA_EV_FOLD_PRIOR_STRENGTH;
-    const fold =
-      Number.isFinite(n) && Number.isFinite(k)
-        ? (k + m * cell.population) / (n + m)
-        : cell.population;
+    let priorPop = cell.population;
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet', m);
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        priorPop = Math.max(
+          1e-6,
+          Math.min(
+            1 - 1e-6,
+            1 /
+              (1 +
+                Math.exp(-(Math.log(cell.population / (1 - cell.population)) + softFb.shiftLogit)))
+          )
+        );
+        if (Math.abs(priorPop - cell.population) > 1e-6) {
+          this.noteSoftTendencyPriorActed();
+        }
+      }
+    }
+    const fold = Number.isFinite(n) && Number.isFinite(k) ? (k + m * priorPop) / (n + m) : priorPop;
     let mul = (cell.foldOverMdf * fold) / cell.population;
     if (isProvenWinner(userId, this.activeWinnerScope()) && !this.isLagBully(userId))
       mul *= WINNER_BLUFF_MOD;
@@ -6895,9 +7594,9 @@ export class HorseMind {
     return lifetime;
   }
 
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
   // BOARD TEXTURE
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
 
   static texture(board: Card[]): BoardTexture {
     if (!board || board.length < 3) {
@@ -6950,9 +7649,9 @@ export class HorseMind {
     return { wetness, monotone, twoTone, paired, straighty };
   }
 
-  // ───────────────────────────────────────────────────────────────────────
-  // BLOCKERS — is this hand a GOOD bluff candidate on this board?
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // BLOCKERS - is this hand a GOOD bluff candidate on this board?
+  // -----------------------------------------------------------------------
 
   /**
    * True when hero holds a card that meaningfully blocks the nuts:
@@ -6977,11 +7676,11 @@ export class HorseMind {
     // Top-straight blockers: hero holds a rank that completes the highest
     // straight the board allows.
     //
-    // V28 AUDIT FIX: two provable misses. (1) No ace-low mapping — on
+    // V28 AUDIT FIX: two provable misses. (1) No ace-low mapping - on
     // 2-3-4-9-K the nut straight is A-5 and a hero holding the ACE computed
     // |14-2| = 12, so the single best blocker on the board was invisible
     // (texture() next door handles the wheel; the two disagreed). (2) The
-    // hr >= 10 floor — on 5-6-7-K-2 the nut straight is 9-8 and a hero
+    // hr >= 10 floor - on 5-6-7-K-2 the nut straight is 9-8 and a hero
     // holding the NINE was rejected by rank. Blockers below the ten block
     // real straights. The consumer boosts blocker bluffs 1.5x on scare
     // cards, so each miss was a straight loss of bluff frequency exactly
@@ -7001,9 +7700,9 @@ export class HorseMind {
     return false;
   }
 
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
   // RANGE-BAND SAMPLING SUPPORT
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
 
   /**
    * Build the per-opponent band list for an equity simulation: live (unfolded,
@@ -7145,15 +7844,15 @@ export class HorseMind {
    * simply that player's profile; multiway it is the confidence-weighted blend
    * (bluffs must get through EVERYONE, so the blend leans conservative).
    */
-  // ───────────────────────────────────────────────────────────────────────
-  // V16 DEEP READS (2026-08-26) — full-hand observation at settlement
-  // ───────────────────────────────────────────────────────────────────────
+  // -----------------------------------------------------------------------
+  // V16 DEEP READS (2026-08-26) - full-hand observation at settlement
+  // -----------------------------------------------------------------------
 
   /**
    * Ingest one COMPLETED hand: fold-to-c-bet, fold-to-3-bet, and big-river-
    * bet sizing tells need the whole hand (and the showdown), which the
    * per-decision observe() stream never has. Called once per hand from the
-   * settlement path; idempotent per handKey. Best-effort by contract — a
+   * settlement path; idempotent per handKey. Best-effort by contract - a
    * malformed history must never throw into settlement.
    */
   private static learnOpenerResponseInSandbox(
@@ -7266,7 +7965,7 @@ export class HorseMind {
         }
       };
 
-      // ── Preflop: opener vs 3-bettor ──
+      // -- Preflop: opener vs 3-bettor --
       const pre = actions.filter((a) => a.stage === 'preflop' && a.userId);
       let openerId: string | null = null;
       let openerIdx = -1;
@@ -7291,7 +7990,7 @@ export class HorseMind {
         }
       }
 
-      // ── Flop: the aggressor's c-bet and who folded to it ──
+      // -- Flop: the aggressor's c-bet and who folded to it --
       // Preflop aggressor = last preflop raiser.
       let preAggr: string | null = null;
       for (const a of pre) {
@@ -7352,7 +8051,18 @@ export class HorseMind {
             styleSize,
             lightning
           );
-        for (const [uid, inc] of postflopAggressionIncrements(actions)) {
+        const handIncrements = postflopAggressionIncrements(actions);
+        // opponentRaiseReferenceCountsEverySeat: every seat of every hand (read only while the option is on)
+        if (this.sandboxDepth === 0)
+          this.learnEverySeatReference(
+            handKey,
+            handIncrements,
+            styleVariant,
+            styleMode,
+            styleSize,
+            lightning
+          );
+        for (const [uid, inc] of handIncrements) {
           if (styleHasHuman && horses.has(uid)) {
             const ref = addStreetAggression(this.styleHorseReference.get(refKey), inc);
             this.styleHorseReference.delete(refKey);
@@ -7422,7 +8132,7 @@ export class HorseMind {
         }
       }
 
-      // ── River: big bets that reached showdown — did they mean it? ──
+      // -- River: big bets that reached showdown - did they mean it? --
       if (showdown && showdown.length > 0) {
         const shown = new Map<string, { mucked: boolean; hand_name?: string }>();
         for (const sd of showdown) {
@@ -7443,12 +8153,12 @@ export class HorseMind {
           const belowBigBet = (a.amount ?? 0) < 20 * bb;
           if (belowBigBet && !fixedLimitRiverUnit) continue;
           const sd = shown.get(a.userId);
-          if (!sd) continue; // bet took it down — no showdown information
+          if (!sd) continue; // bet took it down - no showdown information
           counted.add(a.userId);
           if (belowBigBet) noteFire('fixed_limit_river_bet_showdown_counted');
           const s = touch(a.userId);
           s.bigBetSD++;
-          // A mucked hand after betting big and being called LOST — that is
+          // A mucked hand after betting big and being called LOST - that is
           // not value. Revealed hands are classified by name.
           const strong = !sd.mucked && STRONG_HAND_NAMES.has((sd.hand_name ?? '').toLowerCase());
           if (strong) s.bigBetSDStrong++;
@@ -7488,6 +8198,8 @@ export class HorseMind {
       // per-(scope, player) counters the exploit read is built from. Scoped
       // hands only: a read is always for the game it was learned in.
       if (scope && !durableExploit) this.observeExploitHand(actions, scope);
+      // The preflop all-in record of the same hand (memory only; read by a default-OFF option).
+      if (scope) this.observeJamHand(actions, scope, bb);
     } catch {
       /* full-hand observation is best-effort by contract */
     } finally {
@@ -7501,11 +8213,11 @@ export class HorseMind {
   static selfImageOf(id: string): number | null {
     const s = this.stats.get(id); // pooled: the image the whole table saw
     if (!s || s.rHands < 8) return null;
-    // V28 AUDIT FIX: the denominator was rAggr + rPassive — bets and CALLS
+    // V28 AUDIT FIX: the denominator was rAggr + rPassive - bets and CALLS
     // only. Checks were counted nowhere, so a tight horse that bet 12 times
     // and checked 40 read as 0.86 "aggressive image" and had its bluffs
     // THROTTLED, while a station's many calls diluted it below 0.35 and got a
-    // bluff BOOST — the V18 adjustment fired with the wrong sign for exactly
+    // bluff BOOST - the V18 adjustment fired with the wrong sign for exactly
     // the two profiles it exists to separate. The image the table sees is
     // aggression over every action it watched.
     const acts = s.rAggr + s.rPassive + (s.rChecks ?? 0);
@@ -7541,8 +8253,43 @@ export class HorseMind {
   /** Fold-to-3-bet frequency (0..1), or null below an 8-opportunity sample. */
   static foldTo3BetOf(id: string): number | null {
     const s = this.readStats(id);
-    if (!s || s.f3bOpps < 8) return null;
-    return s.f3bFolds / s.f3bOpps;
+    if (s && s.f3bOpps >= 8) return s.f3bFolds / s.f3bOpps;
+    if (this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true) {
+      const sharedRate = sharedFoldTo3BetRead(
+        this.sharedPreflopInputs(id),
+        this.decisionScope,
+        this.decisionVariant,
+        s && s.f3bOpps > 0 ? { folds: s.f3bFolds, opps: s.f3bOpps } : null
+      );
+      if (sharedRate !== null) {
+        this.notePreflopSharedReadActed();
+        return sharedRate;
+      }
+    }
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softF3b = this.softTendencyRareSpot(
+        id,
+        'foldTo3Bet',
+        undefined,
+        s && s.f3bOpps > 0 ? { folds: s.f3bFolds, opps: s.f3bOpps } : null
+      );
+      if (softF3b && Math.abs(softF3b.shiftLogit) > 1e-6) {
+        const envMean = this.decisionScope
+          ? exploitEnvelopeFor(this.decisionScope, this.decisionVariant)?.foldTo3Bet.mean
+          : undefined;
+        let rate = softF3b.posteriorRate;
+        if (typeof envMean === 'number' && envMean > 1e-4 && envMean < 1 - 1e-4) {
+          const shiftedEnv =
+            1 / (1 + Math.exp(-(Math.log(envMean / (1 - envMean)) + softF3b.shiftLogit)));
+          const clampedEnv = Math.max(1e-4, Math.min(1 - 1e-4, shiftedEnv));
+          const priorK = 8;
+          rate = (softF3b.ownHits + priorK * clampedEnv) / (softF3b.ownOpps + priorK);
+        }
+        this.noteSoftTendencyPriorActed();
+        return rate;
+      }
+    }
+    return null;
   }
 
   /** Of their big river bets that reached showdown, the fraction that were
@@ -7611,7 +8358,7 @@ export class HorseMind {
     if (opps.length === 0) return NEUTRAL_EXPLOIT;
 
     // V28 AUDIT FIX: bluffMod was seeded at the NEUTRAL 1 and only ever
-    // min'd down — three 70% folders each returning 1.45 produced
+    // min'd down - three 70% folders each returning 1.45 produced
     // min(1, 1.45, ...) = 1, so the upward half of the exploit was
     // unreachable in every multiway pot. "Weakest link gates bluffs" means
     // the min of the PROFILES, not the min of the profiles and an arbitrary

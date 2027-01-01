@@ -12,4 +12,4 @@ small-sample reads shrink toward the population rate
 
 ## Off Status
 
-- Off status: needs a test. A league card, then a replay with opponent memory on. Only out-of-sample prediction is measured (river fold Brier 0.2193 to 0.2159), never chips.
+- Off status: dead. 0 of 55,040 counted cash decisions changed (Omaha Dec 7 to 22, Hold'em Dec 17 to 22, 2026), and the rate it shrinks toward is refuted: people fold less (docs/horse-fitted-shades.json).

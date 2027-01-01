@@ -1,0 +1,48 @@
+.composer {
+  display: grid;
+  gap: 14px;
+  color: #e4f3ff;
+  font:
+    500 16px/1.4 'Roboto Condensed',
+    sans-serif;
+}
+.composer textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #80acd0;
+  border-radius: 10px;
+  background: #030912;
+  color: white;
+  font: inherit;
+  resize: vertical;
+}
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 10px;
+}
+.composer button {
+  min-height: 44px;
+  border: 1px solid #8cbce3;
+  border-radius: 10px;
+  background: #0a1a2e;
+  color: white;
+  font:
+    700 16px/1.15 'Roboto Condensed',
+    sans-serif;
+}
+.composer button:last-child {
+  background: linear-gradient(#1676eb, #063981);
+}
+.composer button:disabled {
+  opacity: 0.55;
+}
+.composer [role='alert'] {
+  color: #ffd29c;
+}
+.composer :focus-visible {
+  outline: 2px solid #9ceaff;
+  outline-offset: 2px;
+}

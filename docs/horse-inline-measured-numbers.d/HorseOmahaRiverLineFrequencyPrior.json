@@ -1,0 +1,21 @@
+{
+  "source": "src/engine/HorseOmahaRiverLineFrequencyPrior.ts",
+  "measured": {
+    "OMAHA_RIVER_LINE_HU_RATE": {
+      "whose": "people",
+      "measures": "People's heads-up single-raised + limped rate on the line (333 of 1,146)."
+    },
+    "OMAHA_RIVER_LINE_RECORD_PEOPLE_RATE": {
+      "whose": "people",
+      "measures": "People's rate on the pooled record (r.probe)"
+    },
+    "OMAHA_RIVER_LINE_VALUE_BET_RATE": {
+      "whose": "people",
+      "measures": "People's value-bet rate per opportunity on the line (value = beats >= 80% of holdings; 0.439 of shown bets)."
+    },
+    "OMAHA_RIVER_LINE_VALUE_HELD_SE": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    }
+  }
+}

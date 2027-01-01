@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaV38PeopleFold.ts",
+  "measured": {
+    "OMAHA_LINE_RIVER_REALIZATION": {
+      "whose": "league",
+      "measures": "The live river logic's bluff-class bet share heads-up, by game and line (agg = after his turn bet, chk = after a checked turn"
+    }
+  },
+  "rules": {
+    "LINE_SIZES": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

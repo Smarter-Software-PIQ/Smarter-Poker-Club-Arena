@@ -1,0 +1,142 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lane worker plocommit28 for lead-28, on the owner's complaint of Dec 27 (PLO4 heads-up Sit & Go 478e5a7e: the Horse opened the button to pot and folded to a re-raise that left the re-raiser 216 chips behind a 720 pot, hands 63564878 and 63564886). Default off (read === true). PLO4, PLO5 and PLO6 tournaments, preflop, inside the V25 commitment zone of HorsePreflop.ts: where the Horse has itself raised in the hand and faces a re-raise heads-up in the pot, the zone's fixed strength bar is replaced by the priced answer of HorseOmahaCommitZoneReraisePrice.ts (pot odds, the re-raiser's stack behind, equity against the range his re-raise rate implies, position). Cash games, Omaha Hi-Lo, bomb pots, All-In-Or-Fold tables, multiway pots and every decision outside the zone are untouched.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_commit_zone_reraise_priced_seen",
+        "consumer": "HorseLogic.decide omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
+        "note": "default-off: a re-raise of the Horse's own raise inside the commitment zone was answered by the price; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_commit_zone_reraise_priced_changed",
+        "consumer": "HorseLogic.decide omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
+        "note": "per-hand rule receipt: the priced answer differs from the fixed bar's (before: the bar's raise or fold, after: the priced fold, call or raise); fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_commit_zone_reraise_price_error",
+        "consumer": "HorseOmahaCommitZoneReraisePrice.omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
+        "note": "an engine error inside the price: reported under the rule's name and counted here; the zone's bar decided that hand. Any count above 0 is the rollback rule P3 (d) of the option's bars",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_commit_zone_reraise_priced_changed"]
+  },
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "the top of Omaha hands the re-raiser's re-raise rate implies (omahaPreflopDefenceRangeWidth): his own public rate through the opponent memory, the population mean of the table size without one; no label of who he is is read",
+    "equity": "the Horse's exact cards against that range, the card-id equity of HorseOmahaPreflopReraiseDefence (400 samples, the same on every seed)",
+    "realization": "the measured realization of a preflop call by position and the stack-to-pot ratio after the call (what the re-raiser has behind), 1 when he is all in; PLO6 carries the PLO4/PLO5 measurement",
+    "price": "realization x equity x (pot + call) - call, less the tournament survival premium of the zone's bar and, out of position, one tenth of the pot; the pot re-raise only when it is worth at least the call; continue only above zero"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_commit_zone_reraise_price_error": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "not a rule site: it decides no hand. It counts a decision the price could not answer because of an engine error; the commitment zone's own bar, which has its own basis, decided that hand"
+    },
+    "omaha_commit_zone_reraise_priced_changed": {
+      "kind": "priced",
+      "range": "the top of Omaha hands the re-raiser's re-raise rate implies (omahaPreflopDefenceRangeWidth): his own public rate through the opponent memory, the population mean of the table size without one; no label of who he is is read",
+      "equity": "the Horse's exact cards against that range, the card-id equity of HorseOmahaPreflopReraiseDefence (400 samples, the same on every seed)",
+      "realization": "the measured realization of a preflop call by position and the stack-to-pot ratio after the call (what the re-raiser has behind), 1 when he is all in; PLO6 carries the PLO4/PLO5 measurement",
+      "price": "realization x equity x (pot + call) - call, less the tournament survival premium of the zone's bar and, out of position, one tenth of the pot; the pot re-raise only when it is worth at least the call; continue only above zero"
+    },
+    "omaha_commit_zone_reraise_priced_seen": {
+      "kind": "priced",
+      "range": "the top of Omaha hands the re-raiser's re-raise rate implies (omahaPreflopDefenceRangeWidth): his own public rate through the opponent memory, the population mean of the table size without one; no label of who he is is read",
+      "equity": "the Horse's exact cards against that range, the card-id equity of HorseOmahaPreflopReraiseDefence (400 samples, the same on every seed)",
+      "realization": "the measured realization of a preflop call by position and the stack-to-pot ratio after the call (what the re-raiser has behind), 1 when he is all in; PLO6 carries the PLO4/PLO5 measurement",
+      "price": "realization x equity x (pot + call) - call, less the tournament survival premium of the zone's bar and, out of position, one tenth of the pot; the pot re-raise only when it is worth at least the call; continue only above zero"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (the Horse's own raise re-raised inside the preflop commitment zone, priced; default OFF)"
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_commit_zone_reraise_priced_changed"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaCommitZoneReraisePrice.ts": "the default-off price of a re-raise of the Horse's own raise inside the Omaha tournament commitment zone (PLO lane plocommit28, 2026-12-27, omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced): fold, call or the pot re-raise from the pot odds, the re-raiser's stack behind, the equity against his re-raise range and position"
+  },
+  "costLaw": "engine/anOmahaOwnRaiseReraisedInTheCommitZoneIsPriced.law.test.ts",
+  "league": [
+    {
+      "name": "{variant}_hu_own_raise_reraised_in_the_commit_zone_is_priced_15bb",
+      "seats": 2,
+      "stackBB": 15,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 30,
+          "medianStackChips": 30,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 7.5,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 30,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "yellow",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [30, 30],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced": true
+      },
+      "b": {},
+      "variants": ["plo4", "plo5", "plo6"]
+    }
+  ]
+}

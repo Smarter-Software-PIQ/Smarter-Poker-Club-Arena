@@ -1,0 +1,14 @@
+{
+  "path": "src/pages/ClubHomePage.tsx",
+  "why": "Listens to and reads the games of the union as well as the club. Kings Club has its own offer strip.",
+  "standaloneGets": "The same lobby on its own games, members and jackpot.",
+  "asks": {
+    "(clubData as { union_id?: string | null } | null)?.union_id": 2,
+    "Number(club.club_id) === SHARK_CLUB_ID": 1,
+    "clubData.union_id === null": 1,
+    "clubUnionScope === 'standalone'": 1,
+    "home.union_id": 1,
+    "ucCheck?.union_id": 1,
+    "unionId": 3
+  }
+}

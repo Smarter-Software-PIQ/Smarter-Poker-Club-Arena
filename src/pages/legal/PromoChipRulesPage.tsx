@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { withClubContext } from '../../utils/clubScopedPath';
+import { dayOfMonth, usePromoRules } from '../../services/PromoRulesService';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import './PromoChipRulesPage.css';
 
 const EXAMPLES = [10, 25, 50, 100];
-
 function PromoExample() {
   const [chips, setChips] = useState(25);
-  const chipTarget = chips * 4;
+  const rules = usePromoRules();
+  const chipTarget = chips * rules.feeTimes;
   return (
     <section className="arena-case" aria-labelledby="promo-example">
       <h2 className="arena-section-title" id="promo-example">
@@ -16,7 +17,7 @@ function PromoExample() {
       </h2>
       <p>
         You Get All Your Free Chips Right Away And Can Play With Every One Of Them. To Cash Them
-        Out, Pay Four Times Their Amount In Rake And Tournament Fees.
+        Out, Pay {rules.feeTimes} Times Their Amount In Rake And Tournament Fees.
       </p>
       <h3 id="promo-amount">How Many Free Chips Did You Get?</h3>
       <div className="arena-switch" role="group" aria-labelledby="promo-amount">
@@ -40,7 +41,7 @@ function PromoExample() {
           <li>
             <b>Pay {chipTarget} In Fees</b>
             <span>
-              That Is 4 Times {chips}. Then You Can Cash Out All {chips} Free Chips.
+              That Is {rules.feeTimes} Times {chips}. Then You Can Cash Out All {chips} Free Chips.
             </span>
           </li>
           <li>
@@ -51,8 +52,8 @@ function PromoExample() {
             </span>
           </li>
           <li>
-            <b>Wait 14 Days</b>
-            <span>Cashouts Open 14 Days After You Signed Up.</span>
+            <b>Wait {rules.accountAgeDays} Days</b>
+            <span>Cashouts Open {rules.accountAgeDays} Days After You Signed Up.</span>
           </li>
         </ol>
         <p className="promo-total">
@@ -70,6 +71,11 @@ function PromoExample() {
 }
 
 export default function PromoChipRulesPage() {
+  const rules = usePromoRules();
+  /** What 25 free chips can cash out, with this much deposited. */
+  const exampleLimit = (deposited: number) => (25 * rules.limitTimes + deposited).toLocaleString();
+  const halfway = Math.round(rules.limitEndsAtDeposit / 2);
+  const payoutDay = dayOfMonth(rules.payoutDay);
   const base = import.meta.env.BASE_URL;
   const club = useLocation().state?.promoClub;
   const wallet = withClubContext('/wallet', typeof club === 'string' ? club : null);
@@ -89,12 +95,12 @@ export default function PromoChipRulesPage() {
           },
           {
             title: 'Read The Steps',
-            body: 'Play Right Away. Pay 4 Times Your Free Chips In Fees To Cash Them Out, Then Twice Your Winnings In Fees To Cash Out What You Won.',
+            body: `Play Right Away. Pay ${rules.feeTimes} Times Your Free Chips In Fees To Cash Them Out, Then Twice Your Winnings In Fees To Cash Out What You Won.`,
             target: '.promo-steps',
           },
           {
             title: 'Check Your Progress',
-            body: 'Open Wallet, Select Wallets And Tap Check Promo Progress In Your Club.',
+            body: 'Open Wallet And Select Wallets. Your Promo Progress Is At The Top.',
             target: '#promo-wallet',
           },
         ]}
@@ -121,35 +127,50 @@ export default function PromoChipRulesPage() {
               More Questions
             </h2>
             <details>
-              <summary className="arena-ledger-row">Are My Own Chips Locked?</summary>
+              <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
-                No Fees Are Needed On Your Own Chips, Deposits Or Rakeback, And They Are Used First
-                When You Play. If You Have Ever Had Free Chips, Your First Cashout Opens 14 Days
-                After You Signed Up. Your Club's Minimum Cashout Applies To Everyone.
+                No. Your Own Chips Are Used First When You Play. Once You Lose Or Return All Promo
+                Chips And Restricted Promo Profits, Your Deposits Have Zero Fee Requirements. If You
+                Hold Under 25 Promo Chips And Have Over 25 Chips In Unrestricted Net Deposits, Your
+                Deposited Chips And Real Profits Can Be Cashed Out Immediately To Your Agent While
+                Only The Promo Chips Keep Their {rules.feeTimes}x Play-Through Requirement.
+                Promo-Only Accounts And Promo Cashouts Open {rules.accountAgeDays} Days After
+                Signup. Your Club's Minimum Cashout Applies To Everyone.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">
+                Are Kings Club Rakeback Chips Promo Chips?
+              </summary>
+              <p>
+                Yes. Weekly And Referral Rakeback Paid Directly By Kings Club Or KingFish To Players
+                Is Credited As Promo Chips Under The Same Fee Rules. Players Under Any Other Agent
+                Receive Regular Chips, And Agents Are Excluded.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
-                Locked Free Chips Expire After 30 Days. Maintenance Time Does Not Count Against You.
-                If You Have Deposited 25 Chips Or More, Locked Winnings Do Not Expire. If You Have
-                Not, They Expire After 30 Days Without Playing.
+                Promo Chips Do Not Expire. Winnings From Them Expire After {rules.idleWinningsDays}{' '}
+                Days Without Playing, Even If You Have Deposited. Free Chips Your Club Or Agent
+                Sends From December 26 Go Back After {rules.unplayedDays} Days If You Do Not Play A
+                Hand Or Event.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">What If I Lose Some Chips?</summary>
               <p>
-                The Fee Numbers Stay The Same. If You Lose All The Free Chips And Their Locked
-                Winnings, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly
-                Lost, It Goes Back And The Promo Closes.
+                The Fee Numbers Stay The Same. If You Lose All The Free Chips And What You Won With
+                Them, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly Lost, It
+                Is Yours To Keep And That Promo Is Over.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">Can I Give Up A Promo?</summary>
               <p>
-                Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings Still Locked Go
-                Back And Their Fees Are Forgotten. Your Own Chips And Anything Already Unlocked Stay
-                Yours. It Cannot Be Undone.
+                Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings You Cannot Cash
+                Out Yet Go Back. The 4x Requirement Stays. Your Own Chips And Everything You Can
+                Already Cash Out Stay Yours. It Cannot Be Undone.
               </p>
             </details>
             <details>
@@ -160,12 +181,39 @@ export default function PromoChipRulesPage() {
               </p>
             </details>
             <details>
-              <summary className="arena-ledger-row">What If I Have Not Deposited?</summary>
+              <summary className="arena-ledger-row">Does A Deposit End The Promo Rules?</summary>
               <p>
-                With Less Than 25 Chips Deposited You Can Still Cash Out What You Unlock. Until Your
-                Free Chips Are Unlocked You Play Stakes Up To 0.25/0.50. Your Cashouts Can Total 10
-                Times The Free Chips You Were Given, The Club Owner Approves Them, And They Are
-                Collected On The 15th Of Every Month.
+                No. Cashout Rules Still Apply. You Can Play At Any Stakes And Use Promo Chips For
+                Entries, Rebuys, Re-Entries And Add-Ons Of Any Price Without A Deposit.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">Can I Have More Than 50 Promo Chips?</summary>
+              <p>
+                Yes. All Agents Combined Can Send You Up To 50 Promo Chips Per Club In Any 7 Days.
+                You Can Keep And Play More Than 50 Promo Chips.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">How Much Can I Cash Out?</summary>
+              <p>
+                Up To {rules.limitTimes} Times The Free Chips You Were Given, Plus What You
+                Deposited. Once You Have Deposited {rules.limitEndsAtDeposit} Chips, That Limit Is
+                Gone.
+              </p>
+              <p>
+                <strong>Example</strong> · You Get 25 Free Chips. You Can Cash Out Up To{' '}
+                {exampleLimit(0)}. Deposit {halfway} And It Is {exampleLimit(halfway)}. Deposit{' '}
+                {rules.limitEndsAtDeposit} And There Is No Limit.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">When Do I Get Paid?</summary>
+              <p>
+                Money From Free Chips Needs The Club Owner's Approval And Is Paid From The{' '}
+                {payoutDay} Of Every Month. Your Own Deposits Do Not Wait For The {payoutDay}. With
+                Less Than {rules.depositorAt} Chips Deposited, Every Cashout Waits For The{' '}
+                {payoutDay}.
               </p>
             </details>
           </section>
@@ -174,8 +222,8 @@ export default function PromoChipRulesPage() {
               My Promo Progress
             </h2>
             <p>
-              Open The Wallets Tab In Your Club And Tap <strong>Check Promo Progress</strong> To See
-              How Much Is Left.
+              Open The Wallets Tab In Your Club. Your Promo Progress Is At The Top And Shows How
+              Much Is Left.
             </p>
             <div className="arena-switch">
               <Link to={wallet}>Open Wallet</Link>

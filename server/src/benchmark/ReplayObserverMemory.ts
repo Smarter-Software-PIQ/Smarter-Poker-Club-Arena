@@ -220,6 +220,8 @@ export function composeObserverDecisionView(
     if (bar >= 0 && seated.has(key.slice(bar + 1))) out.exploit.set(key, structuredClone(row));
   }
   if (floor.pooledStreetRead) out.pooledStreetRead = floor.pooledStreetRead;
+  if (floor.pooledReraiseResponse) out.pooledReraiseResponse = floor.pooledReraiseResponse;
+  if (floor.pooledOpenerResponse) out.pooledOpenerResponse = floor.pooledOpenerResponse;
   if (floor.styleMaps) out.styleMaps = floor.styleMaps;
   if (floor.winnerReads) out.winnerReads = floor.winnerReads;
   if (Array.isArray(decision.actionHistory) && decision.actionHistory.length > 0)

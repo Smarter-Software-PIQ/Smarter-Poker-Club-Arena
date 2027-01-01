@@ -1,6 +1,6 @@
 # omahaPreflopReadIsPricedFromLifetime: Authority For The Live Switch
 
-Evidence NOT MET for a live switch-on: B4 six-max preflop lifetime HUD read (retiring the preflop half of `plo_opponent_presumed_aggressive`) requires its own sparring-bench + symmetric M5 person grade after LIST TRAIN, FIX-1, and HUD-9 land on `main`. Grade of 2026-11-26 (lead-7 lane grading, "What Was Measured" below): not ready for live shadow; on the audited real hands more decisions are newly wrong than fixed (83 against 50) and the prior is the Horse field. After the prior-anchor build (same day): prior anchored, strengths restored; still not ready (over-folder -11.2 ± 4.2 at 6-max, replay 42 / 40).
+Evidence NOT MET for a live switch-on: B4 six-max preflop lifetime HUD read (retiring the preflop half of `plo_opponent_presumed_aggressive`) requires its own sparring-bench + symmetric M5 person grade after LIST TRAIN, FIX-1, and HUD-9 land on `main`. Grade of 2026-11-26 (lead-7 lane grading, "What Was Measured" below): not ready for live shadow; on the audited real hands more decisions are newly wrong than fixed (83 against 50) and the prior is the Horse field. After the prior-anchor build (same day): prior anchored, strengths restored; still not ready (over-folder -11.2 ± 4.2 at 6-max, replay 42 / 40). The audited-replay counts in this file are no evidence either way: the PLO hand audit that judged them was checked on 2026-12-25 against what the decisions earned, and it can judge none of them.
 
 ## What It Does
 
@@ -86,4 +86,4 @@ Verdict after: **NOT READY.** Prior anchor met at the read; speed met (p95 9.5, 
 
 ## Off Status
 
-- Off status: dead. Its grade of 2026-11-26 made more audited decisions newly wrong than it fixed.
+- Off status: dead. Its grade of 2026-11-26 lost to an over-folding opponent at 6-max (-11.2 +/- 4.2 bb/100). Its audited counts are no evidence either way (2026-12-25).

@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseFixedLimitStructure.ts",
+  "rules": {
+    "FIXED_LIMIT_IP_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

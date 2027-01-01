@@ -5,6 +5,11 @@
  * the poker engine wait for engine cutovers; everything else pushes, merges,
  * installs and publishes in order as it is ready.
  *
+ * Since 2026-12-27 the rule is the other way round (engineObjectsChanged below): a
+ * change waits only when it alters something the engine uses. 235 of the 316 changes
+ * since December 22 would not have waited, against 71 under the lists of harmless
+ * names, which stay as a second way in.
+ *
  * This pure, zero-network, fail-closed module classifies whether a SQL
  * migration is strictly non-engine (does not touch any poker engine table,
  * RPC, schema-evidence function, maintenance/DDL guard, or cluster-wide DDL).
@@ -28,6 +33,10 @@
  * queries or calls any non-engine domain object).
  */
 
+import { recordedSurface, TABLE_OF_PLAY } from './engine-database-surface.mjs';
+
+const SURFACE = recordedSurface();
+
 // ── O33 literal-only horse-option whitelist registrations ────────────────────
 const O33_OPTION = "'[A-Za-z][A-Za-z0-9]{0,62}'";
 const O33_MIGRATION = "'[0-9]{14}_[a-z0-9]+(?:_[a-z0-9]+)*'";
@@ -41,6 +50,7 @@ const O33_CALLS = [
   new RegExp(
     `^SELECT public\\.fn_ca_horse_option_unlock\\(${O33_OPTION}, ARRAY\\[${O33_MIGRATION}(?:, ${O33_MIGRATION})*\\], ${O33_MIGRATION}\\);$`
   ),
+  new RegExp(`^SELECT public\\.fn_ca_horse_option_unregister\\(${O33_OPTION}, ${O33_MIGRATION}\\);$`),
 ];
 const O33_LOCK_TIMEOUT = /^SET LOCAL lock_timeout = '[0-9]{1,3}s';$/;
 
@@ -52,6 +62,10 @@ export const WAVE_B2_NON_ENGINE_TABLE_RE =
 // Every prefix/name below is verified by law test to have ZERO references in
 // non-test server/src/** (the poker engine).
 export const NON_ENGINE_DOMAIN_PATTERNS = Object.freeze([
+  // Browser-only UI namespace and lobby copy. Engine imports are checked by the parity law.
+  /^fn_ui_[a-z][a-z0-9_]*$/,
+  /^downline_lobby_messages$/,
+  /^fn_(?:get|set)_downline_lobby_message$/,
   // Home Games / Commander
   /^commander_home_[a-z0-9_]+$/,
   /^home_game_[a-z0-9_]+$/,
@@ -100,6 +114,26 @@ export const NON_ENGINE_DOMAIN_PATTERNS = Object.freeze([
   /^onboarding_[a-z0-9_]+$/,
   /^marketing_[a-z0-9_]+$/,
   /^campaign_[a-z0-9_]+$/,
+  // Which lane an alert is filed under (2026-12-26): read by the alert intake, never by the engine
+  /^reliability_alert_classes$/,
+  // Reports, offer cards and watch jobs (2026-12-27). Read from the live catalog: no
+  // trigger, and no function outside this list uses them. A new user fails the law test.
+  // ca_club_data_* is NOT here: weekly invoices read it. Nor are the alert tables.
+  /^ca_player_stats_overview[a-z0-9_]*$/,
+  /^fn_cashier_history_search_summary$/,
+  /^fn_ca_mint_overview$/,
+  /^fn_vip_funnel_report$/,
+  /^vip_week_offers$/,
+  /^fn_vip_week_offer_(?:due|show)$/,
+  /^fn_vip_free_month_end$/,
+  /^fn_list_my_post_targets$/,
+  /^fn_my_club_welcome_messages$/,
+  /^bus_event_log$/,
+  /^fn_prune_bus_event_log$/,
+  /^fn_ca_merged_migration_install_watch$/,
+  /^ca_migration_hold_clears_at$/,
+  /^fn_ca_cutover_readiness_watch$/,
+  /^fn_ca_cron_result_is_a_finding$/,
 ]);
 
 // Engine/money/maintenance/gameplay tokens that NEVER qualify as non-engine.
@@ -240,6 +274,189 @@ const TARGET_PATTERNS = [
   /^(?:GRANT|REVOKE)\s+[\s\S]*?\bON\s+(?:FUNCTION|PROCEDURE|TABLE)?\s*([a-zA-Z0-9_."]+)/i,
 ];
 
+// ── A change that touches nothing the engine uses (2026-12-27, owner order) ───
+// Dan: the wait is "ONLY FOR THE ENGINE CUT OVER ... REMOVE THE RESTRICTIONS FOR
+// NORMAL CLUB ARENA MERGES THAT DO NOT TOUCH THE POKER ENGINE". The lists above say
+// what is known to be harmless; this says what is known to be the engine's, and
+// everything else is free. engine-database-surface.mjs reads the list from the code.
+// Mirrored by _is_outside_the_engine() in engine-release-installed-migrations.py.
+const OBJECT_KIND =
+  '(?:TABLE|VIEW|MATERIALIZED\\s+VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|DOMAIN)';
+const IDENT = '((?:"?\\w+"?\\.)?"?\\w+"?)';
+const OUTSIDE_TARGETS = [
+  new RegExp(
+    `^(?:CREATE|ALTER|DROP)\\s+(?:OR\\s+REPLACE\\s+)?(?:TEMP\\s+|TEMPORARY\\s+)?(?:UNLOGGED\\s+)?${OBJECT_KIND}\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?(?:ONLY\\s+)?${IDENT}`,
+    'i'
+  ),
+  new RegExp(
+    `^CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?:CONCURRENTLY\\s+)?(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:"?\\w+"?\\s+)?ON\\s+(?:ONLY\\s+)?${IDENT}`,
+    'i'
+  ),
+  new RegExp(
+    `^(?:CREATE|ALTER|DROP)\\s+(?:OR\\s+REPLACE\\s+)?(?:CONSTRAINT\\s+)?(?:TRIGGER|POLICY)\\s+(?:IF\\s+EXISTS\\s+)?(?:"[^"]+"|\\w+)\\s[^;]*?\\bON\\s+${IDENT}`,
+    'i'
+  ),
+  new RegExp(
+    `^COMMENT\\s+ON\\s+(?:${OBJECT_KIND}|COLUMN|INDEX|TRIGGER\\s+\\w+\\s+ON|POLICY\\s+(?:"[^"]+"|\\w+)\\s+ON|CONSTRAINT\\s+\\w+\\s+ON)\\s+${IDENT}`,
+    'i'
+  ),
+];
+/** Rows and settings of one transaction: no object of the database changes. */
+const ROWS_ONLY =
+  /^(?:BEGIN|COMMIT|START\s+TRANSACTION|SET\s+(?:LOCAL\s+)?(?:lock_timeout|statement_timeout|search_path|timezone|ca\.\w+)\b|SET\s+CONSTRAINTS|SELECT|INSERT|UPDATE|DELETE|WITH|NOTIFY|ANALYZE)\b/i;
+const LINKED = new RegExp(`\\bREFERENCES\\s+${IDENT}`, 'gi');
+/** Rows are not part of an engine release, but these rows are the engine's own switches. */
+const HORSE_SETTINGS = /\b(?:fn_ca_horse_option_|ca_horse_)\w*/i;
+const BLOCK = /^DO\b/i;
+/**
+ * A block that writes objects by itself; EXECUTE ON / FUNCTION is a grant or a trigger. CREATE,
+ * ALTER and DROP count only before a kind of object: on 2026-12-28 two players' 90.00 waited
+ * hours because an alert's sentence said "the jackpot drop already taken".
+ */
+const WRITES_OBJECTS =
+  /\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED|CONSTRAINT|RECURSIVE|GLOBAL|LOCAL|TABLE|VIEW|INDEX|FUNCTION|PROCEDURE|ROUTINE|AGGREGATE|TRIGGER|EVENT|POLICY|RULE|SEQUENCE|TYPE|DOMAIN|SCHEMA|ROLE|USER|GROUP|EXTENSION|PUBLICATION|SUBSCRIPTION|DATABASE|SYSTEM|DEFAULT|STATISTICS|COLLATION|CONVERSION|CAST|OPERATOR|SERVER|FOREIGN|LANGUAGE|TRUSTED|TRANSFORM|TABLESPACE|TEXT|ACCESS|OWNED|LARGE)\b|\b(?:GRANT|REVOKE|TRUNCATE)\s/i;
+
+/** The machinery that stops, starts and releases the engine, whether or not `server/src` names it. */
+const RELEASE_MACHINERY =
+  /^(?:engine_|maintenance_|fn_engine_|fn_ca_engine_|fn_ca_(?:break_window|release_freeze|installed_migration|migration_applier|manual_ddl|merge_window)|fn_platform_|fn_thaw_|fn_freeze_|fn_\w*maintenance)/;
+
+/** A block that finds its objects by a pattern names none of them. */
+const FINDS_BY_PATTERN = /(?:\bLIKE\b|\bSIMILAR\s+TO\b|~)/i;
+const CATALOG = /\b(?:pg_proc|pg_class|pg_tables|pg_views|pg_trigger|pg_policies|information_schema)\b/i;
+/** Names a block can write: a quoted name on its own ('public.f(uuid)', 'f'), or the target of a command. */
+const NAMED_IN_BLOCK =
+  /'\s*"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?\s*(?=['(,])|\b(?:TABLE|VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|ON|EXISTS|ONLY)\s+"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?/gi;
+
+/** `[[statement, its quoted texts], ...]`, or null when the file cannot be read as SQL. */
+function statementsWithTexts(text) {
+  const out = [];
+  let buf = '';
+  let texts = [];
+  let i = 0;
+  const push = () => {
+    const s = buf.replace(/\s+/g, ' ').trim();
+    if (s) out.push([s, texts.join('\n')]);
+    buf = '';
+    texts = [];
+  };
+  while (i < text.length) {
+    if (text.startsWith('--', i)) {
+      const end = text.indexOf('\n', i);
+      i = end < 0 ? text.length : end;
+      buf += ' ';
+    } else if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) return null;
+      i = end + 2;
+      buf += ' ';
+    } else if (text[i] === "'") {
+      // A quote read wrongly could hide a command: E'..' has its own escapes, U&'..' is refused.
+      if (/U&$/i.test(buf)) return null;
+      const escapes = /(?:^|\W)E$/i.test(buf);
+      let end = i + 1;
+      for (;;) {
+        if (escapes)
+          while (end < text.length && text[end] !== "'") end += text[end] === '\\' ? 2 : 1;
+        else end = text.indexOf("'", end);
+        if (end < 0 || end >= text.length) return null;
+        if (text[end + 1] !== "'") break;
+        if (!escapes && text[end - 1] === '\\') return null;
+        end += 2;
+      }
+      texts.push(text.slice(i + 1, end));
+      i = end + 1;
+      buf += ' __STR__ ';
+    } else if (text[i] === '$') {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(text.slice(i, i + 80))?.[0];
+      if (!tag) {
+        buf += '$';
+        i += 1;
+        continue;
+      }
+      const end = text.indexOf(tag, i + tag.length);
+      if (end < 0) return null;
+      texts.push(text.slice(i + tag.length, end).replace(/--[^\n]*/g, ' '));
+      i = end + tag.length;
+      buf += ' __DOLLAR__ ';
+    } else if (text[i] === ';') {
+      push();
+      i += 1;
+    } else {
+      buf += text[i];
+      i += 1;
+    }
+  }
+  push();
+  return out;
+}
+
+/** The names of the engine's that `sql` changes; `['?']` when a statement cannot be judged. */
+export function engineObjectsChanged(sql, surface = SURFACE) {
+  if (!surface) return ['?'];
+  const statements = statementsWithTexts(sql);
+  if (!statements?.length) return ['?'];
+  const touched = new Set();
+  const judge = (raw) => {
+    const parts = raw.replace(/"/g, '').toLowerCase().split('.');
+    const schema = parts.length > 1 ? parts[0] : 'public';
+    if (schema === 'pg_temp') return;
+    const name = parts.at(-1);
+    if (schema !== 'public' && schema !== 'smarter_private') touched.add('?');
+    else if (surface.has(name) || RELEASE_MACHINERY.test(name)) touched.add(name);
+  };
+  // What a block writes is only known from its text, or from the texts handed to a helper.
+  const blocks = [];
+  let helper = false;
+  for (const [stmt, texts] of statements) {
+    if (/\b(?:SET\s+SCHEMA|INHERITS?|(?:ATTACH|DETACH)\s+PARTITION)\b/i.test(stmt) || GLOBAL_FORBIDDEN_RE.test(stmt))
+      return ['?'];
+    if (BLOCK.test(stmt)) {
+      blocks.push(texts);
+      continue;
+    }
+    if (ROWS_ONLY.test(stmt)) {
+      const setting = HORSE_SETTINGS.exec(stmt)?.[0];
+      if (setting) touched.add(setting.toLowerCase());
+      if (/\bpg_temp\s*\./i.test(stmt)) blocks.push(`pg_temp. '${texts.split('\n').join("' '")}'`);
+      continue;
+    }
+    if (/^(?:GRANT|REVOKE)\b/i.test(stmt)) {
+      const list = /\bON\s+(?:ALL\b|SCHEMA\b|(?:FUNCTION|PROCEDURE|TABLE|SEQUENCE)\s+)?(.*?)\s+(?:TO|FROM)\s/i.exec(stmt);
+      if (!list?.[1] || /\bON\s+(?:ALL|SCHEMA)\b/i.test(stmt)) return ['?'];
+      for (const part of list[1].replace(/\([^)]*\)/g, '').split(',')) judge(part.trim());
+      continue;
+    }
+    const target = OUTSIDE_TARGETS.map((pattern) => pattern.exec(stmt)?.[1]).find(Boolean);
+    if (!target) return ['?'];
+    if (/^COMMENT\s+ON\s+COLUMN\b/i.test(stmt)) {
+      const column = /^COMMENT\s+ON\s+COLUMN\s+([\w".]+)/i.exec(stmt)[1].split('.');
+      judge(column.slice(0, -1).join('.'));
+      continue;
+    }
+    judge(target);
+    // A new name, and a link that puts a rule on a table of play, change that table too.
+    const renamed = /\bRENAME\s+TO\s+("?\w+"?)/i.exec(stmt)?.[1];
+    if (renamed) judge(renamed);
+    for (const [, linked] of stmt.matchAll(LINKED)) {
+      const name = linked.replace(/"/g, '').toLowerCase().split('.').at(-1);
+      if (TABLE_OF_PLAY.test(name)) touched.add(name);
+    }
+    if (/^"?pg_temp"?\./i.test(target)) {
+      if (WRITES_OBJECTS.test(texts)) helper = true;
+    }
+  }
+  for (const block of blocks) {
+    if (!WRITES_OBJECTS.test(block) && !(helper && /\bpg_temp\s*\./i.test(block))) continue;
+    if (GLOBAL_FORBIDDEN_RE.test(block)) touched.add('?');
+    if (CATALOG.test(block) && FINDS_BY_PATTERN.test(block)) touched.add('?');
+    for (const [, quoted, target] of block.matchAll(NAMED_IN_BLOCK)) {
+      const name = (quoted ?? target).toLowerCase();
+      if (surface.has(name) || RELEASE_MACHINERY.test(name)) touched.add(name);
+    }
+  }
+  return [...touched].sort();
+}
+
 const FRAME_OR_PROBE_RE =
   /^(?:BEGIN|COMMIT|START\s+TRANSACTION|SET\s+LOCAL\s+lock_timeout\s*=|SET\s+LOCAL\s+statement_timeout\s*=|DO\s+(?:LANGUAGE\s+\S+\s+)?__DOLLAR__|DO\s+__STR__)/i;
 
@@ -271,7 +488,11 @@ function nonEngineFunctionPatchTargets(sql) {
 export function isNonEngineMigration(sql) {
   if (typeof sql !== 'string' || !sql.trim() || sql.includes('\x00')) return false;
   if (WINDOW_OR_SUPERSEDED_RE.test(sql)) return false;
+  if (engineObjectsChanged(sql).length === 0) return true;
   if (GLOBAL_FORBIDDEN_RE.test(sql)) return false;
+
+  // New UI RPCs are admitted only for isolated, static reads.
+  if (/\bfn_ui_/i.test(sql) && /\b(?:insert|update|delete|merge|truncate|alter|drop|execute(?!\s+on)|call|perform|copy|trigger)\b|\b(?:public|smarter_private)\s*\.\s*"?(?!fn_ui_)[a-z_]/i.test(sql)) return false;
 
   if (isO33HorseOptionRegisterInert(sql)) return true;
 
@@ -335,5 +556,20 @@ export function isNonEngineMigration(sql) {
     }
   }
 
+  // Inline report edits have no top-level DDL target. Only admit a checked
+  // read-only report rewrite, never an arbitrary DO or a second writer.
+  if (!nonEngineTargets && !sawPgTemp && isReportRewrite(sql)) return true;
   return nonEngineTargets > 0 && (sawDomain || sawWaveB2);
+}
+
+function isReportRewrite(sql) {
+  const body = sql.replace(/--[^\n]*/g, '');
+  const reads = [...body.matchAll(PG_GET_FUNCDEF_RE)];
+  if (reads.length < 2 || reads.some(m => m[1] !== 'public.fn_sp_digest_promo_chips')) return false;
+  if (/\b(?:insert|delete|update|merge|truncate|alter|drop|create|grant|revoke|copy|call|perform\s+(?!set_config\b))\b/i.test(body)) return false;
+  const writes = body.match(/\bexecute\b/gi) ?? [];
+  return writes.length === 1 && /\bEXECUTE\s+v_def\s*;/i.test(body)
+    && /v_def\s*:=\s*pg_get_functiondef\(/i.test(body)
+    && /v_def\s*:=\s*replace\(v_def,/i.test(body)
+    && /md5\(pg_get_functiondef\(r\.signature::regprocedure\)\)/i.test(body);
 }

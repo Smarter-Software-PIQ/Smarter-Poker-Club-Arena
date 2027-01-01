@@ -31,8 +31,12 @@ const progress = sql('promo_grant_notices_progress_pushes');
 const crumbs = sql('_crumbs_close_a_promo_can_be_given_up');
 const plinko = sql('_promo_notices_name_the_quarters');
 const words = sql('_promo_chips_cash_out_at_4x_in_one_piece');
+const payday = sql('_promo_only_cashouts_are_approved_from_the_15th');
 /** The pool of fees in force since 20261224210848. */
 const RULE = '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql';
+const CUMULATIVE = '_every_promo_credit_raises_the_cashout_requirement.sql';
+const HARDENED = '_harden_open_promo_scoping_age_exempt_sub1_and_staff_diag.sql';
+const SPENT_ONCE = '_a_spent_promo_fee_never_pays_for_the_next_promo.sql';
 const RULES = [
   FEES_ONCE,
   RULE,
@@ -88,6 +92,26 @@ beforeAll(() => {
     'public.fn_ca_promo_play_through_summary',
   ])
     now.play(pick(words, name));
+  now.play(pick(payday, 'public.fn_ca_promo_payout_opens_at'));
+  now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
+  const current = sql(CUMULATIVE);
+  for (const name of [
+    'public.fn_ca_promo_pool_start',
+    'public.fn_ca_promo_fee_state_signature',
+    'public.fn_ca_promo_cashout_block',
+    'public.fn_ca_promo_shared_fee_state_live',
+    'public.fn_ca_promo_play_through_summary',
+  ])
+    now.play(pick(current, name));
+  const hardened = sql(HARDENED);
+  for (const name of [
+    'public.fn_ca_promo_pool_start',
+    'public.fn_ca_promo_fee_state_signature',
+    'public.fn_ca_promo_cashout_block',
+    'public.fn_ca_promo_shared_fee_state_live',
+  ])
+    now.play(pick(hardened, name));
+  now.play(pick(sql(SPENT_ONCE), 'public.fn_ca_promo_shared_fee_state_live'));
 }, 240_000);
 afterAll(() => {
   old?.stop();
@@ -130,14 +154,19 @@ it('received, half, near and unlocked each name the exact fees that remain', () 
   ] as const) {
     now.play(`select pay('a',${fee});`);
     expect(told(now, 'a', milestone)).toEqual([
-      `Pay ${left} More In Fees To Cash Out The Rest Of Your Free Chips.`,
+      `Pay ${left} More In Fees To Cash Out Your Free Chips.`,
     ]);
   }
   now.play(`select pay('a',34.99);`);
   expect(asks('a', 105)).toContain('REFUSED');
   expect(told(now, 'a', 'unlocked')).toEqual([]);
   now.play(`select pay('a',0.01);`);
-  expect(told(now, 'a', 'unlocked')).toEqual(['100 Free Chips Can Be Cashed Out Now.']);
+  // He bought 5 chips, under the 25 that count as a deposit, so the 15th is his payday.
+  expect(told(now, 'a', 'unlocked')).toEqual([
+    expect.stringMatching(
+      /^You Paid The Fees On 100 Free Chips\. Ask For Your Cashout In The Cashier\. It Is Paid From \w+ 15\.$/
+    ),
+  ]);
   expect(asks('a', 105)).toContain('ALLOWED');
 });
 
@@ -155,11 +184,11 @@ it('winnings: the notices state the 2x that is still owed on them, to the chip',
     select pay('b',250);`);
   const [half] = told(now, 'b', 'half');
   expect(half).toBe(
-    'Pay 150 More In Fees To Cash Out The Rest Of Your Free Chips, Then 100 To Cash Out The 50 You Won With Them.'
+    'Pay 150 More In Fees To Cash Out Your Free Chips, Then 100 To Cash Out The 50 You Won With Them.'
   );
   now.play(`select pay('b',150);`);
   const [unlocked] = told(now, 'b', 'unlocked');
-  expect(unlocked).toContain('100 Free Chips Can Be Cashed Out Now. The 50 You Won');
+  expect(unlocked).toContain('You Paid The Fees On 100 Free Chips. The 50 You Won');
   const owed = number(unlocked, /2x That In Fees, (\d+) In All/);
   now.play(`select pay('b',${owed} - 0.01);`);
   expect(now.wallet('b')).toMatchObject({ promo: 0, wins: 50 });
@@ -167,7 +196,9 @@ it('winnings: the notices state the 2x that is still owed on them, to the chip',
   now.play(`select pay('b',0.01);`);
   expect(asks('b', 155)).toContain('ALLOWED');
   expect(told(now, 'b', 'profit_unlocked')).toEqual([
-    'You Paid The Fees, So The 50 You Won With Your Promo Chips Is Unlocked. Chips Held For Review Stay Locked.',
+    expect.stringMatching(
+      /^You Paid The Fees On The 50 You Won With Your Promo Chips\. Ask For Your Cashout In The Cashier\. It Is Paid From \w+ 15\. Chips Held For Review Stay Held\.$/
+    ),
   ]);
 });
 
@@ -181,7 +212,7 @@ it('a second lot says it is added to the first, and the bill is exactly their su
   now.play(`select pay('c',${bill} - 20);`);
   // Both lots are on one bill, so both say the same amount is left on it.
   expect(new Set([...told(now, 'c', 'near'), ...told(now, 'c', 'half')])).toEqual(
-    new Set(['Pay 20 More In Fees To Cash Out The Rest Of Your Free Chips.'])
+    new Set(['Pay 20 More In Fees To Cash Out Your Free Chips.'])
   );
   now.play(`select pay('c',19.99);`);
   expect(asks('c', 155)).toContain('REFUSED');
@@ -221,12 +252,14 @@ it('one function writes the rule, and it is written against the rule in force', 
     'smarter_private.promo_rule_words('
   );
   // A later change to the rule fails here until this law plays it too.
+  // Scan newest-first so the lookup stops at the latest matching migration
+  // instead of reading all 8,000+ historical migrations under shared-SSD load.
   const newest = readdirSync(DIR)
     .filter((f) => f.endsWith('.sql'))
-    .filter((f) =>
-      /FUNCTION public\.fn_ca_promo_shared_fee_state_live\(/.test(readFileSync(DIR + f, 'utf8'))
-    )
     .sort()
-    .pop()!;
-  expect(newest.endsWith(RULE), newest).toBe(true);
+    .reverse()
+    .find((f) =>
+      /FUNCTION public\.fn_ca_promo_shared_fee_state_live\(/.test(readFileSync(DIR + f, 'utf8'))
+    )!;
+  expect(newest.endsWith(SPENT_ONCE), newest).toBe(true);
 });

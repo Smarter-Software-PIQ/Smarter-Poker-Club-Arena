@@ -3,6 +3,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+function expectArenaSurfaces(css: string) {
+  const remaining = css
+    .replaceAll('linear-gradient(145deg, #0c2b4d, #03132c 68%)', '')
+    .replaceAll('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)', '')
+    .replaceAll('linear-gradient(155deg, #103a68, #051935 70%)', '');
+  expect(remaining).not.toMatch(/(?:linear|radial)-gradient/i);
+  expect(css).not.toContain('/shark-panel-v1/');
+}
+
 const root = process.cwd();
 const read = (path: string) => readFileSync(resolve(root, path));
 const text = (path: string) => read(path).toString('utf8');
@@ -115,11 +124,12 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain('images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp');
     expect(page).toContain('artworkSrc: ALL_THROWABLES_ART');
     expect(page).toContain('<VIPPerksGrid perks={membershipPerks} />');
-    expect(gridCss).toContain('wallet-row-shell.png');
-    expect(gridCss).toContain('shark-panel-v1/button-primary.png');
-    expect(gridCss).toContain('shark-panel-v1/button-secondary.png');
+    expect(gridCss).not.toContain('wallet-row-shell.png');
+    expect(gridCss).toContain('chrome-stat.webp');
+    expect(gridCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
+    expect(gridCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(gridCss).toContain("[data-theme='light'] .vip-perks-grid");
-    expect(gridCss).not.toMatch(/(?:linear|radial)-gradient/i);
+    expectArenaSurfaces(gridCss);
     // Only the plate's paint may clip its opaque exterior. Premium icons and
     // throwable artwork retain their full native bounds.
     const clippedRules = [...gridCss.matchAll(/([^{}]+)\{([^{}]*clip-path:[^{}]*)\}/g)];
@@ -178,7 +188,7 @@ describe('Marketplace Console Visual Contract', () => {
 
     expect(artSource).toContain('Artwork Unavailable');
     expect(artSource).toContain('Verified Image Required');
-    expect(css).toContain('shark-panel-v1/bay.png');
+    expect(css).toContain('#06172c');
     expect(css).toMatch(/\.identifierInput\s*\{[\s\S]*?text-transform:\s*none/);
     expect(manageSource.match(/styles\.identifierInput/g)).toHaveLength(6);
     expect(manageSource.match(/autoCapitalize="none"/g)).toHaveLength(2);
@@ -269,7 +279,7 @@ describe('Marketplace Console Visual Contract', () => {
     const flatLightGroup =
       css.match(/:global\(\[data-theme='light'\]\) \.tabNav,[\s\S]*?\.tableScroll\s*\{/)?.[0] || '';
     expect(flatLightGroup).not.toContain('.modalClose');
-    expect(css).toContain('shark-panel-v1/button-secondary.png');
+    expect(css).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(diamondsCss).toContain('.catalogNotice');
     expect(manage).toContain('Live Catalog Verification Is Temporarily Unavailable');
     expect(inventory).toContain('All Throwables Uses');
@@ -282,27 +292,32 @@ describe('Marketplace Console Visual Contract', () => {
     const marketplaceCss = text('src/pages/MarketplacePage.module.css');
     const diamondsCss = text('src/pages/marketplace/DiamondsTab.module.css');
 
-    expect(marketplaceCss).toContain('club-utility-shell.webp');
-    expect(diamondsCss).toContain('club-utility-shell.webp');
-    expect(marketplaceCss).toContain('shark-panel-v1/top.png');
-    expect(marketplaceCss).toContain('shark-panel-v1/mid.png');
-    expect(marketplaceCss).toContain('shark-panel-v1/bottom.png');
-    expect(marketplaceCss).toContain('wallet-row-shell-e7964bb1791f.webp');
-    expect(marketplaceCss).toContain('action-primary-shell.webp');
+    expect(marketplaceCss).not.toContain('club-utility-shell.webp');
+    expect(marketplaceCss).toContain('chrome-stat.webp');
+    expect(diamondsCss).not.toContain('club-utility-shell.webp');
+    expect(diamondsCss).toContain('chrome-stat.webp');
+    expect(marketplaceCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
+    expect(marketplaceCss).toContain('outline: 2px solid #a3b2be');
+    expect(marketplaceCss).toContain('border-radius: 10px');
+    expect(marketplaceCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
+
+    expect(marketplaceCss).not.toContain('action-primary-shell.webp');
+    expect(marketplaceCss).toContain('chrome-active.webp');
     expect(marketplaceCss).not.toContain('border-left: 3px');
-    expect(diamondsCss).toContain('shark-panel-v1/top.png');
-    expect(diamondsCss).toContain('shark-panel-v1/mid.png');
-    expect(diamondsCss).toContain('shark-panel-v1/bottom.png');
+    expect(diamondsCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
+    expect(diamondsCss).toContain('outline: 2px solid #a3b2be');
+    expect(diamondsCss).toContain('border-radius: 10px');
     expect(diamondsCss).not.toContain('border-left:');
-    expect(marketplaceCss).toContain('shark-panel-v1/button-primary.png');
-    expect(marketplaceCss).toContain('shark-panel-v1/button-secondary.png');
+    expect(marketplaceCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
+    expect(marketplaceCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     const purchaseShell = marketplaceCss.match(
       /\.modalOverlay \.modal\.modal\[role='dialog'\]\s*\{([^}]+)\}/
     )?.[1];
     expect(purchaseShell).toContain('background-color: transparent !important');
     expect(diamondsCss).not.toContain('background-color: #020508');
     expect(diamondsCss).not.toContain('background: #03070b url(');
-    expect(diamondsCss).toContain('action-primary-shell.webp');
+    expect(diamondsCss).not.toContain('action-primary-shell.webp');
+    expect(diamondsCss).toContain('chrome-active.webp');
     expect(diamondsCss).not.toContain("content: '♦'");
     expect(marketplaceCss).not.toContain('text-transform: uppercase');
     expect(diamondsCss).not.toContain('text-transform: uppercase');
@@ -322,11 +337,11 @@ describe('Marketplace Console Visual Contract', () => {
     expect(shared).toContain("case 'price-high':");
     expect(shared).toContain('return effectivePrice(b) - effectivePrice(a)');
     expect(marketplaceCss).not.toMatch(/ui-monospace|JetBrains|Rajdhani/);
-    expect(marketplaceCss).not.toMatch(/(?:linear|radial)-gradient/i);
+    expectArenaSurfaces(marketplaceCss);
     expect(marketplaceCss).not.toContain('data:image/svg+xml');
     expect(marketplaceCss).not.toContain(':hover');
     expect(diamondsCss).not.toMatch(/ui-monospace|JetBrains|Rajdhani/);
-    expect(diamondsCss).not.toMatch(/(?:linear|radial)-gradient/i);
+    expectArenaSurfaces(diamondsCss);
     expect(diamondsCss).not.toContain(':hover');
     expect(`${marketplaceCss}\n${text('src/pages/marketplace/ItemArt.tsx')}`).not.toMatch(
       /#4ade80|#15803d|rgba\(74, 222, 128/i
@@ -346,15 +361,16 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain('diamond-buy-btn--secondary');
     expect(page).not.toMatch(/[◆◈♛★▲▼]/u);
     expect(page).not.toContain("style={{ background: 'rgba(255,255,255,0.08)'");
-    expect(pageCss).toContain('wallet-row-shell-e7964bb1791f.webp');
-    expect(pageCss).toContain('shark-panel-v1/top.png');
-    expect(pageCss).toContain('shark-panel-v1/mid.png');
-    expect(pageCss).toContain('shark-panel-v1/bottom.png');
-    expect(pageCss).toContain('shark-panel-v1/button-primary.png');
-    expect(pageCss).toContain('shark-panel-v1/button-secondary.png');
+    expect(pageCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
+    expect(pageCss).toContain('chrome-stat.webp');
+    expect(pageCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
+    expect(pageCss).toContain('outline: 2px solid #a3b2be');
+    expect(pageCss).toContain('border-radius: 10px');
+    expect(pageCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
+    expect(pageCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(pageCss).toContain('.purchase-card');
     expect(pageCss).toContain('.purchase-btn');
-    expect(pageCss).not.toMatch(/(?:linear|radial)-gradient/i);
+    expectArenaSurfaces(pageCss);
     expect(pageCss).not.toContain('border-left:');
     expect(pageCss).not.toContain(':hover');
     expect(pageCss).not.toMatch(/\.current-status|\.tier-badge|\.progress-bar/);
@@ -367,12 +383,13 @@ describe('Marketplace Console Visual Contract', () => {
     expect(topUp).toContain('Opening Checkout');
     expect(topUp).toContain('Close');
     expect(topUp).not.toMatch(/[◆×]/u);
-    expect(topUpCss).toContain('shark-panel-v1/button-primary.png');
-    expect(topUpCss).toContain('shark-panel-v1/button-secondary.png');
-    expect(topUpCss).toContain('shark-panel-v1/top.png');
-    expect(topUpCss).toContain('shark-panel-v1/mid.png');
-    expect(topUpCss).toContain('shark-panel-v1/bottom.png');
-    expect(topUpCss).toContain('club-utility-shell.webp');
+    expect(topUpCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
+    expect(topUpCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
+    expect(topUpCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
+    expect(topUpCss).toContain('outline: 2px solid #a3b2be');
+    expect(topUpCss).toContain('border-radius: 10px');
+    expect(topUpCss).not.toContain('club-utility-shell.webp');
+    expect(topUpCss).toContain('chrome-stat.webp');
     // Native-ratio packages must own their full row, even in a short scrollport.
     expect(topUpCss).toMatch(/\.diamond-modal__grid \{[^}]*grid-auto-rows: max-content/s);
     expect(topUpCss).toMatch(/@media \(max-height: 500px\)[\s\S]*overflow-y: auto/);
@@ -383,7 +400,7 @@ describe('Marketplace Console Visual Contract', () => {
     }
     expect(topUpCss).not.toContain("content: ' ◆'");
     expect(topUpCss).not.toMatch(/ui-monospace|JetBrains|Courier|Rajdhani/i);
-    expect(topUpCss).not.toMatch(/(?:linear|radial)-gradient/i);
+    expectArenaSurfaces(topUpCss);
     expect(topUpCss).not.toContain(':hover');
 
     // The transfer sheet wears the Cashier dialog since 2026-12-24.
@@ -406,10 +423,10 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain("document.body.classList.remove('marketplace-color-scope')");
     expect(toast).toContain('className="toast__close-label"');
     expect(toastCss).toContain('body.marketplace-color-scope .toast');
-    expect(toastCss).toContain('shark-panel-v1/top.png');
-    expect(toastCss).toContain('shark-panel-v1/mid.png');
-    expect(toastCss).toContain('shark-panel-v1/bottom.png');
-    expect(toastCss).toContain('shark-panel-v1/button-secondary.png');
+    expect(toastCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
+    expect(toastCss).toContain('outline: 2px solid #a3b2be');
+    expect(toastCss).toContain('border-radius: 10px');
+    expect(toastCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(toastCss).toMatch(
       /body\.marketplace-color-scope \.toast__icon\s*\{[\s\S]*?display:\s*none/
     );
@@ -444,14 +461,63 @@ describe('Marketplace Console Visual Contract', () => {
     expect(source).not.toContain('ClubIcon');
     expect(source).not.toMatch(/[◆◈♛★▲▼]/u);
 
-    expect(css).toContain('wallet-row-shell.png');
-    expect(css).toContain('club-utility-shell.webp');
-    expect(css).toContain('club-nav-shell.webp');
-    expect(css).toContain('shark-panel-v1/button-primary.png');
-    expect(css).toContain('shark-panel-v1/button-secondary.png');
-    expect(css).not.toMatch(/(?:linear|radial)-gradient/i);
+    expect(css).not.toContain('wallet-row-shell.png');
+    expect(css).toContain('chrome-stat.webp');
+    expect(css).not.toContain('club-utility-shell.webp');
+
+    expect(css).not.toContain('club-nav-shell.webp');
+
+    expect(css).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
+    expect(css).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
+    expectArenaSurfaces(css);
     expect(css).not.toContain(':hover');
     expect(css).not.toMatch(/#4ade80|#22c55e|#15803d|rgba\(74,\s*222,\s*128/i);
     expect(css).not.toMatch(/prefers-reduced-motion[\s\S]*animation:\s*none/i);
+  });
+});
+
+describe('Arena storefront artwork coverage', () => {
+  it('pairs a vault scene with a sapphire, keeping Diamond Spins artwork out of the store', () => {
+    const tab = text('src/pages/marketplace/DiamondsTab.module.css');
+    expect(tab).not.toContain('diamond-showcase.webp');
+    for (const asset of [
+      'images/wallet/value-vault-hero-v1.webp',
+      'assets/diamond-spins/mines-cut-sapphire-v2.webp',
+    ]) {
+      expect(tab).toContain(asset);
+      expect(existsSync(resolve(root, 'public', asset))).toBe(true);
+    }
+  });
+
+  it('resolves a distinct illustration for every VIP perk and paid feature', () => {
+    const source = text('src/pages/VIPPage.tsx');
+    const perks = source.slice(
+      source.indexOf('const membershipPerks'),
+      source.indexOf('// VIP entrance animation')
+    );
+    const ids = [...perks.matchAll(/id: '([\w-]+)'/g)];
+    const art = [...perks.matchAll(/artworkSrc: ([^,]+),/g)].map((match) => match[1]);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(art).size).toBe(ids.length);
+    for (const [, path] of source.matchAll(/\$\{MEDIA_BASE\}([^\s`]+\.webp)`/g)) {
+      expect(existsSync(resolve(root, 'public', path)), path).toBe(true);
+    }
+    expect(source.match(/panoramaSrc=\{vipPanorama\}/g)).toHaveLength(2);
+    expect(source).toContain('chrome-arena-mtt-v1/deepstack-opt-v1.webp');
+    const inventory = source.slice(
+      source.indexOf('const FEATURE_ART:'),
+      source.indexOf('const formatFeatureName')
+    );
+    for (const feature of [
+      'rabbit_hunt',
+      'time_bank_seconds',
+      'throwable',
+      'emoji_pack',
+      'tag_pack',
+      'all_in_squeeze',
+    ]) {
+      expect(inventory).toContain(feature + ':');
+    }
+    expect(source).toContain('FEATURE_ART[feature as keyof typeof FEATURE_ART]');
   });
 });

@@ -11,7 +11,8 @@
  *
  * What the small bet becomes:
  * - priced (PLO, heads-up, inside the card-impact scope, HorseOmahaCardImpact): the check against the cheapest bet at or over the
- *   threshold, on the card-impact model with the measured response of his kind (omahaSmallBetCurve when the variant is measured),
+ *   threshold, on the card-impact model with people's measured response, the same curve for every opponent (omahaSmallBetCurve
+ *   when the variant is measured; the opponent's person / Horse label is never read),
  *   the higher expected value wins and a tie checks;
  * - not priceable (hold'em, multiway, PLO outside the card-impact scope): the check, except a hand holding the river nuts by a hole
  *   card (hasRiverNuts with private value), which bets the threshold size instead (a value bet, not a blocker).
@@ -38,6 +39,12 @@ import { omahaSmallBetCurve } from './HorseOmahaSmallBet.js';
  */
 export const RIVER_NO_BLOCKER_BET_MIN_SHARE: Readonly<{ omaha: number; holdem: number }> =
   Object.freeze({ omaha: 0.4, holdem: 0.25 });
+
+/**
+ * Which measured response curve the priced PLO verdict reads: people's (false), for every opponent. A constant, never a
+ * read of the seat: aRiverNoBlockerBetNeverKeysOnPersonVsHorse.law.test.ts holds the file to it.
+ */
+const RIVER_NO_BLOCKER_BET_CURVE_OF_A_HORSE = false;
 
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const ceil2 = (n: number): number => Math.ceil(n * 100 - 1e-9) / 100;
@@ -153,10 +160,14 @@ export function riverNoBlockerBetVerdict(
       const scope = omahaCardImpactScope(hero, gs);
       if (scope && scope.street === 'river') {
         const impactRead = omahaCardImpactRead(read);
+        // ONE CURVE FOR EVERY OPPONENT (2026-12-25, sweepB): the response priced here is the one measured on people's
+        // answers, whoever the opponent is. Until this date the seat's person / Horse label chose the curve, which the
+        // owner's rule forbids (one policy for every opponent) and which no law saw because this file is not named
+        // HorseOmaha*. docs/horse-root-causes.d/the-river-no-blocker-bet-chose-its-price-by-who-is-a-person.md
         const curve = omahaSmallBetCurve(
           String(gs.gameVariant ?? '').toLowerCase(),
           'river',
-          scope.opponent.is_horse === true,
+          RIVER_NO_BLOCKER_BET_CURVE_OF_A_HORSE,
           impactRead
         );
         const impact = omahaCardImpact({

@@ -33,7 +33,12 @@ on:
       - scripts/ci/fixtures/event-scoped-field-lane/**
       - scripts/ci/fixtures/rebuy-off-tournament-row/**
       - scripts/ci/fixtures/remaining-tournament-row-locks/**
+      - scripts/ci/test-money-has-its-own-lane.py
+      - supabase/migrations/20261226222605_a_rule_that_runs_at_commit_has_its_own_rights.sql
+      - supabase/migrations/20261226172507_*.sql
       - scripts/ci/test-rebuy-never-pauses-the-tournament.py
+      - scripts/ci/test-a-late-purchase-is-charged-once.py
+      - server/src/services/supabase/lateReplyAskAgain.ts
       - scripts/ci/test-a-rebuy-never-blocks-a-hand-commit-on-the-tournament-row.py
       - scripts/ci/test-remaining-tournament-row-locks-never-block-hands.py
       - scripts/ci/test-hot-path-buffer-budget.py
@@ -57,11 +62,19 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install PostgreSQL 17 from the signed PGDG source only
         uses: ./.github/actions/install-postgres-17
+      - name: Money has its own database lane and is charged once either way
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-money-has-its-own-lane.py
       # Runs as the runner user (non-root).
       - name: A tournament change fences only its own event
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-rebuy-never-pauses-the-tournament.py --output artifacts/tournament-event-lane
+      - name: A late purchase is charged once
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-late-purchase-is-charged-once.py
       - name: Bounty payments and rebuy prompts admit hand saves
         env:
           PG_BIN: /usr/lib/postgresql/17/bin

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 733 979" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#164780"/><stop offset="1" stop-color="#06182e"/></linearGradient>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#147dfa"/><stop offset=".52" stop-color="#074eb5"/><stop offset="1" stop-color="#062e77"/></linearGradient>
+  </defs>
+  <path d="M74 207L659 207" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M74 387L659 387" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M74 565L659 565" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M74 730L659 730" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M270 232L270 360" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M467 232L467 360" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M367 410L367 542" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <text x="172" y="272" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="23">BUY-IN</text>
+  <text x="370" y="272" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="23">GAME</text>
+  <text x="565" y="272" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="22">REGISTERED</text>
+  <text x="215" y="448" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="22">STARTING STACK</text>
+  <text x="520" y="448" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="22">BLIND LEVELS</text>
+  <text x="367" y="620" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="23">FORMAT</text>
+</svg>

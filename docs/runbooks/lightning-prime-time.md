@@ -261,7 +261,9 @@ rehearsal by hand: `g workflow run lightning-afternoon-rehearsal.yml --ref main`
 ## backup_certification
 
 **Means:** Backup certification refused an engine candidate: the commit status
-`backup-engine/certified` on that commit is `failure` or `error`. That
+`backup-engine/certified` on that commit is `failure`. An `error` means the
+run tested nothing; it is raised only when no candidate was certified in the
+last three hours, and is otherwise printed by the workflow as `unsettled`. That
 candidate cannot serve the next engine cycle, so the cycle keeps the current
 engine. Critical. Raised within minutes of the refusal by
 `.github/workflows/backup-certification-refusal-reaches-the-alerts.yml`

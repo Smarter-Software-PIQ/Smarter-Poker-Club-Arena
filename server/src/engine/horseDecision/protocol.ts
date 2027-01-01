@@ -21,6 +21,7 @@ import type { HorsePlanAcceptance } from '../HorsePlanEffectReceipt.js';
 
 import { createHash } from 'node:crypto';
 import { HORSE_REVIEW_SIGNAL_KEYS } from '../HorseReviewSignals.js';
+import { keptImmutable } from '../../lib/keptImmutable.js';
 
 import type { HorseDecideOpts, HorseGameStateV2, HorseProfileMods } from '../HorseLogic.js';
 import type { HorseMindDecisionEffect, ReadScope } from '../HorseMind.js';
@@ -107,7 +108,7 @@ function formatDecisionPath(segments: readonly (string | number)[]): string {
 const CANONICAL_HASH_CHUNK_CHARS = 16 * 1024;
 
 interface CanonicalHashWriter {
-  readonly hash: ReturnType<typeof createHash>;
+  readonly hash: { update(text: string | Uint8Array): unknown };
   chunk: string;
 }
 
@@ -131,12 +132,15 @@ function flushCanonicalChunk(writer: CanonicalHashWriter): void {
  * neither allocate intermediate sorted-key object trees nor pay thousands of
  * per-token JS->C++ OpenSSL hash.update crossings per horse decision
  * (incident 1e532243). Byte-identical to
- * `JSON.stringify(canonicalDecisionValue(value))` for every valid input.
+ * `JSON.stringify(canonicalDecisionValue(value))` for every valid input. The
+ * text of a value kept immutable (lib/keptImmutable.ts) is written from what
+ * this same walk produced the first time.
  */
 function streamCanonicalDecisionJson(
   writer: CanonicalHashWriter,
   value: unknown,
-  path: (string | number)[]
+  path: (string | number)[],
+  keptRoot = false
 ): void {
   if (value === null) {
     appendCanonicalChunk(writer, 'null');
@@ -158,6 +162,29 @@ function streamCanonicalDecisionJson(
     }
     appendCanonicalChunk(writer, Object.is(num, -0) ? '0' : String(num));
     return;
+  }
+  if (!keptRoot && type === 'object') {
+    const kept = keptImmutable(value as object);
+    if (kept !== undefined) {
+      if (kept.canonical === null) {
+        // Kept as its UTF-8 bytes, outside the collected heap. A string built by appending stays a chain of every
+        // piece appended until something flattens it, and join('') of one piece hands that same chain back: kept,
+        // it held about 700 KB of small objects per opponent (2026-12-31, 700 MB live on the serving engine).
+        const parts: Uint8Array[] = [];
+        const own: CanonicalHashWriter = {
+          hash: {
+            update: (text) => parts.push(typeof text === 'string' ? Buffer.from(text) : text),
+          },
+          chunk: '',
+        };
+        streamCanonicalDecisionJson(own, value, path, true);
+        flushCanonicalChunk(own);
+        kept.canonical = Buffer.concat(parts);
+      }
+      flushCanonicalChunk(writer);
+      writer.hash.update(kept.canonical);
+      return;
+    }
   }
   if (Array.isArray(value)) {
     appendCanonicalChunk(writer, '[');
@@ -233,6 +260,197 @@ export function buildHorseDecisionKey(input: HorseDecisionKeyInput): string {
 }
 
 /**
+ * WHICH FIELDS OF THE TOURNAMENT PROJECTION MOVE THE STRATEGY DRAW (sat29, PLO lead-27, 2026-12-26).
+ *
+ * A Horse's mixed strategy is sampled from a key built over the game state the table engine hands the decision
+ * (protocol.validatedHorsePolicySamplingKey). Every field of `gameState.tournament` is in that key unless it is left
+ * out by name. So a field ADDED to the projection, data-only or not, changes the key of every decision that carries
+ * it, and each of those decisions draws a different random number than it did the day before: no rule changed and
+ * the hands did. On 2026-12-26 the count of open rebuy offers was one line away from doing that to every decision of
+ * every tournament with an offer open; it was caught by reading, not by a test.
+ *
+ * Every key the table engine writes into the projection (ServerTableEngineTurns.horseTournamentContext) is therefore
+ * in exactly ONE of the lists below, and aTournamentFieldNeverMovesTheStrategyDrawUnseen.law.test.ts fails when one is
+ * in neither, when a listed name is no longer written, and when a list says something the key does not do.
+ *
+ * THE LISTS LIVE IN THIS FILE ON PURPOSE (2026-12-26). They were first put in a module of their own, which this file
+ * imported: a file whose content decides what the strategy draw sees, bound by NO policy digest (this file is a
+ * reference decision source, hashed into all four phase digests; a new file beside it is not, and the list of such
+ * sources is frozen: HorseReferenceDecisionSources.test.ts refused the push). Here they are bound by the digests that
+ * already bind the key they describe.
+ *   - EXCLUDED: carried and bound by the full request key, left out of the draw. The place for a data-only field.
+ *   - BOUND: in the draw. The baseline is what the key held when this file was written. Adding a name here resamples
+ *     every decision that carries the field: it needs the lane lead and a stated reason (ADDED, below).
+ */
+
+/** Left out of the strategy draw's key; the full request key still binds each of them. */
+export const HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS = Object.freeze([
+  'contextProvenance',
+  'payoutTermsVersion',
+  'prizePoolFinalized',
+  'bubbleProtection',
+  'prizeUnitCents',
+  'finalizedPrizeLadder',
+  // The number of open rebuy offers (sat29, 2026-12-26): newly captured data, read only by the satellite context
+  // completion under options that are OFF. Carrying it resamples nothing: every decision of a tournament with an
+  // offer open keeps the strategy draw it had before the field existed.
+  'pendingRecoveryPlayers',
+  // What the engine did with this table's own stacks (nashfin3, 2026-12-28): a mark for the record and the replays.
+  'tableStacksInField',
+] as const);
+
+/** In the strategy draw's key since before this list existed (2026-12-26). Never add here: use ADDED with a reason. */
+export const HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS = Object.freeze([
+  'schemaVersion',
+  'contextStatus',
+  'contextIssues',
+  'sourceAgeMs',
+  'tournamentId',
+  'tournamentType',
+  'tournamentStatus',
+  'gameVariant',
+  'entrants',
+  'nearBubble',
+  'inMoney',
+  'playersLeft',
+  'spotsPaid',
+  'avgStackChips',
+  'medianStackChips',
+  'seatsPerTable',
+  'playersAtTable',
+  'currentLevel',
+  'currentSmallBlind',
+  'currentBigBlind',
+  'currentAnte',
+  'anteType',
+  'nextSmallBlind',
+  'nextBigBlind',
+  'nextAnte',
+  'levelDurationMin',
+  'levelElapsedMin',
+  'registrationOpen',
+  'lateRegistrationOpen',
+  'registrationRequiresAuthorization',
+  'isPko',
+  'isBounty',
+  'isMysteryBounty',
+  'mysteryBountyStage',
+  'reentryAllowed',
+  'reentryOpen',
+  'maxReentries',
+  'rebuyAllowed',
+  'rebuyOpen',
+  'maxRebuys',
+  'addOnAvailable',
+  'addOnPeriodOpen',
+  'addOnCost',
+  'addOnChips',
+  'addOnLevels',
+  'onBreak',
+  'breakKeepsMemory',
+  'handForHand',
+  'handForHandExpected',
+  'm',
+  'bountyFactor',
+  'stacks',
+  'stackByUser',
+  'payoutPct',
+  'mysteryChestsLeft',
+  'mysteryMeanCents',
+  'mysteryTopCents',
+  'mysteryTopLive',
+  'meanBountyCents',
+  'prizePoolCents',
+  'committedPrizePoolCents',
+  'dueAddOnPricingPoolCents',
+  'dueAddOnChips',
+  'finalPoolCentsPerChip',
+  'bountyPoolCents',
+  'buyInCents',
+  'startingStackChips',
+  'rebuyCostCents',
+  'rebuyChips',
+  'rebuyPrizeContributionCents',
+  'rebuyBountyContributionCents',
+  'reloadsUsed',
+  'addOnTaken',
+  'rebuyAffordable',
+  'addOnAffordable',
+  'finalTable',
+  'nextBlindInMin',
+  'nextBlindMult',
+  'satellite',
+  'satelliteSeats',
+  'satelliteProvisional',
+  'bountyByUser',
+  'bountyByUserAfterKnockouts',
+] as const);
+
+/**
+ * Fields put in the strategy draw's key on purpose after 2026-12-26: name -> why the decisions that carry it may be
+ * resampled (the option it lands with, or the lead's ruling). Empty today.
+ */
+export const HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS: Readonly<Record<string, string>> =
+  Object.freeze({});
+
+/**
+ * WHAT IS INSIDE THE FIELDS THAT ARE NOT ONE VALUE (n08, 2026-12-26). The lists above name the projection's own keys.
+ * A field added INSIDE one of them (`m.newFigure`, an entry of `stackByUser` that is not a player) is in the draw's
+ * key just the same, and no list named it. Every field of the projection that is in the draw and is not a single
+ * number, string, flag or null is one of these, and aTournamentDecisionRecordsTheContextItRead holds each delivered
+ * projection to it:
+ *   - LISTS: every element is one value;
+ *   - MAPS: number by player id; the delivered ids are never more than the ids of the context the engine read;
+ *   - SHAPES: the exact nested keys (`*` stands for every element of a list).
+ * A field of the excluded list is not held to a shape: nothing inside it reaches the draw.
+ */
+export const HORSE_DRAW_KEY_LIST_TOURNAMENT_FIELDS = Object.freeze([
+  'contextIssues',
+  'stacks',
+  'payoutPct',
+] as const);
+export const HORSE_DRAW_KEY_MAP_TOURNAMENT_FIELDS = Object.freeze([
+  'stackByUser',
+  'bountyByUser',
+  'bountyByUserAfterKnockouts',
+] as const);
+export const HORSE_DRAW_KEY_SHAPED_TOURNAMENT_FIELDS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    m: Object.freeze([
+      'schemaVersion',
+      'orbitCostChips',
+      'realM',
+      'effectiveM',
+      'projectedOrbitCostChips',
+      'projectedM',
+      'projectedEffectiveM',
+      'projectedStackBB',
+      'velocityMPerMinute',
+      'coveringOpponentM',
+      'coveringOpponents',
+      'coveringOpponents.*',
+      'coveringOpponents.*.userId',
+      'coveringOpponents.*.stackChips',
+      'coveringOpponents.*.realM',
+      'coveringOpponents.*.effectiveM',
+      'zone',
+      'previousZone',
+    ]),
+    satelliteProvisional: Object.freeze([
+      'version',
+      'seats',
+      'paidLine',
+      'handForHandLine',
+      'payoutPct',
+      'payoutPct.*',
+      'inMoney',
+      'nearBubble',
+      'pool',
+      'ticketValue',
+    ]),
+  });
+
+/**
  * Sampling excludes observational evidence; the FULL decision key above still
  * validates it. Empty option/modifier bags normalize to absent, so adding only
  * review metadata cannot choose another mixed strategy. Authored modifiers,
@@ -259,14 +477,8 @@ export function validatedHorsePolicySamplingKey(
   // Legacy v41Leaks now controls diagnostic telemetry only.
   const opts = project(input.opts, ['v41Leaks']);
   const tournament = input.gameState.tournament;
-  const captureKeys = [
-    'contextProvenance',
-    'payoutTermsVersion',
-    'prizePoolFinalized',
-    'bubbleProtection',
-    'prizeUnitCents',
-    'finalizedPrizeLadder',
-  ];
+  // Which tournament fields are left out of the draw, and why every other one is in it: the lists above.
+  const captureKeys: readonly string[] = HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS;
   const capturedState =
     !tournament ||
     !captureKeys.some((key) => (tournament as Record<string, unknown>)[key] !== undefined)
@@ -629,7 +841,7 @@ export interface FastHorseDecisionResult extends HorseDecisionFence {
   optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[]; /**
    * THE TRIAL (2026-12-03, HorseOptionTrial.ts): this decision's trial receipt (trial, arm, the option's verdict
    * before and after, applied), action kinds only. Absent with no trial. The table keeps it with the action's ordinal
-   * and writes it to ca_horse_trial_receipts after the hand is saved (people-present hands only).
+   * and writes it to ca_horse_trial_receipts after the hand is saved (one row a hand, Horse-only hands included).
    */
   trialReceipt?: import('../HorseOptionTrial.js').OptionTrialReceipt;
   /**
@@ -684,6 +896,8 @@ export interface DeepHorseDecisionResult extends HorseDecisionFence {
   >;
   /** As FastHorseDecisionResult.optionReceipts, for the second look's own decision. Absent when none. */
   optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[];
+  /** As FastHorseDecisionResult.trialReceipt, for the second look's own two verdicts. Absent without a trial. */
+  trialReceipt?: import('../HorseOptionTrial.js').OptionTrialReceipt;
   /** As FastHorseDecisionResult.decisionRecord, for the second look's own decision. */
   decisionRecord?: import('../HorseDecisionRecord.js').HorseDecisionRecordCore;
 }

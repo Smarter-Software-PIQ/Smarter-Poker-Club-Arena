@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20261231232220: Player Management's one combined live answer, the richer location report, its trail and the club's location switch.",
+  "tables": ["ca_presence_location_history", "ca_club_presence_settings"],
+  "functions": ["ca_club_roster_live", "fn_ca_set_club_show_locations", "fn_ca_club_show_locations"]
+}

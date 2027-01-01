@@ -635,9 +635,9 @@ pre {
 }
 
 .badge-gold {
-  background: rgba(255, 215, 0, 0.15);
-  color: var(--warning-gold);
-  border: 1px solid var(--warning-gold);
+  background: rgba(134, 218, 255, 0.15);
+  color: #86daff;
+  border: 1px solid #86daff;
 }
 
 .badge-vip {
@@ -964,7 +964,7 @@ textarea:focus-visible,
   *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 
@@ -1561,4 +1561,150 @@ html.ca-native .table-page,
 html.ca-native .table-scaler {
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* Design A. A compound search owns one continuous white surface including
+   the gutters. Keep separate submit, history and filter buttons actionable. */
+:is(#main-content, #root, body)
+  :is(
+    .members-search,
+    .lb-search-wrap,
+    .search-input:has(> input[type='text']),
+    .wdesk__search:has(> input[aria-label^='Search ']),
+    div:has(> #community-search)
+  ) {
+  --search-outline: none;
+  --search-border: 0;
+  --search-radius: 8px;
+  background: #fff !important;
+  border: 2px solid #006cff !important;
+  border-radius: 10px !important;
+  outline: none !important;
+  box-shadow: none !important;
+  &:focus-within {
+    outline: 2px solid #68e1ff !important;
+    outline-offset: 2px;
+  }
+  & > input {
+    min-width: 0;
+    outline: none !important;
+  }
+  & > :is(.search-clear, .search-loading, .lb-search-count) {
+    color: #064d9d;
+  }
+}
+
+/* The same vector marks both standalone fields and compound fields. */
+:is(#main-content, #root, body)
+  :is(
+    input[type='search'],
+    input[role='searchbox'],
+    .search-input input[type='text'],
+    input.pv-search,
+    input#club-data-search,
+    input#blacklist-member-search,
+    input[placeholder^='Search ' i],
+    input[aria-label^='Search ']
+  ),
+#cashier-member-search {
+  color-scheme: light;
+  box-sizing: border-box;
+  appearance: none;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230043cc' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7.25'/%3E%3Cpath d='M15.5 15.5 22 22'/%3E%3C/svg%3E")
+    no-repeat left 10px center / 20px 20px !important;
+  padding-left: 39px !important;
+  border: var(--search-border, 2px solid #006cff) !important;
+  border-radius: var(--search-radius, 10px) !important;
+  color: #071e39 !important;
+  -webkit-text-fill-color: #071e39 !important;
+  caret-color: #064d9d;
+  text-shadow: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  &::-webkit-search-decoration {
+    appearance: none;
+  }
+  &::-webkit-search-cancel-button {
+    filter: none;
+  }
+  &::placeholder {
+    color: #324964 !important;
+    -webkit-text-fill-color: #324964 !important;
+    opacity: 1;
+    text-shadow: none;
+  }
+  &:focus {
+    outline: var(--search-outline, 2px solid #68e1ff) !important;
+    outline-offset: 2px;
+  }
+  &::selection {
+    color: white;
+    -webkit-text-fill-color: white;
+    background: #154f9a;
+  }
+}
+
+/* Replace only decorative marks. Never hide a search action. */
+:is(#main-content, #root, body)
+  :is(
+    .ag-search > span[aria-hidden='true'],
+    .faq-search > .search-icon,
+    .search-input > .search-icon,
+    .lb-search-icon,
+    .friend-invite-picker__search-icon,
+    span[aria-hidden='true']:has(+ #community-search),
+    svg:has(+ #cashier-member-search),
+    input[aria-label='Search Players And Games'] + svg
+  ) {
+  display: none !important;
+}
+
+/* Matte Silver V2. An inward stroke follows the radius without changing
+   the border box. Keep the keyboard indicator outside the control. */
+/* PageBar renders its numeric readouts inside a semantic header. */
+:root,
+.arena-workspace .ca-page-bar__metrics {
+  --sd-body-image: none;
+  --sd-body-radius: 10px;
+  --sd-body-outline: 2px solid #a3b2be;
+  --sd-body-offset: -2px;
+}
+:is(button, a, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+  --sd-body-outline: 2px solid #86daff;
+  --sd-body-offset: 2px;
+}
+:is(
+  header,
+  footer,
+  [role='banner'],
+  [role='contentinfo'],
+  [class*='header' i],
+  [class*='footer' i],
+  .sd-masthead,
+  .arena-workspace-mast,
+  .sp-training-head,
+  .sp-hero,
+  .bottom-nav,
+  .trivia-play-topbar,
+  /* Jackpot pages and dialogs retain the original console and its controls. */
+  .bbj-page,
+  .bbjc,
+  .bbj-rules,
+  .bbj-threshold-panel,
+  .bbj-admin,
+  .bbj-hit__card,
+  .lobby-bbj,
+  .dw__bbj,
+  .cb-jackpot
+) {
+  --sd-body-image: initial;
+  --sd-body-radius: initial;
+  --sd-body-outline: initial;
+  --sd-body-offset: initial;
+}
+
+/* Hide custom art until its foreground mask or alpha has been checked. */
+img[src$='#sp-check-alpha'] {
+  visibility: hidden !important;
 }

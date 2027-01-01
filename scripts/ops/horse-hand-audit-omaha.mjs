@@ -51,6 +51,12 @@ export const DEFAULT_MIN_HANDS = 30;
 export const GAMES = ['plo4', 'plo5'];
 export const SUPPORTED_GAMES = ['plo4', 'plo5', 'plo6'];
 export const DEFAULT_TABLES = join(__dirname, 'horse-hand-audit-omaha-lib', 'range-tables.json');
+/** The measured price that judges postflop (horse-hand-audit-omaha-judge-fit.mjs); a game it was not fitted for gets no verdict. */
+export const JUDGE_TABLES = join(__dirname, 'horse-hand-audit-omaha-lib', 'judge-tables.json');
+export const withJudge = (tables, j) => ({
+  ...tables,
+  judge: { ...Object.fromEntries(j.games.map((g) => [g, j])), preflop: j.preflop },
+});
 /** Six-card bettor and caller tables (omaha-facing-bet-range-fit.mjs fit --games plo6); read only with --games plo6. */
 export const PLO6_TABLES = join(__dirname, 'horse-hand-audit-omaha-lib', 'range-tables-plo6.json');
 /**
@@ -79,7 +85,7 @@ export function mergeGameTables(base, extra, game = 'plo6') {
   return out;
 }
 export function loadTables(o, read = (f) => JSON.parse(readFileSync(f, 'utf8'))) {
-  const base = read(o.tables ?? DEFAULT_TABLES);
+  const base = withJudge(read(o.tables ?? DEFAULT_TABLES), read(o.judgeTables ?? JUDGE_TABLES));
   if (!o.games.includes('plo6')) return base;
   if (Object.keys(base.bettor ?? {}).some((k) => k.startsWith('plo6|'))) return base;
   return mergeGameTables(base, read(o.tablesPlo6 ?? PLO6_TABLES));
@@ -242,8 +248,27 @@ export function buildAudit(
     decisions: res.decisions,
     nodes,
     splitAt: splitAt === null ? null : new Date(splitAt).toISOString(),
+    judge: judgeCellsOf(tables, games),
   });
   return { summary, hands: res.hands, decisions: res.decisions, nodes };
+}
+/** the calibration cells of the judges of these games, as the report lists them */
+export function judgeCellsOf(tables, games) {
+  const cells = {
+    ...tables.judge?.preflop?.calibrated,
+    ...Object.assign({}, ...games.map((g) => tables.judge?.[g]?.calibrated ?? {})),
+  };
+  const judges = games.every((g) => tables.judge?.[g]?.judges === true);
+  return Object.entries(cells).map(([cell, x]) => ({
+    cell,
+    outcome: x.outcome,
+    // a calibrated cell of tables that may not judge gives no verdict either (judge.mjs mayJudge)
+    used: x.outcome === 'calibrated' && (judges || cell.includes('|preflop|')),
+    n: x.n,
+    error: x.error,
+    hides: x.hides,
+    why: x.why,
+  }));
 }
 export function exitCodeFor(summary, minHands) {
   if (summary.hands < minHands) return EXIT_TOO_FEW;
@@ -319,6 +344,7 @@ export function runCli(argv, deps = {}) {
       games: o.games,
       peopleOnly: o.peopleOnly,
       tables: tables.version,
+      judge: Object.fromEntries(o.games.map((g) => [g, tables.judge?.[g]?.version ?? 'none'])),
       exitCode: code,
     };
     if (o.json) stdout(JSON.stringify({ meta, ...out.summary }, null, 1));

@@ -74,12 +74,14 @@ beforeEach(() => {
 });
 
 describe('the chip dump review', () => {
-  it('says who lost what to whom, and shows their other hands', async () => {
+  it('says who lost what to whom, and links their other hands directly to the replayer', async () => {
     open();
     expect(await screen.findByText(/Shawn954 Lost/)).toHaveTextContent(
       'Shawn954 Lost 22.69 Promo Chips To hbre3zy'
     );
     expect(screen.getByText(/hbre3zy Lost 4.62/)).toBeInTheDocument();
+    const replayOther = screen.getByRole('link', { name: 'Replay Hand' });
+    expect(replayOther).toHaveAttribute('href', '/chip-review/c');
   });
 
   it('shows Friends and Referrals association and embeds the Hand Replayer with both hands', async () => {
@@ -199,6 +201,51 @@ describe('the chip dump review', () => {
     expect(await screen.findByText('Hand #70001')).toBeInTheDocument();
     expect(screen.queryAllByText('Cards Not Recorded')).toHaveLength(0);
     expect(screen.getByText(/Lost 22\.69 · Folded/)).toBeInTheDocument();
+  });
+
+  it('renders every board on a Run-It-Twice hand and keeps folded non-anchor cards face up on the felt', async () => {
+    currentHandReplay = {
+      row: {
+        id: 'bafc8d15-174f-41cc-bec1-25e9ce4efbbb',
+        hand_number: 63388115,
+        game_variant: 'nlh',
+        small_blind: 0.05,
+        big_blind: 0.1,
+        pot_size: 10,
+        rake_amount: 0.13,
+        button_seat: 1,
+        started_at: '2026-12-25T08:49:19.808Z',
+        community_cards: ['Th', '2s', '5c', 'Ah', '9s'],
+        rit_boards: [['Th', '2s', '5c', 'Ah', '7d']],
+        players: [
+          { seat: 1, stack: 9.87, userId: 'a', username: 'Shawn954' },
+          { seat: 2, stack: 0, userId: 'b', username: 'hbre3zy' },
+        ],
+        actions: [
+          { seat: 1, stage: 'preflop', action: 'sb', amount: 0.05, userId: 'a' },
+          { seat: 2, stage: 'preflop', action: 'bb', amount: 0.1, userId: 'b' },
+          { seat: 1, stage: 'turn', action: 'bet', amount: 4.9, userId: 'a' },
+          { seat: 2, stage: 'turn', action: 'fold', amount: 0, userId: 'b' },
+        ],
+        winners: [{ amount: 9.87, userId: 'a', potIndex: 0 }],
+        hole_cards: {},
+        showdown: [],
+      },
+      private_hole_cards: {
+        a: ['8c', '8h'],
+        b: ['6h', '3c'],
+      },
+      discarded_cards: {},
+    };
+
+    const { container } = open();
+    expect(await screen.findByText('Hand #63388115')).toBeInTheDocument();
+    expect(screen.getByText('Board 1')).toBeInTheDocument();
+    expect(screen.getByText('Board 2')).toBeInTheDocument();
+    // Advance to the final frame where the non-anchor opponent ('b') has folded:
+    // their opponent card fan remains rendered on the felt rather than vanishing.
+    fireEvent.click(screen.getByRole('button', { name: 'Last Step' }));
+    expect(container.querySelector('.seat__cards--opponent.seat__cards--folded')).not.toBeNull();
   });
 
   it('confirms in one tap and can still be released', async () => {

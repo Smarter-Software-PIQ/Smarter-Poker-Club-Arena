@@ -66,6 +66,8 @@ on:
         options: [sweep, keep]
 
 permissions:
+  actions: read # the last push this workflow answered
+  checks: read # a pull request whose required check failed holds no turn
   contents: read
   pull-requests: read
   statuses: write
@@ -82,6 +84,12 @@ concurrency:
   group: migration-merge-window-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || 'keeper' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   merge-window:
     name: Keep the migration merge window status
@@ -93,6 +101,22 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Check out the default branch only
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            server/src/maintenance/maintenanceSchedulePolicy.json
+            supabase/migrations
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -146,6 +170,22 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out the default branch only
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .github/scripts
+            server/src/maintenance/maintenanceSchedulePolicy.json
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -184,21 +224,42 @@ jobs:
     if: github.event_name != 'pull_request_target' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/stage-engine-release.yml' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-latest
     environment: ci-main
-    timeout-minutes: 6
+    timeout-minutes: 14
     permissions:
       contents: read
       pull-requests: read
       statuses: read
+    # A timed-out Git process must never share its index with the second checkout.
     steps:
       - name: Check out the default branch only
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
+          path: primary
           persist-credentials: false
           sparse-checkout: |
-            scripts/ci
-            server/src/maintenance/maintenanceSchedulePolicy.json
-            package-lock.json
+            /scripts/ci/*.mjs
+            /scripts/ci/*.json
+            /server/src/maintenance/maintenanceSchedulePolicy.json
+            /package-lock.json
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: fresh
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.json
+            /server/src/maintenance/maintenanceSchedulePolicy.json
+            /package-lock.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -207,9 +268,11 @@ jobs:
         id: verdict
         env:
           GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: node scripts/ci/merge-window-watch.mjs verdict
       - name: Install the pinned database client
         if: steps.verdict.outputs.needs_db == 'true'
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: |
           set -euo pipefail
           PG=$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
@@ -220,6 +283,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: node scripts/ci/merge-window-watch.mjs record
       - name: Record or resolve the pull requests GitHub dropped in that window
         if: steps.verdict.outputs.needs_db == 'true'
@@ -227,4 +291,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: node scripts/ci/dropped-auto-merge.mjs record

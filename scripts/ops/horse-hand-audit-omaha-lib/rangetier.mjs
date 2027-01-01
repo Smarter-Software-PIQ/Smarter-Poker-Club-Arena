@@ -7,7 +7,8 @@
 // would win against the node's fold rate) is reported separately and is never added to chips lost.
 import { holdingPool, strengthVsPool, rng } from './omaha.mjs';
 import { sizeBucket } from './hand.mjs';
-import { NBOARD, REALISE } from './grade.mjs';
+import { NBOARD } from './grade.mjs';
+import { CANNOT_BE_TOLD, cellsFor } from './judge.mjs';
 const K = 30;
 function binOf(p, edges) {
   for (let b = 0; b < edges.length - 1; b++) if (p < edges[b + 1]) return b;
@@ -99,6 +100,13 @@ const integ = (a, b, g, steps = 80) => {
  * Node table for every Horse decision (tier A and B) in the audited hands. facing-bet nodes get the actual-range cost;
  * first-to-act nodes get bet frequency and success.
  */
+/**
+ * May this tier put chips on a node's folds? Folding is measured against calling at the price, with nothing charged for
+ * the streets to come, so only on the river, and only where calling was calibrated against the same field (2026-12-25).
+ */
+export const foldCostIsJudged = (tables, gv, street, vsPerson) =>
+  street === 'river' &&
+  cellsFor(tables, gv)[`${vsPerson ? 'people' : 'horses'}|river|call`]?.outcome === 'calibrated';
 export function rangeTier(hands, decisionRows, tables, pop, bettors, personHands) {
   const edges = tables.binEdges;
   const byHand = new Map(hands.map((h) => [h.id, h]));
@@ -166,6 +174,7 @@ export function rangeTier(hands, decisionRows, tables, pop, bettors, personHands
     n.bettorShown = 0;
     n.bettorAir = null;
     if (facing && street !== 'preflop') {
+      let judged = 0;
       let airSum = 0,
         airN = 0;
       const cont = [];
@@ -217,15 +226,15 @@ export function rangeTier(hands, decisionRows, tables, pop, bettors, personHands
         n.bettorShown = Math.max(n.bettorShown, bcell.shown);
         const s = d.toCall / Math.max(d.pot - d.toCall, 1e-9);
         const P0 = (d.pot - d.toCall) / h.bb;
-        const Rz = REALISE[d.street][d.oop ? 'oop' : 'ip'];
         // where the Horse stops continuing: the weak end (90th percentile) of the strengths of its shown continues at
         // this node when it has at least 5, else 1 - f (a random holding's strength is uniform on [0, 1]).
         const xc = n.xc;
         // over-fold: folded hands stronger than the price needs (x in [xc, x*]); under-fold: continued hands that lose at
         // the price (x in [x*, xc]); both with a random holding's uniform density.
         // flop: made-hand strength ignores draws, so no chip estimate (rates and theoretical exploitability only)
-        if (d.street !== 'flop') {
-          const fc = nodeFoldCost({ bettorHist: bcell.hist, edges, s, xc, R: Rz });
+        if (foldCostIsJudged(tables, h.gv, d.street, n.vsPerson)) {
+          judged++;
+          const fc = nodeFoldCost({ bettorHist: bcell.hist, edges, s, xc, R: 1 });
           n.overCost += P0 * fc.over;
           n.underCost += P0 * fc.under;
         }
@@ -237,14 +246,13 @@ export function rangeTier(hands, decisionRows, tables, pop, bettors, personHands
       n.underPer100 = per(n.underCost);
       n.theoPer100 = per(n.theoretical);
       const meanP0 = n.n ? n.sumP0 / n.n : 0;
-      n.verdict =
-        street === 'flop'
-          ? 'no chip estimate on the flop (draws)'
-          : n.overCost / Math.max(n.n, 1) > 0.02 * meanP0 && n.overCost > n.underCost
-            ? 'over-fold'
-            : n.underCost / Math.max(n.n, 1) > 0.02 * meanP0 && n.underCost > n.overCost
-              ? 'under-fold'
-              : 'fine';
+      n.verdict = !judged
+        ? CANNOT_BE_TOLD
+        : n.overCost / Math.max(n.n, 1) > 0.02 * meanP0 && n.overCost > n.underCost
+          ? 'over-fold'
+          : n.underCost / Math.max(n.n, 1) > 0.02 * meanP0 && n.underCost > n.overCost
+            ? 'under-fold'
+            : 'fine';
     } else if (!facing && street !== 'preflop') {
       // first to act / checked to: bets and how often they took the pot at once
       let won = 0,

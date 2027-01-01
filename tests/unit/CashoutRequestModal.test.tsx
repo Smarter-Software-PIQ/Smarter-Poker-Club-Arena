@@ -544,7 +544,7 @@ it('shows promo refusal in the shared popup and permits an eligible retry withou
   await submit();
   await waitFor(() => expect(popup.warning).toHaveBeenCalledOnce());
   expect(popup.warning.mock.calls[0][0]).toContain('Withdrawable Balance: 1.25 Chips');
-  expect(popup.warning.mock.calls[0][0]).toContain('175.00 More In Fees Unlocks All Your Free Chips');
+  expect(popup.warning.mock.calls[0][0]).toContain('Pay 175.00 More In Fees To Cash Out All Your Free Chips');
   expect(complete).not.toHaveBeenCalled();
   expect(rpc).toHaveBeenCalledOnce();
   const refusedId = rpc.mock.calls[0][1].p_op_id;

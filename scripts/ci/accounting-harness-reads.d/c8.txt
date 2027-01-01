@@ -4,6 +4,7 @@ scripts/ci/fixtures/runtime-privileges/installed-reserve-migration.sql
 scripts/ci/fixtures/tournament-cancellation-lane/hold-reader/qualify.py
 scripts/ci/probes/accepted-hand-roster-fixture.sql
 scripts/ci/probes/settlement-suspense-restatement/triggers.sql
+scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
 scripts/dev/fixtures/lightning-phase1-cluster-session-schema.sql
 supabase/migrations/20261011225840_cashier_totals_read_the_range_as_concurrent_slices.sql
 supabase/migrations/20261018231909_lightning_population_requires_a_funded_live_anchor.sql

@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaStrategyGame.ts",
+  "rules": {
+    "OMAHA_STRATEGY_CONSTANT_DEFAULTS": "copies of constants exported by other modules, each on record there; a test holds them equal"
+  }
+}

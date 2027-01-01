@@ -11,6 +11,7 @@ import { reportError } from '../utils/errorReporter';
 import { resolveClubUUIDStrict } from '../utils/clubIdResolver';
 import { useAuthUser } from './useAuthUser';
 import { isPlatformStaffRole } from '../utils/platformRoles';
+import { useClubDataScope } from './useClubDataScope';
 
 export interface ClubNavigationAccess extends ClubNavigationCapabilities {
   clubRole: string | null;
@@ -39,6 +40,9 @@ export function useClubNavigationAccess(clubId: string | null | undefined): Club
   const [fallbackError, setFallbackError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const reloadFallback = useCallback(() => setRevision((value) => value + 1), []);
+  // The Data door is the database's answer once it lands (fn_ca_club_data_scope),
+  // the same one the page and the footer use.
+  const dataDoor = useClubDataScope(clubId);
 
   useEffect(() => {
     if (!clubId || matchesWorkspace || !user?.id) {
@@ -113,6 +117,10 @@ export function useClubNavigationAccess(clubId: string | null | undefined): Club
 
   return {
     ...capabilities,
+    dataScope:
+      dataDoor.known && capabilities !== CLOSED_CAPABILITIES
+        ? dataDoor.scope
+        : capabilities.dataScope,
     clubRole: matchesWorkspace ? workspace.clubRole : fallbackRole,
     isPlatformStaff: matchesWorkspace ? workspace.isPlatformStaff : fallbackPlatformStaff,
     loading: matchesWorkspace ? workspace.loading : fallbackLoading,

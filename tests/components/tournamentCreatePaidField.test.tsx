@@ -45,7 +45,7 @@ describe('club MTT setup presets reach the creation payload', () => {
   ] as const)(
     '%s sets the advertised opening depth and playing clock',
     async (label, bb, minutes) => {
-      const { container } = render(
+      const { baseElement: container } = render(
         <CreateTournamentModal
           clubId="synthetic-club"
           initialFormat="mtt_freezeout"
@@ -76,7 +76,7 @@ describe('club MTT setup presets reach the creation payload', () => {
       expect(config).toMatchObject({
         buyIn: 10,
         rake: 1,
-        payoutPercent: 15,
+        payoutPercent: 10,
         maxPlayers: null,
       });
       expect(config.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
@@ -85,7 +85,7 @@ describe('club MTT setup presets reach the creation payload', () => {
   );
 
   it('keeps the existing custom opening draft until a profile is explicitly selected', async () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <CreateTournamentModal
         clubId="synthetic-club"
         initialFormat="mtt_freezeout"
@@ -117,8 +117,8 @@ afterEach(() => {
 });
 
 describe('MTT creation publishes a selected paid field', () => {
-  // Owner October 29: every new and unfinalized MTT pays fifteen percent.
-  it('defaults to fifteen percent and offers only that depth', () => {
+  // Owner December 27: every MTT pays ten percent.
+  it('defaults to ten percent and offers only that depth', () => {
     render(
       <CreateTournamentModal
         clubId="synthetic-club"
@@ -128,14 +128,14 @@ describe('MTT creation publishes a selected paid field', () => {
       />
     );
     const options = within(screen.getByLabelText('Field Paid')).getAllByRole('option');
-    expect(options.map((option) => (option as HTMLOptionElement).value)).toEqual(['15']);
-    expect((screen.getByLabelText('Field Paid') as HTMLSelectElement).value).toBe('15');
+    expect(options.map((option) => (option as HTMLOptionElement).value)).toEqual(['10']);
+    expect((screen.getByLabelText('Field Paid') as HTMLSelectElement).value).toBe('10');
   });
 
   it.each([12.5, 10, 15, 20])(
-    'keeps fifteen percent and a bounded provisional ladder when requested depth is %s',
+    'keeps ten percent and a bounded provisional ladder when requested depth is %s',
     async (depth) => {
-      const { container } = render(
+      const { baseElement: container } = render(
         <CreateTournamentModal
           clubId="synthetic-club"
           initialFormat="mtt_freezeout"
@@ -151,7 +151,7 @@ describe('MTT creation publishes a selected paid field', () => {
       const [club, config] = mocks.create.mock.calls[0];
       expect(club).toBe('synthetic-club');
       expect(config.maxPlayers).toBeNull();
-      expect(config.payoutPercent).toBe(15);
+      expect(config.payoutPercent).toBe(10);
       expect(config.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
       expect(JSON.stringify(config.payoutStructure).length).toBeLessThan(100);
       expect(mocks.error).not.toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe('MTT creation publishes a selected paid field', () => {
   it.each(['sng', 'spin'] as const)(
     'retains the real %s field in the mounted creator',
     async (format) => {
-      const { container } = mountDraft(format);
+      const { baseElement: container } = mountDraft(format);
       if (format === 'sng') {
         const option = screen.getByRole('option', { name: 'Heads Up (2)' });
         fireEvent.change(option.parentElement!, { target: { value: '2' } });
@@ -226,7 +226,7 @@ async function submitDraft(container: HTMLElement, callCount = 1) {
 
 describe('club profile selection preserves operator terms', () => {
   it('excludes an inactive custom editor from form validation without discarding its input', async () => {
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     chooseProfile('custom');
     const row = within(screen.getByRole('table')).getAllByRole('row')[1];
     const smallBlind = within(row).getAllByRole('spinbutton')[0] as HTMLInputElement;
@@ -244,7 +244,7 @@ describe('club profile selection preserves operator terms', () => {
   });
 
   it('shows the actual custom depth after a starting-stack override without reapplying a profile', async () => {
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     chooseProfile('deep');
     fireEvent.change(screen.getByLabelText(/Starting Chips/), { target: { value: '3500.5' } });
     expect(screen.getByRole('combobox', { name: 'Setup Preset' })).toHaveDisplayValue(
@@ -260,7 +260,7 @@ describe('club profile selection preserves operator terms', () => {
   });
 
   it('retains the exact edited custom ladder when returning from a profile', async () => {
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     chooseProfile('custom');
     const row = within(screen.getByRole('table')).getAllByRole('row')[1];
     fireEvent.change(within(row).getAllByRole('spinbutton')[0], { target: { value: '5' } });
@@ -299,7 +299,10 @@ describe('club profile selection preserves operator terms', () => {
     'mtt_reentry',
     'xmtt',
   ] as const)('preserves %s economic and qualification settings', async (format) => {
-    const { container } = mountDraft(format, format === 'xmtt' ? 'synthetic-union' : undefined);
+    const { baseElement: container } = mountDraft(
+      format,
+      format === 'xmtt' ? 'synthetic-union' : undefined
+    );
     const before = await submitDraft(container);
     chooseProfile('regular');
     const after = await submitDraft(container, 2);
@@ -314,7 +317,7 @@ describe('club profile selection preserves operator terms', () => {
   });
 
   it('preserves Free Buy paid rebuy and add-on terms on profile selection', async () => {
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     const freeBuy = screen.getByRole('option', {
       name: 'Free Buy (First Entry Free)',
     }) as HTMLOptionElement;
@@ -342,11 +345,11 @@ describe('club profile selection preserves operator terms', () => {
   });
 
   it.each(['sng', 'spin'] as const)('keeps %s out of the MTT profile policy', async (format) => {
-    const { container } = mountDraft(format);
+    const { baseElement: container } = mountDraft(format);
     expect(screen.queryByRole('combobox', { name: 'Setup Preset' })).toBeNull();
     expect(screen.queryByLabelText('MTT Structure Preview')).toBeNull();
     const config = await submitDraft(container);
-    expect(config).toMatchObject({ startingStack: 1500, maxPlayers: format === 'spin' ? 3 : 6 });
+    expect(config).toMatchObject({ startingStack: 1500, maxPlayers: format === 'spin' ? 3 : 2 });
     expect(config.blindStructure).toEqual(
       format === 'spin' ? SPIN_BLIND_STRUCTURE : BLIND_STRUCTURES.turbo
     );
@@ -373,7 +376,7 @@ describe('club profile selection preserves operator terms', () => {
       abortSignal: vi.fn().mockResolvedValue({ data: [target], error: null }),
     };
     vi.spyOn(supabase, 'from').mockReturnValue(query as never);
-    const { container } = mountDraft('satellite');
+    const { baseElement: container } = mountDraft('satellite');
     const option = (await screen.findByRole('option', { name: target.name })) as HTMLOptionElement;
     fireEvent.change(option.parentElement!, { target: { value: target.id } });
     chooseProfile('turbo');
@@ -396,7 +399,7 @@ describe('club profile selection preserves operator terms', () => {
       .mockImplementation(
         (_name, args: any) => scheduleReceipt(args, 'synthetic-schedule') as never
       );
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     chooseProfile('hyper');
     // The one recurrence control replaced the "Repeats Weekly" checkbox; Weekly
     // on this event's own day and time sends the same schedule it sent.
@@ -411,7 +414,7 @@ describe('club profile selection preserves operator terms', () => {
     expect(schedule.config).toMatchObject({
       startingStack: 2500,
       buyIn: 10,
-      payoutPercent: 15,
+      payoutPercent: 10,
       recurrenceCadence: 'weekly',
     });
     expect(schedule.config.startTime).toBeUndefined();
@@ -423,7 +426,7 @@ describe('club profile selection preserves operator terms', () => {
 
 describe('new drafts only advertise supported tournament breaks', () => {
   it('emits only playing levels from the actual custom editor and preserves synchronized opt-out', async () => {
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     chooseProfile('custom');
     expect(screen.queryByRole('checkbox', { name: /Auto-Insert Breaks/ })).toBeNull();
     expect(screen.queryByTitle('Insert Break After')).toBeNull();
@@ -488,7 +491,7 @@ describe('creator controls describe the committed purchase and mystery contracts
       .mockImplementation(
         (_name, args: any) => scheduleReceipt(args, 'synthetic-mystery-schedule') as never
       );
-    const { container } = mountDraft('mystery_bounty');
+    const { baseElement: container } = mountDraft('mystery_bounty');
     expect(screen.queryByText(/Min Multiplier/)).toBeNull();
     expect(screen.queryByText(/Max Multiplier/)).toBeNull();
     expect(screen.queryByText(/Each Head Is Sealed At Registration/)).toBeNull();
@@ -539,7 +542,7 @@ describe('creator controls describe the committed purchase and mystery contracts
   });
 
   it('shows the actual fixed Free Buy purchases and stack without promising disabled or custom prices', async () => {
-    const { container } = mountDraft();
+    const { baseElement: container } = mountDraft();
     selectFreeBuy();
     chooseProfile('deep');
     for (const name of ['Allow Rebuys (Same Seat)', 'Allow Re-Entry (New Seat)', 'Allow Add-Ons']) {
@@ -558,11 +561,7 @@ describe('creator controls describe the committed purchase and mystery contracts
     expect(screen.queryByLabelText('Add-On Chips')).toBeNull();
     expect(screen.getByText('Same As The Starting Stack')).toBeVisible();
     expect(screen.getByText('From Seating Until The Add-On Window Closes')).toBeVisible();
-    expect(
-      screen.queryByText(
-        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
-      )
-    ).toBeNull();
+    expect(screen.queryByText('One 60-Second Period When The Rebuy Period Closes')).toBeNull();
     const raw = await submitDraft(container);
     expect(raw.rebuyChips).toBeUndefined();
     expect(raw.rebuyLevels).toBeUndefined();
@@ -583,7 +582,7 @@ describe('creator controls describe the committed purchase and mystery contracts
   });
 
   it('preserves editable paid-event purchase prices and the after-rebuy add-on window', async () => {
-    const { container } = mountDraft('mtt_rebuy');
+    const { baseElement: container } = mountDraft('mtt_rebuy');
     for (const [label, value] of [
       ['Rebuy Cost', '7'],
       ['Add-On Cost', '9'],
@@ -594,11 +593,7 @@ describe('creator controls describe the committed purchase and mystery contracts
     // Owner 2026-12-07: every rebuy tournament includes an add-on (locked ON), while price remains editable.
     expect(screen.getByRole('switch', { name: 'Allow Add-Ons' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Allow Add-Ons' })).toBeDisabled();
-    expect(
-      screen.getByText(
-        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
-      )
-    ).toBeVisible();
+    expect(screen.getByText('One 60-Second Period When The Rebuy Period Closes')).toBeVisible();
     const config = tournamentService.buildRpcConfig(await submitDraft(container));
     expect(config).toMatchObject({
       buyIn: 10,

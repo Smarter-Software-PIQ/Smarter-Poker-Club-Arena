@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { classifyEntry } from '../scripts/ci/classify-live-entry-checks.mjs';
+import { classifyEntry, isHarnessFault } from '../scripts/ci/classify-live-entry-checks.mjs';
 import { TOO_FEW_SEATED, cashTableThinned } from './e2e/support/cashTableThinned';
 
 const ROOT = resolve(__dirname, '..');
@@ -50,6 +50,26 @@ describe('a release change is not a failed verification', () => {
     expect(
       verdict('Error: Production acceptance did not confirm the exact reviewed Terms revision.')
     ).toBe('failure');
+  });
+
+  it('never holds every publish because newer Terms arrived during the first-run check', () => {
+    // December 28: one such message held publishing for an hour.
+    const dir = mkdtempSync(join(tmpdir(), 'entry-first-run-'));
+    try {
+      const report = (message: string) =>
+        writeFileSync(
+          join(dir, 'lobby.json'),
+          JSON.stringify({ errors: [{ message }], suites: [] })
+        );
+      report('PRODUCTION_ADVANCED_DURING_PROOF: production serves terms b');
+      expect(isHarnessFault('Error: PRODUCTION_ADVANCED_DURING_PROOF: production serves b')).toBe(
+        true
+      );
+      expect(classifyEntry(dir)['sign-in'].result).not.toBe('failure');
+      expect(isHarnessFault('Terms Of Service acceptance failed in production (500)')).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('moves on from a table its players left only when the engine agrees', () => {

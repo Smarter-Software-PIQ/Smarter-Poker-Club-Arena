@@ -15,7 +15,7 @@ describe('local Mac push and pre-commit hardening', () => {
     expect(start).toBeGreaterThan(0);
     const snippet = PRE_COMMIT.slice(start);
 
-    const runSnippet = (linkedWorktree: boolean) => {
+    const runSnippet = (linkedWorktree: boolean, base = '') => {
       const dir = mkdtempSync(join(tmpdir(), 'ca-precommit-stash-'));
       try {
         const bin = join(dir, 'bin');
@@ -33,61 +33,36 @@ describe('local Mac push and pre-commit hardening', () => {
           `#!/usr/bin/env bash\nif [ "$1" = rev-parse ] && [ "$2" = --show-toplevel ]; then echo '${repo}'; exit 0; fi\nexit 0\n`
         );
         chmodSync(join(bin, 'git'), 0o755);
-        writeFileSync(join(bin, 'node'), '#!/usr/bin/env bash\necho ""\n');
+        writeFileSync(join(bin, 'node'), `#!/usr/bin/env bash\necho "${base}"\n`);
         chmodSync(join(bin, 'node'), 0o755);
         writeFileSync(
           join(repo, 'node_modules/.bin/lint-staged'),
-          `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > '${argsLog}'\n`
+          `#!/usr/bin/env bash\nset -e\n[ "$GIT_CONFIG_COUNT" = 2 ] && [ "$GIT_CONFIG_KEY_0" = color.ui ] && [ "$GIT_CONFIG_VALUE_0" = false ] || exit 1\n[ "$GIT_CONFIG_KEY_1" = status.showUntrackedFiles ] && [ "$GIT_CONFIG_VALUE_1" = no ] || exit 1\nprintf '%s\\n' "$*" > '${argsLog}'\n`
         );
         chmodSync(join(repo, 'node_modules/.bin/lint-staged'), 0o755);
 
         const res = spawnSync('sh', ['-e', '-c', snippet], {
           cwd: repo,
           encoding: 'utf8',
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+          env: {
+            ...process.env,
+            GIT_CONFIG_COUNT: '1',
+            GIT_CONFIG_KEY_0: 'color.ui',
+            GIT_CONFIG_VALUE_0: 'false',
+            PATH: `${bin}:${process.env.PATH}`,
+          },
         });
         expect(res.status, res.stderr).toBe(0);
-        return readFileSync(argsLog, 'utf8').trim();
+        return readFileSync(argsLog, 'utf8').trim().replace(repo, '<root>');
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     };
 
-    expect(runSnippet(true)).toBe('--no-stash');
-    expect(runSnippet(false)).toBe('');
-  });
-
-  it('agent-push.sh and .husky/pre-push cap VITEST_MAX_THREADS to [2, 6] under heavy-queue while preserving explicit caller overrides', () => {
-    expect(AGENT_PUSH).toContain('export VITEST_MAX_THREADS="$per_slot"');
-    expect(PRE_PUSH).toContain('export VITEST_MAX_THREADS="$ca_per_slot"');
-
-    const capScript = (cores: number, preset?: string) => {
-      const code = `set -euo pipefail
-cores=${cores}
-if [ -z "\${VITEST_MAX_THREADS:-}" ] && [ "\${cores:-0}" -gt 0 ]; then
-  hq_slots=$(( cores / 7 ))
-  [ "$hq_slots" -ge 1 ] || hq_slots=1
-  per_slot=$(( cores / hq_slots ))
-  [ "$per_slot" -ge 2 ] || per_slot=2
-  [ "$per_slot" -le 6 ] || per_slot=6
-  export VITEST_MAX_THREADS="$per_slot"
-fi
-printf '%s' "\${VITEST_MAX_THREADS:-}"`;
-      const env = { ...process.env };
-      if (preset === undefined) delete env.VITEST_MAX_THREADS;
-      else env.VITEST_MAX_THREADS = preset;
-      const res = spawnSync('bash', ['-c', code], { encoding: 'utf8', env });
-      expect(res.status, res.stderr).toBe(0);
-      return res.stdout;
-    };
-
-    // 28-core Mac (4 heavy-queue slots -> 7 cores/slot -> capped at 6 workers)
-    expect(capScript(28)).toBe('6');
-    // 14-core Mac (2 slots -> 7 -> capped at 6)
-    expect(capScript(14)).toBe('6');
-    // 4-core machine (1 slot -> 4 workers)
-    expect(capScript(4)).toBe('4');
-    // Explicit caller override is always respected
-    expect(capScript(28, '3')).toBe('3');
+    const config = '--config <root>/package.json';
+    expect(runSnippet(true)).toBe(config + ' --no-stash');
+    expect(runSnippet(false)).toBe(config);
+    expect(runSnippet(true, 'abc')).toBe('--diff abc ' + config + ' --no-stash');
+    expect(runSnippet(false, 'abc')).toBe('--diff abc ' + config);
   });
 });

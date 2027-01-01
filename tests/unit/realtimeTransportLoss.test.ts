@@ -7,10 +7,12 @@ const sink = vi.hoisted(() => ({ report: vi.fn() }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: sink.report }));
 
 import {
+  RESUME_SUPPRESSION_WINDOW_MS,
   TRANSPORT_LOSS_REPORT_CEILING_MS,
   __resetRealtimeTransportLossForTests,
   isRealtimeTopicRefusal,
   isRealtimeTransportLoss,
+  notePageVisibilityResume,
   noteRealtimeTransportLoss,
   noteRealtimeTransportRecovered,
 } from '../../src/lib/realtimeTransportLoss';
@@ -98,6 +100,17 @@ describe('noteRealtimeTransportLoss', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('suppresses OS-queued socket close right after hidden -> visible resume, then reports genuine foreground drops', () => {
+    notePageVisibilityResume(10_000);
+    noteRealtimeTransportLoss('a', 's', undefined, 10_250);
+    expect(sink.report).not.toHaveBeenCalled();
+
+    // After recovery and past the resume grace window, a genuine foreground drop reports normally.
+    noteRealtimeTransportRecovered();
+    noteRealtimeTransportLoss('a', 's', undefined, 10_000 + RESUME_SUPPRESSION_WINDOW_MS + 1);
+    expect(sink.report).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -296,27 +296,18 @@ export const OMAHA_PRICED_PERSON_BET_CHECKED_TO: Readonly<Record<string, number>
   river: 0.319,
 });
 
-/** The opponent kinds a prior is measured on. */
+/** The populations a prior is measured on (names of measured tables, never of an opponent). */
 export type OmahaOpponentKind = 'person' | 'horse';
 
 /**
- * Who plays a seat, from what the engine gives the decision: gs.humanUserIds
- * (ServerTableEngineTurns: the seats a person plays) when it is supplied,
- * else the seat's own is_horse flag. Null when neither says (offline
- * fixtures): the caller then keeps the prior in force before kinds existed.
+ * The population a seat's prior is measured on: PEOPLE, whoever plays the seat (2026-12-25, identity44; owner rule:
+ * whether an opponent is a person or a Horse never selects a strategy). Until then this read gs.humanUserIds or the
+ * seat's is_horse and gave a Horse the Horse figures. It takes no game state, so it cannot know who he is. Null only
+ * for no player: the caller then keeps the prior in force before populations existed. What moves the prior is his own
+ * record. Law: noDecisionReadsWhoIsAPerson.law.test.ts.
  */
-export function omahaOpponentKindOf(
-  gs: {
-    humanUserIds?: readonly string[] | null;
-    players?: ReadonlyArray<{ user_id?: string | null; is_horse?: boolean | null }> | null;
-  } | null,
-  userId: string | null | undefined
-): OmahaOpponentKind | null {
-  if (!gs || !userId) return null;
-  if (Array.isArray(gs.humanUserIds)) return gs.humanUserIds.includes(userId) ? 'person' : 'horse';
-  const seat = (gs.players ?? []).find((p) => p?.user_id === userId);
-  if (seat && typeof seat.is_horse === 'boolean') return seat.is_horse ? 'horse' : 'person';
-  return null;
+export function omahaPeopleReferenceFor(userId: string | null | undefined): 'person' | null {
+  return userId ? 'person' : null;
 }
 
 type Street3 = Readonly<Record<'flop' | 'turn' | 'river', number>>;

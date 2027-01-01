@@ -4,6 +4,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import {
@@ -130,7 +131,10 @@ export default function PromotionDetail({
         <div className="pd-stats">
           {promotion.prizePool && promotion.prizePool > 0 && (
             <div className="pd-stat">
-              <span className="pd-stat-value"> {promotion.prizePool.toLocaleString()}</span>
+              <span className="pd-stat-value">
+                {' '}
+                {wholePrizePool(promotion.prizePool).toLocaleString()}
+              </span>
               <span className="pd-stat-label">Prize Pool</span>
             </div>
           )}

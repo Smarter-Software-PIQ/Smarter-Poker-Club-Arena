@@ -5,13 +5,9 @@ import { FIXED_LIMIT_GAME_NAMES, FIXED_LIMIT_VARIANT_ORDER } from '../../lib/fix
 import { libraryScenes } from '../tournament/mttScenes';
 import crown from './console-art/membership.webp';
 import skyline from './console-art/membership-skyline.webp';
-import royal from './console-art/membership-royal.webp';
 import obsidianSpade from './console-art/membership-obsidian-spade.webp';
-import jadeDragon from './console-art/membership-jade-dragon.webp';
 import neonPalms from './console-art/membership-neon-palms.webp';
-import silverWolf from './console-art/membership-silver-wolf.webp';
 import velvetRose from './console-art/membership-velvet-rose.webp';
-import goldenEagle from './console-art/membership-golden-eagle.webp';
 import midnightYacht from './console-art/membership-midnight-yacht.webp';
 import violetDiamond from './console-art/membership-violet-diamond.webp';
 import samurai from './console-art/membership-samurai.webp';
@@ -29,16 +25,15 @@ export const HEADER_LAYOUTS = [
   { id: 'compact', label: 'Compact' },
 ] as const;
 
+/* No animal plaques (Dan 2026-12-24): the lion, dragon, wolf and eagle art was
+   removed. A club that had saved one falls back to the default Crown through
+   resolveHeaderDesign. tests/no-animal-art-on-arena-pages.law.test.ts. */
 export const HEADER_ART = [
   { id: 'membership', label: 'Crown', src: crown },
   { id: 'membership-skyline', label: 'Skyline', src: skyline },
-  { id: 'membership-royal', label: 'Royal', src: royal },
   { id: 'membership-obsidian-spade', label: 'Obsidian Spade', src: obsidianSpade },
-  { id: 'membership-jade-dragon', label: 'Jade Dragon', src: jadeDragon },
   { id: 'membership-neon-palms', label: 'Neon Palms', src: neonPalms },
-  { id: 'membership-silver-wolf', label: 'Silver Wolf', src: silverWolf },
   { id: 'membership-velvet-rose', label: 'Velvet Rose', src: velvetRose },
-  { id: 'membership-golden-eagle', label: 'Golden Eagle', src: goldenEagle },
   { id: 'membership-midnight-yacht', label: 'Midnight Yacht', src: midnightYacht },
   { id: 'membership-violet-diamond', label: 'Violet Diamond', src: violetDiamond },
   { id: 'membership-samurai', label: 'Samurai', src: samurai },

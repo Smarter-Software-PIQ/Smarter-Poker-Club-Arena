@@ -47,9 +47,6 @@ on:
     # always counts; the others count when somebody re-ran them after CI.
     workflows:
       - CI — Build & Type Safety
-      - Incident class proofs
-      - Weekly refusal receipt cover
-      - Promo play-through locks the grant until its fees are paid
       - Window Migrations Install Before Merge
       - Trusted Money Trigger Recovery
     types: [completed]
@@ -65,23 +62,30 @@ permissions: {}
 
 # One run per pull request: a new push replaces the run for the old head, and a
 # renewal waits behind a running one. Setting auto-merge changes no code, so it
-# waits too and never cancels the run that is already answering. All pushes to main share one group: a
-# waiting run replaced by a later one loses nothing, because each compares every
-# verdict with the main that is current when it runs. A finished check
-# has a group of its own.
+# waits too and never cancels the run that is already answering. All pushes to main share one group
+# and cancel superseded in-progress sweeps: a newer main push compares every
+# verdict with the latest main, so finishing an older all-PR sweep loses nothing
+# and only piles up redundant runs. A finished check has a group of its own.
 concurrency:
   group: laws-on-current-main-${{ github.event.pull_request.number || inputs.pr || (github.event_name == 'workflow_run' && format('run-{0}', github.run_id)) || 'all' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}
+  cancel-in-progress: ${{ (github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled') || github.event_name == 'push' }}
+
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
   decide:
     name: Say the laws check has started
     if: github.event_name == 'pull_request_target' || (github.event_name == 'workflow_dispatch' && inputs.pr != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 13
     permissions:
       contents: read
       pull-requests: read
+      checks: read
       statuses: write
     outputs:
       run: ${{ steps.decide.outputs.run }}
@@ -90,6 +94,19 @@ jobs:
       companions: ${{ steps.decide.outputs.companions }}
     steps:
       - name: Check out main's script
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/laws-on-current-main.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -103,6 +120,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_ACTION: ${{ github.event.action }}
+          # This workflow starts itself with the job token, and says "Checking" first.
+          SAID_CHECKING: ${{ github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' }}
         run: node scripts/ci/laws-on-current-main.mjs decide
 
   check:
@@ -119,6 +138,19 @@ jobs:
       # The later file reads this checkout makes from GitHub are anonymous (the
       # repository is public), so no token has to stay in it.
       - name: Checkout main with full history
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -183,7 +215,7 @@ jobs:
     needs: [decide, check]
     if: always() && needs.decide.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 13
     permissions:
       contents: read
       pull-requests: read
@@ -191,6 +223,19 @@ jobs:
       actions: write
     steps:
       - name: Check out main's script
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/laws-on-current-main.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -218,10 +263,7 @@ jobs:
       && github.event.workflow_run.head_repository.full_name == github.repository
       && (github.event.workflow_run.path == '.github/workflows/ci.yml'
       || (github.event.workflow_run.run_attempt > 1
-      && (github.event.workflow_run.path == '.github/workflows/incident-class-proofs.yml'
-      || github.event.workflow_run.path == '.github/workflows/weekly-refusal-cover.yml'
-      || github.event.workflow_run.path == '.github/workflows/promo-play-through.yml'
-      || github.event.workflow_run.path == '.github/workflows/window-migrations-install-before-merge.yml'
+      && (github.event.workflow_run.path == '.github/workflows/window-migrations-install-before-merge.yml'
       || github.event.workflow_run.path == '.github/workflows/money-trigger-recovery.yml'))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -233,6 +275,19 @@ jobs:
       actions: write
     steps:
       - name: Check out main's script
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/laws-on-current-main.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}

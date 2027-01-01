@@ -11,7 +11,7 @@
  *  6. `diamondJackpotFeed` single-flight + trailing dirty re-read on paid `main` hit `INSERT`
  *  7. Hot-path `{ count: 'exact' }` double-scan eliminations (`AdminDashboardPage`, `playerNotesLibrary`,
  *     `xmttLobbyReads`)
- *  8. Scoped `postgres_changes` filters (`AgentCashoutPanel`, `FlashPoolPage`) & dead `table_seats`
+ *  8. Scoped `postgres_changes` filters (`AgentCashoutPanel`) & dead `table_seats`
  *     WAL binding removal (`GlobalWaitlistListener`)
  *  9. Hidden-tab background poller guards (`TournamentPage`)
  */
@@ -1065,7 +1065,7 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(fx.selectCalls.filter((c) => c.range === null)).toHaveLength(3);
   });
 
-  it('8. Scopes postgres_changes filters in AgentCashoutPanel & FlashPoolPage and removes dead table_seats WAL bindings in GlobalWaitlistListener', () => {
+  it('8. Scopes postgres_changes filters in AgentCashoutPanel and removes dead table_seats WAL bindings in GlobalWaitlistListener', () => {
     const agentSrc = readRepo('src/components/agent/AgentCashoutPanel.tsx');
     expect(agentSrc).toContain('if (!user?.id) return;');
     expect(agentSrc).toContain(
@@ -1076,8 +1076,10 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(agentSrc).toContain('acquiredChannel');
     expect(agentSrc).toContain('removeRegisteredChannel(channelKey, acquiredChannel)');
 
+    // flash_pools has no club_id: the filter this once pinned made the database
+    // refuse the channel (every-live-feed-can-fire.law.test.ts judges the rest).
     const flashSrc = readRepo('src/pages/FlashPoolPage.tsx');
-    expect(flashSrc).toContain('`club_id=eq.${resolvedClubId}`');
+    expect(flashSrc).not.toContain('club_id=eq.');
 
     const waitlistSrc = readRepo('src/components/common/GlobalWaitlistListener.tsx');
     expect(waitlistSrc).not.toContain("table: 'table_seats'");

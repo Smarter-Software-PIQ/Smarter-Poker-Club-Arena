@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   autoWeek,
   campaignAction,
@@ -41,7 +41,7 @@ it('says what the bonus pays and its terms from the campaign own numbers', () =>
     'Up To 250 Promo Chips',
     'First Deposit Only',
     'Claim Before You Cash Out',
-    '4x Play Through',
+    'Cash Out After 4x In Fees',
   ])
     expect(line).toContain(words);
   expect(campaignLine(one({ max_bonus: 100 }))).toContain('Up To 100 ');
@@ -148,7 +148,7 @@ it('opens a page of the club the player is in', () => {
 
 it('says both play through numbers, and only the ones the server sent', () => {
   expect(campaignLine(one({ winnings_play_through: 2 }))).toContain(
-    '4x Play Through, 2x On Winnings'
+    'Cash Out After 4x In Fees, 2x On Winnings'
   );
   expect(campaignLine(one({}))).not.toContain('On Winnings');
   expect(campaignLine(one({ play_through: null, winnings_play_through: null }))).not.toContain(
@@ -193,7 +193,7 @@ it('a reload bonus reads as what it is and texts the host', () => {
   expect(line).not.toContain('First Deposit Only');
   // The text names the player by Poker Alias, never by player number (Dan, 2026-12-25).
   expect(decodeURIComponent(depositTextHref(reload, 'KingFish')!)).toBe(
-    'sms:+17085550100?&body=Hi, I Would Like To Make A Deposit And Get The 10% Weekly Reload Bonus. My Poker Alias Is KingFish On Smarter.Poker.'
+    'sms:+17085550100?body=Hi, I Would Like To Make A Deposit And Get The 10% Weekly Reload Bonus. My Poker Alias Is KingFish On Smarter.Poker.'
   );
   expect(decodeURIComponent(depositTextHref(reload, 'KingFish')!)).not.toMatch(
     /Player \d|I Am Player/
@@ -266,4 +266,16 @@ it('reads requests, results and payouts, and drops what it cannot read', () => {
     normalisePayouts({ payouts: [{ amount: 5, title: 'Drop', paid_at: 'x' }, { amount: 0 }] })
   ).toEqual([{ amount: 5, title: 'Drop', paidAt: 'x' }]);
   expect(normalisePayouts(null)).toEqual([]);
+});
+
+it('addresses an iPhone draft and encodes the entire alias as message text', () => {
+  const c = one({ contact_phone: '+17085550100' });
+  vi.stubGlobal('navigator', { userAgent: 'iPhone' });
+  try {
+    const href = depositTextHref(c, 'A+B & #1')!;
+    expect(href.startsWith('sms:+17085550100&body=')).toBe(true);
+    expect(href).toContain('A%2BB%20%26%20%231');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

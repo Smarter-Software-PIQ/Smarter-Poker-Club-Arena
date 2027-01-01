@@ -448,6 +448,7 @@
     inset 0 -3px #3a444a;
 }
 [data-choice-game='crossing'] .header {
+  --game-scene: url('/assets/diamond-spins/result-crossing.webp');
   background: linear-gradient(175deg, #303a40, #131d23 48%, #10171b);
   border-bottom: 2px solid #437eb9;
 }
@@ -485,14 +486,19 @@
 }
 [data-choice-game='crossing'] .actions > button {
   border: 8px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill / 8px
-    stretch;
-  background: #0b1015;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+
   padding: 4px 8px;
   box-shadow: none;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 [data-choice-game='crossing'] .actions > .primary {
-  border-image-source: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png');
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 
 [data-choice-game='crossing'] .header h1 {
@@ -524,6 +530,7 @@
   }
 }
 [data-choice-game='mines'] .header {
+  --game-scene: url('/assets/diamond-spins/result-mines.webp');
   background: linear-gradient(165deg, #1b2b40, #060c16 65%);
 }
 [data-choice-game='mines'] .header h1 {
@@ -534,8 +541,10 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   border: 8px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png') 26 fill / 8px
-    stretch;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-choice-game='mines'] .metrics {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -549,10 +558,12 @@
 [data-choice-game='mines'] .metrics > div {
   padding: 0.25em;
   border: 5px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill / 5px
-    stretch;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   color: white;
   text-align: center;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 [data-choice-game='mines'] .actions {
   display: flex;
@@ -561,8 +572,10 @@
 [data-choice-game='mines'] .actions button {
   width: min(100%, 20rem);
   border: 8px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png') 26 fill / 8px
-    stretch;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-choice-game='mines'] .bar:not(:has(button)) {
   display: none;
@@ -578,25 +591,33 @@
 }
 
 [data-flight-cabinet] .header {
+  --game-scene: url('/assets/diamond-spins/result-crash.webp');
   border-bottom: 1px solid #91a3b6;
   background: linear-gradient(170deg, #26333d, #121c26 48%, #080e15);
 }
 [data-flight-cabinet] .header h1 {
   padding: 4px 16px;
   border: 6px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png') 26 fill / 6px
-    stretch;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   font-size: clamp(17px, 2.6vw, 24px);
   color: #eef7ff;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-flight-cabinet] .actions > button {
   border: 8px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill / 8px
-    stretch;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   padding: 4px 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 [data-flight-cabinet] .actions > .primary {
-  border-image-source: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png');
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 @media (min-width: 761px) and (min-height: 501px) {
   [data-flight-cabinet] .console {
@@ -640,15 +661,17 @@
   padding: 8px 20px;
   color: white;
   border: 7px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill / 7px
-    stretch;
-  background: #061329;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+
   font:
     700 clamp(20px, 3vw, 30px)/1.05 Rajdhani,
     'Arial Narrow',
     sans-serif;
   letter-spacing: 0.065em;
   text-transform: uppercase;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 [data-flight-cabinet] .header .status:empty {
   display: none;
@@ -727,17 +750,22 @@
   color: white;
   padding: 7px 12px;
   border: 9px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill / 9px
-    stretch;
-  background: #07172b;
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+
   border-radius: 0;
   box-shadow: none;
   text-shadow: 0 1px 2px black;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 [data-flight-cabinet] .actions .primary,
 [data-flight-cabinet] .actions .primary[data-ink],
 [data-choice-game='crossing'] .actions .primary {
-  border-image-source: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png');
+  border-radius: 8px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-flight-cabinet] .actions button:focus-visible {
   outline: 2px solid white;
@@ -808,6 +836,28 @@
   [data-choice-game='crossing'] .console .playfield [data-phase] {
     height: min(540px, max(240px, calc(100dvh - 450px)));
   }
+}
+
+/* Use each cabinet's own scene behind the live title. Plinko supplies its own badge. */
+:is([data-flight-cabinet], [data-choice-game='crossing'], [data-choice-game='mines'])
+  .console
+  > .header {
+  background:
+    linear-gradient(90deg, #03132c22, #03132cb8 45%, #03132c66),
+    #03132c var(--game-scene) center 46% / cover;
+}
+:is([data-flight-cabinet], [data-choice-game='crossing'], [data-choice-game='mines'])
+  .console
+  > .header
+  h1 {
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    linear-gradient(155deg, #144574ed, #03132cf5);
+  text-shadow: 0 2px 3px #000;
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
 }
 
 /* The badge is centered on the game, independently of the right-hand help icon. */

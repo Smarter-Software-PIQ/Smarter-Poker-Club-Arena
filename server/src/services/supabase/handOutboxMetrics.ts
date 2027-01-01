@@ -124,16 +124,18 @@ export class HandOutboxMetrics {
 
   toPrometheus(now: number = Date.now()): string[] {
     const s = this.sample;
-    const staleSeconds =
-      s.sampledAt === 0 ? -1 : Math.max(0, Math.round((now - s.sampledAt) / 1000));
+    const hasSample = s.sampledAt > 0;
+    const staleSeconds = !hasSample ? 86_400 : Math.max(0, Math.round((now - s.sampledAt) / 1000));
     return [
-      '# HELP poker_hand_projection_outbox_depth Rows waiting in hand_projection_outbox; -1 until first sampled.',
+      '# HELP poker_hand_projection_outbox_depth Rows waiting in hand_projection_outbox; omitted until first sampled.',
       '# TYPE poker_hand_projection_outbox_depth gauge',
-      `poker_hand_projection_outbox_depth ${s.depth}`,
+      ...(hasSample ? [`poker_hand_projection_outbox_depth ${s.depth}`] : []),
       '# HELP poker_hand_projection_outbox_oldest_age_seconds Age of the oldest pending outbox row (lowest hand_number); 0 when empty.',
       '# TYPE poker_hand_projection_outbox_oldest_age_seconds gauge',
-      `poker_hand_projection_outbox_oldest_age_seconds ${s.oldestAgeSeconds}`,
-      '# HELP poker_hand_projection_outbox_sample_age_seconds Seconds since the outbox gauges were last refreshed; -1 when never.',
+      ...(hasSample
+        ? [`poker_hand_projection_outbox_oldest_age_seconds ${s.oldestAgeSeconds}`]
+        : []),
+      '# HELP poker_hand_projection_outbox_sample_age_seconds Seconds since the outbox gauges were last refreshed; 86400 when never.',
       '# TYPE poker_hand_projection_outbox_sample_age_seconds gauge',
       `poker_hand_projection_outbox_sample_age_seconds ${staleSeconds}`,
     ];

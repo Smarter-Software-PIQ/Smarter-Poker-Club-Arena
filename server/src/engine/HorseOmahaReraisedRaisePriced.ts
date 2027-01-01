@@ -93,8 +93,12 @@
  * Pure: no I/O, no draw from the brain's random stream.
  */
 import type { Card } from '../types.js';
-import { omahaPreflopPercentile } from './HorseEval.js';
-import { omahaReraisedEquity, omahaReraisedEquityAgainst } from './HorseOmahaReraisedPot.js';
+import {
+  omahaDrawnRankCount,
+  omahaReraisedEquityAgainstDraws,
+  omahaReraisedEquityOfDraws,
+  type OmahaDrawnHand,
+} from './HorseOmahaReraisedPot.js';
 import {
   RERAISE_CALL_DEPTH_HALF,
   RERAISE_CALL_EQUITY_SAMPLES,
@@ -453,16 +457,15 @@ export function omahaReraisedRaisePriced(
   const sum: [number, number, number] = [0, 0, 0];
   const sumSq: [number, number, number] = [0, 0, 0];
   let pct = 0;
-  const equityRange = omahaReraisedEquity(
+  const equityRange = omahaReraisedEquityOfDraws(
     hole,
-    [],
     dead,
     (h) => {
-      pct = omahaPreflopPercentile([...h], false);
+      pct = h.percentile();
       return lo <= 1e-9 || pct >= lo;
     },
     wanted ?? RERAISE_RAISE_EQUITY_SAMPLES,
-    (_opp, result) => {
+    (result) => {
       const band = spot.rates.raise > 0 && pct >= reraiseFrom ? 2 : pct < foldBelow ? 0 : 1;
       n[band]++;
       sum[band] += result;
@@ -727,17 +730,17 @@ export function omahaReraisedRaiseMultiwayPriced(
   const pct = new Array<number>(K + 1).fill(0);
   const pctOf: number[][] = [];
   const scoreOf: number[][] = [];
-  const ranges: ((h: readonly Card[]) => boolean)[] = [
+  const ranges: ((h: OmahaDrawnHand) => boolean)[] = [
     (h) => {
-      pct[0] = omahaPreflopPercentile([...h], false);
+      pct[0] = h.percentile();
       return lo <= 1e-9 || pct[0] >= lo;
     },
-    ...others.map((o, j) => (h: readonly Card[]) => {
-      pct[j + 1] = omahaPreflopPercentile([...h], false);
+    ...others.map((o, j) => (h: OmahaDrawnHand) => {
+      pct[j + 1] = h.percentile();
       return pct[j + 1]! >= o.band[0] && pct[j + 1]! <= o.band[1];
     }),
   ];
-  const drawn = omahaReraisedEquityAgainst(
+  const drawn = omahaReraisedEquityAgainstDraws(
     hole,
     dead,
     ranges,
@@ -1164,6 +1167,14 @@ export const OMAHA_RAISE_RANGE_COMPOSITION: Readonly<
 export const OMAHA_THREE_WAY_SAMPLES_PER_PART = 600;
 export const OMAHA_THREE_WAY_SE_MULTIPLE = 2;
 
+/** One part of the measured range as sampled: its equity (null: too few samples) and the sums behind its error. */
+export interface OmahaSampledPart {
+  e: number | null;
+  n: number;
+  s: number;
+  s2: number;
+}
+
 const rankCount = (h: readonly Card[], r: string): number => h.filter((c) => c.rank === r).length;
 
 /** Hero's equity against the measured range at one raise, its standard error, and the parts. */
@@ -1172,7 +1183,13 @@ export function omahaMeasuredRangeEquity(
   dead: readonly Card[],
   level: number,
   rate: number,
-  samplesPerPart: number = OMAHA_THREE_WAY_SAMPLES_PER_PART
+  samplesPerPart: number = OMAHA_THREE_WAY_SAMPLES_PER_PART,
+  /**
+   * 2026-12-25 (lane sweepC): the parts already sampled for THESE cards in this decision. The aces part and the kings
+   * part do not depend on the raise level (same seed, same test, same samples), and the rest only through its floor, so
+   * one decision samples each once instead of once per level. Absent: every part is sampled; the numbers are the same.
+   */
+  sampled?: Map<string, OmahaSampledPart>
 ): {
   equity: number;
   se: number;
@@ -1186,27 +1203,32 @@ export function omahaMeasuredRangeEquity(
   const sK = c.kings / c.n;
   const sR = Math.max(0, 1 - sA - sK);
   const lo = 1 - omahaReraiserRangeWidth(rate, k);
-  const tests: ((h: readonly Card[]) => boolean)[] = [
-    (h) => rankCount(h, 'A') >= 2,
-    (h) => rankCount(h, 'K') >= 2 && rankCount(h, 'A') < 2,
+  const tests: ((h: OmahaDrawnHand) => boolean)[] = [
+    (h) => omahaDrawnRankCount(h, 14) >= 2,
+    (h) => omahaDrawnRankCount(h, 13) >= 2 && omahaDrawnRankCount(h, 14) < 2,
     (h) =>
-      rankCount(h, 'A') < 2 &&
-      rankCount(h, 'K') < 2 &&
-      (lo <= 1e-9 || omahaPreflopPercentile([...h], false) >= lo),
+      omahaDrawnRankCount(h, 14) < 2 &&
+      omahaDrawnRankCount(h, 13) < 2 &&
+      (lo <= 1e-9 || h.atLeast(lo)),
   ];
   const shares: [number, number, number] = [sA, sK, sR];
   const parts: [number, number, number] = [0, 0, 0];
   let varSampling = 0;
   for (let i = 0; i < 3; i++) {
     if (shares[i] <= 1e-9) continue;
-    let n = 0;
-    let s = 0;
-    let s2 = 0;
-    const e = omahaReraisedEquity(hole, [], dead, tests[i], samplesPerPart, (_o, r) => {
-      n++;
-      s += r;
-      s2 += r * r;
-    });
+    const key = i < 2 ? String(i) : `rest:${lo}`;
+    let part = sampled?.get(key);
+    if (!part) {
+      const p: OmahaSampledPart = { e: null, n: 0, s: 0, s2: 0 };
+      p.e = omahaReraisedEquityOfDraws(hole, dead, tests[i], samplesPerPart, (r) => {
+        p.n++;
+        p.s += r;
+        p.s2 += r * r;
+      });
+      part = p;
+      sampled?.set(key, part);
+    }
+    const { e, n, s, s2 } = part;
     if (e === null || n < 2) return null;
     parts[i] = e;
     varSampling += (shares[i] * shares[i] * Math.max(0, (s2 - (s * s) / n) / (n - 1))) / n;
@@ -1267,7 +1289,8 @@ export function omahaThreeWayPriced(i: OmahaThreeWayInput): OmahaThreeWayReceipt
   const call = Math.min(i.call, i.stack);
   if (!(call > 0.005) || !(i.pot > 0) || !(i.stack > call + 0.005)) return null;
   const k = Math.max(2, i.preflopRaises);
-  const now = omahaMeasuredRangeEquity(i.hole, i.dead, k, p.rate, i.samplesPerPart);
+  const sampled = new Map<string, OmahaSampledPart>();
+  const now = omahaMeasuredRangeEquity(i.hole, i.dead, k, p.rate, i.samplesPerPart, sampled);
   if (!now) return null;
   const m = OMAHA_THREE_WAY_SE_MULTIPLE;
   const width = omahaReraiserRangeWidth(p.rate, k);
@@ -1298,7 +1321,7 @@ export function omahaThreeWayPriced(i: OmahaThreeWayInput): OmahaThreeWayReceipt
     );
     added = raiseTo - i.heroBet;
     if (added > call + 0.005) {
-      cont = omahaMeasuredRangeEquity(i.hole, i.dead, k + 1, p.rate, i.samplesPerPart);
+      cont = omahaMeasuredRangeEquity(i.hole, i.dead, k + 1, p.rate, i.samplesPerPart, sampled);
       const raiserPays = Math.min(Math.max(0, i.raiserStack), Math.max(0, raiseTo - i.raiserBet));
       const potCalled = i.pot + added + raiserPays;
       const behind = Math.max(0, Math.min(i.stack - added, i.raiserStack - raiserPays));
@@ -1308,7 +1331,7 @@ export function omahaThreeWayPriced(i: OmahaThreeWayInput): OmahaThreeWayReceipt
       pCall = canReraise ? i.rates.call : i.rates.call + i.rates.raise;
       pReraise = canReraise ? i.rates.raise : 0;
       if (canReraise)
-        again = omahaMeasuredRangeEquity(i.hole, i.dead, k + 2, p.rate, i.samplesPerPart);
+        again = omahaMeasuredRangeEquity(i.hole, i.dead, k + 2, p.rate, i.samplesPerPart, sampled);
       if (cont && (!canReraise || again)) {
         const value = (eqC: number, eqA: number): number => {
           const whenCalled =

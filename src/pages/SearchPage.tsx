@@ -1,4 +1,7 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { SHARK_CLUB_ID } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
@@ -1068,16 +1071,12 @@ export default function SearchPage() {
                             aria-label={`Open ${club.name}`}
                           >
                             <span className={styles.avatar} data-shape="square">
-                              {club.image_url ? (
-                                <img
-                                  src={sizedStorageUrl(club.image_url, 56)}
-                                  alt=""
-                                  loading="lazy"
-                                  decoding="async"
-                                />
-                              ) : (
-                                <b>{initialsOf(club.name)}</b>
-                              )}
+                              <ClubLogoImage
+                                src={sizedStorageUrl(resolveClubLogoUrl(club.image_url) ?? '', 56)}
+                                loading="lazy"
+                                decoding="async"
+                                fallback={<b>{initialsOf(club.name)}</b>}
+                              />
                             </span>
                             <span className={styles.copy}>
                               <span className={styles.titleRow}>
@@ -1383,7 +1382,10 @@ export default function SearchPage() {
                                 </span>
                               ) : tournament.prize_pool > 0 ? (
                                 <span>
-                                  <strong>{formatCount(tournament.prize_pool)}</strong> Pool
+                                  <strong>
+                                    {formatCount(wholePrizePool(tournament.prize_pool))}
+                                  </strong>{' '}
+                                  Pool
                                 </span>
                               ) : null}
                               <span>

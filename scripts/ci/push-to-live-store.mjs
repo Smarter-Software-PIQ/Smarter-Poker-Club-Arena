@@ -13,7 +13,7 @@
  * to, three times at most.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -54,12 +54,14 @@ export function fetchStore(cwd, { remote = 'origin', depth } = {}) {
   }
   const sha = listed.split(/\s+/)[0];
   if (!SHA.test(sha)) throw new Error('The push-to-live store named a malformed commit.');
+  // In a complete clone --depth would make the whole clone, every worktree of it, shallow.
+  const shallow = git(cwd, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
   git(cwd, [
     'fetch',
     '--quiet',
     '--no-tags',
     '--no-write-fetch-head',
-    ...(depth ? [`--depth=${depth}`] : []),
+    ...(depth && shallow ? [`--depth=${depth}`] : []),
     remote,
     `refs/heads/${STORE_BRANCH}`,
   ]);
@@ -121,5 +123,15 @@ export function pushStore(cwd, commit, { remote = 'origin' } = {}) {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The lines scripts/agent-push.sh wrote on this machine, or '' when it wrote none. */
+export function readPushTimes(cwd) {
+  try {
+    const shared = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    return readFileSync(join(String(shared).trim(), 'agent-push-times.jsonl'), 'utf8');
+  } catch {
+    return '';
   }
 }

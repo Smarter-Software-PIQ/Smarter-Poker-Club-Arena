@@ -27,6 +27,7 @@ import {
   resolveLinkedSupabaseWorkdir,
 } from './holdem-blanket-scoreboard-lib.mjs';
 import { preflopMatrix } from './horse-hand-audit-holdem-eval.mjs';
+import { measurePeople } from './horse-hand-audit-holdem-curves.mjs';
 import {
   CHUNK_HOURS,
   EXIT_FAILED,
@@ -42,13 +43,17 @@ import {
   buildTournamentSql,
   chunks,
   collectNodes,
+  lineOf,
   makeModel,
   measureBluffShares,
   measureFrequencies,
+  measureStakeRake,
   parseHand,
   parseInstant,
+  posGroup,
   resolvePlan,
 } from './horse-hand-audit-holdem-lib.mjs';
+import { CANNOT_BE_TOLD } from './horse-hand-audit-omaha-lib/judge.mjs';
 import {
   buildSummary,
   compareWindows,
@@ -203,7 +208,11 @@ function rowTs(r) {
   return Date.parse(String(h.ts).replace(' ', 'T').replace(/\+00$/, 'Z'));
 }
 
-export function runAudit(raw, plan, { matrix } = {}) {
+/** What each cell of this audit's price was found to be worth (horse-hand-audit-holdem-judge.mjs). */
+export const JUDGE_FILE = join(__dirname, 'horse-hand-audit-holdem-judge.json');
+/** Measured cash action curves by hand strength and hand kind (horse-hand-audit-holdem-curves.mjs). */
+export const CURVES_FILE = join(__dirname, 'horse-hand-audit-holdem-curves.json');
+export function runAudit(raw, plan, { matrix, judge = null, curves = undefined } = {}) {
   const seen = new Set();
   const uniq = raw.hands.filter((r) => {
     const id = (r.hand ?? r).id;
@@ -228,11 +237,20 @@ export function runAudit(raw, plan, { matrix } = {}) {
   const nash = JSON.parse(
     readFileSync(join(__dirname, 'horse-hand-audit-holdem-nash.json'), 'utf8')
   );
+  const rawCurves =
+    curves === null
+      ? null
+      : (curves ?? JSON.parse(readFileSync(CURVES_FILE, 'utf8')));
+  const curveTable = rawCurves ? (rawCurves.table ?? rawCurves) : null;
   const model = makeModel({
     matrix: M,
     freqs: measureFrequencies(parsedAll),
     bluffs: measureBluffShares(parsedAll),
     nash,
+    rake: measureStakeRake(parsedAll),
+    judge: judge ?? JSON.parse(readFileSync(JUDGE_FILE, 'utf8')),
+    curves: curveTable,
+    people: curveTable ? measurePeople(parsedAll, { lineOf, posGroup }) : null,
   });
   const cur = audit(curRaw, { model });
   // The earlier windows are only counted (fold / call / raise / bet per node), not graded: the comparison reads
@@ -273,6 +291,8 @@ export function summaryJson(r) {
       byFormat: s.fmtHands,
       byDay: s.dayHands,
       decisions: s.tierCount,
+      untold: r.cur.exact.filter((x) => x.verdict === CANNOT_BE_TOLD).length,
+      priced: r.cur.exact.length,
     },
     streets: s.streetTable,
     leaks: s.leaksCoarse.slice(0, 40).map((g) => ({ ...g, spots: undefined })),

@@ -381,6 +381,27 @@ describe('the store', () => {
     expect(() => parseStore('{"schema":1}\n')).toThrow(/refused/);
   });
 
+  // Real titles whose 120th character is a space. On 2026-12-28 the measurer refused its own record
+  // of #14863, and every publication after it (runs 52306753414, 52307982755, 52311381107).
+  it.each([
+    'feat(horses): a postflop call priced on the bettor is not folded again (one option, default OFF, not graded), and every later rule is read and guarded',
+    'docs(horses): holdemFlopTurnClosingRaiseCallIsPriced graded 2026-12-28, Evidence MET, with its scored Replay row (stays OFF)',
+    'merge: origin/main df7a5d9156b into the raise-reference option (identity law #14549 is on main; this branch now carries only the option)',
+    'docs(horses): two grades on record (cold-call price NOT MET on determinism beside the knockout head; seat roles NOT MET on prize money), and why the draw chose between two priced owners',
+  ])('admits the record it writes for a title cut on a space: %s', async (title) => {
+    const saved = fixture(14417);
+    const [own] = saved.history.data.repository.object.history.nodes;
+    own.associatedPullRequests.nodes[0].title = title;
+    const { records } = await measure({
+      run: saved.run,
+      storeText: '',
+      read: savedReads(saved).read,
+    });
+    expect(title.startsWith(records[0].title)).toBe(true);
+    expect(records[0].title).toHaveLength(119);
+    expect(parseStore(JSON.stringify(records[0]))).toEqual(records);
+  });
+
   it('appends to the month the change went live, once per pull request', async () => {
     const dec = await record();
     const jan = await record({ pr: 20000, live_at: '2027-01-01T00:00:05Z' });

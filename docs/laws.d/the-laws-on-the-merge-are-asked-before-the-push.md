@@ -1,0 +1,3 @@
+# tests/the-laws-on-the-merge-are-asked-before-the-push.law.test.ts
+
+`node scripts/ci/laws-on-current-main.mjs local [--head <commit>] [--base <commit>]` answers "Laws pass on the merge with current main" on this machine before a push. It chooses, runs and judges the laws with the hosted functions (`sidesOfTheMerge`, `lawsToRun`, `failingLaws`, `judgeMerge`), so on the same two commits it names the law the hosted check names and passes what it passes. The merge is made without a working tree and run in a scratch worktree beside the caller's: the caller's branch, index, uncommitted work and untracked files are never touched. Nothing is fetched, no API is called, no status is written and no token reaches a test.

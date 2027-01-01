@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "file": "HorseSmallProbeValueRaise.ts",
+  "fn": "applySmallProbeValueRaise",
+  "quote": "if (decision.action !== 'call' && decision.action !== 'raise') return decision;",
+  "why": "upgrades or sizes a turn or river response to a <=33% pot probe lead into a priced 65%-80% pot value raise (or flat-call vs super-folder) and never returns a fold"
+}

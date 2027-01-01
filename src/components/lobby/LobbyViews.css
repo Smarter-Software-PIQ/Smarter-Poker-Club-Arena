@@ -1,6 +1,6 @@
 /* Only the routes that choose a lobby design get a membership mast and game rows. */
 .arena-workspace[data-lobby-view] {
-  --lobby-mast: url('./console-art/membership-silver-wolf.webp');
+  --lobby-mast: url('./console-art/membership-midnight-yacht.webp');
   --lobby-font: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
   --lobby-signal: #74dfff;
   --lobby-icon: url('./console-art/cash-bolt.webp');
@@ -10,7 +10,7 @@
   --lobby-mast: url('./console-art/membership-obsidian-spade.webp');
 }
 .arena-workspace[data-lobby-view='detail'] {
-  --lobby-mast: url('./console-art/membership-golden-eagle.webp');
+  --lobby-mast: url('./console-art/membership-violet-diamond.webp');
 }
 .arena-workspace[data-lobby-view][data-arena-surface='lobby-board'] {
   max-width: 1100px;

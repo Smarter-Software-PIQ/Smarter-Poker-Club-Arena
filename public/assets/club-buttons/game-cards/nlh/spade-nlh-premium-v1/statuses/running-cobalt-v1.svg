@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 93" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#164780"/><stop offset="1" stop-color="#06182e"/></linearGradient>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#147dfa"/><stop offset=".52" stop-color="#074eb5"/><stop offset="1" stop-color="#062e77"/></linearGradient>
+  </defs>
+  <rect x="14" y="18" width="199" height="50" rx="25" fill="url(#navy)" stroke="#a3b2be" stroke-width="2" vector-effect="non-scaling-stroke"/>
+  <text x="114" y="51" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="23">RUNNING</text>
+</svg>

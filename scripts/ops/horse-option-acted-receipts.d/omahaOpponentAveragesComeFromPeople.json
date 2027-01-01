@@ -1,0 +1,13 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaOpponentAveragesComeFromPeople (do not edit by hand)",
+  "option": "omahaOpponentAveragesComeFromPeople",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "none_declared",
+    "keys": [],
+    "prefixes": [],
+    "unlessOn": [],
+    "reason": "an input option: omaha_opponent_people_averages_read says a people average was read, never that an action changed; the change is read by the replay of the option off and on"
+  }
+}

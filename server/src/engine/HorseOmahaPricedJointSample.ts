@@ -148,6 +148,23 @@ interface JointPool {
   streamAfter: number;
   /** rank-pair tables by the ranks of the cards added to the board (index 0: none added) */
   tables: Array<Int32Array | undefined>;
+  /** the runouts by how many other players the sample draws (the draws before them depend on it and on nothing else) */
+  runoutsOf: Array<JointRunouts | undefined>;
+}
+
+/**
+ * The runouts of one hand's sample for one field size, kept with the hand's pool (sweepB 2026-12-25, speed): the walks'
+ * starting points, the turn and river of every runout and the Horse's own score on each. They come from the random
+ * stream after the pool, whose first draws are one per walk (2 + 4 per other player), so they depend on the cards and
+ * on that count alone, not on any histogram: the priced multiway bet asks the same ones once per bet size.
+ */
+interface JointRunouts {
+  walks: Float64Array;
+  runouts: number;
+  run1: Int16Array;
+  run2: Int16Array;
+  /** the Horse's score on each runout; -1 where not scored yet */
+  hero: Int32Array;
 }
 
 let lastPool: JointPool | null = null;
@@ -363,7 +380,48 @@ function buildPool(
     membersNo,
     streamAfter: st.a,
     tables,
+    runoutsOf: [],
   };
+}
+
+/** The runouts of a field of `others` players (indices into the unseen list; -1: no card), in the sample's own draws. */
+function runoutsFor(streamAfter: number, others: number, nb: number, m: number): JointRunouts {
+  const st = { a: streamAfter };
+  const rnd = (): number => streamNext(st);
+  const walks = Float64Array.from({ length: 2 + 4 * others }, () => rnd());
+  let runouts: number;
+  let run1: Int16Array;
+  let run2: Int16Array;
+  if (nb === 3) {
+    const circle = Array.from({ length: m }, (_, i) => i);
+    for (let i = m - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [circle[i], circle[j]] = [circle[j], circle[i]];
+    }
+    const half = Math.floor((m - 1) / 2);
+    const R = Math.min(OMAHA_PRICED_JOINT_FLOP_RIVERS[others > 0 ? 1 : 0], half);
+    const start = rnd();
+    runouts = m * R;
+    run1 = new Int16Array(runouts);
+    run2 = new Int16Array(runouts);
+    let w = 0;
+    for (let t = 0; t < m; t++)
+      for (let k = 0; k < R; k++) {
+        run1[w] = circle[t];
+        run2[w] = circle[(t + 1 + (Math.floor(((k + start) * half) / R) % half)) % m];
+        w++;
+      }
+  } else if (nb === 4) {
+    runouts = m;
+    run1 = new Int16Array(m);
+    run2 = new Int16Array(m).fill(-1);
+    for (let r = 0; r < m; r++) run1[r] = r;
+  } else {
+    runouts = 1;
+    run1 = new Int16Array(1).fill(-1);
+    run2 = new Int16Array(1).fill(-1);
+  }
+  return { walks, runouts, run1, run2, hero: new Int32Array(runouts).fill(-1) };
 }
 
 const removedScratch = new Uint8Array(52);
@@ -426,9 +484,6 @@ export function omahaPricedJointRows(
     lastPool = pool;
   }
   const { np, cards, pairs, pairKey, suitCount, members, membersFd, membersNo } = pool;
-  const st = { a: pool.streamAfter };
-  const rnd = (): number => streamNext(st);
-
   // A histogram restricted to bins that have members, as cumulative weights.
   const cumOf = (h: readonly number[], pick: (b: number) => boolean): Float64Array | null => {
     const c = new Float64Array(OMAHA_MEASURED_BINS);
@@ -463,7 +518,8 @@ export function omahaPricedJointRows(
   const fdShare = field.flushDrawByBin && pool.fdSuit >= 0 ? field.flushDrawByBin : null;
 
   const used = new Uint8Array(m);
-  const walks = Array.from({ length: 2 + 4 * others }, () => rnd());
+  const kept = (pool.runoutsOf[others] ??= runoutsFor(pool.streamAfter, others, nb, m));
+  const walks = kept.walks.slice();
   const step = (w: number): number => {
     walks[w] = (walks[w] + WALK_STEPS[w]) % 1;
     return walks[w];
@@ -486,39 +542,7 @@ export function omahaPricedJointRows(
     return -1;
   };
 
-  // Runouts (indices into the unseen list; -1: no card).
-  let runouts: number;
-  let run1: Int16Array;
-  let run2: Int16Array;
-  if (nb === 3) {
-    const circle = Array.from({ length: m }, (_, i) => i);
-    for (let i = m - 1; i > 0; i--) {
-      const j = Math.floor(rnd() * (i + 1));
-      [circle[i], circle[j]] = [circle[j], circle[i]];
-    }
-    const half = Math.floor((m - 1) / 2);
-    const R = Math.min(OMAHA_PRICED_JOINT_FLOP_RIVERS[others > 0 ? 1 : 0], half);
-    const start = rnd();
-    runouts = m * R;
-    run1 = new Int16Array(runouts);
-    run2 = new Int16Array(runouts);
-    let w = 0;
-    for (let t = 0; t < m; t++)
-      for (let k = 0; k < R; k++) {
-        run1[w] = circle[t];
-        run2[w] = circle[(t + 1 + (Math.floor(((k + start) * half) / R) % half)) % m];
-        w++;
-      }
-  } else if (nb === 4) {
-    runouts = m;
-    run1 = new Int16Array(m);
-    run2 = new Int16Array(m).fill(-1);
-    for (let r = 0; r < m; r++) run1[r] = r;
-  } else {
-    runouts = 1;
-    run1 = new Int16Array(1).fill(-1);
-    run2 = new Int16Array(1).fill(-1);
-  }
+  const { runouts, run1, run2, hero: heroAt } = kept;
   const sets =
     nb === 3 ? 3 : nb === 4 ? OMAHA_PRICED_JOINT_TURN_SETS : OMAHA_PRICED_JOINT_RIVER_SETS;
 
@@ -602,7 +626,8 @@ export function omahaPricedJointRows(
     if (c1 >= 0) used[c1] = 1;
     if (c2 >= 0) used[c2] = 1;
     setBoard(c1, c2);
-    const hero = heroScore();
+    let hero = heroAt[r];
+    if (hero < 0) hero = heroAt[r] = heroScore();
     let vw = 0;
     let vn = 0;
     let ow = 0;

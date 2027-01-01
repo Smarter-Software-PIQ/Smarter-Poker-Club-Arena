@@ -1,0 +1,40 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentOpponentAveragesComeFromPeople",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker pooled42 2026-12-25 (owner, 2026-11-26: the stats need to be used against human players, not horses). Default off (read === true). No Limit Hold'em tournaments. The averages a decision reads about a player it does not know (OPPONENT_EXPLOIT_ENVELOPE: 1,000 Horses, no person) are people's for the length of the decision, by table size: no person above a fifth of a cell, clock folds out, a thin cell carried by a broader people cell and never by a Horse's. Every reader of the envelope takes them. The envelope's edges stay measured on Horses, and the presumed-aggressor line does not move. Every opponent alike: no identity input. No database read, no boot work, no random draw.",
+    "since": "2026-12-25",
+    "receipts": [
+      {
+        "key": "holdem_tournament_opponent_people_averages_read",
+        "consumer": "HorseLogic.decideOnPeopleAverages + HorseOpponentPeopleAverages.withPeopleMeans (holdemTournamentOpponentAveragesComeFromPeople)",
+        "note": "default-off holdemTournamentOpponentAveragesComeFromPeople: the decision read at least one opponent average measured on people",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_opponent_people_averages_decided"]
+  },
+  "costLaw": "engine/aStrangerIsGuessedToPlayLikePeople.law.test.ts",
+  "actedReceipts": {
+    "none": "an input option: holdem_tournament_opponent_people_averages_read says a people average was read, never that an action changed; the change is read by the replay of the option off and on"
+  },
+  "league": [
+    {
+      "name": "{variant}_holdem_tournament_opponent_people_averages",
+      "variants": ["nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemTournamentOpponentAveragesComeFromPeople": true
+      },
+      "b": {}
+    }
+  ],
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  }
+}

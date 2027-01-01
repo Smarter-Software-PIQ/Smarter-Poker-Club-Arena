@@ -53,4 +53,4 @@ Machine-read (README.md, "The Replay row").
 
 ## Off Status
 
-- Off status: needs a test. Its cells are, by its own file, ones the record cannot decide. It needs enough recorded re-raises of those classes before any grade.
+- Off status: needs a test. Most of its changes are made with two or more players still in, which the grading instrument cannot price. A multiway preflop pricer was built and tested on 53,699 recorded calls and raises on 2026-12-25 and failed its own test (sweep41/C/multiway/TEST.md, 6e089866270b): no raise cell could be judged. Counted 2026-12-25: 66 recorded re-raises of its classes in 14 days (57 PLO5, 9 PLO4) and 101 changed decisions, 12 of them heads-up against a person.

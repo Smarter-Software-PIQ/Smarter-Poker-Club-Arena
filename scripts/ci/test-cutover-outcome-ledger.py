@@ -203,7 +203,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("github.run_attempt == 1", self.job)
         self.assertIn("scripts/ci/cutover-outcome-ledger.py record", self.job)
         self.assertIn("name: cutover-outcome-ledger", self.job)
-        self.assertNotIn("continue-on-error: true", self.job, "a repeated refusal must fail the run")
+        # The first of two downloads is the one step that may fail (2026-12-26): the next step
+        # asks again. Law: a-required-check-never-waits-on-a-silent-download.
+        rest, first_tries = re.subn(
+            r"\n        continue-on-error: true\n        timeout-minutes: 4\n(?=        uses: actions/checkout@)",
+            "\n", self.job)
+        self.assertEqual(first_tries, 1)
+        self.assertNotIn("continue-on-error", rest, "a repeated refusal must fail the run")
 
     def test_detection_only(self):
         for verb in ("dispatches", "repository_dispatch", "workflow_dispatch", "actions: write", "contents: write"):

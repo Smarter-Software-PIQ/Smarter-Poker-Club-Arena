@@ -14,7 +14,7 @@
 -- exactly like people (CLAUDE.md 10.5). No randomness: every amount derives
 -- from the row number, so the run is the same every time.
 CREATE OR REPLACE FUNCTION pg_temp.u(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT md5(p)::uuid $$;
-ALTER TABLE public.profiles ADD COLUMN is_horse boolean NOT NULL DEFAULT false;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_horse boolean NOT NULL DEFAULT false;
 INSERT INTO public.profiles (id, role, is_horse)
 SELECT pg_temp.u('p' || g), 'player', false FROM generate_series(1, 2000) g
 UNION ALL SELECT pg_temp.u('h' || g), 'player', true FROM generate_series(1, 200) g

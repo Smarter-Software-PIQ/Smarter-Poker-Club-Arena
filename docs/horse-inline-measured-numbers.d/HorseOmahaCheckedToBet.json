@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseOmahaCheckedToBet.ts",
+  "measured": {
+    "OMAHA_CHECKED_TO_CONTINUE_FIT": {
+      "whose": "pooled",
+      "measures": "v2. THE EQUITY AGAINST THE HANDS THAT CONTINUE IS FITTED TOO. Calibrating the check alone would leave the bet's called branch on the model's overconfident equity and lean every value bet upward",
+      "populations": "untested"
+    },
+    "OMAHA_CHECKED_TO_SHOWDOWN_FIT": {
+      "whose": "mixed",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  }
+}

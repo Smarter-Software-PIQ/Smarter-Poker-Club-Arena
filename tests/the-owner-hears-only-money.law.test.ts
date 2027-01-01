@@ -36,17 +36,16 @@ function latest(fn: string): { file: string; body: string } {
     `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${fn.replace(/\./g, '\\.')}\\s*\\(`,
     'i'
   );
-  let found: { file: string; body: string } | undefined;
-  for (const file of files) {
+  for (let i = files.length - 1; i >= 0; i -= 1) {
+    const file = files[i]!;
     const sql = readFileSync(join(DIR, file), 'utf8');
     const m = head.exec(sql);
     if (!m) continue;
     const rest = sql.slice(m.index);
     const end = rest.search(/\$(function|fn)\$;/);
-    found = { file, body: end > 0 ? rest.slice(0, end) : rest };
+    return { file, body: end > 0 ? rest.slice(0, end) : rest };
   }
-  if (!found) throw new Error(`no definition of ${fn}`);
-  return found;
+  throw new Error(`no definition of ${fn}`);
 }
 
 describe('the owner hears only money', () => {
@@ -133,6 +132,19 @@ describe('the owner hears only money', () => {
     expect(body.match(/INSERT INTO public\.push_outbox/g), file).toHaveLength(1);
     expect(body, file).not.toMatch(/notify_mode|max_dm_per_hour|LOOP/);
     expect(rootSql).toContain('summary_date     date PRIMARY KEY');
+  });
+
+  it('every line of the summary says what happened and where, and claims no work nobody is doing', () => {
+    // Dan, 2026-12-25: "TELL ME WHAT THE ISSUE IS, WHAT TABLE OR TOURNAMENT IS EFFECTED".
+    const { file, body } = latest('smarter_private.reliability_owner_money_summary');
+    expect(body, file).toContain('smarter_private.ca_owner_money_incident_line(k.id)');
+    expect(body, file).not.toMatch(/Agents hold every handoff|i\.alertname/);
+    const line = latest('smarter_private.ca_owner_money_incident_line').body;
+    expect(line).toContain('no agent has claimed it');
+    expect(line).toContain('smarter_private.reliability_incident_claims');
+    expect(line).toMatch(
+      /public\.tables[\s\S]*public\.tournaments[\s\S]*public\.clubs[\s\S]*public\.profiles/
+    );
   });
 
   it('the engine cutover cycle note is recorded and never messaged', () => {

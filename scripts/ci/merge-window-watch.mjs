@@ -38,7 +38,7 @@ export const CLOSED = ['verified_fixed', 'historical'];
 export const OPENER_JOB = 'OpenClaw cron ca-migration-merge-window-open (openclaw cron runs --id 471acb81-41ba-43cf-ab5c-5008874e1633)';
 const MINUTE = 60_000;
 const OPEN_TEXT = /^Install window open/;
-const MIGRATION_STATUS = /^(Install window open|Migrations merge|Release controls merge|Outage override)/;
+const MIGRATION_STATUS = /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/;
 // What the keeper writes when it holds one pull request for that pull request's
 // own fault (failedLawHold, migrationIdentityHolds, unseen-function-bodies).
 const OWN_FAULT = /^(Held, a law fails on the merge|Migration (version )?\d{14}\b)|on main redefined it after this branch/;

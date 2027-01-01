@@ -183,6 +183,7 @@ export function TournamentLateRegCallToAction({
      draining: the minute opens when the last hand finishes, so there is no
      honest second to print until the engine stamps it. */
   const addOnStarting = target === null && row?.add_on_available === true;
+  const isAddOnEntry = target?.phase === 'add_on' || addOnStarting;
   const clockLabel =
     target?.phase === 'add_on' ? 'Add-On Ends In' : addOnStarting ? 'Add-On' : 'Reg Closes In';
   const clock =
@@ -201,6 +202,7 @@ export function TournamentLateRegCallToAction({
       type="button"
       className="tournament-entry-holder"
       data-testid="tournament-late-reg-cta"
+      data-entry={isAddOnEntry ? 'addon' : 'registration'}
       onClick={() => {
         // A suspended tab must never navigate on an expired cached clock.
         const now = serverNow();
@@ -218,7 +220,9 @@ export function TournamentLateRegCallToAction({
         </span>
       </span>
       <span className="tournament-entry-holder__face" aria-hidden="true">
-        <span className="tournament-entry-holder__label">Tournament Spectating</span>
+        <span className="tournament-entry-holder__label">
+          {isAddOnEntry ? 'Tournament Add-On' : 'Late Registration'}
+        </span>
         <span className="tournament-entry-holder__title-line">
           <span ref={titleRef} className="tournament-entry-holder__title">
             {title}

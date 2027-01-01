@@ -357,8 +357,10 @@ describe('a new player never receives the button', () => {
     // stands up. It was a FOURTH independent getNextSeat walk over the raw
     // roster, so once new players stopped being button-eligible it could name a
     // different button than the deal used, and horses left on the wrong hand.
+    // Since 2026-12-26 it reads the deal's own big blind (predictBlindSeats),
+    // which the cash big blind anchor decides.
     const settlement = strip(read('src/engine/ServerTableEngineSettlement.ts'));
-    expect(settlement).toMatch(/nextButtonSeat = this\.predictButtonSeat\(players\)/);
+    expect(settlement).toMatch(/nextBbSeat = this\.predictBlindSeats\(players\)\?\.bigBlind/);
   });
 
   it('button eligibility is a CASH rule and never touches tournaments', () => {

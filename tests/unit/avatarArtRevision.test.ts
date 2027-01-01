@@ -23,6 +23,11 @@ describe('the requested artwork matches the shipped size calibration', () => {
     ).toBe(expected);
     expect(getAvatarWithFallback('/avatars/free/chef.webp?art=old', 'seed', 'Name')).toBe(expected);
   });
+  it('maps a member portrait to its full-density table art', () => {
+    expect(getAvatarWithFallback('/avatars/vip/club25_mantis.webp', 'seed', 'Name')).toBe(
+      `https://smarter.poker/avatars/table/vip_club25_mantis@2x.webp?art=${AVATAR_ART_REVISION}`
+    );
+  });
   it('leaves custom art and inline fallbacks unchanged', () => {
     for (const input of [
       'data:image/svg+xml,test',

@@ -81,6 +81,12 @@
   margin: 0;
   padding-left: 18px;
 }
+.chip-review__other-link {
+  margin-left: 8px;
+  color: #74dfff;
+  text-decoration: underline;
+  font-weight: 600;
+}
 .arena-workspace.chip-review .chip-review__keys {
   margin-top: 14px;
 }

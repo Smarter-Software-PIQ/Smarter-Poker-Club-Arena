@@ -40,6 +40,7 @@ MIGRATIONS = ROOT / 'supabase/migrations'
 CUTOVER = MIGRATIONS / '20261109024836_a_missed_engine_cutover_and_a_failing_lobby_close_page_the_o.sql'
 INSTALL_WATCH = MIGRATIONS / '20261109182123_a_merged_migration_still_uninstalled_after_an_hour_pages_the.sql'
 MIGRATION = MIGRATIONS / '20261119234116_the_3_am_check_says_whether_the_4_am_cutover_will_ship.sql'
+WALK_FIX = MIGRATIONS / '20261226144000_cutover_readiness_walks_past_late_night_bursts.sql'
 PREIMAGES = json.loads((ROOT / 'scripts/ci/fixtures/engine-cutover-preimages.json').read_text())
 REPO = 'https://api.github.com/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
 TITLE = '4 AM Engine Update At Risk'
@@ -329,6 +330,105 @@ def main():
         assert sql("SELECT schedule FROM cron.job WHERE jobname = 'ca-cutover-readiness-watch-3am'") == '0,15,25 8,9 * * *'
         assert sql("SELECT count(*) FROM mock_http_calls WHERE uri NOT LIKE 'https://engine.smarter.poker/health' AND uri NOT LIKE 'https://api.github.com/%'") == '0'
         ok('the schedule is registered, and the watch reads only GitHub and engine /health')
+
+        # ---- 20261226144000 (alert 464107): walking past late-night server merge bursts.
+        # Before the fix, per_page=4 misses a certified build at position 5 (and O6 baseline at 7).
+        S1, S2, S3, S4 = 'a1' * 20, 'a2' * 20, 'a3' * 20, 'a4' * 20
+        S5, S6, S7 = 'b5' * 20, 'b6' * 20, 'b7' * 20
+        next_night()
+        world(
+            base_statuses=[status(BASE, 'pending', '2026-12-26T05:27:41Z')],
+            newer=[
+                (S1, [status(S1, 'pending', '2026-12-26T08:38:15Z')], []),
+                (S2, [], []),
+                (S3, [], []),
+                (S4, [], []),
+            ],
+        )
+        r = watch('2026-12-26 09:00:00Z')
+        assert r['state'] == 'not_ready' and '4 newer build(s) checked' in json.dumps(r['reasons']), r
+        ok('before 20261226144000, 4 newer uncertified commits hide a certified 5th commit and falsely page not_ready')
+
+        # Install 20261226144000 twice idempotently and verify live proof.
+        for _ in (1, 2):
+            r_fix = psql(['-f', str(WALK_FIX)])
+            assert r_fix.returncode == 0, r_fix.stderr
+        walk_proof = re.search(r'^-- @live-proof: (.+)$', WALK_FIX.read_text(), re.M).group(1)
+        assert sql(f'SELECT {walk_proof}') == 't', '20261226144000 live proof must hold after install'
+        ok('20261226144000 amends fn_ca_cutover_readiness_watch twice idempotently and its live proof holds')
+
+        def watch_burst(at, dry=False):
+            before = calls()
+            res = json.loads(sql(f"SELECT public.fn_ca_cutover_readiness_watch('{at}'::timestamptz, {str(dry).lower()})"))
+            res['_calls'] = calls() - before
+            return res
+
+        def world30(*, serving=SERVING, compare='ahead', base_statuses=(), files=(), newer=(), health=None):
+            world(serving=serving, compare=compare, base_statuses=base_statuses, files=files, newer=newer, health=health)
+            mock(f'{REPO}/commits?sha=main&path=server&per_page=30&since=%',
+                 [{'sha': s, 'commit': {'committer': {'date': '2026-12-26T06:00:00Z'}}} for s, _, _ in newer])
+
+        # Exact Dec 26 7-commit burst: 5th (S5) and 7th (S7) are certified after freeze -> ready with S5!
+        world30(
+            base_statuses=[status(BASE, 'pending', '2026-12-26T05:27:41Z')],
+            newer=[
+                (S1, [status(S1, 'pending', '2026-12-26T08:38:15Z')], []),
+                (S2, [], []),
+                (S3, [], []),
+                (S4, [], []),
+                (S5, [status(S5, 'success', '2026-12-26T06:54:26Z')], []),
+                (S6, [], []),
+                (S7, [status(S7, 'success', '2026-12-26T08:36:56Z')], []),
+            ],
+        )
+        r = watch_burst('2026-12-26 09:15:00Z')
+        assert r['state'] == 'ready' and r['candidate'] == S5[:8] and alerts() == 0, r
+        ok('after 20261226144000, the 7-commit burst finds the certified 5th commit and resolves the alert')
+
+        # If 5th commit has an uninstalled migration, it keeps walking and finds the 7th certified commit!
+        next_night()
+        world30(
+            base_statuses=[status(BASE, 'pending', '2026-12-27T05:27:41Z')],
+            newer=[
+                (S1, [], []),
+                (S2, [], []),
+                (S3, [], []),
+                (S4, [], []),
+                (S5, [status(S5, 'success', '2026-12-27T06:54:26Z')], [mig('20261227010000')]),
+                (S6, [], []),
+                (S7, [status(S7, 'success', '2026-12-27T08:36:56Z')], []),
+            ],
+        )
+        r = watch_burst('2026-12-27 09:00:00Z')
+        assert r['state'] == 'ready' and r['candidate'] == S7[:8], r
+        ok('when the 5th certified commit carries an uninstalled migration, the walk continues to the 7th certified commit')
+
+        # A commit whose newest status is failure after an earlier success is NOT accepted.
+        next_night()
+        world30(
+            base_statuses=[
+                status(BASE, 'failure', '2026-12-28T08:00:00Z'),
+                status(BASE, 'success', '2026-12-28T07:00:00Z'),
+            ],
+            newer=[],
+        )
+        r = watch_burst('2026-12-28 09:00:00Z')
+        assert r['state'] == 'not_ready' and r['candidate'] is None, r
+        ok('a commit whose newest certificate is failure after an earlier success is rejected')
+
+        # The walk stops upon reaching v_serving and does not inspect commits at/behind serving.
+        next_night()
+        world30(
+            base_statuses=[status(BASE, 'success', '2026-12-29T07:00:00Z')],
+            newer=[
+                (S1, [], []),
+                (SERVING, [status(SERVING, 'success', '2026-12-29T06:30:00Z')], []),
+                (S5, [status(S5, 'success', '2026-12-29T06:00:00Z')], []),
+            ],
+        )
+        r = watch_burst('2026-12-29 09:00:00Z')
+        assert r['state'] == 'not_ready' and r['candidate'] is None, r
+        ok('the walk stops at v_serving and never selects the already-serving build')
     finally:
         subprocess.run([pg_bin('pg_ctl'), '-D', str(data), '-m', 'immediate', 'stop'], capture_output=True)
         shutil.rmtree(scratch, ignore_errors=True)

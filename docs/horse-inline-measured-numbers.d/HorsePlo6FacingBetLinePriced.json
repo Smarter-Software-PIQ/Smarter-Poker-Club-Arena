@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorsePlo6FacingBetLinePriced.ts",
+  "assumed": {
+    "PLO6_LINE_PRICED_TURN_OOP_REALIZATION": "Turn equity realization out of position with chips behind (unmeasured)."
+  }
+}

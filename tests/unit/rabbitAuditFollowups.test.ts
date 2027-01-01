@@ -10,7 +10,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { CardPresentationEngine } from '../../src/presentation/cardPresentation/CardPresentationEngine';
 import { CARD_PRESENTATION_PROFILES } from '../../src/presentation/cardPresentation/profiles';
-import { ALL_IN_SQUEEZE_CEILING_MS } from '../../src/config/handCompletionSpec';
+import { ALL_IN_SQUEEZE_CEILING_MS, HAND_COMPLETION } from '../../src/config/handCompletionSpec';
 import { DEFAULT_USER_TABLE_SETTINGS } from '../../src/hooks/useUserTableSettings';
 import type {
   CommunityCardDealPresentation,
@@ -73,25 +73,22 @@ describe('a server-paced reveal never runs slower than the stopwatch', () => {
     // BEFORE OR DURING)". The engine paces the run-out on a fixed wall clock
     // and cannot know this client's animation speed.
     //
-    // VIP ALL-IN SQUEEZE 2026-09-05: the stopwatch this profile answers to
-    // moved. The card is now the PLAYER'S to open and may legitimately still
-    // be face down when the equity gate opens (the page holds the displayed
-    // equity for that viewer - tests/unit/vipAllInSqueeze.test.ts). What must
-    // still be true at every speed is that the snap is OVER by the ceiling,
-    // which is sized so the next street or the pot never lands on a card
-    // still turning.
-    //
+    // The river has its own budget. Even the slowest flip must finish before final equity.
     // Asked of the engine's own phase clock rather than of durationMs, which
     // carries a deliberate 100ms mount margin on top of the animation.
-    for (const speed of [0.5, 1, 1.5, 3]) {
+    for (const speed of [0.25, 0.5, 1, 1.5, 3]) {
       const e = engineAt(speed);
       const started = now;
       const r = e.presentCard(river, allInInput);
       expect(r.status).toBe('started');
-      now = started + ALL_IN_SQUEEZE_CEILING_MS;
+      now = started + ALL_IN_SQUEEZE_CEILING_MS - 1;
+      expect(e.phaseAt(r.key)).toBe('hold');
+      now += 1;
+      expect(e.phaseAt(r.key)).toBe('squeeze');
+      now = started + HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS - 100;
       expect(
         e.phaseAt(r.key),
-        `at animation speed ${speed} the card must be face up by the ceiling`
+        `at animation speed ${speed} the card must be face up 100ms before showdown`
       ).toMatch(/^(settle|complete)$/);
       e.dispose();
     }

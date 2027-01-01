@@ -17,7 +17,10 @@
  * pane mounts (TransactionHistory, ChipStatement, the Diamond Arena statement
  * and the flow panel) are their own surfaces and stand in as named markers.
  * The snapshots were recorded against the old page on main a3873e77f and are
- * unchanged by the pass.
+ * unchanged by the pass. The Send pane's recipient became a search field on
+ * 2027-01-01 (Dan); only that control moved in them. The same day the friends
+ * stopped being read until something is typed, so the no-friends and failed
+ * states are pinned after a letter.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -39,6 +42,7 @@ const fx = vi.hoisted(() => ({
   lifetime: vi.fn(),
   friends: [] as unknown[],
   friendsFail: false,
+  reads: [] as { table: string; only?: string[] }[],
 }));
 
 vi.mock('@/hooks/useAuthUser', () => ({
@@ -115,11 +119,16 @@ vi.mock('@/utils/resolvePageClubId', () => ({ resolvePageClubId: async () => nul
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     from: (table: string) => {
+      const read: { table: string; only?: string[] } = { table };
+      fx.reads.push(read);
       const chain: any = {
         select: () => chain,
         eq: () => chain,
         order: () => chain,
-        in: () => chain,
+        in: (_column: string, only: string[]) => {
+          read.only = only;
+          return chain;
+        },
         or: () => chain,
         limit: () => chain,
         range: () => chain,
@@ -277,6 +286,13 @@ async function mount(tab?: string) {
   return view;
 }
 
+async function typeRecipient(value: string) {
+  fireEvent.change(screen.getByLabelText('Recipient', { selector: 'input' }), {
+    target: { value },
+  });
+  await flush();
+}
+
 /** Every element a test, a screen reader or an e2e spec can name. */
 function regions(root: HTMLElement): string[] {
   return [
@@ -348,6 +364,7 @@ beforeEach(() => {
   fx.lifetime.mockResolvedValue({ lifetimeEarned: 9876, lifetimeSpent: 8676 });
   fx.friends = [{ id: FRIEND, poker_alias: 'River Rat' }];
   fx.friendsFail = false;
+  fx.reads = [];
   // The figures count up unless the player asked for reduced motion; the pin
   // reads the settled figure.
   vi.stubGlobal(
@@ -458,7 +475,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "article||Business Wallet: 40,000.50 Available, 0 Locked, 40,000.50 Total|||",
           "dl|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules When Your Chips Unlock Diamonds Seats, VIP, Perks And Gifts 1,200 Diamonds On Hand Sendable 1,000 In The Arena 80 Buy Diamonds Return To The Diamond Arena 200 Bought Recently Are Held Until The Refund Window Closes And Cannot Be Sent. Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 1,234,567.89 Balance Available 1,234,167.89 Locked 400 Promo Wallet Bonuses And Rewards 25.25 Balance Available 25.25 Locked 0 Agent Wallet Commissions And Settlements 40,000.50 Balance Available 40,000.50 Locked 0",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules Play Now, Cash Out Later Diamonds Seats, VIP, Perks And Gifts 1,200 Diamonds On Hand Sendable 1,000 In The Arena 80 Buy Diamonds Return To The Diamond Arena 200 Bought Recently Are Held Until The Refund Window Closes And Cannot Be Sent. Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 1,234,567.89 Balance Available 1,234,167.89 Locked 400 Promo Wallet Bonuses And Rewards 25.25 Balance Available 25.25 Locked 0 Agent Wallet Commissions And Settlements 40,000.50 Balance Available 40,000.50 Locked 0",
       }
     `);
   });
@@ -540,7 +557,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "article||Business Wallet: 0 Available, 0 Locked, 0 Total|||",
           "dl|||||",
         ],
-        "text": "All Wallets Combined 0.00 Playable Now 0.00 Diamonds 0 Wallet Ledger Offline Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules When Your Chips Unlock Diamonds Seats, VIP, Perks And Gifts 0 Diamonds On Hand Sendable Unavailable In The Arena Unavailable Buy Diamonds Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 0 Balance Available 0 Locked 0 Promo Wallet Bonuses And Rewards 0 Balance Available 0 Locked 0 Agent Wallet Commissions And Settlements 0 Balance Available 0 Locked 0",
+        "text": "All Wallets Combined 0.00 Playable Now 0.00 Diamonds 0 Wallet Ledger Offline Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules Play Now, Cash Out Later Diamonds Seats, VIP, Perks And Gifts 0 Diamonds On Hand Sendable Unavailable In The Arena Unavailable Buy Diamonds Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 0 Balance Available 0 Locked 0 Promo Wallet Bonuses And Rewards 0 Balance Available 0 Locked 0 Agent Wallet Commissions And Settlements 0 Balance Available 0 Locked 0",
       }
     `);
   });
@@ -577,7 +594,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|Choose A FriendPlayer =",
+            "input| =",
             "input| =",
             "button|Send Diamonds (disabled)",
             "button|Open Club Cashier",
@@ -607,6 +624,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "section|||||",
           "h3|||||",
@@ -616,7 +634,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "time|||||",
           "time|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Manage Club Chips Open Club Cashier Diamonds You Have Sent Gift Sent Sent To Player - 1,000 Nov 21 Gift Refund Sent To Player + 40 Nov 18",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Manage Club Chips Open Club Cashier Diamonds You Have Sent Gift Sent Sent To Player - 1,000 Nov 21 Gift Refund Sent To Player + 40 Nov 18",
       }
     `);
   });
@@ -625,6 +643,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
     fx.friends = [];
     fx.ledger = { in: ledger([]), out: ledger([]) };
     const { container } = await mount('Send');
+    await typeRecipient('p');
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "money": {
@@ -653,7 +672,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|No Accepted Friends Yet = (disabled)",
+            "input| =p",
             "input| =",
             "button|Send Diamonds (disabled)",
             "button|Friends Page",
@@ -684,13 +703,14 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "section|||||",
           "h3|||||",
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient No Accepted Friends Yet Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Add Friends From The Friends Page To Send Them Diamonds. Manage Club Chips Open Club Cashier Diamonds You Have Sent You Have Not Sent Any Diamonds Yet. Pick A Friend Above.",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Add Friends From The Friends Page To Send Them Diamonds. Manage Club Chips Open Club Cashier Diamonds You Have Sent You Have Not Sent Any Diamonds Yet. Pick A Friend Above.",
       }
     `);
   });
@@ -699,6 +719,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
     fx.friendsFail = true;
     fx.ledger = { in: ledger([]), out: ledger([], { error: true }) };
     const { container } = await mount('Send');
+    await typeRecipient('p');
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "money": {
@@ -727,7 +748,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|Could Not Load Friends = (disabled)",
+            "input| =p",
             "input| =",
             "button|Send Diamonds (disabled)",
             "button|Retry",
@@ -759,6 +780,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "p|alert||||",
           "section|||||",
@@ -767,7 +789,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "h3|||||",
           "div|alert||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Could Not Load Friends Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Your Friend List Could Not Be Loaded. Retry Manage Club Chips Open Club Cashier Diamonds You Have Sent Could Not Load Your Sends. Retry",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Send Diamonds Your Friend List Could Not Be Loaded. Retry Manage Club Chips Open Club Cashier Diamonds You Have Sent Could Not Load Your Sends. Retry",
       }
     `);
   });
@@ -777,7 +799,8 @@ describe('the Wallet prints the same figures, words and controls', () => {
     fx.confirm.mockResolvedValue(true);
     fx.transfer.mockImplementation(() => new Promise(() => {}));
     const { container } = await mount('Send');
-    fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: FRIEND } });
+    await typeRecipient('pl');
+    fireEvent.click(screen.getByRole('option', { name: 'Player' }));
     fireEvent.change(screen.getByLabelText('Amount (Diamonds)'), { target: { value: '5' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' })));
     await flush();
@@ -809,7 +832,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
-            "select|Choose A FriendPlayer =33333333-3333-4333-8333-333333333333",
+            "input| =Player",
             "input| =5",
             "button|Sending... (disabled)",
             "button|Open Club Cashier",
@@ -839,13 +862,14 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "section|||||",
           "h3|||||",
           "label|||||",
+          "input|combobox||||",
           "label|||||",
           "section|||||",
           "h3|||||",
           "section|||||",
           "h3|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Choose A Friend Player Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Sending... Manage Club Chips Open Club Cashier Diamonds You Have Sent Loading Your Sends...",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Send Diamonds To A Friend Gifts Cannot Be Reversed. Recipient Amount (Diamonds) Sendable: 1,000 Diamonds . 200 Bought Recently Are Held Until The Refund Window Closes Sending... Manage Club Chips Open Club Cashier Diamonds You Have Sent Loading Your Sends...",
       }
     `);
   });
@@ -1401,3 +1425,57 @@ vi.mock('../../src/components/member-rewards/memberRewards', async (importOrigin
   ...(await importOriginal<typeof import('../../src/components/member-rewards/memberRewards')>()),
   rewardsRpc: vi.fn(async () => ({ program: 'legacy' })),
 }));
+
+/* Dan, 2027-01-01: "diamond wallet should not 'load all friends' to start the
+   page off, it should just have the search bar and only load when something is
+   typed." */
+describe('the friend list is read only when something is typed', () => {
+  const friendReads = () => fx.reads.filter((r) => r.table === 'friendships');
+
+  it.each(['Send', 'Receive'])(
+    'opening %s names its gifts and reads no whole list',
+    async (tab) => {
+      await mount(tab);
+      expect(friendReads().length).toBeGreaterThan(0);
+      for (const read of friendReads()) expect(read.only).toEqual([FRIEND]);
+    }
+  );
+
+  it('opening Send with no gifts reads no friend at all, and the bar is ready', async () => {
+    fx.ledger = { in: ledger([]), out: ledger([]) };
+    await mount('Send');
+    expect(friendReads()).toEqual([]);
+    const field = screen.getByLabelText('Recipient', { selector: 'input' }) as HTMLInputElement;
+    expect(field.disabled).toBe(false);
+    expect(field.placeholder).toBe('Type 2 Letters To Find A Friend');
+  });
+
+  it('typing reads the list once, both directions, and suggests from it', async () => {
+    fx.ledger = { in: ledger([]), out: ledger([]) };
+    await mount('Send');
+    await typeRecipient('p');
+    expect(friendReads()).toHaveLength(2);
+    await typeRecipient('pl');
+    await typeRecipient('pla');
+    expect(friendReads()).toHaveLength(2);
+    expect(screen.getByRole('option', { name: 'Player' })).toBeTruthy();
+  });
+
+  it('a failed read keeps what was typed and Retry reads again', async () => {
+    fx.ledger = { in: ledger([]), out: ledger([]) };
+    fx.friendsFail = true;
+    await mount('Send');
+    await typeRecipient('pl');
+    await typeRecipient('pla');
+    expect(friendReads()).toHaveLength(2);
+    expect(screen.queryByText('Finding Friends...')).toBeNull();
+    fx.friendsFail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await flush();
+    expect(
+      (screen.getByLabelText('Recipient', { selector: 'input' }) as HTMLInputElement).value
+    ).toBe('pla');
+    fireEvent.focus(screen.getByLabelText('Recipient', { selector: 'input' }));
+    expect(screen.getByRole('option', { name: 'Player' })).toBeTruthy();
+  });
+});

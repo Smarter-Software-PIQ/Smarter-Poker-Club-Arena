@@ -90,13 +90,21 @@ A randomised split trial of one option (`server/src/engine/HorseOptionTrial.ts`,
 `fn_ca_horse_option_trial_effective()` and delivered on its own worker message. It is never written into
 `ca_horse_style_switch`: a state an older build does not support voids that build's whole option set.
 
+- A trial is for catching HARM (2026-12-25). It never claims a gain and never passes an option.
 - Only the PLO-OWNER lead writes one, in two database calls: `fn_ca_horse_option_trial_record_admission(option, game,
-path, <whole authority file>, actor)` (the file states "TRIAL ADMITTED for <game> bars <sha256>" and a
-  "## Trial admission" section with E1..E6 PASS, E7, Replaces, Declared changes), then within 2 hours
-  `fn_ca_horse_option_trial_set(option, game, share_bp, days, bars_sha256, code_version, harm_z, min_changed,
-chip_cap, actor)`. Caps: 1..2000 bp ON, 1..21 days, one running trial, the option's switch row `off`.
+path, <whole authority file>, actor)` (the file states "HARM TRIAL ADMITTED for <game> question <sha256>" and a
+  "## Harm trial admission" section; the sha256 is that of the section's own text, so no term can change after it was
+  hashed), then within 2 hours `fn_ca_horse_option_trial_set(option, game, question_sha256, code_version, actor)`, which
+  takes every term from the admission. Direction `turn_on` needs the switch row `off`, `turn_off` needs it `on`. Caps:
+  1..2000 bp and 1..21 days; 5000 bp and 42 days only with "- Extended caps: APPROVED" in the admission; one running
+  trial.
 - Anyone stops one at any time: `fn_ca_horse_option_trial_stop(trial_id, reason, actor)`. The database also stops it
-  by itself (expiry, harm, broken split, chip cap, three tripped workers).
-- The result is read with `node scripts/ops/horse-trial-report.mjs`, which prints no efficacy before the horizon.
-- A trial never changes a switch row and never turns an option on. A MET result replaces only the bars its admission
-  names; the on write still needs the authority file to say "Evidence MET" and the usual records PR.
+  by itself (harm, the cost cap, expiry, the planned sample, a broken split, three workers tripped within a day, a switched
+  option, a harm check that fails three times running).
+- Each check stands alone: one that raises or runs into the statement timeout is written on the trial row and the next
+  ones still run. PostgreSQL's statement timeout fires once a call, so a check that runs AFTER a timed-out one is not
+  separately bounded; it is bounded only by how little it reads (one trial's receipts, 20 minutes of counters).
+- The result is read with `node scripts/ops/horse-trial-report.mjs`, which prints no estimate while the trial runs and
+  answers only STOPPED FOR HARM, NO HARM SEEN (with the smallest harm the trial could have seen), STOPPED BY COST or NO
+  ANSWER. Its receipts are deleted 180 days after it ended.
+- A trial never changes a switch row and never turns an option on or off. The on write still needs the authority file to say "Evidence MET" and the usual records PR.

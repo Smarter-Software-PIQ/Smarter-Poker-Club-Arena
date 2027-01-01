@@ -38,10 +38,40 @@ export const CLUB_FINANCE_ROLES: ReadonlySet<string> = new Set([
 ]);
 const CLUB_CONTROL_ROLES = new Set(['owner', 'co_owner', 'admin']);
 
+/**
+ * WHO SEES DATA, AND AS WHAT (Dan 2026-12-24). Mirrors fn_ca_club_data_scope:
+ * owner, co-owner and admin (and platform staff) read the whole club as
+ * "Club Data"; super agents, agents and sub agents read themselves and their
+ * downline as "Agent Data"; every other role has no Data door. The database
+ * answer (useClubDataScope) overrides this once it lands; this mirror only
+ * shapes navigation before it does. tests/data-access-is-one-answer.law.test.ts
+ * fails when this drifts from the SQL.
+ */
+export const CLUB_DATA_CLUB_ROLES: ReadonlySet<string> = new Set(['owner', 'co_owner', 'admin']);
+export const CLUB_DATA_DOWNLINE_ROLES: ReadonlySet<string> = new Set([
+  'super_agent',
+  'agent',
+  'sub_agent',
+]);
+export type ClubDataDoorScope = 'club' | 'downline' | null;
+
+export function clubDataScopeForRole(
+  clubRole: string | null | undefined,
+  isPlatformStaff = false
+): ClubDataDoorScope {
+  const role = clubRole || '';
+  if (isPlatformStaff || CLUB_DATA_CLUB_ROLES.has(role)) return 'club';
+  if (CLUB_DATA_DOWNLINE_ROLES.has(role)) return 'downline';
+  return null;
+}
+
 export interface ClubNavigationCapabilities {
   isClubStaff: boolean;
   canViewFinance: boolean;
   canControlClub: boolean;
+  /** Data door: 'club' (Club Data), 'downline' (Agent Data) or none. Optional
+   *  so hand-built capability objects keep the role-based behaviour. */
+  dataScope?: ClubDataDoorScope;
 }
 
 /**
@@ -62,6 +92,7 @@ export function getClubNavigationCapabilities(
     isClubStaff: isPlatformStaff || CLUB_STAFF_ROLES.has(role),
     canViewFinance: isPlatformStaff || CLUB_FINANCE_ROLES.has(role),
     canControlClub: isPlatformStaff || CLUB_CONTROL_ROLES.has(role),
+    dataScope: clubDataScopeForRole(role, isPlatformStaff),
   };
 }
 
@@ -346,6 +377,19 @@ export function getClubArenaNavigation({
       });
     }
 
+    /* Owner order 2026-12-30: the people who run a club open Live Tournament
+       Health from their own club menu. Platform staff already have this door
+       under Platform Operations, so it is never listed twice. The page has no
+       role check of its own: the database returns only the tournaments of the
+       clubs the caller runs, so the path carries no club. */
+    if (!isPlatformStaff && CLUB_CONTROL_ROLES.has(clubRole || '')) {
+      operationItems.push({
+        label: 'Tournament Health',
+        path: '/tournament-health',
+        description: 'Every Running Tournament In Your Clubs, And Whether Its Tables Are Dealing',
+      });
+    }
+
     groups.push({
       label: 'Club Operations',
       items: operationItems,
@@ -362,6 +406,11 @@ export function getClubArenaNavigation({
           description: 'Platform And Club Operations',
         },
         {
+          label: 'Platform Analytics',
+          path: '/analytics',
+          description: 'New Club Progress, Hands, Rake, And Diamonds',
+        },
+        {
           label: 'House Ads',
           path: '/house-ads',
           description: 'Platform Campaign Controls',
@@ -370,6 +419,16 @@ export function getClubArenaNavigation({
           label: 'Commerce Desk',
           path: '/commerce-desk',
           description: 'Diamond Refunds, Catalog Prices, And Comparison Evidence',
+        },
+        {
+          label: 'Money Freeze',
+          path: '/money-freeze',
+          description: 'What Stopped Chip Moves, And The Owner Unfreeze',
+        },
+        {
+          label: 'Tournament Health',
+          path: '/tournament-health',
+          description: 'Every Running Tournament, And Whether Its Tables Are Dealing',
         },
       ],
     });

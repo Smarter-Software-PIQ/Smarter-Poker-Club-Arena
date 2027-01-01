@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorsePlo6StrategyCalibration.ts",
+  "rules": {
+    "CONSTANTS": "the PLO6 switchboard of option constants, each defined and explained where its rule lives"
+  }
+}

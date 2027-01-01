@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseHoldemTournamentShortHanded.ts",
+  "measured": {
+    "HU_OPEN_RAISE_SHARE": {
+      "whose": "pooled",
+      "measures": "The heads-up small blind's measured first-in non-all-in raise share by effective depth (big blinds), each player counted once (the mean of every player's own share, players with 3 or more opportunitie",
+      "populations": "untested"
+    }
+  }
+}

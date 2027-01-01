@@ -18,7 +18,7 @@
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 50%;
-  color: #ffd700;
+  color: #86daff;
   font:
     800 clamp(22px, 5cqi, 40px) / 1 'Arial Narrow',
     Arial,
@@ -167,7 +167,7 @@
   text-align: center;
 }
 .rankTop {
-  color: #ffd700;
+  color: #86daff;
   font-size: 18px;
 }
 .playerAvatar {
@@ -226,7 +226,7 @@
 }
 .roleTag {
   margin-left: 6px;
-  color: #ffd700;
+  color: #86daff;
   font-size: 10px;
   letter-spacing: 0.04em;
 }
@@ -279,7 +279,7 @@
   margin-inline: auto;
 }
 .chat {
-  padding: 0 0 80px;
+  padding: 0;
 }
 
 .dashboard select:focus-visible,

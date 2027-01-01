@@ -20,7 +20,12 @@ import {
   recordOverlayCoverPool,
   resetOverlayCalls,
 } from './horseOverlayCover.js';
-import { HORSE_MAX_REBUYS, horseAddOnRateFor, horseRebuyAllowance } from './FreeBuy.js';
+import {
+  HORSE_ADDON_PARTICIPATION_RATE,
+  HORSE_MAX_REBUYS,
+  horseAddOnRateFor,
+  horseRebuyAllowance,
+} from './FreeBuy.js';
 import {
   HORSE_TOURNAMENT_REBUY_SHARE,
   horseTournamentRebuyShareFor,
@@ -45,13 +50,13 @@ describe('a short guarantee is covered from every source', () => {
     expect(guaranteeShortNow(null)).toBe(false);
   });
 
-  it('every eligible bust rebuys and every horse adds on while the event is short', () => {
+  it('every eligible bust rebuys while the event is short, and a paid event still sends only 80% to the add-on', () => {
     const row = { id: EVENT, buy_in_amount: 31.5 };
     expect(horseTournamentRebuyShareFor(row)).toBe(HORSE_TOURNAMENT_REBUY_SHARE);
-    // Owner October 25: every seated, funded horse adds on outside a Midway
-    // Free Buy, short or not. A Midway Free Buy (90%, owner November 4) is the
-    // event whose add-on rate a short guarantee still lifts.
-    expect(horseAddOnRateFor(row)).toBe(1);
+    // Owner December 26: 80% of the horses add on (90% in a Midway Free Buy,
+    // owner November 4). A short guarantee lifts the Free Buy only: "ONLY 80%"
+    // holds in a paid event, whose cover is entrants and rebuys.
+    expect(horseAddOnRateFor(row)).toBe(HORSE_ADDON_PARTICIPATION_RATE);
     const midway = {
       id: EVENT,
       union_id: MIDWAY_FREE_BUY_UNION_ID,
@@ -64,13 +69,13 @@ describe('a short guarantee is covered from every source', () => {
     expect(ordinaryAddOn).toBeLessThan(1);
     markGuaranteeShort(EVENT, 40);
     expect(horseTournamentRebuyShareFor(row)).toBe(1);
-    expect(horseAddOnRateFor(row)).toBe(1);
+    expect(horseAddOnRateFor(row)).toBe(HORSE_ADDON_PARTICIPATION_RATE);
     expect(horseAddOnRateFor(midway)).toBe(1);
     expect(horseRebuyAllowance('any-horse', EVENT, row)).toBe(HORSE_MAX_REBUYS);
     markGuaranteeShort(EVENT, 0);
     expect(horseTournamentRebuyShareFor(row)).toBe(HORSE_TOURNAMENT_REBUY_SHARE);
     expect(horseAddOnRateFor(midway)).toBe(ordinaryAddOn);
-    expect(horseAddOnRateFor(row)).toBe(1);
+    expect(horseAddOnRateFor(row)).toBe(HORSE_ADDON_PARTICIPATION_RATE);
   });
 
   it('cover keeps pace with the window in bounded steps', () => {

@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import { checkedOutOnce } from './support/checkoutTwice';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -22,7 +23,7 @@ describe('the weekly refusal check reads the receipt cover', () => {
     expect(sql).not.toMatch(/UPDATE public\.|INSERT INTO public\.|cron\.schedule/);
   });
   it('executes native parity and index-only proof in the pull request financial check', () => {
-    const ci = readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8');
+    const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
     expect(ci).toContain(
       'python3 -B scripts/ci/test-weekly-refusal-cover-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"'
     );
@@ -32,12 +33,16 @@ describe('the weekly refusal check reads the receipt cover', () => {
     expect(native).toContain('forced_rollback');
   });
   it('parses a runnable pull request workflow', () => {
-    const workflow = parse(readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8'));
+    const workflow = checkedOutOnce(parse(readFileSync('.github/workflows/ci.yml', 'utf8')));
     // Required on main, so it must report on every pull request: no path filter.
     expect(workflow.on.pull_request.branches).toEqual(['main']);
     expect(workflow.on.pull_request.paths).toBeUndefined();
     const steps = workflow.jobs['weekly-refusal-cover'].steps;
     expect(workflow.jobs['weekly-refusal-cover']['timeout-minutes']).toBeGreaterThanOrEqual(25);
+    // Skipped for one answer only: change-tier read the change and called it simple.
+    expect(workflow.jobs['weekly-refusal-cover'].if).toContain(
+      "(needs.changes.result != 'success' || needs.changes.outputs.tier != 'simple')"
+    );
     expect(steps.length).toBeGreaterThan(2);
     const relevant = steps.find((step: { id?: string }) => step.id === 'relevant');
     expect(relevant.env.WEEKLY_COVER_PATHS.split('\n')).toContain('supabase/migrations/**');
@@ -45,7 +50,7 @@ describe('the weekly refusal check reads the receipt cover', () => {
     // A migration renamed or moved out of a watched path must still count:
     // without --no-renames, git reports only the new path of a rename.
     expect(relevant.run).toContain('git diff --name-only --no-renames');
-    for (const step of steps.slice(2)) {
+    for (const step of steps.slice(steps.indexOf(relevant) + 1)) {
       expect(step.if).toBe("steps.relevant.outputs.run == 'true'");
     }
   });

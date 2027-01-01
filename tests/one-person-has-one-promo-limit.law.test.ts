@@ -2,7 +2,7 @@
  * LAW: ONE PERSON HAS ONE PROMO LIMIT, AT EVERY DOOR (2026-12-25).
  *
  * WHY THIS BROKE: the stake limit was attached to cash tables, so a tournament or
- * a spin took the whole promo in one entry. The 10x cashout limit was summed per
+ * a spin took the whole promo in one entry. The promo cashout limit was summed per
  * club and per account, so a second one started it again. The shared-device
  * signal compared an id minted per account. The tests used one club, one account
  * and cash tables only. Entries here are real charges through the ledger hook.
@@ -57,11 +57,10 @@ describe('tournament entries', () => {
     );
   });
 
-  it('a depositor, a cleared promo, a horse and a given ticket are not limited', () => {
+  it('a depositor, a cleared promo and a given ticket are not limited', () => {
     now.play(`select l_new('d'); select l_promo('d',100); select l_dep('d',25);
-      select l_new('e'); select l_promo('e',60); select l_fee('e',240); select l_settle('e');
-      select l_new('h'); select l_promo('h',100); update profiles set is_horse=true where id=lu('h');`);
-    for (const who of ['d', 'e', 'h']) expect(enter(now, who, 55), who).toBeNull();
+      select l_new('e'); select l_promo('e',60); select l_fee('e',240); select l_settle('e');`);
+    for (const who of ['d', 'e']) expect(enter(now, who, 55), who).toBeNull();
     expect(
       now.refusal(`begin; select set_config('app.ca_promo_ticket_receipt',gen_random_uuid()::text,true);
         select fn_ca_promo_assert_entry_cap(cl(),lu('c'),100); commit;`)
@@ -69,7 +68,7 @@ describe('tournament entries', () => {
   });
 });
 
-describe('the 10x cashout limit', () => {
+describe('the promo cashout limit', () => {
   const pair = `select l_new('f'); select l_promo('f',10); select l_new('g'); select l_promo('g',10);
     insert into ca_browser_bindings values('browser',lu('f')),('browser',lu('g'));`;
   it('fails on the body it replaces: a second account starts a second limit', () => {

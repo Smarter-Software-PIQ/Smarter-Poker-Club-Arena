@@ -14,18 +14,25 @@
  *      plus the run-id queue step);
  *   2. each run installs every OLDER ordinary file on main that production
  *      does not hold, oldest first, once each through the same applier, and
- *      sends its own file only if all of them installed;
+ *      sends its own file only if all of them installed, or (2026-12-26) if it
+ *      is provably independent of each one that was refused
+ *      (a-refused-migration-holds-only-its-dependents.law.test.ts);
  *   3. a daily-maintenance window file is never sent by this path and never
  *      holds a later ordinary file back; a SUPERSEDED file never installs.
  * Pinned with a model of the queue over every dispatch order, and against the
  * workflow and dispatcher sources.
  */
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
+import { provideGnuDate } from './helpers/gnuDate';
 import {
+  exactInstalledTarget,
+  isAlreadyInstalledTarget,
   drainNewerBlocked,
   installOlderFirst,
   pendingNewerDrainFiles,
@@ -107,11 +114,11 @@ describe('which older files a run installs first', () => {
   });
 });
 
-describe('the target is sent only after every older file installed', () => {
+describe('the target is sent only after every older file installed, or is provably independent of the refused one', () => {
   const quiet = () => {};
-  it('sends older files oldest first, once each', () => {
+  it('sends older files oldest first, once each', async () => {
     const sent: string[] = [];
-    const code = installOlderFirst({
+    const code = await installOlderFirst({
       target: C,
       plan: { install: [A, B], windowQueued: [], superseded: [] },
       send: (f: string) => (sent.push(f), 0),
@@ -121,9 +128,9 @@ describe('the target is sent only after every older file installed', () => {
     expect(sent).toEqual([A, B]);
   });
 
-  it('a refused older file stops the run: REFUSED, nothing after it, target not sent', () => {
+  it('a refused older file whose text gives no proof stops the run: REFUSED, nothing after it, target not sent', async () => {
     const sent: string[] = [];
-    const code = installOlderFirst({
+    const code = await installOlderFirst({
       target: C,
       plan: { install: [A, B], windowQueued: [], superseded: [] },
       send: (f: string) => (sent.push(f), f === A ? 1 : 0),
@@ -133,8 +140,8 @@ describe('the target is sent only after every older file installed', () => {
     expect(sent).toEqual([A]);
   });
 
-  it('an unknown older outcome is UNKNOWN (3), never folded into refused or ok', () => {
-    const code = installOlderFirst({
+  it('an unknown older outcome is UNKNOWN (3), never folded into refused or ok', async () => {
+    const code = await installOlderFirst({
       target: C,
       plan: { install: [A], windowQueued: [], superseded: [] },
       send: () => 3,
@@ -146,11 +153,11 @@ describe('the target is sent only after every older file installed', () => {
   // 2026-12-22: one refused head held 18 merged migrations. A count cap that
   // sent nothing meant no later run could ever empty the queue.
   const backlog = Array.from({ length: 18 }, (_, i) => `202611210100${10 + i}_f${i}.sql`);
-  const run = (cost: number, install = backlog) => {
+  const run = async (cost: number, install = backlog) => {
     let now = 0;
     const sent: string[] = [];
     const lines: string[] = [];
-    const code = installOlderFirst({
+    const code = await installOlderFirst({
       target: D,
       plan: { install, windowQueued: [], superseded: [] },
       send: (f: string) => ((now += cost), sent.push(f), 0),
@@ -160,17 +167,17 @@ describe('the target is sent only after every older file installed', () => {
     return { code, sent, log: lines.join('\n') };
   };
 
-  it('a backlog that fits the run installs whole, oldest first, and then the target', () => {
-    const { code, sent } = run(8_000);
+  it('a backlog that fits the run installs whole, oldest first, and then the target', async () => {
+    const { code, sent } = await run(8_000);
     expect(code).toBe(0);
     expect(sent).toEqual(backlog);
   });
 
-  it('a backlog that outlasts the run installs its oldest files, never the target, and the next runs finish it', () => {
+  it('a backlog that outlasts the run installs its oldest files, never the target, and the next runs finish it', async () => {
     let left = backlog;
     let runs = 0;
     for (; ; runs += 1) {
-      const { code, sent, log } = run(40_000, left);
+      const { code, sent, log } = await run(40_000, left);
       expect(sent).toEqual(left.slice(0, sent.length));
       expect(sent.length).toBeGreaterThanOrEqual(Math.min(MAX_OLDER, left.length));
       left = left.slice(sent.length);
@@ -186,14 +193,14 @@ describe('the target is sent only after every older file installed', () => {
     expect(15 + 12 + (2 * BATCH_BUDGET_MS) / 60_000).toBeLessThan(35);
   });
 
-  it('a stranded backlog drains whole after its head is fixed, within the same budget', () => {
+  it('a stranded backlog drains whole after its head is fixed, within the same budget', async () => {
     for (const [cost, count] of [
       [8_000, 18],
       [60_000, MAX_OLDER],
     ]) {
       let now = 0;
       const sent: string[] = [];
-      const code = drainNewerBlocked({
+      const code = await drainNewerBlocked({
         target: A,
         plan: {
           install: backlog,
@@ -211,7 +218,7 @@ describe('the target is sent only after every older file installed', () => {
     }
   });
 
-  it('an unreadable history is REFUSED with nothing sent', () => {
+  it('an unreadable history is REFUSED with nothing sent', async () => {
     const r = spawnSync(
       process.execPath,
       ['scripts/ci/install-older-merged-first.mjs', '--migration', C],
@@ -227,7 +234,7 @@ describe('the target is sent only after every older file installed', () => {
  * order; each installs its older pending files through the same rule, then
  * its own file, and a file production already holds answers ALREADY-APPLIED.
  */
-function simulate(dispatchOrder: string[], files: Record<string, string>) {
+async function simulate(dispatchOrder: string[], files: Record<string, string>) {
   const installed: { version: string; name: string }[] = [];
   const order: string[] = [];
   const has = (f: string) => installed.some((r) => r.version === f.slice(0, 14));
@@ -239,7 +246,7 @@ function simulate(dispatchOrder: string[], files: Record<string, string>) {
   };
   for (const target of dispatchOrder) {
     const plan = planFor(target, files, installed);
-    const code = installOlderFirst({ target, plan, send: install, log: () => {} });
+    const code = await installOlderFirst({ target, plan, send: install, log: () => {} });
     if (code === 0) install(target);
   }
   return order;
@@ -255,20 +262,20 @@ function permutations<T>(xs: T[]): T[][] {
 describe('every dispatch order installs in version order', () => {
   const files = { [A]: ORDINARY, [B]: ORDINARY, [C]: ORDINARY, [D]: ORDINARY };
 
-  it('the 04:15 race: the newer run first still installs the older file first', () => {
-    expect(simulate([C, A], { [A]: ORDINARY, [C]: ORDINARY })).toEqual([A, C]);
+  it('the 04:15 race: the newer run first still installs the older file first', async () => {
+    expect(await simulate([C, A], { [A]: ORDINARY, [C]: ORDINARY })).toEqual([A, C]);
   });
 
-  it('all 24 orders of four merged files', () => {
+  it('all 24 orders of four merged files', async () => {
     for (const p of permutations([A, B, C, D]))
-      expect(simulate(p, files), p.join(' ')).toEqual([A, B, C, D]);
+      expect(await simulate(p, files), p.join(' ')).toEqual([A, B, C, D]);
   });
 
-  it('a lost or never-started older run is still installed by the next newer run', () => {
-    expect(simulate([D], files)).toEqual([A, B, C, D]);
+  it('a lost or never-started older run is still installed by the next newer run', async () => {
+    expect(await simulate([D], files)).toEqual([A, B, C, D]);
   });
 
-  it('a single shared concurrency group would lose a file, which is why it is not used', () => {
+  it('a single shared concurrency group would lose a file, which is why it is not used', async () => {
     // GitHub keeps one PENDING run per group and a newer pending run replaces
     // it. Running C, pending D, then A joins: D is replaced by A, and A's
     // "install everything up to A" never reaches D.
@@ -276,7 +283,7 @@ describe('every dispatch order installs in version order', () => {
     let pending: string | null = D;
     pending = A; // A replaces D
     const ran = [running, pending];
-    const order = simulate(ran, files);
+    const order = await simulate(ran, files);
     expect(order).not.toContain(D);
   });
 });
@@ -307,7 +314,7 @@ describe('the workflows carry the guarantee', () => {
     expect(between).toContain("&& '--dry-run' || ''");
   });
 
-  it('no dispatcher timing gate remains; the dispatcher reads Actions only for the applier state', () => {
+  it('no dispatcher timing gate remains; the dispatcher reads Actions only for the applier state', async () => {
     expect(existsSync(resolve(ROOT, 'scripts/ci/await-older-merged-applies.mjs'))).toBe(false);
     expect(SHELL).not.toContain('await-older-merged-applies');
     // actions: read is for the switched-off-applier HELD check only, never to time a send.
@@ -363,7 +370,7 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
   const WINDOW_NEWER = '20261202020000_window_newer.sql';
   const SUPERSEDED_NEWER = '20261202015000_superseded_newer.sql';
 
-  it('Dec 2 incident replay: at 05:06Z (23:06 CST, 39m before nightly freeze), draining after 20261202003520 installs stranded 20261202013927 while keeping newly deferred files held', () => {
+  it('Dec 2 incident replay: at 05:06Z (23:06 CST, 39m before nightly freeze), draining after 20261202003520 installs stranded 20261202013927 while keeping newly deferred files held', async () => {
     const files = {
       [HEAD_FIXED]: ORDINARY,
       [STRANDED]: ORDINARY,
@@ -386,7 +393,7 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     expect(plan.superseded).toEqual([SUPERSEDED_NEWER]);
 
     const sent: string[] = [];
-    const code = drainNewerBlocked({
+    const code = await drainNewerBlocked({
       target: HEAD_FIXED,
       plan,
       send: (f: string) => (sent.push(f), 0),
@@ -396,7 +403,7 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     expect(sent).toEqual([STRANDED]);
   });
 
-  it('never drains inside the 23:45-04:15 Chicago nightly release schema freeze without an explicit override', () => {
+  it('never drains inside the 23:45-04:15 Chicago nightly release schema freeze without an explicit override', async () => {
     const files = { [HEAD_FIXED]: ORDINARY, [STRANDED]: ORDINARY };
     const plan = pendingNewerDrainFiles({
       target: HEAD_FIXED,
@@ -410,7 +417,7 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     expect(plan.install).toEqual([]);
     const sent: string[] = [];
     expect(
-      drainNewerBlocked({
+      await drainNewerBlocked({
         target: HEAD_FIXED,
         plan,
         send: (f: string) => (sent.push(f), 0),
@@ -420,7 +427,7 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     expect(sent).toEqual([]);
   });
 
-  it('outside freeze and cycle deferral, drains newer pending files in ascending order and stops on first refusal', () => {
+  it('outside freeze and cycle deferral, drains newer pending files in ascending order and sends nothing unproven past a refusal', async () => {
     const files = { [HEAD_FIXED]: ORDINARY, [STRANDED]: ORDINARY, [NEW_IN_DEFERRAL]: ORDINARY };
     const plan = pendingNewerDrainFiles({
       target: HEAD_FIXED,
@@ -432,7 +439,7 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     });
     expect(plan.install).toEqual([STRANDED, NEW_IN_DEFERRAL]);
     const sent: string[] = [];
-    const code = drainNewerBlocked({
+    const code = await drainNewerBlocked({
       target: HEAD_FIXED,
       plan,
       send: (f: string) => {
@@ -443,5 +450,201 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     });
     expect(code).toBe(1);
     expect(sent).toEqual([STRANDED]);
+  });
+});
+
+describe('an earlier drain already committed this exact queued target', () => {
+  const file = '20261229145200_treasury_selftest_monday_close_grace_window.sql';
+  it('requires version, full slug and exact bytes before reporting a duplicate', () => {
+    const sql = 'select 1;\n';
+    const row = {
+      version: '20261229145200',
+      name: 'treasury_selftest_monday_close_grace_window',
+      target_md5: createHash('md5').update(sql).digest('hex'),
+    };
+    expect(exactInstalledTarget(file, [row], () => sql)).toBe(true);
+    expect(exactInstalledTarget(file, [row], () => sql.trim())).toBe(false);
+    for (const rows of [
+      [],
+      [row, row],
+      [{ ...row, version: '20261229145201' }],
+      [{ ...row, name: 'other' }],
+      [{ ...row, target_md5: null }],
+    ]) {
+      expect(exactInstalledTarget(file, rows, () => sql)).toBe(false);
+    }
+  });
+  it('runs the real workflow branch without a database, preserving recovery and the later drain', () => {
+    const start = APPLY_RUN.indexOf('if [[ "${#recovery_args[@]}" -eq 0 && -z');
+    const end = APPLY_RUN.indexOf('# UNBLOCK STRANDED', start);
+    expect(start).toBeGreaterThan(APPLY_RUN.indexOf('--target-receipt'));
+    expect(end).toBeGreaterThan(start);
+    expect(APPLY_RUN.indexOf('--drain-newer')).toBeGreaterThan(end);
+    const script = APPLY_RUN.slice(start, end).replace(/\$\{\{.*?\}\}/g, '');
+    const dir = mkdtempSync(resolve(tmpdir(), 'install-receipt-'));
+    try {
+      provideGnuDate(dir);
+      for (const [receipt, special, expected] of [
+        ['', false, 1],
+        ['other', false, 1],
+        [file, true, 1],
+        [file, false, 0],
+      ] as const) {
+        writeFileSync(resolve(dir, 'installed'), receipt);
+        const result = spawnSync(
+          'bash',
+          [
+            '-c',
+            `set -u
+          recovery_args=(${special ? '--qualify-rake-report-history' : ''})
+          node() { echo guarded; return 1; }
+          tee() { command tee -a "$receipt_dir/log"; }
+          ${script}
+          exit "$code"`,
+          ],
+          {
+            encoding: 'utf8',
+            env: { PATH: `${dir}:${process.env.PATH}`, receipt_dir: dir, MIGRATION_FILE: file },
+          }
+        );
+        expect(result.status, result.stderr).toBe(expected);
+        expect(result.stdout).toContain(expected ? 'guarded' : 'ALREADY-APPLIED');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns 0 and writes --target-receipt for an already-installed engine-DB target during a 3-hourly cutover deferral window even when older/newer engine-DB migrations are pending', async () => {
+    const olderEngine = '20261229140000_older_engine_deferred.sql';
+    const targetEngine = '20261229145200_treasury_selftest_monday_close_grace_window.sql';
+    const newerEngine = '20261229151000_newer_engine_deferred.sql';
+    const engineSql =
+      'BEGIN;\nALTER TABLE public.tables ADD COLUMN IF NOT EXISTS c_test integer;\nCOMMIT;\n';
+    const files: Record<string, string> = {
+      [olderEngine]: engineSql,
+      [targetEngine]: engineSql,
+      [newerEngine]: engineSql,
+    };
+    const installed = [
+      {
+        version: '20261229145200',
+        name: 'treasury_selftest_monday_close_grace_window',
+        target_md5: createHash('md5').update(engineSql).digest('hex'),
+      },
+    ];
+    expect(
+      isAlreadyInstalledTarget(targetEngine, installed, (f: string) => files[f], Object.keys(files))
+    ).toBe(true);
+    // Also returns true when recorded via version/name without target_md5, and false on conflicting md5.
+    expect(
+      isAlreadyInstalledTarget(
+        targetEngine,
+        [{ version: '20261229145200', name: 'treasury_selftest_monday_close_grace_window' }],
+        (f: string) => files[f],
+        Object.keys(files)
+      )
+    ).toBe(true);
+    expect(
+      isAlreadyInstalledTarget(
+        targetEngine,
+        [
+          {
+            version: '20261229145200',
+            name: 'treasury_selftest_monday_close_grace_window',
+            target_md5: '0'.repeat(32),
+          },
+        ],
+        (f: string) => files[f],
+        Object.keys(files)
+      )
+    ).toBe(false);
+
+    const dir = mkdtempSync(resolve(tmpdir(), 'already-installed-cutover-'));
+    try {
+      const receiptPath = resolve(dir, 'installed');
+      const sent: string[] = [];
+      const logs: string[] = [];
+      const plan = pendingOlderFiles({
+        target: targetEngine,
+        files: Object.keys(files),
+        readSql: (f: string) => files[f],
+        installed,
+      });
+      // Older engine migration IS pending on main, and would exit 1 if sent during cutover hold.
+      expect(plan.install).toEqual([olderEngine]);
+      const code = await installOlderFirst({
+        target: targetEngine,
+        plan,
+        installed,
+        files: Object.keys(files),
+        targetReceipt: receiptPath,
+        readSql: (f: string) => files[f],
+        send: (f: string) => {
+          sent.push(f);
+          return 1; // Simulate 3-hourly cutover deferral refusal
+        },
+        log: (m: string) => logs.push(m),
+      });
+      expect(code).toBe(0);
+      expect(sent).toEqual([]);
+      expect(readFileSync(receiptPath, 'utf8')).toBe(targetEngine);
+      expect(logs.join('\n')).toContain('already recorded in schema_migrations');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('--drain-newer during a 3-hourly cutover deferral window drains eligible non-engine migrations while holding engine-DB migrations without exiting 1', async () => {
+    const headInstalled = '20261202003520_head_fix.sql';
+    const nonEngineNewer = '20261202013000_referral_bonus_copy.sql';
+    const engineNewerPreDeferral = '20261202014000_engine_tables_alter.sql';
+    const engineNewerInDeferral = '20261202045500_engine_in_deferral.sql';
+    const nonEngineSql =
+      'BEGIN;\nCREATE TABLE IF NOT EXISTS public.referral_bonus_notes (id uuid PRIMARY KEY);\nCOMMIT;\n';
+    const engineSql =
+      'BEGIN;\nALTER TABLE public.tables ADD COLUMN IF NOT EXISTS c_hold integer;\nCOMMIT;\n';
+    const files: Record<string, string> = {
+      [headInstalled]: nonEngineSql,
+      [nonEngineNewer]: nonEngineSql,
+      [engineNewerPreDeferral]: engineSql,
+      [engineNewerInDeferral]: engineSql,
+    };
+    const plan = pendingNewerDrainFiles({
+      target: headInstalled,
+      files: Object.keys(files),
+      readSql: (f: string) => files[f],
+      installed: [{ version: '20261202003520', name: 'head_fix' }],
+      nowMs: Date.parse('2026-12-02T17:40:00Z'), // 11:40 CST: inside 13:00 cycle cutover deferral window (started 16:30Z)
+      cadence: 'three-hourly',
+    });
+    expect(plan.heldByFreeze).toBe(false);
+    expect(plan.install).toEqual([nonEngineNewer]);
+    expect(plan.heldByCutoverWindow).toEqual([engineNewerPreDeferral, engineNewerInDeferral]);
+
+    const sent: string[] = [];
+    const logs: string[] = [];
+    const code = await drainNewerBlocked({
+      target: headInstalled,
+      plan,
+      readSql: (f: string) => files[f],
+      send: (f: string) => {
+        sent.push(f);
+        // Any engine-DB file sent during cutover hold would fail with exit 1.
+        return f === nonEngineNewer ? 0 : 1;
+      },
+      log: (m: string) => logs.push(m),
+    });
+    expect(code).toBe(0);
+    expect(sent).toEqual([nonEngineNewer]);
+    expect(logs.join('\n')).toContain('holding 2 newer engine-DB migration(s)');
+  });
+
+  it('apply-merged-migration.yml checks schema_migrations at entry before queue/break waits and skips --drain-newer on ALREADY-APPLIED', () => {
+    const entryCheck = APPLY_RUN.indexOf('application_name: "apply-entry-already-check"');
+    const queueLoop = APPLY_RUN.indexOf('deadline=$(( $(date +%s) + 900 ))');
+    expect(entryCheck).toBeGreaterThan(0);
+    expect(entryCheck).toBeLessThan(queueLoop);
+    expect(APPLY_RUN).toContain('[[ "${already_applied_target:-0}" != "1" ]]');
   });
 });

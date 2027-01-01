@@ -1,0 +1,9 @@
+{
+  "path": "src/components/tournament/details/readSeries.ts",
+  "why": "Reads a series by its union or by its club.",
+  "standaloneGets": "The same screen and the same data, read from its own club instead of a union.",
+  "asks": {
+    "scope.union_id === null": 2,
+    "union_id !== null": 1
+  }
+}

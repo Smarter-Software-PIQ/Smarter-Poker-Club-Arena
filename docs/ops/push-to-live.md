@@ -22,13 +22,14 @@ Each publication's own figures are also on the summary page of its `Push To Live
 
 ## The Columns (Minutes)
 
-| Column       | From                                                                                  | Until                                            | Budget          |
-| ------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------- |
-| CI           | the push of the commit that merged                                                    | the last required check run ended on that commit | 12              |
-| wait         | that moment                                                                           | the merge on main                                | none            |
-| publish      | the merge on main                                                                     | the origin served the bundle                     | 6               |
-| total        | the push of the commit that merged                                                    | the origin served the bundle                     | 30, client-only |
-| CI runs(att) | how many CI workflow runs the pull request took, and how many attempts of them in all |
+| Column       | From                                                                                                      | Until                                            | Budget          |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------- |
+| CI           | the push of the commit that merged                                                                        | the last required check run ended on that commit | 12              |
+| wait         | that moment                                                                                               | the merge on main                                | none            |
+| publish      | the merge on main                                                                                         | the origin served the bundle                     | 6               |
+| total        | the push of the commit that merged                                                                        | the origin served the bundle                     | 30, client-only |
+| first try    | in the summary lines and with `--by-day`: changes that went in on one CI run that was never started again |
+| CI runs(att) | how many CI workflow runs the pull request took, and how many attempts of them in all                     |
 
 - **Live** is the end of the publisher's step `Verify the origin serves this bundle`: the bundle was read back
   from the origin.
@@ -78,11 +79,25 @@ A pull request is recorded once, by the first publication that carried it. The r
 `records/<YYYY-MM>.jsonl` on the `push-to-live-records` branch (the UTC month the change went live). The branch
 is append-only and never force-pushed.
 
+## The Wait On The Mac
+
+`scripts/agent-push.sh` writes one line for each push that landed, failed or was refused: how long it waited for its
+turn, and how long the push and its hook then took. The command above prints the last 24 hours of the machine it
+runs on, and says so when a wait or a refusal is over the 3 minute budget. The lines are in
+`agent-push-times.jsonl` in the clone's shared Git folder: no branch name, path or commit. Pinned by
+`tests/the-wait-on-the-mac-is-measured.law.test.ts`.
+
+## Day By Day
+
+The hourly production integrity audit writes one line for each finished Chicago day into the issue labelled
+`pipeline-speed`: opened to merged, a passing run, merge to live, runs cancelled, and the World Hub's opened to
+merged. A week clearly slower than the one before it pages the production alerts once (`PipelineIsSlower`).
+`scripts/ci/speed-line.mjs` says what each figure is.
+
 ## What It Does Not Measure
 
-- **The local pre-push hook.** The hook writes its time into the worktree's private Git metadata on the machine
-  that pushed, which GitHub never sees. `minutes.local_hook` is always `null` (not measured) until the hook's
-  time is carried with the push.
+- **The local wait, per pull request.** GitHub never sees it, so `minutes.local_hook` stays `null` in a record.
+  It is measured on the machine that pushed instead; see the next section.
 - **A recovery publication** started by dispatch. It can select another commit than the run names, so it writes
   no record; the next push publication records the pull requests it carried, with that later live time.
 - **Publications before 2026-12-25.** Nothing was backfilled.

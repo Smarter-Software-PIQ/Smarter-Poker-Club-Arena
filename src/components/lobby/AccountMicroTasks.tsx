@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
 import {
   NO_TASKS,
+  newerTasks,
   readPlayerTasks,
   visibleStarters,
   type EarnFeedState,
@@ -23,12 +24,17 @@ export default function AccountMicroTasks({
   view,
   onView,
   onCount,
+  openTask: asked = null,
+  onOpenedTask,
 }: {
   userId: string;
   view: PromoView;
   onView: (view: PromoView) => void;
   /** Told only what was read: an unread feed is not zero tasks. */
   onCount: (count: number) => void;
+  /** One task the address asked for, by its offer id. */
+  openTask?: string | null;
+  onOpenedTask?: () => void;
 }) {
   const [feed, setFeed] = useState<EarnFeedState>(NO_TASKS);
   const [openTask, setOpenTask] = useState<string | null>(null);
@@ -38,9 +44,7 @@ export default function AccountMicroTasks({
     const next = await readPlayerTasks(userId).catch(() => FAILED);
     if (request !== latest.current) return;
     // A failed refresh keeps the tasks already on screen.
-    setFeed((held) =>
-      next.status === 'error' && (held.status === 'ready' || held.status === 'empty') ? held : next
-    );
+    setFeed((held) => newerTasks(held, next));
   }, [userId]);
   useVisibilityRefresh(reload);
   useEffect(() => {
@@ -50,7 +54,8 @@ export default function AccountMicroTasks({
     };
   }, [reload]);
   const count = feed.offers.length;
-  const read = feed.status === 'ready' || feed.status === 'empty';
+  const unread = feed.status === 'error' || feed.tasksUnread === true;
+  const read = !unread && (feed.status === 'ready' || feed.status === 'empty');
   useEffect(() => {
     if (read) onCount(count);
   }, [read, count, onCount]);
@@ -63,13 +68,30 @@ export default function AccountMicroTasks({
         count={count}
         onRetry={() => void reload()}
         onRefresh={reload}
-        openOfferId={openTask}
-        onOpenedOffer={() => setOpenTask(null)}
+        openOfferId={openTask ?? asked}
+        onOpenedOffer={() => {
+          setOpenTask(null);
+          onOpenedTask?.();
+        }}
       />
     );
   }
   const starter = visibleStarters(feed)[0];
-  if (view === 'upcoming' || count === 0) return null;
+  if (view === 'upcoming') return null;
+  if (unread) {
+    return (
+      <section className="arena-case arena-ops-case club-offers-list" aria-label="Earn Diamonds">
+        <h2 className="arena-section-title">Earn Diamonds</h2>
+        <div className="club-offers-retry">
+          Micro Tasks Could Not Be Loaded
+          <button type="button" onClick={() => void reload()}>
+            Try Again
+          </button>
+        </div>
+      </section>
+    );
+  }
+  if (count === 0) return null;
   return (
     <section
       className="arena-case arena-ops-case club-offers-list promo-best"

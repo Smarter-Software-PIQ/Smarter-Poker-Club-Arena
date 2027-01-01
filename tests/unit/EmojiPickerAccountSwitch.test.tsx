@@ -234,3 +234,54 @@ describe('Emoji Picker Account Isolation', () => {
     expect(mocks.info).not.toHaveBeenCalled();
   });
 });
+
+it('table reactions show only real keys and never charge to send a locked emoji', async () => {
+  mocks.currentUser = { id: 'buyer' };
+  mocks.checkFeatureAccess.mockResolvedValue({ hasAccess: false });
+  const send = vi.fn();
+  const { unmount } = render(<EmojiPicker isOpen includedOnly onSelect={send} onClose={vi.fn()} />);
+  const key = String.fromCodePoint(0x1f911);
+  fireEvent.click(await screen.findByRole('button', { name: key }));
+  expect(send).not.toHaveBeenCalled();
+  expect(mocks.purchaseFeature).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '' })).toBeNull();
+  unmount();
+  mocks.checkFeatureAccess.mockResolvedValue({ hasAccess: true });
+  render(<EmojiPicker isOpen includedOnly onSelect={send} onClose={vi.fn()} />);
+  await screen.findByText('Premium Emoji');
+  fireEvent.click(screen.getByRole('button', { name: key }));
+  expect(send).toHaveBeenCalledWith(key);
+  expect(mocks.purchaseFeature).not.toHaveBeenCalled();
+});
+
+vi.mock('../../src/services/RoomService', () => ({ roomService: { sendChat: vi.fn() } }));
+vi.mock('../../src/services/SoundService', () => ({ haptic: { medium: vi.fn() } }));
+
+it('plays the purchased reaction once locally and sends the same payload to other seats', async () => {
+  const { TableReactions } = await import('../../src/components/table/TableReactions');
+  const { roomService } = await import('../../src/services/RoomService');
+  mocks.currentUser = { id: 'buyer' };
+  mocks.checkFeatureAccess.mockResolvedValue({ hasAccess: true });
+  const local = vi.fn();
+  render(
+    <TableReactions
+      tableId="qa"
+      userId="buyer"
+      heroSeat={1}
+      isOpen
+      onClose={vi.fn()}
+      activeReactions={[]}
+      onLocalReaction={local}
+    />
+  );
+  await screen.findByText('Premium Emoji');
+  const key = String.fromCodePoint(0x1f911);
+  fireEvent.click(screen.getByRole('button', { name: key }));
+  expect(local).toHaveBeenCalledExactlyOnceWith(`[REACTION:${key}:1]`, 'buyer');
+  expect(roomService.sendChat).toHaveBeenCalledExactlyOnceWith(
+    'qa',
+    'buyer',
+    `[REACTION:${key}:1]`
+  );
+  expect(mocks.purchaseFeature).not.toHaveBeenCalled();
+});

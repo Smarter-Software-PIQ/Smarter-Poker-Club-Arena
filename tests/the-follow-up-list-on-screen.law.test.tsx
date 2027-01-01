@@ -20,7 +20,7 @@ const player = (n: number, row: object) => ({
   ...row,
 });
 const PLAYERS = [
-  player(1, { kind: 'expiring', chips: 10, expires_at: '2026-12-28T20:00:00Z' }),
+  player(1, { kind: 'unplayed', chips: 10 }),
   player(2, {
     kind: 'close',
     chips: 5,
@@ -52,9 +52,9 @@ describe('the follow-up list on screen', () => {
   it('gives each player one plain reason, the figure and the days, in Chicago time', async () => {
     answer({ ok: true, total: 34, players: PLAYERS });
     render(<AgentFollowUpCase clubId={CLUB} />);
-    expect(await screen.findByText('10 Promo Chips Expire Dec 28')).toBeInTheDocument();
+    expect(await screen.findByText('Got 10 Promo Chips, Not Played Yet')).toBeInTheDocument();
     expect(
-      screen.getByText('4.25 More In Fees To Cash Out Their Last 5 Free Chips')
+      screen.getByText('4.25 More In Fees To Cash Out Their 5 Free Chips')
     ).toBeInTheDocument();
     expect(screen.getByText('Last Played Dec 24')).toBeInTheDocument();
     expect(screen.getByText('Auto Message Dec 20')).toBeInTheDocument();
@@ -66,6 +66,33 @@ describe('the follow-up list on screen', () => {
     expect(screen.queryByText('Player6')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show All 6' }));
     expect(screen.getByText('Player6')).toBeInTheDocument();
+  });
+
+  /* The list's most urgent reason, 'expiring', was added to the database and not
+     here: those players were counted in the heading and left off the list. */
+  it('shows every player the database lists, whatever the reason is called', async () => {
+    answer({
+      ok: true,
+      total: 2,
+      players: [
+        player(1, { kind: 'expiring', chips: 12.5, expires_at: '2027-01-04T18:00:00Z' }),
+        player(2, { kind: 'a_reason_added_later', chips: 3 }),
+      ],
+    });
+    render(<AgentFollowUpCase clubId={CLUB} />);
+    expect(await screen.findByText('12.50 Promo Chips End Jan 4')).toBeInTheDocument();
+    expect(screen.getByText('Could Use A Message From You')).toBeInTheDocument();
+    expect(screen.getByText('2 Players')).toBeInTheDocument();
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      const draft = new URL(
+        link.getAttribute('href') as string,
+        'https://smarter.poker'
+      ).searchParams.get('suggest') as string;
+      expect(draft.length).toBeLessThanOrEqual(200);
+      expect(draft).not.toMatch(/\d|Player/);
+    }
   });
 
   it('opens the conversation with a suggestion and sends nothing', async () => {

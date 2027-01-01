@@ -16,6 +16,7 @@ import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './Horse
 import { HorseMind } from './HorseMind.js';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { horseDecisionReceiptRefusal } from './horseDecision/responseValidation.js';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
   OMAHA_ACES_COMMIT_SPR,
@@ -328,7 +329,12 @@ describe('in the decision (seeded census)', () => {
         const off = decide(hole, shape, {}, 7100 + k);
         const on = decide(hole, shape, ON, 7100 + k);
         const spot = omahaAcesCommittedSpot(off.hero, off.gs);
-        if (off.d.action === 'call' && spot !== null && spot.commits) {
+        const wouldReraise =
+          off.d.action === 'call' &&
+          spot !== null &&
+          spot.commits &&
+          omahaAcesCommittedReraiseRule(off.d, off.hero, off.gs, true) !== off.d;
+        if (wouldReraise) {
           raised++;
           expect(['raise', 'all_in']).toContain(on.d.action);
           expect(on.fires).toContain('omaha_aces_committed_reraise');
@@ -386,17 +392,19 @@ describe('LAW: the committed aces re-raise is cheap where it applies', () => {
   });
   for (const telemetry of [false, true])
     it(`telemetry ${telemetry ? 'on' : 'off'}: on costs a bounded multiple of off`, () => {
-      const cost = measureRelativeCost(
-        () => {
-          for (const [i, s] of states.entries()) decide(s.hole, s.shape, ON, 900 + i, telemetry);
-        },
-        () => {
-          for (const [i, s] of states.entries()) decide(s.hole, s.shape, {}, 900 + i, telemetry);
-        },
-        { warmupRounds: 1, rounds: 3 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => {
+            for (const [i, s] of states.entries()) decide(s.hole, s.shape, ON, 900 + i, telemetry);
+          },
+          () => {
+            for (const [i, s] of states.entries()) decide(s.hole, s.shape, {}, 900 + i, telemetry);
+          },
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[committed aces re-raise telemetry ${telemetry ? 'on' : 'off'}] ${states.length} decisions: on ${(cost.subjectMs / states.length).toFixed(2)} ms, off ${(cost.referenceMs / states.length).toFixed(2)} ms, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        medianCostLine(`committed aces re-raise telemetry ${telemetry ? 'on' : 'off'}`, cost)
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);

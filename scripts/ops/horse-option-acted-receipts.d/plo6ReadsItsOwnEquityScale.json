@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of plo6ReadsItsOwnEquityScale (do not edit by hand)",
+  "option": "plo6ReadsItsOwnEquityScale",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["plo6_own_equity_scale_read"],
+    "prefixes": ["plo6_own_equity_scale_"],
+    "unlessOn": []
+  }
+}

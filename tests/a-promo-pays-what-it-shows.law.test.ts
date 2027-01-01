@@ -81,6 +81,7 @@ it('never reads horse identity, never runs on a timer, and is not a player role 
   // before it. A horse's claim sends the engine's notice instead, so every
   // player still gets exactly one. Nothing about an offer or a payment does.
   const skip = "COALESCE((to_jsonb(p)->>'is_horse')::boolean, false)=false";
+  expect(latest('public.fn_low_chips_candidates')).not.toContain('fn_promo_disburse');
   const rest = [
     'public.fn_ca_promo_emit_notice',
     'public.fn_ca_promo_notice_profit_unlocked',
@@ -93,7 +94,16 @@ it('never reads horse identity, never runs on a timer, and is not a player role 
       // Every version of the notice, not only the newest one, is set aside.
       return versions(name).reduce((left, version) => left.replace(version, ''), text);
     },
-    all.replace(/\s+/g, ' ')
+    // The expiry warning skips a horse's unread row, low-chips skips horses (no mailbox), and the
+    // owner report counts people; none of them pays.
+    [
+      'public.fn_ca_promo_send_expiry_reminders',
+      'public.fn_ca_promo_roi_summary',
+      'public.fn_low_chips_candidates',
+    ].reduce(
+      (text, name) => versions(name).reduce((left, version) => left.replace(version, ''), text),
+      all.replace(/\s+/g, ' ')
+    )
   );
   expect(rest).not.toMatch(/is_horse/);
   expect(all).not.toMatch(/cron\.schedule[^;]*promo_campaign/);

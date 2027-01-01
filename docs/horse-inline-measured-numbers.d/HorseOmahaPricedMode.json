@@ -1,0 +1,36 @@
+{
+  "source": "src/engine/HorseOmahaPricedMode.ts",
+  "measured": {
+    "HORSE_PRIOR": {
+      "whose": "horses",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "OMAHA_PRICED_MEASURED_BLUFF": {
+      "whose": "people",
+      "measures": "The bluff prior of the continuous facing-bet range"
+    },
+    "OMAHA_PRICED_MEASURED_BLUFF_HORSE": {
+      "whose": "horses",
+      "measures": "The bluff prior of a HORSE bettor, measured the same way on the same window"
+    },
+    "OMAHA_PRICED_PERSON_BET_CHECKED_TO": {
+      "whose": "people",
+      "measures": "A person's bet rate when checked to, by street"
+    },
+    "PERSON_PRIOR": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "UNKNOWN_PRIOR": {
+      "whose": "mixed",
+      "measures": "The prior in force before opponent kinds existed (#11212), for a seat whose kind the decision does not know",
+      "populations": "untested"
+    }
+  },
+  "assumed": {
+    "OMAHA_PRICED_BLUFF_RATE_EXPONENT": "The multiplier on the bluff prior from how often this bettor bets beside his kind (`ratio`, from omahaPricedBluffReferenceRatio; null"
+  },
+  "rules": {
+    "OMAHA_PRICED_SIZE_CENTRES": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

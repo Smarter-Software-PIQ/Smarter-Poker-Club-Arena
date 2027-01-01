@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseHoldemBluffRollOnPeople.ts",
+  "measured": {
+    "HOLDEM_PEOPLE_FLOP_FOLD_PRIOR_OPPS": {
+      "whose": "people",
+      "measures": "Pseudo-answers of every flop shrink step"
+    }
+  },
+  "rules": {
+    "HOLDEM_BLUFF_ROLL_ON_PEOPLE_SIZES": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaFlopBetMeasuredFoldShare.ts",
+  "measured": {
+    "OMAHA_FLOP_BET_PERSON_FOLD_FIT": {
+      "whose": "people",
+      "measures": "The fitted person model (FOLD-SHARE MEASUREMENT.md, work/fit.json)"
+    }
+  }
+}

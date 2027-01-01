@@ -1,0 +1,4078 @@
+{
+  "7b394d285c": [
+    {
+      "name": "Say the laws check has started",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:46Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for laws-on-current-main-15685 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259959,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53164421069, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Installed and merged migrations agree",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:47Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for migration-ledger-15685 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808260121,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164421132,
+          "workflow": { "name": "Migration Ledger Is Reconciled" }
+        }
+      }
+    },
+    {
+      "name": "Keep the migration merge window status",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:46Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for migration-merge-window-15685 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259782,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164421026,
+          "workflow": { "name": "Migration merge window" }
+        }
+      }
+    },
+    {
+      "name": "ownership",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:46Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ownership-map-refs/pull/15685/merge "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274366,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53164426536, "workflow": { "name": "Ownership map" } }
+      }
+    },
+    {
+      "name": "Say who else changes these lines",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:46Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for two-pull-requests-one-change-15685 e"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259870,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164421047,
+          "workflow": { "name": "Two pull requests, one change" }
+        }
+      }
+    },
+    {
+      "name": "Which migrations this pull request changes",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:47Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for window-rehearsal-15685 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Superseded CI head cancelled by concurrency",
+      "conclusion": "SKIPPED",
+      "completedAt": "2027-01-01T16:15:21Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274577,
+        "conclusion": "SKIPPED",
+        "workflowRun": {
+          "databaseId": 53164426608,
+          "workflow": { "name": "CI superseded head stops at the push" }
+        }
+      }
+    },
+    {
+      "name": "Ask trusted main to propose this branch",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:16:25Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808254311,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164418927,
+          "workflow": { "name": "Agent Branch Proposal" }
+        }
+      }
+    },
+    {
+      "name": "Approved agent adjustment",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:19:56Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274082,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426424,
+          "workflow": { "name": "Approved agent adjustment" }
+        }
+      }
+    },
+    {
+      "name": "What changed",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:16:59Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "Only the quick checks run for a draft. When the work is finished run 'gh pr ready 15685': "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What changed",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:24:29Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Wire-protocol compatibility (additive-only vs main)",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:18:28Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274527,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426603,
+          "workflow": { "name": "Client-engine wire-protocol compatibility" }
+        }
+      }
+    },
+    {
+      "name": "explicit-access",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:17:05Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274086,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426441,
+          "workflow": { "name": "Explicit table access" }
+        }
+      }
+    },
+    {
+      "name": "full-schema",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:19:05Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274095,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426433,
+          "workflow": { "name": "Full shared schema rebuild" }
+        }
+      }
+    },
+    {
+      "name": "No hand path waits on a shared row",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:17:05Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259701,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164420999,
+          "workflow": { "name": "Hand Path Shared Writes" }
+        }
+      }
+    },
+    {
+      "name": "Say the laws check has started",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:22:55Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808424118,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53164482135, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Installed and merged migrations agree",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:20:36Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808424705,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164482422,
+          "workflow": { "name": "Migration Ledger Is Reconciled" }
+        }
+      }
+    },
+    {
+      "name": "Keep the migration merge window status",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:27:08Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808424691,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164482415,
+          "workflow": { "name": "Migration merge window" }
+        }
+      }
+    },
+    {
+      "name": "Migration proofs on one PostgreSQL 17",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:25:28Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274641,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426631,
+          "workflow": { "name": "Migration proofs on one PostgreSQL 17" }
+        }
+      }
+    },
+    {
+      "name": "Unaddressed alerts fire one fleet incident and recover through the same route",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:17:55Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274325,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426511,
+          "workflow": { "name": "Operational alert addressing" }
+        }
+      }
+    },
+    {
+      "name": "ownership",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:17:29Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "Ownership map",
+            "message": "Redefines database function fn_club_bank_emptying_state, owned by lane money-and-accountin"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423691,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53164481977, "workflow": { "name": "Ownership map" } }
+      }
+    },
+    {
+      "name": "Every Door This PR Calls Has A Migration",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:16:51Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259719,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53164421154, "workflow": { "name": "PR Engine Doors" } }
+      }
+    },
+    {
+      "name": "Production e2e specs never write a hand or ledger table",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:18:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274244,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426488,
+          "workflow": {
+            "name": "Production e2e never writes a hand (ledger guard and native trigger proof)"
+          }
+        }
+      }
+    },
+    {
+      "name": "The lane doctrine holds on the live catalog",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:16:11Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259518,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164420941,
+          "workflow": { "name": "Settlement Lane Doctrine" }
+        }
+      }
+    },
+    {
+      "name": "Silent Revert Guard",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:18:13Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274880,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53164426714, "workflow": { "name": "Silent Revert Guard" } }
+      }
+    },
+    {
+      "name": "The database pair list equals the repository pair list on head + current main",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:18:52Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274376,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426537,
+          "workflow": { "name": "The pair list matches main on the merge result" }
+        }
+      }
+    },
+    {
+      "name": "The provenance law refuses a dropped fallback",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:18:05Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274147,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426458,
+          "workflow": { "name": "The provenance law refuses a dropped fallback" }
+        }
+      }
+    },
+    {
+      "name": "Trusted verifier execution",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:17:33Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Token revocation failed: Bad credentials - https://docs.github.com/rest"
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808260048,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164421106,
+          "workflow": { "name": "Trusted Money Trigger Recovery" }
+        }
+      }
+    },
+    {
+      "name": "Trusted verifier execution",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:19:15Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Token revocation failed: Bad credentials - https://docs.github.com/rest"
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808424203,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164482164,
+          "workflow": { "name": "Trusted Money Trigger Recovery" }
+        }
+      }
+    },
+    {
+      "name": "Say who else changes these lines",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:17:44Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808424353,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164482249,
+          "workflow": { "name": "Two pull requests, one change" }
+        }
+      }
+    },
+    {
+      "name": "Unpaid Lightning follows original funding",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:24:18Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274181,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426466,
+          "workflow": { "name": "Unpaid Lightning follows original funding" }
+        }
+      }
+    },
+    {
+      "name": "Weekly close follows daily maintenance",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:18:29Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808274484,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53164426577,
+          "workflow": { "name": "Weekly close follows daily maintenance" }
+        }
+      }
+    },
+    {
+      "name": "Which migrations this pull request changes",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:23:54Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808424270,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164482191,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Capture production's schema (read-only)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:47Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Run the laws on the merge",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:46Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259959,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53164421069, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Capture what production's DDL guards read (read-only)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:47Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Window migrations install against production's schema",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:21:39Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The files of this pull request could not be listed (cancelled), so nothing here was checke"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Post the laws verdict",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:46Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259959,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53164421069, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "TypeScript compilation and repository checks",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:20:42Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "react-hooks/exhaustive-deps: The ref value 'generation.current' will likely have changed b"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript compilation and repository checks",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:26:23Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "react-hooks/exhaustive-deps: The ref value 'generation.current' will likely have changed b"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "The paths a player waits on, on a full-size ledger",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:15:47Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Production's DDL guards pass before merge",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:21:45Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The files of this pull request could not be listed (cancelled), so nothing here was checke"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Ordinary migrations apply, probe and prove on production's schema",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:21:49Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The files of this pull request could not be listed (cancelled), so nothing here was checke"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Write the three migration checks on the queued merge group",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:21:49Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808259490,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164420935,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Write the three migration checks on the queued merge group",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:35:34Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808424270,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164482191,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Incident class proofs",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:53Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Promo play-through lock ledger and fee meter",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:23:12Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Promo play-through lock ledger and fee meter",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:01Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Weekly refusal receipt cover",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:23:10Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Weekly refusal receipt cover",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:05Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript runtime probe (Chip journal)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:04Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript runtime probe (Fleet throughput)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:52Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 1",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 2",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 3",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 4",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:52Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 6",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 7",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 8",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 1/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 2/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 3/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 4/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 5/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 6/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 7/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 8/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 9/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 10/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 1/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 2/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 3/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 4/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 5/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Dockerfile build & hist215 native smoke",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:05Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client build, bundle and performance checks",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:05Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Browser harness build",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:53Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 1 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 2 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 3 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 4 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 5 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 6 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 7 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 8 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 9 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 10 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat components shard 11 (real components, no client build)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:50Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "The run was canceled by @github-actions[bot]." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (compilation failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:22:56Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          { "title": "", "message": "The operation was canceled." },
+          {
+            "title": "RUN ENDED EARLY",
+            "message": "'TypeScript compilation and repository checks' failed, so this run cannot pass. Its remain"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (compilation failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:51Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @github-actions[bot]." },
+          {
+            "title": "RUN ENDED EARLY",
+            "message": "'TypeScript compilation and repository checks' failed, so this run cannot pass. Its remain"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (chip journal failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:04Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript Check",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:22:44Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript Check",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:28:36Z",
+      "annotations": {
+        "nodes": [{ "title": "", "message": "Process completed with exit code 1." }]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (fleet throughput failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:52Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests (vitest)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:20:48Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "Required unit coverage did not execute; missing/empty matrix is not passing."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests (vitest)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:28:14Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "CLIENT UNIT TESTS FAILED",
+            "message": "A required vitest shard did not pass (cancelled). The failing test is in the shard job, no"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (unit failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:52Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Engine (typecheck + tests)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:22:26Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The engine tests that read this diff were unexpectedly skipped."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Engine (typecheck + tests)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:28:42Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          { "title": "", "message": "Required server checks did not pass (cancelled)." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Production Build",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:22:10Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "Production Build",
+            "message": "the client build did not pass (skipped). Open the job 'Client build, bundle and performanc"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Production Build",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:28:51Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "Production Build",
+            "message": "the client build did not pass (cancelled). Open the job 'Client build, bundle and performa"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (build failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:28:05Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat built client shard ${{ matrix.shard }}/5 (multi-table, animations, Table Studio)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:27:53Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What this run verified",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:23:05Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "A suite that ran did not pass",
+            "message": "unit=failure shards=skipped server=failure typecheck=failure"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What this run verified",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:28:55Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "A suite that ran did not pass",
+            "message": "unit=failure shards=cancelled server=failure typecheck=failure"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat E2E (multi-table + animations)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:22:36Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "CSS Beat E2E",
+            "message": "every part must pass (CSS Beat suites: skipped, components: skipped, Diamond playfield: sk"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808274724,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164426656,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "CSS Beat E2E (multi-table + animations)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:28:14Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "CSS Beat E2E",
+            "message": "every part must pass (CSS Beat suites: cancelled, components: cancelled, Diamond playfield"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143808423677,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53164481971,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Money trigger declaration authority",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:19:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": { "databaseId": 143808246834, "conclusion": "SUCCESS", "workflowRun": null }
+    }
+  ],
+  "dc5b489a49": [
+    {
+      "name": "Say the laws check has started",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for laws-on-current-main-15696 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801764986,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53162101738, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Installed and merged migrations agree",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801765177,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101803,
+          "workflow": { "name": "Migration Ledger Is Reconciled" }
+        }
+      }
+    },
+    {
+      "name": "Keep the migration merge window status",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for migration-merge-window-15696 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801765112,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101782,
+          "workflow": { "name": "Migration merge window" }
+        }
+      }
+    },
+    {
+      "name": "ownership",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:13Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ownership-map-refs/pull/15696/merge "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774260,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53162105050, "workflow": { "name": "Ownership map" } }
+      }
+    },
+    {
+      "name": "Say who else changes these lines",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for two-pull-requests-one-change-15696 e"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801764953,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101725,
+          "workflow": { "name": "Two pull requests, one change" }
+        }
+      }
+    },
+    {
+      "name": "Which migrations this pull request changes",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for window-rehearsal-15696 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Superseded CI head cancelled by concurrency",
+      "conclusion": "SKIPPED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774676,
+        "conclusion": "SKIPPED",
+        "workflowRun": {
+          "databaseId": 53162105234,
+          "workflow": { "name": "CI superseded head stops at the push" }
+        }
+      }
+    },
+    {
+      "name": "Ask trusted main to propose this branch",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:57:50Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801758228,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162099490,
+          "workflow": { "name": "Agent Branch Proposal" }
+        }
+      }
+    },
+    {
+      "name": "Approved agent adjustment",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:09Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801775107,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105389,
+          "workflow": { "name": "Approved agent adjustment" }
+        }
+      }
+    },
+    {
+      "name": "What changed",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:19Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What changed",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:20:32Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "Only the quick checks run for a draft. When the work is finished run 'gh pr ready 15696': "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774921,
+        "conclusion": "FAILURE",
+        "workflowRun": {
+          "databaseId": 53162105340,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "explicit-access",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:45Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774423,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105113,
+          "workflow": { "name": "Explicit table access" }
+        }
+      }
+    },
+    {
+      "name": "full-schema",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:49Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774451,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105127,
+          "workflow": { "name": "Full shared schema rebuild" }
+        }
+      }
+    },
+    {
+      "name": "No hand path waits on a shared row",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:02Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801765001,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162101750,
+          "workflow": { "name": "Hand Path Shared Writes" }
+        }
+      }
+    },
+    {
+      "name": "Say the laws check has started",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:01:08Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801771341,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162103969, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Installed and merged migrations agree",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:00Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801771306,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162103955,
+          "workflow": { "name": "Migration Ledger Is Reconciled" }
+        }
+      }
+    },
+    {
+      "name": "Keep the migration merge window status",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:27:10Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801771270,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162103941,
+          "workflow": { "name": "Migration merge window" }
+        }
+      }
+    },
+    {
+      "name": "Migration proofs on one PostgreSQL 17",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:02:28Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774344,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105087,
+          "workflow": { "name": "Migration proofs on one PostgreSQL 17" }
+        }
+      }
+    },
+    {
+      "name": "Unaddressed alerts fire one fleet incident and recover through the same route",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:23Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774516,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105159,
+          "workflow": { "name": "Operational alert addressing" }
+        }
+      }
+    },
+    {
+      "name": "ownership",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:57Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774519,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162105165, "workflow": { "name": "Ownership map" } }
+      }
+    },
+    {
+      "name": "Every Door This PR Calls Has A Migration",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:22Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764775,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162101664, "workflow": { "name": "PR Engine Doors" } }
+      }
+    },
+    {
+      "name": "Production e2e specs never write a hand or ledger table",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:40Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774296,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105046,
+          "workflow": {
+            "name": "Production e2e never writes a hand (ledger guard and native trigger proof)"
+          }
+        }
+      }
+    },
+    {
+      "name": "The lane doctrine holds on the live catalog",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:57:54Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764809,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162101683,
+          "workflow": { "name": "Settlement Lane Doctrine" }
+        }
+      }
+    },
+    {
+      "name": "Silent Revert Guard",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:07Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774558,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162105169, "workflow": { "name": "Silent Revert Guard" } }
+      }
+    },
+    {
+      "name": "The database pair list equals the repository pair list on head + current main",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:14Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774266,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105040,
+          "workflow": { "name": "The pair list matches main on the merge result" }
+        }
+      }
+    },
+    {
+      "name": "The provenance law refuses a dropped fallback",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:07Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774758,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105264,
+          "workflow": { "name": "The provenance law refuses a dropped fallback" }
+        }
+      }
+    },
+    {
+      "name": "Trusted verifier execution",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:09Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Token revocation failed: Bad credentials - https://docs.github.com/rest"
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801765493,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162101910,
+          "workflow": { "name": "Trusted Money Trigger Recovery" }
+        }
+      }
+    },
+    {
+      "name": "Trusted verifier execution",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:09:09Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Token revocation failed: Bad credentials - https://docs.github.com/rest"
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801771042,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162103856,
+          "workflow": { "name": "Trusted Money Trigger Recovery" }
+        }
+      }
+    },
+    {
+      "name": "Say who else changes these lines",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:57:39Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801771067,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162103865,
+          "workflow": { "name": "Two pull requests, one change" }
+        }
+      }
+    },
+    {
+      "name": "Unpaid Lightning follows original funding",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:07:20Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774694,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105243,
+          "workflow": { "name": "Unpaid Lightning follows original funding" }
+        }
+      }
+    },
+    {
+      "name": "Weekly close follows daily maintenance",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:54Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774692,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162105244,
+          "workflow": { "name": "Weekly close follows daily maintenance" }
+        }
+      }
+    },
+    {
+      "name": "Which migrations this pull request changes",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:10:49Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801771113,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162103883,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Capture production's schema (read-only)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Run the laws on the merge",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764986,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53162101738, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Capture what production's DDL guards read (read-only)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Window migrations install against production's schema",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:01:02Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The files of this pull request could not be listed (cancelled), so nothing here was checke"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Post the laws verdict",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764986,
+        "conclusion": "CANCELLED",
+        "workflowRun": { "databaseId": 53162101738, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "The paths a player waits on, on a full-size ledger",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T15:56:12Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Production's DDL guards pass before merge",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:00:45Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The files of this pull request could not be listed (cancelled), so nothing here was checke"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Ordinary migrations apply, probe and prove on production's schema",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:01:24Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The files of this pull request could not be listed (cancelled), so nothing here was checke"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Write the three migration checks on the queued merge group",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:01:25Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801764965,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162101729,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 1",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:23Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 2",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:25Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 6",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:22Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 8",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:24Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 1/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:25Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          {
+            "title": "",
+            "message": "No files were found with the provided path: artifacts/weekly-payout-owned-pause. No artifa"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 3/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:15Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 4/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:32Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 6/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:24Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 8/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:25Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          {
+            "title": "",
+            "message": "No files were found with the provided path: artifacts/certification-retention-admission/. "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 1/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:21Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 2/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:23Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 3/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:22Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 4/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:21Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Engine tests that read the repository 5/5",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:21Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript Check",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:27:41Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774921,
+        "conclusion": "FAILURE",
+        "workflowRun": {
+          "databaseId": 53162105340,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests (vitest)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:15:26Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "CLIENT UNIT TESTS FAILED",
+            "message": "A required vitest shard did not pass (cancelled). The failing test is in the shard job, no"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests (vitest)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:23:28Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "Required unit coverage did not execute; missing/empty matrix is not passing."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774921,
+        "conclusion": "FAILURE",
+        "workflowRun": {
+          "databaseId": 53162105340,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (unit failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:25Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Engine (typecheck + tests)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:15:40Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          { "title": "", "message": "Required server checks did not pass (cancelled)." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Engine (typecheck + tests)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:23:59Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The engine tests that read this diff were unexpectedly skipped."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774921,
+        "conclusion": "FAILURE",
+        "workflowRun": {
+          "databaseId": 53162105340,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Production Build",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:22:53Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774921,
+        "conclusion": "FAILURE",
+        "workflowRun": {
+          "databaseId": 53162105340,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What this run verified",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:16:53Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "A suite that ran did not pass",
+            "message": "unit=failure shards=cancelled server=failure typecheck=success"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774256,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162105053,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What this run verified",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:27:54Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "A suite that ran did not pass",
+            "message": "unit=failure shards=skipped server=failure typecheck=failure"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801774921,
+        "conclusion": "FAILURE",
+        "workflowRun": {
+          "databaseId": 53162105340,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Money trigger declaration authority",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:09:06Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": { "databaseId": 143801752644, "conclusion": "SUCCESS", "workflowRun": null }
+    }
+  ],
+  "e096ca9e3a": [
+    {
+      "name": "Superseded CI head cancelled by concurrency",
+      "conclusion": "SKIPPED",
+      "completedAt": "2027-01-01T15:56:39Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919444,
+        "conclusion": "SKIPPED",
+        "workflowRun": {
+          "databaseId": 53162156132,
+          "workflow": { "name": "CI superseded head stops at the push" }
+        }
+      }
+    },
+    {
+      "name": "Ask trusted main to propose this branch",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:23Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801899969,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162149708,
+          "workflow": { "name": "Agent Branch Proposal" }
+        }
+      }
+    },
+    {
+      "name": "Approved agent adjustment",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:56Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919399,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156092,
+          "workflow": { "name": "Approved agent adjustment" }
+        }
+      }
+    },
+    {
+      "name": "What changed",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:01:36Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "Only the quick checks run for a draft. When the work is finished run 'gh pr ready 15660': "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What changed",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:16:34Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "explicit-access",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:57Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919788,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156235,
+          "workflow": { "name": "Explicit table access" }
+        }
+      }
+    },
+    {
+      "name": "full-schema",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:02:51Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919471,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156126,
+          "workflow": { "name": "Full shared schema rebuild" }
+        }
+      }
+    },
+    {
+      "name": "No hand path waits on a shared row",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:58:52Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906030,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162151685,
+          "workflow": { "name": "Hand Path Shared Writes" }
+        }
+      }
+    },
+    {
+      "name": "Say the laws check has started",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:02:01Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801905917,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162151648, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Say the laws check has started",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:13:24Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805878791,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53163562291, "workflow": { "name": "Laws on current main" } }
+      }
+    },
+    {
+      "name": "Installed and merged migrations agree",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:40Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801905956,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162151659,
+          "workflow": { "name": "Migration Ledger Is Reconciled" }
+        }
+      }
+    },
+    {
+      "name": "Installed and merged migrations agree",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:14:50Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805878709,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53163562250,
+          "workflow": { "name": "Migration Ledger Is Reconciled" }
+        }
+      }
+    },
+    {
+      "name": "Keep the migration merge window status",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:01:02Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906058,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162151687,
+          "workflow": { "name": "Migration merge window" }
+        }
+      }
+    },
+    {
+      "name": "Keep the migration merge window status",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:27:08Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805878795,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53163562292,
+          "workflow": { "name": "Migration merge window" }
+        }
+      }
+    },
+    {
+      "name": "Migration proofs on one PostgreSQL 17",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:05:54Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919452,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156119,
+          "workflow": { "name": "Migration proofs on one PostgreSQL 17" }
+        }
+      }
+    },
+    {
+      "name": "Unaddressed alerts fire one fleet incident and recover through the same route",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:19Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919462,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156125,
+          "workflow": { "name": "Operational alert addressing" }
+        }
+      }
+    },
+    {
+      "name": "ownership",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:53Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919493,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162156135, "workflow": { "name": "Ownership map" } }
+      }
+    },
+    {
+      "name": "ownership",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:13:15Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805878666,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53163562243, "workflow": { "name": "Ownership map" } }
+      }
+    },
+    {
+      "name": "Every Door This PR Calls Has A Migration",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:09Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906139,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162151714, "workflow": { "name": "PR Engine Doors" } }
+      }
+    },
+    {
+      "name": "Production e2e specs never write a hand or ledger table",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:06Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919621,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156180,
+          "workflow": {
+            "name": "Production e2e never writes a hand (ledger guard and native trigger proof)"
+          }
+        }
+      }
+    },
+    {
+      "name": "The lane doctrine holds on the live catalog",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:50Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801905870,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162151620,
+          "workflow": { "name": "Settlement Lane Doctrine" }
+        }
+      }
+    },
+    {
+      "name": "Silent Revert Guard",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:16Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "Restored file content detected",
+            "message": "Review the exact-history findings in this job log. No approval label is required."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919453,
+        "conclusion": "SUCCESS",
+        "workflowRun": { "databaseId": 53162156138, "workflow": { "name": "Silent Revert Guard" } }
+      }
+    },
+    {
+      "name": "The database pair list equals the repository pair list on head + current main",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:03:03Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919290,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156043,
+          "workflow": { "name": "The pair list matches main on the merge result" }
+        }
+      }
+    },
+    {
+      "name": "The provenance law refuses a dropped fallback",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:09Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919675,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156191,
+          "workflow": { "name": "The provenance law refuses a dropped fallback" }
+        }
+      }
+    },
+    {
+      "name": "Trusted verifier execution",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:40Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Token revocation failed: Bad credentials - https://docs.github.com/rest"
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801905995,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162151675,
+          "workflow": { "name": "Trusted Money Trigger Recovery" }
+        }
+      }
+    },
+    {
+      "name": "Trusted verifier execution",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:13:45Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          },
+          {
+            "title": "",
+            "message": "Token revocation failed: Bad credentials - https://docs.github.com/rest"
+          },
+          {
+            "title": "",
+            "message": "Input 'app-id' has been deprecated with message: Use 'client-id' instead."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805878679,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53163562244,
+          "workflow": { "name": "Trusted Money Trigger Recovery" }
+        }
+      }
+    },
+    {
+      "name": "Say who else changes these lines",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T15:59:56Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906254,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162151758,
+          "workflow": { "name": "Two pull requests, one change" }
+        }
+      }
+    },
+    {
+      "name": "Say who else changes these lines",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:13:11Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805878865,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53163562312,
+          "workflow": { "name": "Two pull requests, one change" }
+        }
+      }
+    },
+    {
+      "name": "Unpaid Lightning follows original funding",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:08:13Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919363,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156078,
+          "workflow": { "name": "Unpaid Lightning follows original funding" }
+        }
+      }
+    },
+    {
+      "name": "Weekly close follows daily maintenance",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:00:54Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801919679,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53162156196,
+          "workflow": { "name": "Weekly close follows daily maintenance" }
+        }
+      }
+    },
+    {
+      "name": "Which migrations this pull request changes",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:02:05Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Which migrations this pull request changes",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:20:25Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805878831,
+        "conclusion": "SUCCESS",
+        "workflowRun": {
+          "databaseId": 53163562299,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Capture production's schema (read-only)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:08:19Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for window-rehearsal-15660 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Capture what production's DDL guards read (read-only)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:08:19Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for window-rehearsal-15660 exists"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Window migrations install against production's schema",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:14:28Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "Production's schema could not be captured (cancelled); the rehearsal is UNKNOWN, not passe"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "The paths a player waits on, on a full-size ledger",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:08:20Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Production's DDL guards pass before merge",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:14:41Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "Production's schema (cancelled) or what its DDL guards read (cancelled) could not be captu"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Ordinary migrations apply, probe and prove on production's schema",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:14:31Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "COULD NOT TELL whether a path a player waits on got slower (cancelled). See the job 'The p"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "Production's schema could not be captured (cancelled); the proof is UNKNOWN, not passed. R"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Write the three migration checks on the queued merge group",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:41Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143801906181,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162151723,
+          "workflow": { "name": "Window Migrations Install Before Merge" }
+        }
+      }
+    },
+    {
+      "name": "Promo play-through lock ledger and fee meter",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:14:23Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled by @Smarter-Poker." },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 3",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:39:24Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "[no-page] tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts > a fix is proved on the body the migrations leave > test-a-burn-reads-the-running-supply-postgres.py passes on the newest fn_ca_burn, and refuses the body the fix replaced",
+            "message": "AssertionError: Traceback (most recent call last):\n  File \"/home/runner/work/Smarter-Poker"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests shard 8",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:53Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 1/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:56Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          {
+            "title": "",
+            "message": "No files were found with the provided path: artifacts/weekly-payout-owned-pause. No artifa"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 4/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:51Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 5/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:53Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 6/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:54Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 7/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:54Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          {
+            "title": "",
+            "message": "No files were found with the provided path: artifacts/tournament-cancellation-lane/. No ar"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 8/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:53Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          {
+            "title": "",
+            "message": "No files were found with the provided path: artifacts/certification-retention-admission/. "
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 9/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:53Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          {
+            "title": "",
+            "message": "No files were found with the provided path: artifacts/roster-fee-window/. No artifacts wil"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Accounting transactions (PostgreSQL 17) shard 10/10",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:51Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "",
+            "message": "Canceling since a higher priority waiting request for ci-15660-e096ca9e3a55ccbc96cc94ef0e0"
+          },
+          { "title": "", "message": "The operation was canceled." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "TypeScript Check",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:10:30Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests (vitest)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:09:45Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "Required unit coverage did not execute; missing/empty matrix is not passing."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Client Unit Tests (vitest)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:45:14Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled forcefully by @github-actions[bot]." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "End this run (unit failed)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:44:53Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Engine (typecheck + tests)",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:10:16Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          },
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "",
+            "message": "The engine tests that read this diff were unexpectedly skipped."
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Server Engine (typecheck + tests)",
+      "conclusion": "CANCELLED",
+      "completedAt": "2027-01-01T16:45:14Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "The run was canceled forcefully by @github-actions[bot]." }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143805879211,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53163562440,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Production Build",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:10:08Z",
+      "annotations": {
+        "nodes": [
+          {
+            "title": "DRAFT: NOT TESTED YET",
+            "message": "The suites behind this check have not run for this commit, so where one was due this check"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "What this run verified",
+      "conclusion": "FAILURE",
+      "completedAt": "2027-01-01T16:13:35Z",
+      "annotations": {
+        "nodes": [
+          { "title": "", "message": "Process completed with exit code 1." },
+          {
+            "title": "A suite that ran did not pass",
+            "message": "unit=failure shards=skipped server=failure typecheck=failure"
+          }
+        ]
+      },
+      "checkSuite": {
+        "databaseId": 143801919770,
+        "conclusion": "CANCELLED",
+        "workflowRun": {
+          "databaseId": 53162156230,
+          "workflow": { "name": "CI \u2014 Build & Type Safety" }
+        }
+      }
+    },
+    {
+      "name": "Money trigger declaration authority",
+      "conclusion": "SUCCESS",
+      "completedAt": "2027-01-01T16:13:41Z",
+      "annotations": { "nodes": [] },
+      "checkSuite": { "databaseId": 143801894811, "conclusion": "SUCCESS", "workflowRun": null }
+    }
+  ]
+}

@@ -81,6 +81,84 @@ export function extractLatestFunctionBody(migrationsDir, qualifiedName) {
   return { file: matchFile, body, hash: sqlBodyHash(body) };
 }
 
+/**
+ * THE BODY MAIN SAYS A FUNCTION HAS, ANCHORED EDITS INCLUDED (2026-12-25).
+ *
+ * A migration can change a function without restating it: a DO block reads
+ * pg_get_functiondef, replaces one exact piece of text and executes the
+ * result. extractLatestFunctionBody sees only full definitions, so after
+ * 20261216163000 edited fn_ca_cron_failure_watch that way, Cron Health compared
+ * production with the body before the edit and was red twice a day for nine
+ * days about a function that was right.
+ *
+ * Every such block in a newer migration that names the function is replayed
+ * here with its own literals. One that cannot be replayed exactly (no literal
+ * pair, or an anchor that is not in the body exactly once) is returned in
+ * `unread`: the caller must say it could not tell, never that they agree.
+ *
+ * Returns { file, body, edits: [file], unread: [{ file, why }] } or null.
+ */
+export function currentFunctionBody(migrationsDir, qualifiedName) {
+  const latest = extractLatestFunctionBody(migrationsDir, qualifiedName);
+  if (!latest) return null;
+  let { body } = latest;
+  const edits = [];
+  const unread = [];
+  const newer = readdirSync(migrationsDir)
+    .filter((f) => f.endsWith('.sql') && f >= latest.file)
+    .sort();
+  for (const file of newer) {
+    const sql = readFileSync(join(migrationsDir, file), 'utf8');
+    if (!sql.includes(`${qualifiedName}(`)) continue;
+    // Within the defining file only what follows the definition edits it.
+    const from =
+      file === latest.file ? sql.indexOf(latest.body) + latest.body.length : 0;
+    for (const block of anchoredEditBlocks(sql.slice(from), qualifiedName)) {
+      const result = replayAnchoredEdit(block, body);
+      if (result.why) unread.push({ file, why: result.why });
+      else {
+        body = result.body;
+        edits.push(file);
+      }
+    }
+  }
+  return { file: latest.file, body, edits, unread };
+}
+
+/** The DO blocks that read this function's definition and execute a changed one. */
+export function anchoredEditBlocks(sql, qualifiedName) {
+  const blocks = [];
+  for (const [, tag, block] of sql.matchAll(/^DO\s+(\$\w*\$)([\s\S]*?)\1/gm)) {
+    void tag;
+    const code = block.replace(/--[^\n]*/g, ' ');
+    if (
+      code.includes(`'${qualifiedName}(`) &&
+      /pg_get_functiondef\s*\(/.test(code) &&
+      /\bEXECUTE\s+(?!FUNCTION\b|ON\b)/i.test(code)
+    )
+      blocks.push(block);
+  }
+  return blocks;
+}
+
+function replayAnchoredEdit(block, body) {
+  const literals = new Map();
+  for (const [, name, , text] of block.matchAll(
+    /\b(\w+)\s+(?:CONSTANT\s+)?text\s*:=\s*(\$\w*\$)([\s\S]*?)\2\s*;/gi
+  ))
+    literals.set(name, text);
+  // The assignment that changes the definition, not the one that counts anchors.
+  const steps = [...block.matchAll(/\b(\w+)\s*:=\s*replace\(\s*\1\s*,\s*(\w+)\s*,\s*(\w+)\s*\)/gi)];
+  if (steps.length === 0) return { why: 'its edit is not a replace() of two literals' };
+  for (const [, , from, to] of steps) {
+    if (!literals.has(from) || !literals.has(to)) return { why: `${from} or ${to} is not a literal` };
+    const found = body.split(literals.get(from)).length - 1;
+    if (found !== 1) return { why: `its anchor ${from} is in the body ${found} times` };
+    body = body.split(literals.get(from)).join(literals.get(to));
+  }
+  return { body };
+}
+
 async function rpc(urlBase, key, fnName, params = {}) {
   const res = await fetch(`${urlBase.replace(/\/$/, '')}/rest/v1/rpc/${fnName}`, {
     method: 'POST',

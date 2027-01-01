@@ -9,6 +9,7 @@ import {
   classifyBracket,
   UNKNOWN_EXIT_CODE,
   readBuildInfoSha,
+  shipsNothing,
   requireUnchangedBuildInfoSha,
   requireReadyEngineSha,
   readReadyEngineSha,
@@ -215,7 +216,13 @@ describe('the publisher hands its selected artifact to post-deploy verification'
     );
     expect(gate).toContain('SOURCE_TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}');
     expect(gate).toContain('REPOSITORY_ID: ${{ github.repository_id }}');
-    expect(gate).not.toContain('continue-on-error');
+    // Only the first of its two downloads may fail; the next step asks again (2026-12-26).
+    expect(
+      gate.replace(
+        /^ {8}continue-on-error: true\n {8}timeout-minutes: 3\n(?= {8}uses: actions\/checkout@)/m,
+        ''
+      )
+    ).not.toContain('continue-on-error');
   });
 });
 
@@ -965,5 +972,51 @@ describe('the Lightning operator certificate classifies a release that moved und
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a later release that carries the same product ends no check (2026-12-26)', () => {
+  const doc = (sha: string) => JSON.stringify({ ca_sha: sha });
+  const evidence = (paths: string[] | null) => ({
+    commitExists: () => true,
+    isAncestor: () => true,
+    changedPaths: () => paths,
+  });
+  const HARMLESS = [
+    'docs/changelog/2026-12-26-a.md',
+    'server/src/engine/aLaw.law.test.ts',
+    'tests/unit/a.test.ts',
+    'CLAUDE.md',
+  ];
+
+  it('certifies when only tests and documents changed', () => {
+    expect(classifyReleaseWindow(doc(B), A, evidence(HARMLESS)).verdict).toBe('certified');
+    expect(classifyBracket(doc(A), doc(B), A, evidence(HARMLESS)).verdict).toBe('certified');
+  });
+
+  it.each([
+    'src/App.tsx',
+    'server/src/tournament/isSatelliteEvent.ts',
+    'supabase/migrations/20261226000000_a.sql',
+    'scripts/ci/client-runtime-inputs.mjs',
+    '.github/workflows/publish-club-arena.yml',
+    'public/docs/rules.md',
+    'package-lock.json',
+  ])('one other file, %s, still supersedes', (path) => {
+    expect(shipsNothing([...HARMLESS, path])).toBe(false);
+    expect(classifyReleaseWindow(doc(B), A, evidence([...HARMLESS, path])).verdict).toBe(
+      'superseded'
+    );
+    expect(classifyBracket(doc(A), doc(B), A, evidence([...HARMLESS, path])).verdict).toBe(
+      'superseded'
+    );
+  });
+
+  it('an unreadable or empty list is not "nothing changed", and a rollback still throws', () => {
+    for (const paths of [null, []])
+      expect(classifyReleaseWindow(doc(B), A, evidence(paths)).verdict).toBe('superseded');
+    expect(() =>
+      classifyReleaseWindow(doc(B), A, { ...evidence(HARMLESS), isAncestor: () => false })
+    ).toThrow(/not a forward release/);
   });
 });

@@ -1,0 +1,11 @@
+{
+  "source": "src/engine/HorseFixedLimitPreflop.ts",
+  "rules": {
+    "FIXED_LIMIT_BEHIND_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one",
+    "FIXED_LIMIT_DEFENCE_REALIZATION": "a published solver width, realization or break-even reference, or a design width built on one",
+    "FIXED_LIMIT_OPEN_BAND": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "FIXED_LIMIT_PERSONA_SHARE_SWING": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "FIXED_LIMIT_STEAL_MAX_SHARE": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "FIXED_LIMIT_STEAL_MAX_SHARE_HU": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

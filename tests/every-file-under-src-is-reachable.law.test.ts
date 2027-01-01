@@ -156,12 +156,9 @@ const RETAINED: Record<string, string> = {
   'src/components/stats/index.ts': 'read by path: tests/stats-phase-2-one-chunk-per-tab.test.ts',
   'src/components/support/FAQPanel.css': 'imported only by another retained file',
   'src/components/support/FAQPanel.tsx': 'read by path: scripts/ci/check-title-case.mjs',
-  'src/components/table/EmojiPicker.css': 'read by path: scripts/ci/check-no-emoji.mjs',
   'src/components/tables/SortableTable.css': 'imported only by another retained file',
   'src/components/tables/SortableTable.tsx':
     'read by path: tests/a-stale-read-never-lands.law.test.ts',
-  'src/components/table/EmojiPicker.tsx':
-    'read by path: scripts/ci/check-no-emoji.mjs tests/config/realtimePurchaseFulfillment.test.ts tests/no-emoji-gate.test.ts',
   'src/components/table/MiniStatsCard.css': 'imported only by another retained file',
   'src/components/table/MiniStatsCard.tsx':
     'read by path: tests/unit/tournamentTableFixes.test.tsx tests/unit/tourneyUxSweep20260825.test.tsx',
@@ -183,7 +180,6 @@ const RETAINED: Record<string, string> = {
   'src/constants/index.ts': 'read by path: tests/unit/theAppDoesNotLieToPlayers.test.ts',
   'src/constants/timing.ts': 'imported only by another retained file',
   'src/core/SupabaseIntegration.ts': 'read by path: tests/unit/SupabaseIntegration.test.ts',
-  'src/i18n/index.ts': 'read by path: scripts/ci/check-title-case.mjs',
   'src/lib/diamondArenaIdentity.ts': 'read by path: tests/poker-arena-access.test.ts',
   'src/pages/ClubDetailPage.module.css': 'imported only by another retained file',
   'src/pages/ClubDetailPage.tsx':
@@ -267,6 +263,12 @@ function deps(file: string): string[] {
     const r = resolveSpec(file, m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]);
     if (r) out.push(r);
   }
+  // `@jsxImportSource x` compiles to an import of x/jsx-runtime, or x/jsx-dev-runtime in development.
+  const jsx = /^\/\*\* @jsxImportSource (\S+) \*\//.exec(text)?.[1];
+  for (const name of jsx ? ['jsx-runtime', 'jsx-dev-runtime'] : []) {
+    const r = resolveSpec(file, jsx + '/' + name);
+    if (r) out.push(r);
+  }
   return out;
 }
 
@@ -317,6 +319,17 @@ function unreachable(): string[] {
 
 describe('every file under src/ is reachable from the entry, or it is listed', () => {
   const dead = unreachable();
+
+  it('the paid table emoji picker and stylesheet must ship with the client', () => {
+    for (const file of [
+      'src/components/table/EmojiPicker.tsx',
+      'src/components/table/EmojiPicker.css',
+    ]) {
+      expect(existsSync(join(ROOT, file))).toBe(true);
+      expect(dead).not.toContain(file);
+      expect(RETAINED).not.toHaveProperty([file]);
+    }
+  });
 
   it('the walk starts from the real entry', () => {
     expect([...roots()].map((r) => relative(ROOT, r))).toContain('src/main.tsx');

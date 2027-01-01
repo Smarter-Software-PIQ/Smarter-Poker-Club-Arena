@@ -2,6 +2,7 @@
  * Report, CSV and window comparison for the Horse Hold'em hand audit (scripts/ops/horse-hand-audit-holdem.mjs).
  */
 import { correctedZ } from './horse-audit-multiple-tests.mjs';
+import { CANNOT_BE_TOLD } from './horse-hand-audit-omaha-lib/judge.mjs';
 import { cardStr } from './horse-hand-audit-holdem-eval.mjs';
 import {
   EVENTS,
@@ -113,6 +114,7 @@ export function buildSummary(res, meta = {}) {
       exN: 0,
       exOk: 0,
       exBad: 0,
+      exUntold: 0,
       exLost: 0,
       exWon: 0,
       hindBad: 0,
@@ -132,7 +134,8 @@ export function buildSummary(res, meta = {}) {
       if (row.verdict === 'CORRECT') {
         cell.exOk++;
         cell.exWon += row.gain;
-      } else {
+      } else if (row.verdict === CANNOT_BE_TOLD) cell.exUntold++;
+      else {
         cell.exBad++;
         cell.exLost += row.cost;
         if (vsP) {
@@ -378,8 +381,10 @@ export function compareWindows(curNodes, prior, { minN = 30, z = 2, correct = tr
   const priors = (Array.isArray(prior) ? prior : [prior]).filter(Boolean);
   const tested = [];
   for (const [k, v] of curNodes) {
-    if (!['over-fold', 'calls below the price', 'over-bluff'].includes(v.verdict)) continue;
-    const bet = v.verdict === 'over-bluff';
+    // the frequencies are compared, never the chips: `watch` is what they say, whether or not a judge may price them
+    const said = v.watch ?? v.verdict;
+    if (!['over-fold', 'calls below the price', 'over-bluff'].includes(said)) continue;
+    const bet = said === 'over-bluff';
     const nOf = (c) => (bet ? c.bet : c.fold + c.call + c.raise);
     const kOf = (c) => (bet ? c.worked : c.fold);
     const each = priors
@@ -396,7 +401,7 @@ export function compareWindows(curNodes, prior, { minN = 30, z = 2, correct = tr
     const zz = (pv - pc) / se;
     tested.push({
       key: k,
-      verdict: v.verdict,
+      verdict: said,
       now: pv,
       before: pc,
       nNow: nv,
@@ -454,6 +459,7 @@ export const DECISION_COLUMNS = [
   'hindsight_cost_bb',
   'hand_class',
   'icm_note',
+  'not_judged',
 ];
 export function decisionRows(res) {
   const byHand = new Map(res.hands.map((H) => [H.id, H]));
@@ -506,6 +512,7 @@ export function decisionRows(res) {
       r.hindCost ? r2(r.hindCost) : '',
       r.cls ?? '',
       icm,
+      r.notJudged ?? '',
     ];
   });
 }
@@ -669,12 +676,13 @@ export function formatMarkdown(sum, opts = {}) {
       `## ${fc === 'cash' ? 'Cash' : 'Tournaments, SNG, Spin, heads-up'}: Horse decisions per street and action`
     );
     L.push(
-      '| Street | Action | Exact n | Correct | Mistakes | bb lost | bb won (vs passive) | of which vs people: n / mistakes / bb lost | Hindsight mistakes | Range n | In leak nodes | est bb lost (actual) | est bb won | theoretical bb (pure bluffs) |'
+      '| Street | Action | Exact n | Correct | No verdict | Mistakes | bb lost | bb won (vs passive) | of which vs people: n / mistakes / bb lost | Hindsight mistakes | Range n | In leak nodes | est bb lost (actual) | est bb won | theoretical bb (pure bluffs) |'
     );
-    L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     const tot = {
       exN: 0,
       exOk: 0,
+      exUntold: 0,
       exBad: 0,
       exLost: 0,
       exWon: 0,
@@ -692,11 +700,11 @@ export function formatMarkdown(sum, opts = {}) {
       for (const [a, c] of Object.entries(streetTable[fc][st])) {
         for (const k of Object.keys(tot)) tot[k] += c[k];
         L.push(
-          `| ${st} | ${a} | ${c.exN} | ${c.exOk} | ${c.exBad} | ${r1(c.exLost)} | ${r1(c.exWon)} | ${c.exP} / ${c.exPBad} / ${r1(c.exPLost)} | ${c.hindBad} | ${c.rgN} | ${c.rgLeak} | ${r1(c.rgLost)} | ${r1(c.rgWon)} | ${r1(c.rgTheory)} |`
+          `| ${st} | ${a} | ${c.exN} | ${c.exOk} | ${c.exUntold} | ${c.exBad} | ${r1(c.exLost)} | ${r1(c.exWon)} | ${c.exP} / ${c.exPBad} / ${r1(c.exPLost)} | ${c.hindBad} | ${c.rgN} | ${c.rgLeak} | ${r1(c.rgLost)} | ${r1(c.rgWon)} | ${r1(c.rgTheory)} |`
         );
       }
     L.push(
-      `| all | all | ${tot.exN} | ${tot.exOk} | ${tot.exBad} | ${r1(tot.exLost)} | ${r1(tot.exWon)} | ${tot.exP} / ${tot.exPBad} / ${r1(tot.exPLost)} | ${tot.hindBad} | ${tot.rgN} | ${tot.rgLeak} | ${r1(tot.rgLost)} | ${r1(tot.rgWon)} | ${r1(tot.rgTheory)} |`
+      `| all | all | ${tot.exN} | ${tot.exOk} | ${tot.exUntold} | ${tot.exBad} | ${r1(tot.exLost)} | ${r1(tot.exWon)} | ${tot.exP} / ${tot.exPBad} / ${r1(tot.exPLost)} | ${tot.hindBad} | ${tot.rgN} | ${tot.rgLeak} | ${r1(tot.rgLost)} | ${r1(tot.rgWon)} | ${r1(tot.rgTheory)} |`
     );
     L.push('');
     L.push(

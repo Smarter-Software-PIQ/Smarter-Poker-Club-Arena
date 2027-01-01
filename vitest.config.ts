@@ -4,6 +4,17 @@ import { clientVitestWorkerBudget } from './scripts/ci/client-vitest-worker-budg
 import { loadAwareTestTimeout } from './scripts/ci/load-aware-test-timeout.mjs';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { sayEvidenceNotice } from './server/src/testing/evidenceNotCheckedOut';
+import {
+  commandLineExcludes,
+  refuseAppSource,
+  testsWithoutAPage,
+} from './scripts/ci/tests-without-a-page.mjs';
+
+sayEvidenceNotice(__dirname);
+const withoutAPage = testsWithoutAPage(__dirname);
+const everyTest = ['tests/**/*.test.ts', 'tests/**/*.test.tsx'];
+const notATest = ['node_modules', 'dist', 'e2e', 'tests/_archive/**', ...commandLineExcludes()];
 
 export default defineConfig({
   plugins: [react({ jsxImportSource: '@arena-display' })],
@@ -17,6 +28,9 @@ export default defineConfig({
     // stretches with load (cap 4x), after three pre-push runs failed three
     // different scan tests at 48-64 s while the load was 23-53.
     testTimeout: loadAwareTestTimeout(30_000),
+    // Hooks too (2026-12-26): a file that starts its own PostgreSQL in beforeAll
+    // had vitest's 10 s default, and a different one failed on each busy push.
+    hookTimeout: loadAwareTestTimeout(30_000),
     // happy-dom, NOT jsdom. Changed 2026-08-23 for cost.
     //
     // vitest's own breakdown named the problem: `environment 290.94s` against
@@ -36,18 +50,42 @@ export default defineConfig({
     // default to `node` and opting in only where a DOM is used broke 180 of 259
     // files, because the SOURCE they import touches `window` transitively. That
     // is a fix in src/, not in the tests, and it is not worth it now.
-    environment: 'happy-dom',
+    //
+    // Since 2026-12-25 the files that provably use no page do not build one
+    // (scripts/ci/tests-without-a-page.mjs). That is a list of tests, not a new
+    // default: everything it does not recognise is in the first project, which
+    // is this suite as it always was.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'page',
+          environment: './tests/environment/page.ts',
+          include: everyTest,
+          exclude: [...notATest, ...withoutAPage],
+          setupFiles: ['tests/setup.ts'],
+        },
+      },
+      {
+        extends: true,
+        plugins: [refuseAppSource(__dirname)],
+        test: {
+          name: 'no-page',
+          environment: './tests/environment/noPage.ts',
+          include: withoutAPage,
+          exclude: notATest,
+          setupFiles: ['tests/setupNoPage.ts'],
+        },
+      },
+    ],
     // Each hosted job owns its VM. Honor its requested width without claiming
     // more CPUs than the process can actually use; local uncapped runs remain
     // unchanged. Vitest 4 reads this top-level option, not poolOptions.
     maxWorkers: clientVitestWorkerBudget({
-      requested: process.env.VITEST_MAX_THREADS,
+      requested: process.env.VITEST_MAX_WORKERS || process.env.VITEST_MAX_THREADS,
       ci: Boolean(process.env.CI),
       availableCpus: availableParallelism(),
     }),
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
-    exclude: ['node_modules', 'dist', 'e2e', 'tests/_archive/**'],
-    setupFiles: ['tests/setup.ts'],
     // Says once, before any file, when a local run has no owned SSD TMPDIR
     // (tests/helpers/ownedScratch.ts).
     // The second reads the migrations from a cold drive before any test's limit starts.

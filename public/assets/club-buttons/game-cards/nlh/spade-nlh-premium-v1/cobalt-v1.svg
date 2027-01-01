@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 729 945" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#164780"/><stop offset="1" stop-color="#06182e"/></linearGradient>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#147dfa"/><stop offset=".52" stop-color="#074eb5"/><stop offset="1" stop-color="#062e77"/></linearGradient>
+  </defs>
+  <path d="M66 249L663 249" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M66 420L663 420" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M66 605L663 605" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M300 270L300 585" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <text x="469" y="300" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="25">STAKES</text>
+  <text x="187" y="466" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="25">PLAYERS</text>
+  <text x="473" y="466" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="25">BUY-IN</text>
+</svg>

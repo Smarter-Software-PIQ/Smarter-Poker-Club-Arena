@@ -189,7 +189,7 @@ export interface OmahaPricedRead {
   foldToRaise: OmahaPricedCell | null;
   /** decayed opportunities behind the fold-to-bet figure (0: none) */
   opportunities: number;
-  /** who he is (HorseOmahaPricedMode.omahaOpponentKindOf); null: unknown, the merged figures. With a kind the
+  /** the population his priors are measured on (HorseOmahaPricedMode.omahaPeopleReferenceFor); null: none named, the merged figures. With a kind the
    *  fold-to-bet and bet figures are his posterior re-centred on HIS KIND's prior (omahaPricedKindPrior): never
    *  null, exactly the kind's prior with no opportunity, and betRatio is his rate over his kind's reference
    *  rate. riverCall is NOT re-centred: it is his posterior mean as read (null with no opportunity). */
@@ -475,6 +475,8 @@ export interface OmahaPricedRaiseContext {
    * minimum-defence share.
    */
   peopleFold?: { heroActsLast: boolean } | null;
+  /** Shared-memory bidirectional aggressor width factor in [0.62, 2.2] (PLO4/PLO5 only); absent or 1.0 is unchanged. */
+  aggressorExpansion?: number;
 }
 
 /**
@@ -491,9 +493,17 @@ export function omahaPricedRaise(
 ): OmahaPricedRaiseVerdict | null {
   try {
     const plo6Priced = ctx.plo6Priced === true;
+    const spotScope =
+      !plo6Priced &&
+      typeof ctx.aggressorExpansion === 'number' &&
+      Number.isFinite(ctx.aggressorExpansion) &&
+      ctx.aggressorExpansion > 0 &&
+      Math.abs(ctx.aggressorExpansion - 1) > 1e-9
+        ? { aggressorExpansion: ctx.aggressorExpansion }
+        : undefined;
     const spot = plo6Priced
       ? omahaFacingBetEvSpot(hero, gs, { plo6Priced: true })
-      : omahaFacingBetEvSpot(hero, gs);
+      : omahaFacingBetEvSpot(hero, gs, spotScope);
     if (!spot) return null;
     const hole: Card[] = hero.cards ?? [];
     const board: Card[] = gs.communityCards ?? [];

@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { customCashGameName } from '../../utils/customCashGameName';
 import { levelClockNow } from '../../utils/maintenanceLevelClock';
 import {
@@ -71,6 +72,7 @@ import { tournamentRowUnitCents, type TournamentArenaEmbed } from '../tournament
 import { DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
 import { CASH_TEMPLATES, cashTemplateKey, cashTemplateNote } from '../../config/cashGames';
 import { isKillVariant, killTableRuleOf } from '../../utils/killPot';
+import { cutNumberFormat, cutTo } from '../../utils/format';
 
 // ─── Raw row shapes (subset the lobby queries actually select) ─────────────
 /* Extends CashFeatureSource so the medallion columns travel on the same row
@@ -464,10 +466,12 @@ const TOURNEY_VARIANT_KEYS: Record<string, string> = {
 export function formatChipTotal(n: number): string {
   const v = Number(n);
   if (!Number.isFinite(v)) return '0';
-  const rounded = Math.round(v * 100) / 100;
-  return Number.isInteger(rounded)
-    ? rounded.toLocaleString('en-US')
-    : rounded.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const shown = cutTo(v, 2);
+  return Number.isInteger(shown)
+    ? shown.toLocaleString('en-US')
+    : cutNumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+        shown
+      );
 }
 
 export function variantDisplay(variant?: string): { short: string; long: string } {
@@ -1274,6 +1278,25 @@ export function isClusterFront(
   return t.role === 'main' && Number(t.main_index) === 1;
 }
 
+/**
+ * The row an open game card is showing. A must-move game is listed under its
+ * front table's id, and that table changes while the game runs (Main 1 closes
+ * and another main takes over). The player chose the GAME, so the card follows
+ * it to its new row; a standalone table or a tournament is only ever itself.
+ */
+export function entryForOpenCard<T extends { id: string; game?: { id: string } }>(
+  entries: readonly T[],
+  id: string | null,
+  gameId: string | null
+): T | null {
+  if (!id) return null;
+  return (
+    entries.find((entry) => entry.id === id) ??
+    (gameId ? entries.find((entry) => entry.game?.id === gameId) : undefined) ??
+    null
+  );
+}
+
 /** A cluster table that is NOT the front is never its own row (R10). */
 export function isHiddenClusterMember(
   t: Pick<LobbyTableRow, 'cluster_id' | 'role' | 'main_index'> & {
@@ -1885,11 +1908,11 @@ export function spinPrizeLabel(entry: LobbyEntry): string | null {
   const revealed = spinMultiplierLabel(t as Parameters<typeof spinMultiplierLabel>[0]);
   if (revealed) {
     const pool = Number(t.prize_pool) || 0;
-    if (pool > 0) return `Prize Pool ${pool.toLocaleString()}`;
+    if (pool > 0) return `Prize Pool ${wholePrizePool(pool).toLocaleString()}`;
     /* The row has not been re-read since the draw. Derive it from the two
        numbers that ARE on the card rather than showing nothing. */
     const derived = (Number(t.buy_in_amount) || 0) * (Number(t.spin_multiplier) || 0);
-    return derived > 0 ? `Prize Pool ${derived.toLocaleString()}` : null;
+    return derived > 0 ? `Prize Pool ${wholePrizePool(derived).toLocaleString()}` : null;
   }
   const ceiling = spinCeilingMultiplier(t);
   if (ceiling === null) return null;
@@ -1918,7 +1941,7 @@ export function levelSpeedLabel(t: LobbyTournamentRow): string | null {
   if (!structure) return null;
   const mins = describeStoredMttStructure(structure, t.starting_chips).openingMinutes;
   if (mins === null) return null;
-  const rounded = Math.round(mins * 10) / 10;
+  const rounded = cutTo(mins, 1);
   /* Just the number. "Levels" used to be in the value and wrapped the well
      onto three lines on a 375px card, under a heading that already said BLIND
      LEVELS. The heading carries the noun. */

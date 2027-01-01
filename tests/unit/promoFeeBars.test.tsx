@@ -56,6 +56,54 @@ describe('the two promo fee bars', () => {
     expect(document.body.textContent).not.toMatch(/5\.25|13\.87/);
   });
 
+  // 25 free chips and 100 won: 4x is 100 and 2x is 200, in fields of their own.
+  const split = {
+    locked: 25,
+    wallet_locked: 25,
+    profit_locked: 100,
+    wallet_profit_locked: 100,
+    fee_target: 100,
+    fee_progress: 40,
+    fee_remaining: 60,
+    profit_fee_target: 300,
+    profit_fee_progress: 40,
+    profit_fee_remaining: 260,
+    winnings_fee_target: 200,
+    winnings_fee_progress: 0,
+    winnings_fee_remaining: 200,
+  };
+  const closed = {
+    locked: 0,
+    wallet_locked: 0,
+    fee_target: 0,
+    fee_progress: 0,
+    fee_remaining: 0,
+    profit_fee_progress: 150,
+    profit_fee_remaining: 150,
+    winnings_fee_progress: 50,
+    winnings_fee_remaining: 150,
+  };
+  it('the 2x bar is the 2x alone: Of 200 for 100 won, before and after the 4x is paid', () => {
+    show(split);
+    const two = () => screen.getByRole('progressbar', { name: '2x Fees On Profit' });
+    expect(two()).toHaveAttribute('aria-valuenow', '0');
+    expect(document.body.textContent).toContain('Paid 0.00 Of 200.00');
+    expect(document.body.textContent).toContain(
+      'After Your Free Chips, 200.00 Chips In Fees Left To Cash Out Your Winnings'
+    );
+    expect(document.body.textContent).not.toMatch(/300|260/);
+    cleanup();
+    show({ ...split, ...closed });
+    expect(two()).toHaveAttribute('aria-valuenow', '25');
+    expect(document.body.textContent).toContain('Paid 50.00 Of 200.00');
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1);
+  });
+
+  it.each([undefined, null, -1, 'x'])('reads a 2x figure of %s as not sent', (bad) => {
+    show({ ...split, winnings_fee_remaining: bad });
+    expect(document.body.textContent).toContain('Paid 40.00 Of 300.00');
+  });
+
   it('has no 2x bar without locked profit', () => {
     show({ wallet_profit_locked: 0, profit_locked: 0 });
     expect(screen.getAllByRole('progressbar')).toHaveLength(1);
@@ -70,9 +118,13 @@ describe('the two promo fee bars', () => {
     );
   });
 
-  it('keeps a finished 4x on screen, marked met, while the 2x is owed', () => {
+  it('marks a paid 4x met until the database closes it, then shows only the 2x', () => {
     show({ fee_progress: 222, fee_remaining: 0, percent: 100 });
     expect(screen.getByText('Met')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: '2x Fees On Profit' })).toBeTruthy();
+    cleanup();
+    show({ locked: 0, wallet_locked: 0, fee_target: 0, fee_progress: 0, fee_remaining: 0 });
+    expect(screen.queryByRole('progressbar', { name: '4x Fees On Promo Chips' })).toBeNull();
     expect(screen.getByRole('progressbar', { name: '2x Fees On Profit' })).toBeTruthy();
   });
 });

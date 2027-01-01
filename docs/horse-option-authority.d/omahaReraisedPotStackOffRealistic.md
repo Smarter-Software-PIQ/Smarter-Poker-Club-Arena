@@ -12,4 +12,4 @@ No switch row and no evaluation is recorded in this file. Evidence NOT MET. It w
 
 ## Off Status
 
-- Off status: needs a test. Price fold against call at the real cards on fresh re-raised PLO4/PLO5 cash hands with a person, where the option turns the call into a fold. Only a league card exists.
+- Off status: dead. Superseded by omahaReraisedPotDiscipline, the option it can only act inside (omahaReraisedPotFold returns unless that option is on), which failed its evaluation on 2026-11-15 and is locked off-only. 0 changes in 9,254 replayed decisions with a person (2026-12-11 to 12-13).

@@ -121,6 +121,10 @@ export class F06HandPermit {
   wasFusedPreInsertBeginRefusal(): boolean {
     return this.fusedPreInsertRefusal !== null;
   }
+  /** Why SQL refused this fused hand before any row, or null when it did not. */
+  fusedPreInsertReason(): string | null {
+    return this.fusedPreInsertRefusal;
+  }
   wasFusedNoDbRowCommitted(): boolean {
     return this.fusedNoDbRowCommitted;
   }
@@ -205,7 +209,7 @@ export class F06HandPermit {
       r.hand_number !== b.hand_number ||
       r.state !== 'reserved'
     )
-      throw new Error('f06_permit_unproven');
+      throw new Error('f06_permit_unproven', result.error ? { cause: result.error } : undefined);
     this.phase = 'reserved';
   }
   /** Every reason fn_f06_begin_hand returns before it inserts a permit. */
@@ -252,6 +256,17 @@ export class F06HandPermit {
       r.hand_number === b.hand_number &&
       r.state === 'reserved'
     );
+  }
+  /**
+   * A 55000 says this copy saved nothing. These two say it because the hand is
+   * already there: an earlier copy saved it and its answer was lost. Read as
+   * "no hand", the hand stayed open and every later one was refused for ever
+   * (2026-12-26). Its owner is the successor generation, as for any save whose
+   * outcome is unknown.
+   */
+  private static saysTheHandExists(error: unknown): boolean {
+    const message = String((error as { message?: unknown } | null)?.message ?? '');
+    return /HAND_CONTINUATION_(SEQUENCE_CHANGED|ORIGINAL_UNPROVEN)/.test(message);
   }
   async executeFusedBeginAndSeq0(
     writerGeneration: string,
@@ -321,7 +336,7 @@ export class F06HandPermit {
         return { status: 'fallback_to_seq0' };
       }
       const code = String((result.error as { code?: unknown }).code ?? '');
-      if (code === '55000') {
+      if (code === '55000' && !F06HandPermit.saysTheHandExists(result.error)) {
         this.fusedBeginPending = false;
         this.fusedNoDbRowCommitted = true;
         return { status: 'refused_no_row', sqlstate: '55000' };
@@ -556,7 +571,8 @@ export class F06HandPermit {
     });
     if (!this.current()) throw new Error('f06_owner_changed');
     const row = result.data as Record<string, unknown> | null;
-    if (result.error || !isVerifiedAcceptedRow(row)) throw new Error('f06_finish_unproven');
+    if (result.error || !isVerifiedAcceptedRow(row))
+      throw new Error('f06_finish_unproven', result.error ? { cause: result.error } : undefined);
   }
   /**
    * Called by the exact preparation's finally block after it relinquishes the
@@ -606,7 +622,10 @@ export class F06HandPermit {
       (value) => !!value.error || !valid(value.data)
     );
     if (!this.current() || result.error || !valid(result.data))
-      throw new Error('f06_prepared_cancellation_unknown');
+      throw new Error(
+        'f06_prepared_cancellation_unknown',
+        result.error ? { cause: result.error } : undefined
+      );
   }
   private preparedCancellation = false;
   hasPreparedCancellation(): boolean {
@@ -676,7 +695,10 @@ export class F06HandPermit {
       (value) => !!value.error || !valid(value.data)
     );
     if (!this.current() || result.error || !valid(result.data))
-      throw new Error('f06_retained_cancellation_unknown');
+      throw new Error(
+        'f06_retained_cancellation_unknown',
+        result.error ? { cause: result.error } : undefined
+      );
     this.phase = 'terminated';
     this.preparedCancellation = true;
   }

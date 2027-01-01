@@ -28,4 +28,4 @@ Offline replay of the root-cause report's PLO4/PLO5 cash state set (`plo-overfol
 
 ## Off Status
 
-- Off status: needs a test. Call against fold at the margin on fresh PLO4/PLO5 hands with a person, alone on the live rows. Its 20 fixed and 8 newly wrong were read together with two superseded options.
+- Off status: needs a test. Held: src/engine/HorseOmahaFacingBetRangeTables.json, recorded for this option, is refuted against people (PLO4 turn continue: people 0.622, Horses 0.475), so it waits for a people-fitted table. It would also add turn calls (36 of 47 changes in 19,840 development decisions), the calls omahaFacingBetPriorIsPeopleMeasured already loses on.

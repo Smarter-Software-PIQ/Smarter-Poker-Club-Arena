@@ -26,10 +26,10 @@
  * button on an emptied seat is a dead button. Nobody posts the big blind
  * twice, nobody skips a blind, the button never moves backwards.
  *
- * The cash rows at the end pin that a cash table is untouched: its published
- * rule (GameRulesModal, "The Button Moves Clockwise Among Eligible Players,
- * Skipping Empty Seats") is the moving button, and its entry hold-outs are
- * built on that walk.
+ * The cash rows at the end pin that a cash table keeps no dead blind: since
+ * 2026-12-26 its big blind advances one seat and the button follows it
+ * (cashBlindPositions, aCashBigBlindIsPaidOncePerOrbit.law.test.ts), with the
+ * small blind and the button always on live seats.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
@@ -472,26 +472,27 @@ describe('the real deal: (button, small blind, big blind) over several hands', (
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// A cash table keeps its published rule: the moving button
+// A cash table: the big blind anchor, never a dead blind (2026-12-26)
 // ═══════════════════════════════════════════════════════════════════════════
-describe('a cash table is untouched: the button moves clockwise among eligible players', () => {
-  it('rotates the button to the next occupied seat after a bust (as published)', async () => {
+describe('a cash table: the big blind advances one seat and the button follows, never dead', () => {
+  it('a small blind seat emptying moves the big blind one seat and keeps every blind live', async () => {
     const engine = tableEngine('cash', OPENING);
     let got = await dealOne(engine, [1, 2, 3, 4, 5, 6]);
     expect([got.button, got.sb, got.bb]).toEqual([2, 3, 4]);
-    // Seat 3 leaves. The cash rule is the moving button: 4 / 5 / 6, exactly
-    // what it did before the tournament rule existed.
+    // Seat 3 leaves. The walked button gave 4 / 5 / 6: seat 4 went from the
+    // big blind to the button and seat 5 skipped its big blind. The anchor
+    // gives 2 / 4 / 5: the button stays one hand, nobody is skipped.
     got = await dealOne(engine, [1, 2, 4, 5, 6]);
-    expect([got.button, got.sb, got.bb]).toEqual([4, 5, 6]);
-    expect(engine.getButtonSeatIndex()).toBe(5);
-    expect(engine.getSBSeatIndex()).toBe(6);
-    expect(engine.getBBSeatIndex()).toBe(1);
+    expect([got.button, got.sb, got.bb]).toEqual([2, 4, 5]);
+    expect(engine.getButtonSeatIndex()).toBe(4);
+    expect(engine.getSBSeatIndex()).toBe(5);
+    expect(engine.getBBSeatIndex()).toBe(6);
   });
 
-  it('never hands a cash hand explicit blind seats, so its controller walks as before', async () => {
+  it('a cash hand is told the live blind seats the anchor chose', async () => {
     const engine = tableEngine('cash', OPENING);
     await dealOne(engine, [1, 2, 3, 4, 5, 6]);
-    expect(engine.handController.config.blindSeats).toBeUndefined();
+    expect(engine.handController.config.blindSeats).toEqual({ smallBlind: 3, bigBlind: 4 });
   });
 
   it('the tournament rule itself refuses a cash roster', () => {
@@ -525,9 +526,9 @@ describe('the dealing loop and the predictors share one definition of the rule',
     expect(stmt).toMatch(/this\.lastSmallBlindSeat = sbSeatPosition;/);
   });
 
-  it('a tournament hand is told its blind seats; a cash hand is not', () => {
+  it('a tournament hand, and a cash hand the big blind anchor placed, is told its blind seats', () => {
     expect(DEALING).toMatch(
-      /blindSeats: this\.isTournamentTable\(\) \? \{ smallBlind: sbSeat, bigBlind: bbSeat \} : undefined/
+      /blindSeats:\s*this\.isTournamentTable\(\) \|\| deadButton\s*\?\s*\{ smallBlind: sbSeat, bigBlind: bbSeat \}\s*:\s*undefined/
     );
     const body = sliceMethod(CONTROLLER, 'private blindSeatsForHand');
     expect(body).toMatch(/this\.config\.blindSeats/);
@@ -537,10 +538,13 @@ describe('the dealing loop and the predictors share one definition of the rule',
 
   it('every predictor goes through the rule first', () => {
     expect(sliceMethod(BASE, 'protected predictButtonSeat')).toMatch(
-      /this\.tournamentDeadButtonSeats\(roster\)/
+      /this\.anchoredBlindSeats\(roster\)/
     );
     expect(sliceMethod(BASE, 'protected predictBlindSeats')).toMatch(
-      /this\.tournamentDeadButtonSeats\(roster\)/
+      /this\.anchoredBlindSeats\(roster\)/
+    );
+    expect(sliceMethod(BASE, 'protected anchoredBlindSeats')).toMatch(
+      /this\.tournamentDeadButtonSeats\(roster\) \?\? this\.cashBlindSeats\(roster\)/
     );
     expect(sliceMethod(BASE, 'protected getSBSeatIndex')).toMatch(/predictBlindSeats/);
     expect(sliceMethod(BASE, 'protected getBBSeatIndex')).toMatch(/predictBlindSeats/);
@@ -553,6 +557,6 @@ describe('the dealing loop and the predictors share one definition of the rule',
     expect(BASE).toMatch(/protected lastSmallBlindSeat: number = 0;/);
     const body = sliceMethod(BASE, 'private async restoreButtonFromHistory');
     expect(body).toMatch(/this\.lastSmallBlindSeat = /);
-    expect(body).toMatch(/postedSeat\(rows\[1\], 'bb'\)/);
+    expect(body).toMatch(/postedSeat\(blindRows\[1\], 'bb'\)/);
   });
 });

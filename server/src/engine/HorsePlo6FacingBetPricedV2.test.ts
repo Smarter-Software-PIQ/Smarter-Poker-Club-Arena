@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,11 +6,14 @@ import type { Card, SeatPlayer } from '../types.js';
 import { HorseLogic, plo6FacingBetPricedV2VerdictOf, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
+import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import {
   plo6FacingBetPricedV2,
   plo6FacingBetPricedV2Scope,
+  plo6V2Refusal,
   plo6V2Spot,
 } from './HorsePlo6FacingBetPricedV2.js';
+import type { Plo6V2Spot } from './HorsePlo6FacingBetPricedV2.js';
 import { withFrozenDecisionClock } from './testing/frozenDecisionClock.js';
 import {
   actionKind,
@@ -50,6 +53,8 @@ const card = (s: string): Card => {
 };
 const cards = (spec: string): Card[] => spec.trim().split(/\s+/).map(card);
 
+beforeAll(() => enableBrainTelemetry());
+afterAll(() => disarmBrainTelemetryForTest());
 afterEach(() => {
   HorseMind.reset();
 });
@@ -120,7 +125,7 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
     expect(spot!.valueShare).toBeLessThan(0.3);
     expect(spot!.priorBluff).toBeLessThan(0.1);
 
-    const v = plo6FacingBetPricedV2(hero, gs, { rake: 0, inPosition: true, realization: 0.9 });
+    const v = plo6FacingBetPricedV2(hero, gs, { rake: 0 });
     expect(v).not.toBeNull();
     expect(v!.action).toBe('fold');
     expect(v!.callPriced).toBe(false);
@@ -420,7 +425,9 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
       }
     }
     expect(totalChecked).toBeGreaterThanOrEqual(36);
-    expect(gatedFoldToCall).toBeGreaterThan(0);
+    // The calls that needed this gate were flop and turn calls priced on PLO4 / PLO5 realization: none is left here. A
+    // river fold -> call is admitted by the river rules with or without it.
+    expect(gatedFoldToCall).toBe(0);
 
     expect(OPTION_SWITCH_PLAIN_NAMES).toContain('plo6FacingBetIsPricedV2');
     expect(OPTION_SWITCH_SHADOW_NAMES).toContain('plo6FacingBetIsPricedV2');
@@ -456,7 +463,7 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
     ).toEqual([false]);
   });
 
-  it('V2-river-fold-only: all-street fold->call and river call->fold fire, while standing flop/turn calls are never folded by V2', () => {
+  it('the river is priced both ways; a flop or turn decision with betting left is refused, never priced on PLO4 / PLO5 realization', () => {
     const byHand = (hn: number) => {
       const h = FIXTURE.hands.find(
         (x) => Number((x.hand as unknown as { handNumber: number }).handNumber) === hn
@@ -478,11 +485,21 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
       return actionKind(d.action, d.amount, st.pn);
     };
 
-    // All-street fold -> call fires on flop (#60067736), turn (#59973455), and river (#59974054).
-    for (const hn of [60067736, 59973455, 59974054]) {
+    // The river fold -> call fires (#59974054). The flop (#60067736) and turn (#59973455) folds had been turned into
+    // calls on realization figures measured on PLO4 / PLO5: with betting left, or a player still to act, there is no PLO6
+    // number to price them on, so they stand.
+    const river = byHand(59974054);
+    expect(decideKind(river, false)).toBe('fold');
+    expect(decideKind(river, true)).toBe('call');
+    for (const [hn, why] of [
+      [60067736, 'no_plo6_continue_rate'],
+      [59973455, 'no_plo6_realization'],
+    ] as const) {
       const st = byHand(hn);
+      expect(plo6V2Refusal(plo6V2Spot(st.hero, st.gs)!)).toBe(why);
+      expect(plo6FacingBetPricedV2VerdictOf(st.hero, st.gs)).toBeNull();
       expect(decideKind(st, false)).toBe('fold');
-      expect(decideKind(st, true)).toBe('call');
+      expect(decideKind(st, true)).toBe('fold');
     }
 
     // River call -> fold fires on dominated underboat (#59973335).
@@ -490,7 +507,7 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
     expect(decideKind(riverDom, false)).toBe('call');
     expect(decideKind(riverDom, true)).toBe('fold');
 
-    // Standing flop/turn call is NOT downgraded to fold even when V2 marks foldPriced = true.
+    // A flop call with betting left has no PLO6 price either: it stands.
     const flopStandingCallHero: SeatPlayer = {
       seat: 2,
       user_id: '00000000-0000-4000-8000-000000000002',
@@ -545,8 +562,7 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
     } as unknown as HorseGameStateV2;
 
     const flopV2Verdict = plo6FacingBetPricedV2VerdictOf(flopStandingCallHero, flopGs);
-    expect(flopV2Verdict).not.toBeNull();
-    expect(flopV2Verdict!.foldPriced).toBe(true);
+    expect(flopV2Verdict).toBeNull();
     seedFastRandom(1);
     HorseMind.reset();
     const baseFlop = HorseLogic.decide(flopStandingCallHero, flopGs, LIVE.style, LIVE.mods, {
@@ -560,5 +576,116 @@ describe('HorsePlo6FacingBetPricedV2: root-cause fixes for F6 bleed and HVH48 ri
     });
     expect(baseFlop.action).toBe('call');
     expect(v2Flop.action).toBe('call');
+  });
+
+  it('refuses, never borrows or assumes: betting left, a player still to act, a third player in the pot and a stab', () => {
+    const spot = {
+      street: 'river',
+      final: true,
+      behind: 0,
+      callers: 0,
+      allIns: 0,
+      lead: false,
+      stab: false,
+      potFrac: 0.6,
+    } as unknown as Plo6V2Spot;
+    expect(plo6V2Refusal(spot)).toBeNull();
+    expect(plo6V2Refusal({ ...spot, behind: 1 })).toBe('no_plo6_continue_rate');
+    expect(plo6V2Refusal({ ...spot, callers: 1 })).toBe('no_plo6_caller_range');
+    expect(plo6V2Refusal({ ...spot, allIns: 1 })).toBe('no_plo6_caller_range');
+    expect(plo6V2Refusal({ ...spot, street: 'flop', lead: true })).toBe('no_plo6_lead_rate');
+    expect(plo6V2Refusal({ ...spot, street: 'flop', stab: true })).toBe('no_plo6_stab_rate');
+    expect(plo6V2Refusal({ ...spot, street: 'turn', final: false })).toBe('no_plo6_realization');
+  });
+
+  it('a refusal leaves the decision as it is with the option off, the river nut rules included', () => {
+    // 2026-12-25: with the option on, V58 / V59 stood aside in the whole river scope, also where V2 had refused to price,
+    // so a refused river was played with neither rule. A third player in the pot is refused: on must equal off.
+    let nutRuleFolds = 0;
+    const ranks = '23456789TJQKA';
+    for (let k = 0; k < 160; k++) {
+      let a = (k + 1) * 7_919;
+      const random = (): number => (a = (a * 1_664_525 + 1_013_904_223) >>> 0) / 4_294_967_296;
+      const deck = [...ranks].flatMap((r) => ['c', 'd', 'h', 's'].map((s) => `${r}${s}`));
+      for (let i = 0; i < 11; i++) {
+        const j = i + Math.floor(random() * (52 - i));
+        [deck[i], deck[j]] = [deck[j]!, deck[i]!];
+      }
+      const seat = (n: number, bet: number, hole: string): SeatPlayer =>
+        ({
+          seat: n,
+          user_id: `00000000-0000-4000-8000-00000000000${n}`,
+          name: `p${n}`,
+          stack: 200 - bet,
+          bet,
+          totalInvested: 20 + bet,
+          cards: hole ? cards(hole) : [],
+          is_folded: false,
+          is_all_in: false,
+          is_sitting_out: false,
+          is_horse: n === 3,
+        }) as unknown as SeatPlayer;
+      const hero = seat(3, 0, deck.slice(0, 6).join(' '));
+      const act = (n: number, stage: string, action: string, amount: number) => ({
+        userId: `u${n}`,
+        seat: n,
+        stage,
+        action,
+        amount,
+        timestamp: 1,
+      });
+      const gs = {
+        gameVariant: 'plo6',
+        gameMode: 'cash',
+        bettingStructure: 'pot_limit',
+        stage: 'river',
+        boardCount: 1,
+        bombPot: false,
+        allInOrFold: false,
+        wagersCapped: false,
+        rakeConfig: { percent: 0, cap: 0 },
+        bigBlind: 2,
+        smallBlind: 1,
+        dealerSeat: 3,
+        pot: 60 + 40 + 40,
+        currentBet: 40,
+        toCall: 40,
+        minRaiseTo: 80,
+        maxRaiseTo: 200,
+        communityCards: cards(deck.slice(6, 11).join(' ')),
+        players: [seat(1, 40, ''), seat(2, 40, ''), hero],
+        legalActions: ['fold', 'call', 'raise', 'all_in'],
+        actionHistory: [
+          act(1, 'preflop', 'raise', 7),
+          act(2, 'preflop', 'call', 7),
+          act(3, 'preflop', 'call', 7),
+          act(1, 'river', 'bet', 40),
+          act(2, 'river', 'call', 40),
+        ],
+      } as unknown as HorseGameStateV2;
+      const verdict = plo6FacingBetPricedV2VerdictOf(hero, gs);
+      expect(plo6V2Refusal(plo6V2Spot(hero, gs)!)).toBe('no_plo6_caller_range');
+      if (verdict !== null) {
+        expect(verdict.currentRiverNutsFloor).toBe(true); // only the held nuts are called
+        expect(verdict.action).toBe('call');
+        continue;
+      }
+      const decide = (opts: Record<string, unknown>) => {
+        seedFastRandom(7);
+        HorseMind.reset();
+        drainFires();
+        const d = HorseLogic.decide(hero, gs, LIVE.style, LIVE.mods, {
+          mind: false,
+          telemetry: true,
+          ...opts,
+        } as never);
+        const fires = drainFires().map((f) => f.feature);
+        return { said: `${d.action} ${d.amount ?? ''}`, fires };
+      };
+      const off = decide({});
+      expect(decide({ plo6FacingBetIsPricedV2: true }).said, `deal ${k}`).toBe(off.said);
+      if (off.fires.some((f) => /^v5[89]_plo6_river/.test(f))) nutRuleFolds++;
+    }
+    expect(nutRuleFolds, 'no deal reached the river nut rules').toBeGreaterThan(5);
   });
 });

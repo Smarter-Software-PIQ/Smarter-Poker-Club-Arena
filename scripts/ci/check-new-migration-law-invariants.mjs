@@ -26,6 +26,15 @@
  *   9. Extracts every public.<obj> / smarter_private.<obj> modified by the new
  *      migration(s), discovers every tests/*.law.test.ts referencing any of
  *      those objects, and runs them with Vitest immediately.
+ *
+ * ONE ANSWER, WITH EVERY REASON (2026-12-31). In 26 hours to January 1, 2027, 21 branches' full test
+ * batches failed on rules that read nothing but the new migration: the missing function probe (10
+ * branches) and the undeclared post-image (8) led. They had run before a push until December 27; since
+ * then they ran only inside the client shards, nine minutes and about fifty machines in, and a draft
+ * never heard of them. `--house-rules` runs them here (HOUSE_RULE_TESTS), in the first check every pull
+ * request gets, draft or not, and nothing below stops at the first refusal.
+ *
+ *   node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/<file>.sql
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -35,9 +44,24 @@ import { pathToFileURL } from 'node:url';
 import { isCostChecked, migrationCostRisks } from './migration-cost-shape.mjs';
 import { classifyMigration, loadManifest } from './recording-only.mjs';
 
+/** The laws that read every migration and need no database. A few seconds together. */
+export const HOUSE_RULE_TESTS = Object.freeze([
+  'tests/a-migration-proves-its-functions-before-commit.law.test.ts',
+  'tests/a-patched-function-declares-its-post-image.law.test.ts',
+  'tests/browser-roles-cannot-execute-definer-trigger-functions.law.test.ts',
+  'tests/phase4-db-headroom-and-migration-hygiene.law.test.ts',
+  'tests/unit/newMigrationsSecurityDefinerAndFkIndex.law.test.ts',
+  'tests/wave5c-cron-spread-and-concurrent-index-hygiene.law.test.ts',
+  'tests/wave6c-db-audit-hardening.law.test.ts',
+]);
+/** A money harness's input list is committed; a change under scripts/ci can leave it behind. */
+export const HARNESS_TESTS = Object.freeze([
+  'tests/unit/theAccountingJobNamesItsOwnInputs.test.ts',
+]);
+
 const BANNED_DASH_RE = /[\u2013\u2014]/;
 const FN_REF_RE =
-  /\b(?:public|smarter_private)\.((?:fn|sp|trg|assert|reliability|hand|ca|atomic|prune|weekly|get|f06|original|tournament)_[a-z0-9_]+)\b/gi;
+  /\b(?:public|smarter_private)\.((?:fn|sp|trg|assert|reliability)_[a-z0-9_]+|(?:hand|ca|atomic|prune|weekly|get|f06|original|tournament)_[a-z0-9_]+(?=\s*\())/gi;
 const CREATE_OBJ_RE =
   /\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE|VIEW)\s+(?:"?(?:public|smarter_private)"?\.)?"?([a-z0-9_]+)"?/gi;
 
@@ -56,10 +80,11 @@ export function findBannedDashLines(sql) {
 export function extractTouchedFunctions(sql) {
   const names = new Set();
   const text = stripSqlComments(String(sql || ''));
-  for (const m of text.matchAll(FN_REF_RE)) {
+  for (const m of text.matchAll(CREATE_OBJ_RE)) {
     names.add(m[1].toLowerCase());
   }
-  for (const m of text.matchAll(CREATE_OBJ_RE)) {
+  const withoutRoutineBodies = text.replace(/\bAS\s+(\$[A-Za-z_0-9]*\$)[\s\S]*?\1/gi, ' AS $1 $1');
+  for (const m of withoutRoutineBodies.matchAll(FN_REF_RE)) {
     names.add(m[1].toLowerCase());
   }
   return [...names].sort();
@@ -115,6 +140,7 @@ export function findReferencingLawTests(rootDir, functionNames) {
 }
 
 export function parseCliArgs(argv) {
+  const houseRules = argv.includes('--house-rules');
   const dryRun = argv.includes('--no-vitest');
   const baseIdx = argv.indexOf('--base');
   const base =
@@ -128,7 +154,32 @@ export function parseCliArgs(argv) {
       files.push(argv[i]);
     }
   }
-  return { dryRun, base, files: files.length ? files : null };
+  return { dryRun, houseRules, base, files: files.length ? files : null };
+}
+
+function changesUnder(rootDir, baseRef, folder) {
+  const out = execFileSync('git', ['diff', '--name-only', `${baseRef}...HEAD`, '--', folder], {
+    cwd: rootDir,
+    encoding: 'utf8',
+  });
+  return out.trim() !== '';
+}
+
+/** Runs the named tests; true when they pass. A missing runner is a refusal where the rules are asked for. */
+function runTests(rootDir, tests) {
+  const vitestBin = join(rootDir, 'node_modules', '.bin', 'vitest');
+  if (!existsSync(vitestBin)) {
+    console.error(
+      '[new-migration-law-gate] COULD NOT CHECK: vitest is not installed (run npm ci).'
+    );
+    return false;
+  }
+  try {
+    execFileSync(vitestBin, ['run', ...tests], { cwd: rootDir, stdio: 'inherit' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function changedMigrationsAgainstBase(rootDir, baseRef) {
@@ -403,7 +454,13 @@ export function findCronJobDirectDmlViolations(sql) {
   ];
   for (const re of patterns) {
     for (const m of cleaned.matchAll(re)) {
-      hits.push(m[0].replace(/\s+/g, ' ').replace(/"/g, '').replace(/\s*\.\s*/g, '.').trim());
+      hits.push(
+        m[0]
+          .replace(/\s+/g, ' ')
+          .replace(/"/g, '')
+          .replace(/\s*\.\s*/g, '.')
+          .trim()
+      );
     }
   }
   // Catch `SET [LOCAL] search_path ... cron` followed by unqualified DML on `job`
@@ -440,8 +497,7 @@ export function findCronJobDirectDmlViolations(sql) {
  *   3. Dynamic pg_get_functiondef(...) + replace(...) injecting proconfig SET
  *      into a PROCEDURE definition.
  */
-const PROCONFIG_SET_RE =
-  /\bSET\s+"?[a-z_][a-z0-9_."]*"?\s*(?:=|TO\b|FROM\s+CURRENT\b)/i;
+const PROCONFIG_SET_RE = /\bSET\s+"?[a-z_][a-z0-9_."]*"?\s*(?:=|TO\b|FROM\s+CURRENT\b)/i;
 
 function findBalancedParenEnd(s, openIdx) {
   let depth = 0;
@@ -599,10 +655,7 @@ export function findSmarterPrivateFunctionPublicExecViolations(sql) {
   return [...created]
     .filter((fn) => !revoked.has(fn))
     .sort()
-    .map(
-      (fn) =>
-        `CREATE FUNCTION/PROCEDURE smarter_private.${fn} without REVOKE ... FROM PUBLIC`
-    );
+    .map((fn) => `CREATE FUNCTION/PROCEDURE smarter_private.${fn} without REVOKE ... FROM PUBLIC`);
 }
 
 /**
@@ -645,20 +698,22 @@ export function findTournamentPlayersPublicViolations(sql) {
   }
 
   if (anonRevoked && !anonRestored) {
-    hits.push(
-      'REVOKE ON public.tournament_players_public without restoring GRANT SELECT TO anon'
-    );
+    hits.push('REVOKE ON public.tournament_players_public without restoring GRANT SELECT TO anon');
   }
   return [...new Set(hits)];
 }
 
 function main() {
   const rootDir = process.cwd();
-  const { dryRun, base, files: explicitFiles } = parseCliArgs(process.argv.slice(2));
+  const { dryRun, houseRules, base, files: explicitFiles } = parseCliArgs(process.argv.slice(2));
   const files = explicitFiles ?? changedMigrationsAgainstBase(rootDir, base);
+  let refused = false;
+  const harness =
+    houseRules && !explicitFiles && changesUnder(rootDir, base, 'scripts/ci') ? HARNESS_TESTS : [];
 
   if (!files.length) {
     console.log(`[new-migration-law-gate] no new/modified migrations against ${base}; skipping.`);
+    if (harness.length && !runTests(rootDir, harness)) process.exit(1);
     return;
   }
 
@@ -702,7 +757,7 @@ function main() {
     console.error(
       '  Use cron.schedule(...), cron.alter_job(...), or cron.unschedule(...) instead of raw DML on cron.job.'
     );
-    process.exit(1);
+    refused = true;
   }
 
   if (procedureSearchPathViolations.length) {
@@ -715,7 +770,7 @@ function main() {
     console.error(
       "  Procedures with transaction control must use set_config('search_path', ..., true) inside each loop transaction, never proconfig SET."
     );
-    process.exit(1);
+    refused = true;
   }
 
   if (smarterPrivateRevokeViolations.length) {
@@ -728,7 +783,7 @@ function main() {
     console.error(
       '  Revoke privileges on individual objects inside smarter_private instead, and keep GRANT USAGE ON SCHEMA smarter_private TO anon, authenticated.'
     );
-    process.exit(1);
+    refused = true;
   }
 
   if (smarterPrivateFnPublicViolations.length) {
@@ -741,7 +796,7 @@ function main() {
     console.error(
       '  Add REVOKE ALL ON FUNCTION smarter_private.<name>(...) FROM PUBLIC, anon, authenticated; in the same migration.'
     );
-    process.exit(1);
+    refused = true;
   }
 
   if (tppViolations.length) {
@@ -751,7 +806,7 @@ function main() {
     for (const v of tppViolations) {
       console.error(`  ${v.file}: ${v.hits.join(', ')}`);
     }
-    process.exit(1);
+    refused = true;
   }
 
   if (heavyProbeViolations.length) {
@@ -764,7 +819,7 @@ function main() {
     console.error(
       '  Use "-- @probe-exempt: public.<fn> ..." with exact pre/post-image MD5 pins instead of executing it during migration install.'
     );
-    process.exit(1);
+    refused = true;
   }
 
   if (dashViolations.length) {
@@ -775,7 +830,7 @@ function main() {
       for (const h of v.hits) console.error(`  ${v.file}:${h.line}: ${h.text}`);
     }
     console.error('  Replace with plain ASCII hyphen "-" (or chr(8212) if genuinely required).');
-    process.exit(1);
+    refused = true;
   }
 
   // A verified byte-exact recording (scripts/ci/recording-only.mjs) records SQL
@@ -795,14 +850,22 @@ function main() {
         'apply-recorded-migration.mjs refuses to send it. Reasons (scripts/ci/migration-cost-shape.mjs):'
     );
     for (const { risks } of budget) for (const r of risks) console.error(`  ${r}`);
-    process.exit(1);
+    refused = true;
   }
 
   const lawTests = findReferencingLawTests(rootDir, [...touchedFunctions]);
+  if (houseRules && !runTests(rootDir, [...HOUSE_RULE_TESTS, ...harness])) refused = true;
+  if (refused) {
+    console.error(
+      '[new-migration-law-gate] Every reason is above. Repair them together, then ask again before you push: ' +
+        'node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files <file>'
+    );
+    process.exit(1);
+  }
   console.log(
     `[new-migration-law-gate] ${files.length} new migration(s) fit the install budget; ${touchedFunctions.size} object(s), ${lawTests.length} referencing law test(s).`
   );
-  if (!lawTests.length || dryRun) return;
+  if (!lawTests.length || dryRun || houseRules) return;
 
   const vitestBin = join(rootDir, 'node_modules', '.bin', 'vitest');
   if (!existsSync(vitestBin)) {

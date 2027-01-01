@@ -8,7 +8,7 @@
  * stay a small addition to that work.
  *
  * Measured the way theServerSuiteAssertsNoTightWallClockBound requires: against other work on the same machine, in
- * alternating rounds, the fastest round of each kept (src/testing/relativeCost.ts). Subject: omahaTurnBluffSample and
+ * alternating rounds, the fastest round of each kept (src/testing/relativeCost.ts), the middle of 21 such blocks (medianCost.ts). Subject: omahaTurnBluffSample and
  * the price on a fixed set of PLO4 and PLO5 turn spots. Reference: omahaOpeningBinsOnBoard and the plain
  * omahaBigDrawEquities on the same spots (the work the price did before). At most RATIO of its cost.
  */
@@ -17,6 +17,7 @@ import type { Card } from '../types.js';
 import { omahaTurnBluffPrice, omahaTurnBluffSample } from './HorseOmahaOpeningBluff.js';
 import { omahaOpeningBinsOnBoard } from './HorseOmahaRiverOpeningBet.js';
 import { OMAHA_BIG_DRAW_SAMPLES, omahaBigDrawEquities } from './HorseOmahaBigDrawAggression.js';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 
 const RATIO = 1.6;
@@ -36,43 +37,41 @@ const HIST = [0.11, 0.02, 0.05, 0.04, 0.04, 0.29, 0.25, 0.19];
 
 describe('LAW: the PLO turn opening-bluff price stays cheap', () => {
   it('the binned sample and price cost a small multiple of the bins and the plain sampler', () => {
-    const cost = measureRelativeCost(
-      () => {
-        for (const s of SPOTS) {
-          const x = omahaTurnBluffSample(s.hole, s.board, []);
-          if (!x) throw new Error('no sample');
-          omahaTurnBluffPrice({
-            hist: HIST,
-            bins: x.bins,
-            pot: 100,
-            amounts: [70, 100],
-            rake: 0.05,
-            realization: 0.85,
-            raiseBack: 0.05,
-            record: null,
-            position: 'ip',
-            equity: x.equity,
-            variant: s.hole.length === 5 ? 'plo5' : 'plo4',
-            line: 'chk',
-          });
-        }
-      },
-      () => {
-        for (const s of SPOTS) {
-          omahaOpeningBinsOnBoard(s.hole, s.board, []);
-          omahaBigDrawEquities(s.hole, s.board, [], OMAHA_BIG_DRAW_SAMPLES, {
-            got: [0, 0, 0],
-            won: [0, 0, 0],
-          });
-        }
-      },
-      { warmupRounds: 1, rounds: 5 }
+    const cost = medianCostOf(() =>
+      measureRelativeCost(
+        () => {
+          for (const s of SPOTS) {
+            const x = omahaTurnBluffSample(s.hole, s.board, []);
+            if (!x) throw new Error('no sample');
+            omahaTurnBluffPrice({
+              hist: HIST,
+              bins: x.bins,
+              pot: 100,
+              amounts: [70, 100],
+              rake: 0.05,
+              realization: 0.85,
+              raiseBack: 0.05,
+              record: null,
+              position: 'ip',
+              equity: x.equity,
+              variant: s.hole.length === 5 ? 'plo5' : 'plo4',
+              line: 'chk',
+            });
+          }
+        },
+        () => {
+          for (const s of SPOTS) {
+            omahaOpeningBinsOnBoard(s.hole, s.board, []);
+            omahaBigDrawEquities(s.hole, s.board, [], OMAHA_BIG_DRAW_SAMPLES, {
+              got: [0, 0, 0],
+              won: [0, 0, 0],
+            });
+          }
+        },
+        { warmupRounds: 1, rounds: 3 }
+      )
     );
-    console.info(
-      `[turn bluff price] binned ${(cost.subjectMs / SPOTS.length).toFixed(2)} ms, before ` +
-        `${(cost.referenceMs / SPOTS.length).toFixed(2)} ms per spot, ratio ${cost.ratio.toFixed(3)} ` +
-        `(limit ${RATIO}, fastest of ${cost.rounds})`
-    );
+    console.info(medianCostLine('turn bluff price', cost));
     expect(cost.ratio).toBeLessThan(RATIO);
   }, 120_000);
 });

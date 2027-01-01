@@ -64,6 +64,9 @@ export interface InsurablePotBreakdown {
   source: 'net_of_rake_bbj' | 'gross_fallback';
 }
 
+/** How long an all-in seat's missed discard waits for the worker's choice. */
+export const MISSED_ALL_IN_DISCARD_WAIT_MS = 2000;
+
 /** The arithmetic of computeInsurablePot, with its inputs kept. */
 export function insurablePotBreakdown(
   controller: Pick<HandController, 'computeLivePots' | 'computeRakeAndBBJ'> | null | undefined,
@@ -196,6 +199,25 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
   protected allInPreShowdownPauseMs = 600;
 
   /**
+   * BOARD ONE'S WINNERS, FOR THE JACKPOT ONLY (2026-10-12).
+   *
+   * The published rule is that only the first runout counts for the Bad Beat
+   * Jackpot (BBJ_RULES.onlyFirstRunout). `currentHandWinnerIds` is the whole
+   * hand's winner list - everyone paid on ANY run - and the rest of settlement
+   * needs it to be exactly that. The jackpot judged losers as "everyone not in
+   * that list", so a player who lost board one with a qualifying hand and won
+   * run two was counted as a winner and never judged at all.
+   *
+   * So the run-it-multiple-times path records board one's own winner set here
+   * - its best hand first, then everyone else paid on board one (a chop, a
+   * side pot, a low half: exactly what a single-run hand's winner list holds)
+   * - and settlement's jackpot step reads it through `bbjEligibleWinnerIds()`.
+   * Tagged with the hand number so a value can never outlive its hand: a later
+   * single-run hand finds a stale tag and falls back to the ordinary list.
+   */
+  protected currentHandBoardOneWinners: { handNumber: number; ids: string[] } | null = null;
+
+  /**
    * The reveal gate: how long a run-out street is given to actually appear
    * before its new equity is allowed to change. See
    * HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS for the full reasoning and where
@@ -203,6 +225,20 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
    * drive the ORDERING without spending the seconds.
    */
   protected allInStreetRevealMs = HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS;
+  protected allInRiverRevealMs = HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS;
+
+  private singleBoardRunout(): boolean {
+    return !this.currentHandBombPot && !this.liveExtraBoards();
+  }
+
+  // Only a newly dealt final card of a single-board runout needs the longer
+  // gate. This precedes final equity and settlement, including insurance.
+  // Multiple runs follow their own board scheduler.
+  private allInStreetRevealMsFor(cards: number): number {
+    return cards === 5 && this.singleBoardRunout()
+      ? this.allInRiverRevealMs
+      : this.allInStreetRevealMs;
+  }
 
   /**
    * Dan 2026-08-20: the settle beat between a player's action landing and the
@@ -996,6 +1032,59 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     }
   }
 
+  protected override async discardForMissedAllInSeat(
+    controller: HandController,
+    seat: number
+  ): Promise<void> {
+    // An aborted job already running in the worker answers in its own time, so
+    // the wait is raced rather than left to the abort.
+    let bound: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([
+      this.chooseMissedAllInDiscard(controller, seat),
+      new Promise<void>((resolve) => {
+        bound = this.setHandTimeout(resolve, MISSED_ALL_IN_DISCARD_WAIT_MS);
+      }),
+    ]);
+    if (bound) this.clearHandTimeout(bound);
+  }
+
+  private async chooseMissedAllInDiscard(controller: HandController, seat: number): Promise<void> {
+    const lease = this.getEngineLeaseAuthority();
+    const state = controller.getState();
+    const cards = state.players.find((candidate) => candidate.seat === seat)?.cards ?? [];
+    if ((lease !== null && lease.verified !== true) || cards.length !== 3) return;
+    try {
+      const { request, result } = await this.requestPineappleDiscard(
+        controller,
+        this.handCount,
+        this.pineappleDecisionGeneration,
+        lease?.generation ?? null,
+        seat,
+        cards,
+        state.communityCards.slice(0, 3),
+        (this.activeHandVariant() || 'pineapple') as string,
+        'forced_runout',
+        Date.now() + MISSED_ALL_IN_DISCARD_WAIT_MS
+      );
+      if (this.handController !== controller || !controller.owesPineappleDiscard(seat)) return;
+      const cancelReceipt = this.observePineappleDiscardAcceptance(
+        controller,
+        request,
+        result.cardIndex
+      );
+      try {
+        controller.performDiscard(seat, result.cardIndex);
+      } finally {
+        cancelReceipt();
+      }
+    } catch (error) {
+      if (error instanceof HorseDecisionAbortedError) return;
+      reportError(error, 'ServerTableEngine.' + this.tableId + '.pineapple_missed_all_in_discard', {
+        seat,
+      });
+    }
+  }
+
   private refreshAllInPlayersFromController(
     players: readonly SeatPlayer[],
     controller: HandController
@@ -1166,6 +1255,9 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
    */
   submitDiscard(userId: string, cardIndex: number): { success: boolean; error?: string } {
     if (this.weeklyHandPause.held()) return { success: false, error: 'Weekly Accounting Pause' };
+    if (this.isOriginalInputPending())
+      return { success: false, error: 'Original Hand Is Not Actuated' };
+    if (!this.lifecycleCanMutate()) return { success: false, error: 'Table engine is stopped' };
     if (!this.handController) {
       return { success: false, error: 'No active hand' };
     }
@@ -1607,6 +1699,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     if (!controller) return;
 
     try {
+      let riverGateSpent = false;
       // A beat on the all-in board itself, so the starting percentages that
       // were broadcast when the players got it in are actually readable.
       await this.weeklyPayoutContinuation(this.sleepHand(this.allInFirstPauseMs));
@@ -1683,7 +1776,19 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         //
         // Hold for the reveal FIRST, then let the numbers move.
         if (allInPlayers.length >= 2) {
-          await this.weeklyPayoutContinuation(this.sleepHand(this.allInStreetRevealMs));
+          const cards = result.board.length;
+          if (cards === 5 && this.handContinuation?.isUnretained?.()) {
+            await this.weeklyPayoutContinuation(
+              this.handContinuation.awaitRetention().catch(() => undefined)
+            );
+            if (!this.running || this.handController !== controller) break;
+          }
+          const gate = this.allInStreetRevealMsFor(cards);
+          const single = this.singleBoardRunout();
+          const revealMs =
+            cards === 4 && single ? Math.min(gate, HAND_COMPLETION.ALL_IN_TURN_REVEAL_MS) : gate;
+          await this.weeklyPayoutContinuation(this.sleepHand(revealMs));
+          riverGateSpent = cards === 5 && single;
           if (!this.running || this.handController !== controller) break;
           // liveExtraBoards 2026-08-29: dealNextStreet fills boards 2/3 in
           // lockstep but returns only board 1, so this refresh had been
@@ -1698,9 +1803,9 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         await this.weeklyPayoutContinuation(this.sleepHand(this.allInStreetPauseMs));
       }
 
-      // Let the final percentages and the completed board sit for a moment
-      // before the hand resolves and the pot ships.
-      if (this.running && this.handController === controller) {
+      // The shared river gate already covers the reveal. The winner and final
+      // percentages remain visible through the normal showdown read.
+      if (!riverGateSpent && this.running && this.handController === controller) {
         await this.weeklyPayoutContinuation(this.sleepHand(this.allInPreShowdownPauseMs));
       }
     } catch (err) {
@@ -3062,15 +3167,26 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // left it [] - hand_history recorded no winners, and pot_win /
     // pot_distributed carried empty per-winner data for EVERY run-it-twice
     // hand (stacks were correct; the record and animations were blank).
-    // Populate both from the actual net distribution. Order matters on the
-    // ids: index 0 must stay the board-0 winner because detectBBJHit reads
-    // currentHandWinnerIds[0] (board 0 is the only BBJ-eligible board per
-    // Dan's 2026-07-21 rule); other paid players are appended after it.
+    // Populate both from the actual net distribution. Order is kept with the
+    // board-0 winner first; other paid players (on any run) are appended.
     for (const [playerId, amount] of totalDistribution) {
       if (amount > 0 && !this.currentHandWinnerIds.includes(playerId)) {
         this.currentHandWinnerIds.push(playerId);
       }
     }
+    /* ONLY THE FIRST RUNOUT COUNTS FOR THE JACKPOT (2026-10-12). The list
+       above is every player paid on ANY run, which is right for the hand
+       record and the pot ship and wrong for the jackpot: a player who lost
+       board one with a qualifying hand and won run two sat in it as a
+       "winner", so the bad beat on board one was never judged. The jackpot
+       gets board one's own winner set instead - its best hand first, then
+       everyone else board one paid (a chop, a side pot, a low half), which is
+       exactly the shape a single-run hand's winner list has. */
+    const boardOneIds = boardWinners[0] ? [boardWinners[0]] : [];
+    for (const id of perBoardWinners[0] ?? []) {
+      if (id && !boardOneIds.includes(id)) boardOneIds.push(id);
+    }
+    this.currentHandBoardOneWinners = { handNumber: this.handCount, ids: boardOneIds };
     this.currentHandWinners = [...totalDistribution.entries()]
       .filter(([, amount]) => amount > 0)
       .map(([playerId, amount]) => {
@@ -3859,7 +3975,15 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // as pacedAllInRunout: the state broadcast above sent the street, the
     // client is still animating it, and moving the percentages now spoils the
     // card that is still turning over (Dan 2026-08-28).
-    await this.weeklyPayoutContinuation(this.sleepHand(this.allInStreetRevealMs));
+    if (result.board.length === 5 && this.handContinuation?.isUnretained?.()) {
+      await this.weeklyPayoutContinuation(
+        this.handContinuation.awaitRetention().catch(() => undefined)
+      );
+      if (!this.running || this.handController !== controller) return;
+    }
+    await this.weeklyPayoutContinuation(
+      this.sleepHand(this.allInStreetRevealMsFor(result.board.length))
+    );
     if (this.handController !== controller) return;
     if (result.complete) {
       // No contract is priced once the river is complete, so its final public

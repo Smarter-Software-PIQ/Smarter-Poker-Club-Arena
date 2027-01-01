@@ -776,6 +776,32 @@ describe('provenance distinguishes a legitimate daily queue from a missed releas
         ?.dueAt
     ).toBe(Date.parse('2026-11-01T10:15:00Z'));
   });
+  it('gives a three-hourly change the time a release takes, and calls it overdue after two cycles', () => {
+    const threeHourly = {
+      maintenance: {
+        schedule: {
+          ...dailyHealth.maintenance.schedule,
+          frequency: 'three-hourly',
+          policyId: 'three-hourly-01Gw7aDs',
+          startHours: [1, 4, 7, 10, 13, 16, 19, 22],
+          durationMs: 300000,
+        },
+      },
+    };
+    const dueAt = (merged: string, now: string) => {
+      const queued = queuedDailyRelease(threeHourly, merged, Date.parse(now));
+      return queued ? new Date(queued.dueAt).toISOString() : null;
+    };
+    // 2026-12-26: merged 10:58 PM Chicago; 1:00 AM rightly sealed the commit already certified.
+    const merged = '2026-12-26T04:58:05Z';
+    expect(dueAt(merged, '2026-12-26T07:21:00Z')).toBe('2026-12-26T10:15:00.000Z');
+    expect(dueAt(merged, '2026-12-26T10:15:00Z')).toBeNull();
+    // 90 minutes before a cycle no change has ever made it: it counts from the next one.
+    expect(dueAt('2026-12-26T05:30:00Z', '2026-12-26T07:21:00Z')).toBe('2026-12-26T13:15:00.000Z');
+    // A schedule this cannot prove gets no grace.
+    threeHourly.maintenance.schedule.policyId = 'unknown';
+    expect(() => dueAt(merged, '2026-12-26T07:21:00Z')).toThrow(/unproved/);
+  });
   it('never grants this envelope to an old engine, missing time or future commit', () => {
     expect(
       queuedDailyRelease({}, '2026-10-20T15:00:00Z', Date.parse('2026-10-20T21:00:00Z'))

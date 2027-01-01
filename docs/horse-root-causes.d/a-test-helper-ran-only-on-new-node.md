@@ -1,0 +1,20 @@
+---
+group: Process Defects Found On The Way
+options: []
+kind: process
+guards:
+  [
+    server/src/testing/oldestCiNode/aServerSourceStartsOnTheOldestCiNode.law.test.ts,
+    aPlo6DecisionReadsNoPlo45Number.law.test.ts,
+  ]
+---
+
+### A Test Helper Ran Only On A Newer Node, And Every Docs Pull Request After It Was Refused (node20fix, 2026-12-26)
+
+- Symptom: from the merge of #14550 (2026-12-26 4:18 AM Central) every pull request that changed `docs/horse-option-authority.d` failed the required job "TypeScript compilation and repository checks" (#14604, #14609; hosted run 51988952143): `SyntaxError: The requested module 'node:module' does not provide an export named 'registerHooks'`, `Node.js v20.20.2`, in case 3 of `aPlo6DecisionReadsNoPlo45Number.law.test.ts`. No decision, switch or grade was involved: the law could not start its helper.
+- Why and how it got there: case 3 spawns `node --import tsx --import numberReadHook.mjs plo6DecisionReads.run.mts`, and the hook began `import { registerHooks } from 'node:module'`, which exists from Node 22.15. The server's own tests run on Node 22 (ci.yml `server_shards`; production's image is `node:22-slim`), so #14550's own run was green: shard 6 ran the law on Node 22.24.0 and passed it. The step "A docs change runs the tests that read it" (`scripts/ci/run-docs-readers.mjs`, in `typecheck_compile`) runs the SAME server tests on Node 20 when a pull request changes only docs they read and the server shards are skipped. The law reads `docs/horse-option-authority.d`, so the first docs-only pull request after the merge was the first Node 20 run of the helper. Nothing compared a server source with the oldest Node that runs it: the lane's proof set reran only the changed tests under `tests/` on Node 20.
+- A second break behind the first, found by running the fix on Node 20: the runner printed its one long line and called `process.exit(0)`. To a pipe that write is not finished when it returns; on Node 20 the law read the line cut at 8,181 bytes ("Unterminated string in JSON").
+- Fix: the hook imports `node:module` as a namespace and takes `module.registerHooks` where it exists, otherwise `module.register` (Node 20.6+) with `numberReadLoader.mjs`; both hand Node the output of the same `instrument()` (`numberReadInstrument.mjs`). The runner leaves only when its line is written. Measured on the 73 PLO6 fixture decisions with production's options and with each of the three options the law turns on: the same constants are read on Node 20.20.2, 22.23.3 and 24.15.0, through either door, as with the hook as it was (197, 231, 197 and 277 constants). One constant differs from run to run on every Node and with the old hook too: `HORSE_PUBLIC_THINK_TIMEBANK_SENTINEL`, the think-time roll, which is drawn outside the seeded stream.
+- Guard: `server/src/testing/oldestCiNode/aServerSourceStartsOnTheOldestCiNode.law.test.ts` reads every source under `server/src` and refuses a static import from a built-in module of a name, or of a whole module, that the oldest Node of the workflows lacks, and a call of a static method it lacks (`Object.groupBy` and the like). What that Node has is `builtinExports.json`, written by that Node itself; the law fails when the lowest `node-version:` of the workflows is no longer the list's. It fails on the hook as #14550 merged it. `aPlo6DecisionReadsNoPlo45Number.law.test.ts` case 3 now also runs the Node 20 door wherever it runs and requires the same constants from it, so that door cannot rot on Node 22.
+- Gap (open): the law reads static imports and static calls. A newer method on an instance (`array.findLast` is old enough; `set.union` is not), a dynamic `import()`, and a newer command-line flag in a spawn are invisible to it. Only a run on Node 20 sees those: the lane's `prove-candidate.sh` step `server-node20` runs the server tests of a diff on it; the hosted server shards do not.
+- Gap (open): the docs-readers step and the server shards run the same server tests on two Node versions (20 and 22). One version for both would remove the class; `ci.yml` is the ci-and-agent-tooling lane's, so this fix does not change it.

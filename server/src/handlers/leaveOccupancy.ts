@@ -7,7 +7,13 @@ import {
   getSeatCashoutReceipt,
   requestLightningRoomDeparture,
   legacyLightningLeaveRequiresReload,
+  requestSeatDeparture,
+  tableBelongsToTournament,
 } from '../services/supabase/seats.js';
+import { evaluateCashSessions } from '../services/supabase/cashSessions.js';
+import { handsLeftLabel, hitRunHandsRemaining } from '../engine/ChipContinuity.js';
+import { tableHeldByRetainedHand } from '../engine/retainedHandHolds.js';
+import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 export interface LeaveOccupancyDeps {
   gameServer: {
@@ -150,7 +156,104 @@ export async function handleLeaveOccupancy(
         error: 'Refresh the table before leaving so your current Lightning room can be verified.',
       });
     const engine = deps.gameServer.getTableEngine(tableId);
-    if (!engine)
+    const stale = () =>
+      sendJSON(res, 409, {
+        ...envelope,
+        success: false,
+        immediate: false,
+        code: 'STALE_OCCUPANCY',
+        error: 'This Request Belongs To A Previous Seat.',
+      });
+    /** False when the exact stay is over; any other refusal throws. */
+    const recordDeparture = async (): Promise<boolean> => {
+      try {
+        await requestSeatDeparture(
+          auth.userId,
+          tableId as string,
+          seatNumber as number,
+          occupancyId as string,
+          'voluntary'
+        );
+        return true;
+      } catch (error) {
+        if (/CASHOUT_STALE_OCCUPANCY/.test(error instanceof Error ? error.message : ''))
+          return false;
+        throw error;
+      }
+    };
+    /* A HELD TABLE STILL LETS ITS PLAYERS LEAVE (2026-12-25). While a refused
+       hand holds a cash table there is no engine to run the leave, and this
+       answered 503 for as long as the hold lasted. The request is recorded on
+       the exact stay instead, as a mid-hand leave is: the seat is not dealt
+       again, and the engine that takes the table over cashes it out. No chips
+       move here, and neither the resume door nor the disposer reads anything
+       this writes (they read the seat id, player, joined_at, left_at, stack).
+
+       The hand count is asked first, as the table's own door asks it: a player
+       who still owes hands confirms. Their leave is then recorded the same way;
+       the cash-out door refuses it while hands are owed, and the engine that
+       takes the table over blinds the seat off until they are played. */
+    if (!engine && !scopedLightning && tableHeldByRetainedHand(tableId)) {
+      const unconfirmed = () =>
+        sendJSON(res, 503, {
+          ...envelope,
+          success: false,
+          error: 'Could Not Confirm Your Leave Request. Please Try Again.',
+        });
+      if (isMaintenanceFrozen()) return unconfirmed();
+      // No hand id: the database counts nothing for this, it only answers.
+      const sessions = await evaluateCashSessions(tableId, [
+        { user_id: auth.userId, active: false },
+      ]);
+      if (!sessions) return unconfirmed();
+      // No row: this player holds no cash seat here, and the request below says so.
+      const session = sessions.find((row) => row.user_id === auth.userId);
+      const owed = session ? hitRunHandsRemaining(session, session.stack) : 0;
+      if (owed > 0 && requested.confirmHandCount !== true)
+        return sendJSON(res, 200, {
+          ...envelope,
+          success: false,
+          immediate: false,
+          code: 'LEAVE_LOCKED',
+          needs_confirmation: true,
+          hands_remaining: owed,
+          error: handsLeftLabel(owed),
+        });
+      if (!(await recordDeparture())) return stale();
+      return sendJSON(res, 200, {
+        ...envelope,
+        success: true,
+        immediate: false,
+        ...(owed > 0 ? { held: true, blindOff: true, hands_remaining: owed } : {}),
+        cashout: null,
+      });
+    }
+    /* A TOURNAMENT TABLE THAT HAS NOT STARTED STILL LETS ITS PLAYERS LEAVE
+       (2026-12-31). QUICKSHOP POKER 2027 seated its field at 4:05 PM Chicago and
+       could not finish launching until 6:34 PM. Its table had no engine all that
+       time, and four leaves by two players were answered 503. Leaving a
+       tournament never needed the engine: the seat stays, marked sitting out,
+       which the database writes on the exact stay, and the engine that starts
+       the event reads that seat. Nothing is paid and nobody is unregistered. */
+    const unstartedTournamentTable =
+      !!engine &&
+      (engine as { engineLeaseScope?: unknown }).engineLeaseScope === 'tournament' &&
+      (engine as { tableInfo?: unknown }).tableInfo === null;
+    if (
+      !scopedLightning &&
+      !isMaintenanceFrozen() &&
+      (unstartedTournamentTable || (!engine && (await tableBelongsToTournament(tableId))))
+    ) {
+      if (!(await recordDeparture())) return stale();
+      return sendJSON(res, 200, {
+        ...envelope,
+        success: true,
+        immediate: true,
+        tournament: true,
+        cashout: null,
+      });
+    }
+    if (!engine || unstartedTournamentTable)
       return sendJSON(res, 503, {
         ...envelope,
         success: false,

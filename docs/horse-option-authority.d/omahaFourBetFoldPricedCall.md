@@ -33,4 +33,4 @@ Verdict PASS. Rollback: its touched group losing beyond 1 SE at n >= 20, or help
 
 ## Off Status
 
-- Off status: needs a test. Call against fold of a 4-bet on fresh PLO hands with a person, on top of the live omahaReraisedPotFoldReraiseIsPriced, which was built later for the same pots.
+- Off status: needs a test. No replay can give it while it is off: it turns a heads-up preflop fold into a call, and after a live fold the person's cards are never shown (1 of 20 changes in 19,840 development decisions could be valued). It needs a people-only 4-bet range table, checked for the bias of shown hands, before a grade can be written.

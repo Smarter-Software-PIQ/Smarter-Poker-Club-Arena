@@ -11,6 +11,7 @@ import {
 } from '../../utils/bonusGameBudget';
 import { diamondGameTitle, type DiamondBonusGame } from '../../utils/diamondGameTitles';
 import type { BonusGuarantee } from '../../services/WheelBonusEntryService';
+import EasyTaskOffer from '../lobby/EasyTaskOffer';
 import styles from './BonusSetup.module.css';
 
 /** The sentence a player reads before Start: what the game pays whatever happens. */
@@ -293,6 +294,10 @@ export default function BonusSetup({
         <p className={styles.short}>
           You Need {(debit - diamonds).toLocaleString()} More Diamonds.
         </p>
+      )}
+      {/* Never while a round is on or a won game is owed: both hold the player here. */}
+      {diamonds !== null && valid && diamonds < debit && !disabled && !held && (
+        <EasyTaskOffer clubId={clubId} onOpen={exit} />
       )}
       {walletLinks}
     </section>

@@ -26,13 +26,7 @@
  */
 
 /** The samplers that draw a multiway field. */
-export type OmahaFieldDrawSource =
-  | 'flop'
-  | 'shown'
-  | 'plo6V2River'
-  | 'plo6Turn'
-  | 'plo6River'
-  | 'plo6ShownRiver';
+export type OmahaFieldDrawSource = 'flop' | 'shown' | 'plo6Turn' | 'plo6River' | 'plo6ShownRiver';
 
 /** The tag of the f-th player of the field: the first `inCount` are already in, the rest are still to act. */
 export function omahaFieldDrawTag(f: number, inCount: number): string {

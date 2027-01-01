@@ -67,6 +67,13 @@ describe('a resumed page finds a dead realtime socket at once', () => {
     expect(h.client.sendHeartbeat).not.toHaveBeenCalled();
     expect(h.report).toHaveBeenCalledWith('not_connected', { resumedAt: 0 });
   });
+  it('does not double-connect or log not_connected when the socket is already connecting', () => {
+    const h = harness(false);
+    h.client.connectionState = vi.fn(() => 'connecting');
+    h.fire('focus');
+    expect(h.client.connect).not.toHaveBeenCalled();
+    expect(h.report).not.toHaveBeenCalled();
+  });
   it('leaves a live socket alone once its probe beat is answered', () => {
     const h = harness(true);
     h.fire();

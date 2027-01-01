@@ -98,3 +98,72 @@ export function deadButtonPositions(seats: number[], last: LastBlindSeats): Blin
   );
   return { button, smallBlindSeat, smallBlind, bigBlind };
 }
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  CASH: THE BIG BLIND ADVANCES ONE SEAT, AND THE BUTTON FOLLOWS IT
+ *  (2026-12-26, PLO Strategy lane report of 2026-12-22)
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * A cash table walked the BUTTON one occupied seat clockwise and derived the
+ * blinds from it. That walk is exact only while nobody arrives or leaves
+ * around the blinds. Measured on production cash hands (2026-12-22 report: 102
+ * of 4,077 neighbouring hand pairs; re-measured 2026-12-27 01:00-03:00 UTC on
+ * build 421d11ba: 24 of 82 pairs where one player left, 5 of 108 where one
+ * player arrived):
+ *
+ *   - a blind seat empties (button 6 / small 7 / big 8, seat 7 leaves): the
+ *     walk put the button on 8, so seat 8 went from the big blind straight to
+ *     the button and seat 9 posted the small blind where its big blind was
+ *     due, then took the button. Seat 9 skipped the big blind for the orbit;
+ *   - a player is dealt in between the small and the big blind (a seat that
+ *     had missed its blind coming back): the walk made them the small blind
+ *     and the previous big blind posted the big blind again.
+ *
+ * The cure is the anchor every room uses: the BIG BLIND moves exactly one
+ * occupied seat past the seat that posted it last hand. Then nobody can post
+ * the big blind twice running and nobody can be stepped over. The small blind
+ * is the occupied seat just before the big blind, and the button the
+ * button-eligible seat just before the small blind. Both are always live
+ * seats, so the button is never dead and the small blind is never dead: the
+ * published cash rule ("the button moves clockwise among eligible players,
+ * skipping empty seats") still describes every hand, and every Horse reading
+ * of position (the first dealt seat after the button posts the small blind)
+ * stays true.
+ *
+ * The one cost of never leaving a blind dead: when the BIG blind's own seat
+ * empties, the seat that posted the small blind posts it once more (half a
+ * big blind), and when the small blind's seat empties the button stays one
+ * hand. Neither moves a big blind: each player still pays exactly one big
+ * blind per orbit, and the small blind is paid by the seat before it.
+ *
+ * `buttonSeats` is the button-eligible subset (cash: players already dealt a
+ * hand here, Dan 2026-08-25 "NEW PLAYERS NEVER GET THE BUTTON"). When none of
+ * them is free the button falls back to any occupied seat, which only a race
+ * can reach: the entry gate holds an arrival who would sit there.
+ *
+ * Returns null under three seats (heads-up keeps headsUpButtonSeat) and with
+ * no previous big blind (the table's first hand, or a restart whose history
+ * could not be read), and the caller keeps its first-hand rotation.
+ */
+export function cashBlindPositions(
+  seats: number[],
+  buttonSeats: number[],
+  lastBigBlind: number
+): BlindSeats | null {
+  const sorted = [...new Set(seats.filter((s) => Number.isFinite(s) && s > 0))].sort(
+    (a, b) => a - b
+  );
+  if (sorted.length < 3) return null;
+  if (!Number.isFinite(lastBigBlind) || lastBigBlind <= 0) return null;
+  const bigBlind = nextOccupiedSeat(lastBigBlind, sorted);
+  const smallBlind = closestCounterClockwise(
+    bigBlind,
+    sorted.filter((s) => s !== bigBlind)
+  );
+  const free = (candidates: number[]) =>
+    candidates.filter((s) => sorted.includes(s) && s !== bigBlind && s !== smallBlind);
+  const eligible = free(buttonSeats);
+  const button = closestCounterClockwise(smallBlind, eligible.length > 0 ? eligible : free(sorted));
+  return { button, smallBlindSeat: smallBlind, smallBlind, bigBlind };
+}

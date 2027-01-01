@@ -629,7 +629,7 @@ describe('2. Large-club .in() resilience (ChipTransferModal + AgentDashboardPage
       if (q.table === 'club_members' && !q.single) {
         return { data: downline, error: null };
       }
-      if (q.table === 'profiles') {
+      if (q.table === 'ca_listed_profiles') {
         const ids = (q.ins[0]?.values as string[]) || [];
         return {
           data: ids.map((id) => ({ id, display_name: `Name ${id}`, username: id })),
@@ -659,7 +659,7 @@ describe('2. Large-club .in() resilience (ChipTransferModal + AgentDashboardPage
       WAIT
     );
 
-    const profileQueries = state.queries.filter((q) => q.table === 'profiles');
+    const profileQueries = state.queries.filter((q) => q.table === 'ca_listed_profiles');
     const statsQueries = state.queries.filter((q) => q.table === 'player_stats');
     expect(profileQueries.map((q) => q.ins[0]?.values.length)).toEqual([100, 100, 55]);
     expect(statsQueries.map((q) => q.ins[0]?.values.length)).toEqual([100, 100, 55]);

@@ -63,14 +63,17 @@ afterEach(() => {
 });
 
 describe('engine change feed (private broadcast transport for cash_cluster_events)', () => {
-  it('joins one PRIVATE channel on the engine topic for ca_cash_cluster_events only, and is connected only on SUBSCRIBED', async () => {
+  it('joins one PRIVATE channel on the engine topic for the two engine events only, and is connected only on SUBSCRIBED', async () => {
     const { feed, channels, states, removed } = harness();
     feed.start();
     await flush();
     expect(channels).toHaveLength(1);
     expect(channels[0].topic).toBe(ENGINE_CHANGE_FEED_TOPIC);
     expect(channels[0].options).toEqual({ config: { private: true } });
-    expect([...channels[0].handlers.keys()]).toEqual(['ca_cash_cluster_events']);
+    expect([...channels[0].handlers.keys()]).toEqual([
+      'ca_cash_cluster_events',
+      'ca_cash_game_waitlist_joined',
+    ]);
     expect(feed.isConnected).toBe(false);
     channels[0].status!('SUBSCRIBED');
     expect(states).toEqual([true]);

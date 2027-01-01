@@ -1,8 +1,8 @@
 /* Smarter Casino Realism: mobile-first, server-priced Diamond checkout. The
-   shark panel family owns the modal rails, caps, package frames, and plates. */
+   panel surrounds a scrollable catalog with a fixed title and trust strip. */
 .diamond-modal-overlay {
   --checkout-silver: #b8c7d1;
-  --checkout-muted: #7f929f;
+  --checkout-muted: #b8c7d1;
   --checkout-blue: #45adff;
   --checkout-gold: #ffd700;
   position: fixed;
@@ -65,17 +65,20 @@
   gap: 3cqw;
   flex: 0 0 auto;
   width: 100%;
-  aspect-ratio: 900 / 143;
-  min-height: 0;
-  padding: 6.5cqw 5.5cqw 1cqw;
+  min-height: 72px;
+  padding: 12px 4cqw 12px 20cqw;
   border: 0 !important;
-  border-radius: 0 !important;
-  background-color: transparent !important;
-  background-image: url('/assets/club-buttons/lobby/shark-panel-v1/top.png') !important;
-  background-position: center top !important;
-  background-repeat: no-repeat !important;
-  background-size: 100% 100% !important;
-  box-shadow: none !important;
+  border-radius: 10px !important;
+  background:
+    url('/assets/club-buttons/wallets/emblems/wallet-emblem-diamonds-v1.webp') 4cqw center /
+      min(13cqw, 64px) auto no-repeat,
+    linear-gradient(145deg, #0c2b4d, #03132c 68%) !important;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%) !important;
 }
 
 .diamond-modal__header::before {
@@ -110,16 +113,16 @@
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: clamp(134px, 36cqw, 154px);
+  width: clamp(76px, 22cqw, 112px);
   min-width: 0;
-  min-height: 0;
+  min-height: 44px;
   aspect-ratio: 348 / 114;
   padding: 0 16px;
   border: 0 !important;
   border-radius: 0 !important;
   color: #edf5fa !important;
   background-color: transparent !important;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png');
+  --rewards-control-image: linear-gradient(155deg, #103a68, #051935 70%);
   background-position: center !important;
   background-repeat: no-repeat !important;
   background-size: 100% 100% !important;
@@ -147,7 +150,7 @@
   padding-inline: 4.6cqw;
   overflow: hidden;
   background-color: transparent;
-  background-image: url('/assets/club-buttons/lobby/shark-panel-v1/mid.png');
+  background: #03132c;
   background-position: center top;
   background-repeat: repeat-y;
   background-size: 100% auto;
@@ -158,8 +161,8 @@
   margin: 0;
   padding: 10px 12px;
   border-bottom: 1px solid #000;
-  color: #99acb8;
-  background: #03070a;
+  color: #b8c7d1;
+  background: #040d17;
   box-shadow: inset 0 1px rgb(255 255 255 / 7%);
   font-size: 12px;
   line-height: 1.45;
@@ -238,7 +241,7 @@
   border: 0;
   border-radius: 0;
   color: #cceeff;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png');
+  --rewards-control-image: linear-gradient(155deg, #103a68, #051935 70%);
   font-family: var(--club-font-number, 'Roboto Condensed', 'Arial Narrow', sans-serif);
   font-size: 9px;
   font-weight: 800;
@@ -255,15 +258,20 @@
   gap: 2px;
   min-width: 0;
   aspect-ratio: 1105 / 1133;
-  /* The plate, measured on the raster: 18.1% in from each side, 17.5% from the
-     top and 20.5% from the foot (padding is a share of the width). */
   padding: 17.5% 18.1% 20.5%;
-  background: url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100% no-repeat;
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
 }
 
 .diamond-package__art {
   display: block;
-  width: clamp(32px, 9.2cqw, 54px);
+  width: clamp(32px, 10.5cqw, 64px);
+  clip-path: inset(5% 0);
   aspect-ratio: 1 / 1;
   border: 0;
   background-image: var(--diamond-package-atlas);
@@ -294,6 +302,14 @@
 
 .diamond-package__art[data-tier='5'] {
   background-position: 100% 100%;
+}
+/* The atlas has six cells. The two largest offers use their own full portraits. */
+.diamond-package__art[data-tier='6'] {
+  background: url('../lobby/console-art/diamond-chrome-laurel.webp') center / contain no-repeat;
+}
+
+.diamond-package__art[data-tier='7'] {
+  background: url('../lobby/console-art/diamond.webp') center / contain no-repeat;
 }
 
 .diamond-package__diamond-copy {
@@ -350,7 +366,7 @@
   border-radius: 0 !important;
   color: #f4f7fb !important;
   background-color: transparent !important;
-  --rewards-control-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-primary.png');
+  --rewards-control-image: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
   background-position: center !important;
   background-repeat: no-repeat !important;
   background-size: 100% 100% !important;
@@ -387,14 +403,17 @@
   align-items: center;
   flex: 0 0 auto;
   width: 100%;
-  aspect-ratio: 900 / 139;
-  padding: 1.5cqw 5cqw 5cqw;
+  min-height: 48px;
+  padding: 12px 4cqw;
   border: 0;
-  color: #8fa5b3;
-  background: url('/assets/club-buttons/lobby/shark-panel-v1/bottom.png') center bottom / 100% 100%
-    no-repeat;
+  color: #b8c7d1;
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
   font-family: var(--club-font-number, 'Roboto Condensed', 'Arial Narrow', sans-serif);
-  font-size: clamp(8px, 2.2cqw, 12px);
+  font-size: clamp(10px, 2.4cqw, 13px);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0.04em;
@@ -404,6 +423,9 @@
 
 .diamond-modal__trust span {
   padding-inline: 4px;
+}
+.diamond-modal__trust span + span {
+  border-inline-start: 1px solid #476079;
 }
 
 @keyframes diamond-checkout-spin {
@@ -447,9 +469,7 @@
   }
 }
 
-/* The approved plate remains unchanged. Its opaque exterior is clipped on
-   a paint-only layer; labels, focus outlines and native hit areas stay whole.
-   Coordinates follow the outer chrome of the 348 x 114 source raster. */
+/* Round the paint itself so the silver corners follow the glass. */
 .diamond-modal .diamond-modal__close,
 .diamond-modal .diamond-package__btn,
 .diamond-package__badge {
@@ -468,16 +488,12 @@
   inset: 0;
   pointer-events: none;
   background: var(--rewards-control-image) center / 100% 100% no-repeat;
-  clip-path: polygon(
-    7.2% 4.4%,
-    92.8% 4.4%,
-    99.5% 23.7%,
-    99.5% 83.3%,
-    93.1% 99.1%,
-    6.9% 99.1%,
-    0.5% 83.3%,
-    0.5% 24.6%
-  );
+  clip-path: inset(0 round 8px);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 5px 8px rgb(255 255 255 / 23%),
+    inset 0 -7px 12px rgb(0 0 0 / 52%);
 }
 
 /* Retain the established anchored placement; only the paint clips. */

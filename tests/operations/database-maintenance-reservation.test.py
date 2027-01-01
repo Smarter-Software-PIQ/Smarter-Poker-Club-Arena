@@ -462,10 +462,24 @@ class ControllerLifecycle(unittest.TestCase):
         self.git('add','.');self.git('commit','-qm','qualified host source')
         self.control=self.git('rev-parse','HEAD').strip();self.git('update-ref','refs/remotes/origin/main',self.control)
         self.git('remote','add','origin',str(self.repo))
-        fakebin=self.root/'bin';fakebin.mkdir()
-        docker=fakebin/'docker'
-        docker.write_text('#!/usr/bin/env python3\nimport json\nprint(json.dumps('+repr({'running':True,**self.state['desired']})+'))\n')
-        docker.chmod(0o700);os.environ['PATH']=str(fakebin)+os.pathsep+self.environment['PATH']
+        # Docker is the fixture boundary. A newly written executable can stall
+        # in OS launch checks past the actual 30s inspect deadline. Run the
+        # installed printf with data only, retaining the seal's subprocess
+        # options and the real Git operations in the same process.
+        from unittest.mock import patch
+        real_run = subprocess.run
+        self.inspect_answer = {'running': True, **self.state['desired']}
+        self.inspect_command = ['docker', 'container', 'inspect', '--format',
+            '{"imageId":{{json .Image}},"sha":{{json (index .Config.Labels "sp.release.sha")}},"running":{{json .State.Running}}}',
+            'club-arena-engine']
+        def fixture_run(args, *rest, **kwargs):
+            if isinstance(args, (list, tuple)) and args and args[0] == 'docker':
+                self.assertEqual(list(args), self.inspect_command)
+                args = ['/usr/bin/printf', '%s\\n', json.dumps(self.inspect_answer)]
+            return real_run(args, *rest, **kwargs)
+        inspect_transport = patch.object(subprocess, 'run', fixture_run)
+        inspect_transport.start()
+        self.addCleanup(inspect_transport.stop)
         self.saved={k:getattr(controller,k,None) for k in ['ROOT','REPO','ENGINE_LOCK','SOURCE_LOCK','REMOTE_SOURCE','health','command','emit','time','select','signal']}
         controller.ROOT=seal.STATE_DIR;controller.REPO=str(self.repo);controller.ENGINE_LOCK=str(self.root/'engine.lock')
         controller.SOURCE_LOCK=str(self.root/'source.lock')
@@ -525,6 +539,18 @@ class ControllerLifecycle(unittest.TestCase):
             env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         self.assertNotRegex(result.stderr.decode(), r'(?:maintenance run|gc --auto)')
 
+    def test_docker_stand_in_starts_no_interpreter(self):
+        answer = subprocess.run(self.inspect_command, env={'PATH': str(self.root/'empty')},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30)
+        self.assertEqual(json.loads(answer.stdout), {'running': True, **self.state['desired']})
+
+    def test_inspect_refuses_other_commands_and_treats_the_answer_as_data(self):
+        with self.assertRaises(AssertionError):
+            subprocess.run(['docker', 'inspect', 'another-container'])
+        self.inspect_answer = {'value': '$(echo expanded) %s'}
+        reply = subprocess.run(self.inspect_command, check=True, capture_output=True, timeout=30)
+        self.assertEqual(json.loads(reply.stdout), self.inspect_answer)
+
     def test_complete_same_instance_and_terminal_receipt(self):
         controller.remote()
         self.assertEqual([m['phase'] for m in self.messages],['reserved','install','terminal'])
@@ -571,8 +597,7 @@ class PairControllerLifecycle(unittest.TestCase):
         import io, time
         self.prepare_pair()
         # The Docker transport fixture must describe the new disposable serving descendant.
-        (self.root/'bin/docker').write_text('#!/usr/bin/env python3\nimport json\nprint(json.dumps('+
-            repr({'running':True,**self.state['desired']})+'))\n')
+        self.inspect_answer = {'running': True, **self.state['desired']}
         fixed = datetime.fromisoformat('2026-11-01T23:30:00+00:00').timestamp()
         self.clock.now = fixed
         request = {'runId':'100-1','controlSha':self.control,'servingSha':self.serving,

@@ -45,6 +45,7 @@
  * DEFAULT_TABLES and every hand-made table (R9 manual) are not touched.
  */
 
+import { settleKeptLightningHands } from '../lightning/LightningKeptHandSettler.js';
 import { supabase } from '../services/supabase.js';
 import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import { reportError } from '../services/errorReporter.js';
@@ -165,6 +166,8 @@ export interface ClusterControllerDeps {
   hasEngine(tableId: string): boolean;
   /** Seated count at a table, from rows; the wake decision needs it. */
   seatedCount(tableId: string): Promise<number>;
+  /** Optional for tests: the game's open tables created in the last minute. Read only after a tick opened one. */
+  newlyOpenedTables?(gameId: string): Promise<ReadonlyArray<string>>;
   /** Optional: known destination (Main) table IDs for a game in multi-main clusters. */
   destinationTableIds?(gameId: string): ReadonlyArray<string>;
   /** Injected for tests. */
@@ -208,6 +211,16 @@ function clusterTickMutated(data: unknown): boolean {
     if (Array.isArray(entryActions) && entryActions.length > 0) return true;
   }
   return false;
+}
+
+/** Whether this tick opened a table: `{feeder: 'opened'}`, `{main1: 'opened'}`, `{feeder1: 'opened'}`. */
+export function tickOpenedATable(actions: unknown): boolean {
+  if (!Array.isArray(actions)) return false;
+  return actions.some((action) => {
+    if (!action || typeof action !== 'object') return false;
+    const { feeder, feeder1, main1 } = action as Record<string, unknown>;
+    return feeder === 'opened' || feeder1 === 'opened' || main1 === 'opened';
+  });
 }
 
 /** Signal each game the pass reported `moves_planned` for. Never throws. */
@@ -813,6 +826,8 @@ export class ClusterController {
         // undercounted every break by however many passes began just before
         // :53. It goes through the same one door now.
         if (pass.skipped === 'frozen') return this.frozenSkip(summary, startedAt);
+        // Finished Lightning hands the pass found unsettled with their result kept: settled now, beside the pass.
+        void settleKeptLightningHands(data, rpc);
         summary.games = Number(pass.games ?? 0);
         summary.rested = Number(pass.rested ?? 0);
         summary.deferred = Number(pass.deferred ?? 0);
@@ -956,6 +971,10 @@ export class ClusterController {
         );
       }
 
+      if (g.enabled && tickOpenedATable(result.actions)) {
+        this.startDealersAtNewTables(g.game_id, generation);
+      }
+
       // 18.4 WAKE: a Main 1 with anyone seated needs a dealer. The
       // discovery loop only adopts a table with a seat row, and only every
       // 5 s; the Start button wakes it from the browser. The controller
@@ -1000,6 +1019,36 @@ export class ClusterController {
       reportError(err, 'ClusterController.game_tick_error', { game_id: g.game_id });
       summary.errors++;
     }
+  }
+
+  /**
+   * A NEW TABLE HAS ITS DEALER BEFORE ITS PLAYERS (2026-12-26). The tick that
+   * opens a table offers its chairs in the same transaction, and until now
+   * nothing started its engine: discovery needs a seated player, so the first
+   * phone to arrive did it and then waited about two seconds for the felt, with
+   * the seat hold running. Nine in ten waiting-list offers are at a table under
+   * a minute old. A table nobody comes to is evicted by the ordinary idle rule.
+   *
+   * Never awaited: ensureEngine may stay open until two players sit (see the
+   * wake in afterGameTick).
+   */
+  private startDealersAtNewTables(gameId: string, generation: number | null): void {
+    const newlyOpenedTables = this.deps.newlyOpenedTables;
+    if (!newlyOpenedTables) return;
+    this.launchLifecycleJob(
+      generation,
+      async () => {
+        const opened = await newlyOpenedTables(gameId);
+        if (generation !== null && !this.lifecycleIsCurrent(generation)) return;
+        await Promise.all(
+          opened
+            .filter((tableId) => !this.deps.hasEngine(tableId))
+            .map((tableId) => this.deps.ensureEngine(tableId))
+        );
+      },
+      'ClusterController.new_table_dealer_failed',
+      { game_id: gameId }
+    );
   }
 
   get isRunning(): boolean {

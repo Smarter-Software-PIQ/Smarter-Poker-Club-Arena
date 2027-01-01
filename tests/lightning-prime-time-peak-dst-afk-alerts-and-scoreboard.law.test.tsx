@@ -36,6 +36,9 @@ const WAVE2_MIG1_NAME =
 const WAVE2_MIG2_NAME = '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
 const WAVE3_MIG_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
 const WAVE4_MIG_NAME = '20261222204500_lightning_wave4_audit_hardening.sql';
+// The same queries as plpgsql, so each is planned once (2026-12-25).
+const PLANNED_ONCE_MIG_NAME =
+  '20261225162410_a_lightning_clock_asked_by_every_cash_check_is_planned_once.sql';
 const MIG1 = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2 = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
 const MIG = `${MIG1}\n${MIG2}`;
@@ -65,7 +68,9 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('anchors taper elapsed time to real UTC epoch (DST Fall-Back safe)', () => {
     const state = newestBody('fn_lightning_prime_time_state');
-    expect([MIG2_NAME, WAVE2_MIG2_NAME, WAVE3_MIG_NAME]).toContain(state.name);
+    expect([MIG2_NAME, WAVE2_MIG2_NAME, WAVE3_MIG_NAME, PLANNED_ONCE_MIG_NAME]).toContain(
+      state.name
+    );
     expect(state.body).toContain('AS end_ts');
     expect(state.body).toContain('extract(epoch FROM (p_at - d.end_ts)) AS taper_s');
     expect(state.body).toContain('ts.taper_s >= 0.0');
@@ -74,12 +79,12 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('guards against sitting-out AFK humans in demand and pool room while keeping open pool sessions active', () => {
     const demand = newestBody('fn_cash_cluster_human_demand');
-    expect([MIG1_NAME, WAVE4_MIG_NAME]).toContain(demand.name);
+    expect([MIG1_NAME, WAVE4_MIG_NAME, PLANNED_ONCE_MIG_NAME]).toContain(demand.name);
     expect(demand.body).toContain('AND NOT coalesce(s.is_sitting_out, false)');
     expect(demand.body).toContain('coalesce(s.is_sitting_out, false) IS TRUE');
 
     const room = newestBody('fn_ca_horse_lightning_pool_room');
-    expect([MIG1_NAME, WAVE4_MIG_NAME]).toContain(room.name);
+    expect([MIG1_NAME, WAVE4_MIG_NAME, PLANNED_ONCE_MIG_NAME]).toContain(room.name);
     expect(room.body).toContain('NOT coalesce(s.is_sitting_out, false)');
     expect(room.body).toContain('FROM public.lightning_pool_session ps');
     expect(room.body).toContain('WHERE NOT horse AND active_seat');
@@ -87,7 +92,7 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('allows must_move/pending_on ring expansion when an active playing human is seated', () => {
     const needs = newestBody('fn_ca_lightning_pool_needs_ring');
-    expect(needs.name).toBe(MIG1_NAME);
+    expect([MIG1_NAME, PLANNED_ONCE_MIG_NAME]).toContain(needs.name);
     expect(needs.body).toContain('r.humans > 0 AND r.players < r.target');
   });
 

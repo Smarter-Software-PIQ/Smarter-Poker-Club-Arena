@@ -566,6 +566,11 @@ abbr.lt-variant[title] {
   justify-content: center;
   gap: 4px;
 }
+.lt-statuscell--invite-only {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
 .lt-status {
   display: inline-block;
   padding: 2px 8px;
@@ -641,6 +646,24 @@ abbr.lt-variant[title] {
 .lt-fav.is-on {
   color: #92dfff;
 }
+/* The chrome bell on a starred scheduled tournament: "you will be reminded".
+   Here it rides the star's upper right corner and scales with the star. On
+   the illustrated tournament rows, which is every scheduled tournament that is
+   not a satellite, PremiumMttRows.css stands it beside the star at full size. */
+.lt-fav__mark {
+  position: relative;
+  display: inline-flex;
+  line-height: 0;
+}
+.lt-fav__bell {
+  position: absolute;
+  top: -26%;
+  right: -20%;
+  width: 60%;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #000c);
+}
 
 /* Direct lobby row Invite To Game button (Spin, SNG, Satellite) */
 .lt-invite-btn {
@@ -651,8 +674,12 @@ abbr.lt-variant[title] {
   min-height: 24px;
   padding: 2px 8px;
   border: 0;
-  background: url('/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/join-plate.png')
-    center / contain no-repeat;
+  background: linear-gradient(#245386, #0f2844 47%, #071529 52%, #123866);
+  box-shadow:
+    inset 0 0 0 1px #a3b2be,
+    inset 0 2px 3px #d3ecff70,
+    0 2px 4px #000b;
+  border-radius: 7px;
   color: #d9edff;
   font:
     700 0.64rem/1 'Roboto Condensed',
@@ -680,6 +707,47 @@ abbr.lt-variant[title] {
 
 .lt-invite-btn:focus-visible {
   outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* Direct lobby row Join button on open/registering Poker Spins */
+.lt-spin-join-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 0;
+  background: linear-gradient(#26b55b, #147a3a 47%, #0a4d24 52%, #188c44);
+  box-shadow:
+    inset 0 0 0 1px #7be8a6,
+    inset 0 2px 3px #c8ffd970,
+    0 2px 4px #000b;
+  border-radius: 7px;
+  color: #ffffff;
+  font:
+    700 0.64rem/1 'Roboto Condensed',
+    Inter,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lt-spin-join-btn:active {
+  filter: brightness(1.2);
+}
+
+.lt-spin-join-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lt-spin-join-btn:focus-visible {
+  outline: 2px solid #7be8a6;
   outline-offset: 2px;
 }
 
@@ -2330,7 +2398,7 @@ abbr.lt-variant[title] {
   --tournament-row-accent: #45adff;
 }
 .lobby-table tr[data-kind]:not([data-kind='cash']).is-satellite {
-  --tournament-row-accent: #ffd700;
+  --tournament-row-accent: #86daff;
 }
 .lobby-table tr[data-kind]:not([data-kind='cash']) td {
   background: #000;

@@ -105,7 +105,7 @@ export class RecordingHub {
 
 export interface FakeBackendOptions {
   /** Settlement answers: 'ok', 'transport' (unknown) or 'refuse', in order. */
-  settleScript?: Array<'ok' | 'transport' | 'refuse' | 'frozen' | 'cluster_frozen'>;
+  settleScript?: Array<'ok' | 'transport' | 'refuse' | 'lease_lost' | 'frozen' | 'cluster_frozen'>;
   rules?: Record<string, unknown>;
   participantsOverride?: (p: LightningParticipant[]) => LightningParticipant[];
   /** Post-commit answers, in order (the last repeats): ok, or a refusal reason. */
@@ -168,6 +168,12 @@ export function fakeBackend(
       committed: number;
     }>,
     abandon: [] as string[],
+    /** Results kept because the settlement was refused or never answered, with why. */
+    kept: [] as Array<{
+      handId: string;
+      outcome: string;
+      request: Omit<LightningSettleArgs, 'leaseInstance' | 'leaseGeneration'>;
+    }>,
     keepalive: 0,
     postCommit: [] as string[],
     insertHoleCards: [] as Array<{ table: string; hand: number; rows: unknown[] }>,
@@ -236,6 +242,7 @@ export function fakeBackend(
         if (next === 'transport')
           return { ok: false, reason: 'fn_lightning_settle_hand_failed', transport: true };
         if (next === 'refuse') return { ok: false, reason: 'lease_mismatch' };
+        if (next === 'lease_lost') return { ok: false, reason: 'hand_lease_lost' };
         if (next === 'frozen') return { ok: false, reason: 'stack_invariant_failed', frozen: true };
         if (next === 'cluster_frozen') return { ok: false, reason: 'cluster_frozen' };
         return {
@@ -248,6 +255,10 @@ export function fakeBackend(
         };
       }
     ),
+    keepUnsettled: vi.fn(async (a, outcome: string) => {
+      calls.kept.push({ handId: a.handId, outcome, request: structuredClone(a) });
+      return true;
+    }),
     postCommit: vi.fn(async (id: string) => {
       calls.postCommit.push(id);
       const next = postScript.length > 1 ? postScript.shift()! : postScript[0];

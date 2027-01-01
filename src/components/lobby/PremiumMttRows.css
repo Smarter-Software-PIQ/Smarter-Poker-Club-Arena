@@ -57,7 +57,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
   background-size: 100.814% auto;
   background-repeat: no-repeat;
 }
@@ -94,7 +94,7 @@
   filter: grayscale(1) brightness(1.3);
 }
 .has-premium-chassis tbody tr.is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-featured-opt-v1.webp');
+  background-image: linear-gradient(115deg, #17579e, #04132b 72%);
 }
 .has-premium-chassis tbody tr.is-featured::after {
   display: none !important;
@@ -538,13 +538,27 @@
 .has-premium-chassis tbody tr.premium-lobby-date {
   display: block;
   width: 100%;
-  height: 7cqw !important;
+  height: clamp(32px, 7cqw, 48px) !important;
   min-height: 0 !important;
   margin-block: 1.5cqw 0.5cqw;
   border: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/date-divider-opt-v1.webp') center
-    calc(50% - 0.625cqw) / 100% auto no-repeat !important;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, transparent, #a3b2be 50%, transparent) center top / 100% 1px no-repeat,
+    linear-gradient(90deg, #061a3699, #06224ee8 39%, #06224ee8 61%, #061a3699),
+    url('./console-art/vegas-fountains.webp') center / cover no-repeat #061a36 !important;
   box-shadow: none !important;
+}
+.has-premium-chassis tbody tr.premium-lobby-date > td::before,
+.has-premium-chassis tbody tr.premium-lobby-date > td::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin-inline: 5%;
+  background: linear-gradient(90deg, transparent, #a3b2be);
+}
+.has-premium-chassis tbody tr.premium-lobby-date > td::after {
+  transform: scaleX(-1);
 }
 .has-premium-chassis tbody tr.premium-lobby-date > td {
   display: flex;
@@ -560,7 +574,7 @@
   font-size: clamp(11px, 3.2cqw, 22px);
   font-weight: 700;
   line-height: 1;
-  color: #45adff;
+  color: #d9f2ff;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -979,12 +993,31 @@
    a longer title increases the heading's height. */
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::before,
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
 }
 .has-premium-chassis
   tbody
   tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin']).is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
+  background-image: linear-gradient(115deg, #17579e, #04132b 72%);
+}
+/* Unillustrated events still get a stage. The club's event art, cash
+   panorama, separate countdown row and status rails own their own layers. */
+.has-premium-chassis
+  tbody
+  tr[data-tournament-heading]:not([data-mtt-artwork], [data-board-scene])::before {
+  background:
+    linear-gradient(95deg, #03102688, #061735d9 42%, #0415339c),
+    url('./console-art/vegas-strip.webp') center / cover no-repeat #04132b;
+  box-shadow:
+    inset 0 1px #a3b2be,
+    inset 0 -4px 10px #0008;
+}
+.has-premium-chassis
+  tbody
+  tr[data-tournament-heading].is-featured:not([data-mtt-artwork], [data-board-scene])::before {
+  background:
+    linear-gradient(95deg, #0824517a, #07193cde 42%, #092e6499),
+    url('./console-art/vegas-fountains.webp') center / cover no-repeat #04132b;
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='standard'] {
   background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/standard-opt-v1.webp');
@@ -1036,7 +1069,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
   background-size: 981.683168% auto;
   background-position: 7.074677% 31.472081%;
   background-repeat: no-repeat;
@@ -1177,10 +1210,10 @@
 /* Complete chips sit on the blank emblem master, so symbol and ring share one centre. */
 .has-premium-chassis tbody tr[data-kind='cash']::before,
 .has-premium-chassis tbody tr[data-kind='cash']::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
 }
 .has-premium-chassis tbody tr[data-kind='cash'].is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
+  background-image: linear-gradient(115deg, #17579e, #04132b 72%);
 }
 .has-premium-chassis tr[data-game-heading][data-kind='cash'] .lt-tournament-icon {
   top: calc((var(--cash-heading-height, 14.34cqw) - 14.34cqw) / 2);
@@ -1221,7 +1254,8 @@
 
 /* Elevate Invite controls above the stretched Details hit-area and keep every
    status label and button strictly inside its painted glass or plaque frame. */
-.has-premium-chassis .lt-invite-btn {
+.has-premium-chassis .lt-invite-btn,
+.has-premium-chassis .lt-spin-join-btn {
   position: relative;
   z-index: 2;
   max-width: 100%;
@@ -1266,20 +1300,31 @@
   max-height: 100%;
   gap: clamp(2px, 0.45cqw, 6px);
 }
+.has-premium-chassis tbody tr[data-id] .lt-statuscell.lt-statuscell--invite-only {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: clamp(4px, 1.1cqw, 10px);
+}
 .has-premium-chassis
   tbody
   tr[data-id]
   > td[data-label='Status']:has(.lt-statuscell--invite-only)::before {
   content: none;
 }
-.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn {
+.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn,
+.has-premium-chassis .lt-statuscell--invite-only .lt-spin-join-btn {
   height: clamp(24px, 6cqw, 46px);
-  padding: 0 clamp(10px, 2.4cqw, 22px);
+  padding: 0 clamp(8px, 2cqw, 20px);
   gap: clamp(4px, 0.8cqw, 8px);
-  color: #bfe4ff;
   font-size: clamp(10.5px, 2.5cqw, 18px);
   font-weight: 800;
   letter-spacing: 0.08em;
+}
+.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn {
+  color: #bfe4ff;
+}
+.has-premium-chassis .lt-statuscell--invite-only .lt-spin-join-btn {
+  color: #ffffff;
 }
 .has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn.is-done {
   color: #c8ffd2;
@@ -1391,7 +1436,7 @@
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto;
-  background: linear-gradient(120deg, #6b798b, #ebf5ff 26%, #64748a 55%, #c5d4e3 85%, #53657c);
+  background: #a3b2be;
   box-shadow: none;
 }
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy,
@@ -1466,7 +1511,12 @@
   grid-template-columns: var(--scene-emblem) minmax(0, 1fr);
   grid-template-rows: minmax(var(--scene-summary), auto) var(--scene-footer);
   padding-right: var(--scene-gutter);
-  background: #001025;
+  background:
+    radial-gradient(ellipse at 12% 50%, #104176, transparent 32%),
+    linear-gradient(175deg, #092345, transparent 65%), #001025;
+  box-shadow:
+    inset 0 2px 7px #0009,
+    inset 0 -2px 4px #4b9bdf26;
   border-top: 1px solid #669bdb;
   border-radius: 0 0 10px 10px;
   text-align: left;
@@ -1568,6 +1618,22 @@
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav.is-on {
   color: #69cfff;
+}
+/* The reminder bell on a starred scheduled tournament (starReminder.ts).
+   On the corner of the star it was 14px and half hidden by it at phone width.
+   Here it stands BESIDE the star, in the strip nothing else can enter: the
+   summary's text stops var(--scene-star) short of its right edge, and the
+   star sits centred in a bay that starts one gutter further right, so the
+   strip left of the star is always gutter + (bay - star) / 2 wide (22px at
+   375px, 20px at 320px, measured). The bell takes 18px to 26px of it. It is
+   absolutely placed against the star, so the star, the row height and the
+   text bay do not move when it appears. */
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav__bell {
+  top: 50%;
+  right: calc(100% + 1px);
+  width: clamp(18px, 5cqw, 26px);
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 3px #46adff99);
 }
 .compact-lobby.has-premium-chassis
   tbody
@@ -1710,8 +1776,13 @@
   height: calc(var(--banner) + var(--panel-height)) !important;
   border-radius: 11px;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1.5px #bbc7d8 !important;
-  background: linear-gradient(110deg, #05162a, #010912 68%, #041326) !important;
+  box-shadow:
+    inset 0 0 0 1.5px #a3b2be,
+    inset 0 -5px 9px #0008,
+    0 3px 8px #000b !important;
+  background:
+    radial-gradient(ellipse at 11% 75%, #123f72, transparent 38%),
+    linear-gradient(165deg, #071e3a, #010912 68%, #041326) !important;
 }
 .has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-tournament-heading] {
   --banner: max(
@@ -2136,6 +2207,26 @@
 }
 .has-premium-chassis
   tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td.lt-col-players,
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td:nth-child(3) {
+  grid-area: 2/2/3/3;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td[data-label='Status'] {
+  grid-area: 2/3/3/5;
+  padding-inline: clamp(4px, 1.2cqw, 12px) !important;
+}
+.has-premium-chassis
+  tbody
   tr[data-board-scene]
   + tr[data-id]
   .lt-statuscell--invite-only
@@ -2147,9 +2238,27 @@
   gap: 4px;
   min-height: 32px;
   max-width: 96%;
-  border: 1px solid #4fbeff;
+  border: 1px solid #a3b2be;
   border-radius: 9px;
-  background: linear-gradient(#1957b9, #021d58);
+  background: linear-gradient(#2473db, #09428f 48%, #021d58);
+  font-size: clamp(11px, 2.65cqw, 18px);
+  color: #fff;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  .lt-statuscell--invite-only
+  .lt-spin-join-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 96%;
+  border: 1px solid #6ee7a0;
+  border-radius: 9px;
+  background: linear-gradient(#26b55b, #147a3a 48%, #0a4d24);
   font-size: clamp(11px, 2.65cqw, 18px);
   color: #fff;
 }
@@ -2158,4 +2267,59 @@
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-mine {
   box-shadow: inset 0 -2px #59cdff !important;
   border-radius: 0 0 11px 11px;
+}
+
+/* THE LOCAL START TIME ON A SCHEDULED CARD (owner, 2027-01-01; cardStartTime.ts).
+   The countdown's label carries the time on one line, "Starts 12:30 PM", and
+   the countdown is centred under it (owner, same day: "make sure the count
+   down clock is centered under the starts at time"). The clock is as wide as
+   its longer line and stays at the left of its cell, so the two lines centre
+   on each other and nothing else on the card moves. The schedule cell takes
+   the width "Starts Sat 12:30 PM" needs from the slack beside the status
+   pill; no type gets smaller. */
+.has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+  white-space: nowrap;
+  /* Air before the Entries rule for the longest label, "Starts Jan 9 12:30 PM". */
+  margin-right: 5px;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock {
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  text-align: center;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]:has([data-start-label]) {
+  grid-template-columns:
+    minmax(max-content, 43fr) minmax(max-content, 19fr)
+    minmax(max-content, 38fr);
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id][data-kind='mtt']:has([data-start-label])
+  > td[data-label='Entries'] {
+  padding-inline: 6px !important;
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  [data-start-label]
+  .premium-lobby-clock__label {
+  letter-spacing: 0;
+}
+/* A 320px phone: the longest label still clears the Entries rule and the pill
+   stays on the card. Measured 2027-01-01 at 320, 375 and 430. */
+@container (max-width: 350px) {
+  .has-premium-chassis
+    tbody
+    tr[data-mtt-artwork]
+    + tr[data-id]
+    [data-start-label]
+    .premium-lobby-clock__label {
+    font-size: 9.5px;
+  }
+  .has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+    margin-right: 2px;
+  }
 }

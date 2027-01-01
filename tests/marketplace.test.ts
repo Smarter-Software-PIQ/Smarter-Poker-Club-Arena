@@ -257,10 +257,10 @@ describe('describeGrant : what the card promises the buyer', () => {
   it('pluralises correctly', () => {
     expect(describeGrant({ type: 'time_bank', qty: 1 })).toContain('(1 Use)');
     expect(describeGrant({ type: 'throwable', qty: 1 })).toBe(
-      '1 Use Across All 49 Table Throwables'
+      '1 Use Across All 79 Table Throwables'
     );
     expect(describeGrant({ type: 'throwable', qty: 5 })).toBe(
-      '5 Uses Across All 49 Table Throwables'
+      '5 Uses Across All 79 Table Throwables'
     );
   });
 
@@ -928,7 +928,7 @@ describe('FALLBACK_CATALOG : used when /store-catalog is unreachable', () => {
     // The one chip mention allowed is the VIP renewal perk (Dan, 2026-12-14):
     // promo chips the Midway Union pays per paid renewal, never chips bought
     // with Diamonds or cash. Every other word of the catalog stays chip-free.
-    const RENEWAL_PERK = '20 Promo Chips And 500 Diamonds Every Paid Renewal';
+    const RENEWAL_PERK = '25 Promo Chips And 500 Diamonds Every Paid Renewal';
     const withoutPerk = {
       ...FALLBACK_CATALOG,
       vipPlans: FALLBACK_CATALOG.vipPlans.map((plan) => ({

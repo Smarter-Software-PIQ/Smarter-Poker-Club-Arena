@@ -1,0 +1,116 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lane worker bettor28 for lead-28 (follow-up 1b of repair 1a, PR #14772). Default off (read === true). PLO4 and PLO5 tournaments, flop, turn and river, the Horse first to act: the out-of-position check rules of HorseOmahaOopChecks.ts that are on (a bet that becomes a check; the bare big pair's flop check and its relatives) keep holding when the Horse has 14 big blinds or less, but only where its stack behind is more than half the pot. At half the pot or less an all-in after the check is priced at 25% or better, so no fold can follow and the check would only give a free card: there the rules stand aside as before. It adds no bet, raise or all-in. Facing a wager, before the flop, above the line, cash, PLO6, Hi-Lo and Hold'em are untouched. The press bets (card impact, the street plan) stay out of scope below the line.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_oop_check_held_below_push_fold_line",
+        "consumer": "HorseLogic.omahaOopCheckRules (omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine)",
+        "note": "per-hand rule receipt: an out-of-position check rule turned a bet into a check at a node where only this option kept the rule in scope (14 big blinds or less, the stack behind more than half the pot); fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_oop_check_held_below_push_fold_line"]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "scope",
+    "why": "a scope condition, not a rule site: it decides no hand by itself. It keeps the out-of-position check rules that are already on (each with its own basis in this register) in scope at 14 big blinds or less where the stack behind is more than half the pot, a line derived from the 25% price of an all-in after the check; the receipt marks where that scope is what let a rule act"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_oop_check_held_below_push_fold_line": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "a scope condition, not a rule site: it decides no hand by itself. It keeps the out-of-position check rules that are already on (each with its own basis in this register) in scope at 14 big blinds or less where the stack behind is more than half the pot, a line derived from the 25% price of an all-in after the check; the receipt marks where that scope is what let a rule act"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (the out-of-position check rules below the push/fold line, with a depth condition; default OFF)"
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_oop_check_held_below_push_fold_line"]
+  },
+  "costLaw": "engine/anOmahaOutOfPositionCheckHoldsBelowThePushFoldLine.law.test.ts",
+  "league": [
+    {
+      "name": "{variant}_hu_out_of_position_checks_hold_below_the_push_fold_line_12bb",
+      "seats": 2,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 30,
+          "medianStackChips": 30,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 7.5,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 30,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "yellow",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [30, 30],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine": true,
+        "omahaStrategyInTournaments": true,
+        "omahaBareOverpairOopFlopCheck": true
+      },
+      "b": {
+        "omahaStrategyInTournaments": true,
+        "omahaBareOverpairOopFlopCheck": true
+      },
+      "variants": ["plo4", "plo5"]
+    }
+  ]
+}

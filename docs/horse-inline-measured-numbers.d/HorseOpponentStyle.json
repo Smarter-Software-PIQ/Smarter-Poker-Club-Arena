@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseOpponentStyle.ts",
+  "measured": {
+    "STYLE_FAMILY_PARAMS": {
+      "whose": "horses",
+      "measures": "Hold'em. the Horse postflop aggression factor sits at ~2.43 (HorseMind legacyExploit, V83), a bet-and-raise share of 2.43 / 3.43"
+    }
+  },
+  "rules": {
+    "STYLE_THRESHOLDS": "the thresholds of the style read, chosen by design from audit figures; the measured Horse means sit in STYLE_FAMILY_PARAMS",
+    "TIGHT_METHOD_LINE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "TIGHT_MULTI_SIGNAL": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "aggressionShare": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

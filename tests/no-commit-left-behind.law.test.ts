@@ -47,7 +47,9 @@ describe('no commit left behind means exact, fail-closed release events', () => 
     ].map((match) => match[1]);
     expect(checkoutBlocks.length).toBeGreaterThanOrEqual(2);
     expect(checkoutBlocks[0]).toContain('ref: ${{ steps.target.outputs.sha }}');
-    for (const block of checkoutBlocks.slice(1))
+    // The first job's one fresh try after a hung download (2026-12-25) asks for the very same commit.
+    expect(checkoutBlocks[1].trim()).toBe(checkoutBlocks[0].trim());
+    for (const block of checkoutBlocks.slice(2))
       expect(block).toMatch(
         /ref: \$\{\{ (?:needs\.publish-needed\.outputs\.target_sha|inputs\.target_sha) \}\}/
       );
@@ -101,10 +103,10 @@ describe('one event creates one publish attempt', () => {
 });
 
 describe('release suppression has no local escape hatch', () => {
-  it('the commit-message guard fails closed and remains in pre-push', () => {
+  it('the commit-message guard fails closed and runs in CI', () => {
     const guard = read('scripts/ci/check-no-skip-markers.mjs');
-    const hook = read('.husky/pre-push');
-    expect(hook).toContain('scripts/ci/check-no-skip-markers.mjs');
+    const ci = read('.github/workflows/ci.yml');
+    expect(ci).toContain('scripts/ci/check-no-skip-markers.mjs');
     expect(guard).toContain('process.exit(1)');
     expect(guard).not.toContain('CA_ALLOW_SKIP_MARKER');
     expect(guard).not.toMatch(/could not read[\s\S]{0,120}process\.exit\(0\)/i);

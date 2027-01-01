@@ -18,6 +18,8 @@ on:
       - supabase/migrations/20261119053155_a_retained_prepared_hand_is_cancelled_under_the_rest.sql
       - scripts/ci/test-f06-retained-prepared-cancel-postgres.py
       - scripts/ci/fixtures/f06-retained-prepared-cancel-production-bodies.sql
+      - supabase/migrations/20261227013457_a_repeated_hand_start_is_recognised_as_saved.sql
+      - scripts/ci/test-a-lost-hand-start-is-recognised.py
       - .github/workflows/f06-retained-prepared-cancel-native-proof.yml
 
 permissions:
@@ -40,3 +42,7 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-f06-retained-prepared-cancel-postgres.py
+      - name: A hand start sent again is answered from the first one
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-lost-hand-start-is-recognised.py

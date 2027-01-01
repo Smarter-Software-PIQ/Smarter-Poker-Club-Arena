@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/omahaMathCore/OmahaMathCore.ts",
+  "measured": {
+    "OMAHA_MATH_CORE_REALIZATION_CALIBRATION": {
+      "whose": "pooled",
+      "measures": "The core decision. Throws on any inconsistency (the caller keeps its decision with an error receipt)",
+      "populations": "untested"
+    }
+  },
+  "assumed": {
+    "INTERIM_WAGER_FREQUENCY": "Interim wager frequency of a line until the public table carries it (named in every receipt that uses it)."
+  }
+}

@@ -53,8 +53,6 @@ import type { Card, SeatPlayer } from '../types.js';
 const OPT = 'holdemTournamentReraisedOpenerAllInIsRobustlyPriced';
 const OWN = 'holdem_reraised_opener_robust_';
 const FAMILY = [
-  'holdemTournamentReraisedOpenerIsPricedByHandClass',
-  'holdemTournamentReraisedOpenerIsPricedBySize',
   'holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer',
   'holdemTournamentOpenerFacingReraiseIsPriced',
 ];

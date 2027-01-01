@@ -54,4 +54,4 @@ Limits. The recorded public node carries the bounty flags but not the bounty fig
 
 ## Off Status
 
-- Off status: needs a test. Far more bounty hands: 3 changes in 37,478 replayed decisions and none against a person.
+- Off status: dead. 4 changes in 60,007 bounty-event decisions over two counts (Dec 10 and Dec 25, 2026), none against a person.

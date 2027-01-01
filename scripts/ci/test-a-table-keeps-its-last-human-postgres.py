@@ -23,6 +23,7 @@ chain as test-hourly-cash-census-single-pass-postgres.py, through
 No production connection is made.
 """
 import ast, json, os, pathlib, re, shutil, subprocess, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -161,6 +162,7 @@ try:
         got = q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));")
         check(got == digest, f'preimage digest matches installed {sig}')
 
+    pin_cash_cap_hour(q)
     cap = int(q('SELECT table_cap FROM public.fn_cash_hourly_table_range();'))
     q(
         f"""

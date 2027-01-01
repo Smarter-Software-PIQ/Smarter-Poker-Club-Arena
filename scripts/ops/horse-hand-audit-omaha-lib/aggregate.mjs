@@ -1,4 +1,5 @@
 // Aggregates graded decisions, hand results and range-tier nodes into the summary the report and the exit code use.
+import { CANNOT_BE_TOLD } from './judge.mjs';
 const per100 = (x, n) => (n > 0 ? (x / n) * 100 : 0);
 const grp = (rows, keyFn) => {
   const m = new Map();
@@ -55,7 +56,7 @@ const DESCRIBE = {
     'limped first in (or completed the small blind) where folding or raising priced higher',
   'preflop: missed squeeze': 'flatted an open with callers in where a raise priced higher',
 };
-export function aggregate({ hands, decisions, nodes, splitAt = null }) {
+export function aggregate({ hands, decisions, nodes, splitAt = null, judge = [] }) {
   const personHands = sum(hands, (h) => h.n_people);
   const A = decisions.filter((r) => r.tier === 'A');
   const B = decisions.filter((r) => r.tier === 'B');
@@ -65,6 +66,9 @@ export function aggregate({ hands, decisions, nodes, splitAt = null }) {
     decisions: decisions.length,
     tierA: A.length,
     tierB: B.length,
+    // decisions the audit priced and may not judge (judge.mjs verdictOf), and the cells it was calibrated on
+    untold: A.filter((r) => r.verdict === CANNOT_BE_TOLD).length,
+    judge,
   };
   // coverage
   out.coverage = {
@@ -108,7 +112,8 @@ export function aggregate({ hands, decisions, nodes, splitAt = null }) {
         street,
         action,
         n: rs.length,
-        correct: rs.length - m.length,
+        correct: rs.filter((r) => r.verdict === 'CORRECT').length,
+        untold: rs.filter((r) => r.verdict === CANNOT_BE_TOLD).length,
         mistakes: m.length,
         hard: m.filter((r) => r.mclass === 'HARD').length,
         hardBb: sum(
@@ -133,7 +138,8 @@ export function aggregate({ hands, decisions, nodes, splitAt = null }) {
     return {
       street: s,
       n: rs.length,
-      correct: rs.length - m.length,
+      correct: rs.filter((r) => r.verdict === 'CORRECT').length,
+      untold: rs.filter((r) => r.verdict === CANNOT_BE_TOLD).length,
       mistakes: m.length,
       hard: m.filter((r) => r.mclass === 'HARD').length,
       hardBb: sum(

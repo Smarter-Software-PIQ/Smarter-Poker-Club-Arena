@@ -1,5 +1,5 @@
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
-import { payoutSharePercent } from '../../utils/tournamentPrizeFunding';
+import { payoutSharePercent, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1004,10 +1004,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
      buy-in plaque when a row carried a null big_blind. */
   const cashRange = cashRaw ? cashBuyInRange(cashRaw) : null;
   const cashHeadingIcon = isLightning
-    ? 'lightning-chip-v1.png'
+    ? 'lightning-chip-v1-opt-v1.webp'
     : isFixedLimitVariant(cashRaw?.game_variant)
-      ? 'fixed-limit-chip-v1.png'
-      : 'classic-spade-chip-v1.png';
+      ? 'fixed-limit-chip-v1-opt-v1.webp'
+      : 'classic-spade-chip-v1-opt-v1.webp';
   const minBuy = cashRange ? cashRange.min : 0;
   const maxBuy = cashRange ? cashRange.max : 0;
   /* ITEM E audit, 2026-08-26: cashBuyInRange returns {min:0,max:0,unknown:true}
@@ -1563,7 +1563,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                         <div>
                           <dt>Prize Pool</dt>
                           <dd className="glp__mono">
-                            {Math.round(
+                            {wholePrizePool(
                               effectivePrizePool(
                                 tournament.prize_pool,
                                 tournament.guaranteed_prize,
@@ -1579,7 +1579,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                       <div>
                         <dt>Bounty Pool</dt>
                         <dd className="glp__mono">
-                          {Math.round(Number(tournament.bounty_pool)).toLocaleString()}
+                          {wholePrizePool(tournament.bounty_pool).toLocaleString()}
                         </dd>
                       </div>
                     )}

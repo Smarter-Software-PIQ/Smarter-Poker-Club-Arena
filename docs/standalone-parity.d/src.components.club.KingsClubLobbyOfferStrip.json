@@ -1,0 +1,10 @@
+{
+  "path": "src/components/club/KingsClubLobbyOfferStrip.tsx",
+  "why": "The Kings Club signup offer from its own ads.",
+  "standaloneGets": "Its owner runs his own offers in the promo engine.",
+  "asks": {
+    "Number(clubNumber || 0) === KINGS_CLUB_NUMBER": 1,
+    "String(clubId || '').toLowerCase() === KINGS_CLUB_UUID": 1,
+    "id: KINGS CLUB": 1
+  }
+}

@@ -1,13 +1,27 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
+// Read once for the whole file. Two tests each read all ~900 migrations, and on
+// a busy disk (2026-12-26) one pass took 50 s, so the second test ran out of
+// time and refused a push whose rules were right. The time limit belongs to
+// this read, not to the checks.
+let recentMigrations: Array<{ file: string; content: string }> = [];
+beforeAll(() => {
+  const migrationsDir = join(ROOT, 'supabase', 'migrations');
+  recentMigrations = readdirSync(migrationsDir)
+    .filter((f) => f >= '20261201' && f.endsWith('.sql'))
+    .sort()
+    .map((file) => ({ file, content: readFileSync(join(migrationsDir, file), 'utf8') }));
+  if (recentMigrations.length === 0) throw new Error('no recent migrations were read');
+}, 300_000);
+
 const MIGRATION_PATH =
   'supabase/migrations/20261221210000_promo_p2_horse_silence_sweep_priority_leak_watch_and_perf.sql';
-const WORKFLOW_PATH = '.github/workflows/promo-play-through.yml';
+const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const PROOF_PATH = 'scripts/ci/test-promo-p2-db-hardening-and-perf.py';
 const CANARY_PATH = 'scripts/ops/promo-cashout-live-canary.mjs';
 
@@ -127,14 +141,9 @@ describe('promo play-through Phase 2 hardening, PR-time credit classification, l
   });
 
   it('classifies every player_wallet credit category introduced in recent/new migrations', () => {
-    const migrationsDir = join(ROOT, 'supabase', 'migrations');
-    const recentFiles = readdirSync(migrationsDir)
-      .filter((f) => f >= '20261201' && f.endsWith('.sql'))
-      .sort();
     const unclassified: string[] = [];
 
-    for (const file of recentFiles) {
-      const content = readFileSync(join(migrationsDir, file), 'utf8');
+    for (const { file, content } of recentMigrations) {
       // Inspect explicit INSERT INTO chip_ledger statements targeting player_wallet with a literal category column.
       const matches = content.matchAll(
         /INSERT\s+INTO\s+(?:public\.)?chip_ledger\s*\(([^)]+)\)\s*VALUES\s*\(([^;]+?)\)/gi
@@ -171,14 +180,9 @@ describe('promo play-through Phase 2 hardening, PR-time credit classification, l
   });
 
   it('never re-grants anon, authenticated, or PUBLIC execute on legacy v1 cash-out internals', () => {
-    const migrationsDir = join(ROOT, 'supabase', 'migrations');
-    const recentFiles = readdirSync(migrationsDir)
-      .filter((f) => f >= '20261201' && f.endsWith('.sql'))
-      .sort();
     const violations: string[] = [];
 
-    for (const file of recentFiles) {
-      const content = readFileSync(join(migrationsDir, file), 'utf8');
+    for (const { file, content } of recentMigrations) {
       for (const rpc of LEGACY_V1_CASHOUT_RPCS) {
         const re = new RegExp(
           `GRANT\\s+EXECUTE\\s+ON\\s+FUNCTION\\s+(?:public\\.)?${rpc}\\b[^;]*\\bTO\\s+[^;]*(?:anon|authenticated|PUBLIC)`,

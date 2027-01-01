@@ -1,0 +1,14 @@
+{
+  "source": "src/engine/HorseOmahaBetRead.ts",
+  "measured": {
+    "OMAHA_BET_READ_FREQ_SLOPE": {
+      "whose": "pooled",
+      "measures": "FREQUENCY -> COMPOSITION CALIBRATION (provenance population_all_cards_capped)",
+      "populations": "untested"
+    },
+    "OMAHA_BET_READ_TURN_REALIZATION": {
+      "whose": "horses",
+      "measures": "omahaBetReadIsModeSplit. the realization of a heads-up turn call where the mode-split read acts (provenance own_cards_history"
+    }
+  }
+}

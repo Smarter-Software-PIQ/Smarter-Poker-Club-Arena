@@ -146,6 +146,107 @@
   box-shadow: 0 0 0 2px rgba(58, 168, 255, 0.16);
 }
 
+.feedback-offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(58, 168, 255, 0.42);
+  border-radius: 2px;
+  color: #cfe8fb;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: rgba(16, 46, 74, 0.35);
+}
+
+.feedback-retry-queue-btn {
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(58, 168, 255, 0.56);
+  border-radius: 2px;
+  color: #eaf6ff;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 750;
+  background: rgba(58, 168, 255, 0.16);
+  cursor: pointer;
+}
+
+.feedback-screenshot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feedback-screenshot-input {
+  display: none;
+}
+
+.feedback-screenshot-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  align-self: flex-start;
+  border: 1px dashed rgba(139, 162, 179, 0.44);
+  border-radius: 2px;
+  color: #bdd0de;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: #080d12;
+  cursor: pointer;
+}
+
+.feedback-screenshot-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid rgba(58, 168, 255, 0.34);
+  border-radius: 2px;
+  background: #070c11;
+}
+
+.feedback-screenshot-preview img {
+  width: 64px;
+  height: 48px;
+  object-fit: cover;
+  border: 1px solid rgba(139, 162, 179, 0.28);
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.feedback-screenshot-meta {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.feedback-screenshot-meta span {
+  max-width: 100%;
+  overflow: hidden;
+  color: #c6d7e4;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedback-screenshot-remove {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(239, 104, 104, 0.45);
+  border-radius: 2px;
+  color: #ffd0d0;
+  font: inherit;
+  font-size: 0.73rem;
+  font-weight: 700;
+  background: rgba(114, 20, 20, 0.2);
+  cursor: pointer;
+}
+
 .error-text {
   padding: 11px 12px;
   border: 1px solid rgba(239, 104, 104, 0.48);

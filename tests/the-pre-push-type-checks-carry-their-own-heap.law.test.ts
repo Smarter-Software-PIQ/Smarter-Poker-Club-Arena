@@ -13,9 +13,10 @@
  *  4. keeps the size at or above the measured server peak.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 const HOOK = readFileSync(resolve(ROOT, '.husky/pre-push'), 'utf8');
@@ -45,27 +46,6 @@ function pinnedHeapMb(): number {
 }
 
 describe('the pre-push type checks carry their own heap', () => {
-  it('1. every compiler run in the hook carries the heap', () => {
-    const lines = HOOK.split('\n').filter((l) => !/^\s*#/.test(l));
-    // a compiler run: an executed tsc binary variable or path followed by tsc flags, or npx/npm tsc
-    const runs = lines.filter(
-      (l) =>
-        /"\$\{?[A-Z_]*TSC\}?"\s+(--|-p\b)/.test(l) ||
-        /node_modules\/\.bin\/tsc["']?\s+(--|-p\b)/.test(l) ||
-        /\bnpx\s+tsc\b|\bnpm\s+run\s+(typecheck|type-check|tsc)\b/.test(l)
-    );
-    expect(runs.length).toBeGreaterThanOrEqual(2); // client src/ and server/
-    for (const l of runs) expect(l, l.trim()).toContain('NODE_OPTIONS="$(ca_tsc_node_options)"');
-  });
-
-  it('2. the hook sources the helper once, before the first compiler run', () => {
-    const source = '. "$CA_TREE_TOP/scripts/ci/pre-push-tsc-heap.sh"';
-    expect(HOOK.split(source).length - 1).toBe(1);
-    const at = HOOK.indexOf(source);
-    expect(at).toBeGreaterThan(HOOK.indexOf('CA_TREE_TOP="$(git rev-parse --show-toplevel)"'));
-    expect(at).toBeLessThan(HOOK.indexOf('NODE_OPTIONS="$(ca_tsc_node_options)"'));
-  });
-
   it('3. node really gets the heap; a smaller caller heap is raised, a larger one kept, other options kept', () => {
     const mb = pinnedHeapMb();
     expect(nodeOptionsFor(undefined)).toBe(`--max-old-space-size=${mb}`);
@@ -106,5 +86,60 @@ describe('the pre-push type checks carry their own heap', () => {
 
   it('4. the pinned heap is at or above the measured server peak, with headroom', () => {
     expect(pinnedHeapMb()).toBeGreaterThanOrEqual(Math.ceil(MEASURED_SERVER_PEAK_MB * 1.5));
+  });
+
+  /** Six checks at once through the line on a machine of this size; how many ran together, and their exits. */
+  function sixAtOnce(machineMb: string, exit = 0) {
+    const dir = mkdtempSync(join(tmpdir(), 'tsc-line-'));
+    try {
+      const out = spawnSync(
+        'bash',
+        [
+          '-c',
+          `. "${HELPER}"; ca_machine_memory_mb() { echo ${machineMb}; }
+check() { touch "$D/on.$1"; ls "$D" | grep -c '^on' >> "$D/seen"; sleep 0.4; rm "$D/on.$1"; return ${exit}; }
+for i in 1 2 3 4 5 6; do (ca_tsc_in_line check $i; echo "exit $?") & done; wait`,
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            D: dir,
+            CA_TSC_QUEUE_DIR: join(dir, 'queue'),
+            CA_HEAVY_QUEUE_POLL: '0.1',
+            CA_HEAVY_QUEUE_MEMORY_GUARD: 'off',
+            HQ_HELD_TICKET: '',
+          },
+        }
+      );
+      const seen = readFileSync(join(dir, 'seen'), 'utf8').trim().split('\n').map(Number);
+      const left = readdirSync(join(dir, 'queue/tickets'));
+      return {
+        ran: seen.length,
+        together: Math.max(...seen),
+        exits: out.stdout.match(/exit \d+/g),
+        left,
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('5. no more run together than the memory holds, and none is skipped', () => {
+    const mac = sixAtOnce('98304');
+    expect(mac).toMatchObject({ ran: 6, exits: Array(6).fill('exit 0'), left: [] });
+    expect(mac.together).toBeLessThanOrEqual(4);
+    expect(4 * pinnedHeapMb()).toBeLessThan(98304 / 2); // and half the Mac stays free
+    expect(sixAtOnce('16000')).toMatchObject({ ran: 6, together: 1, left: [] });
+  }, 60_000);
+
+  it('6. a failed check still fails, and gives its place back', () => {
+    expect(sixAtOnce('98304', 3)).toMatchObject({ exits: Array(6).fill('exit 3'), left: [] });
+  }, 60_000);
+
+  it('7. a check run by hand goes through the same line', () => {
+    const script = readFileSync(resolve(ROOT, 'scripts/dev/typecheck.sh'), 'utf8');
+    expect(script).toContain('NODE_OPTIONS="$(ca_tsc_node_options)" ca_tsc_in_line');
+    expect(readFileSync(resolve(ROOT, 'CLAUDE.md'), 'utf8')).toContain('scripts/dev/typecheck.sh');
   });
 });

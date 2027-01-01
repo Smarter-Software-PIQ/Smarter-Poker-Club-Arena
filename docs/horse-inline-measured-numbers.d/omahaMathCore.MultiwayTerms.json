@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/omahaMathCore/MultiwayTerms.ts",
+  "measured": {
+    "MULTIWAY_FOLD_CORRELATION": {
+      "whose": "pooled",
+      "measures": "Measured on the 48h PLO4+PLO5 cash audit (Nov 17 6:44 PM - Nov 19 6:49 PM Chicago), public actions only (who folded / called / raised facing a postflop wager, first response round)",
+      "populations": "untested"
+    }
+  }
+}

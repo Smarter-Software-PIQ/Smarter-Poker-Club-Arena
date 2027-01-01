@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/omahaMathCore/OmahaMathCoreTrapRate.ts",
+  "measured": {
+    "OMAHA_TRAP_RATE_TABLE": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  }
+}

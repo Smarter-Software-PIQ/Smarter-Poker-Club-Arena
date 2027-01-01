@@ -111,6 +111,7 @@ class SoakDurationForCommitTests(unittest.TestCase):
             "server/tsconfig.emit.json",
             "server/scripts/native/legacy-census.cc",
             "server/scripts/build-public-hist215-native.mjs",
+            "server/scripts/emit-engine.mjs",
             "server/scripts/legacy-engine-checkpoint.mjs",
             "server/release-evidence/phase14.json",
             "supabase/migrations/20261201000000_test.sql",

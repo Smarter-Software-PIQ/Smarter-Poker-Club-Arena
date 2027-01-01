@@ -1,0 +1,8 @@
+{
+  "source": "src/engine/HorsePloPairedBoardFold.ts",
+  "rules": {
+    "COMMIT_STACK_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "PAIRED_FOLD_RESPECTED_INVESTED_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "PAIRED_FOLD_RESPECTED_MAX_PRICE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

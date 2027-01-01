@@ -131,7 +131,9 @@ describe('every BEM className resolves on the route that renders it', () => {
   // grouping element with no stylesheet rule or visual role. Removing the
   // unresolved hook leaves the instrument paths and their painted classes
   // unchanged, and keeps this ratchet moving only downward.
-  const BASELINE = 40;
+  // 2026-12-26: ClubWalletArtwork now imports the wallet stylesheet directly.
+  // Both existing row classes resolve even when used outside DynamicWallet.
+  const BASELINE = 38;
 
   it(`has no more than ${BASELINE} unresolved BEM class names`, () => {
     expect(unresolved.length).toBeLessThanOrEqual(BASELINE);

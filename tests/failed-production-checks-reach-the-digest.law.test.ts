@@ -34,8 +34,12 @@ describe('failed production checks reach the daily digest', () => {
 
   it('the recorder waits for every other verification job and runs unless cancelled', () => {
     expect(rec).toBeDefined();
+    // The two jobs that verify nothing run after it: one ends this run, one ends waiting ones.
+    const after = ['retire-replaced-checks', 'stood-down-is-not-green'];
+    for (const name of after)
+      expect(wf.jobs[name].needs).toContain('record-production-check-outcomes');
     const others = Object.keys(wf.jobs).filter(
-      (n) => n !== 'record-production-check-outcomes' && n !== 'stood-down-is-not-green'
+      (n) => n !== 'record-production-check-outcomes' && !after.includes(n)
     );
     expect(new Set(rec.needs)).toEqual(new Set(others));
     expect(String(rec.if)).toMatch(/^!cancelled\(\) &&/);

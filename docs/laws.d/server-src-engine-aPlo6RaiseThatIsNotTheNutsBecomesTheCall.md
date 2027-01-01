@@ -1,0 +1,3 @@
+# server/src/engine/aPlo6RaiseThatIsNotTheNutsBecomesTheCall.law.test.ts
+
+With `plo6NonNutRaiseBecomesTheCall` on, a PLO6 raise facing a wager becomes the call when the hand is not the nuts on the turn or river, or is a draw out of position on the flop or turn; the nuts, a made hand on the flop and a draw in position keep raising; an all-in for more than the call is a raise; nothing but a raise is touched; every other game and format is left alone; the validator admits only the exact call where the rule refuses the raise. On seven recorded hands, with opponent memory off and on, every changed decision is a raise that became the exact call and passes the live receipt checks; the same reply with another amount is refused.

@@ -1,32 +1,40 @@
 /**
- * LAW: the release-control projection names only release files, and every
- * release file is inside it.
+ * LAW: the release-control projection hashes exactly the server/scripts files
+ * the release reaches; nothing else under server/scripts can change it.
  *
- * Background (O31, 2026-11-26). `projection(sha)` in
- * scripts/ci/read-engine-prequalification.py must be equal between a certified
- * commit and the control commit or the selector refuses the certificate
- * ("qualification inputs differ from selected control"). It hashes the whole
- * of server/scripts minus a short list of proven non-release families. At
- * 07:15 Chicago the Horse lane merged ad8d1e8f1 (#12085), which changed
- * server/scripts/oop-reraise-range/league.ts, a Horse research league that no
- * release surface reads. The freshly certified build 13bce958d4c3 became
- * unselectable and the 10:00 Chicago cycle had nothing to ship.
- *
- * Three invariants:
+ * Background. `projection(sha)` in scripts/ci/read-engine-prequalification.py
+ * must be equal between a certified commit and the control commit or the
+ * selector refuses the certificate ("qualification inputs differ from selected
+ * control"). Until 2026-12-26 it hashed the whole of server/scripts minus a
+ * deny-list of research families, so a script nobody had listed was a release
+ * control by default, and an edit to one stranded every certificate:
+ *   - O31, 2026-11-26 07:15 Chicago: #12085 edited the Horse research league
+ *     server/scripts/oop-reraise-range/league.ts; the 10:00 cycle had nothing
+ *     to ship. The fix added that family to the deny-list.
+ *   - 2026-12-26, the 07:00 Chicago cycle: readiness refused 1db4df7ac88f with
+ *     "CONTROL_INPUTS mismatch vs origin/main (RC=3):
+ *     server/scripts/plo6-equity-scale.ts", a PLO6 table generator that no
+ *     release surface reads, because nobody had added it to the deny-list.
+ * The cause was the default, not a missing entry: a deny-list fails closed at
+ * RELEASE time (an unknown script stops a cutover), the most expensive moment
+ * to learn about it. The projection now reads an allow-list,
+ * RELEASE_SERVER_SCRIPTS, and this law moves the fail-closed point to the pull
+ * request that creates the reach:
  *   (a) every server/scripts file reached from the release surfaces (the four
  *       release workflows, server/Dockerfile, server/standby, the lifecycle
  *       scripts of server/package.json the qualification runs, the explicit
- *       CONTROL_INPUTS files and every scripts/ci, scripts/release or
- *       .github helper they name, transitively) is hashed by the projection;
- *   (b) on a real git repository, a commit touching only Horse research
- *       scripts leaves projection() unchanged, and a commit touching
- *       engine-release-transaction.sh changes it;
- *   (c) the exclusion rule and the proven release set are pinned, so widening
- *       or narrowing either is a deliberate diff in this file.
- *
+ *       CONTROL_INPUTS files and every scripts/ci, scripts/release or .github
+ *       helper they name, transitively) is in RELEASE_SERVER_SCRIPTS, or this
+ *       law fails naming the file and the surface that reached it;
+ *   (b) RELEASE_SERVER_SCRIPTS names nothing the walk does not reach (a stale
+ *       entry would quietly widen the projection again) and equals the closure;
+ *   (c) on a real git repository, a commit adding or editing an unreached
+ *       server/scripts file leaves projection() unchanged, and a commit to a
+ *       listed release script changes it;
+ *   (d) on a fixture tree, a release script that newly names an unlisted
+ *       script is refused by the same verdict (a) applies, with the add-it
+ *       instruction, so the failure mode is itself proven.
  * Pure test files stay outside by the earlier O4 rule and are not walked.
- * A file under server/scripts that nothing here names stays hashed: the rule
- * is an exclusion list, so the default for a new or unknown script is IN.
  */
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -58,91 +66,12 @@ const QUALIFICATION_NPM_SCRIPTS = [
   'posttest',
 ];
 
-/** (c) The exclusion rule, pinned. Changing it is a release-control change. */
-const PINNED_NON_RELEASE_PREFIXES = [
-  'server/scripts/opponent-hud-',
-  'server/scripts/horse-',
-  'server/scripts/holdem-',
-  'server/scripts/audited-',
-  'server/scripts/hvh48-',
-  'server/scripts/benchmark-',
-  'server/scripts/gen-',
-  'server/scripts/generate-',
-  'server/scripts/measure-',
-  'server/scripts/nash-push-fold/',
-  'server/scripts/fixtures/',
-  'server/scripts/oop-reraise-range/',
-  'server/scripts/omaha-reraised-pot-priced/',
-  'server/scripts/feature-ablation-',
-  'server/scripts/gto-v31-',
-  'server/scripts/assemble-public215-',
-];
-const PINNED_NON_RELEASE_EXACT = [
-  'server/scripts/style-shadow-rerun.mjs',
-  'server/scripts/river-one-pair-fixture.ts',
-  'server/scripts/prepare-public215-feature-request.py',
-];
-
-/** (c) The server/scripts files proven to be on the release route, pinned. */
-const PINNED_RELEASE_SCRIPTS = [
-  'server/scripts/build-engine-image.sh',
-  'server/scripts/build-public-hist215-native.mjs',
-  'server/scripts/collect-monitoring-health.sh',
-  'server/scripts/engine-crash-drill.sh',
-  'server/scripts/engine-drill-database-proof.py',
-  'server/scripts/engine-prestage-config-proof.py',
-  'server/scripts/engine-release-activation-floor.py',
-  'server/scripts/engine-release-database-proof.py',
-  'server/scripts/engine-release-inflight-hands.py',
-  'server/scripts/engine-release-installed-migrations.py',
-  'server/scripts/engine-release-intake.sh',
-  'server/scripts/engine-release-lightning-hold.py',
-  'server/scripts/engine-release-protocol-v1.schema',
-  'server/scripts/engine-release-recover.sh',
-  'server/scripts/engine-release-seal.py',
-  'server/scripts/engine-release-transaction.sh',
-  'server/scripts/engine-release-unit-wrapper.sh',
-  'server/scripts/engine-release-window-doors.py',
-  'server/scripts/engine-supervisor.sh',
-  'server/scripts/engine-up.sh',
-  'server/scripts/fix-vitest-esbuild.mjs',
-  'server/scripts/install-engine-drill.sh',
-  'server/scripts/install-engine-intake.sh',
-  'server/scripts/install-engine-supervisor.sh',
-  'server/scripts/launch-engine-release.sh',
-  'server/scripts/legacy-census-scale-composition.mjs',
-  'server/scripts/legacy-census-scale-fixture.mjs',
-  'server/scripts/legacy-census-scale-preflight.py',
-  'server/scripts/legacy-engine-checkpoint-guard.mjs',
-  'server/scripts/legacy-engine-checkpoint.mjs',
-  'server/scripts/legacy-engine-checkpoint.sh',
-  'server/scripts/main-inspector-retirement-entry.mjs',
-  'server/scripts/main-inspector-retirement.py',
-  'server/scripts/main-inspector-socket-qualification.mjs',
-  'server/scripts/native/build-legacy-census.mjs',
-  'server/scripts/native/legacy-census.cc',
-  'server/scripts/observe-engine-release.sh',
-  'server/scripts/phase6d-population.mjs',
-  'server/scripts/phase6d-turn-census.mjs',
-  'server/scripts/prewarm-engine-image.sh',
-  'server/scripts/qualification/retained-original-checkpoint/README.md',
-  'server/scripts/qualification/retained-original-checkpoint/owned-command.mjs',
-  'server/scripts/qualification/retained-original-checkpoint/qualify.mjs',
-  'server/scripts/qualify-terminal-intent-transport.ts',
-  'server/scripts/quarantine-generated-control-cache.py',
-  'server/scripts/retain-engine-images.sh',
-  'server/scripts/retained-original-checkpoint-guard.mjs',
-  'server/scripts/retire-owned-main-inspector.mjs',
-  'server/scripts/verify-recovery-stack.sh',
-];
-
 /** Files that are read as data and cannot run or import a script themselves. */
 const DATA_FILE = /\.(json|md|sql|txt|csv|schema|lock|cc|node)$/;
 
 interface Constants {
   CONTROL_INPUTS: string[];
-  NON_RELEASE_SERVER_SCRIPT_PREFIXES: string[];
-  NON_RELEASE_SERVER_SCRIPT_EXACT: string[];
+  RELEASE_SERVER_SCRIPTS: string[];
   PURE_TEST_FILE_SUFFIXES: string[];
   stripLineRanges: Array<[number, number]>;
 }
@@ -151,14 +80,14 @@ function readConstants(): Constants {
   const py = [
     'import ast, json, pathlib, sys',
     'tree = ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))',
-    'wanted = {"CONTROL_INPUTS", "NON_RELEASE_SERVER_SCRIPT_PREFIXES", "NON_RELEASE_SERVER_SCRIPT_EXACT", "PURE_TEST_FILE_SUFFIXES"}',
+    'wanted = {"CONTROL_INPUTS", "RELEASE_SERVER_SCRIPTS", "PURE_TEST_FILE_SUFFIXES"}',
     'found, ranges = {}, []',
     'for node in tree.body:',
     '    if isinstance(node, ast.Assign):',
     '        for target in node.targets:',
     '            if isinstance(target, ast.Name) and target.id in wanted:',
     '                found[target.id] = list(ast.literal_eval(node.value))',
-    '                if target.id.startswith("NON_RELEASE"):',
+    '                if target.id == "RELEASE_SERVER_SCRIPTS":',
     '                    ranges.append([node.lineno, node.end_lineno])',
     'assert set(found) == wanted, sorted(wanted - set(found))',
     'found["stripLineRanges"] = ranges',
@@ -173,9 +102,9 @@ function readConstants(): Constants {
   return JSON.parse(res.stdout) as Constants;
 }
 
-function tracked(...paths: string[]): string[] {
+function tracked(root: string, ...paths: string[]): string[] {
   const res = spawnSync('git', ['ls-files', '-z', '--', ...paths], {
-    cwd: ROOT,
+    cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -189,12 +118,9 @@ function isPureTest(path: string, suffixes: string[]): boolean {
   return name.startsWith('test_') && name.endsWith('.py') && name.length > 'test_.py'.length;
 }
 
-function isExcluded(path: string, constants: Constants): boolean {
-  if (!path.startsWith('server/scripts/')) return false;
-  if (constants.NON_RELEASE_SERVER_SCRIPT_EXACT.includes(path)) return true;
-  return constants.NON_RELEASE_SERVER_SCRIPT_PREFIXES.some(
-    (prefix) => path.startsWith(prefix) && path.length > prefix.length
-  );
+/** Mirrors _is_server_script_outside_release in read-engine-prequalification.py. */
+function isOutsideRelease(path: string, constants: Constants): boolean {
+  return path.startsWith('server/scripts/') && !constants.RELEASE_SERVER_SCRIPTS.includes(path);
 }
 
 function tokensOf(text: string): Set<string> {
@@ -206,10 +132,11 @@ function tokensOf(text: string): Set<string> {
   return out;
 }
 
-function surfaceText(path: string, constants: Constants): string {
-  const text = readFileSync(join(ROOT, path), 'utf8');
+function surfaceText(root: string, path: string, constants: Constants): string {
+  const text = readFileSync(join(root, path), 'utf8');
   if (path === PREQUAL_REL) {
-    // The exclusion constants name the excluded scripts; that is not a use.
+    // The allow-list names the release scripts; naming them there is not a
+    // use, or the walk would reach every listed script because it is listed.
     return text
       .split('\n')
       .map((line, index) =>
@@ -225,9 +152,9 @@ function surfaceText(path: string, constants: Constants): string {
 }
 
 /** Every repository file the release surfaces reach, with the surface that named it. */
-function releaseClosure(constants: Constants): Map<string, string> {
-  const serverScripts = tracked('server/scripts');
-  const helpers = tracked('scripts', '.github/actions', '.github/scripts');
+function releaseClosure(constants: Constants, root = ROOT): Map<string, string> {
+  const serverScripts = tracked(root, 'server/scripts');
+  const helpers = tracked(root, 'scripts', '.github/actions', '.github/scripts');
   const helperSet = new Set(helpers);
   const scriptDirs = new Map<string, string[]>();
   for (const file of serverScripts) {
@@ -246,14 +173,14 @@ function releaseClosure(constants: Constants): Map<string, string> {
       queue.push(path);
     }
   };
-  for (const root of [
+  for (const start of [
     ...RELEASE_WORKFLOWS,
     'server/Dockerfile',
     'server/package.json',
-    ...tracked('server/standby'),
+    ...tracked(root, 'server/standby'),
     ...constants.CONTROL_INPUTS.filter((entry) => helperSet.has(entry)),
   ]) {
-    add(root, 'release root');
+    add(start, 'release root');
   }
 
   while (queue.length > 0) {
@@ -267,7 +194,7 @@ function releaseClosure(constants: Constants): Map<string, string> {
     }
     // A data file is read, never run: what it lists is an inventory, not a step.
     if (current !== 'server/package.json' && DATA_FILE.test(current)) continue;
-    const tokens = tokensOf(surfaceText(current, constants));
+    const tokens = tokensOf(surfaceText(root, current, constants));
     const names = new Set<string>();
     for (const token of tokens) names.add(token.slice(token.lastIndexOf('/') + 1));
     for (const file of serverScripts) {
@@ -295,36 +222,91 @@ function releaseClosure(constants: Constants): Map<string, string> {
   return reached;
 }
 
-describe('the release projection names only release files (O31)', () => {
+/**
+ * The verdict (a) and (b) apply: which reached scripts the allow-list lacks,
+ * and which listed scripts nothing reaches, each with the instruction an
+ * author needs. Empty `problems` is the only passing answer.
+ */
+function allowListVerdict(
+  closure: Map<string, string>,
+  constants: Constants
+): { reached: string[]; problems: string[] } {
+  const reached = [...closure.keys()]
+    .filter((path) => path.startsWith('server/scripts/'))
+    .filter((path) => !isPureTest(path, constants.PURE_TEST_FILE_SUFFIXES))
+    .sort();
+  const problems: string[] = [];
+  for (const path of reached) {
+    if (isOutsideRelease(path, constants)) {
+      problems.push(
+        `${path} is reached by the release route (named by ${closure.get(path)}) but is not in ` +
+          `RELEASE_SERVER_SCRIPTS: add it to RELEASE_SERVER_SCRIPTS in ${PREQUAL_REL} (sorted) ` +
+          'in this pull request, or projection() will not hash it.'
+      );
+    }
+  }
+  for (const path of constants.RELEASE_SERVER_SCRIPTS) {
+    if (!reached.includes(path)) {
+      problems.push(
+        `${path} is in RELEASE_SERVER_SCRIPTS but no release surface reaches it: remove it ` +
+          `from ${PREQUAL_REL}, or an edit to it will strand every certified build.`
+      );
+    }
+  }
+  return { reached, problems };
+}
+
+describe('the release projection hashes exactly the release-reached server/scripts files', () => {
   const constants = readConstants();
   const closure = releaseClosure(constants);
-  const reachedScripts = [...closure.keys()]
-    .filter((path) => path.startsWith('server/scripts/'))
-    .sort();
+  const verdict = allowListVerdict(closure, constants);
 
-  it('(a) hashes every server/scripts file the release surfaces reach', () => {
+  it('(a) every server/scripts file the release surfaces reach is in RELEASE_SERVER_SCRIPTS', () => {
     expect(constants.CONTROL_INPUTS).toContain('server/scripts');
     expect(constants.CONTROL_INPUTS).toContain('server/src/maintenance');
-    for (const workflow of RELEASE_WORKFLOWS) expect(constants.CONTROL_INPUTS).toContain(workflow);
+    for (const workflow of RELEASE_WORKFLOWS) {
+      expect(constants.CONTROL_INPUTS).toContain(workflow);
+      expect(existsSync(join(ROOT, workflow)), workflow).toBe(true);
+    }
     // The walk is alive: it finds the transaction and what the transaction runs.
-    expect(reachedScripts).toContain('server/scripts/engine-release-transaction.sh');
-    expect(reachedScripts).toContain('server/scripts/install-engine-supervisor.sh');
-    expect(reachedScripts).toContain('server/scripts/engine-release-seal.py');
-    expect(reachedScripts.length).toBeGreaterThan(40);
-
-    const outside = reachedScripts
-      .filter((path) => !isPureTest(path, constants.PURE_TEST_FILE_SUFFIXES))
-      .filter((path) => isExcluded(path, constants))
-      .map((path) => `${path} (named by ${closure.get(path)})`);
+    expect(verdict.reached).toContain('server/scripts/engine-release-transaction.sh');
+    expect(verdict.reached).toContain('server/scripts/install-engine-supervisor.sh');
+    expect(verdict.reached).toContain('server/scripts/engine-release-seal.py');
+    expect(verdict.reached).toContain('server/scripts/engine-release-activation-floor.py');
+    expect(verdict.reached.length).toBeGreaterThan(40);
     expect(
-      outside,
-      'A script the release route reaches is excluded from projection(). Remove its ' +
-        'exclusion in scripts/ci/read-engine-prequalification.py; never edit this list to pass.'
+      verdict.problems.filter((line) => line.includes('is reached by the release route')),
+      'A script the release route reaches is missing from the allow-list.'
     ).toEqual([]);
   });
 
-  it('(b) a Horse research commit leaves projection() unchanged; a release script commit changes it', () => {
-    const repo = mkdtempSync(join(tmpdir(), 'o31-projection-'));
+  it('(b) RELEASE_SERVER_SCRIPTS is sorted, unique, tracked, test-free and equals the closure', () => {
+    const list = constants.RELEASE_SERVER_SCRIPTS;
+    expect(list.length).toBeGreaterThan(40);
+    expect([...list].sort()).toEqual(list);
+    expect(new Set(list).size).toBe(list.length);
+    const trackedScripts = new Set(tracked(ROOT, 'server/scripts'));
+    for (const path of list) {
+      expect(path.startsWith('server/scripts/'), path).toBe(true);
+      expect(trackedScripts.has(path), `listed release script is not tracked: ${path}`).toBe(true);
+      expect(isPureTest(path, constants.PURE_TEST_FILE_SUFFIXES), path).toBe(false);
+    }
+    expect(verdict.problems).toEqual([]);
+    expect(list).toEqual(verdict.reached);
+
+    // The two scripts that cost a cycle are outside the projection, by the rule.
+    for (const incident of [
+      'server/scripts/plo6-equity-scale.ts',
+      'server/scripts/oop-reraise-range/league.ts',
+      'server/scripts/opponent-hud-build.ts',
+    ]) {
+      expect(trackedScripts.has(incident), incident).toBe(true);
+      expect(isOutsideRelease(incident, constants), incident).toBe(true);
+    }
+  });
+
+  it('(c) an unreached server/scripts file never changes projection(); a listed release script does', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'projection-allow-list-'));
     const git = (...args: string[]) => {
       const res = spawnSync(
         'git',
@@ -358,17 +340,20 @@ describe('the release projection names only release files (O31)', () => {
       }
       write('server/src/maintenance/maintenanceSchedulePolicy.json', '{}\n');
       write('server/scripts/engine-release-transaction.sh', '#!/usr/bin/env bash\n');
-      write('server/scripts/generate-horse-opener-response-vectors.ts', 'export {};\n');
+      write('server/scripts/engine-release-seal.py', '# seal\n');
+      write('server/scripts/plo6-equity-scale.ts', 'export {};\n');
       write('server/scripts/oop-reraise-range/league.ts', 'export {};\n');
-      write('server/scripts/brand-new-unknown-script.ts', 'export {};\n');
       const base = commit('base');
 
-      write('server/scripts/generate-horse-opener-response-vectors.ts', 'export const a = 1;\n');
+      // The 2026-12-26 07:00 incident and the O31 incident, replayed.
+      write('server/scripts/plo6-equity-scale.ts', 'export const scale = 2;\n');
       write('server/scripts/oop-reraise-range/league.ts', 'export const b = 2;\n');
-      const horse = commit('horse research only');
+      const research = commit('research scripts only');
 
+      // A script nobody has classified: no release surface names it.
       write('server/scripts/brand-new-unknown-script.ts', 'export const c = 3;\n');
-      const unknown = commit('a script nobody classified');
+      write('server/scripts/new-family/deep/tool.py', 'print(1)\n');
+      const unknown = commit('a brand new unreached script');
 
       write('server/scripts/engine-release-transaction.sh', '#!/usr/bin/env bash\ntrue\n');
       const release = commit('release transaction');
@@ -382,19 +367,21 @@ describe('the release projection names only release files (O31)', () => {
       ].join('\n');
       const res = spawnSync(
         'python3',
-        ['-B', '-c', py, join(ROOT, PREQUAL_REL), base, horse, unknown, release],
+        ['-B', '-c', py, join(ROOT, PREQUAL_REL), base, research, unknown, release],
         { cwd: repo, encoding: 'utf8', timeout: 30000 }
       );
       expect(res.status, res.stderr || res.stdout).toBe(0);
-      const [atBase, atHorse, atUnknown, atRelease] = JSON.parse(res.stdout) as string[][];
+      const [atBase, atResearch, atUnknown, atRelease] = JSON.parse(res.stdout) as string[][];
 
       expect(atBase[0]).toContain('server/scripts/engine-release-transaction.sh');
+      expect(atBase[0]).toContain('server/scripts/engine-release-seal.py');
+      expect(atBase[0]).not.toContain('plo6-equity-scale');
       expect(atBase[0]).not.toContain('oop-reraise-range');
-      expect(atBase[0]).not.toContain('generate-horse-opener-response-vectors');
-      expect(atHorse).toEqual(atBase);
-      // Fail closed: a script no rule names is hashed.
-      expect(atUnknown[0]).not.toEqual(atHorse[0]);
-      expect(atUnknown[1]).not.toEqual(atHorse[1]);
+      expect(atResearch[0]).toEqual(atBase[0]);
+      expect(atResearch[1]).toEqual(atBase[1]);
+      expect(atUnknown[0]).toEqual(atBase[0]);
+      expect(atUnknown[1]).toEqual(atBase[1]);
+      expect(atUnknown[0]).not.toContain('brand-new-unknown-script');
       expect(atRelease[0]).not.toEqual(atUnknown[0]);
       expect(atRelease[1]).not.toEqual(atUnknown[1]);
     } finally {
@@ -402,40 +389,69 @@ describe('the release projection names only release files (O31)', () => {
     }
   }, 60000);
 
-  it('(c) pins the exclusion rule and the proven release set', () => {
-    expect(constants.NON_RELEASE_SERVER_SCRIPT_PREFIXES).toEqual(PINNED_NON_RELEASE_PREFIXES);
-    expect(constants.NON_RELEASE_SERVER_SCRIPT_EXACT).toEqual(PINNED_NON_RELEASE_EXACT);
+  it('(d) a release surface that newly reaches an unlisted script is refused, naming it and the fix', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'projection-new-reach-'));
+    const write = (path: string, body: string) => {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), body);
+    };
+    try {
+      expect(spawnSync('git', ['init', '-q'], { cwd: repo }).status).toBe(0);
+      for (const workflow of RELEASE_WORKFLOWS) write(workflow, 'name: fixture\n');
+      write(
+        '.github/workflows/stage-engine-release.yml',
+        'steps:\n  - run: bash server/scripts/engine-release-transaction.sh\n'
+      );
+      write('server/Dockerfile', 'FROM scratch\n');
+      write('server/package.json', '{"scripts":{"test":"vitest run"}}\n');
+      // The transaction now runs a helper that has never been listed.
+      write(
+        'server/scripts/engine-release-transaction.sh',
+        '#!/usr/bin/env bash\npython3 scripts/engine-release-new-proof.py\n'
+      );
+      write('server/scripts/engine-release-new-proof.py', 'print("proof")\n');
+      write('server/scripts/plo6-equity-scale.ts', 'export {};\n');
+      expect(spawnSync('git', ['add', '-A'], { cwd: repo }).status).toBe(0);
 
-    for (const path of PINNED_RELEASE_SCRIPTS) {
-      expect(existsSync(join(ROOT, path)), `pinned release script missing: ${path}`).toBe(true);
-      expect(isExcluded(path, constants), `pinned release script excluded: ${path}`).toBe(false);
-    }
-    const proven = reachedScripts.filter(
-      (path) => !isPureTest(path, constants.PURE_TEST_FILE_SUFFIXES)
-    );
-    console.log('PROVEN' + JSON.stringify(proven));
-    expect(proven).toEqual(PINNED_RELEASE_SCRIPTS);
+      const fixture: Constants = {
+        ...constants,
+        RELEASE_SERVER_SCRIPTS: ['server/scripts/engine-release-transaction.sh'],
+      };
+      const refused = allowListVerdict(releaseClosure(fixture, repo), fixture);
+      expect(refused.reached).toEqual([
+        'server/scripts/engine-release-new-proof.py',
+        'server/scripts/engine-release-transaction.sh',
+      ]);
+      expect(refused.problems).toHaveLength(1);
+      expect(refused.problems[0]).toContain('server/scripts/engine-release-new-proof.py');
+      expect(refused.problems[0]).toContain('server/scripts/engine-release-transaction.sh');
+      expect(refused.problems[0]).toContain(`add it to RELEASE_SERVER_SCRIPTS in ${PREQUAL_REL}`);
 
-    // What the exclusion removes today, family by family, is Horse research only.
-    const excludedNow = tracked('server/scripts').filter((path) => isExcluded(path, constants));
-    for (const family of [
-      'server/scripts/oop-reraise-range/league.ts',
-      'server/scripts/omaha-reraised-pot-priced/probe.mts',
-      'server/scripts/feature-ablation-assemble.mjs',
-      'server/scripts/gto-v31-evaluate-worker.mjs',
-      'server/scripts/assemble-public215-input-draft.py',
-      'server/scripts/prepare-public215-feature-request.py',
-      'server/scripts/generate-horse-opener-response-vectors.ts',
-    ]) {
-      expect(excludedNow).toContain(family);
+      // A listed script nothing reaches is refused too, with the remove instruction.
+      const stale: Constants = {
+        ...constants,
+        RELEASE_SERVER_SCRIPTS: [
+          'server/scripts/engine-release-new-proof.py',
+          'server/scripts/engine-release-transaction.sh',
+          'server/scripts/plo6-equity-scale.ts',
+        ],
+      };
+      const staleVerdict = allowListVerdict(releaseClosure(stale, repo), stale);
+      expect(staleVerdict.problems).toHaveLength(1);
+      expect(staleVerdict.problems[0]).toContain('server/scripts/plo6-equity-scale.ts');
+      expect(staleVerdict.problems[0]).toContain('no release surface reaches it: remove it');
+
+      // Listing it is the whole fix.
+      const fixed: Constants = {
+        ...constants,
+        RELEASE_SERVER_SCRIPTS: [
+          'server/scripts/engine-release-new-proof.py',
+          'server/scripts/engine-release-transaction.sh',
+        ],
+      };
+      expect(allowListVerdict(releaseClosure(fixed, repo), fixed).problems).toEqual([]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
-    for (const kept of [
-      'server/scripts/legacy-census-scale-fixture.mjs',
-      'server/scripts/finite-evaluation-worker.mjs',
-      'server/scripts/fix-vitest-esbuild.mjs',
-      'server/scripts/install-legacy-sealed-reconciliation-v1.py',
-    ]) {
-      expect(excludedNow).not.toContain(kept);
-    }
-  });
+  }, 60000);
 });

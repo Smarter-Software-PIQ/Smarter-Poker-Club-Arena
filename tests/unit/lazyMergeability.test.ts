@@ -77,7 +77,7 @@ case "$all" in
   "pr list"*"--state open"*) echo 0 ;;
   "pr list"*"--state closed"*) jq -r "$filter" "$BOX/closed.json" ;;
   *"/commits/heads/"*) echo "$HEAD_TEST" ;;
-  *"/compare/"*) echo 3 ;;
+  *"/compare/"*) echo '{"ahead_by":3,"files":[],"commits":[]}' ;;
   *"/commits/"*) echo "fix: a change" ;;
   *) exit 9 ;;
 esac

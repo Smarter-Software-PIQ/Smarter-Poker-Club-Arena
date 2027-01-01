@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HAND_COMPLETION } from '../config/handCompletionSpec.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { HandController } from './HandController.js';
 import type { HandConfig, SeatPlayer } from '../types.js';
@@ -338,7 +339,22 @@ describe('the real live hand is retained across the original weekly financial ed
     expect(hand.getCommunityCards()).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(hand.getCommunityCards()).toHaveLength(3);
-    await vi.advanceTimersByTimeAsync(10000);
+    // A weekly pause must preserve every street, including the full river
+    // window. Advance the actual schedule instead of a fixed ten seconds.
+    const {
+      ALL_IN_STREET_REVEAL_MS,
+      ALL_IN_STREET_PAUSE_MS,
+      ALL_IN_RIVER_REVEAL_MS,
+      ALL_IN_TURN_REVEAL_MS,
+    } = HAND_COMPLETION;
+    await vi.advanceTimersByTimeAsync(
+      ALL_IN_STREET_REVEAL_MS + ALL_IN_TURN_REVEAL_MS + 2 * ALL_IN_STREET_PAUSE_MS
+    );
+    expect(hand.getCommunityCards()).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(ALL_IN_RIVER_REVEAL_MS - 1);
+    expect(completed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(completed).toHaveBeenCalledTimes(1);
     await original;
     expect(hand.getCommunityCards()).toHaveLength(5);
     expect(completed).toHaveBeenCalledTimes(1);

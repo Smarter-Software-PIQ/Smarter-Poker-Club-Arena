@@ -61,7 +61,16 @@ export function noteMarkerSurfacesFixture(family) {
           'import.meta.env':
             '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0","VITE_SUPABASE_URL":"https://fixture.invalid","VITE_SUPABASE_ANON_KEY":"fixture"}',
         },
-        external: ['/assets/*', '/fonts/*', 'https://*', '@capacitor/haptics'],
+        external: [
+          '/arena-motion/*',
+          '/game-card-icons/*',
+          '/images/*',
+          '/rewards/*',
+          '/assets/*',
+          '/fonts/*',
+          'https://*',
+          '@capacitor/haptics',
+        ],
         plugins: [
           {
             name: 'no-account-io',

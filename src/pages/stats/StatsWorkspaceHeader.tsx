@@ -1,3 +1,4 @@
+import { mediaUrl } from '../../utils/mediaBase';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import type { TutorialStep } from '../../components/help/PageHelp';
 import StatsGameModeControl from './StatsGameModeControl';
@@ -97,6 +98,7 @@ export default function StatsWorkspaceHeader({
   const mast = (
     <ArenaWorkspaceHeader
       area="stats"
+      emblem={<img alt="" src={mediaUrl('rewards/daily-v2/analyst.webp')} />}
       title={section ?? 'Player Stats'}
       context={context}
       id="stats-page-title"
@@ -107,16 +109,14 @@ export default function StatsWorkspaceHeader({
   );
   return (
     <>
-      {shared ? (
-        mast
-      ) : (
-        <div className="stats-wolf">
-          {mast}
-          <div className="stats-wolf-meta">
-            <b title={alias}>{alias}</b>
-            <span>
-              {tournament ? 'Tournaments' : 'Cash Games'} · {rangeLabel}
-            </span>
+      {mast}
+      {!shared && (
+        <div className="vip-hero">
+          <img alt="" src={mediaUrl('images/stats/player-intelligence-dossier-v2.webp')} />
+          <div>
+            <h2>{alias || context}</h2>
+            <strong>{tournament ? 'Tournaments' : 'Cash Games'}</strong>
+            <span>{rangeLabel}</span>
           </div>
         </div>
       )}

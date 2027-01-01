@@ -1,0 +1,17 @@
+---
+group: Omaha River Bets
+options: [horseRiverNoBlockerBet]
+guards: [aRiverNoBlockerBetNeverKeysOnPersonVsHorse.law.test.ts]
+---
+
+### The river no-blocker-bet rule chose its price by who is a person (sweepB, 2026-12-25)
+
+Owner rulings: one policy for every opponent (2026-10-27: Horses play each other and people the same way); stats are measured on people and applied to every bettor with no label; "REMOVE BLOCKER BETS ON THE RIVER FOR HORSES" (2026-11-19 4:47 PM Central).
+
+- Symptom (found reading the code while the option's first grade against people was prepared, sweep41, bar S6 "no input that says who is a person"): `horseRiverNoBlockerBet` (default OFF, never switched on) prices a heads-up PLO4 / PLO5 river bet under 40% of the pot as "check, or the cheapest bet of 40%". The response it priced that bet with was chosen by the opponent seat's `is_horse` flag: `HorseRiverNoBlockerBet.ts` passed `scope.opponent.is_horse === true` to `omahaSmallBetCurve`, which reads the table row `<game>|river|person` or `<game>|river|horse`. The same cards on the same board at the same pot could be checked against a person and bet against a Horse. No hand was ever decided this way live: the option has no switch row.
+- Why and how: the option was built on 2026-11-19 beside `omahaSmallBetIsPriced`, reused that option's curve function, and kept its `opponentIsHorse` argument. `omahaSmallBetIsPriced` was then locked off-only for exactly this (it keys on person against Horse), but the lock is a list of option names, and the law that finds such reads (`anOmahaRuleNeverKeysOnPersonVsHorse`) scans files named `HorseOmaha*.ts`. This file is named `HorseRiver*`, so the read was never seen; the option's authority file even said "the measured response of his kind".
+- What it would have cost: nothing was measured (the option never acted). It could not have passed a grade: the lane's bars refuse any input that says who is a person, so the owner's order of 2026-11-19 had no option that could be switched on for it.
+- Fix: the priced verdict reads ONE curve for every opponent, the one measured on people's answers (`RIVER_NO_BLOCKER_BET_CURVE_OF_A_HORSE = false`, a constant; the seat's label is not read). Hold'em, multiway pots and PLO outside the card-impact scope were never priced by a curve and are unchanged. Default OFF as before; with the option off every decision is identical (flag-off check, 0 differences).
+- Guard: `aRiverNoBlockerBetNeverKeysOnPersonVsHorse.law.test.ts`: on six recorded PLO5 river spots at four blocker sizes the verdict (action, amount, both expected values) is the same against a person and against a Horse, and some of them are priced; the module reads no `is_horse`, `humanUserIds` or `omahaOpponentKindOf`; and no engine file outside `HorseOmaha*` that prices on the response curve or the card-impact model reads one (the class, so the next rule file with another name is caught). The first part fails on the code before the fix.
+- Gap (open): `HorseOmahaSmallBet.ts` still carries the two-kind table and the label read; its option is dead (off-only, owner hold) and is on the identity law's shrinking legacy list. The people rows of that table were measured in November 2026 and have not been re-measured.
+- Gap (open): hold'em and multiway blocker bets are checked unpriced unless the hand holds the river nuts by a hole card. That is the owner's order as written, and its value against people is what the option's grade has to show.

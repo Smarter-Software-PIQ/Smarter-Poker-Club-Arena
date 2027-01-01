@@ -1,0 +1,29 @@
+{
+  "source": "src/engine/HorseOpponentWagerFrequency.ts",
+  "measured": {
+    "OWF_PEOPLE_PREFLOP": {
+      "whose": "people",
+      "measures": "NLH MANIAC WIDTH, CONTINUOUS (inside opponentWagerFrequencyPricesTheCall only; replaces holdemManiacSampleGate's floors)"
+    },
+    "OWF_PEOPLE_RATE": {
+      "whose": "people",
+      "measures": "People's first-wager / raise rate by family.street.line.players"
+    },
+    "OWF_PRIOR_HANDS_PFR": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "OWF_PRIOR_OPPS_3BET": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "OWF_PRIOR_OPPS_FIRST": {
+      "whose": "people",
+      "measures": "Measured between-people prior strength (pseudo-opportunities) of first wagers and of raises."
+    },
+    "OWF_PRIOR_OPPS_RAISE": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    }
+  }
+}

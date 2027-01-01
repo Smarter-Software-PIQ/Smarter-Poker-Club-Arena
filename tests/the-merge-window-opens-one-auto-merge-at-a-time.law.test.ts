@@ -193,7 +193,8 @@ function pass(
         {
           path: `supabase/migrations/202612250000${String(number).slice(-2)}_m${number}.sql`,
           changeType: 'ADDED',
-          sql: 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
+          // A table the poker engine reads: only such a migration waits for the window.
+          sql: 'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n',
         },
       ],
       error: null,
@@ -430,7 +431,15 @@ describe('the keeper cannot arm, disarm or merge anything', () => {
     const workflow = parse(
       readFileSync(resolve(__dirname, '../.github/workflows/migration-merge-window.yml'), 'utf8')
     ) as Record<string, any>;
-    const readOnly = { contents: 'read', 'pull-requests': 'read', statuses: 'write' };
+    // checks: read is how a pull request with a failed required check gives up its turn.
+    // actions: read finds the last push it answered (lastAnsweredPush).
+    const readOnly = {
+      actions: 'read',
+      checks: 'read',
+      contents: 'read',
+      'pull-requests': 'read',
+      statuses: 'write',
+    };
     expect(workflow.permissions).toEqual(readOnly);
     const keeper = workflow.jobs['merge-window'];
     expect(keeper.permissions ?? readOnly).toEqual(readOnly);

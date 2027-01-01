@@ -35,6 +35,8 @@ export const ENGINE_CHANGE_FEED_TOPIC = 'engine:change-feed';
 
 export const ENGINE_CHANGE_FEED_CHANNELS = {
   cashClusterEvents: 'ca_cash_cluster_events',
+  /** {game_id}: somebody just joined that game's waiting list (2026-12-26). */
+  cashGameWaitlistJoined: 'ca_cash_game_waitlist_joined',
 } as const;
 
 export type EngineChangeFeedChannel =

@@ -57,3 +57,45 @@ ca_tsc_node_options() {
   cur=$(printf '%s' "$cur" | sed 's/--max-old-space-size=[0-9]*//g; s/^ *//; s/ *$//')
   printf '%s' "${cur:+$cur }--max-old-space-size=$want"
 }
+
+# TYPE CHECKS FIT THE MEMORY (2026-12-26). At 11:21 PM Chicago on December 25 the Mac Studio (96 GB) restarted.
+# macOS had been killing programs for want of memory since 11:07: fourteen node processes of 7 to 10 GB, started
+# within four minutes of each other, on top of one 28.5 GB Python job. The push queue counts processors (4 heavy and
+# 7 light pushes at once) and looks at memory only when it lets a job in, before that job has grown. Eleven type
+# checks at the size above are 110 GB.
+#
+# So a type check also waits in a line of its own, as long as the machine's memory: 45% of it, over the heap one
+# check may use (four on the Mac Studio, one on a small machine). It is the same queue code in a folder of its own,
+# so a dead or over-age holder is reaped the same way. Nothing in this line waits for any other line, so it cannot
+# deadlock, and no check is skipped. scripts/dev/typecheck.sh runs a check by hand through the same line.
+ca_tsc_at_once() {
+  local machine n=0
+  machine=$(ca_machine_memory_mb)
+  if printf '%s' "$machine" | grep -qE '^[1-9][0-9]{3,}$'; then n=$((machine * 45 / 100 / CA_TSC_HEAP_MB)); fi
+  [ "$n" -ge 1 ] || n=1
+  printf '%s' "$n"
+}
+CA_TSC_QUEUE_LIB="${BASH_SOURCE[0]%/*}/../lib/heavy-queue.sh"
+ca_tsc_in_line() {
+  if { [ "$(uname -s)" != Darwin ] && [ -z "${CA_TSC_QUEUE_DIR:-}" ]; } || [ ! -r "$CA_TSC_QUEUE_LIB" ]; then
+    "$@"
+    return $?
+  fi
+  (
+    # shellcheck source=scripts/lib/heavy-queue.sh
+    . "$CA_TSC_QUEUE_LIB" || exec "$@"
+    # The push's own slot is another line's: hold it and wait here as well.
+    unset HQ_HELD_TICKET
+    HQ_STATE='' HQ_TICKET=''
+    export CA_HEAVY_QUEUE_DIR="${CA_TSC_QUEUE_DIR:-$HQ_STABLE_DIR/type-checks}"
+    CA_HEAVY_QUEUE_SLOTS=$(ca_tsc_at_once)
+    export CA_HEAVY_QUEUE_SLOTS CA_HEAVY_QUEUE_LOAD_CEILING=0
+    # Not the subshell's: a signal must give the place back too.
+    trap hq_release EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    hq_acquire 'type check'
+    "$@"
+  )
+}

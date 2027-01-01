@@ -251,10 +251,14 @@ describe('bounded cold and in-place all-in scenes', () => {
         Array.from({ length: seats - 1 }, (_, i) => i + 2)
       );
       for (const group of groups) {
-        expect(group.chairs.length).toBeLessThanOrEqual(5);
-        if (seats === 9) {
-          expect(group.chairs.filter((chair) => chair === 3 || chair === 8)).toHaveLength(1);
-        }
+        // Four chairs in one 180 s case ran out of time on a slow runner (2026-12-26).
+        expect(group.chairs.length).toBeLessThanOrEqual(3);
+      }
+      if (seats === 9) {
+        // Each full-ring side keeps its own case for the chair that must slide.
+        const sliding = groups.map((g) => g.chairs.filter((c) => c === 3 || c === 8));
+        expect(sliding.filter((c) => c.length === 1).map(([c]) => c)).toEqual([3, 8]);
+        expect(sliding.every((c) => c.length <= 1)).toBe(true);
       }
     }
     expect(settle).toContain('for (const { seats, chairs } of wagerGroups)');

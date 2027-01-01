@@ -1034,7 +1034,6 @@
    machines. The raster remains layer one; all live copy remains layer two. */
 .arena-game-card[data-presentation='mobile'][data-skin$='-v2'] {
   --agc-mobile-canvas-width: 100%;
-  background: transparent;
 }
 
 .arena-game-card--nlh[data-presentation='mobile'][data-skin='shark-nlh-v2'] .arena-game-card__art {
@@ -2789,4 +2788,94 @@
   letter-spacing: 0.01em;
   text-transform: none;
   color: #c5c5c8;
+}
+
+/* The scene sits behind the live card. Keep every skin's native text and hit areas. */
+.arena-game-card--nlh {
+  --card-scene: url('../console-art/poker-spin-nlh.webp');
+  --card-focus: 54%;
+  --card-crest: url('../console-art/cash-spade.webp');
+}
+.arena-game-card--plo {
+  --card-scene: url('../console-art/vegas-lounge.webp');
+  --card-crest: url('/rewards/daily-v2/cobaltdeck.webp');
+}
+.arena-game-card--plo[data-skin='shark-plo-four-bay-v1'] {
+  --card-scene: url('../console-art/vegas-fountains.webp');
+  --card-crest: url('/rewards/daily-v2/icedeck.webp');
+}
+.arena-game-card--spins {
+  --card-scene: url('../console-art/spin-blue.webp');
+  --card-crest: url('../console-art/spin-chip.webp');
+  --crest-height: 8.5%;
+}
+.arena-game-card--heads-up {
+  --card-scene: url('/images/heads-up-duel.webp');
+  --card-focus: 75%;
+  --card-crest: url('/rewards/daily-v2/royalbutton.webp');
+}
+.arena-game-card--mtt {
+  --card-scene: url('/images/final-table-stage.webp');
+  --card-crest: url('/game-card-icons/mtt.png');
+  --crest-height: 7.5%;
+}
+.arena-game-card[data-skin] {
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 50% 28%, #1868b666, transparent 45%),
+    linear-gradient(180deg, #061932 30%, #020c1d 72%, #0b2e59);
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 4px 4px #d3ecff70,
+    inset 0 -6px 9px #000c,
+    0 5px 10px #0009;
+}
+/* Crop the scene to the header, not the tall card. The title and both
+   actions stay on the live glass and the art never captures a tap. */
+.arena-game-card--layered::before {
+  content: '';
+  position: absolute;
+  inset: 2px 2px auto;
+  height: 29%;
+  border-radius: 10px 10px 0 0;
+  background:
+    linear-gradient(180deg, transparent, #02102c66 57%, #0d3260),
+    var(--card-scene) center var(--card-focus, 50%) / cover no-repeat;
+  mask-image: linear-gradient(#000 67%, transparent);
+  pointer-events: none;
+}
+.arena-game-card--layered::after {
+  content: '';
+  position: absolute;
+  inset: 1.45% 33% auto;
+  height: var(--crest-height, 10%);
+  background: var(--card-crest) center / contain no-repeat;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 2px #000d) drop-shadow(0 0 6px #56beff88);
+}
+.agc-layered button[data-zone='secondaryAction'],
+.agc-mtt-premium .agc-mtt-premium__action--secondary {
+  background: linear-gradient(#245386, #0f2844 47%, #071529 52%, #123866);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 3px 3px #fff6,
+    0 3px 5px #000a;
+}
+
+.arena-game-card--layered[data-skin] .arena-game-card__glass {
+  inset: 0;
+  background: transparent;
+  border: 0;
+  clip-path: none;
+  box-shadow: none;
+}
+.agc-spins-premium button[data-zone='primaryAction'],
+.agc-headsup-premium button[data-zone='primaryAction'] {
+  background: linear-gradient(#4ba6fa, #095cc9 48%, #053c9d 52%, #1166ce);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 3px 3px #fff6,
+    0 3px 5px #000a;
 }

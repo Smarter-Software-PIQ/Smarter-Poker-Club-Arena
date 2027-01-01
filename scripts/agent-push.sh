@@ -2,12 +2,13 @@
 # ONE WAY TO PUSH AN AGENT BRANCH, AND PROOF THAT IT LANDED (2026-11-05).
 #
 # USAGE (from your own worktree, on your own branch):
-#   bash scripts/agent-push.sh
+#   bash scripts/agent-push.sh [--body <file holding the pull request description>]
+#   (AGENT_PUSH_PR_BODY=<file> says the same; see "WHAT GITHUB WILL REFUSE" below)
 #
 # WHY THIS EXISTS. Two failure modes cost agents real time on 2026-11-05:
 #
-#   1. SSH goes quiet, git exits 141. `.husky/pre-push` runs for minutes while
-#      the SSH connection to GitHub sits idle. After the hook PASSES, git died
+#   1. SSH goes quiet, git exits 141. `.husky/pre-push` ran for minutes then (it
+#      takes seconds since 2026-12-27) while SSH sat idle. After it PASSED, git died
 #      with SIGPIPE (exit 141), no ref pushed and no error text. Twice.
 #   2. A bare HTTPS URL is refused. `git push https://github.com/... HEAD:x`
 #      gives the hook a literal URL instead of a remote, so it cannot find the
@@ -24,9 +25,6 @@
 # Exit codes: git's own code when fetch or push fail (141 included);
 #             2 refused before pushing (shared clone, main, detached HEAD);
 #             3 push reported success but the remote ref is not HEAD;
-#             4 refused before pushing: the PLO core gate stayed busy past
-#               AGENT_PUSH_LOCK_WAIT_SECONDS, or could not be evaluated (see
-#               "NO PUSH WAITS BEHIND A WIDTH-ONE LOCK");
 #             129/130/143 stopped by SIGHUP (or its parent going away; see
 #             the detached-launch rule below), SIGINT or SIGTERM: the tree it
 #             started is terminated and nothing further is pushed. A stop
@@ -39,6 +37,43 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export AGENT_PUSH_ACTIVE=1
 
 say() { printf '[agent-push] %s\n' "$*" >&2; }
+
+# The pull request description, when there is one to read (the ownership check
+# below reads its `Lane:` line). Nothing here stops a push: this helper took no
+# arguments before 2026-12-26 and ignored any it was given, so an argument it
+# does not know, or a description file that is not there, is said in one line
+# and the push goes on as it always did.
+PR_BODY_FILE=${AGENT_PUSH_PR_BODY:-}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --body=*) PR_BODY_FILE=${1#--body=}; shift ;;
+    --body)
+      if [ "$#" -ge 2 ]; then PR_BODY_FILE=$2; shift 2; else say "WARNING: --body names no file; going on without a description."; shift; fi ;;
+    *) say "WARNING: ignoring unknown argument '$1' (usage: bash scripts/agent-push.sh [--body <file>])."; shift ;;
+  esac
+done
+if [ -n "$PR_BODY_FILE" ] && [ ! -f "$PR_BODY_FILE" ]; then
+  say "WARNING: the pull request description file '$PR_BODY_FILE' does not exist; going on without a description."
+  PR_BODY_FILE=
+fi
+
+# HOW LONG A PUSH WAITED IS WRITTEN DOWN (2026-12-25). For weeks one lock let one
+# push through at a time; the head of the line had waited 66 minutes before
+# anybody measured it. One line per push that got as far as asking for its turn:
+# landed, failed or refused. `node scripts/push-to-live.mjs` prints it. A failed
+# write never changes the push.
+PUSH_STARTED=$(date +%s)
+PUSH_ADMITTED=
+PUSH_CLASS=unknown
+push_time() {
+  local file now admitted
+  file="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/agent-push-times.jsonl"
+  now=$(date +%s)
+  admitted=${PUSH_ADMITTED:-$now}
+  printf '{"at":%s,"class":"%s","outcome":"%s","wait_s":%s,"push_s":%s}\n' \
+    "$now" "$PUSH_CLASS" "$1" "$((admitted - PUSH_STARTED))" "$((now - admitted))" >> "$file" 2>/dev/null
+  return 0
+}
 
 # IT OWNS THE PROCESS TREE IT STARTS (2026-11-15). Agents launch this helper
 # detached (`screen -dmS name bash -c 'bash scripts/agent-push.sh > log 2>&1'`)
@@ -551,6 +586,18 @@ if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
 fi
 HEAD_SHA=$(git rev-parse HEAD)
 
+# A HOOK THAT IS NOT WIRED IN SAYS NOTHING (2026-12-26). `npm ci --ignore-scripts`
+# skips the script that points git at .husky, so in a clone made by hand, every
+# cloud session among them, git ran no hook at all and this helper announced a
+# pre-push check that never happened. Wire it, prove it, or do not push.
+if [ -f "$SCRIPT_DIR/ensure-hooks.sh" ] && [ -f .husky/pre-push ]; then
+  if ! HOOKS_SAID=$(bash "$SCRIPT_DIR/ensure-hooks.sh" 2>&1); then
+    say "REFUSED: git would run no hooks here, and they could not be wired in:"
+    printf '%s\n' "$HOOKS_SAID" >&2
+    exit 1
+  fi
+fi
+
 say "fetching $REMOTE main (the pre-push hook compares against it)"
 rc=0
 for fetch_attempt in 1 2 3; do
@@ -600,180 +647,69 @@ if [ "$EXISTING_SHA" = "$HEAD_SHA" ]; then
   exit 0
 fi
 
-# SAY WHAT THE HOOK WILL BLOCK ON, BEFORE IT SPENDS MINUTES (2026-11-07). The
-# pre-push hook refuses a push touching src/** or server/** when that package
-# root's node_modules does not satisfy its lockfile, and a fresh worktree has
-# reached that refusal twice today. This is the same read-only probe the hook
-# runs; it changes nothing and refuses nothing, it names the exact command.
 TREE_TOP=$(git rev-parse --show-toplevel)
-for pkg in "$TREE_TOP" "$TREE_TOP/server"; do
-  [ -f "$pkg/package.json" ] && [ -f "$pkg/package-lock.json" ] || continue
-  if [ "$(node "$SCRIPT_DIR/local-dependency-policy.mjs" "$pkg" 2>/dev/null)" != local ]; then
-    say "WARNING: $pkg/node_modules does not satisfy its lockfile; the pre-push hook will BLOCK a push touching it."
-    say "  remedy: (cd \"$pkg\" && npm ci --ignore-scripts --no-audit --no-fund)"
-  fi
-done
+MAIN_BASE=$(git merge-base HEAD "refs/remotes/$REMOTE/main" 2>/dev/null || true)
 
-# Show existing admission before expensive hooks; never skips a gate.
-owned node "$SCRIPT_DIR/ci/execution-preview.mjs"
+# WHAT GITHUB WILL REFUSE FOR OWNERSHIP IS SAID HERE (2026-12-26). #14541 was
+# pushed on 2026-12-25 with a change to scripts/release/soak-duration-for-commit.py,
+# a LOCKED release-custody file. The hosted ownership check refused it an hour
+# later and every engine pull request of that lane waited on it overnight. The
+# check needs no network to say so: scripts/ci/ownership-check.mjs reads
+# ops/ownership.json and the description's `Lane:` line, and it is run here on
+# the files this branch changes since main, exactly as ownership-map.yml runs
+# it. The description comes from --body <file> or AGENT_PUSH_PR_BODY; with
+# neither it is empty, as it is for a pull request opened without one.
+#
+# IT SAYS, IT NEVER STOPS THE PUSH. The release custodian's own pushes change
+# LOCKED files, and scripts/release/draft-revert-bad-commit.py plans a revert
+# as a bare `bash scripts/agent-push.sh`: a revert during a cutover must not be
+# held here for a line GitHub lets the description add a minute later. So a
+# LOCKED finding is a loud warning with the hosted check's own words, and the
+# push goes on; GitHub's check stays the one that refuses. What stays hosted
+# too: the comparison with other OPEN pull requests. A check that cannot run
+# here says so and changes nothing.
+if [ -n "$MAIN_BASE" ] && [ -f "$TREE_TOP/ops/ownership.json" ] && [ -f "$SCRIPT_DIR/ci/ownership-check.mjs" ]; then
+  pr_paths=$(git diff --name-only -M "$MAIN_BASE" HEAD 2>/dev/null | paste -sd, -)
+  pr_body=
+  [ -n "$PR_BODY_FILE" ] && pr_body=$(cat "$PR_BODY_FILE")
+  if [ -n "$pr_paths" ]; then
+    ownership=$(cd "$TREE_TOP" && env -u GITHUB_TOKEN -u GH_TOKEN -u GITHUB_REPOSITORY -u PR_NUMBER -u PR_BODY \
+      -u PR_HEAD_SHA -u OWNERSHIP_COMMENT -u GITHUB_STEP_SUMMARY \
+      node "$SCRIPT_DIR/ci/ownership-check.mjs" --files "$pr_paths" --body "$pr_body" 2>&1)
+    ownership_rc=$?
+    locked=$(printf '%s\n' "$ownership" | sed -n 's/^::error title=Ownership map:://p')
+    if [ -n "$locked" ]; then
+      printf '%s\n' "$locked" | while IFS= read -r line; do say "WARNING: LOCKED: $line"; done
+      lanes=$(printf '%s\n' "$locked" | sed -n 's/.*does not declare Lane: \([a-z0-9-]*\).*/\1/p' | sort -u | paste -sd, -)
+      say "WARNING: GitHub's ownership check will refuse this pull request unless the description declares Lane: ${lanes:-<its lane>}. The push goes on."
+      say "  If this is that lane's own work, put that line in the description (and here: --body <file>). Otherwise take the locked file out of the branch and hand that change to its lane."
+      ownership_rc=0
+    fi
+    if [ "$ownership_rc" -ne 0 ]; then
+      say "WARNING: the ownership check could not run here (exit $ownership_rc); GitHub still runs it on the pull request."
+    else
+      printf '%s\n' "$ownership" | sed -n 's/^::warning title=Ownership map:://p' |
+        while IFS= read -r line; do say "ownership: $line"; done
+    fi
+  fi
+fi
+
+# Preview conservatively. Only CI decides which simulations can be omitted.
+owned node "$SCRIPT_DIR/ci/execution-preview.mjs" --push
 rc=$?
 if [ "$rc" -ne 0 ]; then
   say "FAILED: execution preview could not inspect this candidate ($rc)."
   exit "$rc"
 fi
 
-# A SATURATED MAC FAILS THE GATE ON TIMING, NOT CONTENT (2026-11-06). With a
-# 1-minute load of 60-140 on the 28-core Mac Studio (other sessions' suites),
-# the hook's shell tests missed their 3-second spawn budgets and a correct
-# push was refused after 25 minutes. Waiting for the load to fall below 1.5x
-# the core count costs minutes; a refused run costs the whole gate again. This
-# only delays the push: the hook and every check it runs are unchanged, and
-# after AGENT_PUSH_LOAD_WAIT_SECONDS (default 900, 0 disables) it pushes anyway.
-#
-# ONLY A HEAVY LOCAL STAGE IS WORTH WAITING FOR (Dan, 2026-11-19 12:54
-# Chicago: "EVEN SIMPLE CHANGES LIKE UI ARE GOING THROUGH A 7 LAYER
-# VERIFICATIONS"). The hook starts the engine project only for a push that
-# changes an engine, database or dependency-manifest path; every other push
-# runs static guards and a handful of directly related tests, so holding it
-# for up to fifteen minutes bought nothing. CA_HEAVY_PATHS is the same
-# expression the hook uses. A diff that cannot be read counts as heavy.
-CA_HEAVY_PATHS='^(server/|supabase/|package(-lock)?\.json$)'
-heavy_local_stage() {
-  local base changed
-  base=$(git merge-base HEAD "refs/remotes/$REMOTE/main" 2>/dev/null) || return 0
-  [ -n "$base" ] || return 0
-  changed=$(git diff --name-only "$base" HEAD 2>/dev/null) || return 0
-  # Strictly isolated non-engine/non-runtime diffs (non-SQL scripts/ops, non-PG
-  # tests/unit, non-policy docs, benchmark-only server/src/benchmark +
-  # server/src/scripts/horseLeagueCard.ts) run the fast exact-candidate local
-  # pre-push path and never need the heavy-job queue or 15-minute load wait.
-  # Any other path, or any selector error, fails closed to CA_HEAVY_PATHS below.
-  if [ -n "$changed" ] && [ -f "$SCRIPT_DIR/ci/prepush-fast-selector.mjs" ] && \
-    printf '%s\n' "$changed" | node "$SCRIPT_DIR/ci/prepush-fast-selector.mjs" --is-fast --stdin >/dev/null 2>&1; then
-    return 1
-  fi
-  printf '%s\n' "$changed" | grep -qE "$CA_HEAVY_PATHS"
-}
-# NO PUSH WAITS BEHIND A WIDTH-ONE LOCK (2026-12-25).
-#
-# WHAT BROKE. From 2026-11-26 this helper held the one clone push lock
-# (scripts/ops/push-lock.mjs) for the whole of git push, pre-push hook
-# included, so the 28-core Mac admitted ONE push at a time: 6 to 8 an hour,
-# against about 17 an hour arriving. On 2026-12-25 at 1:25 PM Chicago 18
-# pushes stood in that line, its head had waited 66 minutes, and pushes were
-# refused at the 3600 s budget (exit 4). A one-file client change waited
-# behind engine suites, and the four heavy-queue slots below never ran four
-# pushes, because the narrower mechanism always won.
-#
-# WHAT THE LOCK PROTECTED. Only CPU. git push from two worktrees of one clone
-# is safe (the fetch above has always run outside the lock), the hook keeps
-# its scratch in a folder of its own per run, and nothing in it binds a fixed
-# port or a shared database. The lock was first the lanes' answer to "two
-# heavy gates at once fail on timing"; the heavy-job queue (2026-11-19) is
-# the machine's answer to the same question, with a width that fits it.
-#
-# THE RULE NOW. This helper takes no lock.
-#   - The PLO core gate is still asked first, on the Mac, for every push to
-#     GitHub, and still fails closed: running, or an inbox that cannot be
-#     read, is busy. It is waited for (bounded, one line a minute) up to
-#     AGENT_PUSH_LOCK_WAIT_SECONDS (default 3600), then nothing is pushed
-#     (exit 4). `push-lock.mjs wait-gate` takes no lock and enters no line.
-#   - A HEAVY push (heavy_local_stage above) takes one slot in the host-wide
-#     heavy-job queue (scripts/lib/heavy-queue.sh: slots = cores / 7, FIFO,
-#     load ceiling, memory guard, dead and hung tickets reaped) and holds it
-#     through git push, so the hook under it runs inside this slot.
-#   - A LIGHT push takes one slot in the light line of the same library
-#     (slots = cores / 4, FIFO, the same reaping; no load ceiling). The two
-#     lines never read each other's tickets: a light push never waits for a
-#     heavy one. If the hook finds it must run a full suite after all, the
-#     hook takes its own heavy slot, as it does for a plain git push.
-# A worktree that has not merged this change still runs its own older copy
-# of this helper, which takes the lock; its heavy pushes hold a ticket in the
-# same heavy queue (admitted as the lock holder), so they are still counted
-# against the slots here. Nothing else needs the two kept apart.
-# Only a push to GitHub asks the gate or takes a light slot: a push to a
-# local fixture remote (the tests' bare repositories) must not stand in the
-# Mac's lines beside live lanes.
-# Pinned by tests/a-light-push-never-waits-for-a-heavy-one.law.test.ts; the
-# record of the backlog is docs/ops/push-gate-width.md.
-PUSH_TO_GITHUB=0
-push_remote_url=$(git config --get "remote.$REMOTE.pushurl" 2>/dev/null || git config --get "remote.$REMOTE.url" 2>/dev/null || true)
-case "$push_remote_url" in
-  *github.com[:/]*)
-    PUSH_TO_GITHUB=1
-    if [ "$(uname -s)" = Darwin ]; then
-      CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"
-      if [ ! -f "$PUSH_LOCK_JS" ] || [ ! -f "$CORE_GATE_SCRIPT" ]; then
-        say "REFUSED: scripts/ops/push-lock.mjs or scripts/ops/core-gate-running.py is missing, so the PLO core gate cannot be confirmed clear; nothing was pushed. Merge origin/main into this branch."
-        exit 4
-      fi
-      owned node "$PUSH_LOCK_JS" wait-gate --gate-script "$CORE_GATE_SCRIPT" \
-        --wait-seconds "${AGENT_PUSH_LOCK_WAIT_SECONDS:-3600}" \
-        --poll-seconds "${AGENT_PUSH_GATE_POLL_SECONDS:-10}"
-      rc=$?
-      if [ "$rc" -ne 0 ]; then
-        say "REFUSED: the PLO core gate was not confirmed clear for this push (push-lock.mjs wait-gate exit $rc); nothing was pushed."
-        exit 4
-      fi
-    fi
-    ;;
-esac
-
-# The lines exist on the Mac; CA_HEAVY_QUEUE_DIR (tests) turns them on elsewhere.
-PUSH_QUEUES=0
-if [ "$(uname -s)" = Darwin ] || [ -n "${CA_HEAVY_QUEUE_DIR:-}" ]; then PUSH_QUEUES=1; fi
+# A PUSH WAITS FOR NOTHING (2026-12-27, owner order). This helper used to wait up
+# to an hour for another lane's gate, then for a slot in one of two lines, then up
+# to 15 minutes for the Mac's load to fall. All of it existed because the hook ran
+# test suites. The hook runs none now, so there is nothing to take turns for.
+# Law: tests/a-push-runs-no-tests.law.test.ts.
 PUSH_CLASS=light
-if [ "$PUSH_QUEUES" = 1 ] && heavy_local_stage; then PUSH_CLASS=heavy; fi
-
-if [ "$PUSH_QUEUES" = 1 ] && [ "$PUSH_CLASS" = light ]; then
-  say "not waiting on the Mac's load or for a heavy slot: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
-  if [ "$PUSH_TO_GITHUB" = 1 ]; then
-    if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
-      HQ_OWNER_PID=$MAIN_PID HQ_CLASS=light hq_acquire "agent-push $BRANCH" || true
-    else
-      say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the light line (no check is skipped)."
-    fi
-  fi
-elif [ "$PUSH_QUEUES" = 1 ]; then
-  # THE HOST-WIDE HEAVY-JOB QUEUE (Dan, 2026-11-19 17:26 Chicago). Load alone
-  # could not stop dozens of agents from starting their gates in the same
-  # minute: each saw the load fall, and all of them started. A heavy push now
-  # first takes a FIFO slot in the machine's queue (scripts/lib/heavy-queue.sh,
-  # slots = cores / 7) and holds it through git push, so the pre-push hook
-  # under it runs inside this slot and never takes a second one
-  # (HQ_HELD_TICKET). The load wait below still runs after admission, for
-  # load the queue does not see. A broken queue warns and changes nothing.
-  # Check the line: bash scripts/heavy-queue.sh status
-  if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
-    HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH" || true
-  else
-    say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
-  fi
-  cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)
-  # Cap local Vitest workers to this heavy-queue slot's CPU share when the
-  # caller did not set VITEST_MAX_THREADS explicitly (concurrent heavy jobs
-  # spawning uncapped workers drove load >40 and timed out spawnSync tests).
-  if [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
-    hq_slots=$(( cores / 7 ))
-    [ "$hq_slots" -ge 1 ] || hq_slots=1
-    per_slot=$(( cores / hq_slots ))
-    [ "$per_slot" -ge 2 ] || per_slot=2
-    [ "$per_slot" -le 6 ] || per_slot=6
-    export VITEST_MAX_THREADS="$per_slot"
-    say "capping local Vitest workers to VITEST_MAX_THREADS=$VITEST_MAX_THREADS for this heavy-queue slot ($cores cores / $hq_slots slots)"
-  fi
-  budget=${AGENT_PUSH_LOAD_WAIT_SECONDS:-900}
-  waited=0
-  while [ "$cores" -gt 0 ] && [ "$waited" -lt "$budget" ]; do
-    load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print int($2) }')
-    [ -n "$load" ] && [ "$load" -lt $(( cores * 3 / 2 )) ] && break
-    [ "$waited" -eq 0 ] && say "waiting for the Mac's load ($load on $cores cores) to fall below $(( cores * 3 / 2 )) before running the gate (up to ${budget}s)"
-    owned sleep 15
-    waited=$(( waited + 15 ))
-  done
-fi
-
-say "pushing $BRANCH ($HEAD_SHA) to $REMOTE; the pre-push hook can take minutes"
+PUSH_ADMITTED=$(date +%s)
+say "pushing $BRANCH ($HEAD_SHA) to $REMOTE"
 PHASE=push
 owned "${REMOTE_GIT[@]}" push -u "$REMOTE" "refs/heads/$BRANCH:refs/heads/$BRANCH"
 rc=$?
@@ -784,6 +720,7 @@ if [ "$rc" -ne 0 ]; then
   else
     say "FAILED: git push exited $rc."
   fi
+  push_time failed
   exit "$rc"
 fi
 
@@ -801,6 +738,7 @@ if [ "$REMOTE_SHA" != "$HEAD_SHA" ]; then
   exit 3
 fi
 
+push_time landed
 say "VERIFIED: $REMOTE refs/heads/$BRANCH = $HEAD_SHA"
 if [ -f "$SCRIPT_DIR/ci/pr-metadata-advisory.mjs" ] && command -v node >/dev/null 2>&1; then
   node "$SCRIPT_DIR/ci/pr-metadata-advisory.mjs" "$REMOTE/main" || true

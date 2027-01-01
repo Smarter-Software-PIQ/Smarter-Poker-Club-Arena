@@ -130,11 +130,11 @@ export function StatsExport({ clubId, isOpen, onClose }: StatsExportProps) {
 
     const ids = [...new Set((members || []).map((m: any) => m.user_id).filter(Boolean))];
     const nameMap: Record<string, string> = {};
-    if (ids.length > 0) {
+    for (let start = 0; start < ids.length; start += 100) {
       const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}`)
-        .in('id', ids);
+        .in('id', ids.slice(start, start + 100));
       if (profilesError) {
         reportError(profilesError, 'StatsExport.member_profiles_fetch_error');
         throw profilesError;
@@ -144,18 +144,20 @@ export function StatsExport({ clubId, isOpen, onClose }: StatsExportProps) {
       });
     }
 
-    return (members || []).map((m: any) => ({
-      player: nameMap[m.user_id] || (m.user_id || '').slice(0, 8),
-      role: m.role || 'member',
-      status: m.status || '',
-      joined_at: m.joined_at || '',
-      hands_played: m.hands_played ?? 0,
-      sessions_played: m.sessions_played ?? 0,
-      total_rake_paid: m.total_rake_paid ?? 0,
-      chips_won: m.chips_won ?? 0,
-      chips_lost: m.chips_lost ?? 0,
-      biggest_pot: m.biggest_pot ?? 0,
-    }));
+    return members
+      .filter((m) => nameMap[m.user_id])
+      .map((m: any) => ({
+        player: nameMap[m.user_id],
+        role: m.role || 'member',
+        status: m.status || '',
+        joined_at: m.joined_at || '',
+        hands_played: m.hands_played ?? 0,
+        sessions_played: m.sessions_played ?? 0,
+        total_rake_paid: m.total_rake_paid ?? 0,
+        chips_won: m.chips_won ?? 0,
+        chips_lost: m.chips_lost ?? 0,
+        biggest_pot: m.biggest_pot ?? 0,
+      }));
   };
 
   /**

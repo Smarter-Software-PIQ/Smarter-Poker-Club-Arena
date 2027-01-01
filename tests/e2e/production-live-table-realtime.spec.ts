@@ -30,6 +30,7 @@ import {
   installMobileAwardJournal,
   certifyMobileAwardJournal,
 } from './support/mobileLiveTableLayout';
+import { confirmedCashClosure } from './support/cashObservationClosure';
 import { TOO_FEW_SEATED, cashTableThinned } from './support/cashTableThinned';
 import {
   devices,
@@ -118,7 +119,10 @@ import {
 } from '../../scripts/ci/cutover-spectator-admission.mjs';
 import {
   classifyCutoverPollState,
+  keepAnOpenTable,
+  refreshIdleSpectator,
   keptServingNotObservedRecord,
+  spectatorMayChooseAgain,
   type CutoverHealthSnapshot,
 } from './support/cutoverSpectatorEarlyExit';
 import { admitMttReplacementBudget, MTT_MAX_SUBJECT_MS } from './support/mttSubjectBudget';
@@ -146,6 +150,7 @@ import {
   type EngineHudLevel,
 } from './support/engineHudLevelWitness';
 import { lobbyTabLabel } from './support/lobbyGameTabs';
+import { handsTheTableOwes } from './support/publicHandOwnership';
 
 async function expectNoOpponentHud(page: Page): Promise<void> {
   await expect(
@@ -2472,7 +2477,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
          not a red that reads like a production defect (CLAUDE.md 10.86). */
       const admit = (health: unknown) =>
         classifySpectatorAdmission(health, { target, predecessor: EXPECTED_ENGINE_SHA });
-      const notObserved = async (reason: string, health: unknown): Promise<void> => {
+      const notObserved = async (reason: string, health: unknown, why = 'late'): Promise<void> => {
         const record = notObservedRecord({
           runId: `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`,
           target,
@@ -2482,7 +2487,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         });
         writeFileSync(SPECTATOR_NOT_OBSERVED_FILE, JSON.stringify(record));
         const description = await recordNonVerdict(testInfo, {
-          title: 'NOT OBSERVED (late)',
+          title: `NOT OBSERVED (${why})`,
           detail: `${reason}. Spectator continuity for this release is unverified; no witness was written`,
           evidence: record,
           tag: 'cutover-spectator-not-observed',
@@ -2566,19 +2571,73 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         expect(before.instanceId).toMatch(/^[1-9][0-9]*-[0-9a-f]{8}$/);
         return { tableId, initial, before, armedPhase: admission.phase, armedAt: Date.now() };
       };
-      let armed: Awaited<ReturnType<typeof arm>> = null;
-      try {
-        armed = await arm();
-      } catch (error) {
-        // The freeze can begin while the table is still opening. Only a fresh
-        // read that itself says "late" reclassifies; anything else stays red.
-        const now = await identity().catch(() => null);
-        const verdict = now ? admit(now) : null;
-        if (verdict?.outcome !== SPECTATOR_NOT_OBSERVED_LATE) throw error;
-        late = {
-          reason: `${verdict.reason} (while opening: ${error instanceof Error ? error.message.split('\n')[0] : String(error)})`,
-          health: now,
-        };
+      let armed = null as Awaited<ReturnType<typeof arm>>;
+      const openTable = async () => {
+        try {
+          armed = await arm();
+        } catch (error) {
+          // The freeze can begin while the table is still opening. Only a fresh
+          // read that itself says "late" reclassifies; anything else stays red.
+          armed = null;
+          const now = await identity().catch(() => null);
+          const verdict = now ? admit(now) : null;
+          if (verdict?.outcome !== SPECTATOR_NOT_OBSERVED_LATE) throw error;
+          late = {
+            reason: `${verdict.reason} (while opening: ${error instanceof Error ? error.message.split('\n')[0] : String(error)})`,
+            health: now,
+          };
+        }
+      };
+      const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      /* A CASH TABLE CAN CLOSE WHILE THE SPECTATOR WAITS (2026-12-26). It attaches
+         about 25 minutes before the swap, and fn_cash_hourly_table_close retires
+         Horse-only tables all day. In 5 of 16 releases it sat on a table that had
+         closed and then reported 45 seconds of silence as a broken engine. Only a
+         row that says closed counts; an unreadable one is an open table. */
+      const tableClosed = async (id: string) => {
+        const row = await db.from('tables').select('status').eq('id', id).maybeSingle();
+        return !row.error && row.data?.status === 'closed';
+      };
+      await openTable();
+      if (armed) {
+        // While the predecessor still deals, a table that closed is swapped for an open one.
+        await keepAnOpenTable({
+          tableId: () => armed?.tableId ?? null,
+          stillWaiting: async () => {
+            const health = await identity().catch(() => null);
+            if (!health) return true;
+            if (!spectatorMayChooseAgain(health, EXPECTED_ENGINE_SHA)) return false;
+            const current = armed;
+            if (current && health.instanceId === current.before.instanceId) {
+              const refreshed = await refreshIdleSpectator({
+                journal,
+                state: current,
+                identity,
+                verify: async () => {
+                  expect(await subject()).toBe(fixture.id);
+                  expect(new URL(page.url()).pathname.endsWith(`/table/${current.tableId}`)).toBe(
+                    true
+                  );
+                },
+              });
+              if (refreshed) {
+                console.info(
+                  'Verified idle spectator transport change',
+                  current.initial.socketId,
+                  refreshed.initial.socketId
+                );
+                armed = { ...current, ...refreshed };
+              }
+            }
+            return true;
+          },
+          tableClosed,
+          reopen: openTable,
+          pause: () => page.waitForTimeout(5000),
+          deadline: Date.now() + 39 * 60_000,
+        });
       }
       if (!armed) {
         const arrivedLate = late as { reason: string; health: unknown } | null;
@@ -2650,13 +2709,24 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       expect(after.instanceId).not.toBe(before.instanceId);
       await expect.poll(() => journal.areTransportsClosed([initial.socketId])).toBe(true);
       const since = Date.now();
-      const cycle = await journal.waitForCausalHandCycle(
-        tableId,
-        since,
-        240_000,
-        MAX_GAMEPLAY_SILENCE_MS,
-        'No natural post-replacement hand boundary'
-      );
+      let cycle: Awaited<ReturnType<typeof journal.waitForCausalHandCycle>>;
+      try {
+        cycle = await journal.waitForCausalHandCycle(
+          tableId,
+          since,
+          240_000,
+          MAX_GAMEPLAY_SILENCE_MS,
+          'No natural post-replacement hand boundary'
+        );
+      } catch (error) {
+        if (!(await tableClosed(tableId))) throw error;
+        await notObserved(
+          `the watched cash table ${tableId} closed during or after the break, so it had no next hand to show`,
+          after,
+          'table closed'
+        );
+        return;
+      }
       const [socket] = journal.transportIdsOpenAt(Date.now());
       expect(journal.openTransportCount()).toBe(1);
       expect(socket).not.toBe(initial.socketId);
@@ -2677,9 +2747,6 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       expect(await subject()).toBe(fixture.id);
       expect(mutations).toEqual([]);
       expect(journal.matchingFrames({ direction: 'sent', tableId, type: 'ACTION' })).toEqual([]);
-      const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
       const hand = await db
         .from('hand_history')
         .select('created_at')
@@ -3153,12 +3220,41 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
     testInfo.setTimeout(testInfo.timeout + CAUSAL_HAND_TIMEOUT_MS);
     const caseStartedAt = Date.now();
     const observationDeadline = caseStartedAt + testInfo.timeout - CASH_CASE_TAIL_MS;
+    const closed = await observeCash(page, request, testInfo, observationDeadline);
+    if (!closed) return;
+    // One fresh spectator, from lobby discovery through both causal cycles.
+    // The original deadline applies even when the first table retires.
+    await page.close();
+    const replacement = await context.newPage();
+    try {
+      await observeCash(replacement, request, testInfo, observationDeadline, closed);
+    } finally {
+      await replacement.close();
+    }
+  });
+
+  async function observeCash(
+    page: Page,
+    request: APIRequestContext,
+    testInfo: TestInfo,
+    observationDeadline: number,
+    previous?: string
+  ): Promise<string | void> {
+    const context = page.context();
+    let retired = false;
     const journal = new EngineSocketJournal(page);
     const walletRequests = observeTableWalletRequests(page);
     try {
       const selected = await nonVerdictWhenProductionLacks(testInfo, () =>
         selectOccupiedRunningCashTables(page, request)
       );
+      if (previous) {
+        selected.tables = selected.tables.filter(({ candidate }) => candidate.id !== previous);
+        expect(
+          selected.tables.length,
+          'No fresh cash table after verified closure'
+        ).toBeGreaterThan(0);
+      }
       // Keep the exact table identities even when the next-hand proof times out.
       await testInfo.attach('cash-selected-before-progress', {
         body: Buffer.from(
@@ -3246,6 +3342,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         'string'
       );
       const publicStatsStartedAt = Date.now();
+      let tableOpenAt = Number.POSITIVE_INFINITY;
       const banner = page.getByTestId('table-connection-banner');
       let tableId = candidate.id;
       const boardIntervals: NaturalBoardRevealInterval[] = [];
@@ -3293,10 +3390,17 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
             until: horseUntil,
             ...evidence,
           });
-          writeFileSync(
-            testInfo.outputPath('mobile-live-table-horse-seat-continuity.json'),
-            horseJournal
-          );
+          if (!retired) {
+            writeFileSync(
+              testInfo.outputPath('mobile-live-table-horse-seat-continuity.json'),
+              horseJournal
+            );
+          } else {
+            writeFileSync(
+              testInfo.outputPath('mobile-live-table-retired-horse-seat-continuity.json'),
+              horseJournal
+            );
+          }
           await testInfo.attach('horse-seat-continuity', {
             body: horseJournal,
             contentType: 'application/json',
@@ -3363,6 +3467,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
             await expect(page.locator('.table-page'), 'the table route never mounted').toBeVisible({
               timeout: 20_000,
             });
+            tableOpenAt = Date.now();
             await expect(
               page.locator('.table-surface'),
               'the live felt never rendered'
@@ -3435,17 +3540,51 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           window.dispatchEvent(event);
         }, preloadFaultUrl);
         const initialProgressStartedAt = Date.now();
-        const initialCycle = await whileConnectionBannerStaysHidden(
-          page,
-          journal.waitForCausalHandCycle(
+        let initialCycle: CausalHandCycle;
+        try {
+          initialCycle = await whileConnectionBannerStaysHidden(
+            page,
+            journal.waitForCausalHandCycle(
+              tableId,
+              initialProgressStartedAt,
+              remainingObservationMs(observationDeadline),
+              MAX_GAMEPLAY_SILENCE_MS,
+              'the connected table did not progress through a hand and automatically start the next'
+            ),
+            'live gameplay before the outage'
+          );
+        } catch (error) {
+          if (previous || observationDeadline - Date.now() < 2 * CAUSAL_HAND_TIMEOUT_MS)
+            throw error;
+          const last = journal.gameplayEventFacts(tableId, initialProgressStartedAt).at(-1);
+          const departures = journal.countReceivedEvents(
             tableId,
-            initialProgressStartedAt,
-            remainingObservationMs(observationDeadline),
-            MAX_GAMEPLAY_SILENCE_MS,
-            'the connected table did not progress through a hand and automatically start the next'
-          ),
-          'live gameplay before the outage'
-        );
+            'seat_left',
+            last?.at ?? Date.now()
+          );
+          const closed = await confirmedCashClosure(error, last, departures, async () => {
+            const db = createClient(
+              process.env.SUPABASE_URL!,
+              process.env.SUPABASE_SERVICE_ROLE_KEY!,
+              {
+                auth: { persistSession: false, autoRefreshToken: false },
+              }
+            );
+            const row = await db
+              .from('tables')
+              .select('status,current_players,updated_at')
+              .eq('id', tableId)
+              .maybeSingle();
+            return row.error ? null : row.data;
+          });
+          if (!closed) throw error;
+          retired = true;
+          await testInfo.attach('cash-closed-before-outage', {
+            body: JSON.stringify({ tableId, hand: last?.handNumber, departures }),
+            contentType: 'application/json',
+          });
+          return tableId;
+        }
         expect(
           await originalTable!.evaluate((table) => table === document.querySelector('.table-page')),
           'a background CSS failure replaced the live mobile table'
@@ -3582,23 +3721,20 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           await certifyMobileLiveTableLayout(page, testInfo, { requireAvatarGrowth: true });
           // The two existing natural hand cycles are the source of these events.
           // Never synthesize a frame, buy in, seat, or render an opponent HUD.
-          const baselineReceipts = new Set<string>(statsBefore.cache?.receipts ?? []);
-          const observedPublicHands = () => {
-            const hands = new Map<
-              string,
-              {
-                hand_id: string;
-                public_stats_version: number;
-                players: Array<{
-                  user_id: string;
-                  vpip: boolean;
-                  pfr: boolean;
-                  won: boolean;
-                  aggressive_actions?: number;
-                  call_actions?: number;
-                }>;
-              }
-            >();
+          type PublicHand = {
+            hand_id: string;
+            public_stats_version: number;
+            players: Array<{
+              user_id: string;
+              vpip: boolean;
+              pfr: boolean;
+              won: boolean;
+              aggressive_actions?: number;
+              call_actions?: number;
+            }>;
+          };
+          const observedPublicHands = (receiptsNow: string[]) => {
+            const landed: Array<{ at: number; receipt: string; summary: PublicHand }> = [];
             let natural = 0;
             for (const frame of journal.matchingFrames({
               direction: 'received',
@@ -3612,24 +3748,32 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
               expect(typeof payload?.hand_id).toBe('string');
               expect(Array.isArray(payload?.players)).toBe(true);
               if (payload?.replayed !== true) natural++;
-              const summary = payload as unknown as ReturnType<typeof hands.get>;
+              const summary = payload as unknown as PublicHand | undefined;
               if (!summary) throw new Error('Missing committed public summary');
               const receipt = JSON.stringify([
                 JSON.stringify([statsBefore.observer, 'cash']),
                 summary.hand_id,
               ]);
-              if (!baselineReceipts.has(receipt)) hands.set(summary.hand_id, summary);
+              landed.push({ at: frame.at, receipt, summary });
             }
-            return { hands, natural };
+            const owed = handsTheTableOwes(landed, {
+              tableOpenAt,
+              before: statsBefore.cache?.receipts ?? [],
+              now: receiptsNow,
+            });
+            return {
+              hands: new Map(owed.map(({ summary }) => [summary.hand_id, summary])),
+              natural,
+            };
           };
           const assertPublicStatsCache = async () => {
-            const { hands, natural } = observedPublicHands();
+            const current = await readPublicStatsCache();
+            const { hands, natural } = observedPublicHands(current.cache?.receipts ?? []);
             expect(
               natural,
               'no natural committed public stats event reached this spectator'
             ).toBeGreaterThan(0);
             expect(hands.size, 'no new hand observation was available').toBeGreaterThan(0);
-            const current = await readPublicStatsCache();
             expect(current.observer).toBe(statsBefore.observer);
             expect(current.cache?.version).toBe(3);
             const expected = new Map<string, Record<string, number>>();
@@ -3730,9 +3874,9 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       } finally {
         await stopBoardInterval();
         const boardEvidence = naturalBoardRevealIntervalsEvidence(boardIntervals, tableId);
-        const boardEvidencePath = testInfo.outputPath(
-          'mobile-live-table-natural-board-reveal.json'
-        );
+        const boardEvidencePath = retired
+          ? testInfo.outputPath('mobile-live-table-retired-natural-board-reveal.json')
+          : testInfo.outputPath('mobile-live-table-natural-board-reveal.json');
         writeFileSync(boardEvidencePath, JSON.stringify(boardEvidence, null, 2));
         await testInfo.attach('natural-board-reveal-paint-opportunities', {
           path: boardEvidencePath,
@@ -3765,7 +3909,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         'wallet request actor evidence was unreadable or malformed'
       ).toBe(0);
     }
-  });
+  }
 
   // Explicit natural starts can be farther apart than the entire admission
   // allowance. Use the required phone and cash cases between them. Leave

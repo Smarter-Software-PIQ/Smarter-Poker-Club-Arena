@@ -75,4 +75,18 @@ describe('withStepBudget', () => {
     await e.withStepBudget('load_seats', 5_000, Promise.resolve(null));
     expect(e.msSinceLoopPhase()).toBeLessThan(1_000);
   });
+
+  it('a step that never gets through is alive for the reaper and stopped for the stall watch', () => {
+    const e = engine();
+    const start = Date.now();
+    e.lastProgressAtMs = start;
+    for (let n = 1; n <= 6; n++) {
+      vi.mocked(Date.now).mockReturnValue(start + n * 20_000);
+      e.noteBlockedStep();
+      expect(e.msSinceProgress()).toBe(0);
+    }
+    expect(e.msInABlockedStep()).toBe(120_000);
+    e.markProgress();
+    expect(e.msInABlockedStep()).toBe(0);
+  });
 });

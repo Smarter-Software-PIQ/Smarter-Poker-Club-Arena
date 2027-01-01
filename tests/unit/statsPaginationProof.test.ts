@@ -8,6 +8,7 @@ import {
   readStatsClientPin,
   STATS_PAGINATION_TITLE,
 } from '../../scripts/ci/stats-pagination-proof.mjs';
+import { checkedOutOnce } from '../support/checkoutTwice';
 
 const sha = 'a'.repeat(40);
 const urls = [
@@ -280,8 +281,8 @@ describe('closed exact published Stats pagination proof', () => {
     expect(() => verify(report(), pin(), pin(), { verified: false })).toThrow();
   });
   it('wires one bounded zero-retry case with isolated setup and actual always-cleanup', () => {
-    const workflow = parse(
-      readFileSync(resolve(__dirname, '../../.github/workflows/post-deploy-e2e.yml'), 'utf8')
+    const workflow = checkedOutOnce(
+      parse(readFileSync(resolve(__dirname, '../../.github/workflows/post-deploy-e2e.yml'), 'utf8'))
     );
     const job = workflow.jobs['stats-pagination-proof'];
     expect(workflow.on.repository_dispatch.types).toContain('run-stats-pagination-proof');
@@ -289,7 +290,7 @@ describe('closed exact published Stats pagination proof', () => {
       "always() && !cancelled() && needs.certification-cleanup-safety.result == 'success' && github.event_name == 'repository_dispatch' && github.event.action == 'run-stats-pagination-proof' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
     );
     expect(workflow.jobs['publication-gate'].if).toBe(
-      "(github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))"
+      "(!cancelled() && needs.empty-publisher.outputs.empty != 'true') && (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))"
     );
     expect(workflow.jobs['production-e2e'].concurrency).toEqual({
       group:

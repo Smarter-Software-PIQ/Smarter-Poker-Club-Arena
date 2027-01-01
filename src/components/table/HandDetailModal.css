@@ -80,6 +80,7 @@
      the viewport. Its type and its plates are sized in cqw off this box, so
      on a wide screen the column stays a readable 560px, centred on an opaque
      overlay, instead of scaling the type to the width of a monitor. */
+  box-sizing: border-box;
   width: min(560px, 100%);
   height: 100vh;
   height: 100dvh;
@@ -181,17 +182,18 @@
 /* ── When, at what stakes, in what game ───────────────────────────────── */
 
 .hdm-subheader {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 1.2cqw 3cqw;
+  gap: 4px 12px;
   align-items: baseline;
   justify-content: space-between;
-  padding: 0 0.5cqw 2cqw;
+  padding: 0 2px 4px;
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.7cqw;
+  font-size: clamp(13px, 3.6cqw, 16px);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
 }
 
@@ -304,15 +306,15 @@
 
 .hdm-section-head {
   display: flex;
-  gap: 3cqw;
+  gap: 12px;
   align-items: baseline;
   justify-content: space-between;
-  padding: 2.4cqw 0.5cqw 1cqw;
+  padding: 8px 2px 4px;
   color: #45adff;
   -webkit-text-fill-color: #45adff;
-  font-size: 2.7cqw;
+  font-size: clamp(14px, 3.8cqw, 17px);
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   text-transform: none;
   text-shadow:
     0 0 0.9cqw rgb(49 168 255 / 70%),
@@ -322,9 +324,9 @@
 .hdm-section-count {
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.4cqw;
+  font-size: clamp(13px, 3.4cqw, 15px);
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
   white-space: nowrap;
 }
@@ -349,9 +351,9 @@
 .hdm-potline__label {
   color: #45adff;
   -webkit-text-fill-color: #45adff;
-  font-size: 2.7cqw;
+  font-size: clamp(14px, 3.8cqw, 17px);
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   text-transform: none;
   text-shadow:
     0 0 0.9cqw rgb(49 168 255 / 70%),
@@ -361,11 +363,11 @@
 .hdm-potline__pots {
   display: flex;
   flex-wrap: wrap;
-  gap: 1cqw 2.4cqw;
+  gap: 4px 10px;
   margin-right: auto;
   color: #e4e7ec;
   -webkit-text-fill-color: #e4e7ec;
-  font-size: 3.4cqw;
+  font-size: clamp(16px, 4.4cqw, 20px);
   font-weight: 800;
   font-variant-numeric: tabular-nums lining-nums;
   text-shadow:
@@ -377,9 +379,9 @@
 .hdm-potline__drop {
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.6cqw;
+  font-size: clamp(13px, 3.4cqw, 16px);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
   white-space: nowrap;
 }
@@ -408,9 +410,9 @@
   min-width: 14cqw;
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.4cqw;
+  font-size: clamp(13px, 3.4cqw, 15px);
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: none;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
   white-space: nowrap;
@@ -419,7 +421,7 @@
 .hdm-board__cards {
   display: flex;
   flex-wrap: wrap;
-  gap: 1cqw;
+  gap: 6px;
   align-items: center;
 }
 
@@ -439,7 +441,7 @@
   width: 100%;
   min-height: 44px;
   margin: 0;
-  padding: 2cqw 0.5cqw;
+  padding: 8px 2px;
   border: 0 !important;
   border-top: 1px solid #000 !important;
   border-radius: 0 !important;
@@ -449,9 +451,9 @@
   color: #86daff;
   -webkit-text-fill-color: #86daff;
   font-family: inherit;
-  font-size: 3.1cqw;
+  font-size: clamp(14px, 3.8cqw, 17px);
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: none;
   text-shadow:
     0 0 1cqw rgb(134 218 255 / 70%),
@@ -501,12 +503,12 @@
 .hdm-sd__name {
   display: flex;
   flex-wrap: wrap;
-  gap: 1.6cqw;
+  gap: 6px;
   align-items: baseline;
   min-width: 0;
   color: #e4e7ec;
   -webkit-text-fill-color: #e4e7ec;
-  font-size: 3.3cqw;
+  font-size: clamp(16px, 4.4cqw, 20px);
   font-weight: 800;
   text-shadow:
     0 -0.12cqw 0 rgb(255 255 255 / 45%),
@@ -525,18 +527,18 @@
 .hdm-sd__pos {
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.4cqw;
+  font-size: clamp(13px, 3.4cqw, 15px);
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: none;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
 }
 
 /* A tag is a lit word, never a pill. */
 .hdm-tag {
-  font-size: 2.2cqw;
+  font-size: clamp(12px, 3.1cqw, 14px);
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: none;
   white-space: nowrap;
 }
@@ -583,9 +585,9 @@
 .hdm-sd__handname {
   color: #e4e7ec;
   -webkit-text-fill-color: #e4e7ec;
-  font-size: 2.9cqw;
+  font-size: clamp(14px, 3.8cqw, 17px);
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: none;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
 }
@@ -616,7 +618,7 @@
 .hdm-sd__collected {
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.4cqw;
+  font-size: clamp(13px, 3.4cqw, 15px);
   font-weight: 700;
   font-variant-numeric: tabular-nums lining-nums;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
@@ -626,7 +628,7 @@
 .hdm-sd__net {
   color: #e4e7ec;
   -webkit-text-fill-color: #e4e7ec;
-  font-size: 3.4cqw;
+  font-size: clamp(16px, 4.4cqw, 20px);
   font-weight: 800;
   font-variant-numeric: tabular-nums lining-nums;
   text-shadow:
@@ -663,9 +665,9 @@
 .hdm-sd__pot {
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
-  font-size: 2.3cqw;
+  font-size: clamp(12px, 3.2cqw, 14px);
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: none;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
   white-space: nowrap;
@@ -680,12 +682,12 @@
 }
 
 .hdm-rake-share__title {
-  padding: 2.4cqw 0.5cqw 1cqw;
+  padding: 8px 2px 4px;
   color: #45adff;
   -webkit-text-fill-color: #45adff;
-  font-size: 2.7cqw;
+  font-size: clamp(14px, 3.8cqw, 17px);
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   text-transform: none;
   text-shadow:
     0 0 0.9cqw rgb(49 168 255 / 70%),
@@ -700,15 +702,15 @@
 .hdm-rake-share__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3cqw;
+  gap: 12px;
   align-items: baseline;
-  padding: 1.8cqw 0.5cqw;
+  padding: 7px 2px;
   border-top: 1px solid #000;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
   color: #9aa5b3;
   -webkit-text-fill-color: #9aa5b3;
   font:
-    500 2.9cqw/1.4 Inter,
+    500 clamp(13.5px, 3.6cqw, 16px)/1.4 Inter,
     system-ui,
     sans-serif;
   text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
@@ -717,7 +719,7 @@
 .hdm-rake-share__row strong {
   color: #e4e7ec;
   -webkit-text-fill-color: #e4e7ec;
-  font-size: 3.1cqw;
+  font-size: clamp(14.5px, 3.9cqw, 17px);
   font-weight: 800;
   font-variant-numeric: tabular-nums lining-nums;
   text-align: right;
@@ -813,11 +815,12 @@
 /* ── Paging through the table's hands ─────────────────────────────────── */
 
 .hdm-nav {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 2cqw;
+  gap: 8px;
   align-items: center;
-  padding: 1.6cqw 0.5cqw;
+  padding: 6px 2px;
   border-top: 1px solid #000;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
@@ -872,10 +875,10 @@
 .hdm-nav__label {
   color: #e4e7ec;
   -webkit-text-fill-color: #e4e7ec;
-  font-size: 2.7cqw;
+  font-size: clamp(14px, 3.8cqw, 17px);
   font-weight: 800;
   font-variant-numeric: tabular-nums lining-nums;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-shadow:
     0 -0.1cqw 0 rgb(255 255 255 / 40%),
     0 0.2cqw 0 #6d747c,
@@ -889,7 +892,7 @@
   appearance: none;
   width: 100%;
   min-width: 0;
-  height: 20px;
+  height: 44px;
   margin: 0;
   padding: 0 !important;
   border: 0 !important;
@@ -902,33 +905,36 @@
 }
 
 .hdm-nav__track input[type='range']::-webkit-slider-runnable-track {
-  height: 2px;
+  height: 4px;
   border-top: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
-  background: transparent;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%);
+  background: rgb(116 223 255 / 22%);
 }
 
 .hdm-nav__track input[type='range']::-moz-range-track {
-  height: 2px;
+  height: 4px;
   border-top: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
-  background: transparent;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%);
+  background: rgb(116 223 255 / 22%);
 }
 
 .hdm-nav__track input[type='range']::-webkit-slider-thumb {
   appearance: none;
-  width: 8px;
-  height: 16px;
-  margin-top: -8px;
-  border: 0;
+  width: 22px;
+  height: 28px;
+  margin-top: -12px;
+  border: 2px solid #b8ecff;
+  border-radius: 4px;
   background: #45adff;
 }
 
 .hdm-nav__track input[type='range']::-moz-range-thumb {
-  width: 8px;
-  height: 16px;
-  border: 0;
-  border-radius: 0;
+  width: 22px;
+  height: 28px;
+  border: 2px solid #b8ecff;
+  border-radius: 4px;
   background: #45adff;
 }
 
@@ -940,9 +946,11 @@
 /* ── The two views: engraved words on the glass, not a pill bar ───────── */
 
 .hdm-tabs {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
+  gap: 6px;
 }
 
 .hdm-tab {
@@ -1012,7 +1020,7 @@
     width: 100vw;
     height: 100vh;
     height: 100dvh;
-    max-height: 100dvh;
+    max-height: 100%;
     /* THE FOOT PAYS THE BOTTOM INSET (2026-10-04 review pass). As a three
        quarter sheet this only ever met the bottom edge by its 12px gutter. Full
        screen, the Close and Replay plates are the last thing on the screen,
@@ -1034,6 +1042,16 @@
   }
 }
 
+/* Inside a table slot, .hdm-overlay already starts directly below the top
+   action bar (which owns env(safe-area-inset-top)), so use a compact top pad
+   instead of double-paying the notch inset (Dan 2027-01-01). Specificity (0,2,0)
+   beats the (0,1,0) standalone floor below without changing standalone behavior
+   on HandHistoryPage. */
+.multi-table-page__table-slot .hdm-header {
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+
 /* THE APP-MODE FLOOR, LAST IN THE FILE.
    env(safe-area-inset-top) resolves to 0 in the installed app on some devices,
    which silently deletes the phone rule above and puts the top of the sheet
@@ -1046,24 +1064,26 @@
 }
 
 .hdm-actions {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1cqw;
-  padding: 2cqw 0;
+  gap: 6px;
+  padding: 6px 0 2px;
 }
 [role='dialog'] .hdm-actions > button {
   min-width: 0;
   min-height: 44px;
   aspect-ratio: 307 / 174;
   padding: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  background-image: url('/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/view-plate-10e21c24e5d6.png') !important;
+  border: 2px solid #a3b2be !important;
+  border-radius: 6px !important;
+  background: linear-gradient(155deg, #103a68, #051935 70%) !important;
   background-position: center !important;
   background-size: contain !important;
   background-repeat: no-repeat !important;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 2px 4px rgb(116 223 255 / 28%),
+    inset 0 -4px 6px #050607 !important;
   color: #e4e7ec !important;
   font:
     800 clamp(12px, 3cqw, 20px) 'Roboto Condensed',
@@ -1171,7 +1191,7 @@
   margin: 4px 0;
   color: #d1e8f9;
   font:
-    600 clamp(12px, 3cqw, 16px)/1.4 Inter,
+    600 clamp(14px, 3.8cqw, 17px)/1.4 Inter,
     sans-serif;
 }
 .hdm-yours .hdm-empty--inline {
@@ -1197,7 +1217,7 @@
   height: 44px;
   aspect-ratio: auto;
   background-size: 100% 100% !important;
-  font-size: clamp(12px, 2.6cqw, 15px);
+  font-size: clamp(14px, 3.8cqw, 17px);
 }
 .hdm-yours .hdm-sd__cards:empty {
   display: none;
@@ -1224,17 +1244,16 @@
   height: auto;
   aspect-ratio: auto;
   padding: 0 14px;
-  border: 1px solid #56d8ff !important;
-  border-top-color: #b3eaff !important;
+  border: 2px solid #a3b2be !important;
   border-radius: 6px !important;
   background: linear-gradient(180deg, #152639 0%, #06111e 65%) !important;
   background-image: linear-gradient(180deg, #152639 0%, #06111e 65%) !important;
   box-shadow:
     inset 0 1px 0 rgba(179, 234, 255, 0.28),
-    0 0 0 1px rgba(8, 124, 250, 0.35) !important;
+    inset 0 -4px 6px #050607 !important;
   color: #b3eaff !important;
   font:
-    700 clamp(12px, 2.8cqw, 14px) 'Rajdhani',
+    700 clamp(14px, 3.8cqw, 16px) 'Rajdhani',
     'Roboto Condensed',
     sans-serif;
   letter-spacing: 0.08em;
@@ -1262,8 +1281,33 @@
    private tag, the primary rake share and the playing-card glow print ice
    blue (they were gold; Dan 2026-10-17: yellow is not a schema colour).
    ═══════════════════════════════════════════════════════════════════════════ */
+/* Inside .multi-table-page__table-slot (which has contain: layout paint),
+   .hdm-overlay already starts directly below the top action bar. Adding
+   margin-top: var(--sp-tabbar-h) double-offset the console by ~100px and
+   pushed the bottom action row off the bottom of the screen (Dan 2027-01-01). */
 .hdm-console.sc--sd {
-  margin-top: var(--sp-tabbar-h, 0px);
+  margin-top: 0;
+}
+.hdm-console.sc--sd > .sc__body {
+  gap: 8px;
+  padding: 0 2px;
+}
+.hdm-console.sc--sd > .sc__foot:empty {
+  display: none;
+  height: 0;
+  padding: 0;
+}
+.hdm-console.sc--sd > .sc__body .hdm-tab {
+  font-size: clamp(15px, 4cqw, 17px);
+}
+.hdm-console.sc--sd > .sc__head .sc__title {
+  font-size: clamp(22px, 6cqw, 28px);
+}
+.hdm-console.sc--sd > .sc__head .sc__subtitle {
+  font-size: clamp(14px, 3.8cqw, 16px);
+}
+.hdm-console.sc--sd > .sc__head .sc__pill {
+  font-size: clamp(14px, 3.6cqw, 16px);
 }
 /* The hand-number pill stays on one line (2026-11-28). The painted head above
    pins `.hdm-console .sc__head .sc__pill` to `width: 26% !important` and
@@ -1275,12 +1319,186 @@
   flex: 0 1 auto;
   width: auto !important;
   height: auto !important;
-  min-width: 0;
+  min-width: 44px;
+  min-height: 44px;
   max-width: 46%;
   overflow: hidden;
   white-space: nowrap;
   overflow-wrap: normal;
   text-overflow: ellipsis;
+}
+
+/* ── Previous Hand enhancements (2027-01-01): filters, compact hero row,
+   PLO5/6 card row, inline board winners, utilities, quick tags, skeleton,
+   and landscape two-column layout. ─────────────────────────────────────── */
+.hdm-filters {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+.hdm-filters::-webkit-scrollbar {
+  display: none;
+}
+.hdm-filter-chip,
+.hdm-util-btn,
+.hdm-tag-chip {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid rgb(116 223 255 / 28%) !important;
+  border-radius: 6px !important;
+  background: linear-gradient(180deg, #102438 0%, #071320 80%) !important;
+  background-image: linear-gradient(180deg, #102438 0%, #071320 80%) !important;
+  box-shadow: none !important;
+  color: #cfe3f4 !important;
+  -webkit-text-fill-color: #cfe3f4;
+  font-family: 'Rajdhani', 'Roboto Condensed', Inter, system-ui, sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.hdm-filter-chip.is-active,
+.hdm-util-btn.is-active,
+.hdm-tag-chip.is-active {
+  border-color: #74dfff !important;
+  background: linear-gradient(180deg, #0b6ad6 0%, #04367e 80%) !important;
+  background-image: linear-gradient(180deg, #0b6ad6 0%, #04367e 80%) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff;
+}
+.hdm-filter-chip:disabled,
+.hdm-tag-chip:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.hdm-board__winner {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(116 223 255 / 14%);
+  color: #a9ebff;
+  -webkit-text-fill-color: #a9ebff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Compact Your Cards row so PreFlop and Flop fit without excessive scroll. */
+.hdm-yours .hdm-section-head {
+  padding: 4px 2px 2px;
+}
+.hdm-yours .hdm-sd {
+  padding: 6px 2px;
+  gap: 6px 12px;
+}
+
+/* PLO5 / PLO6: keep 5-6 card holdings on one clean row on 375px phones. */
+.hdm-sd__cards[data-card-count] {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.hdm-sd__cards[data-card-count] .card-image {
+  width: 40px;
+  height: 56px;
+}
+.hdm-sd__cards[data-card-count] .card-image + .card-image {
+  margin-left: -4px;
+}
+
+.hdm-utilities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgb(134 218 255 / 14%);
+}
+
+.hdm-quick-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+/* Smooth loading skeleton when a hand just finished and history is hydrating. */
+.hdm-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 4px;
+}
+.hdm-skeleton__label {
+  color: #cfe3f4;
+  -webkit-text-fill-color: #cfe3f4;
+  font-size: 14px;
+  font-weight: 600;
+}
+.hdm-skeleton__bar {
+  display: block;
+  height: 14px;
+  border-radius: 4px;
+  background: rgb(116 223 255 / 16%);
+  animation: hdmPulse 1.4s ease-in-out infinite;
+}
+.hdm-skeleton__bar--wide {
+  width: 92%;
+}
+.hdm-skeleton__bar--mid {
+  width: 70%;
+}
+.hdm-skeleton__bar--short {
+  width: 48%;
+}
+@keyframes hdmPulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hdm-skeleton__bar {
+    animation: none;
+  }
+}
+
+/* Landscape phone two-column layout so short screens stay fully usable. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .hdm-panel {
+    width: 100vw;
+  }
+  .hdm-console.sc--sd {
+    max-width: 100%;
+  }
+  .hdm-body {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.3fr);
+    align-items: start;
+    gap: 8px 14px;
+  }
+  .hdm-body > .hdm-yours,
+  .hdm-body > .hdm-result,
+  .hdm-body > .hdm-utilities,
+  .hdm-body > .hdm-quick-tags {
+    grid-column: 1;
+  }
+  .hdm-body > .hdv,
+  .hdm-body > .hdm-boards,
+  .hdm-body > .hdm-showdown,
+  .hdm-body > .hdm-rabbit {
+    grid-column: 2;
+  }
 }
 .hdm-console.sc--sd .hdm-empty {
   padding: 18px 4px;

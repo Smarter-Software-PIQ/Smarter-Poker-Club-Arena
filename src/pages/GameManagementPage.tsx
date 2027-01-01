@@ -1,4 +1,5 @@
 import { isFixedLimitVariant } from '../lib/bettingStructure';
+import { deckSeatLimit } from '../lib/tournamentCreationRules';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
@@ -9,6 +10,7 @@ import {
   getTournamentEntryCapacity,
 } from '../utils/tournamentPresentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useUnionRouteId } from '../hooks/useUnionRouteId';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
@@ -286,6 +288,10 @@ function toLocalDateTimeInput(value: Date): string {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+/* A dialog belongs to the document and not to this page: the page is layered
+   under the header, and everything drawn inside it is too. */
+const overThePage = (dialog: React.ReactElement) => createPortal(dialog, document.body);
+
 /** The head of a Table Management dialog in #SmarterDesign (Dan 2026-11-27):
  *  an eyebrow, the title with its state beside it, and one line under it. */
 function DialogHead({
@@ -336,7 +342,7 @@ export function ScheduleCloseDialog({
   );
   useEffect(() => holdUnsavedWork(), []);
   useDialogEscape(true, onClose, busy);
-  return (
+  return overThePage(
     <div className={`${styles.dialogBackdrop} arena-workspace`} role="presentation">
       <form
         ref={dialogRef}
@@ -562,6 +568,15 @@ export function EditGameDialog({
       setValidationError('Maximum Players Must Be A Whole Number Of At Least Two.');
       return null;
     }
+    const variantSeatCap = Math.min(10, deckSeatLimit(game.variant || 'NLH'));
+    if (!entryCapacityLocked && !tableStructureLocked && seats > variantSeatCap) {
+      setValidationError(
+        game.kind === 'table' && variantSeatCap === 10
+          ? 'Cash Tables Support A Maximum Of Ten Seats.'
+          : `This Variant Supports A Maximum Of ${variantSeatCap} Seats.`
+      );
+      return null;
+    }
     const patch: ManagedGamePatch = { name: trimmedName };
     if (!entryCapacityLocked && !tableStructureLocked) patch.maxPlayers = seats;
     if (game.kind === 'table' && !tableStructureLocked) {
@@ -600,13 +615,17 @@ export function EditGameDialog({
         setValidationError('Enter A Valid Tournament Start Time.');
         return null;
       }
+      if (startTime !== initialStartTime && timestamp.getTime() <= Date.now()) {
+        setValidationError('Tournament Start Time Must Be In The Future.');
+        return null;
+      }
       patch.startTime = timestamp.toISOString();
     }
     setValidationError(null);
     return patch;
   };
 
-  return (
+  return overThePage(
     <div
       className={`${styles.dialogBackdrop} arena-workspace`}
       role="presentation"
@@ -773,7 +792,7 @@ export function ContractHistoryDialog({
     };
   }, []);
 
-  return (
+  return overThePage(
     <div
       className={`${styles.dialogBackdrop} arena-workspace`}
       role="presentation"

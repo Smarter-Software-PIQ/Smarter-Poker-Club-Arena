@@ -1,0 +1,11 @@
+{
+  "source": "src/engine/HorseOmahaOopChecks.ts",
+  "assumed": {
+    "OMAHA_BARE_OVERPAIR_CONT_AIR_SHARE": "At the full aggressive lean, this share of his flop bets is modelled as any hand",
+    "OMAHA_BARE_OVERPAIR_CONT_REALIZATION": "the same one tier up. The two ends are the engine's; the line between them is stated, not measured"
+  },
+  "rules": {
+    "OMAHA_TURN_PLAN_BEHIND_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_TURN_PLAN_FOLD_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

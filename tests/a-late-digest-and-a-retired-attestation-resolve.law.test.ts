@@ -20,8 +20,9 @@ const files = readdirSync(DIR)
 const read = (f: string) => readFileSync(join(DIR, f), 'utf8');
 
 export const supersedesBothSources = (sql: string) =>
-  /e\.source IN \(''owner-operational-notifications'', ''owner-operational-push''\)/.test(sql) &&
-  sql.includes('financial_attestation:%');
+  /e\.source IN \('{1,2}owner-operational-notifications'{1,2}, '{1,2}owner-operational-push'{1,2}\)/.test(
+    sql
+  ) && sql.includes('financial_attestation:%');
 
 export const sentDigestResolvesMissing = (sql: string) =>
   /AFTER INSERT OR UPDATE OF status ON public\.sp_daily_digest_runs\s+FOR EACH ROW WHEN \(NEW\.status = 'sent'\)/.test(

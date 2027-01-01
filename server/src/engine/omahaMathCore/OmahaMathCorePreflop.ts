@@ -28,9 +28,8 @@
  * named in the source string with its key and n, or a combinatoric of the cards. Pure and total:
  * never throws (a missing cell means "no measurement": full band / no fold credit, said in the source).
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { HUD_ANCHOR_RAISE_SHARE, anchorFold } from '../HorseEquilibriumAnchor.js';
+import { omahaMathCoreTable, peopleCell, preflopNodeFreq } from './OmahaMathCoreTables.js';
 import { fullRange, topOf, type Pool, type RangeSpec } from './OmahaMathCoreEquity.js';
 import type { CoreOpponent, CoreState } from './OmahaMathCore.js';
 
@@ -41,22 +40,6 @@ import type { CoreOpponent, CoreState } from './OmahaMathCore.js';
 // the server root is three levels above this module in both trees. Where the module's own URL is not a file
 // URL (the root test suite runs under happy-dom), the table is found from the working directory: the server
 // root, or the repository root above it.
-function omahaMathCoreTable(name: string): unknown {
-  const at = `src/engine/omahaMathCore/${name}`;
-  const here = String(import.meta.url);
-  const candidates = [
-    ...(here.startsWith('file:') ? [fileURLToPath(new URL(`../../../${at}`, here).href)] : []),
-    join(process.cwd(), at),
-    join(process.cwd(), 'server', at),
-  ];
-  const found = candidates.find((path) => existsSync(path));
-  if (!found)
-    throw new Error(
-      `omahaMathCore: table ${name} is not beside the engine (${candidates.join(', ')})`
-    );
-  return JSON.parse(readFileSync(found, 'utf8'));
-}
-const pfTablesJson: unknown = omahaMathCoreTable('preflopTables.v2-pooled.json');
 const pfRealJson: unknown = omahaMathCoreTable('preflopRealization.v2-pooled.json');
 const pfStrengthJson: unknown = omahaMathCoreTable('preflopStrength.v1.json');
 
@@ -64,19 +47,11 @@ export const PREFLOP_MODEL_VERSION = 'preflop-ev-model-v1';
 const MIN_N = 30;
 
 type Freq = { n: number; fold: number; call: number; raise: number };
-interface PfTables {
-  version: string;
-  provenance: Record<string, unknown>;
-  resp: Record<string, Freq>;
-  unopened: Record<string, Freq>;
-  facing: Record<string, Freq>;
-}
 interface PfReal {
   version: string;
   provenance: Record<string, unknown>;
   shrunk: Record<string, { r: number; path: string }>;
 }
-export const PF_TABLES = pfTablesJson as unknown as PfTables;
 export const PF_REAL = pfRealJson as unknown as PfReal;
 interface PfStrength {
   version: string;
@@ -201,21 +176,11 @@ export interface PreflopOpponentModel {
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const clamp01 = (x: number) => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0);
 
-function firstCell(tab: Record<string, Freq>, keys: string[]): { c: Freq; key: string } | null {
-  for (const key of keys) {
-    const c = tab[key];
-    if (c && c.n >= MIN_N && Number.isFinite(c.fold)) return { c, key };
-  }
-  return null;
-}
-function gamesOf(g: string): string[] {
-  return [g, 'pooled'];
-}
-function modesOf(m: string): string[] {
-  return [m, 'all'];
-}
-
-/** Public frequency cell of a preflop node at a position (level 0: unopened/limped; else facing level). */
+/**
+ * Frequency cell of a preflop node at a position (level 0: unopened / limped; else facing level): what PEOPLE do there
+ * (peopleTables.v1.json, the position's cell then every position), else the equilibrium reference
+ * (OmahaMathCoreTables.preflopNodeFreq). Never a cell that pools people and Horses.
+ */
 export function nodeFreq(k: {
   game: string;
   mode: string;
@@ -223,18 +188,18 @@ export function nodeFreq(k: {
   level: number;
   limped: boolean;
 }): { c: Freq; key: string } | null {
-  const keys: string[] = [];
-  const pos = k.position ?? 'all';
-  for (const p of [pos, 'all'])
-    for (const g of gamesOf(k.game))
-      for (const m of modesOf(k.mode)) {
-        if (k.level === 0) keys.push(`${g}|${m}|${p}|${k.limped ? 'limped' : 'unopened'}`);
-        else
-          keys.push(
-            `${g}|${m}|${p}|${k.level === 1 ? 'facing_open' : k.level === 2 ? 'facing_3bet' : 'facing_4bet+'}`
-          );
-      }
-  return firstCell(k.level === 0 ? PF_TABLES.unopened : PF_TABLES.facing, keys);
+  const node =
+    k.level === 0
+      ? k.limped
+        ? 'limped'
+        : 'unopened'
+      : k.level === 1
+        ? 'facing_open'
+        : k.level === 2
+          ? 'facing_3bet'
+          : 'facing_4bet+';
+  const f = preflopNodeFreq({ game: k.game, position: k.position, node });
+  return { c: { n: f.n, fold: f.fold, call: f.call, raise: f.raise }, key: f.source };
 }
 
 /** Band [lo, hi) of the strength order an opponent's public line leaves him (0 = strongest). */
@@ -295,7 +260,7 @@ export function bandOf(
       hi = Math.min(hi, lo + Math.min(1, r + Math.max(0.01, c)) * w);
       lo = nlo;
     } else if (s.action === 'check') lo = lo + r * w;
-    src.push(`L${s.level}:${s.action} r=${r3(r)} c=${r3(c)}[${cell.key} n=${cell.c.n}]${per}`);
+    src.push(`L${s.level}:${s.action} r=${r3(r)} c=${r3(c)}[${cell.key}]${per}`);
   }
   if (!(hi > lo)) hi = Math.min(1, lo + 0.01);
   return { lo, hi, source: src.length ? src.join(' > ') : 'no voluntary action: full range' };
@@ -352,19 +317,25 @@ export function preflopFold(
   const prior = priorOf(state, o);
   const live = state.opponents.filter((x) => !x.folded).length;
   const nb = live <= 1 ? 'hu' : 'mw';
+  // people's answer to a raise of this size and level (peopleTables.v1.json): the exact size, then every size; this
+  // many players, then any. No people cell: the indifference point of the raise over the live responders.
+  void iso;
+  void prior;
   const keys: string[] = [];
-  // back-off: band first (exact size), then prior, iso, players, mode, game
-  for (const g of gamesOf(state.variant))
-    for (const m of modesOf(state.mode))
-      for (const n of [nb, 'all'])
-        for (const i of [iso, 'any'])
-          for (const pr of [prior, 'any'])
-            for (const b of [band, 'all']) keys.push(`${g}|${m}|${lv}|${pr}|${i}|${b}|${n}`);
-  const hit = firstCell(PF_TABLES.resp, keys);
-  if (!hit) return { p: 0, reraise: 0, source: `no measured cell (${lv} ${band}): no fold credit` };
-  const p = clamp01(hit.c.fold);
-  const rr = clamp01(hit.c.raise);
-  const src = `${hit.key} (n=${hit.c.n})`;
+  for (const n of [nb, 'all'])
+    for (const b of [band, 'all']) keys.push(`${state.variant}|${lv}|${b}|${n}`);
+  const hit = peopleCell('pfresp', keys);
+  if (!hit) {
+    const pA = anchorFold(Math.max(0, frac), Math.max(1, live));
+    return {
+      p: pA,
+      reraise: (1 - pA) * HUD_ANCHOR_RAISE_SHARE,
+      source: `equilibrium anchor: fold ${r3(pA)} at ${r3(frac)} pot, ${live} responder(s) (no measured people cell ${lv} ${band})`,
+    };
+  }
+  const p = clamp01(hit.cell.fold ?? 0);
+  const rr = Math.min(1 - p, clamp01(hit.cell.raise ?? 0));
+  const src = `people ${hit.key} (n=${hit.cell.n})`;
   return { p, reraise: rr, source: src };
 }
 
@@ -540,6 +511,6 @@ export function behindResponse(
     fold: f.fold / t,
     call: f.call / t,
     raise: f.raise / t,
-    source: `${cell.key} (n=${cell.c.n})${per}`,
+    source: `${cell.key}${per}`,
   };
 }

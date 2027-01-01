@@ -1,0 +1,11 @@
+{
+  "source": "src/engine/HorseLimpReraiseRead.ts",
+  "assumed": {
+    "LIMP_RERAISE_POPULATION_RATE": "Population limp-reraise rate given the chance (humans and horses both limp weak and rarely limp-raise; the human-calibrated league field never does)."
+  },
+  "rules": {
+    "LIMP_RERAISE_ENGAGE_RATE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "LIMP_RERAISE_FULL_RATE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "LIMP_RERAISE_ISO_BAR": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

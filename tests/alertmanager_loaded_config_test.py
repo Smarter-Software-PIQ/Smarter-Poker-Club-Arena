@@ -126,6 +126,25 @@ sleep() { :; }
         code_drift, msg_drift = verifier.verify(shipped, metrics(shipped + b" ", successful=1))
         self.assertEqual(code_drift, 2, msg_drift)
 
+    def test_email_critical_retired_and_default_routes_to_codex_inbox(self):
+        # Owner policy (2026-12-28): consolidate internal emails into the single Daily Digest.
+        # email-critical stays as an empty receiver (for deploy-monitoring.yml compatibility)
+        # while default route.receiver points to codex-inbox and email-delivery-loss remains active.
+        import re
+        am = (SCRIPT.parent / "alertmanager.yml").read_text()
+        self.assertRegex(am, r"(?m)^route:\s*\n\s+receiver:\s*codex-inbox\b")
+        m_crit = re.search(
+            r"(?ms)^\s*-\s*name:\s*email-critical\s*$(.*?)(?=^\s*-\s*name:|^\S|\Z)", am
+        )
+        self.assertIsNotNone(m_crit, "email-critical receiver must exist")
+        self.assertNotIn("email_configs:", m_crit.group(1), "email-critical must not send standalone emails")
+        self.assertNotIn("admin@smarter.poker", m_crit.group(1))
+        m_loss = re.search(
+            r"(?ms)^\s*-\s*name:\s*email-delivery-loss\s*$(.*?)(?=^\s*-\s*name:|^\S|\Z)", am
+        )
+        self.assertIsNotNone(m_loss, "email-delivery-loss dead-man's switch must remain")
+        self.assertIn("email_configs:", m_loss.group(1))
+
 
 if __name__ == "__main__":
     unittest.main()

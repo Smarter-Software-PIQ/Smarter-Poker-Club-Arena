@@ -58,8 +58,10 @@ import {
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
 const at = (iso: string) => Date.parse(iso);
-const ORDINARY = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
-const WINDOWED = '-- @install-window: daily-maintenance\nBEGIN;\nSELECT 1;\nCOMMIT;\n';
+const ORDINARY =
+  'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
+const WINDOWED =
+  '-- @install-window: daily-maintenance\nBEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
 const MIG = 'supabase/migrations/20261121200000_o3_test.sql';
 
 describe('three-hourly migration deferral constants, purity, and schedule agreement', () => {
@@ -376,7 +378,8 @@ describe('daily, unknown, outside-window, and daily-maintenance window files', (
 });
 
 describe('dispatch-merged-migrations.sh wiring and CLAUDE.md 10.86 fallback', () => {
-  const REAL_MIG = '20261108020000_a_job_failing_every_run_is_named.sql';
+  // One the engine uses: any other is sent at once.
+  const REAL_MIG = '20261227192737_satellite_rebuy_field_depth_counts_the_seats_its_pool_funds.sql';
 
   function runShellFixture(opts: {
     healthScript: string;

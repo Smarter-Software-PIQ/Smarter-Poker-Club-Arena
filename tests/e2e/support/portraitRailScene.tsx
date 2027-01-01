@@ -74,6 +74,9 @@ export function Review({
   }, []);
   const [armed, setArmed] = useState<'fold' | 'check' | 'call' | 'callAny' | null>(null);
   const action = document.documentElement.dataset.action || 'preflop';
+  const runs = Number(document.documentElement.dataset.runs);
+  const bomb = document.documentElement.dataset.bomb;
+  const runWinner = document.documentElement.dataset.runWinner;
   const secondBoard = document.documentElement.dataset.secondBoard;
   const spectator = document.documentElement.dataset.spectator === 'true';
   const tournament = document.documentElement.dataset.tournament === 'true';
@@ -130,6 +133,7 @@ export function Review({
     seats: n,
     viewportWidth: width,
     portraitViewport,
+    canvas: size,
   });
   const markerSize = {
     ...size,
@@ -153,6 +157,17 @@ export function Review({
     outboardSideLanes: outboardTournamentSideLanes,
     portraitTaper: spectator ? 0 : undefined,
   });
+  /* data-wagers='{"7":{"bet":21760,"stack":0,"action":"all_in"}}' describes chairs one by one: the
+   chips in front, the stack behind and the action. A chair it does not name has bet nothing. The
+   page is re-read on every render, so a test can move a hand along with `fixture-runout`. */
+  const wagers = document.documentElement.dataset.wagers
+    ? (JSON.parse(document.documentElement.dataset.wagers) as Record<
+        string,
+        { bet?: number; stack?: number; action?: 'all_in' | 'raise' | 'call' | 'bet' | 'fold' }
+      >)
+    : null;
+  /* data-board="none" is a hand before the flop: the board's lane is reserved, no card is in it. */
+  const boardless = document.documentElement.dataset.board === 'none';
   const cards = [
     { rank: 'K', suit: 'spades' },
     { rank: '4', suit: 'spades' },
@@ -192,13 +207,14 @@ export function Review({
               tournament
                 ? 'table-page table-page--embedded table-page--tournament'
                 : 'table-page table-page--embedded'
-            }${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
+            }${document.documentElement.dataset.showdownWinner ? ' table-page--winner-flash' : ''}${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
+            data-felt-theme={document.documentElement.dataset.feltTheme}
             data-hole-card-count={heroCards}
             data-kill-enabled={
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'
             }
-            data-boards={secondBoard ? 2 : undefined}
+            data-boards={runs || (secondBoard ? 2 : undefined)}
             data-hero={spectator ? 'false' : 'true'}
             data-hero-action={
               action === 'none' ? 'none' : action === 'active' ? 'active' : 'waiting'
@@ -290,15 +306,22 @@ export function Review({
                   <img className="table-art" src={skin} />
                   <div className="table-surface">
                     <div className="community-area">
-                      {secondBoard === 'runs' ? (
-                        [0, 1].map((boardIndex) => (
+                      {(runs && !bomb) || secondBoard === 'runs' ? (
+                        Array.from({ length: runs || 2 }, (_, boardIndex) => (
                           <div key={boardIndex} className="community-area__run">
                             <div className="community-area__run-header">
                               <span className="community-area__run-badge">
                                 RUN {boardIndex + 1}
                               </span>
+                              {runWinner && (
+                                <>
+                                  <span className="community-area__run-winner">{runWinner}</span>
+                                  <span className="community-area__run-equity">50% (225)</span>
+                                </>
+                              )}
                             </div>
                             <CommunityCards
+                              winningHandName={runWinner ? 'Two Pair' : undefined}
                               cards={cards}
                               stage="river"
                               playSounds={false}
@@ -308,16 +331,46 @@ export function Review({
                         ))
                       ) : (
                         <>
-                          <CommunityCards cards={cards} stage="river" playSounds={false} />
-                          {secondBoard && (
-                            <div className="community-area__board2">
-                              <CommunityCards
-                                cards={cards}
-                                stage="river"
-                                playSounds={false}
-                                boardIndex={1}
-                              />
-                            </div>
+                          <CommunityCards
+                            cards={boardless ? [] : cards}
+                            winningHandDescription={
+                              !bomb && document.documentElement.dataset.showdownWinner
+                                ? 'Aces And Kings'
+                                : undefined
+                            }
+                            winningPlayerLabel={
+                              bomb ? undefined : document.documentElement.dataset.showdownWinner
+                            }
+                            winningHandName={
+                              document.documentElement.dataset.showdownWinner
+                                ? bomb
+                                  ? 'OldChad • Straight'
+                                  : 'Two Pair'
+                                : undefined
+                            }
+                            stage={boardless ? 'preflop' : 'river'}
+                            playSounds={false}
+                          />
+                          {Array.from(
+                            { length: bomb ? runs - 1 : secondBoard ? 1 : 0 },
+                            (_, index) => (
+                              <div
+                                key={index}
+                                className={
+                                  index
+                                    ? 'community-area__board2 community-area__board3'
+                                    : 'community-area__board2'
+                                }
+                              >
+                                <CommunityCards
+                                  cards={cards}
+                                  stage="river"
+                                  playSounds={false}
+                                  winningHandName={bomb ? 'OldChad • Straight' : undefined}
+                                  boardIndex={index + 1}
+                                />
+                              </div>
+                            )
                           )}
                         </>
                       )}
@@ -355,7 +408,11 @@ export function Review({
                         onToggleDisplayMode={chipDisplay.toggle}
                       />
                     ) : (
-                      <PotDisplay mainPot={82.01} bigBlind={2} />
+                      <PotDisplay
+                        mainPot={Number(document.documentElement.dataset.potAmount ?? 82.01)}
+                        streetBets={Number(document.documentElement.dataset.streetBets ?? 0)}
+                        bigBlind={2}
+                      />
                     )}
                   </div>
                   {seats.map((p, i) => {
@@ -370,7 +427,7 @@ export function Review({
                     return (
                       <div
                         key={i}
-                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
+                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}${p.y > 50 && p.y < 100 ? ' seat-wrapper--low' : ''}`}
                         style={
                           {
                             left: `${p.x}%`,
@@ -419,15 +476,21 @@ export function Review({
                                         ? document.documentElement.dataset.heroAvatar
                                         : `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarMix === 'true' ? (i % 2 ? 'vip_aztec_warrior@2x.webp' : 'vip_wolf@2x.webp') : document.documentElement.dataset.avatar || 'vip_wolf@2x.webp'}`,
                                   stack:
-                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
+                                    wagers?.[i]?.stack ??
+                                    (document.documentElement.dataset.allIn === 'true' &&
+                                    i % 3 === 0
                                       ? 0
                                       : document.documentElement.dataset.stack
                                         ? Number(document.documentElement.dataset.stack)
-                                        : 93.23,
+                                        : 93.23),
                                   status:
-                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
+                                    wagers?.[i]?.action === 'all_in' ||
+                                    (document.documentElement.dataset.allIn === 'true' &&
+                                      i % 3 === 0)
                                       ? 'all_in'
-                                      : 'active',
+                                      : wagers?.[i]?.action === 'fold'
+                                        ? 'folded'
+                                        : 'active',
                                   holeCards:
                                     i === 0
                                       ? [...cards, { rank: '10', suit: 'diamonds' }].slice(
@@ -454,31 +517,38 @@ export function Review({
                             i === 0 ? document.documentElement.dataset.handStrength : undefined
                           }
                           lastAction={
-                            document.documentElement.dataset.actionPills === 'none'
-                              ? null
-                              : document.documentElement.dataset.actionCaption
-                                ? (document.documentElement.dataset.actionCaption as
-                                    | 'check'
-                                    | 'fold'
-                                    | 'raise')
-                                : (document.documentElement.dataset.folded || '')
-                                      .split(',')
-                                      .filter(Boolean)
-                                      .map(Number)
-                                      .includes(i)
-                                  ? 'fold'
-                                  : document.documentElement.dataset.actionPills === 'true'
-                                    ? 'raise'
-                                    : revealed && i % 3 === 0
-                                      ? 'all_in'
-                                      : 'call'
+                            wagers
+                              ? (wagers[i]?.action ?? null)
+                              : document.documentElement.dataset.actionPills === 'none'
+                                ? null
+                                : document.documentElement.dataset.actionCaption
+                                  ? (document.documentElement.dataset.actionCaption as
+                                      | 'check'
+                                      | 'fold'
+                                      | 'raise')
+                                  : (document.documentElement.dataset.folded || '')
+                                        .split(',')
+                                        .filter(Boolean)
+                                        .map(Number)
+                                        .includes(i)
+                                    ? 'fold'
+                                    : document.documentElement.dataset.actionPills === 'true'
+                                      ? 'raise'
+                                      : revealed && i % 3 === 0
+                                        ? 'all_in'
+                                        : 'call'
                           }
                           lastBetAmount={
                             /* data-bets="0,3,5" bets only those chairs; absent, every chair bets. */
-                            document.documentElement.dataset.bets === undefined ||
-                            document.documentElement.dataset.bets.split(',').map(Number).includes(i)
-                              ? Number(document.documentElement.dataset.betAmount || 120)
-                              : 0
+                            wagers
+                              ? (wagers[i]?.bet ?? 0)
+                              : document.documentElement.dataset.bets === undefined ||
+                                  document.documentElement.dataset.bets
+                                    .split(',')
+                                    .map(Number)
+                                    .includes(i)
+                                ? Number(document.documentElement.dataset.betAmount || 120)
+                                : 0
                           }
                           bigBlind={
                             document.documentElement.dataset.bigBlind
@@ -542,7 +612,11 @@ export function Review({
                     maxRaise={398}
                     pot={26}
                     bigBlind={2}
-                    onAction={() => undefined}
+                    showStackInBB={chipDisplay?.showBB}
+                    effectiveStack={chipDisplay ? 184.5 : null}
+                    onAction={(action, amount) => {
+                      document.documentElement.dataset.sent = `${action} ${amount ?? ''}`;
+                    }}
                     isMyTurn
                   />
                 ) : (

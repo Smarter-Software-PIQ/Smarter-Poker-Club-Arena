@@ -2,6 +2,7 @@
 import { parseHand, sizeBucket } from './hand.mjs';
 import { measurePopulation } from './pop.mjs';
 import { gradeDecision, oppSpec, DEFAULTS } from './grade.mjs';
+import { CANNOT_BE_TOLD, measureRake } from './judge.mjs';
 import { allInAdjust } from './results.mjs';
 
 export const REGIMES = [
@@ -70,6 +71,7 @@ export function runAudit(
   }
   hands.sort((a, b) => a.ms - b.ms);
   const pop = measurePopulation(hands);
+  opts = { ...opts, rake: opts.rake ?? measureRake(hands) };
   const decisions = [];
   const handRows = [];
   let done = 0;
@@ -173,6 +175,7 @@ export function runAudit(
             verdict: g.verdict,
             cost_bb: g.verdict === 'MISTAKE' ? g.cost : 0,
             raw_gap_bb: g.cost,
+            not_judged: g.verdict === CANNOT_BE_TOLD ? g.why : g.notJudged.join(';'),
             best: g.best,
             taken: g.taken,
             eq: g.eq,

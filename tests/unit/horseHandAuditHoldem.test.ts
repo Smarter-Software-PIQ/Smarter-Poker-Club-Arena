@@ -205,10 +205,20 @@ describe('shown-cards rule in the SQL', () => {
 describe('replay, results and grading', () => {
   const rows = [mkHand(), mkHand({ id: 'h2', riverAction: 'fold' })];
   const hands = rows.map((r) => parseHand(r)!);
+  // the mechanics of a verdict, not what the committed judge may say: here every cell counts as calibrated
+  const ok = { outcome: 'calibrated', error: 0, se: 0.01, hides: 0.02 };
+  const calibrated = Object.fromEntries(
+    ['people', 'horses'].flatMap((f) =>
+      ['preflop', 'flop', 'turn', 'river'].flatMap((st) =>
+        ['check', 'call', 'bet', 'raise'].map((x) => [`${f}|cash|${st}|${x}`, ok])
+      )
+    )
+  );
   const model = makeModel({
     matrix: MATRIX,
     freqs: measureFrequencies(hands),
     bluffs: measureBluffShares(hands),
+    judge: { calibrated },
   });
   it('replays raise-to amounts and nets', () => {
     const d = hands[0].decisions;

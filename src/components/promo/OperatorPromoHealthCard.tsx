@@ -4,13 +4,15 @@
  * ===========================================================================
  *
  * Overview of open promo grants, locked principal, locked promo profit,
- * clickable 7-day expiring human drill-down (linking to per-player forensic
+ * what the next payout date may cost (each player opens the per-player forensic
  * drawer), Promo ROI breakdown by source bucket, one-click Audit CSV export,
  * promo cashouts due on the payout day, and pending cashouts for Club Staff &
  * Union Operators. Figures leave horses out, and no text here may say so: the
  * word "Human" never reaches the reader. #SmarterDesign: chrome readouts and ledger rows.
  */
+import { ClubPromoDashboard } from './ClubPromoDashboard';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { chipCents } from '../../utils/cashierAmount';
 import { formatWalletChips } from '../../utils/format';
 import {
   fetchPromoOperatorHealth,
@@ -18,17 +20,20 @@ import {
 } from '../../lib/clubMinCashout';
 import {
   formatAuditExportCsv,
-  readExpiringHumans,
   readPromoAuditExport,
   readPromoCashoutsDue,
+  readPromoPayoutForecast,
   readPromoRoiSummary,
+  readPromoWhoDeposits,
   triggerCsvDownload,
-  type ExpiringHumanPlayer,
   type PromoCashoutsDue,
+  type PromoPayoutForecast,
   type PromoRoiBucketKey,
   type PromoRoiSummary,
+  type PromoWhoDeposits,
 } from '../../services/PromoOperatorAnalyticsService';
 import PlayerPromoForensicDrawer from './PlayerPromoForensicDrawer';
+import PromoWhoDepositsPanel from './PromoWhoDepositsPanel';
 import '../lobby/ArenaWorkspace.css';
 import './OperatorPromoHealthCard.css';
 
@@ -47,6 +52,13 @@ const payoutDate = (iso: string) =>
     year: 'numeric',
   });
 
+const askDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', {
+    timeZone: 'America/Chicago',
+    month: 'long',
+    day: 'numeric',
+  });
+
 const ROI_BUCKET_LABELS: Readonly<Record<PromoRoiBucketKey, string>> = {
   freeroll: 'Freeroll',
   leaderboard: 'Leaderboard',
@@ -56,7 +68,16 @@ const ROI_BUCKET_LABELS: Readonly<Record<PromoRoiBucketKey, string>> = {
   agent_promo: 'Agent Promo',
 };
 
-export default function OperatorPromoHealthCard({
+export default function OperatorPromoHealthCard(props: {
+  scopeType: 'club' | 'union';
+  scopeId: string | null;
+  title?: string;
+}) {
+  return (
+    <OperatorPromoHealthBody key={JSON.stringify([props.scopeType, props.scopeId])} {...props} />
+  );
+}
+function OperatorPromoHealthBody({
   scopeType,
   scopeId,
   title = 'Promo And Cash-Out Health',
@@ -68,11 +89,6 @@ export default function OperatorPromoHealthCard({
   const [summary, setSummary] = useState<PromoOperatorHealthSummary | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Expiring-in-7d clickable drill-down
-  const [expiringOpen, setExpiringOpen] = useState(false);
-  const [expiringLoading, setExpiringLoading] = useState(false);
-  const [expiringPlayers, setExpiringPlayers] = useState<ExpiringHumanPlayer[]>([]);
-
   // Per-player forensic drawer target
   const [forensicTarget, setForensicTarget] = useState<{ clubId: string; userId: string } | null>(
     null
@@ -82,11 +98,13 @@ export default function OperatorPromoHealthCard({
   const [roiOpen, setRoiOpen] = useState(false);
   const [roiLoading, setRoiLoading] = useState(false);
   const [roiSummary, setRoiSummary] = useState<PromoRoiSummary | null>(null);
+  const [whoDeposits, setWhoDeposits] = useState<PromoWhoDeposits | null>(null);
   const [roiDays, setRoiDays] = useState<ReportDays>(30);
   const roiGeneration = useRef(0);
 
   // Promo cashouts waiting for the payout day (one club; a union has no queue)
   const [due, setDue] = useState<PromoCashoutsDue | null>(null);
+  const [forecast, setForecast] = useState<PromoPayoutForecast | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
 
   // CSV export
@@ -104,19 +122,22 @@ export default function OperatorPromoHealthCard({
   }, [scopeType, scopeId]);
 
   const loadDue = useCallback(async () => {
-    if (scopeType === 'club' && scopeId) setDue(await readPromoCashoutsDue(scopeId));
+    if (scopeType !== 'club' || !scopeId) return;
+    // Each part stands on its own: one that cannot be read never hides the other.
+    void readPromoPayoutForecast(scopeId).then(setForecast);
+    setDue(await readPromoCashoutsDue(scopeId));
   }, [scopeType, scopeId]);
 
   useEffect(() => {
     roiGeneration.current += 1;
     setDue(null);
+    setForecast(null);
     setQueueOpen(false);
     setRoiDays(30);
     setSummary(null);
-    setExpiringOpen(false);
-    setExpiringPlayers([]);
     setRoiOpen(false);
     setRoiSummary(null);
+    setWhoDeposits(null);
     setForensicTarget(null);
     if (!scopeId) return;
     let cancelled = false;
@@ -127,6 +148,9 @@ export default function OperatorPromoHealthCard({
       setSummary(data);
       setLoading(false);
       if (scopeType !== 'club') return;
+      void readPromoPayoutForecast(scopeId).then((next) => {
+        if (!cancelled) setForecast(next);
+      });
       const waiting = await readPromoCashoutsDue(scopeId);
       if (!cancelled) setDue(waiting);
     })();
@@ -135,26 +159,16 @@ export default function OperatorPromoHealthCard({
     };
   }, [scopeType, scopeId]);
 
-  const handleToggleExpiringDrilldown = async () => {
-    if (!scopeId) return;
-    const next = !expiringOpen;
-    setExpiringOpen(next);
-    if (!next) return;
-    setExpiringLoading(true);
-    try {
-      const rows = await readExpiringHumans(scopeType, scopeId, 7, 50);
-      setExpiringPlayers(rows);
-    } finally {
-      setExpiringLoading(false);
-    }
-  };
-
   const loadRoi = async (days: ReportDays) => {
     if (!scopeId) return;
     // Two quick taps: only the last window asked for may land.
     const generation = ++roiGeneration.current;
     setRoiDays(days);
     setRoiLoading(true);
+    // Each part stands on its own: one that cannot be read never hides the other.
+    void readPromoWhoDeposits(scopeType, scopeId, days).then((who) => {
+      if (generation === roiGeneration.current) setWhoDeposits(who);
+    });
     const data = await readPromoRoiSummary(scopeType, scopeId, days);
     if (generation !== roiGeneration.current) return;
     setRoiSummary(data);
@@ -183,6 +197,9 @@ export default function OperatorPromoHealthCard({
   if (!scopeId || !summary) return null;
 
   const isUnion = scopeType === 'union';
+  const mostOwed = forecast ? forecast.askedTotal + forecast.couldTotal : 0;
+  const shortBy = forecast ? chipCents(mostOwed - forecast.feesPaid) : 0;
+  const feesCover = forecast !== null && mostOwed > 0 && forecast.feesPaid >= mostOwed;
 
   return (
     <section
@@ -239,25 +256,6 @@ export default function OperatorPromoHealthCard({
           <small>4x / 2x Play-Through Gate</small>
         </div>
 
-        <button
-          type="button"
-          className="arena-meter promo-health__tile"
-          aria-expanded={expiringOpen}
-          data-testid="health-human-expiring-7d"
-          onClick={() => void handleToggleExpiringDrilldown()}
-        >
-          <span className="promo-health__label">
-            Expiring In 7 Days {expiringOpen ? '(Hide)' : '(Drill Down)'}
-          </span>
-          <strong data-tone={summary.humanExpiring7dAmount > 0 ? 'live' : undefined}>
-            {formatWalletChips(summary.humanExpiring7dAmount)}
-          </strong>
-          <small>
-            {summary.humanExpiring7dGrants}{' '}
-            {summary.humanExpiring7dGrants === 1 ? 'Grant' : 'Grants'}
-          </small>
-        </button>
-
         <div className="arena-meter" data-testid="health-pending-cashouts">
           <span className="promo-health__label">Pending Cashouts</span>
           <strong>{formatWalletChips(summary.pendingCashoutsAmount)}</strong>
@@ -276,42 +274,7 @@ export default function OperatorPromoHealthCard({
         )}
       </div>
 
-      {expiringOpen && (
-        <div className="promo-health__section" data-testid="health-expiring-drilldown">
-          <h4>Promo Chips Expiring In 7 Days</h4>
-          {expiringLoading ? (
-            <p>Loading Expiring Promo Chips...</p>
-          ) : expiringPlayers.length === 0 ? (
-            <p>No Promo Chips Expire Within 7 Days.</p>
-          ) : (
-            expiringPlayers.map((player) => (
-              <button
-                key={`${player.clubId}:${player.userId}`}
-                type="button"
-                className="arena-ledger-row promo-health__row"
-                data-testid={`expiring-human-row-${player.userId}`}
-                onClick={() => setForensicTarget({ clubId: player.clubId, userId: player.userId })}
-              >
-                <span>
-                  <strong>{player.displayName}</strong>
-                  <small>
-                    {player.username ? `@${player.username} - ` : ''}
-                    {player.clubName}
-                  </small>
-                </span>
-                <span className="promo-health__figure">
-                  <strong>{formatWalletChips(player.remainingPrincipal)} Chips</strong>
-                  <small>
-                    {player.openGrants} {player.openGrants === 1 ? 'Grant' : 'Grants'},{' '}
-                    {player.hoursRemaining}h Left - Inspect Ledger
-                  </small>
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-      )}
-
+      {!isUnion && <ClubPromoDashboard clubId={scopeId} />}
       {due && (
         <div className="promo-health__section" data-testid="promo-cashouts-due">
           <h4>
@@ -372,6 +335,81 @@ export default function OperatorPromoHealthCard({
         </div>
       )}
 
+      {forecast && (
+        <div className="promo-health__section" data-testid="promo-payout-forecast">
+          <h4>
+            Next Promo Payout
+            <small>{payoutDate(forecast.payoutOpensAt)}</small>
+          </h4>
+          <div className="promo-health__meters">
+            <div className="arena-meter" data-testid="promo-forecast-asked">
+              <span className="promo-health__label">Already Asked For</span>
+              <strong>{formatWalletChips(forecast.askedTotal)}</strong>
+              <small>
+                {forecast.askedCount} {forecast.askedCount === 1 ? 'Player' : 'Players'}, Chips Held
+              </small>
+            </div>
+            <div className="arena-meter" data-testid="promo-forecast-could">
+              <span className="promo-health__label">Could Still Be Asked For</span>
+              <strong>{formatWalletChips(forecast.couldTotal)}</strong>
+              <small>
+                {forecast.couldCount} {forecast.couldCount === 1 ? 'Player' : 'Players'}, If They
+                Stopped Playing Now
+              </small>
+            </div>
+            <div className="arena-meter" data-testid="promo-forecast-fees">
+              <span className="promo-health__label">Fees These Players Paid</span>
+              <strong data-tone={feesCover ? 'live' : undefined}>
+                {formatWalletChips(forecast.feesPaid)}
+              </strong>
+              <small>
+                {mostOwed === 0
+                  ? 'Nothing Is Owed Yet'
+                  : feesCover
+                    ? 'Covers The Whole Payout'
+                    : `${formatWalletChips(shortBy)} Less Than The Most You Could Owe`}
+              </small>
+            </div>
+          </div>
+          {mostOwed === 0 && <p>No Player Can Cash Out Promo Chips On This Date Yet.</p>}
+          {forecast.couldAsk.map((player) => (
+            <button
+              key={player.playerId}
+              type="button"
+              className="arena-ledger-row promo-health__row"
+              data-testid={`promo-forecast-row-${player.playerId}`}
+              onClick={() =>
+                scopeId && setForensicTarget({ clubId: scopeId, userId: player.playerId })
+              }
+            >
+              <span>
+                <strong>{player.playerName}</strong>
+                <small>Paid {formatWalletChips(player.feesPaid)} In Fees</small>
+              </span>
+              <span className="promo-health__figure">
+                <strong>{formatWalletChips(player.amount)} Chips</strong>
+                <small>
+                  {player.canAskFrom ? `Can Ask From ${askDay(player.canAskFrom)}` : 'Can Ask Now'}
+                </small>
+              </span>
+            </button>
+          ))}
+          {forecast.blockedCount > 0 && (
+            <p data-testid="promo-forecast-blocked">
+              {forecast.blockedCount} More{' '}
+              {forecast.blockedCount === 1 ? 'Player Holds' : 'Players Hold'}{' '}
+              {formatWalletChips(forecast.blockedTotal)} Chips They Cannot Ask For Until Their Promo
+              Fees Are Paid.
+            </p>
+          )}
+          {forecast.couldCount > forecast.couldAsk.length && (
+            <p>
+              Showing The Largest {forecast.couldAsk.length} Of {forecast.couldCount} Players.
+            </p>
+          )}
+        </div>
+      )}
+
       {roiOpen && (
         <div className="promo-health__section" data-testid="health-promo-roi-section">
           <h4>Promo Report</h4>
@@ -417,7 +455,7 @@ export default function OperatorPromoHealthCard({
                     <div className="arena-meter" data-testid="promo-report-returned">
                       <span className="promo-health__label">Returned To The Fund</span>
                       <strong>{formatWalletChips(roiSummary.outcome.returnedToFund)}</strong>
-                      <small>Expired Or Taken Back</small>
+                      <small>Never Played, Given Up Or Taken Back</small>
                     </div>
                     <div className="arena-meter" data-testid="promo-report-cashed-out">
                       <span className="promo-health__label">Promo Cashed Out</span>
@@ -439,6 +477,13 @@ export default function OperatorPromoHealthCard({
                   </small>
                 </div>
               </div>
+              {whoDeposits && (
+                <PromoWhoDepositsPanel
+                  figures={whoDeposits}
+                  labels={ROI_BUCKET_LABELS}
+                  onInspect={(clubId, userId) => setForensicTarget({ clubId, userId })}
+                />
+              )}
               {roiSummary.buckets.map((row) => (
                 <div
                   key={row.bucket}
@@ -456,8 +501,8 @@ export default function OperatorPromoHealthCard({
                       [
                         ['Given', row.granted],
                         ['Still Locked', row.openLocked],
-                        ['Unlocked', row.unlocked],
-                        ['Expired', row.expiredReclaimed],
+                        ['Can Be Cashed Out', row.unlocked],
+                        ['Went Back', row.expiredReclaimed],
                         ['Spent', row.spent],
                         ['Fee Target', row.estimatedFeeTarget],
                       ] as const

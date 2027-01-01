@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseOmahaStabDefence.ts",
+  "measured": {
+    "OMAHA_STAB_DEFENCE_TABLE": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  }
+}

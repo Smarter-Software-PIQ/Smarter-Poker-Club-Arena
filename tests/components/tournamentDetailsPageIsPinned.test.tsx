@@ -171,6 +171,7 @@ const tournament = (extra: Record<string, unknown> = {}) => ({
 const entry = (extra: Record<string, unknown> = {}) => ({
   id: 'entry-viewer',
   user_id: 'viewer',
+  listed: { id: 'viewer' },
   username: 'Viewer',
   status: 'registered',
   chips: 20000,
@@ -542,7 +543,7 @@ describe('the tournament details page prints the same figures, words and control
           "dl|||||",
           "dl|||||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",
@@ -557,6 +558,22 @@ describe('the tournament details page prints the same figures, words and control
         "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 0 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Registration Opens Open Now Scheduled Start <date>, <time> Late Registration End Of Level 6 Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Completion When Play Ends Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 0 Copy Link Graphic Register",
       }
     `);
+  });
+
+  it('counts actual registrations while excluding unlisted entrants from result cards', async () => {
+    rows('tournament_players_public', {
+      data: [
+        entry(),
+        entry({ id: 'old-entry', user_id: 'old', username: 'Retired', listed: null }),
+      ],
+      error: null,
+    });
+    const { container } = await show();
+    expect(pin(container).text).toContain('2 Registered');
+    expect(pin(container).text).toContain('Total Chips 40,000');
+    fireEvent.click(screen.getByRole('tab', { name: 'Ranking' }));
+    expect(screen.queryByText('Retired')).toBeNull();
+    expect(screen.queryByText('Player')).toBeNull();
   });
 
   it('registering, registered: Unregister on the same plate', async () => {
@@ -648,7 +665,7 @@ describe('the tournament details page prints the same figures, words and control
           "dl|||||",
           "dl|||||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",
@@ -772,7 +789,7 @@ describe('the tournament details page prints the same figures, words and control
           "dl|||||",
           "div|progressbar|Level Progress|||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",
@@ -887,7 +904,7 @@ describe('the tournament details page prints the same figures, words and control
           "div||||off|",
           "dl|||||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",
@@ -998,7 +1015,7 @@ describe('the tournament details page prints the same figures, words and control
           "div||||off|",
           "dl|||||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",
@@ -1096,7 +1113,7 @@ describe('the tournament details page prints the same figures, words and control
           "section||Tournament Overview|||",
           "h3|||||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",
@@ -1344,7 +1361,7 @@ describe('the tournament details page prints the same figures, words and control
           "dl|||||",
           "dl|||||",
           "dl|||||",
-          "div||Tournament Rules|||",
+          "div|group|Tournament Rules|||",
           "h3|||||",
           "dl|||||",
           "button|||||tournament-footer-invite-btn",

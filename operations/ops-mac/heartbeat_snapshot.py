@@ -75,6 +75,12 @@ def queue_snapshot(queue_dir):
 PRESSURE_LEVELS = {1: 'normal', 2: 'warn', 4: 'critical'}
 SCRIPT_RE = re.compile(r'[^/\\\s]+\.(?:m?js|cjs|m?ts|cts|tsx|py)$')
 INTERPRETERS = {'node', 'python', 'python3', 'Python', 'bun', 'deno', 'tsx'}
+INTERPRETER_VALUE_FLAGS = {
+    '-r', '--require', '--import', '--loader', '--experimental-loader',
+    '-C', '--conditions', '--env-file', '--redirect-warnings', '--title',
+    '--cpu-prof-dir', '--heap-prof-dir', '--diagnostic-dir', '-m',
+}
+INLINE_CODE_FLAGS = {'-e', '--eval', '-p', '--print', '-c'}
 TOP_FAMILIES = 8
 
 
@@ -98,10 +104,35 @@ def process_family(args):
         return exe
     if exe not in INTERPRETERS:
         return exe[:40]
+    # Rejoin tokens broken by spaces inside mounted volume paths (e.g.
+    # `/Volumes/SmarterWork 1/agent-work/.../vitest.mjs`) before scanning.
+    merged = []
+    for token in tokens[1:]:
+        if (
+            merged
+            and merged[-1].startswith('/')
+            and not token.startswith('-')
+            and not token.startswith('/')
+            and '/' in token
+            and not SCRIPT_RE.fullmatch(os.path.basename(merged[-1]))
+            and not re.search(r'/(?:\.bin|bin)/[^/]+$', merged[-1])
+        ):
+            merged[-1] = merged[-1] + ' ' + token
+        else:
+            merged.append(token)
     # The program is the first argument that is a script file or a path
     # (an extension-less entry point such as node_modules/.bin/vitest); a
     # test file or other script passed to it later never replaces it.
-    for token in tokens[1:]:
+    skip_next = False
+    for token in merged:
+        if skip_next:
+            skip_next = False
+            continue
+        if token in INLINE_CODE_FLAGS:
+            return (exe + ' ' + token)[:60]
+        if token in INTERPRETER_VALUE_FLAGS:
+            skip_next = True
+            continue
         if token.startswith('-'):
             continue
         name = os.path.basename(token)
@@ -110,17 +141,48 @@ def process_family(args):
     return exe
 
 
+def parse_swap_used_mb(raw_output):
+    """Parse `sysctl -n vm.swapusage` into integer MiB, with safe None fallback."""
+    if not raw_output:
+        return None
+    match = re.search(r'used\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGkmg])', str(raw_output))
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).upper()
+    if unit == 'G':
+        return round(value * 1024)
+    if unit == 'K':
+        return round(value / 1024)
+    return round(value)
+
+
+def format_pressure_summary(pressure, swap_used_mb, top_families, host=None):
+    """Build a concise one-line summary naming pressure, swap MiB, and top 3 families."""
+    label = (host + ' ') if host else ''
+    swap_part = f'swap={swap_used_mb}MiB' if swap_used_mb is not None else 'swap=unknown'
+    top3 = (top_families or [])[:3]
+    if top3:
+        fam_part = ', '.join(
+            f"{t.get('family')} x{t.get('count')} ({t.get('rss_mb', round(float(t.get('rss_gib', 0)) * 1024))} MiB)"
+            for t in top3
+        )
+    else:
+        fam_part = 'none'
+    return f"{label}pressure={pressure or 'unknown'} | {swap_part} | top3: {fam_part}"
+
+
 def memory_snapshot(ps_output=None):
     try:
         level = int(command(['sysctl', '-n', 'kern.memorystatus_vm_pressure_level']).stdout.strip())
     except (OSError, ValueError, subprocess.SubprocessError):
         level = None
     try:
-        used = re.search(r'used = ([0-9.]+)M', command(['sysctl', '-n', 'vm.swapusage']).stdout)
-        swap_used_mb = round(float(used.group(1))) if used else None
+        swap_used_mb = parse_swap_used_mb(command(['sysctl', '-n', 'vm.swapusage']).stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         swap_used_mb = None
-    result = {'pressure': PRESSURE_LEVELS.get(level, None if level is None else str(level)),
+    pressure = PRESSURE_LEVELS.get(level, None if level is None else str(level))
+    result = {'pressure': pressure,
               'swap_used_mb': swap_used_mb}
     try:
         if ps_output is None:
@@ -141,10 +203,19 @@ def memory_snapshot(ps_output=None):
         ranked = sorted(families.items(), key=lambda item: -item[1][1])[:TOP_FAMILIES]
         result['processes'] = count
         result['top'] = [{'family': name, 'count': n, 'rss_gib': round(kib / 2**20, 1)} for name, (n, kib) in ranked]
+        result['top_process_families'] = [
+            {'family': name, 'count': n, 'rss_mb': round(kib / 1024), 'rss_gib': round(kib / 2**20, 1)}
+            for name, (n, kib) in ranked[:3]
+        ]
+        result['pressure_summary'] = format_pressure_summary(
+            pressure, swap_used_mb, result['top_process_families']
+        )
     except subprocess.TimeoutExpired:
         result['error'] = 'ps timed out'
+        result['pressure_summary'] = format_pressure_summary(pressure, swap_used_mb, [])
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result['error'] = ('ps: ' + str(exc))[:120]
+        result['pressure_summary'] = format_pressure_summary(pressure, swap_used_mb, [])
     return result
 
 
@@ -187,13 +258,31 @@ def memory_events(state, memory, now):
         key = 'memory-pressure:' + MEMORY_HOST + ':' + level + ':' + now + ':firing'
         opened = {'level': level, 'since': now, 'key': key}
         top = (memory or {}).get('top') or []
-        summary = MEMORY_HOST + ' memory pressure ' + level + '; largest: ' + ', '.join(
+        swap_used_mb = (memory or {}).get('swap_used_mb')
+        top_process_families = (memory or {}).get('top_process_families')
+        if not top_process_families:
+            top_process_families = [
+                {
+                    'family': t.get('family'),
+                    'count': t.get('count'),
+                    'rss_mb': t.get('rss_mb', round(float(t.get('rss_gib', 0)) * 1024)),
+                    'rss_gib': t.get('rss_gib'),
+                }
+                for t in top[:3]
+            ]
+        pressure_summary = (memory or {}).get('pressure_summary') or format_pressure_summary(
+            level, swap_used_mb, top_process_families, host=MEMORY_HOST
+        )
+        swap_note = f' (swap {swap_used_mb} MiB)' if swap_used_mb is not None else ''
+        summary = MEMORY_HOST + ' memory pressure ' + level + swap_note + '; largest: ' + ', '.join(
             f"{t.get('family')} x{t.get('count')} {t.get('rss_gib')} GiB" for t in top[:4])
         events.append({'action': 'firing', 'key': key, 'severity': MEMORY_SEVERITY[level], 'payload': {
             'target_task_id': MEMORY_TARGET_TASK, 'host': MEMORY_HOST,
             'labels': {'host': MEMORY_HOST, 'scope_id': 'memory:' + MEMORY_HOST},
             'since': now, 'detected_at': now, 'pressure': level,
-            'swap_used_mb': (memory or {}).get('swap_used_mb'), 'top': top,
+            'swap_used_mb': swap_used_mb, 'top': top,
+            'top_process_families': top_process_families[:3],
+            'pressure_summary': pressure_summary[:300],
             'alert': {'annotations': {'summary': summary[:300]}}}})
     new_state = dict(state, open=opened)
     return new_state, events

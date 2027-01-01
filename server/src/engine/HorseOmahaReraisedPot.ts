@@ -371,6 +371,216 @@ export function omahaReraisedEquityInPercentileBand(
 }
 
 /**
+ * ONE DRAWN HOLDING, AS CARD IDS (2026-12-25, lane sweepC; omahaPreflopJamFacingReraiseIsPriced and
+ * omahaReraisedCallVsRaisePriced cost). The samplers below hand this view to the range test: the ids sit in the working
+ * deck at [start, start + size) and are valid during the call only. rank is id >> 2 (2 to 14), as omahaCardId builds it.
+ */
+export interface OmahaDrawnHand {
+  readonly ids: Int32Array;
+  readonly start: number;
+  readonly size: number;
+  /** omahaPreflopPercentile of the holding (high only), each distinct raw score ranked once per run */
+  percentile(): number;
+  /**
+   * percentile() >= floor, for ONE floor a run: the percentile never falls as the raw score rises, so the floor is one
+   * cut in the raw score, and only a score between those already ranked on either side of it is ranked.
+   */
+  atLeast(floor: number): boolean;
+}
+
+/** How many of the drawn cards have this rank (2 to 14). */
+export function omahaDrawnRankCount(h: OmahaDrawnHand, rank: number): number {
+  let n = 0;
+  for (let i = 0; i < h.size; i++) if (h.ids[h.start + i] >> 2 === rank) n++;
+  return n;
+}
+
+/** The working deck of one run: the unseen cards in unseenDeck's order, as ids, with the generator and the ranking memo. */
+class OmahaIdDeck implements OmahaDrawnHand {
+  readonly ids: Int32Array;
+  start = 0;
+  readonly size: number;
+  private readonly fresh: Int32Array;
+  private readonly swapTo: Int32Array;
+  private swaps = 0;
+  private state: number;
+  private readonly cardOfId: Card[] = [];
+  private readonly ranked = new Map<number, number>();
+  private cutFloor = NaN;
+  private lowestIn = Infinity;
+  private highestOut = -Infinity;
+  constructor(deck: readonly Card[], size: number, seed: number) {
+    this.fresh = Int32Array.from(deck, (c) => omahaCardId(c));
+    for (let i = 0; i < deck.length; i++) this.cardOfId[this.fresh[i]] = deck[i];
+    this.ids = this.fresh.slice();
+    this.size = size;
+    this.swapTo = new Int32Array(size + 5);
+    this.state = seed >>> 0;
+  }
+  /** The fresh order again (a new sample). */
+  reset(): void {
+    this.ids.set(this.fresh);
+    this.start = 0;
+    this.swaps = 0;
+  }
+  /** The partial shuffle of generator(seed) over the cards left from `at`: n cards, one draw each. */
+  draw(at: number, n: number): void {
+    const { ids, swapTo } = this;
+    const left = ids.length - at;
+    let state = this.state;
+    for (let i = 0; i < n; i++) {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let x = state;
+      x = Math.imul(x ^ (x >>> 15), x | 1);
+      x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+      const j = at + i + Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * (left - i));
+      const t = ids[at + i];
+      ids[at + i] = ids[j];
+      ids[j] = t;
+      swapTo[i] = j;
+    }
+    this.swaps = n;
+    this.state = state;
+  }
+  /** Undo the last draw, last swap first. */
+  undo(at: number): void {
+    const { ids, swapTo } = this;
+    for (let i = this.swaps - 1; i >= 0; i--) {
+      const j = swapTo[i];
+      const t = ids[at + i];
+      ids[at + i] = ids[j];
+      ids[j] = t;
+    }
+    this.swaps = 0;
+  }
+  percentile(): number {
+    return this.rank(omahaPreflopScoreOfIds(this.ids, this.start, this.size, false));
+  }
+  atLeast(floor: number): boolean {
+    if (floor !== this.cutFloor) {
+      this.cutFloor = floor;
+      this.lowestIn = Infinity;
+      this.highestOut = -Infinity;
+    }
+    const raw = omahaPreflopScoreOfIds(this.ids, this.start, this.size, false);
+    if (raw <= this.highestOut) return false;
+    if (raw >= this.lowestIn) return true;
+    const inside = this.rank(raw) >= floor;
+    if (inside) this.lowestIn = raw;
+    else this.highestOut = raw;
+    return inside;
+  }
+  private rank(raw: number): number {
+    const had = this.ranked.get(raw);
+    if (had !== undefined) return had;
+    const hand: Card[] = [];
+    for (let i = 0; i < this.size; i++) hand.push(this.cardOfId[this.ids[this.start + i]]);
+    const p = omahaPreflopPercentile(hand, false);
+    this.ranked.set(raw, p);
+    return p;
+  }
+}
+
+/**
+ * omahaReraisedEquity before the flop, ON CARD IDS: the same generator, seed, deck order, draws and showdowns, so the
+ * same answer bit for bit (law anOmahaReraisePriceIsUnchangedOnIds). The range test reads the drawn holding as ids;
+ * onSample is told each accepted sample's result, in order.
+ */
+export function omahaReraisedEquityOfDraws(
+  hole: readonly Card[],
+  dead: readonly Card[],
+  inRange: (h: OmahaDrawnHand) => boolean,
+  samples: number = RERAISED_EQUITY_SAMPLES,
+  onSample?: (result: number) => void
+): number | null {
+  const deck = unseenDeck([...hole, ...dead]);
+  const size = hole.length;
+  if (deck.length < size + 5) return null;
+  const work = new OmahaIdDeck(deck, size, seedOf(hole));
+  const hero = Int32Array.from(hole, (c) => omahaCardId(c));
+  let won = 0;
+  let got = 0;
+  const budget = samples * 200;
+  for (let tries = 0; got < samples && tries < budget; tries++) {
+    work.draw(0, size);
+    if (!inRange(work)) {
+      work.undo(0);
+      continue;
+    }
+    work.draw(size, 5);
+    omahaRunTriples(work.ids, size);
+    const a = scoreOmahaHiOfIdsOnRun(hero, 0, size, Infinity);
+    const b = scoreOmahaHiOfIdsOnRun(work.ids, 0, size, a);
+    work.reset();
+    const result = a > b ? 1 : a === b ? 0.5 : 0;
+    won += result;
+    got++;
+    if (onSample) onSample(result);
+  }
+  return got >= samples / 2 ? won / got : null;
+}
+
+/**
+ * omahaReraisedEquityAgainst ON CARD IDS: the same joint draws (each opponent by rejection against his own range from
+ * what is left, then the run-out) and the same showdown scores, bit for bit (law anOmahaReraisePriceIsUnchangedOnIds).
+ */
+export function omahaReraisedEquityAgainstDraws(
+  hole: readonly Card[],
+  dead: readonly Card[],
+  ranges: readonly ((h: OmahaDrawnHand) => boolean)[],
+  samples: number = RERAISED_EQUITY_SAMPLES,
+  onSample?: (heroScore: number, oppScores: readonly number[]) => void
+): number | null {
+  const size = hole.length;
+  const count = ranges.length;
+  const deck = unseenDeck([...hole, ...dead]);
+  if (count === 0 || deck.length < size * count + 5) return null;
+  const work = new OmahaIdDeck(deck, size, seedOf(hole) ^ (0x9e3779b9 * count));
+  const hero = Int32Array.from(hole, (c) => omahaCardId(c));
+  let won = 0;
+  let got = 0;
+  const budget = samples * 200 * count;
+  let tries = 0;
+  while (got < samples && tries < budget) {
+    work.reset();
+    let drawn = 0;
+    for (const inRange of ranges) {
+      const at = drawn * size;
+      work.start = at;
+      let found = false;
+      for (let k = 0; k < 200 && tries < budget && !found; k++) {
+        tries++;
+        work.draw(at, size);
+        if (inRange(work)) found = true;
+        else work.undo(at);
+      }
+      if (!found) break;
+      drawn++;
+    }
+    if (drawn !== count) continue;
+    const run = count * size;
+    work.draw(run, 5);
+    omahaRunTriples(work.ids, run);
+    const mine = scoreOmahaHiOfIdsOnRun(hero, 0, size, Infinity);
+    let best = mine;
+    let tied = 1;
+    const scores: number[] | null = onSample ? [] : null;
+    for (let o = 0; o < count; o++) {
+      const s = scoreOmahaHiOfIdsOnRun(work.ids, o * size, size, Infinity);
+      if (scores) scores.push(s);
+      if (s > best) {
+        best = s;
+        tied = 1;
+      } else if (s === best) tied++;
+    }
+    if (mine === best) won += 1 / tied;
+    got++;
+    if (onSample && scores) onSample(mine, scores);
+  }
+  return got >= samples / 2 ? won / got : null;
+}
+
+/**
  * The same sampler against SEVERAL opponents at once (2026-11-18, the priced
  * call of a re-raise with other players already in for the price): hero's
  * share of one pot against one holding per range, drawn without replacement

@@ -1,8 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ClubCapabilityGuard from '../../src/components/auth/ClubCapabilityGuard';
 import ClubMemberGuard from '../../src/components/auth/ClubMemberGuard';
+// Load the real lazy chunk during test collection. Cold transforms must not
+// consume the time allotted for checking the rendered membership decision.
+import '../../src/components/arena/ArenaAccessBoundary';
 import type { ClubWorkspaceValue } from '../../src/contexts/ClubWorkspaceContext';
 
 let workspace: ClubWorkspaceValue;
@@ -40,10 +43,21 @@ describe('Club Data and Report have distinct scopes', () => {
     );
     expect(screen.queryByText('Whole Club Report')).toBeNull();
     expect(screen.getByText(/This Tool Is Restricted/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
+    expect(screen.queryByText('LOCK')).toBeNull();
+    expect(screen.getByRole('status').querySelector('svg')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: role === 'player' ? 'Game Lobby' : 'Club Operations' })
+    ).toBeVisible();
   });
-  it('keeps the simple Data screen closed to players', () => {
+  /* UPDATED 2026-12-24: the simple Data screen is closed to players by
+     ClubDataGuard, which asks fn_ca_club_data_scope - the role-list guard here
+     also refused sub agents the Agent Data the database grants them. The
+     player refusal is pinned in tests/components/data-access-guards.test.tsx
+     and the route wiring in tests/data-access-is-one-answer.law.test.ts. */
+  it('leaves the simple Data screen to ClubDataGuard', () => {
     workspace = makeWorkspace({
-      clubRole: 'player',
+      clubRole: 'sub_agent',
       isClubStaff: false,
       canViewFinance: false,
       canControlClub: false,
@@ -55,8 +69,7 @@ describe('Club Data and Report have distinct scopes', () => {
         </ClubCapabilityGuard>
       </MemoryRouter>
     );
-    expect(screen.queryByText('Scoped Data')).toBeNull();
-    expect(screen.getByText(/This Tool Is Restricted/i)).toBeInTheDocument();
+    expect(screen.getByText('Scoped Data')).toBeInTheDocument();
   });
 });
 const arenaMocks = vi.hoisted(() => ({ access: vi.fn() }));
@@ -194,6 +207,7 @@ describe('a capability that is not yet known is not a denial', () => {
     render(
       <MemoryRouter initialEntries={['/clubs/club-1/finance']}>
         <Routes>
+          <Route path="/clubs/:clubId" element={<div>Club Lobby Destination</div>} />
           <Route
             path="/clubs/:clubId/finance"
             element={
@@ -206,6 +220,9 @@ describe('a capability that is not yet known is not a denial', () => {
       </MemoryRouter>
     );
     expect(screen.getByText(/This Tool Is Restricted/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Game Lobby' }));
+    expect(screen.getByText('Club Lobby Destination')).toBeInTheDocument();
   });
 });
 

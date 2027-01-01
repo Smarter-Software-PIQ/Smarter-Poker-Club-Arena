@@ -192,6 +192,8 @@ export interface PlacedPrices {
   twoStreet: Readonly<Partial<Record<'fold' | 'check' | 'call', number>>>;
   bet?: readonly PriceGridPoint[];
   raise?: readonly PriceGridPoint[];
+  /** The audit's judge has no calibrated price for this node's bet or raise (2026-12-25): no wager is priced, an all-in included. */
+  wagerNotJudged?: boolean;
 }
 
 /**
@@ -226,6 +228,7 @@ export function placedPriceOf(
   if (action === 'bet') return read(p.bet);
   if (action === 'raise') return read(p.raise);
   if (action === 'all_in') {
+    if (p.wagerNotJudged) return null;
     const g = p.raise?.length ? p.raise : p.bet;
     if (g?.length) return g[g.length - 1][col];
     const v = p[model].call;
@@ -281,6 +284,7 @@ export function parsePlacedPrices(x: unknown): PlacedPrices | string {
     twoStreet: two,
     ...(bet ? { bet } : {}),
     ...(raise ? { raise } : {}),
+    ...(o.wagerNotJudged === true ? { wagerNotJudged: true } : {}),
   };
 }
 

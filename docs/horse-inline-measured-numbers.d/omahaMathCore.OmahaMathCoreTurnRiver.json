@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/omahaMathCore/OmahaMathCoreTurnRiver.ts",
+  "assumed": {
+    "OMAHA_MATH_CORE_TR_BASELINE_RATE": "Conservative baseline wager frequency p_base"
+  },
+  "rules": {
+    "OMAHA_MATH_CORE_TR_FW_EDGES": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

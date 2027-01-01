@@ -70,7 +70,7 @@ const MARKETPLACE_THEME_IDS = new Set(MARKETPLACE_THEME_PRESETS.map((preset) => 
 // packs, replace its clean composite, hide it, or delete its receipt anchor.
 const ALL_THROWABLES_NAME = 'All Throwables Pack (10)';
 const ALL_THROWABLES_DESCRIPTION =
-  'Ten Uses Across All 49 Table Throwables, Including Boxing Gloves, Water Guns, Eggs, Tomatoes, Snowballs, And More.';
+  'Ten Uses Across All 79 Table Throwables, Including Boxing Gloves, Water Guns, Eggs, Tomatoes, Snowballs, And More.';
 // Canonical DB row value enforced by PostgreSQL CHECK constraint
 // `club_shop_active_throwable_is_all_access` on `public.club_shop_items.image_url`.
 // Browser surfaces (`ItemArt.tsx`, `VIPPage.tsx`) render the additive

@@ -1,0 +1,9 @@
+# The cold-call price and the knockout head need one owner; two grades are on record (docs only)
+
+2026-12-26, lane worker coldcall29 under lead-27 (lane folders plo-lead16-01BNteGa/coldcall29, det28, succ27/A, seatorder24).
+
+Two Horse options were graded in the night and both are NOT MET. Nothing is switched, and no engine code changes here.
+
+- `holdemTournamentColdCallPricesThePlayersBehind` (second grade, hands of Dec 25): every value bar passed; NOT MET on determinism alone, 9 of 45,589 decisions. The cause is real: beside the knockout option that is on, the first-caller table's seeded draw picks which of two prices answers a short all in with players behind, and the two disagree. Its authority file now records both grades and says it must not be switched on beside `holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole` as built. A successor with one owner for that spot is ordered. The owner was measured first, on seen hands with heads counted: the two prices disagree on 838 decisions of Dec 23 and Dec 25, and the calls there lose -1.272 +/- 0.537 big blinds to the fold (n 181), so the measured owner is the cold-call price. The option is built after the lead rules, on bars hashed before its code.
+- `horseSeatRolesComeFromThePostedBlinds` (its one grade, hands of Dec 23 to 25): the roles are right and chips pass; NOT MET on prize money near the money (-15.22 +/- 3.60 millionths of the prizes; tables of 3 and 4 dealt proven losing). Its authority file records every bar.
+- Why the first one got to a grade: `docs/horse-root-causes.d/the-first-caller-tables-draw-chose-between-two-priced-owners.md`. The option's bars, window and regression rows predated the knockout switch. From today every pair and regression bar of a new option is replayed on the switch rows live the day its bars are hashed.

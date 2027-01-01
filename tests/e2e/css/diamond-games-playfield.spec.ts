@@ -624,15 +624,6 @@ for (const game of ['crossing', 'mines'] as const)
     const network: string[] = [];
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      const plate = url.pathname.match(
-        /\/assets\/club-buttons\/lobby\/shark-panel-v1\/(button-(?:primary|secondary)\.png)$/
-      );
-      if (plate) {
-        return route.fulfill({
-          path: 'public/assets/club-buttons/lobby/shark-panel-v1/' + plate[1],
-          contentType: 'image/png',
-        });
-      }
       if (url.pathname.endsWith('/images/header-help-v4.png')) {
         return route.fulfill({
           path: 'public/images/header-help-v4.png',
@@ -1130,14 +1121,6 @@ async function openGamePage(page: Page, game: keyof typeof START_LABEL, live = f
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    const plate = url.pathname.match(
-      /\/assets\/club-buttons\/lobby\/shark-panel-v1\/(button-(?:primary|secondary)\.png)$/
-    );
-    if (plate)
-      return route.fulfill({
-        path: 'public/assets/club-buttons/lobby/shark-panel-v1/' + plate[1],
-        contentType: 'image/png',
-      });
     if (url.pathname.endsWith('/images/diamond-icon.webp'))
       return route.fulfill({ path: 'public/images/diamond-icon.webp', contentType: 'image/webp' });
     if (url.pathname.endsWith('/images/header-help-v4.png'))
@@ -1204,14 +1187,20 @@ test('a single tap on the fighter launches Crash and opens cashout in the same c
       )
   );
   const cabinetPaint = await page.locator('[data-game-console]').evaluate((cabinet) => ({
-    title: getComputedStyle(cabinet.querySelector('h1')!).borderImageSource,
+    scene: getComputedStyle(cabinet.querySelector('header')!).backgroundImage,
+    title: getComputedStyle(cabinet.querySelector('h1')!).backgroundImage,
+    edge: getComputedStyle(cabinet.querySelector('h1')!).outlineWidth,
+    frame: getComputedStyle(cabinet.querySelector('h1')!).borderImageSource,
     deck: getComputedStyle(cabinet.querySelector('[data-game-cabinet]')!).backgroundImage,
     buttons: [...cabinet.querySelectorAll('button[data-plate]')].map((button) => ({
       border: getComputedStyle(button).borderImageSource,
       color: getComputedStyle(button).color,
     })),
   }));
-  expect(cabinetPaint.title).toContain('button-secondary.png');
+  expect(cabinetPaint.scene).toContain('result-crash.webp');
+  expect(cabinetPaint.title).toContain('linear-gradient(155deg');
+  expect(cabinetPaint.edge).toBe('2px');
+  expect(cabinetPaint.frame).toBe('none');
   expect(cabinetPaint.deck).toContain('crash-cockpit-deck-v1.webp');
   expect(cabinetPaint.buttons.length).toBeGreaterThan(0);
   for (const button of cabinetPaint.buttons) {

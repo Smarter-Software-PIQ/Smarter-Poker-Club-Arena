@@ -10,7 +10,8 @@
   "claims": {
     "$comment": [
       "AREA CLAIMS (2026-12-24). A pull request holds an area with a line 'Claim: money' (or terms, registration; several separated by commas) in its description. While it is open, a later pull request that changes the same area fails the Ownership map check and names the holder. A shared database function needs no claim line: replacing it in a migration is the claim, and the later of two open pull requests replacing the same function fails.",
-      "The lower pull request number goes first. To swap the order by agreement, the later one adds 'Takes over: #<number>'; the earlier one then fails instead. A pull request untouched for three days warns and no longer blocks."
+      "The lower pull request number goes first. To swap the order by agreement, the later one adds 'Takes over: #<number>'; the earlier one then fails instead. A pull request untouched for three days warns and no longer blocks.",
+      "ONE OWNER PER INCIDENT (2026-12-25). Before building a fix, claim a short key for the problem with smarter_private.fn_claim_incident_key (AGENTS.md, 'Claim a problem before you build its fix') and put 'Incident: <key>' in the description. The later of two open pull requests with the same key fails and names the holder. The same swap and three-day rules apply."
     ],
     "money": {
       "why": "Two changes to how chips, wallets, rake or settlements move cannot be reviewed apart from each other.",
@@ -59,6 +60,17 @@
         "fn_seat_late_registrant*",
         "fn_tournament_late_registration_open",
         "fn_take_seat_and_buy_in"
+      ]
+    },
+    "bbj-drop-law": {
+      "why": "Club BBJ switch eligibility, effective drop pricing, rake-law monitoring, and re-measurement must stay in lockstep; two parallel edits to fn_rake_law_violations and fn_effective_bbj_drop drifted on 2026-12-28.",
+      "paths": [],
+      "functions": [
+        "fn_club_bbj_switch_allows_drop",
+        "fn_effective_bbj_drop",
+        "fn_rake_law_violations",
+        "fn_ca_remeasure_entity",
+        "fn_rake_bbj_invariants"
       ]
     }
   },
@@ -229,7 +241,9 @@
         ".github/workflows/evening-release-plan.yml",
         ".github/workflows/backup-engine.yml",
         ".github/workflows/engine-drill.yml",
-        ".github/workflows/engine-rollback-drill.yml"
+        ".github/workflows/engine-rollback-drill.yml",
+        ".github/workflows/engine-owner-restart.yml",
+        "server/scripts/engine-owner-restart.sh"
       ],
       "functions": [
         "fn_ca_release_freeze_refuses_mgmt_api_ddl",
@@ -315,6 +329,8 @@
         "reliability_*",
         "fn_reliability_*",
         "fn_claim_reliability_incident",
+        "fn_claim_incident_key",
+        "fn_release_incident_key",
         "fn_release_reliability_incident_claim"
       ]
     },
@@ -347,6 +363,7 @@
         "fn_ca_hand_gap_*",
         "fn_ca_engine_cutover_watch",
         "*operational_alert*",
+        "fn_record_operational_condition",
         "fn_bbj_*drill*",
         "fn_try_cron_lock",
         "fn_release_cron_lock"
@@ -401,10 +418,14 @@
       "lane": "ci-and-agent-tooling",
       "paths": [
         ".husky/**",
+        "tests/a-fixture-reads-one-clock-for-a-calendar-bucket.law.test.ts",
         "scripts/agent-*.sh",
         "scripts/heavy-queue.sh",
         "scripts/lib/heavy-queue.sh",
         "scripts/ci/**",
+        "tests/the-money-trigger-reads-a-merge-groups-migration-trees.law.test.ts",
+        "tests/money-trigger-merge-group.test.mjs",
+        "tests/fixtures/money-trigger-route-stub-fetch.mjs",
         "scripts/new-migration.mjs",
         "scripts/reserve-migration-version.sh",
         ".github/workflows/ci.yml",
@@ -413,7 +434,13 @@
         "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
         "ops/ownership.json",
-        "tests/engine-public-path-diagnostic.law.test.ts"
+        "tests/engine-public-path-diagnostic.law.test.ts",
+        ".github/workflows/migration-merge-window-merge-group.yml",
+        "docs/MERGE-QUEUE-READINESS.md",
+        "tests/every-required-check-answers-on-a-merge-group.law.test.ts",
+        "tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts",
+        "tests/the-migration-merge-window-holds-on-a-merge-group.law.test.ts",
+        "tests/a-merge-group-is-rehearsed-by-mains-code.law.test.ts"
       ],
       "functions": []
     },
@@ -603,10 +630,15 @@
         "docs/changelog/2026-12-09-spectator-entry-recovery.md",
         "scripts/ci/test-account-settings-contract.mjs",
         "tests/fixtures/account-settings-contract/**",
+        "supabase/migrations/20261227181316_lobby_downline_club_message.sql",
         "supabase/migrations/20261210190356_account_settings_accept_color_blind_deck.sql",
         "docs/changelog/2026-12-10-account-settings-contract-and-navigation-proof.md"
       ],
-      "functions": ["fn_patch_account_settings"]
+      "functions": [
+        "fn_patch_account_settings",
+        "fn_get_downline_lobby_message",
+        "fn_set_downline_lobby_message"
+      ]
     },
     {
       "lane": "database-and-hosts",

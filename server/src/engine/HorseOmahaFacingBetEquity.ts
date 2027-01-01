@@ -258,8 +258,8 @@ export function omahaFacingEquitySpot(
     const faced = v81StreetWager(gs.actionHistory, street, bets, gs.pot);
     if (!faced || faced.bettorSeat === player.seat) return null;
     const bettor = gs.players.find((p) => p.seat === faced.bettorSeat);
-    // A person's wager only: the calibration is measured against persons.
-    if (!bettor || bettor.is_folded || bettor.is_horse !== false) return null;
+    // The calibration is measured on people and prices every bettor's wager (whoever he is).
+    if (!bettor || bettor.is_folded) return null;
     const opponents = gs.players.filter(
       (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
     ).length;
@@ -593,7 +593,7 @@ export function omahaFacingEquityAdmitsCall(
  * a fold at price 0.20 with 0.895 real equity). When no policy answer arrived
  * and chips are owed, the engine's liveness action was fold on every
  * pot-limit seat. In this rule's own spot (PLO4/PLO5 cash, postflop, facing a
- * person's bet or raise) the same pure verdict is cheap enough to run on the
+ * bet or raise, whoever made it: a person's only until 2026-12-25) the same pure verdict is cheap enough to run on the
  * engine thread (card-seeded, no opponent memory, no brain stream): where it
  * says the call pays, the fallback is the call for exactly these chips.
  * Null everywhere else (the liveness action stands, as before). Never PLO6.

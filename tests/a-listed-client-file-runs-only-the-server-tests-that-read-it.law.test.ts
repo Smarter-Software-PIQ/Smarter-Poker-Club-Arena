@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { admission } from './helpers/ciShards';
 import {
   classifyChangedPaths,
   engineSuiteChanged,
@@ -322,8 +323,13 @@ describe('what the workflow runs', () => {
       changes: { outputs: { server, listed_client_only: listed } },
     });
     for (const step of gated) {
+      // The second try of the build download runs only after a first one that failed.
+      const tried = { browser_build_load: { outcome: 'failure' } };
       const on = (server: string, listed: string) =>
-        new Function('needs', `return Boolean(${step.if});`)(outputs(server, listed));
+        new Function('needs', 'steps', `return Boolean(${step.if});`)(
+          outputs(server, listed),
+          tried
+        );
       // A listed-only diff takes the same side as a diff with no server change.
       expect(on('true', 'true'), step.name).toBe(on('false', ''));
       // And every other server diff takes the other one.
@@ -357,7 +363,7 @@ describe('the required Server Engine check', () => {
 
   it('waits for the listed job and reads its result', () => {
     expect(gate.needs).toContain('server_listed_client_tests');
-    expect(gate.if).toBe('always()');
+    expect(admission(gate.if)).toBe('always()');
     expect(suites.env.LISTED_RESULT).toBe('${{ needs.server_listed_client_tests.result }}');
     expect(suites.env.LISTED_ONLY).toBe('${{ needs.changes.outputs.listed_client_only }}');
   });

@@ -11,6 +11,25 @@ export function insideClassicGreen(box: CardBox, canvas: CardBox, air: number): 
   return dx * dx + dy * dy <= 1;
 }
 
+/** The initial and final phone passes must keep the same rail clearance. */
+export function insideWagerRail(
+  candidate: CardBox,
+  canvas: CardBox,
+  felt: CardBox,
+  air: number,
+  gold: boolean
+): boolean {
+  const radius = felt.width / 2,
+    cx = felt.left + radius;
+  const x = Math.max(cx - candidate.left, candidate.left + candidate.width - cx);
+  const y = Math.max(
+    felt.top + radius - candidate.top,
+    candidate.top + candidate.height - (felt.top + felt.height - radius),
+    0
+  );
+  return Math.hypot(x, y) <= radius - air && (!gold || insideClassicGreen(candidate, canvas, air));
+}
+
 /** Nearest inward rest position before the decoded portrait/card pass takes
  * ownership. Keep the whole actual stack and its amount inside the rail. */
 export function firstWagerOnFelt(
@@ -24,19 +43,9 @@ export function firstWagerOnFelt(
   const radius = felt.width / 2,
     cx = felt.left + radius,
     cy = felt.top + felt.height / 2;
-  const clear = (candidate: CardBox) => {
-    const x = Math.max(cx - candidate.left, candidate.left + candidate.width - cx);
-    const y = Math.max(
-      felt.top + radius - candidate.top,
-      candidate.top + candidate.height - (felt.top + felt.height - radius),
-      0
-    );
-    return (
-      Math.hypot(x, y) <= radius - air &&
-      (!gold || insideClassicGreen(candidate, canvas, air)) &&
-      (!board || !wagerBoxesOverlap(candidate, board))
-    );
-  };
+  const clear = (candidate: CardBox) =>
+    insideWagerRail(candidate, canvas, felt, air, gold) &&
+    (!board || !wagerBoxesOverlap(candidate, board));
   if (clear(box)) return box;
   // Fixed-height and fixed-width paths protect side and cap ownership. A
   // diagonal path also covers rounded corners. Slide above/below the board
@@ -179,11 +188,138 @@ export function assignProtectedWagers(
   return visit(options.length) ? (result as CardBox[]) : null;
 }
 
+/**
+ * The joint answer on a squeezed felt, where the search above runs out of
+ * budget while a solution exists: tankoutlaw's puck, his chips and the next
+ * chair's bet fit side by side only one way. It takes each wager's spots that
+ * get in the others' way LEAST first, which reaches a packing in a handful of
+ * steps, then lets every wager slide back to its nearest spot the packing
+ * still allows. Wagers that can never touch are solved apart, so one crowded
+ * corner cannot spend the whole table's budget. Each list is nearest first.
+ */
+export function packProtectedWagers(
+  options: ReadonlyArray<ReadonlyArray<CardBox>>
+): CardBox[] | null {
+  if (options.some((list) => !list.length)) return null;
+  const reach = options.map((list) => {
+    const left = Math.min(...list.map((b) => b.left));
+    const top = Math.min(...list.map((b) => b.top));
+    return {
+      left,
+      top,
+      width: Math.max(...list.map((b) => b.left + b.width)) - left,
+      height: Math.max(...list.map((b) => b.top + b.height)) - top,
+    };
+  });
+  const result: CardBox[] = new Array(options.length);
+  const waiting = new Set(options.keys());
+  while (waiting.size) {
+    const group = [waiting.values().next().value as number];
+    waiting.delete(group[0]);
+    for (let i = 0; i < group.length; i++)
+      for (const other of [...waiting])
+        if (wagerBoxesOverlap(reach[group[i]], reach[other])) {
+          group.push(other);
+          waiting.delete(other);
+        }
+    const chosen = packGroup(group.map((index) => options[index]));
+    if (!chosen) return null;
+    group.forEach((index, i) => (result[index] = chosen[i]));
+  }
+  return result;
+}
+
+function packGroup(lists: ReadonlyArray<ReadonlyArray<CardBox>>): CardBox[] | null {
+  if (lists.length === 1) return [lists[0][0]];
+  // How much of the others' room each spot takes, sampled evenly.
+  const samples = lists.map((list) => {
+    const stride = Math.max(1, Math.ceil(list.length / 60));
+    return list.filter((_, i) => i % stride === 0);
+  });
+  const ordered = lists.map((list, i) =>
+    list
+      .map((box) => ({
+        box,
+        blocks: samples.reduce(
+          (sum, sample, j) =>
+            j === i
+              ? sum
+              : sum +
+                sample.reduce((n, other) => n + Number(wagerBoxesOverlap(box, other)), 0) /
+                  sample.length,
+          0
+        ),
+      }))
+      .sort((a, b) => a.blocks - b.blocks)
+      .map(({ box }) => box)
+  );
+  const placed: Array<CardBox | undefined> = lists.map(() => undefined);
+  let budget = 600;
+  const visit = (pools: CardBox[][], left: number): boolean => {
+    if (!left) return true;
+    if (--budget < 0) return false;
+    let next = -1;
+    for (let i = 0; i < pools.length; i++) {
+      if (placed[i]) continue;
+      if (!pools[i].length) return false;
+      if (next < 0 || pools[i].length < pools[next].length) next = i;
+    }
+    for (const box of pools[next]) {
+      placed[next] = box;
+      const rest = pools.map((pool, i) =>
+        placed[i] ? pool : pool.filter((other) => !wagerBoxesOverlap(box, other))
+      );
+      if (rest.every((pool, i) => placed[i] || pool.length) && visit(rest, left - 1)) return true;
+      if (budget < 0) break;
+    }
+    placed[next] = undefined;
+    return false;
+  };
+  if (!visit(ordered, lists.length)) return null;
+  const packed = placed as CardBox[];
+  for (let pass = 0; pass < 3; pass++)
+    lists.forEach((list, i) => {
+      packed[i] =
+        list.find((box) => packed.every((other, j) => j === i || !wagerBoxesOverlap(box, other))) ??
+        packed[i];
+    });
+  return packed;
+}
+
+function leastCovering(
+  candidates: ReadonlyArray<CardBox>,
+  placed: ReadonlyArray<CardBox | undefined>
+): CardBox | undefined {
+  let best: CardBox | undefined;
+  let least = Infinity;
+  for (const box of candidates) {
+    let covered = 0;
+    for (const other of placed)
+      if (other)
+        covered +=
+          Math.max(
+            0,
+            Math.min(box.left + box.width, other.left + other.width) -
+              Math.max(box.left, other.left)
+          ) *
+          Math.max(
+            0,
+            Math.min(box.top + box.height, other.top + other.height) - Math.max(box.top, other.top)
+          );
+    if (covered < least) {
+      least = covered;
+      best = box;
+    }
+  }
+  return best;
+}
+
 /** Fallback when no joint assignment exists: most-constrained wager first,
  * each taking its best candidate clear of the wagers already placed. When none
- * is clear of them, its best candidate still clears every player, the board
- * and the pot, which beats staying printed over its own player. A wager with
- * no candidate at all is left where it is (undefined). */
+ * is clear of them, it takes the one that covers least of them: each candidate
+ * still clears every player, the board and the pot, and an ALL IN puck that
+ * touches a chip is readable where one lying on the amount is not. A wager
+ * with no candidate at all is left where it is (undefined). */
 export function greedyProtectedWagers(
   options: ReadonlyArray<ReadonlyArray<CardBox>>
 ): Array<CardBox | undefined> {
@@ -193,52 +329,9 @@ export function greedyProtectedWagers(
     result[index] =
       options[index].find((candidate) =>
         result.every((placed) => !placed || !wagerBoxesOverlap(candidate, placed))
-      ) ?? options[index][0];
+      ) ?? leastCovering(options[index], result);
   }
   return result;
-}
-
-/**
- * THE POST-IT IS NEVER UNDER A WAGER (2026-12-03).
- *
- * On a portrait phone the wager solver treats the seat's post-it
- * (`.seat__note-marker`) as one more box to keep clear. Everywhere else a
- * wager rests where the seat geometry puts it, and no solver runs: on a
- * desktop full ring the mid-side chairs' rest point is the inboard shoulder,
- * which is where the post-it stands, so an all-in puck covered it.
- *
- * This is the smallest correction for that layout: how far to slide a wager,
- * along one axis, so its box clears the post-it by `air`. It answers 0, 0
- * for a wager that already clears it (so a seat with no post-it, or a wager
- * that is nowhere near one, rests exactly where it did). Of the four straight
- * moves it takes the shortest whose box touches none of `blockers` (the
- * plates, tags, badges, board, pot and other wagers); when every move touches
- * one, the shortest move, because the post-it comes first.
- */
-export function slideClearOfNoteMarker(
-  wager: CardBox,
-  marker: CardBox,
-  blockers: readonly CardBox[],
-  air = 3
-): { dx: number; dy: number } {
-  const touches = (a: CardBox, b: CardBox, gap: number) =>
-    a.left < b.left + b.width + gap &&
-    a.left + a.width > b.left - gap &&
-    a.top < b.top + b.height + gap &&
-    a.top + a.height > b.top - gap;
-  // `air - 0.5`: a wager resting exactly `air` away is clear, not a move.
-  if (!touches(wager, marker, air - 0.5)) return { dx: 0, dy: 0 };
-  const moves = [
-    { dx: marker.left + marker.width + air - wager.left, dy: 0 },
-    { dx: marker.left - air - (wager.left + wager.width), dy: 0 },
-    { dx: 0, dy: marker.top + marker.height + air - wager.top },
-    { dx: 0, dy: marker.top - air - (wager.top + wager.height) },
-  ].sort((a, b) => Math.abs(a.dx) + Math.abs(a.dy) - (Math.abs(b.dx) + Math.abs(b.dy)));
-  const clear = moves.find((move) => {
-    const moved = { ...wager, left: wager.left + move.dx, top: wager.top + move.dy };
-    return !blockers.some((blocker) => touches(moved, blocker, 0));
-  });
-  return clear ?? moves[0];
 }
 
 /** Project a wide wager onto nearby obstacle edges. A straight slide can
@@ -251,20 +344,41 @@ export function clearWagerPosition(
   canvas: CardBox,
   air: number,
   owner?: CardBox,
-  chairs: CardBox[] = []
+  chairs: CardBox[] = [],
+  /** The pieces of a row that stands as one. Each must read as the owner's: a
+   *  row whose middle was his could end its amount beside the player opposite. */
+  parts: ReadonlyArray<CardBox> = []
 ) {
+  const pieces = parts.length ? parts : [rest];
+  const readsAsOwner = (dx: number, dy: number) =>
+    !owner ||
+    pieces.every((piece) => {
+      const away = (chair: CardBox) =>
+        Math.hypot(
+          piece.left + dx + piece.width / 2 - chair.left - chair.width / 2,
+          piece.top + dy + piece.height / 2 - chair.top - chair.height / 2
+        );
+      return !chairs.some((chair) => away(chair) < away(owner));
+    });
   const touches = (a: CardBox, b: CardBox) =>
     a.left < b.left + b.width + air / 2 &&
     a.left + a.width > b.left - air / 2 &&
     a.top < b.top + b.height + air / 2 &&
     a.top + a.height > b.top - air / 2;
-  if (!plates.some((p) => touches(rest, p))) return rest;
+  if (!plates.some((p) => touches(rest, p)) && (!parts.length || readsAsOwner(0, 0))) return rest;
   const xs = new Set([rest.left]),
     ys = new Set([rest.top]);
   for (const b of [...plates, ...obstacles]) {
     xs.add(b.left - rest.width - air).add(b.left + b.width + air);
     ys.add(b.top - rest.height - air).add(b.top + b.height + air);
   }
+  // Nothing's edge marks where a row starts to read as its owner's: offer steps
+  // back toward him as well.
+  if (parts.length && owner)
+    for (let step = 1; step <= 12; step++) {
+      const toward = owner.left + owner.width / 2 - rest.left - rest.width / 2;
+      xs.add(rest.left + (toward * step) / 12);
+    }
   let best = rest,
     cost = Infinity;
   for (const left of xs) {
@@ -276,12 +390,7 @@ export function clearWagerPosition(
       if (distance >= cost) continue;
       const candidate = { width: rest.width, height: rest.height, left, top };
       if (plates.some((p) => touches(candidate, p))) continue;
-      const chairDistance = (chair: CardBox) =>
-        Math.hypot(
-          x - chair.left - chair.width / 2,
-          top + rest.height / 2 - chair.top - chair.height / 2
-        );
-      if (owner && chairs.some((chair) => chairDistance(chair) < chairDistance(owner))) continue;
+      if (!readsAsOwner(left - rest.left, top - rest.top)) continue;
       const score = distance + (obstacles.some((b) => touches(candidate, b)) ? rest.height : 0);
       if (score < cost) {
         best = candidate;
