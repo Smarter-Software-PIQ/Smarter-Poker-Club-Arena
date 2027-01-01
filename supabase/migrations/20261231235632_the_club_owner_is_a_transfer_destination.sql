@@ -171,9 +171,7 @@ GRANT EXECUTE ON FUNCTION public.fn_preview_club_assignment(uuid, uuid[], uuid, 
 REVOKE ALL ON FUNCTION smarter_private.apply_club_assignment(boolean, uuid, uuid, uuid[], uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- The corrected review runs once here against a real club: it only reads. On
--- an empty copy the probe proves the refusal. The apply writes hierarchy rows,
--- so it is proved on a local Postgres and by the post-deploy assignment
--- qualification, never by a write against a live club from this file.
+-- an empty copy the probe proves the refusal.
 
 -- @probe-for: public.fn_preview_club_assignment
 DO $probe$
@@ -204,6 +202,43 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- The corrected apply runs once here, always, and writes nothing: it is asked
+-- to move a member who does not exist. With a real club it is sent to that
+-- club's owner, so it takes the new owner branch and is then refused for the
+-- member; on an empty copy it is refused for the destination. A full move to
+-- the owner was proved on a local PostgreSQL against production's bodies
+-- (docs/changelog/2026-12-31-the-club-owner-is-a-transfer-destination.md).
+
+-- @probe-for: smarter_private.apply_club_assignment
+DO $probe$
+DECLARE v_club uuid; v_owner uuid; v_reason text; v_expected text := 'agent_not_active_in_club';
+BEGIN
+  SELECT c.id, c.owner_id INTO v_club, v_owner
+    FROM public.clubs c
+    JOIN public.club_members om ON om.club_id = c.id AND om.user_id = c.owner_id AND om.role = 'owner'
+   WHERE public.fn_cashier_member_is_active(om.club_id, om.user_id)
+   ORDER BY c.id
+   LIMIT 1;
+  IF v_owner IS NULL THEN
+    v_club := gen_random_uuid(); v_owner := gen_random_uuid();
+  ELSE
+    v_expected := 'member_not_active_in_club';
+  END IF;
+  BEGIN
+    PERFORM smarter_private.apply_club_assignment(false, v_owner, v_club,
+      ARRAY[gen_random_uuid()], v_owner, gen_random_uuid(), NULL);
+    RAISE EXCEPTION 'a move of a member who does not exist was applied';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    GET STACKED DIAGNOSTICS v_reason = MESSAGE_TEXT;
+    IF v_reason <> v_expected THEN
+      RAISE EXCEPTION 'the apply refused for the wrong reason: % (expected %)', v_reason, v_expected;
+    END IF;
+  END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
