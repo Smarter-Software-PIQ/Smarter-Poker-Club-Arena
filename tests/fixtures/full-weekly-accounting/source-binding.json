@@ -432,7 +432,7 @@
     "tests/fixtures/credit-request-authority/regression.sql": "cfddf809c701bdc9b43c71392ba1d130fe9275489670bffabef94ecb38e9e86a",
     "tests/credit-admin-data.test.ts": "47462de7312c7f45a6caabeff0ce425a594f80ed73ffba72e2de8e1f62eae43f",
     "tests/credit-admin-panel-scope.test.tsx": "a6919769f6399b1439d28ccf371955a0772761ba92b815205670bb9f11aca1ac",
-    "tests/credit-request-widget-scope.test.tsx": "6442b5280dcd6a2f726414fbbf26cc6eeee74ef93d9acd378c07539fc4df5330",
+    "tests/credit-request-widget-scope.test.tsx": "9da905c86b1c29f8325734640b839bd7a45dd17cc4074172939ce689dbda84c4",
     "tests/super-agent-credit-routing.test.tsx": "0741030aba402bac0adda0a47f95679981789d3fa873e0fc09f5c5f503261580",
     "tests/unit/CreditRequestAuthority.test.ts": "0dce14c178ef4f5bd8f8a2aa794cfc8f76fec4fe3207e0882add16e162abb821",
     "tests/unit/CreditRequestLegacyCaller.test.ts": "ef6f8458a54ce3b5e646d831c176f279456e8f59598616e20dbb3a9dbc7f2e7b",
@@ -476,7 +476,7 @@
     "tests/unit/SettlementService.test.ts": "92390199785906650508d16eea99372e24a6451dd8cd9d108679381ed1ca936d",
     "tests/unit/useUnionStore.test.ts": "3b3f59aca73ce2c20fad59c82e23dfa9c4aaef4b22fdff9ab3295b379e593268",
     "tests/unit/anApprovalCanBeRetried.test.ts": "8ec6775b5402531240e73c5a6ea89c1bc7745e4c986c1ab2df4ef59aa09b067a",
-    "tests/components/UnionAccountingRunStatus.test.tsx": "1d782fa78bc52918a2fdf48ec3c6d76e38f9d3a602c33c411b25e874344358b5",
+    "tests/components/UnionAccountingRunStatus.test.tsx": "f06cb3aa83598d023cb80467e2461a5b3b6a1d044f59be5c08274cccb280bc44",
     "tests/components/WeeklyAccountingWorkspace.test.tsx": "ef30a660badbcb434bb9a07afa7517cf7b5ee83e823118d95b5d528f344e5c23",
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
@@ -9847,6 +9847,25 @@
         "kind": "sha256",
         "previous": "e4364e4b911ccea5161b870eae3f61c62a0a47aace36a56ced56079d2dbd3506",
         "current": "8ec6775b5402531240e73c5a6ea89c1bc7745e4c986c1ab2df4ef59aa09b067a"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "quiet_week_and_club_owner_credit_wording_2026_12_31": {
+    "reason": "Two component tests follow wording only: a club week with no run of its own is no longer described as a failure, and a club's owner is told credit requests come to him. No figure, scope, authority or accounting assertion changed.",
+    "changes": [
+      {
+        "path": "tests/components/UnionAccountingRunStatus.test.tsx",
+        "kind": "sha256",
+        "previous": "1d782fa78bc52918a2fdf48ec3c6d76e38f9d3a602c33c411b25e874344358b5",
+        "current": "f06cb3aa83598d023cb80467e2461a5b3b6a1d044f59be5c08274cccb280bc44"
+      },
+      {
+        "path": "tests/credit-request-widget-scope.test.tsx",
+        "kind": "sha256",
+        "previous": "6442b5280dcd6a2f726414fbbf26cc6eeee74ef93d9acd378c07539fc4df5330",
+        "current": "9da905c86b1c29f8325734640b839bd7a45dd17cc4074172939ce689dbda84c4"
       }
     ],
     "financialRecertification": false,
