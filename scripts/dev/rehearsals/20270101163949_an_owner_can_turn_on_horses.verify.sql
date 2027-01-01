@@ -4,7 +4,7 @@
 -- Everything rolls back: the pass is the final error.
 DO $verify$
 DECLARE
-  c uuid := gen_random_uuid(); o uuid := gen_random_uuid(); p uuid := gen_random_uuid(); t uuid := gen_random_uuid();
+  c uuid := gen_random_uuid(); o uuid := gen_random_uuid(); p uuid := gen_random_uuid(); t uuid := gen_random_uuid(); g uuid := gen_random_uuid();
   dss constant uuid := '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
   h uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
   u uuid; r jsonb; n integer; a uuid; b uuid; x record; total numeric; before_total numeric; m text;
@@ -38,8 +38,11 @@ BEGIN
   INSERT INTO public.clubs (id, club_id, name, owner_id, chip_treasury) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Club', o, 10000);
   INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES
     (c, o, 'active', 'owner', 0, now() - interval '1 day'), (c, p, 'active', 'player', 1000, now() - interval '1 day');
-  INSERT INTO public.tables (id, club_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant)
-    VALUES (t, c, 'Verify Table', 'waiting', 1, 2, 80, 200, 6, 'nlh');
+  INSERT INTO public.cash_games (id, club_id, name, template_name, variant, sb, bb, handedness, ruleset_snapshot)
+    VALUES (g, c, 'Verify Game', 'classic', 'nlh', 1, 2, 6, '{}'::jsonb);
+  INSERT INTO public.tables (id, club_id, cluster_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant,
+      seat_game_scope, seat_admission_key)
+    VALUES (t, c, g, 'Verify Table', 'waiting', 1, 2, 80, 200, 6, 'nlh', 'cluster:' || g::text, 'cash');
   INSERT INTO public.table_seats (table_id, user_id, club_id, seat_number, stack, status, joined_at)
     VALUES (t, p, c, 1, 200, 'active', now() - interval '10 minutes');
   SET LOCAL session_replication_role = origin;
