@@ -17,7 +17,7 @@ const WAIT = 30_000;
 const TABLE = '.table-page:visible';
 
 /** The write a control made reached the account. */
-const saved = (page: Page, table: string) => {
+export const waitForAccountSave = (page: Page, table: string) => {
   const pending = page.waitForResponse(
     (response) =>
       !['GET', 'HEAD', 'OPTIONS'].includes(response.request().method()) &&
@@ -28,6 +28,7 @@ const saved = (page: Page, table: string) => {
   pending.catch(() => {});
   return pending;
 };
+const saved = waitForAccountSave;
 
 export async function proveAvatarsOffNotes(page: Page, open: () => Promise<void>) {
   await open();
