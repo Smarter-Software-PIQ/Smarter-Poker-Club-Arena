@@ -1214,7 +1214,9 @@ export default function AgentManagementPage() {
         {/* AGENTS TAB */}
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'agents' && clubId && <AgentFollowUpCase clubId={clubId} />}
-        {activeTab === 'agents' && clubId && <GameInviteResultsCase clubId={clubId} />}
+        {activeTab === 'agents' && clubId && (
+          <GameInviteResultsCase key={user?.id} clubId={clubId} />
+        )}
         {activeTab === 'agents' && clubId && (
           <AgentReferralCases
             clubId={clubId}

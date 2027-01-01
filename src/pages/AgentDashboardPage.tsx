@@ -1643,7 +1643,7 @@ function AgentDashboardContent() {
 
       {/* ══════ TAB: OVERVIEW ══════ */}
       {tab === 'overview' && clubId && <AgentFollowUpCase clubId={clubId} />}
-      {tab === 'overview' && clubId && <GameInviteResultsCase clubId={clubId} />}
+      {tab === 'overview' && clubId && <GameInviteResultsCase key={user?.id} clubId={clubId} />}
       {tab === 'overview' && (
         <section className="arena-case arena-ops-case" aria-label="Overview">
           <ArenaReadings
