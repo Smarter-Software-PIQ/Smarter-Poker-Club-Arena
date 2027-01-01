@@ -415,12 +415,14 @@ COMMENT ON FUNCTION public.fn_close_played_club(uuid, text, text) IS
 DO $probe$
 DECLARE
   v_club uuid;
+  v_reason text;
   v_ok boolean := false;
 BEGIN
   SELECT c.id INTO v_club FROM public.clubs c JOIN public.union_clubs uc ON uc.club_id = c.id
    WHERE c.lifecycle_status = 'active' LIMIT 1;
-  IF v_club IS NOT NULL
-     AND smarter_private.played_club_close_reason(v_club) IS DISTINCT FROM 'Leave The Union Before Closing This Club.' THEN
+  v_reason := smarter_private.played_club_close_reason(COALESCE(v_club, gen_random_uuid()));
+  IF v_reason IS NULL
+     OR (v_club IS NOT NULL AND v_reason IS DISTINCT FROM 'Leave The Union Before Closing This Club.') THEN
     RAISE EXCEPTION 'a club in a union could be closed this way';
   END IF;
   BEGIN
