@@ -69,12 +69,11 @@ DO $$ BEGIN ASSERT fn_rabbit_hunt_owned_runout('22222222-2222-2222-2222-22222222
 -- ---------- 3. correction doors ----------
 INSERT INTO feature_purchases(id,user_id,feature,uses_remaining,expires_at,created_at,source) VALUES
  ('eeeeeeee-0000-0000-0000-000000000009','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','rabbit_hunt',0,now()+interval '3 days',now()-interval '3 days','daily_bonus');
+-- Charged this UTC month, like the counted allowance above: an hour ago is last
+-- month during a month's first hour, and the month it was charged in is released.
 INSERT INTO digital_purchase_receipts(user_id,request_id,purchase_kind,request_payload,result,created_at)
 SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
        extensions.uuid_generate_v5(extensions.uuid_ns_url(), format('["club-arena.rabbit-hunt.v1","%s",%s,"%s"]','22222222-2222-2222-2222-222222222222',h,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')),
-       -- Charged an hour ago, but never before this UTC month began: the monthly allowance row above is
-       -- keyed by the current UTC month, so in the first hour of a month an hour-old charge pointed at
-       -- last month and the release below found nothing (red on 2027-01-01 00:19 UTC).
        'rabbit_hunt','{}', r::jsonb,
        greatest(now()-interval '1 hour', date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
   FROM (VALUES (7,'{"success":true,"source":"purchased","credit_source":"daily_bonus","consumed":true}'),
