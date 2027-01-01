@@ -15,6 +15,7 @@ export const HORSE_LATE_ANSWER_VERSION = 'horse-late-answer-v1' as const;
 export const HORSE_LATE_ANSWER_OPTIONS = [
   'holdemTournamentShortStackReshoveIsPricedWithOverCalls',
   'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
+  'holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses',
   'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
   'holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables',
   'holdemCashPreflopAllInCallIsPriced',

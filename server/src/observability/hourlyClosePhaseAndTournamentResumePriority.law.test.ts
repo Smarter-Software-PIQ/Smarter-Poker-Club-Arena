@@ -254,7 +254,7 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
       /settleFinalTableDeal\([\s\S]{0,300}?this\.noteFinishCommitted\(\);\s*this\.committedFinalTableDealReceipt = receipt;/
     );
     expect(base).toMatch(
-      /noteCancellationCommitted\(\): void \{\s*this\.cancellationCommitted = true;\s*this\.bustAwaitingSinceMs = 0;\s*\}/
+      /noteCancellationCommitted\(\): void \{\s*this\.cancellationCommitted = true;\s*this\.bustAwaitingSinceMs = 0;\s*this\.knockoutWaits\?\.clear\(\);\s*\}/
     );
   });
 

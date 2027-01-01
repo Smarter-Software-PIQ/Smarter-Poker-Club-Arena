@@ -1227,6 +1227,112 @@
           "status": "equal"
         }
       ]
+    },
+    "src/engine/HorseHoldemTournamentAllInAnswersPeople.data.ts": {
+      "fit": "holdem-tournament-all-in-answers-people",
+      "generator": "scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs",
+      "window": {
+        "from": "2026-10-01T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the generator run a second time on the same pages (lane people27; pages of the pull kind's own rows, hands with a person seated pulled by has_human) gives the same table",
+      "storedSha256": "6acaab117cef6c6ca01072a603825b71bec366b3bde845e421241b210dfd7adb",
+      "status": "reproduced",
+      "cells": 108,
+      "equal": 108,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "every cell",
+          "cells": 108,
+          "equal": 108,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInAnswersHorses.data.ts": {
+      "fit": "holdem-tournament-all-in-answers-horses",
+      "generator": "scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-21T17:40:00.000Z"
+      },
+      "windowHow": "the generator run a second time on the same pages (lane people27; pages of the pull kind's own rows, hands with a person seated pulled by has_human) gives the same table",
+      "storedSha256": "466b522c7a017ae5659edf4e626e3bdd57e724a53eb6edbd2fded03332d8cb78",
+      "status": "reproduced",
+      "cells": 354,
+      "equal": 354,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "every cell",
+          "cells": 354,
+          "equal": 354,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInRangesPeople.data.ts": {
+      "fit": "holdem-tournament-all-in-ranges-people",
+      "generator": "scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the generator run a second time on the same pages (lane people27; pages of the pull kind's own rows, hands with a person seated pulled by has_human) gives the same table",
+      "storedSha256": "481bace9e047a308af9836032455e606e0a16d4d275ade0a0794c94f20600ef3",
+      "status": "reproduced",
+      "cells": 13,
+      "equal": 13,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "every cell",
+          "cells": 13,
+          "equal": 13,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInRangesHorses.data.ts": {
+      "fit": "holdem-tournament-all-in-ranges-horses",
+      "generator": "scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs",
+      "window": {
+        "from": "2026-12-01T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the lane's own rows: re-jams and all ins over a 3-bet of Dec 1 to 24 (nlh31), first-in all ins of the event hands of Dec 4 to 21 (half of them, by hand id); the generator run again on them gives the same bytes",
+      "storedSha256": "e711e0721b1b3bca8f27bdc5ab10bf22717f101b29f82787f6207da52c2ced61",
+      "status": "not-reproducible",
+      "cells": 20,
+      "equal": 0,
+      "differ": 0,
+      "notProduced": 20,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "every cell",
+          "cells": 20,
+          "equal": 0,
+          "differ": 0,
+          "notProduced": 20,
+          "status": "not produced",
+          "reason": "a pull of the window today misses pruned cards: Horses' dealt cards before Dec 6 are gone"
+        }
+      ],
+      "reason": "Horses' own dealt cards of Dec 1 to 5 are pruned and Horse-only hands are kept about 8 days, so the repository pull (kind nlh-tournament-first-in) cannot return this window; a refit runs on a new one"
     }
   }
 }

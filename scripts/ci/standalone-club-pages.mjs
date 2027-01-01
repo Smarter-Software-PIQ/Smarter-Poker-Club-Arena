@@ -264,6 +264,15 @@ export async function openOwnerPages({
     if (url.host.endsWith('supabase.co') || url.host.endsWith('smarter.poker'))
       failed.push(`${response.status()} ${response.request().method()} ${url.pathname}`);
   });
+  // Chromium never shows the answer when a picture's address answers with an error
+  // in JSON, as Supabase does for a file that is gone: it blocks it and says only
+  // that. Three visits passed a page on which WebKit read four 400s (2027-01-01).
+  page.on('requestfailed', (request) => {
+    if (!/ERR_BLOCKED_BY_ORB/.test(request.failure()?.errorText ?? '')) return;
+    const url = new URL(request.url());
+    if (url.host.endsWith('supabase.co') || url.host.endsWith('smarter.poker'))
+      failed.push(`blocked ${request.method()} ${url.pathname}`);
+  });
   page.on('pageerror', (error) => crashes.push(String(error?.message ?? error).slice(0, 200)));
   // The app puts the club's own short name in the address. Whatever it chose on
   // the first page is this club for all of them; any other club is a fault.

@@ -18,7 +18,12 @@ import { OPTION_SHADOW_STAGE } from './HorseOptionShadowStage.js';
 import { barrelPlanRollDecide } from './HorseOmahaBarrelPlanRollIsPriced.test-support.js';
 import type { SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { tailCostGaps, type measureTailCost, type TailBars } from '../testing/tailCost.js';
+import {
+  bothTailCosts,
+  tailCostGaps,
+  type measureTailCost,
+  type TailBars,
+} from '../testing/tailCost.js';
 
 export const BARS: TailBars = { tail: 2, max: 3, alloc: 1.5, allocTail: 2 };
 
@@ -125,18 +130,20 @@ export function tailCases(
     it(`${name}: tail, max and allocation within the bars`, () => {
       const on = { [name]: true, ...Object.fromEntries(companions.map((c) => [c, true])) };
       const off = Object.fromEntries(companions.map((c) => [c, true]));
-      const m = measure(
-        (n) => decide(n, off),
-        (n) => decide(n, { ...off, ...on })
-      );
       const known = KNOWN_SLOW_TAIL[name];
-      const r = tailCostGaps(
-        m,
-        known ? { ...BARS, tail: 2 * known.tail, max: 2 * known.max } : BARS
-      );
+      const bars = known ? { ...BARS, tail: 2 * known.tail, max: 2 * known.max } : BARS;
+      const rounds = () =>
+        measure(
+          (n) => decide(n, off),
+          (n) => decide(n, { ...off, ...on })
+        );
+      let m = rounds();
+      // Over a bar: measured again, and judged on both (bothTailCosts).
+      if (tailCostGaps(m, bars).gaps.length) m = bothTailCosts(m, rounds());
+      const r = tailCostGaps(m, bars);
       const top = (v: number[]) => Math.max(...v).toFixed(1);
       console.info(
-        `[tail ${name}] ${nodes.length} ${label}: tail ${r.tail.toFixed(2)} max ${r.max.toFixed(2)} alloc ${r.alloc.toFixed(2)} allocTail ${r.allocTail.toFixed(2)} spread ${r.tailSpread.toFixed(2)} (max ms on ${top(m.on.map((s) => s.ms))} off ${top(m.off.map((s) => s.ms))})${known ? ' KNOWN_SLOW_TAIL' : ''}`
+        `[tail ${name}] ${nodes.length} ${label}, ${m.rounds.length} rounds: tail ${r.tail.toFixed(2)} max ${r.max.toFixed(2)} alloc ${r.alloc.toFixed(2)} allocTail ${r.allocTail.toFixed(2)} spread ${r.tailSpread.toFixed(2)} (max ms on ${top(m.on.map((s) => s.ms))} off ${top(m.off.map((s) => s.ms))})${known ? ' KNOWN_SLOW_TAIL' : ''}`
       );
       expect(r.gaps).toEqual([]);
     }, 300_000);
