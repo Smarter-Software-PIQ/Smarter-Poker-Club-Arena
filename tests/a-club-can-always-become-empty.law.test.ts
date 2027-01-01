@@ -108,7 +108,7 @@ describe('a fresh club goes into a union', () => {
     expect(route(s, FRESH)).toBe(REFUSED);
     expect(route(s, `${FRESH} ${as(OWNER)} select ${empty()};`)).toBe('joined');
     const seen = `select format('%s left, %s retired, %s on the register', (fn_club_union_join_blockers(${OWN})->>'total')::numeric,
-      (select sum(amount) from chip_ledger where to_type = 'chip_retirement'), (select sum(amount) from ca_mint_ledger where action = 'burn'))`;
+      (select trim_scale(sum(amount)) from chip_ledger where to_type = 'chip_retirement'), (select trim_scale(sum(amount)) from ca_mint_ledger where action = 'burn'))`;
     expect(ask(s, `${FRESH} ${as(OWNER)} select ${empty()};`, seen)).toBe(
       '0 left, 100000 retired, 100000 on the register'
     );

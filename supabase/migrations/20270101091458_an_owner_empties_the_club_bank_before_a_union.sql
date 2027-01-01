@@ -11,6 +11,7 @@
 -- WHAT IT IS NOT. It pays nobody: the chips are retired, and Diamonds turned into chips do not come
 -- back. It touches no player, agent or union.
 -- ORDER. After 20270101082219 and 20270101082220, and refuses without them.
+-- @standalone-clubs: this is a door only a club in no union has. It is how such a club enters one. A club in a union cannot use it, because its bank is funded by the union.
 -- One line is added to ca_money_rpc_registry. No balance is written by this file.
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text)'::regprocedure)) = '15e2c070029c4f503f066a09bfa81124'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_empties_its_bank(uuid,text)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_empties_its_bank(uuid,text)','EXECUTE')
@@ -20,8 +21,10 @@ SET LOCAL statement_timeout = '8s';
 
 DO $before$
 BEGIN
-  IF pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure) !~ 'spins_pool'
-     OR pg_get_functiondef('public.fn_spin_deactivate(uuid,uuid)'::regprocedure) !~ 'winnings_returned' THEN
+  IF (SELECT count(*) FROM pg_proc p
+       WHERE p.pronamespace = 'public'::regnamespace
+         AND ((p.proname = 'fn_club_union_join_blockers' AND p.prosrc ~ 'spins_pool')
+           OR (p.proname = 'fn_spin_deactivate' AND p.prosrc ~ 'winnings_returned'))) <> 2 THEN
     RAISE EXCEPTION 'INSTALL_20270101082219_AND_20270101082220_FIRST';
   END IF;
 END
