@@ -182,7 +182,7 @@
 }
 .statusRail.scheduled {
   background: #86daff;
-  box-shadow: 0 0 9px rgb(255 215 0 / 55%);
+  box-shadow: 0 0 9px rgb(134 218 255 / 55%);
 }
 .statusRail.closed {
   background: #3a5268;
