@@ -6776,7 +6776,6 @@ export class TournamentRecurringService {
        union, plus the union's own club row (which holds members of its own and
        is the row the event itself hangs off). */
     let clubIds: string[] = [hostClubId];
-    let cashOnly = false;
     if (unionId) {
       const [owned, joined] = await Promise.all([
         supabase.from('clubs').select('id').eq('union_id', unionId),
@@ -6814,14 +6813,14 @@ export class TournamentRecurringService {
         /* A CLUB OUTSIDE A UNION BORROWS HORSES FOR ITS CASH TABLES ONLY (owner order, 2027-01-01). One on loan, or
            home again with its record kept, holds a member row there, and the database refuses its entry
            (AUTOMATED_PLAYER_HOUSE_BOARD_ONLY). Offered anyway, every Spin and Heads Up board of that club would be
-           refused and reported stuck on every pass. A club in a union keeps its own Horses, as before; so does one
-           whose row could not be read. */
+           refused and reported stuck on every pass. This set is only ever used to choose Horses, so it is empty. A
+           club in a union keeps its own Horses, as before; so does one whose row could not be read. */
         const { data: host } = await supabase
           .from('clubs')
           .select('union_id')
           .eq('id', hostClubId)
           .maybeSingle();
-        cashOnly = host !== null && host.union_id === null;
+        if (host !== null && host.union_id === null) return new Set();
       }
     }
 
@@ -6833,7 +6832,6 @@ export class TournamentRecurringService {
           .in('club_id', clubIds)
           .order('user_id', { ascending: true })
           .limit(want);
-        if (cashOnly) q = q.eq('is_bot', false);
         if (cursor) q = q.gt('user_id', cursor);
         return q;
       },

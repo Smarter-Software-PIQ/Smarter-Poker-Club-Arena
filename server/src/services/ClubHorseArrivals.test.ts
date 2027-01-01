@@ -59,35 +59,33 @@ it('the floor asks last, never in a maintenance freeze, and wakes the table a Ho
 });
 
 describe('a borrowed Horse is for cash tables: it is never offered an event of that club', () => {
-  const filters = async (host: Record<string, unknown> | null, unionId?: string) => {
-    const seen: unknown[][] = [];
+  const pool = async (host: Record<string, unknown> | null, unionId?: string) => {
     vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ['select', 'in', 'order', 'limit', 'gt', 'range']) b[m] = () => b;
-      b.eq = (...args: unknown[]) => {
-        if (table === 'club_members') seen.push(args);
-        return b;
-      };
+      for (const m of ['select', 'in', 'order', 'limit', 'gt', 'range', 'eq']) b[m] = () => b;
       b.maybeSingle = async () => ({ data: host, error: null });
       b.then = (resolve: (v: unknown) => unknown) =>
-        Promise.resolve({ data: [], error: null }).then(resolve);
+        Promise.resolve({
+          data: table === 'club_members' ? [{ user_id: 'horse' }] : [],
+          error: null,
+        }).then(resolve);
       return b;
     }) as never);
-    await (
+    const ids = await (
       new TournamentRecurringService() as unknown as {
-        clubMemberIdsForScope(club: string, union?: string): Promise<unknown>;
+        clubMemberIdsForScope(club: string, union?: string): Promise<Set<string> | null>;
       }
     ).clubMemberIdsForScope('club', unionId);
-    return seen;
+    return ids && [...ids];
   };
   const club = { id: 'club', asset: 'chips', is_platform: false };
 
   it('in a club outside every union', async () => {
-    expect(await filters({ ...club, union_id: null })).toEqual([['is_bot', false]]);
+    expect(await pool({ ...club, union_id: null })).toEqual([]);
   });
   it('and nothing changes for a club in a union, a union event or a row that could not be read', async () => {
-    expect(await filters({ ...club, union_id: 'u' })).toEqual([]);
-    expect(await filters({ ...club, union_id: null }, 'u')).toEqual([]);
-    expect(await filters(null)).toEqual([]);
+    expect(await pool({ ...club, union_id: 'u' })).toEqual(['horse']);
+    expect(await pool({ ...club, union_id: null }, 'u')).toEqual(['horse']);
+    expect(await pool(null)).toEqual(['horse']);
   });
 });
