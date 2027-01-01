@@ -84,6 +84,11 @@ import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 import './LobbyTable.css';
 import './LobbySortBar.css';
 import './CompactLobbyRows.css';
+import { formatCardStartTime } from './cardStartTime';
+import {
+  compareTournamentEntriesByStart,
+  compareTournamentEntriesTieBreak,
+} from '../../lib/tournamentStartOrder';
 import './PremiumMttRows.css';
 import { useFitText } from './game-cards/useFitText';
 
@@ -166,22 +171,43 @@ interface ColumnDef {
  * structure). The phrase itself is mttPhaseText in lobbyEntries — pure and
  * pinned by tests.
  */
-function ClockFace({ text }: { text: string }) {
+function ClockFace({ text, startLabel }: { text: string; startLabel?: string | null }) {
   const parts = /^(.*?)(\d+(?::\d{2}){1,2}|\d+d \d+h)$/.exec(text.trim());
   if (!parts) return <>{text}</>;
   const phase = parts[1].trim();
-  const label = phase === 'Late Reg Ends In' ? 'Late Reg Ends' : phase;
+  /* The countdown's label says when, in the viewer's current time zone
+     (cardStartTime.ts; owner 2027-01-01). The countdown sits centred under
+     it, untouched and still ticking. */
+  const label =
+    phase === 'Late Reg Ends In'
+      ? 'Late Reg Ends'
+      : phase === 'Starts In' && startLabel
+        ? `Starts ${startLabel}`
+        : phase;
   return (
     <span
       className="premium-lobby-clock"
       data-clock-tone={
         label.startsWith('Late Reg') || label.startsWith('Add-On') ? 'late' : 'start'
       }
+      data-start-label={label !== phase && phase === 'Starts In' ? 'true' : undefined}
     >
       <span className="premium-lobby-clock__label">{label}</span>{' '}
       <strong className="premium-lobby-clock__value">{parts[2]}</strong>
     </span>
   );
+}
+
+/**
+ * The local start time of a card that is still counting down to its start, or
+ * null. A running event counts its late registration instead, and a Spin or a
+ * Sit N Go starts on its last seat, so neither prints one (cardStartTime.ts).
+ */
+function cardStartTimeText(entry: LobbyEntry, now: number): string | null {
+  if (entry.kind !== 'mtt') return null;
+  const phase = mttPhaseText(entry, now);
+  if (!phase || !phase.startsWith('Starts In ')) return null;
+  return formatCardStartTime(entry.startTime, now);
 }
 
 function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
@@ -197,6 +223,7 @@ function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
     ? new Date(startMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
     : null;
   const phase = mttPhaseText(entry, now);
+  const localStart = cardStartTimeText(entry, now);
 
   const parts: { node: React.ReactNode; cls?: string }[] = [];
 
@@ -256,7 +283,7 @@ function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
               </strong>
             </time>
           ) : (
-            <ClockFace text={phase} />
+            <ClockFace text={phase} startLabel={localStart} />
           )}
         </button>
       ),
@@ -2718,20 +2745,23 @@ export default function LobbyTable({
       }
       return String(va).localeCompare(String(vb)) * dir;
     };
+    /* A CHOSEN SORT NEVER LEAVES TWO TOURNAMENTS IN ARRIVAL ORDER (owner
+       2027-01-01: "they should never be in a random order"). Two events at one
+       buy-in, or with the same entries, used to rank equal, so their order was
+       whatever order the page had fetched them in and could change when a
+       realtime update arrived. They now meet by start time, then name, then
+       id. Cash games keep their own tie rules above and are not touched. */
+    const compareChosen = (a: LobbyEntry, b: LobbyEntry): number =>
+      compare(a, b) ||
+      (a.kind !== 'cash' && b.kind !== 'cash' ? compareTournamentEntriesTieBreak(a, b) : 0);
     if (!grouped) {
       if (!sv && category === 'MTT' && !preferPageOrder) {
-        const rank = (e: LobbyEntry) =>
-          (
-            ({ late_reg: 0, starting_soon: 1, registering: 2, running: 3 }) as Partial<
-              Record<LobbyStatusKey, number>
-            >
-          )[e.status] ?? 4;
-        return runningLast(
-          sink([...entries].sort((a, b) => rank(a) - rank(b) || a.startValue - b.startValue))
-        );
+        /* The default MTT board is the shared start order: late registration
+           on top, then strictly by start time, ties by name then id. */
+        return runningLast(sink([...entries].sort(compareTournamentEntriesByStart)));
       }
       if (!sv) return runningLast(sink(entries));
-      return runningLast(sink([...entries].sort(compare)));
+      return runningLast(sink([...entries].sort(compareChosen)));
     }
     /* Sink only inside a variant run, also bounded by stake when stakes
        leads. An empty game must not cross either selected grouping. */

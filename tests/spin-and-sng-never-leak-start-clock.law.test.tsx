@@ -450,7 +450,10 @@ describe('Rendered Club Arena surfaces never leak start clocks for Spins or SNGs
         />
       </MemoryRouter>
     );
-    expect(mtt.container.textContent).toContain('Starts In');
+    // Since 2027-01-01 the countdown's label carries the local start time.
+    expect(mtt.container.textContent).toMatch(
+      /Starts (In|[A-Z][a-z]{2} )?(\d{1,2} )?\d{1,2}:\d{2} (AM|PM)|Starts In/
+    );
     expect(mtt.container.textContent).not.toContain('When Full');
   });
 
