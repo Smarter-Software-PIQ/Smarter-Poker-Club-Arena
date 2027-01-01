@@ -24,6 +24,24 @@ const NOTICE = read(
   'supabase/migrations/20261231170811_the_owner_of_a_club_that_closed_itself_is_told.sql'
 );
 const LINK = read('supabase/migrations/20261231175831_a_closed_club_notice_opens_the_lobby.sql');
+/** The rule and its run as 20270101163046 rewrote them: one age, and the same clubs close. */
+const ONE_AGE = [
+  'abandoned_club_age',
+  'abandoned_club_reason_at',
+  'abandoned_club_reason',
+  'close_abandoned_clubs_tick',
+]
+  .map(
+    (name) =>
+      new RegExp(
+        `CREATE OR REPLACE FUNCTION smarter_private\\.${name}\\([\\s\\S]*?\\$function\\$;`
+      ).exec(
+        read(
+          'supabase/migrations/20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql'
+        )
+      )![0]
+  )
+  .join('\n');
 const CLUB = '10000000-0000-0000-0000-000000000001';
 
 it('closes a club nobody joined or used in seven days, and never any other', () => {
@@ -114,6 +132,7 @@ it('closes a club nobody joined or used in seven days, and never any other', () 
     );
     sql(NOTICE);
     sql(LINK);
+    sql(ONE_AGE);
     const NOBODY = 'Closed Automatically: Nobody Joined Within 7 Days';
     expect(why()).toBe(NOBODY);
 

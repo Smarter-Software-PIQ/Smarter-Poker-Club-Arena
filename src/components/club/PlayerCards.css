@@ -247,7 +247,24 @@
   .arena-workspace[data-player-cards]
     [data-player-card]
     button.member-seated.member-seated--table:has(.player-field) {
-    grid-template-columns: 24% minmax(0, 1fr) 46%;
+    /* The scene sits on top with the game's name under it, both on the left;
+       the four figures keep the right (Dan, 2027-01-01). Phones only. */
+    grid-template-columns: minmax(0, 1fr) 47%;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 5px 6px;
+    padding: 5px 4px;
+  }
+  [data-player-cards] [data-player-card] .member-seated--table:has(.player-field)::before {
+    grid-area: 1 / 1;
+    height: clamp(56px, 17vw, 88px);
+  }
+  [data-player-cards] [data-player-card] .member-seated--table:has(.player-field) > .player-game {
+    grid-area: 2 / 1;
+    align-self: start;
+    padding-inline: 2px;
+  }
+  [data-player-cards] [data-player-card] .member-seated--table > .player-field {
+    grid-area: 1 / 2 / 3 / 3;
   }
   .arena-workspace[data-player-cards] [data-player-card] .player-field {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -337,8 +354,8 @@
 /* ── Live card extras (2026-12-31) ─────────────────────────────────────
    Everything below wears the table strip's own glass, rim and inks. */
 
-/* A small tag: Sitting Out beside a table name, and the Needs Attention
-   tags. Steel by default; cyan for a fresh seat, the error ink for Stuck. */
+/* A small tag: Sitting Out beside a table name, and the card's
+   own tags. Steel by default; cyan for a fresh seat, the error ink for Stuck. */
 .arena-workspace[data-player-cards] [data-player-card] .player-tag {
   display: inline-block;
   margin-inline-start: 6px;
@@ -494,26 +511,26 @@
   outline-offset: 1px;
 }
 
-/* The live keys: a count over its label on the workspace's chrome key. */
+/* The live keys: a count over its label on the workspace's chrome key. Three
+   across, so every label holds one line and the three counts sit level. */
 .arena-workspace[data-player-cards] .members-live-keys > button {
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 2px;
-  padding: 5px 3px;
+  min-height: 56px;
+  padding: 6px 3px;
   cursor: pointer;
 }
 .arena-workspace[data-player-cards] .members-live-keys > button > b {
   color: #f1f5fc;
-  font: 800 18px/1.1 var(--player-display);
+  font: 800 21px/1.1 var(--player-display);
   font-variant-numeric: tabular-nums;
 }
 .arena-workspace[data-player-cards] .members-live-keys > button > span {
-  font: 700 12px/1.1 var(--player-body);
+  white-space: nowrap;
+  font: 700 clamp(11.5px, 3.5vw, 15px) / 1.1 var(--player-body);
   letter-spacing: 0;
-}
-.arena-workspace[data-player-cards] .members-live-keys > button[data-flagged] > b {
-  color: #ff5b6e;
 }
 .arena-workspace[data-player-cards] .members-live-keys > button[aria-pressed='true'] > b {
   color: white;

@@ -196,6 +196,22 @@ describe('every app update opens every club page', () => {
     expect(wrong.map((page: { name: string }) => page.name)).toEqual(['/b']);
   });
 
+  it('opens it the second time only once the break of an engine update is over', async () => {
+    const did: string[] = [];
+    await visit({
+      pages: [{ path: '/a' }],
+      ready: async () => void did.push('the platform is open'),
+      open: async () => {
+        did.push('look');
+        return [{ name: '/a', problems: ['a request failed: 503 GET /health'], headings: [] }];
+      },
+    } as never);
+    expect(did).toEqual(['look', 'the platform is open', 'look']);
+    expect(readFileSync('scripts/ci/check-club-pages.mjs', 'utf8')).toContain(
+      'ready: platformIsOpen,'
+    );
+  });
+
   it('does not blame a page for a table its own player was sitting at', async () => {
     const since = Date.parse('2027-01-01T12:18:00Z');
     const asked: string[] = [];
@@ -286,6 +302,48 @@ describe('how long a page takes', () => {
         { name: '/b', problems: [], settled: null },
       ])
     ).toEqual({ 'player, iPhone, /': 900 });
+  });
+});
+
+describe('a request the browser hides', () => {
+  // The same four missing pictures: WebKit read 400, and Chromium blocked the answer.
+  it('is a fault, and a request the page itself dropped is not', async () => {
+    const on = new Map<string, (event: unknown) => void>();
+    const lost = (errorText: string, url: string) => ({
+      failure: () => ({ errorText }),
+      url: () => url,
+      method: () => 'GET',
+    });
+    const locator = {
+      innerText: async () => 'A page with plenty to say. '.repeat(20),
+      allInnerTexts: async () => ['T'],
+      count: async () => 9,
+    };
+    let url = '';
+    const [seen] = await openOwnerPages({
+      page: {
+        on: (name: string, run: (event: unknown) => void) => void on.set(name, run),
+        goto: async (to: string) => {
+          url = to;
+          if (to === 'about:blank') return;
+          const picture = 'https://x.supabase.co/storage/v1/object/public/club-assets/a.webp';
+          on.get('requestfailed')!(lost('net::ERR_BLOCKED_BY_ORB', picture));
+          on.get('requestfailed')!(lost('net::ERR_ABORTED', picture));
+          on.get('requestfailed')!(lost('net::ERR_BLOCKED_BY_ORB', 'https://elsewhere.com/a'));
+        },
+        waitForTimeout: async () => {},
+        locator: () => locator,
+        getByRole: () => ({ isVisible: async () => false }),
+        url: () => url,
+      },
+      origin: 'https://x',
+      clubId: 'c',
+      ids: {},
+      pages: [{ path: '/members' }],
+    });
+    expect(seen.problems).toEqual([
+      'a request failed: blocked GET /storage/v1/object/public/club-assets/a.webp',
+    ]);
   });
 });
 

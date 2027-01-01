@@ -1,6 +1,6 @@
 /**
  * The Agent Desk carries Player Management's live extras (2027-01-01): the
- * Needs Attention tags, the multi-table roll-up and the four live keys, from
+ * card's own tags, the multi-table roll-up and the three live keys, from
  * the same lib functions and the same components, never copies. The desk is
  * money-critical, so what it must NOT do is pinned too: no key is pressed by
  * default, and a key narrows the very list the hidden-selection guard reads.
@@ -60,12 +60,11 @@ const locations = new Map<string, MemberLocation>([
 describe('the desk reads its own list with the roster rules', () => {
   const states = deskLiveStates(rows, seats, locations);
   const flags = deskAttention(rows, states, locations, NOW, () => true);
-  it('counts the four keys over the listed rows', () => {
-    expect(liveFilterCountsBy(rows, deskRowId, states, flags)).toEqual({
+  it('counts the three keys over the listed rows', () => {
+    expect(liveFilterCountsBy(rows, deskRowId, states)).toEqual({
       cash: 2,
       tournaments: 1,
       browsing: 2,
-      attention: 2,
     });
   });
   it('tags a stuck seat and an empty wallet at the Cashier', () => {
@@ -78,10 +77,11 @@ describe('the desk reads its own list with the roster rules', () => {
     expect(states.has('fay')).toBe(false);
   });
   it('hands back the same list when no key is pressed', () => {
-    expect(filterByLiveBy(rows, deskRowId, null, states, flags)).toBe(rows);
-    expect(
-      filterByLiveBy(rows, deskRowId, 'attention', states, flags).map((row) => row.userId)
-    ).toEqual(['bob', 'eve']);
+    expect(filterByLiveBy(rows, deskRowId, null, states)).toBe(rows);
+    expect(filterByLiveBy(rows, deskRowId, 'browsing', states).map((row) => row.userId)).toEqual([
+      'dee',
+      'eve',
+    ]);
   });
   it('says nothing when the desk holds no live answer', () => {
     const none = deskLiveStates(rows, new Map(), new Map());
@@ -111,7 +111,7 @@ describe('the desk prints the shared components', () => {
   });
   it('narrows the list the hidden-selection guard reads', () => {
     expect(desk).toMatch(
-      /const list = useMemo\(\s*\(\) => filterByLiveBy\(rosterList, deskRowId, activeLiveFilter, deskStates, deskFlags\)/
+      /const list = useMemo\(\s*\(\) => filterByLiveBy\(rosterList, deskRowId, activeLiveFilter, deskStates\)/
     );
     expect(desk).toContain(
       'const visibleRosterIds = useMemo(() => new Set(list.map((row) => row.userId)), [list]);'

@@ -446,7 +446,7 @@ const HUB = 'Smarter-Poker/Smarter-Poker-World-Hub';
 const instant = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
 const ENDED_RED = ['failure', 'timed_out'];
 /** Jobs that only repeat what another job said. */
-const REPEATS = /^(What this run verified|End this run|CSS Beat E2E)/;
+const REPEATS = /^(Draft run of|What this run verified|End this run|CSS Beat E2E)/;
 
 const whyUnread = (error) =>
   String(error?.stderr || error?.message || error)

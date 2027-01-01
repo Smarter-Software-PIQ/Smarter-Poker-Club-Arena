@@ -84,6 +84,37 @@ export function allInAnswerRate(
   throw new Error('all-in answers: no cell');
 }
 
+/**
+ * The measured reads a price is made of. One set per population: the option that prices people and Horses apart
+ * (HorseHoldemTournamentAllInCallBothPopulations.ts) asks the same price twice, once with each set. Null: not measured there.
+ */
+export interface AllInCallReads {
+  answer(
+    callers: number,
+    kind: 'first' | 'over',
+    role: AllInAnswerRole,
+    addBB: number,
+    behindBB: number
+  ): number | null;
+  jam(
+    role: JamRole,
+    depthBB: number,
+    behind: number,
+    heroClass: number
+  ): { cell: string; equity: number; se: number } | null;
+  range(cell: string): HoldemClassRange | null;
+  /** the all-in player's share of the pot when one player called him */
+  calledShare(kind: 'first' | 'over'): number | null;
+}
+/** The tables fitted on every player together (this option's own; refuted against people, docs/horse-fitted-shades.json). */
+const POOLED_READS: AllInCallReads = {
+  answer: (callers, kind, role, addBB, behindBB) =>
+    allInAnswerRate(callers, kind, role, addBB, behindBB).rate,
+  jam: jamByRoleRead,
+  range: jamByRoleRange,
+  calledShare: (kind) => ALL_IN_CALLED_SHARE[kind].rate,
+};
+
 /** The top of all hands at a measured rate, and a jam cell, each with its place in the multiway table. Pure functions of the
  *  tables (at most one entry per table cell), kept so a price does not build them again. */
 interface HeldRange {
@@ -91,7 +122,7 @@ interface HeldRange {
   readonly band: number;
 }
 const topRanges = new Map<number, HeldRange>();
-const jamRanges = new Map<string, HeldRange>();
+const jamRanges = new WeakMap<AllInCallReads, Map<string, HeldRange>>();
 function topRangeAt(rate: number): HeldRange {
   let held = topRanges.get(rate);
   if (held === undefined) {
@@ -101,13 +132,15 @@ function topRangeAt(rate: number): HeldRange {
   }
   return held;
 }
-function jamRangeOf(cell: string): HeldRange | null {
-  let held = jamRanges.get(cell);
+function jamRangeOf(reads: AllInCallReads, cell: string): HeldRange | null {
+  let mine = jamRanges.get(reads);
+  if (mine === undefined) jamRanges.set(reads, (mine = new Map()));
+  let held = mine.get(cell);
   if (held === undefined) {
-    const range = jamByRoleRange(cell);
+    const range = reads.range(cell);
     if (range === null) return null;
     held = { range, band: ocBandOf(range) };
-    jamRanges.set(cell, held);
+    mine.set(cell, held);
   }
   return held;
 }
@@ -171,8 +204,30 @@ interface Contestant {
   band: number;
 }
 
-/** The price, or null where it cannot be had (more than three opponents, no measured range, a degenerate field). */
-export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
+/** The prize value of the field outside this hand: the same object prices a spot under any reads. */
+export function allInCallField(s: AllInCallSpot): PrizeValue {
+  const everyone = [s.heroTotal, ...s.inPot.map((o) => o.total), ...s.behind.map((p) => p.total)];
+  const total = everyone.reduce((a, b) => a + b, 0) + s.field.reduce((a, b) => a + b, 0);
+  const live = everyone.length + s.field.filter((x) => x > 0).length;
+  return new PrizeValue(s.field, s.payouts, everyone.length - 1, total / live);
+}
+
+/** The price on the predecessor's pooled tables (or the supplied reads). */
+export function priceAllInCallOnPrize(
+  s: AllInCallSpot,
+  reads: AllInCallReads = POOLED_READS,
+  shared: PrizeValue | null = null
+): AllInCallPrice | null {
+  return priceAllInCallWithReads(s, reads, shared);
+}
+
+/** The price under explicit population reads (never defaults to the pooled tables), or null where it cannot be had. */
+export function priceAllInCallWithReads(
+  s: AllInCallSpot,
+  reads: AllInCallReads,
+  /** the field's prize value, where a caller prices the same spot more than once (allInCallField) */
+  shared: PrizeValue | null = null
+): AllInCallPrice | null {
   const bb = s.bigBlind;
   if (!(bb > 0) || !(s.heroTotal > s.heroBet) || !(s.level > s.heroBet) || !(s.pot > 0))
     return null;
@@ -191,8 +246,8 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
     let held: HeldRange | null;
     let share: number | null;
     if (o.jam !== null) {
-      const read = jamByRoleRead(o.jam.role, o.jam.depthBB, o.jam.behind, heroClass);
-      held = read ? jamRangeOf(read.cell) : null;
+      const read = reads.jam(o.jam.role, o.jam.depthBB, o.jam.behind, heroClass);
+      held = read ? jamRangeOf(reads, read.cell) : null;
       // the class equity with the Horse's own cards removed from the range
       share = held ? equityVsRange(s.hero, held.range) : null;
       if (equity === null && read && share !== null) {
@@ -201,7 +256,8 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
       }
     } else {
       const put = Math.min(o.total, s.level);
-      const r = allInAnswerRate(calledSoFar, s.kind, o.role, put / bb, o.total / bb).rate;
+      const r = reads.answer(calledSoFar, s.kind, o.role, put / bb, o.total / bb);
+      if (r === null) return null;
       held = topRangeAt(r);
       share = equityVsRange(s.hero, held.range);
       calledSoFar++;
@@ -220,9 +276,11 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
   const later = s.behind
     .map((p) => ({ ...p, add: Math.min(p.total, s.level) - p.bet }))
     .filter((p) => p.add > 0);
+  let unread = false;
   const answer = (p: (typeof later)[number], callers: number) => {
-    const rate = allInAnswerRate(callers, s.kind, p.role, p.add / bb, (p.total - p.bet) / bb).rate;
-    return clamp01(rate);
+    const rate = reads.answer(callers, s.kind, p.role, p.add / bb, (p.total - p.bet) / bb);
+    if (rate === null) unread = true;
+    return clamp01(rate ?? 0);
   };
   // a caller holds the top of all hands at his calling rate: one reading per rate (several players share a cell)
   const topAt = new Map<number, { share: number; band: number }>();
@@ -237,11 +295,8 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
   };
 
   // ---- the prize value of a state
-  const everyone = [s.heroTotal, ...s.inPot.map((o) => o.total), ...s.behind.map((p) => p.total)];
-  const total = everyone.reduce((a, b) => a + b, 0) + s.field.reduce((a, b) => a + b, 0);
-  const live = everyone.length + s.field.filter((x) => x > 0).length;
   const spent = shortOpenJamPrizeWork();
-  const field = new PrizeValue(s.field, s.payouts, everyone.length - 1, total / live);
+  const field = shared ?? allInCallField(s);
   // `others`: the players an outcome leaves alone come first, so the outcomes share them
   const prize = (chips: number, others: readonly number[]): number => field.at(chips, others);
   const value = (chips: number, others: readonly number[]): number => {
@@ -369,13 +424,15 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
 
   // ---- FOLD
   const heroLeft = s.heroTotal - s.heroBet;
+  const called = reads.calledShare(s.kind);
+  if (called === null) return null;
   const settleFold = (opp: readonly Contestant[], others: readonly number[]): number => {
     const sorted = opp.map((o) => o.put).sort((a, b) => b - a);
     // what no opponent matched goes back
     const matched = sorted.length > 1 ? sorted[1] : sorted[0];
     const put = opp.map((o) => (sorted.length > 1 ? Math.min(o.put, matched) : o.put));
     const dead = s.pot - opp.reduce((a, o) => a + o.bet, 0);
-    const jam = clamp01(ALL_IN_CALLED_SHARE[s.kind].rate);
+    const jam = clamp01(called);
     let v = 0;
     opp.forEach((w, i) => {
       const p = opp.length === 1 ? 1 : i === 0 ? jam : (1 - jam) / (opp.length - 1);
@@ -397,6 +454,9 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
     const opp = [...inPot, ...b.who.map(([i, r]) => asCaller(later[i], r))];
     fold += b.p * settleFold(opp, [...rest(new Set(b.who.map(([i]) => i))), ...idle]);
   }
+
+  // an answer nobody measured in this population: no price
+  if (unread) return null;
 
   // ---- how sure, asked only of a fold (a call stands): the measured range's error on the equity, times what the pot is worth
   const gap = call - fold;

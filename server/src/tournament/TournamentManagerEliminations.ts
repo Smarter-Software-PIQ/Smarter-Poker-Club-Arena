@@ -167,6 +167,7 @@ import {
   horseRebuyOfferTimingOf,
   type HorseRebuyOfferTiming,
 } from './horseTournamentRebuyTiming.js';
+import { KnockoutWaits } from './knockoutWaits.js';
 import { bindLatestKnockoutCandidates, knockoutCandidateReadIsComplete } from './bustOrder.js';
 import {
   BOUNTY_ONLY_FINAL_TWO_PARK_MS,
@@ -1129,6 +1130,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         if (sweepStopped()) return;
         if (this.finalTableDealHandled || this.tournamentFinished) {
           this.bustAwaitingSinceMs = 0;
+          this.knockoutWaits?.clear();
           await acknowledgeCapturedWakes();
           return;
         }
@@ -1192,10 +1194,18 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         // its length is not a pending-bust count. A newer hand observed while
         // awaiting I/O keeps the exact first new hand's observation time.
         const pendingBustIds = new Set(busted.map((player) => player.user_id));
+        const knockoutWaits = (this.knockoutWaits ??= new KnockoutWaits());
+        knockoutWaits.observe(pendingBustIds, Date.now());
+        /** A knockout was written or a bust bought back in: the only proof the stage works. */
+        const noteBustResolved = (userId: string): void => {
+          pendingBustIds.delete(userId);
+          knockoutWaits.resolved(userId);
+          this.lastBustRecordedAtMs = Date.now();
+        };
+        let doorAnswered = false;
         let lastBustProgressAt = 0;
         const recordBustProgress = (): void => {
           const now = Date.now();
-          this.lastBustRecordedAtMs = now;
           if (pendingBustIds.size > 0) {
             lastBustProgressAt = now;
             this.bustAwaitingSinceMs = now;
@@ -1521,7 +1531,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           if (sweepStopped()) return;
           if (rebought.size > 0) {
             for (const userId of rebought) {
-              pendingBustIds.delete(userId);
+              noteBustResolved(userId);
               openedRebuyCache.delete(userId);
             }
             busted = busted.filter((b) => !rebought.has(b.user_id));
@@ -1713,6 +1723,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             if (queued && queued.size > 0) {
               busted = busted.filter((b) => !queued.has(b.user_id));
             }
+            for (const [userId, openUntil] of openUntilMs)
+              if (openUntil > nowMs) knockoutWaits.stillDeciding(userId, nowMs);
             const nextDeadline = [...openUntilMs.values()].filter((ms) => ms > nowMs);
             if (nextDeadline.length > 0) {
               this.requestUrgentEliminationSweepAfter(
@@ -1726,6 +1738,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               // unreadable/refused decisions above retain the original age.
               const openDecisions = [...decisions].filter(([, open]) => open);
               if (openDecisions.every(([userId]) => (openUntilMs.get(userId) ?? 0) > nowMs)) {
+                doorAnswered = true;
                 recordBustProgress();
               } else {
                 // A malformed/expired open-decision receipt proves no
@@ -2082,6 +2095,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // same place, before the pass treats it as one.
                 let recorded = false;
                 for (let attempt = 0; attempt < 2; attempt++) {
+                  this.knockoutDoorGaveNoAnswer = false;
                   const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);
                   if (sweepStopped()) return;
                   recorded = eliminated;
@@ -2097,6 +2111,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   // hand and same starting stack. Hand order must never be skipped:
                   // doing so would advance a PKO watermark past unpaid money.
                   const refusedId = bustedOrdered[i].user_id;
+                  if (this.knockoutDoorGaveNoAnswer)
+                    knockoutWaits.gotNoAnswer(refusedId, Date.now());
+                  else {
+                    doorAnswered = true;
+                    knockoutWaits.refused(refusedId);
+                  }
                   const streak = (this.bustRefusalStreak.get(refusedId) ?? 0) + 1;
                   this.bustRefusalStreak.set(refusedId, streak);
 
@@ -2172,7 +2192,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   continue;
                 }
                 this.bustRefusalStreak.delete(bustedOrdered[i].user_id);
-                pendingBustIds.delete(bustedOrdered[i].user_id);
+                noteBustResolved(bustedOrdered[i].user_id);
+                doorAnswered = true;
                 recordBustProgress();
                 committedThisPass++;
                 takenPositions.add(place);
@@ -2225,7 +2246,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         }
 
         // Later stages retire only proven progress, never an unknown deadline.
-        if (!preserveBustWait) recordBustProgress();
+        // Reaching the end of a pass that got no answer about anybody proves
+        // nothing: the wait keeps its age (freeze rehearsal, 2027-01-01).
+        if (!preserveBustWait && (doorAnswered || pendingBustIds.size === 0)) recordBustProgress();
         if (completedStage(2)) return;
       }
 
@@ -4857,6 +4880,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // Both elimination functions release the exact locked seat generation
       // in their database transaction. A later user-scoped cleanup would be
       // able to close a legitimate rebuy seat, so replay stops here.
+      if (checkErr) this.knockoutDoorGaveNoAnswer = true;
       return false; // Already processed
     }
 
@@ -4885,6 +4909,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         ),
         'Tournament.elimination_tournament_unreadable'
       );
+      this.knockoutDoorGaveNoAnswer = true;
       return false;
     }
 
@@ -4952,6 +4977,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           ),
           'Tournament.final_field_size_unreadable'
         );
+        this.knockoutDoorGaveNoAnswer = true;
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
         return false;
       }
@@ -5108,6 +5134,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           ? durableRecordMatches
           : !!claimErr && durableRecordMatches;
       if (!durableClaim) {
+        if (claimErr) this.knockoutDoorGaveNoAnswer = true;
         reportError(
           new Error(
             `[Tournament:${this.tournamentId.slice(0, 8)}] atomic bounty elimination claim FAILED for ${userId.slice(0, 8)} at place ${position}: ${claimErr?.message ?? claim.reason ?? 'CAS missed'}`
@@ -5200,6 +5227,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       const eliminationReceiptAccepted =
         !updateErr && update.ok === true && (update.claimed === true || update.already === true);
       if (!eliminationReceiptAccepted) {
+        if (updateErr) this.knockoutDoorGaveNoAnswer = true;
         reportError(
           new Error(
             `[Tournament:${this.tournamentId.slice(0, 8)}] atomic elimination FAILED for ${userId.slice(0, 8)} at place ${position} after exact transport replay: ${updateErr?.message ?? update.reason ?? 'no accepted commit receipt'}`
@@ -6921,6 +6949,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   private noteFinishCommitted(): void {
     this.finishCommitted = true;
     this.bustAwaitingSinceMs = 0;
+    this.knockoutWaits?.clear();
   }
   private committedSatelliteReceipt: VerifiedSatelliteSettlementReceipt | null = null;
   private committedSatelliteQualifierReceipt: VerifiedSatelliteQualifierReceipt | null = null;

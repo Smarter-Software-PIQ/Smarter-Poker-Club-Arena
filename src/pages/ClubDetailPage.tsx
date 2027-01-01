@@ -1,5 +1,6 @@
 import { SHARK_CLUB_ID } from '../lib/constants';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
@@ -1124,11 +1125,11 @@ export default function ClubDetailPage() {
         <div className={styles.heroGradient} />
         <div className={styles.heroContent}>
           <div className={styles.heroAvatar}>
-            {club.avatarUrl ? (
-              <img src={club.avatarUrl} alt={club.name} />
-            ) : (
-              <span>{club.name.charAt(0).toUpperCase()}</span>
-            )}
+            <ClubLogoImage
+              src={club.avatarUrl}
+              alt={club.name}
+              fallback={<span>{club.name.charAt(0).toUpperCase()}</span>}
+            />
           </div>
           <div className={styles.heroInfo}>
             <h1 className={styles.heroTitle}>{club.name}</h1>

@@ -9,7 +9,6 @@
  */
 import type { LiveSeat } from './clubLiveSeats';
 import type { MemberLocation } from './memberLocation';
-import { needsAttention } from './rosterAttention';
 
 /** The middle dot the location strip has always joined its parts with. */
 const DOT = ' \u00b7 ';
@@ -148,30 +147,26 @@ export function seenWithLastLocation(seen: string, location: MemberLocation | un
 
 /* ── The filter keys ─────────────────────────────────────────────────── */
 
-export type LiveFilter = 'cash' | 'tournaments' | 'browsing' | 'attention';
+/* Three keys. Needs Attention was removed (Dan, 2027-01-01); the tags it
+   counted still print on the card (src/lib/rosterAttention.ts). */
+export type LiveFilter = 'cash' | 'tournaments' | 'browsing';
 
-export const LIVE_FILTERS: readonly LiveFilter[] = ['cash', 'tournaments', 'browsing', 'attention'];
+export const LIVE_FILTERS: readonly LiveFilter[] = ['cash', 'tournaments', 'browsing'];
 
 export const LIVE_FILTER_LABEL: Record<LiveFilter, string> = {
   cash: 'At Cash',
   tournaments: 'In Tournaments',
   browsing: 'Browsing',
-  attention: 'Needs Attention',
 };
 
-/** What the keys read of one member: the hook's LiveState plus its tags. */
+/** What the keys read of one member: the hook's LiveState. */
 export interface LiveFilterState {
   seated: boolean;
   online: boolean;
   tables: readonly LiveSeat[];
 }
 
-export function matchesLiveFilter(
-  filter: LiveFilter,
-  state: LiveFilterState | undefined,
-  flagged: boolean
-): boolean {
-  if (filter === 'attention') return flagged;
+export function matchesLiveFilter(filter: LiveFilter, state: LiveFilterState | undefined): boolean {
   if (!state) return false;
   if (filter === 'cash') return state.tables.some(isCashSeat);
   if (filter === 'tournaments') return state.tables.some((seat) => !isCashSeat(seat));
@@ -184,16 +179,13 @@ const byUserId = (row: { user_id: string }): string => row.user_id;
 export function liveFilterCountsBy<T>(
   rows: readonly T[],
   idOf: (row: T) => string,
-  states: ReadonlyMap<string, LiveFilterState>,
-  attention: ReadonlyMap<string, string>
+  states: ReadonlyMap<string, LiveFilterState>
 ): Record<LiveFilter, number> {
-  const counts: Record<LiveFilter, number> = { cash: 0, tournaments: 0, browsing: 0, attention: 0 };
+  const counts: Record<LiveFilter, number> = { cash: 0, tournaments: 0, browsing: 0 };
   for (const row of rows) {
     const id = idOf(row);
     const state = states.get(id);
-    const flagged = needsAttention(attention.get(id));
-    for (const filter of LIVE_FILTERS)
-      if (matchesLiveFilter(filter, state, flagged)) counts[filter] += 1;
+    for (const filter of LIVE_FILTERS) if (matchesLiveFilter(filter, state)) counts[filter] += 1;
   }
   return counts;
 }
@@ -203,31 +195,25 @@ export function filterByLiveBy<T>(
   rows: readonly T[],
   idOf: (row: T) => string,
   filter: LiveFilter | null,
-  states: ReadonlyMap<string, LiveFilterState>,
-  attention: ReadonlyMap<string, string>
+  states: ReadonlyMap<string, LiveFilterState>
 ): readonly T[] {
   if (!filter) return rows;
-  return rows.filter((row) => {
-    const id = idOf(row);
-    return matchesLiveFilter(filter, states.get(id), needsAttention(attention.get(id)));
-  });
+  return rows.filter((row) => matchesLiveFilter(filter, states.get(idOf(row))));
 }
 
 export function liveFilterCounts<T extends { user_id: string }>(
   rows: readonly T[],
-  states: ReadonlyMap<string, LiveFilterState>,
-  attention: ReadonlyMap<string, string>
+  states: ReadonlyMap<string, LiveFilterState>
 ): Record<LiveFilter, number> {
-  return liveFilterCountsBy(rows, byUserId, states, attention);
+  return liveFilterCountsBy(rows, byUserId, states);
 }
 
 export function filterByLive<T extends { user_id: string }>(
   rows: readonly T[],
   filter: LiveFilter | null,
-  states: ReadonlyMap<string, LiveFilterState>,
-  attention: ReadonlyMap<string, string>
+  states: ReadonlyMap<string, LiveFilterState>
 ): readonly T[] {
-  return filterByLiveBy(rows, byUserId, filter, states, attention);
+  return filterByLiveBy(rows, byUserId, filter, states);
 }
 
 /* ── The session sort ────────────────────────────────────────────────── */

@@ -4599,14 +4599,69 @@ export class LightningHandHost {
       const backoffMs = Math.min(150 * 2 ** Math.min(attempt - 1, 5), 5_000);
       await this.sleep(Math.min(backoffMs, Math.max(0, limit - now)));
     }
-    // Queued past the budget. Name the table's oldest open hand, read fresh
-    // when the backend can (an envelope older than 20261118073646 does not
-    // name it); unknown means this hand.
-    try {
-      const fresh = await this.deps.backend.oldestPendingPostCommit?.(this.hostTableId);
-      if (fresh) oldest = fresh;
-    } catch {
-      /* the last answer's oldest (or this hand) still names it */
+    // A single RPC transport timeout (e.g. 15 s = POST_COMMIT_BUDGET_MS during
+    // a concurrent tournament finish) can spend the whole initial budget on
+    // attempt 1 without ever retrying once the lock releases. When only one
+    // attempt ran and we still hold the host table lease, run one bounded
+    // confirmation attempt before declaring a stall (alerts 465779, 465789).
+    if (attempt === 1 && lastError !== null && Boolean(this.deps.leaseFor(this.hostTableId))) {
+      attempt++;
+      let failure: string | null = null;
+      try {
+        const out = await this.deps.backend.postCommit(handHistoryId, {
+          waitAtMostMs: POST_COMMIT_HANDOVER_MS,
+          shouldContinue: () => Boolean(this.deps.leaseFor(this.hostTableId)),
+        });
+        const kind = classifyPostCommitAnswer(out);
+        if (kind === 'applied') {
+          stalls.applied(this.hostTableId, wasQueued);
+          return true;
+        }
+        lastReason = out?.reason ?? 'unknown';
+        lastError = new Error(`post-commit obligations refused (${lastReason})`);
+        if (out?.oldest) oldest = out.oldest;
+        if (kind === 'failed') failure = lastReason;
+      } catch (err) {
+        lastError = err;
+        lastReason = describeError(err);
+        if (classifyPostCommitError(lastReason) === 'failed') failure = lastReason;
+      }
+      if (failure !== null) {
+        this.filePostCommitAlert(handHistoryId, attempt, lastError, {
+          kind: 'refused',
+          reason: failure,
+        });
+        return false;
+      }
+    }
+    // Queued past the budget. Read the table's oldest open hand fresh when the
+    // backend supports it. Because oldestPendingPostCommit throws on a read
+    // error, a resolved null proves no post-commit envelope is pending on this
+    // table (our timed-out call already committed on the database, alert 465789),
+    // and an oldest pending hand_number strictly greater than this.handNumber
+    // proves every hand up through this.handNumber already completed while a
+    // newer hand is now in flight (alert 465779: #63811832 paged behind #63811906
+    // open 1 s). Neither case is a stall of this hand.
+    if (this.deps.backend.oldestPendingPostCommit) {
+      try {
+        const fresh = await this.deps.backend.oldestPendingPostCommit(this.hostTableId);
+        if (fresh === null) {
+          stalls.applied(this.hostTableId, false);
+          return true;
+        }
+        if (
+          Number.isSafeInteger(fresh.handNumber) &&
+          Number.isSafeInteger(this.handNumber) &&
+          this.handNumber > 0 &&
+          fresh.handNumber > this.handNumber
+        ) {
+          stalls.applied(this.hostTableId, true);
+          return true;
+        }
+        oldest = fresh;
+      } catch {
+        /* the last answer's oldest (or this hand) still names it */
+      }
     }
     const oldestHandId = oldest?.handId ?? handHistoryId;
     const ageMs = oldestPendingAgeMs(oldest, this.now());
