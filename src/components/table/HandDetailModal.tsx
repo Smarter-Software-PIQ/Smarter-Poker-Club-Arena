@@ -599,11 +599,13 @@ function SummaryRow({
   collected,
   arenaAsset,
   anonymousTable = false,
+  maskNames = false,
   cardBack,
   displayName,
 }: {
   arenaAsset?: ReplayModel['arenaAsset'];
   anonymousTable?: boolean;
+  maskNames?: boolean;
   row: ReplayShowdownRow;
   displayName: string;
   isYou: boolean;
@@ -622,7 +624,9 @@ function SummaryRow({
     >
       <div className="hdm-sd__who">
         <span className="hdm-sd__name">
-          {!isYou && <NotedPlayerMark playerId={row.userId} anonymous={anonymousTable} />}
+          {!isYou && (
+            <NotedPlayerMark playerId={row.userId} anonymous={anonymousTable || maskNames} />
+          )}
           {displayName}
           {row.low && <span className="hdm-tag hdm-tag--low">Low</span>}
           {row.holePrivate && <span className="hdm-tag hdm-tag--private">Yours, Not Shown</span>}
@@ -1609,7 +1613,7 @@ export function HandDetailModal({
                 currentUserName={currentUserName}
                 badge={variant}
                 viewerFacts={hand.heroFacts}
-                anonymousTable={anonymousTable}
+                anonymousTable={anonymousTable || hideNames}
                 cardBack={cardBack}
                 hideMeta
                 maskNames={hideNames}
@@ -1651,9 +1655,8 @@ export function HandDetailModal({
                         isYou={isYou(row.userId, row.name)}
                         /* The table said so live, or the record says so
                            itself (a hand reviewed away from its table). */
-                        anonymousTable={
-                          anonymousTable || hideNames || model.anonymousTable === true
-                        }
+                        anonymousTable={anonymousTable || model.anonymousTable === true}
+                        maskNames={hideNames}
                         muckCount={muckCount}
                         collected={collectedBy.get(row.userId)}
                         cardBack={cardBack}
@@ -1664,11 +1667,13 @@ export function HandDetailModal({
 
                 {/* Note This Player (2026-12-03). The Detail tab's rundown
                     carries the same section, so each tab has it once. */}
-                <HandNotePlayers
-                  model={model}
-                  variant="summary"
-                  anonymousTable={anonymousTable || hideNames || model.anonymousTable === true}
-                />
+                {!hideNames && (
+                  <HandNotePlayers
+                    model={model}
+                    variant="summary"
+                    anonymousTable={anonymousTable || model.anonymousTable === true}
+                  />
+                )}
               </>
             )}
             <div className="hdm-utilities" aria-label="Hand Tools">

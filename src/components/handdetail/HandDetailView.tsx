@@ -513,7 +513,7 @@ export function HandDetailView({
   /* The viewer is the signed-in player, read from the store: `currentUserId`
      is whose rows to light, which on a shared replay is the sender. */
   const noteColorFor = useNoteMarkerLookup({
-    anonymous: anonymousTable || maskNames || model.anonymousTable === true,
+    anonymous: anonymousTable || model.anonymousTable === true,
   });
   const money = moneyForHand(model);
   const equities = useStreetEquities(model);
@@ -787,7 +787,7 @@ export function HandDetailView({
           viewer's own seat (see HandNotePlayers). */}
       <HandNotePlayers
         model={model}
-        anonymousTable={anonymousTable || maskNames || model.anonymousTable === true}
+        anonymousTable={anonymousTable || model.anonymousTable === true}
       />
 
       {footer}
