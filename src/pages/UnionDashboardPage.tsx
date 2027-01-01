@@ -28,7 +28,7 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { UNION_REREAD_MS } from '../lib/unionReread';
 import { holdUnsavedWork } from '../lib/navigationGuard';
-import { fmt, formatWalletChips, timeAgo } from '../utils/format';
+import { fmt, formatWalletChips, timeAgo, cutFixed } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { UNION_DASHBOARD_CLUB_COLUMNS, clubWithMoneyPanel } from '../services/unionDashboardClubs';
 import ChipMintModal from '../components/wallet/ChipMintModal';
@@ -64,6 +64,10 @@ import {
   reserveDurableUnionWalletOperation,
   type UnionWalletIntentScope,
 } from '../services/UnionWalletRecovery';
+import {
+  confirmDuplicateScopedMovement,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 // ── Helpers ─────────────────────────────────────────────────
 const MAX_UNION_TRANSFER = 1e9;
 function parseUnionDashboardAmount(
@@ -76,7 +80,7 @@ function parseUnionDashboardAmount(
   }
   return parsed;
 }
-const pct = (n: number | null | undefined) => `${((Number(n) || 0) * 100).toFixed(1)}%`;
+const pct = (n: number | null | undefined) => `${cutFixed((Number(n) || 0) * 100, 1)}%`;
 
 type UnionTab =
   | 'overview'
@@ -1482,7 +1486,7 @@ export default function UnionDashboardPage() {
                       {
                         key: 'bbj',
                         label: `BBJ Pool${bbjPool ? ` (${bbjPool.hit_count} Hits)` : ''}`,
-                        color: '#F7C52A',
+                        color: '#86daff',
                         value: bbjPool?.main_balance ?? null,
                         detail: 'bbj',
                       },
@@ -1733,11 +1737,11 @@ export default function UnionDashboardPage() {
                             style={{
                               background:
                                 clubMinCashoutMap[club.id].source === 'club'
-                                  ? 'rgba(245, 158, 11, 0.2)'
+                                  ? 'rgba(134, 218, 255, 0.2)'
                                   : 'rgba(69, 153, 255, 0.16)',
                               color:
                                 clubMinCashoutMap[club.id].source === 'club'
-                                  ? '#FBBF24'
+                                  ? '#f4f8ff'
                                   : '#7DD3FC',
                             }}
                           >
@@ -1964,7 +1968,7 @@ export default function UnionDashboardPage() {
                                 fontWeight: 700,
                                 color:
                                   r.member_role === 'owner'
-                                    ? '#F7C52A'
+                                    ? '#86daff'
                                     : r.member_role === 'co_owner' || r.member_role === 'admin'
                                       ? '#4599FF'
                                       : r.member_role === 'agent' || r.member_role === 'super_agent'
@@ -2014,7 +2018,7 @@ export default function UnionDashboardPage() {
                         // column it actually shows.
                         key: 'bbj',
                         label: 'BBJ Reserve Wallet',
-                        color: '#F7C52A',
+                        color: '#86daff',
                         value: wallets.bbj_wallet,
                       },
                       {
@@ -2364,9 +2368,9 @@ export default function UnionDashboardPage() {
               {isLead && (
                 <div
                   className="admin-card"
-                  style={{ padding: '16px', marginBottom: '16px', borderLeft: '3px solid #F7C52A' }}
+                  style={{ padding: '16px', marginBottom: '16px', borderLeft: '3px solid #86daff' }}
                 >
-                  <h3 className="admin-card-title" style={{ color: '#F7C52A' }}>
+                  <h3 className="admin-card-title" style={{ color: '#86daff' }}>
                     Fund BBJ Pool
                   </h3>
                   <p style={{ fontSize: '12px', color: '#888', margin: '0 0 8px' }}>
@@ -2389,7 +2393,7 @@ export default function UnionDashboardPage() {
                     />
                     <button
                       className="admin-btn admin-btn-primary"
-                      style={{ background: '#F7C52A', color: '#000' }}
+                      style={{ background: '#86daff', color: '#000' }}
                       disabled={processing || !bbjFundAmount}
                       onClick={async () => {
                         if (processingRef.current) return;
@@ -2686,6 +2690,18 @@ export default function UnionDashboardPage() {
                         setProcessing(true);
                         setError(null);
                         try {
+                          const targetClubName =
+                            clubs.find((c) => c.id === targetId)?.name || 'Club';
+                          const allowClawback = await confirmDuplicateScopedMovement({
+                            scopeId: unionId,
+                            senderId: user.id,
+                            recipientId: targetId,
+                            recipientName: targetClubName,
+                            amount: amt,
+                            direction: 'union_pull',
+                            walletLabel: 'Club Bank',
+                          });
+                          if (!allowClawback) return;
                           opId = await reserveDurableUnionWalletOperation(scope, rpc);
                           // UNION AUDIT FIX 2026-07-21: was a two-step chain
                           // (treasury debit + separate union credit) that could
@@ -2741,6 +2757,14 @@ export default function UnionDashboardPage() {
                             return;
                           }
                           await acknowledge();
+                          recordRecentCashierSend({
+                            clubId: unionId,
+                            senderId: user.id,
+                            recipientId: targetId,
+                            amount: amt,
+                            destination: 'club_bank',
+                            direction: 'union_pull',
+                          });
                           if (mountedRef.current) {
                             setSuccess(
                               `Clawed Back ${exactChipFigure(amt)} Chips From ${clubName?.name || 'Club'}`
@@ -2849,6 +2873,18 @@ export default function UnionDashboardPage() {
                         setProcessing(true);
                         setError(null);
                         try {
+                          const targetClubName =
+                            clubs.find((c) => c.id === transferForm.clubId)?.name || 'Club';
+                          const allowSend = await confirmDuplicateScopedMovement({
+                            scopeId: unionId,
+                            senderId: user.id,
+                            recipientId: transferForm.clubId,
+                            recipientName: targetClubName,
+                            amount: chipAmount,
+                            direction: 'union_send',
+                            walletLabel: 'Club Bank',
+                          });
+                          if (!allowSend) return;
                           opId = await reserveDurableUnionWalletOperation(scope, rpc);
                           // UNION AUDIT FIX 2026-07-21: fn_union_send_chips_to_club
                           // is not SECURITY DEFINER, so calling it as a browser
@@ -2863,6 +2899,14 @@ export default function UnionDashboardPage() {
                             opId
                           );
                           await acknowledge();
+                          recordRecentCashierSend({
+                            clubId: unionId,
+                            senderId: user.id,
+                            recipientId: transferForm.clubId,
+                            amount: chipAmount,
+                            destination: 'club_bank',
+                            direction: 'union_send',
+                          });
                           if (mountedRef.current) {
                             setSuccess(`Sent ${exactChipFigure(chipAmount)} Chips To Club`);
                             setTransferForm({ clubId: '', amount: '', notes: '' });
@@ -2949,7 +2993,7 @@ export default function UnionDashboardPage() {
                             : treasury > 10000
                               ? '#4599FF'
                               : treasury > 0
-                                ? '#F7C52A'
+                                ? '#86daff'
                                 : '#FA383E';
                         return (
                           <tr key={c.id}>
@@ -3016,7 +3060,7 @@ export default function UnionDashboardPage() {
                   <div className="admin-stat-label">Total Members</div>
                 </div>
                 <div className="admin-stat-card">
-                  <div className="admin-stat-value" style={{ color: '#F7C52A' }}>
+                  <div className="admin-stat-value" style={{ color: '#86daff' }}>
                     {fmt(recentPeriods.filter((p) => p.status === 'open').length)}
                   </div>
                   <div className="admin-stat-label">Open Periods</div>
@@ -3135,11 +3179,11 @@ export default function UnionDashboardPage() {
                                 className="admin-badge"
                                 style={{
                                   background: review
-                                    ? 'rgba(245,158,11,0.15)'
+                                    ? 'rgba(255, 138, 147, 0.15)'
                                     : settled
                                       ? 'rgba(34,197,94,0.15)'
                                       : 'rgba(148,163,184,0.15)',
-                                  color: review ? '#f59e0b' : settled ? '#22c55e' : '#94a3b8',
+                                  color: review ? '#ff8a93' : settled ? '#22c55e' : '#94a3b8',
                                 }}
                                 title={
                                   review
@@ -3674,7 +3718,7 @@ export default function UnionDashboardPage() {
                               className="admin-badge"
                               style={
                                 admin.role === 'union_lead'
-                                  ? { background: 'rgba(245,166,35,0.15)', color: '#F5A623' }
+                                  ? { background: 'rgba(134, 218, 255, 0.15)', color: '#86daff' }
                                   : undefined
                               }
                             >

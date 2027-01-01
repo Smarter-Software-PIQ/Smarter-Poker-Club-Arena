@@ -14,7 +14,7 @@ import type { CommissionSpread } from '../services/CommissionService';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useProfilePresence } from '../hooks/useProfilePresence';
 import { useToast } from '../components/common/Toast';
-import { fmt, formatWalletChips } from '../utils/format';
+import { fmt, formatWalletChips, cutFixed } from '../utils/format';
 import {
   clubBankRecipientWallets,
   clubBankDestinationFor,
@@ -43,6 +43,8 @@ import '../components/ops/ArenaOps.css';
 import './SuperAgentDashboard.css';
 import { reportError } from '../utils/errorReporter';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { parseTradeAmount } from '../utils/cashierAmount';
+import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { platformFrozenMessage } from '../utils/platformFrozen';
 import {
   confirmDuplicateCashierSend,
@@ -126,6 +128,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [agent, setAgent] = useState<Agent | null>(null);
   const [creditApproverUserId, setCreditApproverUserId] = useState<string | undefined>();
+  const [ownsClub, setOwnsClub] = useState(false);
   const [canReviewCredit, setCanReviewCredit] = useState(false);
   const [subAgents, setSubAgents] = useState<Agent[]>([]);
   const [players, setPlayers] = useState<AgentPlayer[]>([]);
@@ -376,6 +379,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
         setCreditApproverUserId(
           typeof approver === 'string' && approver && approver !== userId ? approver : undefined
         );
+        setOwnsClub(approver === userId);
         setCanReviewCredit(
           club.data.owner_id === userId ||
             (['owner', 'co_owner', 'admin'].includes(membership.data?.role || '') &&
@@ -394,6 +398,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
       } else {
         setAgent(null);
         setCreditApproverUserId(undefined);
+        setOwnsClub(false);
         setSubAgents([]);
         setPlayers([]);
         setSpread(null);
@@ -415,6 +420,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
         } else {
           setAgent(null);
           setCreditApproverUserId(undefined);
+          setOwnsClub(false);
           setSubAgents([]);
           setPlayers([]);
           setSpread(null);
@@ -477,8 +483,12 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
 
   const handleTransfer = async () => {
     if (!agent || !transferRecipient || !transferAmount || transferInFlight.current) return;
-    const amount = parseFloat(transferAmount);
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    const parsed = parseTradeAmount(transferAmount);
+    if (!parsed.ok) {
+      toast.error(parsed.error);
+      return;
+    }
+    const amount = parsed.value;
 
     transferInFlight.current = true;
     setIsTransferring(true);
@@ -500,11 +510,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
             },
           ],
         });
-        if (!proceed || !isMounted.current) {
-          transferInFlight.current = false;
-          if (isMounted.current) setIsTransferring(false);
-          return;
-        }
+        if (!proceed || !isMounted.current) return;
       }
       // The sender is no longer a parameter: fn_agent_wallet_send derives it
       // from auth.uid(). This used to pass agent.id - the agents-table ROW id -
@@ -519,23 +525,22 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
           destination: transferDestination,
         });
       }
-      if (!isMounted.current) {
-        transferInFlight.current = false;
-        return;
-      }
+      if (!isMounted.current) return;
       setTransferPlayerId('');
       setTransferAmount('');
       setTransferBalanceRefresh((n) => n + 1);
-      if (isMounted.current)
-        toast.success(`Transferred ${amount.toLocaleString()} chips successfully`);
+      toast.success(`Transferred ${amount.toLocaleString()} chips successfully`);
       loadDashboardData();
     } catch (error) {
       reportError(error, 'SuperAgentDashboard.Transfer_failed');
       // Maintenance break refusal is definitive (2026-10-16).
-      if (isMounted.current) toast.error(platformFrozenMessage(error) ?? 'Transfer failed');
+      if (isMounted.current) {
+        toast.error(platformFrozenMessage(error) ?? safeErrorMessage(error, 'Transfer failed'));
+      }
+    } finally {
+      transferInFlight.current = false;
+      if (isMounted.current) setIsTransferring(false);
     }
-    transferInFlight.current = false;
-    if (isMounted.current) setIsTransferring(false);
   };
 
   const header = (
@@ -595,7 +600,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
           { label: 'Role', value: AGENT_ROLE_LABELS[agent.role] || agent.role },
           {
             label: 'Agent Rakeback',
-            value: `${((agent.commissionRate || 0) * 100).toFixed(1)}%`,
+            value: `${cutFixed((agent.commissionRate || 0) * 100, 1)}%`,
             tone: 'live',
           },
         ]}
@@ -683,13 +688,13 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
                 {
                   id: 'own',
                   label: 'Your Rakeback (Set By The Club)',
-                  value: `${((agent.commissionRate || 0) * 100).toFixed(1)}%`,
+                  value: `${cutFixed((agent.commissionRate || 0) * 100, 1)}%`,
                   tone: 'live',
                 },
                 {
                   id: 'players',
                   label: 'Rakeback You Give Your Players',
-                  value: `${((agent.playerRakebackRate || 0) * 100).toFixed(1)}%`,
+                  value: `${cutFixed((agent.playerRakebackRate || 0) * 100, 1)}%`,
                   tone: 'live',
                 },
               ]}
@@ -739,6 +744,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
               userId={userId}
               clubId={agent.clubId}
               approverUserId={creditApproverUserId}
+              ownsClub={ownsClub}
               canRequest={agent.status === 'active'}
               canReview={canReviewCredit}
               currentCreditLimit={agent.creditLimit}
@@ -806,7 +812,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
                   </span>
                   <span className="arena-ops-row__copy">
                     <strong>{player.displayName}</strong>
-                    <small>{((player.rakebackPercent || 0) * 100).toFixed(1)}% Rakeback</small>
+                    <small>{cutFixed((player.rakebackPercent || 0) * 100, 1)}% Rakeback</small>
                   </span>
                   <span className="arena-ops-row__signal" data-tone="attention">
                     {formatWalletChips(player.chipBalance ?? 0)}
@@ -826,7 +832,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
               {
                 id: 'gross',
                 label: 'Gross Commission Rate',
-                value: `${((spread.grossCommissionRate || 0) * 100).toFixed(1)}%`,
+                value: `${cutFixed((spread.grossCommissionRate || 0) * 100, 1)}%`,
               },
               {
                 id: 'downlines',

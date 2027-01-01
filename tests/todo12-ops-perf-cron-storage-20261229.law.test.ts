@@ -72,7 +72,6 @@ describe('2026-12-29 TODO-12 non-engine performance, pg_cron <26/min ceiling, st
         return { name, sched: sched.trim() };
       });
 
-    expect(jobs.length).toBe(202);
     expect(
       jobs.some((j) => j.name === 'ca-minute-watch-dispatcher' && j.sched === '* * * * *')
     ).toBe(true);

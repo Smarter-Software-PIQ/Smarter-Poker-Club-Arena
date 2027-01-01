@@ -206,10 +206,20 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     expect(typeof parseRainoutRescueParams).toBe('function');
   });
 
-  it('activates only when rescue is 1 or true and rejects inactive states', () => {
+  it('activates only when rescue or rainout is 1 or true and rejects inactive states', () => {
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).active).toBe(true);
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=true')).active).toBe(true);
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=TRUE')).active).toBe(true);
+    expect(parseRainoutRescueParams('?rainout=1&org=Austin+League')).toMatchObject({
+      active: true,
+      mode: 'rescue',
+      arrivalMode: 'rescue',
+      eventTitle: 'Austin League',
+      suggestedClubName: 'Austin League Online Club',
+    });
+    expect(parseRainoutRescueParams(new URLSearchParams('rainout=true')).active).toBe(true);
+    expect(hasExplicitArrivalIntent('?rainout=1&org=Austin+League')).toBe(true);
+    expect(hasExplicitArrivalIntent('?rainout=0')).toBe(false);
 
     for (const inactive of [
       '',
@@ -217,6 +227,10 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
       'rescue=false',
       'rescue=2',
       'rescue=yes',
+      'rainout=0',
+      'rainout=false',
+      'rainout=2',
+      'rainout=yes',
       'table=HG-849201',
     ]) {
       expect(
@@ -479,10 +493,16 @@ describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helper
 });
 
 describe('Rainout Rescue #SmarterDesign source contracts', () => {
-  const homeTsx = readRepo('src/pages/HomePage.tsx');
+  const homeTsx =
+    readRepo('src/pages/HomePage.tsx') +
+    '\n' +
+    readRepo('src/components/modals/CreateClubRescuePanels.tsx');
   const homeCss = readRepo('src/pages/HomePage.module.css');
   const utilTs = readRepo('src/utils/rainoutRescue.ts');
-  const modalTsx = readRepo('src/components/modals/CreateClubModal.tsx');
+  const modalTsx =
+    readRepo('src/components/modals/CreateClubModal.tsx') +
+    '\n' +
+    readRepo('src/components/modals/CreateClubRescuePanels.tsx');
   const modalCss = readRepo('src/components/modals/CreateClubModal.module.css');
 
   const cssStart = homeCss.indexOf('.rainoutRescueBanner');
@@ -518,9 +538,19 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
     expect(homeTsx).toContain('Enter Existing Club Code');
     expect(homeTsx).toContain('aria-label="Dismiss Rainout Rescue Banner"');
     expect(modalTsx).toContain('data-testid="rainout-rescue-modal-preset"');
+    expect(modalTsx).toContain('data-testid="rainout-rescue-one-tap-panel"');
+    expect(modalTsx).toContain('data-testid="rainout-rescue-one-tap-launch"');
+    expect(modalTsx).toContain('data-testid="rainout-rescue-auto-copied-badge"');
+    expect(modalTsx).toContain(
+      'By Tapping Instant Launch, You Agree To The Club Arena Organizer Terms & Fair-Play Rules.'
+    );
+    expect(modalTsx).toContain('1-Tap Instant Launch Warmup Club & Copy Invite Link');
+    expect(modalTsx).toContain('1-Tap Instant Launch Online Table & Copy Invite Link');
+    expect(modalTsx).toContain('Invite Link Copied Automatically');
     expect(modalTsx).toContain('data-testid="rainout-rescue-broadcast-return"');
     expect(modalTsx).toContain("from '../../lib/copyToClipboard'");
     expect(stripComments(modalTsx)).not.toMatch(/clipboard\s*\??\.\s*writeText\b/);
+    expect(modalRescueCssSlice).toContain('min-height: 48px');
   });
 
   it('enforces zero em-dashes or en-dashes across rainoutRescue.ts, HomePage code, and Rainout Rescue CSS', () => {
@@ -1439,5 +1469,186 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
     );
     expect(h.toast.success).toHaveBeenCalledWith('Club Invite Link Copied');
     copySpy.mockRestore();
+  });
+
+  it('launches a Rainout Rescue club in 1 tap via rainout-rescue-one-tap-launch without checking terms first and auto-copies inviteUrl to clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      const actualModalModule = await vi.importActual<
+        typeof import('../src/components/modals/CreateClubModal')
+      >('../src/components/modals/CreateClubModal');
+      const RealCreateClubModal = actualModalModule.default;
+
+      const rescueDefaults = buildRainoutRescueClubDefaults({
+        mode: 'rescue',
+        eventTitle: 'Friday Home Game',
+        tableCode: 'HG-849201',
+        gameFormat: 'NLH',
+        playerCount: 9,
+        fillWithHorses: true,
+      });
+
+      h.createClub.mockResolvedValueOnce({
+        id: 'club-one-tap-rescue-1',
+        club_id: 65432,
+        name: rescueDefaults.defaultClubName,
+        slug: 'friday-home-game-online-club',
+      });
+
+      const onRescueClubCreated = vi.fn();
+      render(
+        React.createElement(RealCreateClubModal, {
+          isOpen: true,
+          onClose: vi.fn(),
+          onSuccess: vi.fn(),
+          rescueDefaults,
+          onRescueClubCreated,
+        })
+      );
+
+      const oneTapPanel = screen.getByTestId('rainout-rescue-one-tap-panel');
+      expect(oneTapPanel).toHaveTextContent(
+        'By Tapping Instant Launch, You Agree To The Club Arena Organizer Terms & Fair-Play Rules.'
+      );
+      const oneTapBtn = screen.getByTestId('rainout-rescue-one-tap-launch');
+      expect(oneTapBtn).toHaveTextContent('1-Tap Instant Launch Online Table & Copy Invite Link');
+      expect(
+        screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/i })
+      ).not.toBeChecked();
+
+      // Immediate 1-tap click before debounced name availability timer settles
+      fireEvent.click(oneTapBtn);
+
+      const receiptHeading = await screen.findByTestId('rainout-rescue-receipt-heading');
+      expect(receiptHeading).toHaveTextContent('Club Ready - Broadcast To Table HG-849201');
+      expect(screen.queryByTestId('rainout-rescue-one-tap-launch')).not.toBeInTheDocument();
+      expect(h.createClub).toHaveBeenCalledTimes(1);
+      expect(h.completeOpening).toHaveBeenCalledWith(
+        'club-one-tap-rescue-1',
+        expect.stringMatching(/^[0-9a-f-]{36}$/i)
+      );
+      expect(writeText).toHaveBeenCalledWith('https://smarter.poker/hub/club-arena?join=65432');
+      expect(screen.getByTestId('rainout-rescue-auto-copied-badge')).toHaveTextContent(
+        'Invite Link Copied Automatically'
+      );
+      const broadcastReturn = screen.getByTestId(
+        'rainout-rescue-broadcast-return'
+      ) as HTMLAnchorElement;
+      expect(broadcastReturn).toHaveTextContent('Broadcast Online Club To Table HG-849201 Players');
+      expect(broadcastReturn.href).toBe(
+        buildWorldHubRescueReturnUrl('HG-849201', 'https://smarter.poker/hub/club-arena?join=65432')
+      );
+      expect(screen.getByTestId('rainout-rescue-copy-invite')).toBeInTheDocument();
+      expect(onRescueClubCreated).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'club-one-tap-rescue-1',
+          clubCode: '65432',
+          tableCode: 'HG-849201',
+          inviteUrl: 'https://smarter.poker/hub/club-arena?join=65432',
+        })
+      );
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+      });
+    }
+  });
+
+  it('launches an Online Warmup club in 1 tap via rainout-rescue-one-tap-launch and handles clipboard write success and rejection cleanly', async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Denied'));
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      const actualModalModule = await vi.importActual<
+        typeof import('../src/components/modals/CreateClubModal')
+      >('../src/components/modals/CreateClubModal');
+      const RealCreateClubModal = actualModalModule.default;
+
+      const warmupDefaults = buildRainoutRescueClubDefaults({
+        mode: 'warmup',
+        eventTitle: 'Thursday League',
+        tableCode: 'BL-ATX-01',
+        gameFormat: 'PLO4',
+        playerCount: 8,
+        fillWithHorses: true,
+      });
+
+      h.createClub.mockResolvedValueOnce({
+        id: 'club-one-tap-warmup-1',
+        club_id: 87654,
+        name: warmupDefaults.defaultClubName,
+        slug: 'thursday-league-online-club',
+      });
+
+      const firstView = render(
+        React.createElement(RealCreateClubModal, {
+          isOpen: true,
+          onClose: vi.fn(),
+          onSuccess: vi.fn(),
+          rescueDefaults: warmupDefaults,
+        })
+      );
+
+      const oneTapBtn = screen.getByTestId('rainout-rescue-one-tap-launch');
+      expect(oneTapBtn).toHaveTextContent('1-Tap Instant Launch Warmup Club & Copy Invite Link');
+
+      fireEvent.click(oneTapBtn);
+
+      expect(await screen.findByTestId('rainout-rescue-receipt-heading')).toHaveTextContent(
+        'Online Warmup Club Ready - Share With Your Players'
+      );
+      expect(writeText).toHaveBeenCalledWith('https://smarter.poker/hub/club-arena?join=87654');
+      expect(screen.getByTestId('rainout-rescue-auto-copied-badge')).toHaveTextContent(
+        'Invite Link Copied Automatically'
+      );
+      expect(screen.getByTestId('rainout-rescue-broadcast-return')).toHaveTextContent(
+        'Broadcast Online Club To Table BL-ATX-01 Players'
+      );
+      firstView.unmount();
+
+      // Second mount: clipboard writeText rejects -> receipt still renders without auto-copied badge
+      h.createClub.mockResolvedValueOnce({
+        id: 'club-one-tap-warmup-2',
+        club_id: 87655,
+        name: warmupDefaults.defaultClubName,
+        slug: 'thursday-league-online-club-2',
+      });
+
+      render(
+        React.createElement(RealCreateClubModal, {
+          isOpen: true,
+          onClose: vi.fn(),
+          onSuccess: vi.fn(),
+          rescueDefaults: warmupDefaults,
+        })
+      );
+
+      fireEvent.click(screen.getByTestId('rainout-rescue-one-tap-launch'));
+
+      expect(await screen.findByTestId('rainout-rescue-receipt-heading')).toHaveTextContent(
+        'Online Warmup Club Ready - Share With Your Players'
+      );
+      expect(screen.queryByTestId('rainout-rescue-auto-copied-badge')).not.toBeInTheDocument();
+      expect(screen.getByTestId('rainout-rescue-broadcast-return')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+      });
+    }
   });
 });

@@ -1,0 +1,3 @@
+# server/src/services/supabase/theNightly35kBurstReplaysThroughTheRealLane.law.test.ts
+
+The burst that froze the Nightly 35K on December 30 2026 is replayed on every change: a reload of all 83 tables at once over live play (between-hands calls, mid-hand snapshots and ten knockout and seat reads a second), through the engine's real bounded fetch and its real event database bulkhead, against a database that always answers in 100 ms. The tournament's bound is never lowered, no call waits more than five seconds and nothing times out. That night the engine reported its own queue as a slow database, cut the event's bound from 16 to 6, parked over 200 calls and restarted the tournament in a loop for forty minutes; the test fails on the engine that served it.

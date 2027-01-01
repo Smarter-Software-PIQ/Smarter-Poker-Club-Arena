@@ -131,7 +131,7 @@ test.describe('showdown beats match the measured reference with the CSS producti
     // The losing card sits at the measured dim.
     expect(result.dimFilter).toContain('brightness(0.28)');
     // The hand name paints as clipped gradient text.
-    expect(result.nameClip.split(/,\s*/)).toEqual(['text', 'text']);
+    expect(result.nameClip).toBe('text');
     // The description and the hi-lo low line render with their own styles.
     expect(result.descRendered).toBe(true);
     expect(result.lowRendered).toBe(true);

@@ -1619,6 +1619,22 @@
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav.is-on {
   color: #69cfff;
 }
+/* The reminder bell on a starred scheduled tournament (starReminder.ts).
+   On the corner of the star it was 14px and half hidden by it at phone width.
+   Here it stands BESIDE the star, in the strip nothing else can enter: the
+   summary's text stops var(--scene-star) short of its right edge, and the
+   star sits centred in a bay that starts one gutter further right, so the
+   strip left of the star is always gutter + (bay - star) / 2 wide (22px at
+   375px, 20px at 320px, measured). The bell takes 18px to 26px of it. It is
+   absolutely placed against the star, so the star, the row height and the
+   text bay do not move when it appears. */
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav__bell {
+  top: 50%;
+  right: calc(100% + 1px);
+  width: clamp(18px, 5cqw, 26px);
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 3px #46adff99);
+}
 .compact-lobby.has-premium-chassis
   tbody
   tr[data-mtt-artwork]
@@ -2251,4 +2267,59 @@
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-mine {
   box-shadow: inset 0 -2px #59cdff !important;
   border-radius: 0 0 11px 11px;
+}
+
+/* THE LOCAL START TIME ON A SCHEDULED CARD (owner, 2027-01-01; cardStartTime.ts).
+   The countdown's label carries the time on one line, "Starts 12:30 PM", and
+   the countdown is centred under it (owner, same day: "make sure the count
+   down clock is centered under the starts at time"). The clock is as wide as
+   its longer line and stays at the left of its cell, so the two lines centre
+   on each other and nothing else on the card moves. The schedule cell takes
+   the width "Starts Sat 12:30 PM" needs from the slack beside the status
+   pill; no type gets smaller. */
+.has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+  white-space: nowrap;
+  /* Air before the Entries rule for the longest label, "Starts Jan 9 12:30 PM". */
+  margin-right: 5px;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock {
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  text-align: center;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]:has([data-start-label]) {
+  grid-template-columns:
+    minmax(max-content, 43fr) minmax(max-content, 19fr)
+    minmax(max-content, 38fr);
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id][data-kind='mtt']:has([data-start-label])
+  > td[data-label='Entries'] {
+  padding-inline: 6px !important;
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  [data-start-label]
+  .premium-lobby-clock__label {
+  letter-spacing: 0;
+}
+/* A 320px phone: the longest label still clears the Entries rule and the pill
+   stays on the card. Measured 2027-01-01 at 320, 375 and 430. */
+@container (max-width: 350px) {
+  .has-premium-chassis
+    tbody
+    tr[data-mtt-artwork]
+    + tr[data-id]
+    [data-start-label]
+    .premium-lobby-clock__label {
+    font-size: 9.5px;
+  }
+  .has-premium-chassis tbody tr[data-id] .premium-lobby-clock[data-start-label] {
+    margin-right: 2px;
+  }
 }

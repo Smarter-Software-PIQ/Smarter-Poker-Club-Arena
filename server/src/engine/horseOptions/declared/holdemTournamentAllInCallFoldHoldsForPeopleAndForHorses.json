@@ -1,0 +1,412 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-26 PLO lead-27 worker people27 (owner order Dec 26: near the money a Horse locks down, gets in the money, then gets its stack in). Successor of holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls, whose two measured tables pool people and Horses and are refuted against people, so it could never act. Default off (read === true). Same node, same price (one implementation), read twice: on tables measured on Horses alone and on tables measured on people alone. A preflop answer that puts chips in against an all in becomes a fold only where both prices say fold, each by more than one standard error of its own range, and so do the two mixed pots (one population's all in, the other's players behind). One rule for every opponent; nothing asks who is a person. It adds no call, raise or all in. A bounty event is priced where every all in in the pot covers the Horse (no head can be won), whatever bounty option is on; where a head can be won it stands aside. The people side is modelled on people's measured play, not proven on enough of their hands.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_all_in_call_both_priced_seen",
+        "consumer": "HorseLogic.holdemAllInCallBothFinal (holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses)",
+        "note": "default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses: the call of (or re-raise over) an all in was priced for both populations; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_both_unpriced_seen",
+        "consumer": "HorseLogic.holdemAllInCallBothFinal (holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses)",
+        "note": "default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses: the call was on the node but an input was missing, or a population has no measured cell: the call stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_both_people_stand_seen",
+        "consumer": "HorseLogic.holdemAllInCallBothFinal (holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses)",
+        "note": "default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses: the Horses' numbers alone said fold and people's did not, so the answer stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_both_fold",
+        "consumer": "HorseLogic.holdemAllInCallBothFinal (holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses)",
+        "note": "default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses: folding was worth more prize money on both populations own numbers: the call or re-raise became a fold; every changed decision carries it",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_all_in_call_both_fold"]
+  },
+  "costLaw": "engine/aHoldemTournamentAllInCallFoldHoldsForPeopleAndForHorses.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_all_in_call_fold_holds_for_people_and_for_horses_9bb",
+      "seats": 6,
+      "stackBB": 9,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 33,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentAllInCallBothPopulations.ts": "the default-off preflop call of an all in folded only where the fold holds on people's own numbers and on Horses' own (holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses): prices the spot twice through HorseHoldemTournamentAllInCallPrize.ts",
+    "src/engine/HorseHoldemTournamentAllInAnswersPeople.data.ts": "generated measured table of one population (people only) the default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses reads through HorseHoldemTournamentAllInCallBothPopulations.ts (scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs)",
+    "src/engine/HorseHoldemTournamentAllInAnswersHorses.data.ts": "generated measured table of one population (horses only) the default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses reads through HorseHoldemTournamentAllInCallBothPopulations.ts (scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs)",
+    "src/engine/HorseHoldemTournamentAllInRangesPeople.data.ts": "generated measured table of one population (people only) the default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses reads through HorseHoldemTournamentAllInCallBothPopulations.ts (scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs)",
+    "src/engine/HorseHoldemTournamentAllInRangesHorses.data.ts": "generated measured table of one population (horses only) the default-off holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses reads through HorseHoldemTournamentAllInCallBothPopulations.ts (scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs)"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentAllInAnswersPeople.data.ts": {
+      "options": ["holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses"],
+      "whose": "people",
+      "measures": "no-limit hold'em tournament hands (no satellite, no All-In-Or-Fold, entry closed) with a preflop all in: FIRST answers to it (continue or fold; answers the clock made left out) by callers so far, first in or over a raise, role and chips to add, read off one weighted logistic model, and the all-in player's share of the pot when one player called; PEOPLE'S answers only, nobody over a fifth of the weight",
+      "fitWindow": {
+        "from": "2026-10-01",
+        "to": "2026-12-25",
+        "recorded": "its generated header: 2026-10-01T06:00:00Z to 2026-12-25T06:00:00Z (3,965 answers)"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "by construction: scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs drops every answer of a Horse account before fitting",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
+      "fit": "holdem-tournament-all-in-answers-people",
+      "pools": [
+        {
+          "what": "chips to add to answer a preflop all in with no caller yet (0|*|*|<add>, lane people27/B-answers.txt)",
+          "unit": "continue rate at a person's first answer to a preflop all in (clock-forced acts left out), capped per person, standard error clustered by person",
+          "groups": [
+            {
+              "name": "under 3 bb (0|*|*|0)",
+              "n": 305,
+              "players": 46,
+              "mean": 0.429,
+              "se": 0.036
+            },
+            {
+              "name": "3 to 6 bb (0|*|*|1)",
+              "n": 776,
+              "players": 81,
+              "mean": 0.338,
+              "se": 0.033
+            },
+            {
+              "name": "10 to 15 bb (0|*|*|3)",
+              "n": 876,
+              "players": 68,
+              "mean": 0.217,
+              "se": 0.025
+            }
+          ],
+          "pooled": false
+        },
+        {
+          "what": "one weighted logistic model across size bands on left-out people (10-fold by person, lane people27/D3m.txt)",
+          "unit": "realised continue rate minus the model's prediction on people left out of the fit, standard error clustered by person",
+          "groups": [
+            {
+              "name": "under 6 bb to add",
+              "n": 1382,
+              "mean": -0.001,
+              "se": 0.022
+            },
+            {
+              "name": "6 bb and more to add",
+              "n": 2583,
+              "mean": -0.003,
+              "se": 0.016
+            }
+          ],
+          "pooled": true
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInAnswersHorses.data.ts": {
+      "options": ["holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses"],
+      "whose": "horses",
+      "measures": "no-limit hold'em tournament hands (no satellite, no All-In-Or-Fold, entry closed) with a preflop all in: FIRST answers to it (continue or fold; answers the clock made left out) by callers so far, first in or over a raise, role, chips to add and stack share, and the all-in player's share of the pot when one player called; HORSES' answers only",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-21",
+        "recorded": "its generated header: 2026-12-04T06:00:00Z to 2026-12-21T17:40:00Z (163,650 answers)"
+      },
+      "horseShare": 1,
+      "horseShareRecorded": "by construction: scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs keeps only answers of accounts on the Horse list",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
+      "fit": "holdem-tournament-all-in-answers-horses",
+      "pools": [
+        {
+          "what": "chips to add to answer a preflop all in with no caller yet (stored cells 0|*|*|0..5)",
+          "unit": "measured continue rate at a Horse's first answer to a preflop all in (clock-forced acts left out), nobody over a fifth of a cell's weight, standard error clustered by Horse",
+          "groups": [
+            {
+              "name": "under 3 bb (0|*|*|0)",
+              "n": 3649,
+              "players": 958,
+              "mean": 0.9685,
+              "se": 0.003
+            },
+            {
+              "name": "3 to 6 bb (0|*|*|1)",
+              "n": 19615,
+              "players": 1000,
+              "mean": 0.55,
+              "se": 0.0037
+            },
+            {
+              "name": "6 to 10 bb (0|*|*|2)",
+              "n": 45103,
+              "players": 1000,
+              "mean": 0.2742,
+              "se": 0.0023
+            },
+            {
+              "name": "10 to 15 bb (0|*|*|3)",
+              "n": 34646,
+              "players": 1000,
+              "mean": 0.1973,
+              "se": 0.0021
+            },
+            {
+              "name": "15 to 25 bb (0|*|*|4)",
+              "n": 12680,
+              "players": 998,
+              "mean": 0.1369,
+              "se": 0.0031
+            },
+            {
+              "name": "25 bb and more (0|*|*|5)",
+              "n": 774,
+              "players": 493,
+              "mean": 0.1098,
+              "se": 0.0115
+            }
+          ],
+          "pooled": false
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInRangesPeople.data.ts": {
+      "options": ["holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses"],
+      "whose": "people",
+      "measures": "preflop all-in raises with known cards in no-limit hold'em tournaments: hand classes by role (first in, over a raise, over a 3-bet), effective depth and, first in, players behind; each player once; PEOPLE'S all ins only, cards shown at showdown and not mucked",
+      "fitWindow": {
+        "from": "2026-11-07",
+        "to": "2026-12-25",
+        "recorded": "its generated header: 2026-11-07T06:00:00Z to 2026-12-25T06:00:00Z (1,512 all ins)"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "by construction: scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs reads only shown, non-mucked all ins of non-Horse accounts",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
+      "fit": "holdem-tournament-all-in-ranges-people",
+      "pools": [
+        {
+          "what": "role of a person's all in (first in, over a raise, over a 3-bet; stored cells open, rejam, over3)",
+          "unit": "equity of A9o against the cell's per-person equal-weight shown all-in range, standard error by 400 person resamples",
+          "groups": [
+            {
+              "name": "first in (open)",
+              "n": 664,
+              "players": 78,
+              "mean": 0.53527,
+              "se": 0.01396
+            },
+            {
+              "name": "over a raise (rejam)",
+              "n": 670,
+              "players": 79,
+              "mean": 0.47884,
+              "se": 0.01347
+            },
+            {
+              "name": "over a 3-bet (over3)",
+              "n": 178,
+              "players": 50,
+              "mean": 0.42315,
+              "se": 0.01984
+            }
+          ],
+          "pooled": false
+        },
+        {
+          "what": "effective depth of a person's re-jam over a raise (stored cells rejam|0..2: <=10 bb, 10-15 bb, >15 bb)",
+          "unit": "equity of A9o against the cell's per-person equal-weight shown all-in range, standard error by 400 person resamples",
+          "groups": [
+            {
+              "name": "10 bb or less (rejam|0)",
+              "n": 282,
+              "players": 62,
+              "mean": 0.51005,
+              "se": 0.01665
+            },
+            {
+              "name": "10 to 15 bb (rejam|1)",
+              "n": 211,
+              "players": 54,
+              "mean": 0.45422,
+              "se": 0.01859
+            },
+            {
+              "name": "over 15 bb (rejam|2)",
+              "n": 177,
+              "players": 40,
+              "mean": 0.41108,
+              "se": 0.02265
+            }
+          ],
+          "pooled": false
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentAllInRangesHorses.data.ts": {
+      "options": ["holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses"],
+      "whose": "horses",
+      "measures": "preflop all-in raises with known cards in no-limit hold'em tournaments: hand classes by role (first in, over a raise, over a 3-bet), effective depth and, first in, players behind; each player once; HORSES' all ins only, dealt cards",
+      "fitWindow": {
+        "from": "2026-12-01",
+        "to": "2026-12-25",
+        "recorded": "its generated header: 2026-12-01T06:00:00Z to 2026-12-25T06:00:00Z (141,659 all ins; first in from hands of Dec 4 to 21)"
+      },
+      "horseShare": 1,
+      "horseShareRecorded": "by construction: scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs reads only dealt all-in hands of Horse accounts",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
+      "fit": "holdem-tournament-all-in-ranges-horses",
+      "pools": [
+        {
+          "what": "role of a Horse's all in (first in, over a raise, over a 3-bet; stored cells open, rejam, over3)",
+          "unit": "equity of A9o against the cell's per-Horse equal-weight all-in range, standard error by 400 Horse resamples",
+          "groups": [
+            {
+              "name": "first in (open)",
+              "n": 23417,
+              "players": 1000,
+              "mean": 0.52568,
+              "se": 0.00112
+            },
+            {
+              "name": "over a raise (rejam)",
+              "n": 94704,
+              "players": 1000,
+              "mean": 0.32351,
+              "se": 0.00048
+            },
+            {
+              "name": "over a 3-bet (over3)",
+              "n": 23538,
+              "players": 1000,
+              "mean": 0.28309,
+              "se": 0.00083
+            }
+          ],
+          "pooled": false
+        },
+        {
+          "what": "effective depth of a Horse's re-jam over a raise (stored cells rejam|0..2: <=10 bb, 10-15 bb, >15 bb)",
+          "unit": "equity of A9o against the cell's per-Horse equal-weight all-in range, standard error by 400 Horse resamples",
+          "groups": [
+            {
+              "name": "10 bb or less (rejam|0)",
+              "n": 30136,
+              "players": 1000,
+              "mean": 0.31441,
+              "se": 0.00082
+            },
+            {
+              "name": "10 to 15 bb (rejam|1)",
+              "n": 32265,
+              "players": 1000,
+              "mean": 0.31771,
+              "se": 0.00076
+            },
+            {
+              "name": "over 15 bb (rejam|2)",
+              "n": 32303,
+              "players": 1000,
+              "mean": 0.3376,
+              "se": 0.00081
+            }
+          ],
+          "pooled": false
+        }
+      ]
+    }
+  }
+}

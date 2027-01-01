@@ -393,6 +393,8 @@ export interface WheelSpinResult {
   purchased_diamonds_used?: number;
   free_diamonds_used?: number;
   payout_unrestricted?: boolean;
+  /** What paid for the spin and how its chip prize is split (Ruling 27). */
+  prize_split?: unknown;
   minimum_payout_chips?: number;
   payout_rules_version?: number;
   contract_version?: WheelContractVersion;
@@ -850,6 +852,7 @@ function normaliseSpin(raw: Record<string, unknown>): WheelSpinResult {
     free_diamonds_used: raw.free_diamonds_used == null ? undefined : num(raw.free_diamonds_used),
     payout_unrestricted:
       typeof raw.payout_unrestricted === 'boolean' ? raw.payout_unrestricted : undefined,
+    prize_split: raw.prize_split ?? undefined,
     replayed: Boolean(raw.replayed),
     welcome: Boolean(raw.welcome),
     minimum_payout_chips:
@@ -1096,20 +1099,18 @@ const DiamondWheelService = {
     // The server deliberately omits a prize table until a host is configured.
     // Keep that closed state visible without downgrading to another play route.
     if (state.ok && !state.available && state.reason === 'not_configured') return state;
+    // The entry range is the server's, and it has changed with every contract. What is checked is
+    // that it is a range a player can choose from: a step that reaches both ends of it.
+    const step = state.entry_step ?? 1;
     if (
-      !(
-        (state.min_entry === 25 && state.max_entry === 2500) ||
-        (state.min_entry === 1 &&
-          Number.isSafeInteger(state.max_entry) &&
-          (state.max_entry ?? -1) >= 0) ||
-        // Contract 7 takes even entries, where 1.5x of the entry is a whole cent.
-        (state.contract_version === 7 &&
-          state.min_entry === 2 &&
-          state.entry_step === 2 &&
-          Number.isSafeInteger(state.max_entry) &&
-          (state.max_entry ?? -1) >= 0 &&
-          state.max_entry! % 2 === 0)
-      ) ||
+      !Number.isSafeInteger(step) ||
+      step < 1 ||
+      !Number.isSafeInteger(state.min_entry) ||
+      state.min_entry! < 1 ||
+      state.min_entry! % step !== 0 ||
+      !Number.isSafeInteger(state.max_entry) ||
+      state.max_entry! < 0 ||
+      state.max_entry! % step !== 0 ||
       state.segments.length !== 12 ||
       state.segments.some((s) => s.kind === 'nothing')
     )
@@ -1265,7 +1266,8 @@ const DiamondWheelService = {
       typeof data.available !== 'boolean' ||
       !Number.isInteger(data.ticket_count) ||
       data.ticket_count < 0 ||
-      data.entry_diamonds !== 100 ||
+      !Number.isSafeInteger(data.entry_diamonds) ||
+      data.entry_diamonds < 1 ||
       data.funded_by !== 'mint' ||
       data.claim_required !== true ||
       (data.ticket_count > 0 && typeof data.ticket_id !== 'string')
@@ -1278,7 +1280,7 @@ const DiamondWheelService = {
       reason: data.reason ?? null,
       ticket_count: data.ticket_count,
       ticket_id: data.ticket_id ?? null,
-      entry_diamonds: 100,
+      entry_diamonds: data.entry_diamonds,
       segments: Array.isArray(data.segments) ? data.segments.map(normaliseSegment) : [],
     };
   },
@@ -1311,7 +1313,7 @@ const DiamondWheelService = {
         data.fairness?.client_seed !== clientSeed ||
         data.player_cost_diamonds == null ||
         Number(data.player_cost_diamonds) !== 0 ||
-        Number(data.entry_value_diamonds) !== 100 ||
+        !(Number(data.entry_value_diamonds) >= 1) ||
         data.entry_funded_by !== 'mint' ||
         typeof data.spin_id !== 'string' ||
         !data.outcome
@@ -1528,11 +1530,12 @@ const DiamondWheelService = {
     const raw = data as Record<string, unknown>;
     return {
       entryDiamonds: num(raw.entry_diamonds),
-      purchasedAvailable: num(raw.purchased_available),
-      freeAvailable: num(raw.free_available),
-      purchasedWillUse: num(raw.purchased_will_use),
-      freeWillUse: num(raw.free_will_use),
+      purchasedAvailable: num(raw.purchased_available ?? raw.purchased_diamonds),
+      freeAvailable: num(raw.free_diamonds ?? raw.free_available),
+      purchasedWillUse: num(raw.purchased_used ?? raw.purchased_will_use),
+      freeWillUse: num(raw.free_used ?? raw.free_will_use),
       payoutUnrestricted: raw.payout_unrestricted === true,
+      splitsByShare: raw.splits_by_share === true,
     };
   },
 

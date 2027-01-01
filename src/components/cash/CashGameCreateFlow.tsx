@@ -103,6 +103,7 @@ import {
 } from '../../utils/killPot';
 import { isLightningVariant } from '../../lightning/lightningLobby';
 import './CashGameCreateFlow.css';
+import { cutFixed } from '../../utils/format';
 
 /* ═══ THE WAKE HAS AN ANSWER, AND START READS IT (2026-09-20) ═══════════════
    getTableState never throws: it answers null for every non-OK response (403,
@@ -346,17 +347,9 @@ export default function CashGameCreateFlow({
   const rungTaken = useCallback(
     (sb: number, bb: number): string | null =>
       template && variant && tableMode
-        ? stakesRungTaken(
-            existingGames,
-            template,
-            variant,
-            sb,
-            bb,
-            tableMode === 'must_move',
-            clubUUID
-          )
+        ? stakesRungTaken(existingGames, template, variant, sb, bb, tableMode === 'must_move')
         : null,
-    [existingGames, template, variant, tableMode, clubUUID]
+    [existingGames, template, variant, tableMode]
   );
 
   /* A rung that closes under the chosen row (the template, variant or mode
@@ -1056,7 +1049,7 @@ export default function CashGameCreateFlow({
                     <div className="slider-header">
                       <span className="slider-label">
                         This Game Charges {priced.rakePercent}% Of Each Raked Pot, Up To{' '}
-                        {formatCurrency(priced.rakeCap)} ({Number(capInBB.toFixed(1))} Big Blinds)
+                        {formatCurrency(priced.rakeCap)} ({Number(cutFixed(capInBB, 1))} Big Blinds)
                       </span>
                     </div>
                     <div className="slider-header">

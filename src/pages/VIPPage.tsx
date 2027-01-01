@@ -77,6 +77,8 @@ export default function VIPPage() {
   const toast = useToast();
 
   const [isVIP, setIsVIP] = useState(false);
+  /** The server has answered for this account. Until then `isVIP` is a default, not a no. */
+  const [vipRead, setVipRead] = useState(false);
   /* Which membership, not which rung. Dan 2026-09-04: "THERE IS NO SUCH THING
      AS 'PLATINUM VIP' BTW. JUST VIP, AND LIFETIME VIP." */
   const [vipGrade, setVipGrade] = useState<VipStatus>('none');
@@ -307,6 +309,7 @@ export default function VIPPage() {
         const vipStatus = await vipService.checkVIPStatus(requestedUserId);
         if (!isCurrent()) return;
         setIsVIP(vipStatus.isVIP);
+        setVipRead(true);
         setVipGrade(vipStatus.status);
         setVipExpiresAt(vipStatus.expiresAt);
         setMonthlyLimits(vipStatus.monthlyLimits);
@@ -411,6 +414,7 @@ export default function VIPPage() {
     purchaseInFlightRef.current = false;
     setPurchasing(null);
     setIsVIP(false);
+    setVipRead(false);
     setVipGrade('none');
     setVipExpiresAt(null);
     setMonthlyLimits({
@@ -508,9 +512,10 @@ export default function VIPPage() {
      only once this page knows the account is not a member; no answer prints no
      price, and the native app never prints one. */
   const pageReady = !loading && stateUserId === user?.id;
-  const vipIntro = useVipIntroEligibility(pageReady && !isVIP);
+  const vipIntro = useVipIntroEligibility(pageReady && vipRead && !isVIP);
 
-  if (!pageReady) {
+  // A read that failed is not "not a member": nothing is sold on it.
+  if (!pageReady || !vipRead) {
     return (
       <div className="vip-page arena-workspace">
         <ArenaWorkspaceHeader
@@ -530,12 +535,24 @@ export default function VIPPage() {
           titleAs={false}
           showHelp={false}
           title="VIP Membership"
-          status="SYNCING"
+          status={pageReady ? 'UNAVAILABLE' : 'SYNCING'}
           statusTone="attention"
         />
-        <div className="loading-state">
-          <PageSkeleton variant="stats" />
-        </div>
+        {pageReady ? (
+          <section className="vip-section arena-case arena-ops-case" role="alert">
+            <h3 className="arena-section-title">Your Membership Could Not Be Read</h3>
+            <p className="section-desc">
+              Nothing Has Changed On Your Account. Try Again In A Moment.
+            </p>
+            <button type="button" className="diamond-buy-btn" onClick={() => void loadVIPStatus()}>
+              Try Again
+            </button>
+          </section>
+        ) : (
+          <div className="loading-state">
+            <PageSkeleton variant="stats" />
+          </div>
+        )}
       </div>
     );
   }

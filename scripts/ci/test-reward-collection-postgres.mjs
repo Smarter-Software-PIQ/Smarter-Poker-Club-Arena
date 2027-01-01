@@ -87,7 +87,77 @@ export default async function collectionProof({ root, slurp, person, claim, day,
   assert.equal(await m.balance(), balance);
   const outsider = await person({ lane: 'arena' });
   assert.equal((await rpc('status', '', '', outsider.c)).history.length, 0);
+  await monthlySets({ root, slurp, person, claim, day, rpc });
   console.log(
     'PASS Collection chest race, monthly bonus, credit replay, presets, expired trial, account isolation and unchanged balance'
   );
+}
+
+/** Each month's own four pieces: what is offered, what it is worth, and what it leaves alone. */
+async function monthlySets({ root, slurp, person, claim, day, rpc }) {
+  const one = async (sql, args = []) => (await root.query(sql, args)).rows[0].r;
+  const set = (d) => one('SELECT smarter_private.collection_set($1::date) r', [d]);
+  const before = await Promise.all(['2026-12-01', '2026-12-30'].map(set));
+  const { readdirSync } = await import('node:fs');
+  const file = readdirSync('supabase/migrations').find((name) =>
+    name.endsWith('_each_month_has_its_own_original_cosmetic_set.sql')
+  );
+  await root.query(await slurp('supabase/migrations/' + file));
+  assert.deepEqual(
+    await Promise.all(['2026-12-01', '2026-12-30'].map(set)),
+    before,
+    'A date already earned keeps the set it was earned under'
+  );
+  const seen = new Set();
+  for (let month = 1; month <= 12; month++) {
+    const pieces = await set(`2027-${String(month).padStart(2, '0')}-28`);
+    assert.equal(pieces.length, 4);
+    for (const id of pieces) {
+      assert.ok(!seen.has(id), id + ' is offered in one month only');
+      seen.add(id);
+    }
+  }
+  assert.deepEqual(await set('2028-01-09'), await set('2027-01-09'), 'A missed set returns');
+  const slots = await one(
+    "SELECT array_agg(DISTINCT smarter_private.daily_v1_item_slot(id)) r FROM smarter_private.daily_v1_items WHERE kind='Monthly Cosmetic'"
+  );
+  assert.deepEqual(slots.sort(), ['badge', 'deck', 'frame', 'pin']);
+
+  // Play this month as if its set had started, through the real claim, chest and equip.
+  await root.query(
+    "INSERT INTO smarter_private.reward_month_sets SELECT date_trunc('month',$1::date)::date,theme,items FROM smarter_private.reward_month_sets WHERE starts='2027-05-01' ON CONFLICT(starts) DO UPDATE SET items=excluded.items",
+    [day]
+  );
+  const m = await person({ lane: 'arena', ago: [6, 5, 4, 3, 2, 1] });
+  await claim(m, await m.status());
+  const balance = await m.balance();
+  const open = await rpc('status', '', '', m.c);
+  assert.deepEqual([...open.chest.options].sort(), [...open.month].sort());
+  assert.ok(open.month.every((id) => id.startsWith('cosmetic-m2705-')));
+  const other = open.month.map((id) => id.replace('m2705', 'm2706'))[0];
+  assert.equal((await rpc('choose', 'day:7', other, m.c)).error, 'choice_changed');
+  const frame = 'cosmetic-m2705-frame';
+  assert.equal((await rpc('choose', 'day:7', frame, m.c)).received, frame);
+  assert.equal((await rpc('choose', 'day:7', 'cosmetic-m2705-pin', m.c)).received, frame);
+  const wear = async (id) =>
+    (await m.c.query("select public.sp_daily_rewards_v1('arena','equip',null,$1) s", [id])).rows[0]
+      .s;
+  await root.query("SELECT smarter_private.daily_v1_add_item($1,'cosmetic-crownframe',$2)", [
+    m.id,
+    day,
+  ]);
+  await wear('cosmetic-crownframe');
+  const worn = (await wear(frame)).equipped.filter((e) => e.catalogSlot === 'frame');
+  assert.deepEqual(
+    worn.map((e) => e.item),
+    [frame],
+    'One frame at a time'
+  );
+  for (const id of open.month)
+    await root.query('SELECT smarter_private.daily_v1_add_item($1,$2,$3)', [m.id, id, day]);
+  const done = await rpc('status', '', '', m.c);
+  assert.equal(done.credits, 1, 'A finished set still earns its one credit');
+  assert.ok(!done.exchange.some((id) => /^cosmetic-m\d/.test(id)), 'No month can be bought');
+  assert.equal(await m.balance(), balance, 'No Diamonds move');
+  console.log('PASS Monthly sets: own pieces, earned dates kept, no exchange, no Diamonds');
 }

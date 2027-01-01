@@ -1,0 +1,8 @@
+{
+  "path": "src/utils/clubScope.ts",
+  "why": "Reads by union when there is one, and by club when there is not.",
+  "standaloneGets": "The same screen and the same data, read from its own club instead of a union.",
+  "asks": {
+    "scope.unionId": 3
+  }
+}

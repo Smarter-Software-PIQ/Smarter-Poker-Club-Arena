@@ -31,6 +31,7 @@ import { dirname } from 'node:path';
 import { ensureClubMembership } from './support/ensureClubMembership';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 import {
   declineDiamondInvitationIfShown,
   DIAMOND_INVITATION,
@@ -79,6 +80,7 @@ async function createDirectSession(email: string, password: string): Promise<Ses
 
   const client = createClient(supabaseUrl, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createPasswordGrantFetch() },
   });
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error || !data.session) {

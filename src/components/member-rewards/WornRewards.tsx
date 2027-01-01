@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { assetRoot, rewardsRpc, type Lane } from './memberRewards';
-import { FRAME, uuid, wornArt } from './wornRewardState';
+import { frames, uuid, wornArt } from './wornRewardState';
 import './WornRewards.css';
 
 export function RewardPortrait({
@@ -12,7 +12,8 @@ export function RewardPortrait({
   size: number;
   children: ReactNode;
 }) {
-  if (!worn.includes(FRAME)) return children;
+  const frame = worn.find((id) => frames.has(id));
+  if (!frame) return children;
   return (
     <div
       className="reward-portrait"
@@ -24,14 +25,14 @@ export function RewardPortrait({
       <span
         className="reward-portrait__frame"
         role="img"
-        aria-label="Crown Frame"
-        style={{ borderImageSource: `url("${assetRoot}${wornArt[FRAME].art}.webp")` }}
+        aria-label={wornArt[frame].label}
+        style={{ borderImageSource: `url("${assetRoot}${wornArt[frame].art}.webp")` }}
       />
     </div>
   );
 }
 export function WornBadges({ worn }: { worn: string[] }) {
-  const badges = worn.filter((id) => id !== FRAME);
+  const badges = worn.filter((id) => !frames.has(id));
   if (!badges.length) return null;
   return (
     <span className="reward-worn">

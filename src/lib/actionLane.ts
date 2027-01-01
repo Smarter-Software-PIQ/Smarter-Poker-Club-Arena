@@ -23,6 +23,14 @@
  * A read that waits here is the same read a moment later.
  */
 
+/**
+ * What owns the keyboard while it is open. A surface that has stepped aside for
+ * the viewer's turn (`data-yields-to-turn`) is no longer modal, so its action
+ * buttons can be pressed, but it may still hold a half-typed note: a letter
+ * meant for the note must never fold the hand. Every table hotkey asks this.
+ */
+export const KEYBOARD_OWNER_SELECTOR = '[aria-modal="true"], dialog[open], [data-yields-to-turn]';
+
 /** Tables whose viewer currently owns the decision. Keyed so two tables cannot clear each other. */
 const ownTurns = new Set<string>();
 let waiters: Array<() => void> = [];

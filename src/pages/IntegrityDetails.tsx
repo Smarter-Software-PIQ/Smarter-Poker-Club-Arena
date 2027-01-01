@@ -19,9 +19,14 @@ export function IntegrityDetails({ rows, checkedAt }: { rows: Row[]; checkedAt: 
         . Positive Supply Differences Show A Surplus. Negative Differences Show A Shortfall.
       </p>
       <ul className="sc-copy">
-        {groups.flat().map(({ label, status, value, capped }) => (
+        {groups.flat().map(({ label, status, value, capped, provenFalse }) => (
           <li key={label}>
-            <span>{label}</span>
+            <span>
+              {label}
+              {provenFalse
+                ? ` (${provenFalse} Proven False ${provenFalse === 1 ? 'Alarm' : 'Alarms'})`
+                : ''}
+            </span>
             <strong
               className={
                 'sc-ink--' + (status === 'Fail' ? 'red' : status === 'Pass' ? 'green' : 'gold')

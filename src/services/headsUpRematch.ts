@@ -93,7 +93,10 @@ export function parseRematchAnswer(raw: unknown): RematchAnswer | null {
 }
 
 /** A heads-up result: a two-seat Sit & Go, the only game a rematch exists for. */
-export function isHeadsUpFormat(row: { format_contract?: unknown; max_players?: unknown }): boolean {
+export function isHeadsUpFormat(row: {
+  format_contract?: unknown;
+  max_players?: unknown;
+}): boolean {
   return row.format_contract === 'sng-v1' && Number(row.max_players) === 2;
 }
 
@@ -118,103 +121,13 @@ export function rematchFellThrough(status: RematchCardStatus | null): boolean {
   );
 }
 
-/** What the card shows for the rematch, if anything. */
-export interface RematchView {
-  /** The line printed above the plates; null when there is nothing to say. */
-  line: string | null;
-  /** The primary plate's label. */
-  primaryLabel: string;
-  /** The secondary plate's label, when the rematch replaces Share. */
-  secondaryLabel: string | null;
-  /** True while the primary plate would only repeat an answer already given. */
-  primaryBusy: boolean;
+/** A chip buy-in this player could not cover. A Diamond one is not the cashier's. */
+export function rematchNeedsChips(reason: string | null | undefined): boolean {
+  return /insufficient/.test(reason ?? '') && !/diamond/.test(reason ?? '');
 }
 
 /** The card's state is the server's answer. */
 export type RematchCardStatus = RematchServerStatus;
-
-export function rematchView(
-  status: RematchCardStatus | null,
-  secondsLeft: number | null,
-  joining: boolean
-): RematchView {
-  const countdown = secondsLeft != null && secondsLeft > 0 ? ` ${secondsLeft}s` : '';
-  if (joining) {
-    return {
-      line: 'Starting Your Rematch',
-      primaryLabel: 'Joining',
-      secondaryLabel: null,
-      primaryBusy: true,
-    };
-  }
-  switch (status) {
-    case 'waiting_for_you':
-      return {
-        line: `Your Opponent Wants To Play Again${countdown}`,
-        primaryLabel: 'Play Again',
-        secondaryLabel: 'No Thanks',
-        primaryBusy: false,
-      };
-    case 'waiting_for_opponent':
-      return {
-        line: `Waiting For Your Opponent${countdown}`,
-        primaryLabel: 'Waiting',
-        secondaryLabel: null,
-        primaryBusy: true,
-      };
-    case 'finding_table':
-      return {
-        line: 'Finding Your Rematch Table',
-        primaryLabel: 'Waiting',
-        secondaryLabel: null,
-        primaryBusy: true,
-      };
-    case 'matched':
-      return {
-        line: 'Starting Your Rematch',
-        primaryLabel: 'Joining',
-        secondaryLabel: null,
-        primaryBusy: true,
-      };
-    case 'opponent_declined':
-      return {
-        line: 'Your Opponent Left',
-        primaryLabel: 'Find A New Game',
-        secondaryLabel: null,
-        primaryBusy: false,
-      };
-    case 'entries_closed':
-      return {
-        line: 'Heads Up Games Are Closed Right Now',
-        primaryLabel: 'Find A New Game',
-        secondaryLabel: null,
-        primaryBusy: false,
-      };
-    case 'expired':
-      return {
-        line: 'The Rematch Offer Has Ended',
-        primaryLabel: 'Find A New Game',
-        secondaryLabel: null,
-        primaryBusy: false,
-      };
-    case 'you_declined':
-      return {
-        line: 'You Passed On The Rematch',
-        primaryLabel: 'Find A New Game',
-        secondaryLabel: null,
-        primaryBusy: false,
-      };
-    case 'buy_in_refused':
-      return {
-        line: 'Your Rematch Could Not Start',
-        primaryLabel: 'Find A New Game',
-        secondaryLabel: null,
-        primaryBusy: false,
-      };
-    default:
-      return { line: null, primaryLabel: 'Play Again', secondaryLabel: null, primaryBusy: false };
-  }
-}
 
 /** How often the card asks while it is up (the server evaluates every deadline on read). */
 export const REMATCH_POLL_MS = 1500;

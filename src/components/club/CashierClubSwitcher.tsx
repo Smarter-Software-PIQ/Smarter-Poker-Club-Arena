@@ -25,6 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { resolveClubLogoUrl } from '../../utils/clubLogo';
+import ClubLogoImage from './ClubLogoImage';
 
 import haptic from '../../services/HapticService';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -259,8 +260,13 @@ export default function CashierClubSwitcher({ clubId, clubName }: CashierClubSwi
      here: the name is printed right beside it, and an initial in a tile is a
      placeholder box the master does not contain. */
   const logo = (club: QuickLinkClub | null) => {
-    const url = resolveClubLogoUrl(club?.logo_url);
-    return url ? <img src={url} alt="" className={styles.logo} loading="lazy" /> : null;
+    return (
+      <ClubLogoImage
+        src={resolveClubLogoUrl(club?.logo_url)}
+        className={styles.logo}
+        loading="lazy"
+      />
+    );
   };
 
   return (

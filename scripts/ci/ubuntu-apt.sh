@@ -274,10 +274,28 @@ case "$command" in
   rotate) rotate ;;
   install)
     [ $# -gt 0 ] || { echo "::error::ubuntu-apt.sh install names no package." >&2; exit 2; }
+    # KEPT PACKAGES COME FIRST (2026-12-30). An image is built from one pinned base, so
+    # the packages it needs never change; downloading them each time only asked a slow
+    # mirror for them again (7 MB in 150 s, twice in one evening). The caller lays them
+    # beside this script. A set that does not install falls through to the mirrors.
+    keep=()
+    if [ "$image" = 1 ]; then
+      if compgen -G "$here/debs/*.deb" >/dev/null; then
+        if as_root env DEBIAN_FRONTEND=noninteractive dpkg --install "$here"/debs/*.deb; then
+          echo "Installed from the kept packages."
+          exit 0
+        fi
+        echo "::warning::The kept packages did not install; asking the mirrors." >&2
+      fi
+      kept="${UBUNTU_APT_KEEP:-/var/cache/ca-kept-debs}"
+      if mkdir -p "$kept/partial" 2>/dev/null; then
+        keep=(-o "Dir::Cache::Archives=$kept" -o APT::Keep-Downloaded-Packages=true --fix-broken)
+      fi
+    fi
     setup
     attempt_as_root=1 attempt env DEBIAN_FRONTEND=noninteractive bash -c \
       'apt-get update && apt-get install -y --no-install-recommends "$@"' \
-      ubuntu-apt-install "$@"
+      ubuntu-apt-install ${keep[@]+"${keep[@]}"} "$@"
     ;;
   run)
     [ $# -gt 0 ] || { echo "::error::ubuntu-apt.sh run names no command." >&2; exit 2; }

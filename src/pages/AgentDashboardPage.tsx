@@ -39,7 +39,6 @@ import {
   usePreparedCashoutOperations,
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
-import { confirmDialog } from '../components/common/confirmDialog';
 import {
   appendDuplicateConfirmedReason,
   confirmDuplicateCashierSend,
@@ -1152,15 +1151,8 @@ function AgentDashboardContent() {
       checkingOutcome = false;
       assertCashoutStartCurrent(start);
       if (!recovery.found) {
-        const confirmed = await confirmDialog({
-          message:
-            action === 'approve'
-              ? `Approve ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips?`
-              : `Decline ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips And Return Them?`,
-          variant: 'danger',
-        });
-        if (!confirmed) return;
-        assertCashoutStartCurrent(start);
+        // One tap, no confirmation (Dan 2026-12-31, CLAUDE.md 10.91), as
+        // AgentCashoutPanel already decides a request.
         checkingOutcome = true;
         await runCashoutOperation(start);
         checkingOutcome = false;
@@ -2050,13 +2042,14 @@ function AgentDashboardContent() {
               type="button"
               disabled={processing || !creditTarget || !creditAmount}
               onClick={async () => {
+                if (walletOperationInFlightRef.current) return;
+                walletOperationInFlightRef.current = true;
                 setProcessing(true);
                 setError(null);
                 try {
                   const promoAmt = Number(creditAmount);
                   if (isNaN(promoAmt) || promoAmt <= 0) {
                     setError('Enter A Valid Chip Amount');
-                    setProcessing(false);
                     return;
                   }
                   // Promo is disbursed by the owner of the float: the union
@@ -2107,6 +2100,7 @@ function AgentDashboardContent() {
                 } catch (err: unknown) {
                   setError(safeErrorMessage(err));
                 } finally {
+                  walletOperationInFlightRef.current = false;
                   setProcessing(false);
                 }
               }}

@@ -1,0 +1,8 @@
+{
+  "path": "src/hooks/index.ts",
+  "why": "Loads a union when a union screen asks for one.",
+  "standaloneGets": "Its screens load the club.",
+  "asks": {
+    "unionId": 2
+  }
+}

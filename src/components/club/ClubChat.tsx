@@ -370,7 +370,7 @@ export default function ClubChat({ clubId, userId, userName }: ClubChatProps) {
                       <div
                         style={{
                           textAlign: 'center',
-                          color: '#F5A623',
+                          color: '#86daff',
                           fontSize: 11,
                           fontStyle: 'italic',
                           padding: '2px 0',

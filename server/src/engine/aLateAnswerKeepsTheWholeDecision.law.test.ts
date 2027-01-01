@@ -159,6 +159,13 @@ const NODES: Record<HorseLateAnswerOption, (hand: string) => Spot[]> = {
       delete (gs.tournament as { contextProvenance?: unknown }).contextProvenance;
       return { gs, player: hero } as unknown as Spot;
     }),
+  holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses: (h) =>
+    BUBBLE.map((spec) => {
+      const { gs, hero } = buildSpot({ ...spec, hand: classOf(h) } as never);
+      // this spot is typed, not captured: it carries the provenance of another hand
+      delete (gs.tournament as { contextProvenance?: unknown }).contextProvenance;
+      return { gs, player: hero } as unknown as Spot;
+    }),
   holdemCashPreflopAllInCallIsPriced: (h) =>
     [40, 70].map((jamBB) => cashJamSpot({ role: 'rejam', hero: h, jamBB, heroBB: 200 }) as Spot),
   horseBetsWhenEveryOpponentIsSatOut: (h) => {

@@ -116,7 +116,7 @@
 }
 
 .arena-workspace .agent-commission .summary-card.arena-meter.pending .value {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 /* ── Commission flow: one chrome row of four measured lines ──────── */
@@ -183,7 +183,7 @@
   .agent-commission
   .agent-commission__flow-tier:nth-of-type(4)
   .agent-commission__flow-fill {
-  background: #ffd700;
+  background: #5aa9ff;
 }
 
 .arena-workspace .agent-commission .agent-commission__flow-average {
@@ -248,7 +248,7 @@
 }
 
 .arena-workspace .agent-commission .agent-commission__status--unpaid {
-  color: #ffe98a;
+  color: #86daff;
 }
 
 /* ── Sub-agents: one chrome row each ─────────────────────────────── */

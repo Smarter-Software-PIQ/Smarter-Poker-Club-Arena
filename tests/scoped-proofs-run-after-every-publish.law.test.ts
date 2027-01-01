@@ -72,11 +72,12 @@ describe('LAW: the scoped proofs run after every client publish', () => {
     expect(() => decide({ jobs: [origin(), origin()] }, SHA, [SHA, SHA])).toThrow();
   });
 
-  it('sends exactly the three bodies the receivers admit, once each, as the estate App', () => {
+  it('sends exactly the four bodies the receivers admit, once each, as the estate App', () => {
     expect(proofDispatches(SHA)).toEqual([
       { event_type: 'run-hero-celebration-proof', client_payload: { client_sha: SHA } },
       { event_type: 'run-desktop-table-layout-proof', client_payload: { client_sha: SHA } },
       { event_type: 'verify-cashier-ui', client_payload: {} },
+      { event_type: 'run-loss-card-certification', client_payload: { client_sha: SHA } },
     ]);
     // The cashier receiver admits that exact payload.
     expect(() =>

@@ -9,7 +9,7 @@ never served anything.
 ## What it means
 
 ```
-poker_tournament_seatless_phantoms > 0   for: 15m   severity: critical
+(poker_tournament_seatless_phantoms > 0) and on(instance) (poker_tournament_metrics_stale_seconds < 600)   for: 15m   severity: critical
 ```
 
 An entrant in a RUNNING tournament is `playing` with chips and has no open seat

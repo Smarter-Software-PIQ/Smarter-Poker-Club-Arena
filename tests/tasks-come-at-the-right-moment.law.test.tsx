@@ -444,7 +444,9 @@ const launchWith = async (answered: object, status = 200, start = 200) => {
   const dialog = within(await screen.findByRole('dialog', { name: 'Weather Now' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Launch Task' }));
   await waitFor(() =>
-    expect(dialog.queryAllByText(/Cannot Open Inside|Try Again/).length).toBeGreaterThan(0)
+    expect(dialog.queryAllByText(/Cannot Open Inside|Try Again|Open Task/).length).toBeGreaterThan(
+      0
+    )
   );
   return { dialog, out };
 };
@@ -456,11 +458,18 @@ const tab = {
   tabUrl: 'https://x.example/weather',
 };
 
-it('rejects a tab-only destination before recording a start', async () => {
+// From 2026-12-26 to 12-31 the tab answer was refused, and 13 launches by four players opened nothing.
+it('offers a link to a task that opens in its own tab, once its start is on record', async () => {
   const opened = vi.spyOn(window, 'open').mockReturnValue(null);
   const { dialog, out } = await launchWith(tab);
-  expect(dialog.queryByRole('link')).toBeNull();
-  expect(posts).toEqual([]);
+  const link = dialog.getByRole('link', { name: 'Open Task' });
+  expect(link.getAttribute('href')).toBe('https://x.example/weather');
+  expect([link.getAttribute('target'), link.getAttribute('rel')]).toEqual([
+    '_blank',
+    'noopener noreferrer',
+  ]);
+  expect(dialog.queryByRole('alert')).toBeNull();
+  expect(posts.map((post) => post.body.event)).toEqual(['start']);
   // A phone blocks a tab opened after a wait, and nothing leaves by itself.
   expect(opened).not.toHaveBeenCalled();
   expect(out).not.toHaveBeenCalled();
@@ -471,11 +480,14 @@ it('gives no link without a recorded start or a safe address, and leaves older a
     [tab, 500],
     [{ ...tab, tabUrl: 'http://x.example/weather' }, 200],
     [{ ...tab, tabUrl: 'javascript:alert(1)' }, 200],
+    [{ ...tab, tabUrl: 'https://elsewhere.example/' }, 200],
     [{ ...tab, tabUrl: undefined }, 200],
   ] as const) {
     const { dialog } = await launchWith(body, 200, start);
     expect(dialog.queryByRole('link')).toBeNull();
-    expect(dialog.getByRole('alert').textContent).toContain('Cannot Open Inside');
+    expect(dialog.getByRole('alert').textContent).toContain(
+      start === 500 ? 'So Nothing Was Started' : 'Cannot Open Inside'
+    );
     expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
     cleanup();
   }

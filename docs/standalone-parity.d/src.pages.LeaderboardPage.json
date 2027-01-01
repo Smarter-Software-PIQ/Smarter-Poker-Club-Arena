@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/LeaderboardPage.tsx",
+  "why": "A union board chooses a member club to pay a prize through. A member club's Tournament Points, New Players and Weekly Play boards are its union's, so the page asks which one the selected club has.",
+  "standaloneGets": "The same leaderboard and prizes, paid by the club, and the same three boards from its own tournaments, members and hands.",
+  "asks": {
+    "editingSettings.union_id": 1,
+    "selectedClubRecord.unionId": 1
+  }
+}

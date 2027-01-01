@@ -34,8 +34,21 @@ groups:
       # fill is not overdue, it is working; the collector scopes this gauge so
       # this alert cannot cry wolf. poker_tournaments_seat_first_waiting
       # carries that number separately and is NOT alerted on.
+      #
+      # A STALE COUNT NEVER PAGES (2026-12-31). The collector keeps its last
+      # good snapshot when a refresh fails (TournamentMetrics.ts, FAIL-CLOSED),
+      # so a count read before the failure stays on the scrape after the event
+      # has started or finished. The audit after a finished tournament, PLO4
+      # Heads-Up 2, was paged as frozen found this rule and three below
+      # (TournamentStuckCompleting, TournamentSeatlessPhantoms,
+      # TournamentCompletedUnpaid) reading that count with no freshness guard,
+      # unlike MttPlayStopped and TournamentLobbyEmpty. The bound is 600 s, the
+      # threshold of TournamentMetricsStale, so there is no age at which these
+      # are quiet and nothing says why.
       - alert: TournamentNeverStarted
-        expr: poker_tournaments_overdue_start > 0
+        expr: |
+          (poker_tournaments_overdue_start > 0)
+          and on(instance) (poker_tournament_metrics_stale_seconds < 600)
         for: 5m
         keep_firing_for: 10m
         labels:
@@ -79,7 +92,9 @@ groups:
           severity: warning
           component: tournament
         annotations:
-          summary: '{{ $value }} MTT(s) dealt their first hand more than 2 minutes after the advertised start'
+          # Both halves of the expression (2026-12-31): the count includes
+          # events still waiting for a first hand, which have dealt nothing.
+          summary: '{{ $value }} MTT(s) started late: a first hand dealt more than 2 minutes after the advertised start, or no hand dealt 4 minutes after it'
           description: |
             One or more MTTs either dealt their first hand more than 120 s
             after start_time (within the last 15 minutes) or have dealt no hand
@@ -258,8 +273,11 @@ groups:
       # recoverStuckCompletingTournaments should settle a COMPLETING event
       # within a sweep. Ten minutes means it did not, and the prize pool is
       # sitting undistributed.
+      # Fresh snapshot only (2026-12-31, see TournamentNeverStarted).
       - alert: TournamentStuckCompleting
-        expr: poker_tournaments_stuck_completing > 0
+        expr: |
+          (poker_tournaments_stuck_completing > 0)
+          and on(instance) (poker_tournament_metrics_stale_seconds < 600)
         for: 10m
         labels:
           severity: critical
@@ -284,8 +302,11 @@ groups:
       # deliberately slow: 15 minutes of a persistent non-zero count is a
       # seat-moving path that lost a seat. The engine no longer carries a
       # seatless-phantom backstop, so nothing clears these on its own.
+      # Fresh snapshot only (2026-12-31, see TournamentNeverStarted).
       - alert: TournamentSeatlessPhantoms
-        expr: poker_tournament_seatless_phantoms > 0
+        expr: |
+          (poker_tournament_seatless_phantoms > 0)
+          and on(instance) (poker_tournament_metrics_stale_seconds < 600)
         for: 15m
         labels:
           severity: critical
@@ -311,8 +332,11 @@ groups:
       # satellites, 0 unpaid. `fn_tournament_metrics` now also clears a
       # tournament that delivered a `tournament_satellite_awards` row, which
       # evidences delivery by constraint rather than by the ledger's intent.
+      # Fresh snapshot only (2026-12-31, see TournamentNeverStarted).
       - alert: TournamentCompletedUnpaid
-        expr: poker_tournaments_unpaid_completed > 0
+        expr: |
+          (poker_tournaments_unpaid_completed > 0)
+          and on(instance) (poker_tournament_metrics_stale_seconds < 600)
         for: 15m
         labels:
           severity: critical
@@ -549,7 +573,13 @@ groups:
         # Sampled once a minute, so a convoy shorter than that is invisible
         # here and lives in the Postgres log (log_lock_waits). A wait over
         # five seconds caught by a one-minute sample is a long convoy.
-        expr: max_over_time(poker_settlement_lane_waiters_oldest_ms[10m]) > 5000
+        # Fresh snapshot only (2026-12-31): a failed read keeps the last wait
+        # on the scrape, and this was the one gauge rule in the group without
+        # the guard its siblings carry. Found by the audit after a finished
+        # tournament, PLO4 Heads-Up 2, was paged as frozen.
+        expr: |
+          max_over_time(poker_settlement_lane_waiters_oldest_ms[10m]) > 5000
+          and poker_horse_fleet_metrics_stale_seconds < 600
         for: 10m
         labels:
           severity: warning
@@ -582,3 +612,146 @@ groups:
             and SettlementLaneConvoy cannot fire on anything new. Check the
             engine log for HorseFleetMetrics.refresh_failed.
           runbook: docs/runbooks/horse-fleet-settlement.md
+
+  # ONE TOURNAMENT, FROZEN (2026-12-30, owner order: a tournament frozen even
+  # five minutes is not acceptable).
+  #
+  # 20:45 to 21:25 Chicago on 2026-12-30 the Nightly 35K (8dc7e413, 83 tables,
+  # 669 players) was handed to a successor generation by its own stall
+  # watchdog about nine times in 40 minutes. Its database lane sat throttled
+  # with over 200 calls parked while the database answered in about 100 ms,
+  # busted players waited up to 25 minutes to be recorded out
+  # (tournament_knockout_candidates: 13.5 minutes for the 20:40 busts, 25
+  # minutes for the 21:00 busts), and the event dealt 60 to 140 hands per five
+  # minutes against 545 to 586 before. No rule above saw it: MttPlayStopped
+  # and fn_ca_tournament_dark_while_running need an event that deals NOTHING,
+  # and a few tables dealt between restarts; every bulkhead rule is a warning
+  # and names no event; each hand-off was a line in the engine log only. A
+  # player told the owner after 15 minutes.
+  #
+  # The three rules below read series the engine publishes per tournament
+  # only while that tournament is in trouble (at most 20 at a time), so each
+  # alert names its event through the tournament_id label and the owner page
+  # turns the id into the event's name. All three stand still during the
+  # scheduled :55 break (the engine holds the bust clock on a break, and the
+  # break guard covers the rest) and across an engine cutover (the series are
+  # per process and start again from nothing in the new one).
+  # Law: server/src/observability/aFrozenTournamentPagesWithItsName.law.test.ts.
+  # Fixtures: tests/monitoring/tournament-frozen.test.yml.
+  - name: tournament-frozen
+    interval: 15s
+    rules:
+      # A cured stall is ONE hand-off: the watchdog hands the event on and the
+      # successor records the backlog. The stalled-bust-stage watchdog can
+      # hand on again after two minutes and a stuck table after ten, so two
+      # inside ten minutes means the first did not cure it. On 2026-12-30 it
+      # was about nine in 40 minutes. No `for:`: the second hand-off is
+      # already the loop.
+      - alert: TournamentRestartLoop
+        expr: |
+          (poker_tournament_watchdog_handoffs_10m >= 2)
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        keep_firing_for: 10m
+        labels:
+          severity: critical
+          component: tournament
+        annotations:
+          summary: 'A tournament is stuck in a restart loop: the engine restarted it {{ $value }} times in 10 minutes and its tables freeze each time'
+          description: |
+            The engine's stall watchdog handed tournament
+            {{ $labels.tournament_id }} to a new generation, or rebuilt its
+            manager, {{ $value }} times in ten minutes. One hand-off cures a
+            stall; a second means the cause is still there and every hand-off
+            freezes the event's tables while it is rebuilt. Read the engine
+            log for this tournament id:
+            GameServer.stalled_elimination_successor_drain_requested,
+            GameServer.stuck_tournament_successor_drain_requested and
+            GameServer.successor_drain_held_at_a_park_rebuilt each say what
+            was stuck. poker_tournament_watchdog_handoffs_total{reason} says
+            which watchdog is firing.
+          runbook: 'docs/runbooks/tournament-frozen.md'
+
+      # A throttled lane steps back up two slots per five healthy seconds and
+      # resets after 30 idle seconds (EVENT_DB_HEALTHY_RECOVERY_MS,
+      # EVENT_DB_IDLE_RESET_MS), so a healthy event is back at its full bound
+      # inside half a minute. 180 seconds is six times that. On 2026-12-30 the
+      # lane was starved for 40 minutes. The transit floor is measured only
+      # from answered calls (at least 50 in the last ten minutes), so a floor
+      # at or above zero means the database is answering and the wait is in
+      # the engine's own queue.
+      - alert: TournamentDatabaseLaneStarved
+        expr: |
+          (
+            poker_event_db_bulkhead_lane_starved_seconds >= 180
+            and on() poker_event_db_bulkhead_transit_floor_ms >= 0
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        keep_firing_for: 10m
+        labels:
+          severity: critical
+          component: tournament
+          cause: engine_queue
+        annotations:
+          summary: "A tournament's database calls have been waiting in the engine's own queue for {{ $value | humanizeDuration }} while the database is answering; its tables are slow or frozen"
+          description: |
+            The engine has held tournament {{ $labels.tournament_id }} below
+            its full database bound, with calls parked behind it, for
+            {{ $value | humanizeDuration }}. The database is answering other
+            calls, so the queue is the engine's, not the database's. Hands
+            start late, busts are not recorded and the stall watchdog will
+            restart the event. Read /health eventDbBulkhead.events for this
+            tournament and the "[EventDbBulkhead] tournament ... is congested"
+            engine log lines.
+          runbook: 'docs/runbooks/tournament-frozen.md'
+
+      # The same condition with no database measurement: the database itself
+      # is not answering, which DatabaseRepliesLost and the pool rules own.
+      # Recorded for the agents, not paged.
+      - alert: TournamentDatabaseLaneStarvedDatabaseSilent
+        expr: |
+          (
+            poker_event_db_bulkhead_lane_starved_seconds >= 180
+            and on() poker_event_db_bulkhead_transit_floor_ms < 0
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: tournament
+          cause: database_silent
+        annotations:
+          summary: "A tournament's database calls have been parked for {{ $value | humanizeDuration }} and the engine has no recent answer from the database"
+          description: |
+            Tournament {{ $labels.tournament_id }} is below its full database
+            bound with calls parked, and fewer than 50 database calls were
+            answered in the last ten minutes, so the database or the path to
+            it is the likely cause. Start with DatabaseRepliesLost and the
+            database pool alerts.
+          runbook: 'docs/runbooks/tournament-frozen.md'
+
+      # A healthy bust is recorded in under a minute: on 2026-12-30 the
+      # longest wait in each five-minute window before and after the incident
+      # was 9 to 59 seconds. The engine counts the wait across manager
+      # generations and holds it still during a break, so 240 seconds held
+      # for one more minute is five minutes of dealing with a busted player
+      # still shown in a chair. On 2026-12-30 the waits were 8 to 25 minutes.
+      - alert: TournamentBustsNotRecorded
+        expr: |
+          (poker_tournament_unrecorded_bust_seconds >= 240)
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 1m
+        keep_firing_for: 10m
+        labels:
+          severity: critical
+          component: tournament
+        annotations:
+          summary: 'A tournament has had busted players waiting {{ $value | humanizeDuration }} to be recorded out; its tables cannot break or balance'
+          description: |
+            Tournament {{ $labels.tournament_id }} has a busted player the
+            engine has not recorded out for {{ $value | humanizeDuration }},
+            counted across every restart of the event and not counting
+            breaks. Until each bust is recorded its chair still reads playing
+            at zero chips, no table of the event can break, and the stall
+            watchdog restarts the event. Read the engine log for this
+            tournament id and public.fn_ca_bust_backlog_stalled(4).
+          runbook: 'docs/runbooks/tournament-frozen.md'

@@ -1,0 +1,361 @@
+name: Engine Owner Restart (the same sealed release, on the owner's order)
+run-name: Engine Owner Restart ${{ inputs.expected_engine_sha }}
+
+# docs/runbooks/owner-ordered-engine-restart.md. On 2026-12-30 an owner-ordered
+# emergency restart was run by hand over SSH and recorded nowhere the release
+# system reads. This lane is the one route for that order: it stages the exact
+# protected-main control bytes on the pinned host and starts
+# engine-owner-restart.sh as a durable systemd unit. The script alone decides
+# admission, performs the one mutation (stop, then start, the SAME sealed
+# container) and proves the result. The workflow only transports, observes and
+# reports.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_engine_sha:
+        description: Full SHA the engine is serving now (/health releaseSha). It must be the sealed release.
+        required: true
+        type: string
+      owner_order:
+        description: The owner's order, in his own words (12 to 300 characters).
+        required: true
+        type: string
+      ordered_by:
+        description: Who ordered it, where and when, America/Chicago (for example "Dan, chat, 21:25 CST December 30").
+        required: true
+        type: string
+      reason:
+        description: Why the engine must restart now (12 to 300 characters).
+        required: true
+        type: string
+
+permissions: {}
+
+# One order at a time, never cancelled mid-flight: a cancelled observer cannot
+# stop the host unit anyway, and a second order must not race the first.
+concurrency:
+  group: club-arena-engine-owner-restart
+  cancel-in-progress: false
+
+jobs:
+  restart:
+    if: github.ref == 'refs/heads/main' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') && github.run_attempt == 1
+    name: Restart the sealed engine release and prove it
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.observe.outputs.result }}
+      line: ${{ steps.receipt.outputs.line }}
+    env:
+      HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
+      SSH_USER: root
+      REPO_DIR: /opt/club-arena
+      CONTROL_SHA: ${{ github.sha }}
+      RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      SENDER: ${{ github.triggering_actor }}
+      EXPECTED_SHA: ${{ inputs.expected_engine_sha }}
+      OWNER_ORDER: ${{ inputs.owner_order }}
+      ORDERED_BY: ${{ inputs.ordered_by }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - name: Establish the order deadline
+        run: |
+          set -euo pipefail
+          # An order is for now. The host refuses it once ten minutes have
+          # passed without the engine lock; the proof then needs at most
+          # about nine minutes (stop 45 s, health 180 s, dealing 300 s).
+          NOW="$(date +%s)"
+          echo "ORDER_NOT_AFTER_EPOCH=$((NOW + 10 * 60))" >> "$GITHUB_ENV"
+          echo "ORDER_OBSERVE_DEADLINE_EPOCH=$((NOW + 21 * 60))" >> "$GITHUB_ENV"
+
+      - name: Checkout the exact workflow control
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Validate the order against protected main
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo '::error::expected_engine_sha must be one full lowercase SHA'; exit 1; }
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          [ "$(git rev-parse --verify 'HEAD^{commit}')" = "$CONTROL_SHA" ]
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git merge-base --is-ancestor "$CONTROL_SHA" "$(git rev-parse --verify 'origin/main^{commit}')" \
+            || { echo '::error::the restart control commit is not in protected main'; exit 1; }
+          git cat-file -e "$EXPECTED_SHA^{commit}" \
+            || { echo '::error::the expected engine SHA is not a commit in this repository'; exit 1; }
+          # The order itself: the owner's words, who ordered and when, and why.
+          # The host script checks the same bounds again before it acts.
+          ORDER_B64="$(python3 - <<'PY'
+          import base64, json, os
+          def text(name, low, high):
+              value = os.environ[name].strip()
+              if not low <= len(value) <= high or any(ord(c) < 32 or ord(c) == 127 for c in value):
+                  raise SystemExit(f"{name.lower()} must be {low} to {high} printable characters")
+              return value
+          order = {
+              "order": text("OWNER_ORDER", 12, 300),
+              "orderedBy": text("ORDERED_BY", 12, 200),
+              "reason": text("REASON", 12, 300),
+              "actor": text("SENDER", 1, 100),
+              "runUrl": text("RUN_URL", 20, 200),
+          }
+          print(base64.b64encode(json.dumps(order, sort_keys=True).encode()).decode())
+          PY
+          )"
+          [[ "$ORDER_B64" =~ ^[A-Za-z0-9+/]+={0,2}$ ]]
+          echo "ORDER_B64=$ORDER_B64" >> "$GITHUB_ENV"
+
+      - name: Establish pinned ephemeral SSH transport
+        env:
+          SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.HETZNER_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$HETZNER_HOST" =~ ^[A-Za-z0-9.-]+$ ]] \
+            || { echo '::error::HETZNER_HOST is absent or invalid'; exit 1; }
+          [ -n "$SSH_KEY" ] || { echo '::error::HETZNER_SSH_PRIVATE_KEY is absent'; exit 1; }
+          [ -n "$HOST_KEY" ] || { echo '::error::HETZNER_HOST_KEY is absent'; exit 1; }
+          SSH_DIR="$RUNNER_TEMP/club-arena-owner-restart-ssh-$RUN_KEY"
+          install -d -m 0700 "$SSH_DIR"
+          printf '%s\n' "$SSH_KEY" > "$SSH_DIR/key"
+          chmod 0600 "$SSH_DIR/key"
+          ssh-keygen -y -f "$SSH_DIR/key" >/dev/null
+          printf '%s\n' "$HOST_KEY" > "$SSH_DIR/known_hosts"
+          chmod 0600 "$SSH_DIR/known_hosts"
+          ssh-keygen -l -f "$SSH_DIR/known_hosts" >/dev/null
+          HSSH="$RUNNER_TEMP/hssh-owner-restart-$RUN_KEY"
+          printf '#!/usr/bin/env bash\nexec ssh -i %q -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o TCPKeepAlive=yes %q "$@"\n' \
+            "$SSH_DIR/key" "$SSH_DIR/known_hosts" "$SSH_USER@$HETZNER_HOST" > "$HSSH"
+          chmod 0700 "$HSSH"
+          echo "HSSH=$HSSH" >> "$GITHUB_ENV"
+          echo "SSH_DIR=$SSH_DIR" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2016
+          timeout --signal=TERM --kill-after=5s 60s \
+            "$HSSH" 'test "$(id -u)" = 0 && printf "%s\n" club-arena-engine-host'
+
+      - name: Stage the exact restart control bytes and start the durable restart unit
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 300s \
+            "$HSSH" "CONTROL_SHA='$CONTROL_SHA' EXPECTED_SHA='$EXPECTED_SHA' RUN_KEY='$RUN_KEY' REPO_DIR='$REPO_DIR' NOT_AFTER='$ORDER_NOT_AFTER_EPOCH' ORDER_B64='$ORDER_B64' bash -se" <<'REMOTE'
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          [[ "$NOT_AFTER" =~ ^[1-9][0-9]{9}$ ]]
+          [[ "$ORDER_B64" =~ ^[A-Za-z0-9+/]+={0,2}$ ]]
+          [ "$(id -u)" = 0 ]
+          export GIT_NO_REPLACE_OBJECTS=1
+          UNIT="club-arena-engine-owner-restart-v1-$RUN_KEY"
+          ! systemctl is-active --quiet "$UNIT" || { echo "restart unit $UNIT is already running" >&2; exit 1; }
+          git -C "$REPO_DIR" remote get-url origin \
+            | grep -Fi 'smarter-poker-club-arena' >/dev/null
+          exec 8>/var/lock/club-arena-source.lock
+          flock -w 90 8
+          timeout --signal=TERM --kill-after=5s 90s \
+            git -C "$REPO_DIR" fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git -C "$REPO_DIR" cat-file -e "$CONTROL_SHA^{commit}"
+          git -C "$REPO_DIR" merge-base --is-ancestor "$CONTROL_SHA" "$(git -C "$REPO_DIR" rev-parse --verify 'origin/main^{commit}')"
+          STAGE="/var/lib/club-arena/owner-restart-staging/$RUN_KEY"
+          [[ "$STAGE" =~ ^/var/lib/club-arena/owner-restart-staging/[1-9][0-9]*-[1-9][0-9]*$ ]]
+          rm -rf -- "$STAGE"
+          install -d -m 0700 /var/lib/club-arena /var/lib/club-arena/owner-restart-staging "$STAGE"
+          git -C "$REPO_DIR" show "$CONTROL_SHA:server/scripts/engine-owner-restart.sh" > "$STAGE/engine-owner-restart.sh"
+          chmod 0700 "$STAGE/engine-owner-restart.sh"
+          flock -u 8
+          bash -n "$STAGE/engine-owner-restart.sh"
+          systemd-run --unit="$UNIT" --description="Club Arena owner-ordered engine restart $RUN_KEY" \
+            --property=RuntimeMaxSec=1500 --property=KillMode=mixed --no-block \
+            "$STAGE/engine-owner-restart.sh" --run-id "$RUN_KEY" --expected-sha "$EXPECTED_SHA" \
+            --not-after-epoch "$NOT_AFTER" --order-b64 "$ORDER_B64"
+          echo "started $UNIT"
+          REMOTE
+
+      - name: Observe the restart unit to its terminal receipt
+        id: observe
+        run: |
+          set -euo pipefail
+          RESULT=''
+          while [ "$(date +%s)" -lt "$ORDER_OBSERVE_DEADLINE_EPOCH" ]; do
+            set +e
+            STATUS="$(timeout --signal=TERM --kill-after=5s 60s "$HSSH" "RUN_KEY='$RUN_KEY' bash -se" <<'REMOTE'
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          UNIT="club-arena-engine-owner-restart-v1-$RUN_KEY"
+          ACTIVE="$(systemctl is-active "$UNIT" 2>/dev/null || true)"
+          RESULT="$(python3 - "/var/lib/club-arena/engine-owner-restarts/$RUN_KEY.json" <<'PY' 2>/dev/null || true
+          import json, sys
+          print(json.load(open(sys.argv[1])).get("result") or "")
+          PY
+          )"
+          echo "ACTIVE=$ACTIVE RESULT=$RESULT"
+          REMOTE
+          )"
+            RC=$?
+            set -e
+            if [ "$RC" -eq 0 ]; then
+              echo "$(date -u +%H:%M:%S) $STATUS"
+              ACTIVE="$(printf '%s' "$STATUS" | sed -n 's/^ACTIVE=\([a-z-]*\) .*/\1/p')"
+              RESULT="$(printf '%s' "$STATUS" | sed -n 's/.* RESULT=\([a-z]*\)$/\1/p')"
+              case "$ACTIVE" in active|activating|deactivating|reloading) ;; *)
+                [ -n "$RESULT" ] && break ;;
+              esac
+            fi
+            sleep 15
+          done
+          echo "result=${RESULT:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Retrieve the receipt and the unit journal
+        id: receipt
+        if: always() && env.HSSH != ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/owner-restart-evidence"
+          timeout --signal=TERM --kill-after=5s 60s "$HSSH" "RUN_KEY='$RUN_KEY' bash -se" \
+            > "$RUNNER_TEMP/owner-restart-evidence/receipt.json" <<'REMOTE' || true
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          cat "/var/lib/club-arena/engine-owner-restarts/$RUN_KEY.json"
+          REMOTE
+          timeout --signal=TERM --kill-after=5s 60s "$HSSH" "RUN_KEY='$RUN_KEY' bash -se" \
+            > "$RUNNER_TEMP/owner-restart-evidence/unit-journal.txt" <<'REMOTE' || true
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          journalctl -u "club-arena-engine-owner-restart-v1-$RUN_KEY" --no-pager -o short-iso | tail -400
+          REMOTE
+          # One line for the cutover log, read from the receipt the host wrote.
+          LINE="$(python3 - "$RUNNER_TEMP/owner-restart-evidence/receipt.json" <<'PY' || true
+          import json, sys
+          try:
+              doc = json.load(open(sys.argv[1]))
+          except (OSError, ValueError):
+              print("the host receipt could not be read"); raise SystemExit(0)
+          last = (doc.get("events") or [{}])[-1].get("data") or {}
+          result = doc.get("result")
+          if result == "completed":
+              dealing = last.get("dealing") or {}
+              print(f"drain {last.get('drain')} in {round((last.get('stopMs') or 0) / 1000, 1)} s; "
+                    f"new instance {last.get('instanceId')} leading {last.get('downToLeaderSeconds')} s after the stop; "
+                    f"{dealing.get('handsInWindow')} hands dealt by it")
+          elif result in ("refused", "failed"):
+              extra = f"; forced restore to the sealed release: {last['forcedRestore']}" if "forcedRestore" in last else ""
+              print(f"{last.get('phase')}: {last.get('reason')}{extra}")
+          else:
+              print("no terminal result on the host receipt")
+          PY
+          )"
+          LINE="$(printf '%s' "$LINE" | tr -d '\r\n' | cut -c1-600)"
+          echo "line=$LINE" >> "$GITHUB_OUTPUT"
+
+      - name: Retain the restart evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: engine-owner-restart-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/owner-restart-evidence
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: State the verdict
+        if: always()
+        env:
+          RESULT: ${{ steps.observe.outputs.result || 'unknown' }}
+          LINE: ${{ steps.receipt.outputs.line }}
+        run: |
+          set -euo pipefail
+          {
+            echo '## Owner-ordered engine restart'
+            echo "- Sealed release (unchanged): \`$EXPECTED_SHA\`"
+            echo "- Run identity: \`$RUN_KEY\`"
+            echo "- Result: **$RESULT**"
+            echo "- Detail: $LINE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$RESULT" = completed ] || { echo "::error title=RESTART NOT COMPLETED::owner-ordered restart result: $RESULT"; exit 1; }
+
+      - name: Remove staging and ephemeral SSH material
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -n "${HSSH:-}" ] && [ -x "$HSSH" ]; then
+            timeout --signal=TERM --kill-after=5s 60s "$HSSH" "RUN_KEY='$RUN_KEY' bash -se" <<'REMOTE' || true
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          # Never remove the bytes a still-running restart executes from.
+          if ! systemctl is-active --quiet "club-arena-engine-owner-restart-v1-$RUN_KEY"; then
+            rm -rf -- "/var/lib/club-arena/owner-restart-staging/$RUN_KEY"
+          fi
+          REMOTE
+          fi
+          rm -rf -- "${SSH_DIR:-$RUNNER_TEMP/club-arena-owner-restart-ssh-$RUN_KEY}" || true
+          rm -f -- "${HSSH:-$RUNNER_TEMP/hssh-owner-restart-$RUN_KEY}" || true
+
+  cutover-log:
+    # The outcome goes on issue #11599 "Engine cutover log" with the job token,
+    # the identity the receiver's own cutover-log job uses. Reporting only: its
+    # failure changes nothing. No line starts with a word the cycle readers
+    # parse (Cycle, Result, Sealed SHA, Serving SHA).
+    if: always() && github.ref == 'refs/heads/main' && needs.restart.result != 'skipped' && github.run_attempt == 1
+    name: Post The Restart To The Engine Cutover Log
+    needs: [restart]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      issues: write
+    steps:
+      - name: Comment once on the Engine cutover log issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LOG_ISSUE: '11599'
+          RESULT: ${{ needs.restart.outputs.result || 'unknown' }}
+          LINE: ${{ needs.restart.outputs.line }}
+          JOB_RESULT: ${{ needs.restart.result }}
+          EXPECTED_SHA: ${{ inputs.expected_engine_sha }}
+          OWNER_ORDER: ${{ inputs.owner_order }}
+          ORDERED_BY: ${{ inputs.ordered_by }}
+          REASON: ${{ inputs.reason }}
+          SENDER: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$LOG_ISSUE" =~ ^[1-9][0-9]*$ ]]
+          body="$(python3 - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          def plain(name, limit):
+              # Typed text goes on an issue: one line, no mention, no markup.
+              value = " ".join(os.environ.get(name, "").split())[:limit]
+              return value.replace("@", "(at)").replace("`", "'").replace("<", "(").replace(">", ")")
+          result = os.environ["RESULT"]
+          head = {
+              "completed": "COMPLETED",
+              "refused": "REFUSED (nothing was touched; the engine keeps running)",
+              "failed": "FAILED",
+          }.get(result, f"NOT CONFIRMED (job result {plain('JOB_RESULT', 20)}; read the run)")
+          when = datetime.now(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d %H:%M %Z")
+          sha = os.environ["EXPECTED_SHA"] if len(os.environ["EXPECTED_SHA"]) == 40 else "unreadable"
+          print("\n".join([
+              f"Owner-ordered restart of the sealed release: {head}",
+              f"Reported: {when}",
+              f"Release (unchanged, no cutover): `{sha}`",
+              f"Ordered by: {plain('ORDERED_BY', 200)}",
+              f"Owner order: \"{plain('OWNER_ORDER', 300)}\"",
+              f"Why: {plain('REASON', 300)}",
+              f"Outcome: {plain('LINE', 600) or 'no detail was read from the host'}",
+              f"Sent by: {plain('SENDER', 100)} | Run: {os.environ['RUN_URL']}",
+          ]))
+          PY
+          )"
+          gh api --method POST "repos/$REPO/issues/$LOG_ISSUE/comments" -f body="$body" >/dev/null
+          echo "Posted the restart to issue #$LOG_ISSUE."

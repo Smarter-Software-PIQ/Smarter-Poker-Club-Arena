@@ -54,6 +54,13 @@ import {
   rakeOf,
   verdictOf,
 } from './horse-hand-audit-omaha-lib/judge.mjs';
+import {
+  PEOPLE_HEED,
+  chances,
+  decisionSituation,
+  kindOf,
+  peopleFrequency,
+} from './horse-hand-audit-holdem-curves.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_WORSE = 1;
@@ -894,12 +901,18 @@ export function makeModel({
   nash = null,
   rake = null,
   judge = null,
+  curves = null,
+  people = null,
 }) {
+  const preS = preflopStrength(matrix);
   return {
     rake,
     judge,
     M: matrix,
-    preS: preflopStrength(matrix),
+    preS,
+    prePct: curves ? percentiles(preS) : null,
+    C: curves,
+    people,
     F: freqs,
     B: bluffs,
     N: nash ? nashTables(nash) : null,
@@ -1045,8 +1058,54 @@ const bettorBluff = (model, H, d, seat, s, kind) =>
  *   above the fold line, call keeps the band from rho(1-beta) to (1 - f - rho*beta), f the fitted fold prior.
  */
 export const NARROW_FLOOR = { preflop: 0.05, postflop: 0.1 };
+/** Percentile of every combo in the preflop order (ties at their middle), the scale the measured curves are on. */
+function percentiles(S) {
+  const sorted = Float64Array.from(S).sort();
+  const first = new Map();
+  const last = new Map();
+  sorted.forEach((v, i) => {
+    if (!first.has(v)) first.set(v, i);
+    last.set(v, i);
+  });
+  return Float64Array.from(S, (v) => (first.get(v) + last.get(v)) / 2 / (S.length - 1));
+}
+/** Kinds of every holding on a street (horse-hand-audit-holdem-curves.mjs), kept beside that street's strengths. */
+const KINDS = new WeakMap();
+function kindsFor(H, street, S) {
+  if (!KINDS.has(S)) {
+    const board = H.board.slice(0, { preflop: 0, flop: 3, turn: 4, river: 5 }[street]);
+    const dead = new Set(board);
+    const kinds = new Array(NC).fill(null);
+    for (let c = 0; c < NC; c++) {
+      const a = COMBO_A[c];
+      const b = COMBO_B[c];
+      if (street === 'preflop') kinds[c] = COMBO_CLASS[c];
+      else if (!dead.has(a) && !dead.has(b)) kinds[c] = kindOf([a, b], board);
+    }
+    KINDS.set(S, kinds);
+  }
+  return KINDS.get(S);
+}
+/** Cash: the range times the measured chance of the action for each hand (horse-hand-audit-holdem-curves.mjs). */
+function narrowByCurve(model, H, d, range, S) {
+  const o = decisionSituation(H, d, { lineOf, posGroup });
+  const person = model.people && !H.seats.get(d.seat)?.horse;
+  const chance = chances(
+    model.C,
+    o,
+    d.street === 'preflop' ? model.prePct : S,
+    kindsFor(H, d.street, S),
+    person ? peopleFrequency(model.C, model.people, o) : null,
+    person ? PEOPLE_HEED : 1
+  );
+  if (!chance) return range;
+  const out = new Float64Array(NC);
+  for (let c = 0; c < NC; c++) if (range[c] > 0) out[c] = range[c] * chance(c);
+  return out;
+}
 export function narrow(model, H, d, range, S) {
   const k = d.kind;
+  if (model.C && !H.tour) return k === 'fold' ? range : narrowByCurve(model, H, d, range, S);
   const keepBands = (r, st, bands) =>
     keepBandsHard(
       r,

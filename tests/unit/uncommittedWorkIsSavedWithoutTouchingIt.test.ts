@@ -91,6 +91,21 @@ describe('save-agent-work.sh', () => {
     );
   });
 
+  it('sees an edit of the same size made in the second the index was written', () => {
+    // git tells such an edit by the age of the index file, so the copy must keep that age.
+    git(clone, 'config', 'core.trustctime', 'false');
+    const second = new Date('2026-12-30T12:00:00Z');
+    const file = join(tree, 'a.txt');
+    const index = join(clone, '.git/worktrees/lane/index');
+    utimesSync(file, second, second);
+    git(tree, 'update-index', '--refresh');
+    utimesSync(index, second, second);
+    writeFileSync(file, 'two\n');
+    utimesSync(file, second, second);
+    save();
+    expect(saved('a.txt')).toBe('two');
+  });
+
   it('restores into a new worktree after the first one is lost', () => {
     dirty();
     save();

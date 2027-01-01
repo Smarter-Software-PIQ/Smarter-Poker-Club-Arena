@@ -180,17 +180,19 @@ let memoryMetrics: Partial<Record<FailSafeMetricKey, number>> = {};
 
 /** Increment an anonymous fail-safe telemetry counter (memory + localStorage). */
 export function recordFailSafeMetric(key: FailSafeMetricKey): void {
-  memoryMetrics[key] = (memoryMetrics[key] ?? 0) + 1;
+  let nextCount = (memoryMetrics[key] ?? 0) + 1;
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(METRICS_STORAGE_KEY);
       const stored = raw ? (JSON.parse(raw) as Record<string, number>) : {};
-      stored[key] = (stored[key] ?? 0) + 1;
+      nextCount = Math.max(stored[key] ?? 0, memoryMetrics[key] ?? 0) + 1;
+      stored[key] = nextCount;
       localStorage.setItem(METRICS_STORAGE_KEY, JSON.stringify(stored));
     }
   } catch {
     // Ignore storage errors in restricted webviews.
   }
+  memoryMetrics[key] = nextCount;
 }
 
 /** Read current anonymous fail-safe telemetry counters. */
@@ -200,7 +202,7 @@ export function readFailSafeMetrics(): Partial<Record<FailSafeMetricKey, number>
       const raw = localStorage.getItem(METRICS_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<Record<FailSafeMetricKey, number>>;
-        return { ...parsed, ...memoryMetrics };
+        return { ...memoryMetrics, ...parsed };
       }
     }
   } catch {
@@ -611,8 +613,16 @@ async function readRecentMovements(params: {
         return { rows: mapped, dbReturnedError: false };
       }
       // If RPC is not yet installed (42883 / PGRST202) or mocked absent, fall through to direct table read.
+      // Report unexpected server/permission errors so cross-operator protection never degrades silently.
+      if (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== '42883' && code !== 'PGRST202') {
+          reportError(error, 'cashierDuplicateSendGuard.rpc_lookup');
+        }
+      }
     }
-  } catch {
+  } catch (err) {
+    reportError(err, 'cashierDuplicateSendGuard.rpc_lookup');
     // Fall through to direct table read.
   }
 
@@ -969,20 +979,30 @@ export function getRecentScopedMovementAgeMs(params: {
   recipientId: string;
   amount: number;
   direction: 'ticket' | 'union_send' | 'union_pull';
+  /** Optional kind filter ('chips' vs 'promo') to match server-side p_kind scoping. */
+  kind?: 'chips' | 'promo';
   now?: number;
 }): number | null {
   const amountCents = toChipCents(params.amount);
   if (!params.scopeId || !params.senderId || !params.recipientId || amountCents === null)
     return null;
   const now = params.now ?? Date.now();
-  const cached = readCachedRecentSends(now).find(
-    (entry) =>
-      entry.direction === params.direction &&
-      entry.clubId === params.scopeId &&
-      entry.senderId === params.senderId &&
-      entry.recipientId === params.recipientId &&
-      entry.amountCents === amountCents
-  );
+  const cached = readCachedRecentSends(now).find((entry) => {
+    if (
+      entry.direction !== params.direction ||
+      entry.clubId !== params.scopeId ||
+      entry.senderId !== params.senderId ||
+      entry.recipientId !== params.recipientId ||
+      entry.amountCents !== amountCents
+    ) {
+      return false;
+    }
+    if (params.kind) {
+      const entryIsPromo = /\bpromo\b/i.test(entry.walletLabel);
+      if (entryIsPromo !== (params.kind === 'promo')) return false;
+    }
+    return true;
+  });
   if (!cached) return null;
   const elapsedMs = Math.max(0, now - cached.sentAtMs);
   return elapsedMs <= DUPLICATE_SEND_WINDOW_MS ? elapsedMs : null;

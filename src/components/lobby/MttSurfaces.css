@@ -830,7 +830,8 @@ main:has(> .tournament-details.console-lobby) {
 }
 .console-lobby .console-ledger dd {
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  /* A number is never stacked (Dan, 2026-12-30). */
+  overflow-wrap: normal;
 }
 .console-lobby.console-lobby.console-lobby .details-content .console-prize {
   gap: clamp(12px, 4vw, 28px);

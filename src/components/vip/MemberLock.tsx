@@ -19,9 +19,11 @@ export interface MemberLockProps {
   children: string;
   /** What stays free, in one sentence. */
   free: string;
+  /** Close the dialog this panel sits in, so it does not cover the VIP page. */
+  onLeave?: () => void;
 }
 
-export function MemberLock({ title, children, free }: MemberLockProps) {
+export function MemberLock({ title, children, free, onLeave }: MemberLockProps) {
   const navigate = useNavigate();
   const vipIntro = useVipIntroEligibility();
   return (
@@ -30,7 +32,13 @@ export function MemberLock({ title, children, free }: MemberLockProps) {
       <p>{children}</p>
       <p className="member-lock__free">{free}</p>
       {vipIntro.priceLine ? <p className="member-lock__free">{vipIntro.priceLine}</p> : null}
-      <button type="button" onClick={() => navigate(VIP_MEMBERSHIP_PURCHASE_PATH)}>
+      <button
+        type="button"
+        onClick={() => {
+          onLeave?.();
+          navigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+        }}
+      >
         Go VIP
       </button>
     </section>

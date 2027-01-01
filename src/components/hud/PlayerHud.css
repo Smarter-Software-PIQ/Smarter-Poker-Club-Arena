@@ -459,7 +459,7 @@
   position: fixed;
   right: var(--table-chat-edge, 8px);
   bottom: calc(var(--sp-hud-line, 104px) + 14px);
-  color: #ffe98a;
+  color: #86daff;
   font: 700 calc(11 * var(--hud-px))/1.2 var(--hud-type);
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -1253,7 +1253,7 @@
 }
 .hud-notes__stale-title {
   margin: 0 0 4px;
-  color: #ffc45c;
+  color: #ff8a93;
   font: 700 calc(14 * var(--hud-px))/1.25 var(--hud-type);
 }
 .hud-notes__stale-list {

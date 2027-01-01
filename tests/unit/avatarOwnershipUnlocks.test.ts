@@ -78,16 +78,11 @@ vi.mock('../../src/lib/supabase', () => ({
             eq: (key: string, user: string) => {
               expect(key).toBe('user_id');
               return {
-                eq: (column: string, deleted: boolean) => {
-                  expect([column, deleted]).toEqual(['is_deleted', false]);
-                  return {
-                    order: () =>
-                      Promise.resolve({
-                        ...galleryRows,
-                        data: galleryRows.data.filter((r) => r.user_id === user && !r.is_deleted),
-                      }),
-                  };
-                },
+                order: () =>
+                  Promise.resolve({
+                    ...galleryRows,
+                    data: galleryRows.data.filter((r) => r.user_id === user),
+                  }),
               };
             },
           }),
@@ -385,6 +380,9 @@ it('includes saved Hub creations even after equipping a preset and deduplicates 
   expect(await mine()).toHaveLength(1);
   equipped.url = image_url;
   expect((await avatarService.getAvatarLibraryResult('u1', true)).equippedCreation).toBe(image_url);
+  // Deleted on another device while still the last one worn: it stays deleted.
+  userAvatarRows.data = [{ id: 'active', custom_image_url: storageRoot + 'generated/u1_c.png' }];
+  expect((await mine()).map((a) => a.imageUrl)).toEqual([image_url]);
   equipped.url = 'another';
   expect((await avatarService.getAvatarLibraryResult('u1', true)).equippedCreation).toBeUndefined();
 });

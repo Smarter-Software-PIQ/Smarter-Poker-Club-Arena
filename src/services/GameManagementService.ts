@@ -205,11 +205,14 @@ function resultError(data: unknown, fallback: string): string | null {
   return result.ok ? null : result.reason || fallback;
 }
 
+/** What a manager reads when an event he tried to close has an entry. */
+export const PLAYERS_REGISTERED_TEXT =
+  'This tournament cannot be changed or cancelled after a player has registered.';
+
 const MANAGEMENT_ERRORS: Record<string, string> = {
   players_seated:
     'This table cannot be closed while players are seated. Ask every player to leave first.',
-  players_registered:
-    'This tournament cannot be changed or cancelled after a player has registered.',
+  players_registered: PLAYERS_REGISTERED_TEXT,
   already_closed: 'This game is already closed.',
   not_authorized: 'You do not have permission to manage this game.',
   game_not_found: 'This game could not be found.',

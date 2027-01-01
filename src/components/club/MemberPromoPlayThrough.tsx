@@ -272,6 +272,25 @@ export function MemberPromoPlayThrough({
               )}
             </div>
           )}
+          <details className="mm-field" data-testid="staff-promo-rules-reference">
+            <summary>Cashout And Diamond Spin Rules</summary>
+            <ul>
+              <li>Promo Chips Carry A 4x Play-Through Fee Requirement Before Cashout.</li>
+              <li>
+                Balances Under 25 Promo Chips Can Be Cleared In One Click Or Released For Own Funds
+                When A New Unrestricted Deposit Over 25 Chips Arrives.
+              </li>
+              <li>
+                Diamond Spins Paid With Purchased Diamonds Win Regular Chips. Spins Paid With Any
+                Other Diamonds Win Promo Chips. A Spin That Uses Both Shows Its Split Before It Is
+                Played.
+              </li>
+              <li>
+                Own Cashable Funds Route To The Agent Immediately; Promo-Only Cashouts Route To The
+                Club Owner For The 15th Payout Date.
+              </li>
+            </ul>
+          </details>
         </>
       ) : (
         <p role="status">

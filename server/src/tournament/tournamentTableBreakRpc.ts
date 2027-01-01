@@ -1,4 +1,5 @@
 import { runWithTournamentDataAuthority } from '../services/supabase/dataActorContext.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { supabase } from '../services/supabase.js';
 import { UUID_SHAPE } from '../lib/uuidShape.js';
@@ -316,11 +317,14 @@ export class TournamentTableBreakRpc {
     uuid(leaseGeneration);
   }
   private request(name: string, parameters: Record<string, unknown>) {
-    const invoke = () =>
-      runWithTournamentDataAuthority(
-        { tournamentId: this.tournamentId, leaseGeneration: this.leaseGeneration },
-        async () => await supabase.rpc(name, parameters)
-      );
+    const invoke = () => {
+      const call = () =>
+        runWithTournamentDataAuthority(
+          { tournamentId: this.tournamentId, leaseGeneration: this.leaseGeneration },
+          async () => await supabase.rpc(name, parameters)
+        );
+      return name === 'fn_f06_discover_breaks' ? call() : runWithEventDbPriority('high', call);
+    };
     if (name === 'fn_f06_begin_break' || name === 'fn_f06_request_park') {
       return tournamentLaneCoordinator.run(this.tournamentId, 0, invoke);
     }

@@ -1206,14 +1206,19 @@ for (const [width, heightOverride] of occupiedViewports)
         // The approved mobile paint extension may enlarge selected seats, with
         // the hero remaining at least as tall as every opponent.
         const heroArt = art.find((seat) => seat.hero)!;
+        // Owner 2026-12-30: on a six-max phone the bottom player was "too large
+        // and too high". The reference draws him at three quarters of the sides.
+        const threeQuarterHero = count === 6 && width > 480 && width <= 640;
         // These six-seat cash fixtures are 852-1024px tall. The cap stays
         // at its original size under the tabs. Only sides and hero gain 20%.
         for (const seat of art) {
           const expectedRatio =
             count === 6 && seat.cap && width > 480 && width <= 768
-              ? 1.2
-              : !seat.hero && count === 9 && width > 480 && width <= 640
-                ? 4 / 3
+              ? threeQuarterHero
+                ? 0.9
+                : 1.2
+              : !seat.hero && threeQuarterHero
+                ? 3 / 4
                 : 1;
           expect([
             1, 1.02, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65, 1.7,
@@ -1224,7 +1229,9 @@ for (const [width, heightOverride] of occupiedViewports)
               (seat.height / seat.paintScale) * expectedRatio - heroArt.height / heroArt.paintScale
             )
           ).toBeLessThan(0.05);
-          expect(seat.height).toBeLessThanOrEqual(heroArt.height + 0.05);
+          expect(seat.height * (threeQuarterHero ? 3 / 4 : 1)).toBeLessThanOrEqual(
+            heroArt.height + 0.05
+          );
         }
         if (width === 320) {
           const scales = await page
@@ -1862,6 +1869,9 @@ for (const [width, heightOverride] of occupiedViewports)
           await page.screenshot({ path: testInfo.outputPath(`desktop-sixmax-${state}.png`) });
           continue;
         }
+        // A new deal can start a second reveal tween after the artwork
+        // check. Measure the settled wagers, just as on the initial deal.
+        if (revealed) await page.evaluate(settleFiniteCardLayout);
         const result = await page.evaluate(() => {
           const box = (e: Element) => e.getBoundingClientRect();
           type PaintedRect = DOMRect & { paintQuad?: Array<{ x: number; y: number }> };
@@ -3289,7 +3299,16 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
           expect(spinBounds.revCards[0].left).toBeGreaterThan(sortedCaps[0].centerX);
           expect(spinBounds.revCards[1].right).toBeLessThan(sortedCaps[1].centerX);
         }
-        expect(spinBounds.heroSize).toBeGreaterThan(variant.spinFollow ? 0.28 : 0.35);
+        // Dan 2026-12-30: "WHY IS THE HERO LARGER THEN THE OTHER AVATARS AND
+        // COVERING SO MUCH OF THE TABLE SPACE?" The bottom player is a head and
+        // shoulders now, so a shorter picture shows a larger face than the
+        // full-body art this floor was first written for. He is never larger
+        // than the players across the table, and a short phone steps him down
+        // to clear the board (SeatSlot.css).
+        const shortPhone = page.viewportSize()!.height < 700;
+        expect(spinBounds.heroSize).toBeGreaterThan(shortPhone ? 0.16 : 0.28);
+        for (const cap of spinBounds.caps)
+          expect(spinBounds.heroSize).toBeLessThanOrEqual(cap.size + 0.01);
         expect(spinBounds.heroClearance).toBeGreaterThan(0);
         expect(errors).toEqual([]);
         await phoneContext?.close();
@@ -7083,7 +7102,7 @@ test.describe('cold phone paint coverage, crowns and motion', () => {
                 <div
                   ref={pageRef}
                   className="table-page"
-                  data-seats="6"
+                  data-seats="5"
                   data-hero="true"
                   style={{ position: 'relative', width: '100vw', height: '100vh', background: '#05080f', overflow: 'hidden' }}
                 >

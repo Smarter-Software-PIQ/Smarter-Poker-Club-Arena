@@ -144,7 +144,9 @@ def identity(pg: Pg, db: str) -> list:
     live = json.loads(rows.strip().splitlines()[-1])
     misses = []
     for sig, md5 in pins["functions"].items():
-        if live["f"].get(sig) != md5:
+        # A list is a body a merged migration replaces, then the body it leaves: the capture is
+        # production's before or after that install, and nothing else.
+        if live["f"].get(sig) not in (md5 if isinstance(md5, list) else [md5]):
             misses.append(f"function {sig}: production {md5}, copy {live['f'].get(sig)}")
     tables = {k.split(".")[0] for k in pins["triggers"]}
     for name, want in pins["triggers"].items():

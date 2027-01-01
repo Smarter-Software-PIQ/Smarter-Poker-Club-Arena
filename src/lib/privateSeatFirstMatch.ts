@@ -16,6 +16,7 @@
  *     seated players atomically and permanently closing that event.
  */
 import { supabase } from './supabase';
+import { reportError } from '../utils/errorReporter';
 import { HEADS_UP_LEVEL_MINUTES } from '../config/headsUpSpec';
 import { SPIN_BLINDS, SPIN_TIERS } from '../config/spinSpec';
 import { parsePrivateGameHold, type PrivateGameHold } from './privateGameInvite';
@@ -324,6 +325,32 @@ export async function createPrivateSeatFirstMatch(
   };
 }
 
+/** Answers that are the rules working, not a creator who is stuck. */
+const EXPECTED_CLOSE_ANSWERS = new Set(['game_already_started', 'not_creator', 'platform_frozen']);
+
+/**
+ * A REFUSED CLOSE LEAVES NO ROW IN THE DATABASE (2026-12-31): the refusal rolls
+ * the call back. This report is the only record that names the match, and
+ * fn_ca_private_close_refused_watch reads it by this source and these fields.
+ * It is made here so that every Unregister & Close button leaves one: the lobby
+ * bar and the invite window used to show a message and report nothing.
+ */
+function reportRefusedClose(
+  tournamentId: string,
+  reason: string,
+  error: { code?: string; message?: string } | null
+): void {
+  if (!error && EXPECTED_CLOSE_ANSWERS.has(reason)) return;
+  // A server refusal carries a code. Without one the request never got an answer.
+  const refusal = !error ? 'answer' : error.code ? 'error' : 'unanswered';
+  reportError(error ?? new Error(reason), 'privateSeatFirstMatch.close_refused', {
+    tournamentId,
+    refusal,
+    reason: reason.slice(0, 300),
+    sqlstate: error?.code || null,
+  });
+}
+
 export async function closePrivateSeatFirstMatch(
   tournamentId: string
 ): Promise<ClosePrivateMatchResult> {
@@ -332,9 +359,11 @@ export async function closePrivateSeatFirstMatch(
   });
   const res = (data ?? {}) as Record<string, unknown>;
   if (error || res.ok !== true) {
+    const reason = String(res.reason ?? error?.message ?? 'close_refused');
+    reportRefusedClose(tournamentId, reason, error);
     return {
       ok: false,
-      reason: String(res.reason ?? error?.message ?? 'close_refused'),
+      reason,
       alreadyClosed: false,
       refundedCount: 0,
     };

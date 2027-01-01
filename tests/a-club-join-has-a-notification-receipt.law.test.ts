@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
+import { checkName } from './helpers/ciShards';
 
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 const migration = read(
@@ -77,7 +78,7 @@ describe('a club join has a durable notification receipt', () => {
         (step) => step.name === 'Install PostgreSQL 17 tools without a default database service'
       )
     );
-    expect(workflow.jobs.server.name).toBe('Server Engine (typecheck + tests)');
+    expect(checkName(workflow.jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     expect(workflow.jobs.server.needs).toContain('accounting_postgres');
     expect(workflow.jobs.server.steps[0].env.ACCOUNTING_RESULT).toBe(
       '${{ needs.accounting_postgres.result }}'

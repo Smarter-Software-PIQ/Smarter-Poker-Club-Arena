@@ -999,7 +999,7 @@ export interface HeatConfig {
 export const HEAT_LEVELS: HeatConfig[] = [
   { level: 0, name: 'COLD', color: '#4A5568', minPlayers: 0, minWaiting: 0 },
   { level: 1, name: 'WARM', color: '#48BB78', minPlayers: 10, minWaiting: 2 },
-  { level: 2, name: 'ACTIVE', color: '#ECC94B', minPlayers: 25, minWaiting: 5 },
+  { level: 2, name: 'ACTIVE', color: '#86daff', minPlayers: 25, minWaiting: 5 },
   { level: 3, name: 'HOT', color: '#ED8936', minPlayers: 50, minWaiting: 10 },
   { level: 4, name: 'VERY HOT', color: '#F56565', minPlayers: 75, minWaiting: 15 },
   { level: 5, name: 'RED HOT', color: '#E53E3E', minPlayers: 100, minWaiting: 20 },

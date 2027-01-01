@@ -1241,7 +1241,7 @@ arrow says the direction in force. */
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }
 
@@ -3240,7 +3240,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
 }
 
 .actionForm .repeatNotice {
-  color: #ffdf99;
+  color: #86daff;
   padding: 12px 4px;
   overflow-wrap: anywhere;
   font-size: 14px;
@@ -3594,7 +3594,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   font-size: clamp(11px, 3.2vw, 15px);
 }
 .page.simple .walletKeys button strong {
-  color: #ffe57a;
+  color: #86daff;
   overflow-wrap: anywhere;
 }
 .page.simple .walletKeys .ticketKey :is(.ticketKeyLabel, .ticketKeyCount) {
@@ -3623,7 +3623,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   font: 700 13px/1.2 var(--transfer-font);
 }
 .page.simple .glass > .recoveryAlert :is(svg, strong) {
-  color: #ffe57a;
+  color: #86daff;
   font: 800 16px/1.1 var(--transfer-font);
   text-transform: none;
   letter-spacing: 0;
@@ -4042,6 +4042,17 @@ summary.ticketGroupTitle::-webkit-details-marker {
         top: 56px;
       }
     }
+    /* Where an online member is takes the table strip's own row. */
+    & :global(.member-location) {
+      grid-area: 2/1/3/-1;
+    }
+    /* Tags and a multi-table roll-up stack above the strip in that same
+       row; the strip inside keeps its own dress. */
+    & :global(.member-live-stack) {
+      grid-area: 2/1/3/-1;
+      display: grid;
+      min-width: 0;
+    }
     & :global(.member-seated--table) {
       grid-area: 2/1/3/-1;
       /* Press filters on the strip re-anchor the absolute Watch label to
@@ -4124,6 +4135,13 @@ summary.ticketGroupTitle::-webkit-details-marker {
     &:focus-visible {
       outline: 2px solid #86daff;
     }
+  }
+  /* The live keys read as they do on Player Management: the console's
+     lit-word dress (capitals, tracking, glow) is for its own controls. */
+  & :global(.members-live-keys) > button {
+    letter-spacing: 0;
+    text-transform: none;
+    text-shadow: none;
   }
   & .navGroup :global(.arena-switch) > button {
     background: var(--player-glass);

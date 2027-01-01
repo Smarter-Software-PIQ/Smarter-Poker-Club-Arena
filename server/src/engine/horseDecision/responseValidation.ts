@@ -47,6 +47,7 @@ import {
   omahaStreetPlanThreeWayAdmitsCheck,
 } from '../HorseOmahaStreetPlan.js';
 import { omahaPricedSitesFlopBetSpot } from '../HorseOmahaPricedSites.js';
+import { omahaSmallBetFilterAdmitsCheck } from '../HorseOmahaSmallBetRaiseCounter.js';
 import { omahaOnePairDiscipline } from '../HorseOmahaOnePair.js';
 import { huBalanceSpot } from '../HorseHeadsUpPostflopBalance.js';
 import {
@@ -83,7 +84,11 @@ import {
   omahaReraisedPotPricedAdmitsRaise,
 } from '../HorseOmahaReraisedPotPricedRule.js';
 import { omahaDrawRaiseBarOf } from '../HorseOmahaBigDrawAggression.js';
+import { holdemCashSliverSpot, holdemHandCanWinOrTie } from '../HorseHoldemCashSliverCall.js';
 import { shortAllInSpot } from '../HorseShortAllInCallFloor.js';
+import { tournamentCrumbsSpot } from '../HorseTournamentCrumbsCallFloor.js';
+import { calculateRake } from '../PokerEngine.js';
+import { horsePolicyDealtPlayers } from '../multiway/DealtSeatCensus.js';
 import {
   OMAHA_MATH_CORE_VARIANTS,
   omahaMathCoreInScope,
@@ -1150,6 +1155,76 @@ export interface HorseDecisionReceiptContext {
   omahaMultiwayPricedInTournaments?: boolean;
 }
 
+const SLIVER_FALLBACK_RAKE_PCT = 0.1;
+
+/**
+ * Recomputes `holdemCashSliverCall`'s exact pure closing-sliver spot and win/tie feasibility from
+ * the worker request (`HorseLogic.ts` `holdemCashSliverCall`, `PR #14827`). Admits `fold -> call`
+ * inside `wager_rules` only in two-card No-Limit Hold'em cash postflop on one ordinary board
+ * against one live opponent where the closing call's true after-rake price is `<= 0.02`
+ * (`HOLDEM_CASH_SLIVER_PRICE`), some opposing hand loses or ties, and the call amount matches the
+ * chips owed (`Math.min(toCall, player.stack)`).
+ */
+function holdemCashSliverAdmitsCall(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  amount: number | null
+): boolean {
+  if (amount === null || !Number.isFinite(amount) || amount <= 0) return false;
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') return false;
+  if (gs.stage !== 'flop' && gs.stage !== 'turn' && gs.stage !== 'river') return false;
+  const isTournament =
+    gs.gameMode === 'tournament' ||
+    (!gs.gameMode && gs.tournament != null) ||
+    String((gs as { format?: unknown }).format ?? '').toLowerCase() === 'mtt';
+  if (isTournament) return false;
+  if (gs.bettingStructure === 'fixed_limit' || gs.allInOrFold === true) return false;
+  if (gs.bombPot === true || (gs.boardCount ?? 1) > 1) return false;
+  if (gs.communityCards2?.length || gs.communityCards3?.length) return false;
+  const legal = gs.legalActions;
+  if (Array.isArray(legal) && !legal.includes('call')) return false;
+  const heroStack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+  const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet) : 0;
+  const currentBet = Number.isFinite(gs.currentBet) ? Math.max(0, gs.currentBet) : 0;
+  const toCall = Math.max(0, currentBet - heroBet);
+  const expectedCall = Math.min(toCall, heroStack);
+  const roundedCall = Math.round(expectedCall * 100) / 100;
+  if (amount !== expectedCall && amount !== roundedCall) return false;
+  const board = gs.communityCards ?? [];
+  const rakeOfPot = (pot: number): number => {
+    if (!(pot > 0)) return 0;
+    try {
+      const dealt =
+        gs.dealtSeatIds === undefined
+          ? (gs.players?.length ?? 0)
+          : horsePolicyDealtPlayers(gs.players ?? [], player.seat, gs.dealtSeatIds).length;
+      const bb = gs.bigBlind || 1;
+      const r = gs.rakeConfig;
+      if (!r) {
+        const capChips = Math.max(bb * 2.5, 3);
+        return Math.min(pot * SLIVER_FALLBACK_RAKE_PCT, capChips) / pot;
+      }
+      const rake = r.timedRake ? 0 : calculateRake(pot, true, r, dealt);
+      const b = gs.bbjConfig;
+      const bbj =
+        b?.enabled && dealt >= b.minPlayersDealt ? Math.round(bb * b.feeBB * 100) / 100 : 0;
+      const total = rake + Math.min(Math.max(0, pot - rake), bbj);
+      return Number.isFinite(total) && total >= 0 ? Math.min(1, total / pot) : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const spot = holdemCashSliverSpot({
+    hero: player,
+    players: gs.players ?? [],
+    board,
+    toCall,
+    pot: gs.pot ?? 0,
+    rakeOfPot,
+  });
+  return spot !== null && holdemHandCanWinOrTie(player.cards ?? [], board);
+}
+
 /** V58/V59 may cap a PLO6 river raise/jam at the call. When the original
  * request is available, bind that de-escalation to its single board, legal
  * call menu and exact additional-chip price. This does not re-run or relax
@@ -1378,6 +1453,33 @@ function policyGraphIsValidInScope(
       previous !== null &&
       previous.action === 'fold' &&
       (context === undefined || shortAllInSpot(context.player, context.gameState) !== null);
+    // 2026-11-19 (HorseTournamentCrumbsCallFloor): a pot-limit Omaha tournament preflop fold for the seat's last
+    // <= 2 BB at a price <= min(0.34, 1 / (opponents + 1)) becomes a call when `all_in` is not on the menu and `call`
+    // is. Its `all_in` form is already a wager action; the `call` form is bound to the exact crumbs spot and amount.
+    const tournamentCrumbsCall =
+      transition.node === 'wager_rules' &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      previous.action === 'fold' &&
+      context !== undefined &&
+      (() => {
+        const spot = tournamentCrumbsSpot(context.player, context.gameState);
+        return spot !== null && transition.after.amount === Math.round(spot.call * 100) / 100;
+      })();
+    // 2026-12-30 (W6C, #14827 follow-up, HorseHoldemCashSliverCall): a two-card No-Limit Hold'em cash postflop fold
+    // against one live opponent where the call closes the betting at an after-rake price <= 0.02 becomes the call
+    // (`holdem_cash_sliver_call`). Validated purely by spot geometry and exact call chips, identically to
+    // `shortAllInCall` and `tournamentCrumbsCall`, so main-thread validation stays trial-safe. Without this admission
+    // every live river sliver call under an opponent's short all-in over-bet (#63759701, #63775345, #63786457,
+    // #63874436, #63882078) was refused by HorseDecisionClient as `policy_graph` (`result_refused`).
+    const holdemCashSliverCalled =
+      transition.node === 'wager_rules' &&
+      variant === 'nlh' &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      previous.action === 'fold' &&
+      context !== undefined &&
+      holdemCashSliverAdmitsCall(context.player, context.gameState, transition.after.amount);
     // Dan 2026-10-31 (HorseHoldemPremiumAggression rule 4): no hold'em 4-bet
     // is made to fold. A sized re-raise over a 3-bet with a hand below QQ+/AK
     // becomes a call, and a fold after the horse's own 4-bet was re-raised
@@ -2213,9 +2315,23 @@ function policyGraphIsValidInScope(
       previous !== null &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaMwTourneyAdmits(context.player, context.gameState, previous, transition.after.action);
+    // HorseOmahaSmallBetRaiseCounter (omahaSmallBetPostflopFilter, 2026-12-30 / W9E 2026-12-31):
+    // in single-board high-only Omaha (PLO4/5/6, cash and tournament) facing no wager, a vulnerable
+    // small bet (<= 0.45 * pot, cat <= 2 or non-overpair board two-pair without a nut draw) against
+    // a shared-memory small-bet raiser becomes a check (`wager_rules.omaha_own_bet_rules`).
+    const omahaSmallBetFilterBetToCheck =
+      transition.node === 'wager_rules' &&
+      (variant === 'plo4' || variant === 'plo5' || variant === 'plo6') &&
+      transition.after.action === 'check' &&
+      previous !== null &&
+      previous.action === 'bet' &&
+      (context === undefined ||
+        (String(context.gameState.gameVariant).toLowerCase() === variant &&
+          omahaSmallBetFilterAdmitsCheck(context.player, context.gameState, previous.amount)));
     if (
       transition.node === 'wager_rules' &&
       changed &&
+      !omahaSmallBetFilterBetToCheck &&
       !omahaMwTourneyPriced &&
       !omahaDisciplineBetToCheck &&
       !omahaDrawRaiseToCall &&
@@ -2254,6 +2370,8 @@ function policyGraphIsValidInScope(
       !omahaStreetPlanLayerBetToCheck &&
       !omahaOnePairReduction &&
       !shortAllInCall &&
+      !tournamentCrumbsCall &&
+      !holdemCashSliverCalled &&
       !noFourBetFold &&
       !plo6RiverRaiseToCall &&
       !plo6MultiwayWeakBetToCheck &&

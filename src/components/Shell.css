@@ -218,11 +218,11 @@
 }
 
 .shell-vip-badge.vip-active {
-  background: linear-gradient(135deg, rgba(255, 215, 0, 0.15), rgba(255, 180, 0, 0.1));
-  border-color: #ffd700;
-  color: #ffd700;
-  text-shadow: 0 0 8px rgba(255, 215, 0, 0.5);
-  box-shadow: 0 0 12px rgba(255, 215, 0, 0.15);
+  background: linear-gradient(135deg, rgba(134, 218, 255, 0.15), rgba(134, 218, 255, 0.1));
+  border-color: #86daff;
+  color: #86daff;
+  text-shadow: 0 0 8px rgba(134, 218, 255, 0.5);
+  box-shadow: 0 0 12px rgba(134, 218, 255, 0.15);
   animation: vipShimmer 4s ease-in-out infinite;
 }
 

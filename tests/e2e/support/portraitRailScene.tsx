@@ -133,6 +133,7 @@ export function Review({
     seats: n,
     viewportWidth: width,
     portraitViewport,
+    canvas: size,
   });
   const markerSize = {
     ...size,
@@ -208,6 +209,7 @@ export function Review({
                 : 'table-page table-page--embedded'
             }${document.documentElement.dataset.showdownWinner ? ' table-page--winner-flash' : ''}${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
+            data-felt-theme={document.documentElement.dataset.feltTheme}
             data-hole-card-count={heroCards}
             data-kill-enabled={
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'
@@ -425,7 +427,7 @@ export function Review({
                     return (
                       <div
                         key={i}
-                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
+                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}${p.y > 50 && p.y < 100 ? ' seat-wrapper--low' : ''}`}
                         style={
                           {
                             left: `${p.x}%`,
@@ -610,7 +612,11 @@ export function Review({
                     maxRaise={398}
                     pot={26}
                     bigBlind={2}
-                    onAction={() => undefined}
+                    showStackInBB={chipDisplay?.showBB}
+                    effectiveStack={chipDisplay ? 184.5 : null}
+                    onAction={(action, amount) => {
+                      document.documentElement.dataset.sent = `${action} ${amount ?? ''}`;
+                    }}
                     isMyTurn
                   />
                 ) : (

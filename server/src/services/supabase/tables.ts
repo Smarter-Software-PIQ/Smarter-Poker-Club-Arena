@@ -317,6 +317,21 @@ export async function loadSeatedPlayers(tableId: string) {
     warmReconnectFor(out);
     return out;
   }
+  /* THE FALLBACK IS FOR AN EMBED THAT CANNOT BE RESOLVED, NOT FOR A READ THAT
+     DID NOT ANSWER (Nightly 35K, 2026-12-30). This branch used to take every
+     error: on the night an event's database lane was full, the embedded read
+     ran out its deadline (`supabase_timeout`) and the answer was two MORE
+     reads into the same full lane, 711 times in 25 minutes. Three calls where
+     there had been one, exactly when the lane had no room for one. The
+     two-step read exists for a PostgREST that cannot resolve the embedding
+     (PGRST20x, a schema-cache reload mid-flight), and that is now the only
+     thing that reaches it. A deadline, a dropped connection or a gateway
+     error fails this one read; every caller already holds its previous roster
+     and comes back on its own clock (the deal's step budget, the wait loop's
+     five-second sweep), which is one read later, not two reads now. */
+  if (!rosterEmbedUnavailable(embedded.error)) {
+    throw new Error('loadSeatedPlayers failed for ' + tableId + ': ' + embedded.error.message);
+  }
   reportError(
     new Error(
       `loadSeatedPlayers: embedded roster read failed for ${tableId} (${embedded.error.message}); using the two-step read`
@@ -349,6 +364,17 @@ export async function loadSeatedPlayers(tableId: string) {
     .map((seat) => seatedPlayerFrom(seat, profileMap.get(seat.user_id)!));
   warmReconnectFor(out);
   return out;
+}
+
+/**
+ * True only when PostgREST says it cannot resolve the embedded relation: the
+ * PGRST20x family (PGRST200 no relationship in the schema cache, PGRST201
+ * ambiguous, PGRST202/204 a cache that has not caught up). Everything else,
+ * a deadline and a network failure included, is a read that did not answer.
+ */
+export function rosterEmbedUnavailable(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? '');
+  return code.startsWith('PGRST20');
 }
 
 /**

@@ -51,6 +51,7 @@ import {
   type EventDbOutcome,
   type EventDbPermit,
 } from './eventDatabaseBulkhead.js';
+import { eventLoopStallClock } from './eventLoopStall.js';
 import {
   backgroundDatabaseBulkhead,
   classifyServiceDbSource,
@@ -518,7 +519,8 @@ function preserveResponseMetadata(buffered: Response, original: Response): Respo
 async function eventOutcomeOf(
   answered: Response,
   elapsedMs: number,
-  lane?: EventDbPermit['lane']
+  lane?: EventDbPermit['lane'],
+  loopStalledMs?: number
 ): Promise<EventDbOutcome> {
   let code: unknown;
   let message: unknown;
@@ -538,7 +540,33 @@ async function eventOutcomeOf(
   return classifyEventDbOutcome(answered.status, code, elapsedMs, {
     errorMessage: message,
     lane,
+    loopStalledMs,
   });
+}
+
+/**
+ * How long the database (the gateway or the money lane) held an attempt that
+ * ended by throwing, or null when the attempt never left this process: it
+ * ended while waiting for the tournament lane or for a bulkhead slot. Time in
+ * the engine's own queues is never the database's.
+ */
+export function databaseHeldMsOfFailedAttempt(
+  now: number,
+  attempt: {
+    gatewayDispatched: boolean;
+    /** When the request left for the gateway (valid only once dispatched). */
+    sentAt: number;
+    /** When the money lane was handed the request; 0 when it never was. */
+    moneyLaneAskedAt: number;
+    /** When the money lane gave the request back; 0 while it still holds it. */
+    moneyLaneReturnedAt: number;
+  }
+): number | null {
+  if (attempt.gatewayDispatched) return Math.max(0, now - attempt.sentAt);
+  // Still with the money lane when it ended: that time is the database's.
+  if (attempt.moneyLaneAskedAt > 0 && attempt.moneyLaneReturnedAt === 0)
+    return Math.max(0, now - attempt.moneyLaneAskedAt);
+  return null;
 }
 
 function createBoundedServiceClient(
@@ -625,9 +653,14 @@ function createBoundedServiceClient(
           // an attempt measures the round trip for the background/service bulkheads.
           let backgroundAnswered = false;
           let sentAt = 0;
+          // The event loop's stall reading when the request left (eventLoopStall.ts).
+          let loopStallAtSend = 0;
           let gatewayDispatched = false;
           let gatewayPermitAcquired = false;
           let gatewayPermitPromise: Promise<void> | null = null;
+          // The money lane was handed this request, and when it gave it back.
+          let moneyLaneAskedAt = 0;
+          let moneyLaneReturnedAt = 0;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
@@ -704,10 +737,12 @@ function createBoundedServiceClient(
               }
             };
             sentAt = performance.now();
+            loopStallAtSend = eventLoopStallClock.stalledMs();
             const dispatchThroughTheGateway = (signal: AbortSignal) => {
               if (!gatewayDispatched) {
                 gatewayDispatched = true;
                 sentAt = performance.now();
+                loopStallAtSend = eventLoopStallClock.stalledMs();
               }
               return measureLightningFoldFetch(async (timing) => {
                 const requestHeaders =
@@ -858,15 +893,20 @@ function createBoundedServiceClient(
                 );
               });
             };
-            const sendThroughTheGateway = (signal: AbortSignal): Promise<Response> => {
+            const sendThroughTheGateway = (
+              signal: AbortSignal,
+              onDispatched?: () => void
+            ): Promise<Response> => {
               const pendingPermit = acquireGatewayPermit();
               if (pendingPermit) {
                 return pendingPermit.then(() => {
                   signal.throwIfAborted();
+                  onDispatched?.();
                   return dispatchThroughTheGateway(signal);
                 });
               }
               signal.throwIfAborted();
+              onDispatched?.();
               return dispatchThroughTheGateway(signal);
             };
             const isGatewayPoolCongestedForEarlyCopy = (copyIndex: number): boolean => {
@@ -888,19 +928,26 @@ function createBoundedServiceClient(
                nothing or cannot say what happened, and for every later copy. */
             const saved = bounded ? savedAnswer(attemptInput, init.body) : undefined;
             let laneAsked = saved === undefined;
-            const send = (signal: AbortSignal): Promise<Response> => {
-              if (laneAsked || !moneyLaneTakes(attemptInput)) return sendThroughTheGateway(signal);
+            const send = (signal: AbortSignal, onDispatched?: () => void): Promise<Response> => {
+              if (laneAsked || !moneyLaneTakes(attemptInput))
+                return sendThroughTheGateway(signal, onDispatched);
               laneAsked = true;
+              moneyLaneAskedAt = performance.now();
               return askTheMoneyLane(attemptInput, init.body).then((answered) => {
+                moneyLaneReturnedAt = performance.now();
                 signal.throwIfAborted();
-                return answered ?? sendThroughTheGateway(signal);
+                return answered ?? sendThroughTheGateway(signal, onDispatched);
               });
             };
             /* A LATE REPLY IS ASKED FOR AGAIN (2026-12-25, lateReplyAskAgain.ts).
                One reply the gateway lost used to hold a table for this whole
                deadline. The copy runs inside this attempt: same deadline, same
                abort, same permit. */
-            const operation: Promise<{ response: Response; elapsedMs?: number }> =
+            const operation: Promise<{
+              response: Response;
+              elapsedMs?: number;
+              loopStalledMs?: number;
+            }> =
               bounded &&
               mayAskAgain(
                 attemptInput,
@@ -921,27 +968,54 @@ function createBoundedServiceClient(
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.
             try {
-              const { response: answered, elapsedMs } = await Promise.race([operation, boundary]);
+              const {
+                response: answered,
+                elapsedMs,
+                loopStalledMs,
+              } = await Promise.race([operation, boundary]);
               // The bulkheads learn how long the database took, not how long a
               // lost reply was waited for.
               const attemptDurationMs = elapsedMs ?? performance.now() - sentAt;
               recordDbRpcAttempt(attemptInput, attemptDurationMs);
               const activeEventPermit = permit as EventDbPermit | null;
               if (activeEventPermit)
+                // A reply the stalled event loop could not read is not a slow
+                // database (eventLoopStall.ts).
                 eventOutcome = await eventOutcomeOf(
                   answered,
                   attemptDurationMs,
-                  activeEventPermit.lane
+                  activeEventPermit.lane,
+                  loopStalledMs ?? eventLoopStallClock.stalledSince(loopStallAtSend)
                 );
               backgroundAnswered = answered.status < 500;
               return answered;
             } catch (error) {
-              const attemptDurationMs = performance.now() - sentAt;
-              recordDbRpcAttempt(attemptInput, attemptDurationMs);
-              // A reply that never arrived is counted for DatabaseRepliesLost
-              // (dbReplyMetrics.ts) and rethrown unchanged.
-              recordDbAttemptFailure(error);
-              if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
+              /* A REQUEST THAT NEVER LEFT HAS NO DATABASE TIME (2026-12-30,
+                 Nightly 35K). An attempt that ended while it waited for a
+                 bulkhead slot was never sent: the database lost no reply and
+                 took no time. Until now it was counted as a lost reply
+                 (DatabaseRepliesLost), its queue time was observed into
+                 poker_db_rpc_duration_ms as a database call, and, when it
+                 ended between getting its slot and being sent, that queue
+                 time was reported to the bulkhead as congestion. */
+              const databaseHeldMs = databaseHeldMsOfFailedAttempt(performance.now(), {
+                gatewayDispatched,
+                sentAt,
+                moneyLaneAskedAt,
+                moneyLaneReturnedAt,
+              });
+              if (databaseHeldMs !== null) {
+                recordDbRpcAttempt(attemptInput, databaseHeldMs);
+                // A reply that never arrived is counted for DatabaseRepliesLost
+                // (dbReplyMetrics.ts) and rethrown unchanged.
+                recordDbAttemptFailure(error);
+                if (permit)
+                  eventOutcome = classifyEventDbFailure(
+                    error,
+                    databaseHeldMs,
+                    eventLoopStallClock.stalledSince(loopStallAtSend)
+                  );
+              }
               cashServiceFailed = true;
               throw error;
             }

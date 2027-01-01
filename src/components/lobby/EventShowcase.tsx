@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { useEffect, useState, type ReactNode } from 'react';
 import { supabase } from '../../lib/supabase';
 import { avatarService } from '../../services/AvatarService';
@@ -85,7 +86,7 @@ export function EventShowcase({
 }: Props) {
   const spin = !satellite && entry.kind === 'spin';
   const drawn = data.topPrize?.startsWith('Prize Pool');
-  const amount = pool > 0 ? pool.toLocaleString() : '-';
+  const amount = pool > 0 ? wholePrizePool(pool).toLocaleString() : '-';
   const prize = satellite
     ? tickets
       ? String(tickets)

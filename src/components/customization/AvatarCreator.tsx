@@ -7,6 +7,8 @@ import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { invalidateOwnProfileCache } from '../../lib/ownProfile';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import { photoData } from '../../utils/avatarPhotoData';
+import { MemberLock } from '../vip/MemberLock';
+import { AvatarExamples } from './AvatarExamples';
 import './AvatarCreator.css';
 
 type Portrait = { id: string; image_url: string; is_deleted: boolean };
@@ -18,6 +20,8 @@ type Props = {
   isVip: boolean;
   onSaved: (url: string) => void;
   onBack: () => void;
+  /** Close the whole gallery, for a player going to the VIP page. */
+  onLeave: () => void;
 };
 const ideas = [
   ['samurai', 'Samurai', 'A calm samurai in silver armor with a blue headband'],
@@ -84,7 +88,7 @@ async function readAccess(userId: string): Promise<Access> {
   };
 }
 const PHOTO_MAX_BYTES = 30 * 1024 * 1024;
-export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props) {
+export function AvatarCreator({ userId, current, isVip, onBack, onLeave, onSaved }: Props) {
   const [access, setAccess] = useState<Access>();
   const [attempt, setAttempt] = useState(0);
   const [prompt, setPrompt] = useState('');
@@ -264,7 +268,17 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
             <p role="status">Checking Your Saved Avatars...</p>
           )
         ) : !access.granted ? (
-          <p>VIP Or An Active Avatar Pass Is Required. Check Your Membership In Profile.</p>
+          <>
+            <AvatarExamples />
+            <MemberLock
+              title="Create Your Own Avatar"
+              free="Every Free Avatar, And Any Portrait You Already Saved, Stays Yours To Use."
+              onLeave={onLeave}
+            >
+              VIP Turns A Photo Or A Few Words Into Your Own Poker Avatar, With Five Slots You Can
+              Reuse. An Active Avatar Pass Works Too.
+            </MemberLock>
+          </>
         ) : discard ? (
           <>
             <p>

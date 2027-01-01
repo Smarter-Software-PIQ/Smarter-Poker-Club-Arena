@@ -95,6 +95,7 @@ export function validateCrashSettlement(
       proof?.roll !== undefined ||
       proof?.crash_cents !== undefined ||
       !integer(value.multiplier_now_cents) ||
+      // server-limit-ok: 1.00x, the multiplier every flight starts from.
       value.multiplier_now_cents < 100 ||
       Number(value.multiplier_now_cents) > Number(value.cap_cents)
     )

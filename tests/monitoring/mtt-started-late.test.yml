@@ -38,7 +38,7 @@
                       },
                     'exp_annotations':
                       {
-                        'summary': '1 MTT(s) dealt their first hand more than 2 minutes after the advertised start',
+                        'summary': '1 MTT(s) started late: a first hand dealt more than 2 minutes after the advertised start, or no hand dealt 4 minutes after it',
                         'description': "One or more MTTs either dealt their first hand more than 120 s\nafter start_time (within the last 15 minutes) or have dealt no hand\n240 s after it. tournaments.started_at equals start_time and will\nnot show this; read the first hand_history.started_at per event.\npoker_mtt_worst_late_start_seconds is the largest lateness.\n",
                         'runbook': 'docs/runbooks/mtt-started-late.md',
                       },
