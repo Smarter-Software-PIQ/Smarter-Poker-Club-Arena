@@ -142,7 +142,7 @@ const morningOnTheLedger = async (bought = true) => {
 const FOUND = '6 for 6.51, 10 for 10.01, 4 for 3.50, 0 for 0';
 
 it('BEFORE: the audit is the one production holds, and that morning was three messages', async () => {
-  expect(db.image(AUDIT)).toBe('8198e5c81218974fdf32bfae7cb084f1');
+  expect(db.image(AUDIT)).toBe('e1489177ada7b57ee793e9dee0073686');
   expect(await morning()).toEqual([[1, 2, 3, 3], FOUND]);
   expect(incidents()).toBe('');
 });
@@ -160,11 +160,11 @@ describe('with the migration', () => {
     } finally {
       other.stop();
     }
-    const now = functionNow('fn_ca_promo_run_scheduled_leak_audit', '20270101184500').text;
+    const now = functionNow('fn_ca_promo_run_scheduled_leak_audit', '20270101185500').text;
     db.sql(
-      `${functionNow('fn_ca_promo_run_scheduled_leak_audit', '20270101164500').text.replace(/^CREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION')};`
+      `${functionNow('fn_ca_promo_run_scheduled_leak_audit', '20270101185000').text.replace(/^CREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION')};`
     );
-    expect(() => db.sql(MIGRATION)).toThrow(/install 20270101164500_promo_recheck/);
+    expect(() => db.sql(MIGRATION)).toThrow(/install 20270101185000_promo_recheck/);
     db.sql(`${now};`);
   }, 60_000);
 
@@ -252,6 +252,20 @@ describe('with the migration', () => {
     db.sql('DELETE FROM public.leaks;');
     audit();
     expect([incidents(), inbox(), bells()]).toEqual(['resolved x1 5.00', 'resolved', 1]);
+    // The agents' alert was closed by hand and the leak still stands: the finding stays open.
+    leak(8, 7, '5 minutes');
+    audit();
+    await hour();
+    db.sql(`UPDATE public.operational_alert_events SET status = 'resolved';`);
+    pass(3 * 3600);
+    audit();
+    expect(incidents()).toContain('open x1 7.00');
+    db.sql('DELETE FROM public.leaks;');
+    audit();
+    expect(incidents()).not.toContain('open');
+    db.sql(
+      "DELETE FROM public.notifications WHERE created_at > now() - interval '5 hours' AND message LIKE '%7.00%';"
+    );
     // It comes back: that is news.
     leak(9, 6, '5 minutes');
     audit();
