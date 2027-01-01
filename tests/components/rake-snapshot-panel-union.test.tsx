@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 /**
  * THE PANEL ON A UNION, WITH NO CLUB UNDERNEATH IT.
@@ -264,7 +264,14 @@ describe('the rake snapshot on a union', () => {
     expect(screen.queryByText(/Rollup Written Hourly/)).not.toBeInTheDocument();
   });
 
-  it('follows carried Data dates and retains other financial pages separate ranges', async () => {
+  it.each([
+    ['December', '2026-12-15T18:00:00Z', true],
+    ['January', '2027-01-15T18:00:00Z', false],
+  ])('follows carried Data dates and keeps its own ranges, in %s', async (_, now, yearIsShut) => {
+    // In December the year reaches back past the oldest day Data keeps; until April
+    // it does not, and Year is rightly open. Both are asked for by date.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    onTestFinished(() => void vi.useRealTimers());
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -294,7 +301,9 @@ describe('the rake snapshot on a union', () => {
       'aria-pressed',
       'true'
     );
-    expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Year' }).disabled).toBe(
+      yearIsShut
+    );
   });
   it('names its headline as the caller says, "Rake / Fee" by default', async () => {
     const report = payload('club', [clubRow(CLUB_A, 'SHARK CLUB')]);
