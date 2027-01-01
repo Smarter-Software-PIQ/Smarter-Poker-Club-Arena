@@ -39,6 +39,7 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
                            '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql',
                            '20270101040852_the_bell_knows_the_member_attention_alerts.sql',
+                           '20270101163044_the_bell_knows_the_empty_club_nudge.sql',
                            # Keeps a club's or a game's notice inside its club. A join notice is
                            # its recipient's own, so every notice and push below is unchanged.
                            '20270101041530_a_club_notification_stays_inside_its_club.sql']
