@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { execFileSync } from 'child_process';
 import { gitFixtureEnvironment } from './helpers/gitFixtureEnvironment';
 
@@ -68,7 +69,7 @@ describe('the git maintenance guard', () => {
           ...['commit', '-q', '--allow-empty', '-m', message]
         );
       const repo = path.join(root, 'repo');
-      git(root, ...make, '-q', `file://${from}`, repo);
+      git(root, ...make, '-q', pathToFileURL(from).href, repo);
       after(repo);
       const log = path.join(root, 'guard.log');
       execFileSync('bash', [`${dir}/git-maintenance-guard.sh`], {

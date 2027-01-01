@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * THE PANEL ON A UNION, WITH NO CLUB UNDERNEATH IT.
@@ -128,7 +128,10 @@ beforeEach(() => {
   rpcMock.mockReset();
   sessionStorage.clear();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the rake snapshot on a union', () => {
   it('shows original BBJ totals and pending billing from the same invoice snapshot', async () => {
@@ -265,10 +268,9 @@ describe('the rake snapshot on a union', () => {
   });
 
   it('follows carried Data dates and retains other financial pages separate ranges', async () => {
-    // Year is refused when it starts before the oldest report day. On January 1 it starts today and
-    // is rightly offered, so this reads a fixed day, not the real calendar (failed 2027-01-01).
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T18:00:00Z') });
-    onTestFinished(() => void vi.useRealTimers());
+    // Year starts on January 1, so whether it reaches past the 90 days kept depends on today. On
+    // January 1, 2027 it did not, the button was rightly enabled, and this failed on every branch.
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-17T20:00:00Z') });
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -301,9 +303,8 @@ describe('the rake snapshot on a union', () => {
     expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
   });
 
-  it("offers Year on New Year's Day, when it reaches back one day", async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T18:00:00Z') });
-    onTestFinished(() => void vi.useRealTimers());
+  it('offers Year early in a year, when all of it is within the days that are kept', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2027-01-02T20:00:00Z') });
     rpcMock.mockImplementation(() => Promise.resolve({ data: null, error: null }));
     render(
       <RakeSnapshotPanel
