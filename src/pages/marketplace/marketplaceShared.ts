@@ -32,7 +32,9 @@ import { leaveForHub } from '../../lib/openExternal';
 import { APP_BASE_URL, IS_NATIVE_BUILD, isNativePlatform } from '../../lib/appBase';
 import { appNavigate } from '../../lib/routerBridge';
 import {
+  VIP_ENTRY_STORAGE_KEY,
   parseVipMenuOffer,
+  readVipSignupEntry,
   UNKNOWN_VIP_MENU_OFFER,
   type VipMenuOffer,
 } from '../../lib/vipMenuOffer';
@@ -2222,10 +2224,31 @@ export async function startCheckout(
   const funnelProduct =
     type === 'subscription' ? String(items[0]?.plan || '') : String(items[0]?.packageId || '');
 
+  const resolveSubscriptionCheckoutEntry = (): string => {
+    try {
+      const fromStorage = readVipSignupEntry(
+        globalThis.sessionStorage?.getItem(VIP_ENTRY_STORAGE_KEY)
+      );
+      if (fromStorage) return fromStorage;
+    } catch {
+      /* sessionStorage unavailable */
+    }
+    try {
+      const fromQuery = readVipSignupEntry(
+        new URLSearchParams(globalThis.location?.search || '').get('entry')
+      );
+      if (fromQuery) return fromQuery;
+    } catch {
+      /* location unavailable */
+    }
+    return 'club_arena_storefront';
+  };
+
   recordMarketplaceCheckoutFunnelEvent('checkout_started', funnelRoute, {
     type,
     product: funnelProduct,
     source: 'club_arena',
+    ...(type === 'subscription' ? { entry: resolveSubscriptionCheckoutEntry() } : {}),
   });
 
   const isMonthlySubscription =
