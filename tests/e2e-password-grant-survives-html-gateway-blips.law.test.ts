@@ -13,11 +13,23 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isHarnessFault } from '../scripts/ci/classify-live-entry-checks.mjs';
-import { fetchPasswordGrantWithRetry } from '../scripts/ci/password-grant-retry.mjs';
+import {
+  createPasswordGrantFetchMjs,
+  fetchPasswordGrantWithRetry,
+} from '../scripts/ci/password-grant-retry.mjs';
+import { createClient } from '@supabase/supabase-js';
 import {
   createPasswordGrantFetch,
   requestPasswordGrantSession,
 } from './e2e/support/passwordGrantSession';
+
+/** Shaped like a session token so the auth library can read its expiry. Built here, signed by nobody. */
+const unsignedToken = () =>
+  [
+    'header',
+    Buffer.from(JSON.stringify({ exp: 9_999_999_999 })).toString('base64url'),
+    'none',
+  ].join('.');
 
 const HTML_502 =
   '<!doctype html><html><head><title>502: Bad gateway</title></head><body>Cloudflare</body></html>';
@@ -140,7 +152,9 @@ describe('E2E password-grant session acquisition survives HTML gateway blips', (
         });
       }) as typeof fetch,
     });
-    const res = await wrappedFetch('https://kuklfnapbkmacvwxktbh.supabase.co/auth/v1/token');
+    const res = await wrappedFetch(
+      'https://kuklfnapbkmacvwxktbh.supabase.co/auth/v1/token?grant_type=password'
+    );
     expect(calls).toBe(3);
     expect(res.status).toBe(502);
     await expect(res.json()).resolves.toMatchObject({
@@ -210,5 +224,102 @@ describe('E2E password-grant session acquisition survives HTML gateway blips', (
     expect(mjsCalls).toBe(3);
     expect(mjsGrant.ok).toBe(true);
     expect(mjsGrant.session.access_token).toBe('mjs-jwt');
+  });
+
+  /* Alert 371597, 2027-01-01. Every request of a Supabase client passes through this fetch. It read
+     the empty body of a successful write as a gateway fault, sent the write five times and then
+     answered 502, and it replayed a sign-out into the session that sign-out had just ended. */
+  describe.each([
+    [
+      'createPasswordGrantFetch',
+      (fetchImpl: typeof fetch) =>
+        createPasswordGrantFetch({ fetchImpl, retryDelaysMs: [1, 1], sleep: async () => {} }),
+    ],
+    [
+      'createPasswordGrantFetchMjs',
+      (fetchImpl: typeof fetch) =>
+        createPasswordGrantFetchMjs({
+          fetchImpl,
+          delaysMs: [1, 1],
+          wait: async () => {},
+        }) as typeof fetch,
+    ],
+  ])('%s sends everything but the sign-in once', (_name, wrap) => {
+    const base = 'https://kuklfnapbkmacvwxktbh.supabase.co';
+    const clientAnswering = (answer: (url: string) => Response) => {
+      const sent: string[] = [];
+      const fetchImpl = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        sent.push(new URL(url).pathname);
+        if (url.includes('grant_type=password'))
+          return Response.json({
+            access_token: unsignedToken(),
+            refresh_token: 'refresh',
+            token_type: 'bearer',
+            expires_in: 3600,
+            user: { id: '11111111-2222-4333-8444-555555555555', aud: 'authenticated' },
+          });
+        return answer(url);
+      }) as typeof fetch;
+      const client = createClient(base, 'sb_publishable_test', {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: wrap(fetchImpl) },
+      });
+      return { client, sent };
+    };
+
+    it.each([200, 201, 204])('a write answered %i with no body succeeded', async (status) => {
+      const { client, sent } = clientAnswering(
+        () => new Response(status === 204 ? null : '', { status })
+      );
+      const { error } = await client.from('preferences').upsert({ user_id: 'u' });
+      expect(error).toBeNull();
+      expect(sent).toEqual(['/rest/v1/preferences']);
+    });
+
+    it('a write that failed is reported as it was answered and never sent again', async () => {
+      const { client, sent } = clientAnswering(() =>
+        Response.json({ code: '57014', message: 'statement timeout' }, { status: 500 })
+      );
+      const { error } = await client.rpc('move_something');
+      expect(error).toMatchObject({ code: '57014', message: 'statement timeout' });
+      expect(sent).toEqual(['/rest/v1/rpc/move_something']);
+    });
+
+    it('a write whose connection dropped is never sent again', async () => {
+      const { client, sent } = clientAnswering(() => {
+        throw new TypeError('fetch failed');
+      });
+      const { error } = await client.from('preferences').insert({ user_id: 'u' });
+      expect(error?.message).toContain('fetch failed');
+      expect(sent).toEqual(['/rest/v1/preferences']);
+    });
+
+    it('a sign-out ends the session once', async () => {
+      let ended = false;
+      const { client, sent } = clientAnswering(() => {
+        if (ended)
+          return Response.json({ error_code: 'session_not_found', msg: 'gone' }, { status: 403 });
+        ended = true;
+        return new Response(null, { status: 204 });
+      });
+      await client.auth.signInWithPassword({ email: 'a@example.invalid', password: 'secret' });
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      expect(error).toBeNull();
+      expect(sent).toEqual(['/auth/v1/token', '/auth/v1/logout']);
+    });
+  });
+
+  it('a named time limit still covers every request', async () => {
+    const wrapped = createPasswordGrantFetch({
+      requestTimeoutMs: 5,
+      fetchImpl: ((_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+        )) as typeof fetch,
+    });
+    await expect(wrapped('https://x.supabase.co/rest/v1/tables')).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
   });
 });

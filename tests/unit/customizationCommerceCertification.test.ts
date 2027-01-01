@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 
+import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -210,20 +211,39 @@ describe('customization commerce certification', () => {
     expect(withCauses('Opaque.', ['a plain string'])).toContain('a plain string');
   });
 
-  it('carries the causes on both certification specs, not only the combined branch', () => {
-    for (const path of [
-      'tests/e2e/production-customization-commerce.spec.ts',
-      'tests/e2e/production-customization-realtime.spec.ts',
-    ]) {
-      const body = source(path);
-      const titles = [...body.matchAll(/new AggregateError\(([\s\S]{0,400}?)\n\s*\);/g)];
-      expect(titles.length, `${path} no longer throws an AggregateError`).toBeGreaterThan(0);
-      for (const [block] of titles) {
-        expect(block, `${path} throws an AggregateError whose title drops its causes`).toContain(
-          'withCauses('
-        );
-      }
+  /*
+   * EVERY LIVE CHECK, NOT TWO OF THEM (2027-01-01, alert 371597). The rule named
+   * two files, so eight errors in six others still printed only their title. Run
+   * 53123178513 said "Published club-news proof or isolated cleanup failed." and
+   * its cause could only be guessed.
+   */
+  it('names the causes of every AggregateError a live check can throw', () => {
+    const silent: string[] = [];
+    let thrown = 0;
+    const entries = readdirSync(resolve(root, 'tests/e2e'), {
+      recursive: true,
+      withFileTypes: true,
+    });
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
+      const path = relative(root, resolve(entry.parentPath, entry.name));
+      const file = ts.createSourceFile(path, source(path), ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node): void => {
+        if (ts.isNewExpression(node) && node.expression.getText() === 'AggregateError') {
+          thrown += 1;
+          const title = node.arguments?.[1]?.getText() ?? '';
+          // One live check joins its errors into the title by hand; that names them too.
+          if (!/^withCauses\(|\.map\(/.test(title))
+            silent.push(
+              `${path}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${title}`
+            );
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
     }
+    expect(thrown).toBeGreaterThan(10);
+    expect(silent, 'An AggregateError prints only its title: wrap it in withCauses()').toEqual([]);
   });
 
   it('runs the isolated certification after every successful production publish', () => {

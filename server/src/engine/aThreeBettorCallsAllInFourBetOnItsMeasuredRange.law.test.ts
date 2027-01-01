@@ -50,6 +50,7 @@ import {
   allInFourBetMeasuredRange,
   allInFourBetOpenerRange,
   threeBettorAllInFourBetPrice,
+  threeBettorStandsAsideNearTheMoney,
 } from './HorseHoldemTournamentThreeBettorAllInFourBet.js';
 import table from './HorseHoldemTournamentAllInFourBetRange.json' with { type: 'json' };
 import type { Card, SeatPlayer } from '../types.js';
@@ -414,6 +415,43 @@ describe('the decision', () => {
     const sat = spot('JdJc', 32);
     Object.assign(sat.gs.tournament as unknown as Record<string, unknown>, { satellite: true });
     same(sat);
+  });
+
+  it('near the money, at a final table and where the stage cannot be read it stands aside; far from it, and where one place is paid, it calls', () => {
+    const staged = (stage: Record<string, unknown>): Spot => {
+      const s = spot('JdJc', 32);
+      Object.assign(s.gs.tournament as unknown as Record<string, unknown>, stage);
+      return s;
+    };
+    for (const stage of [
+      { playersLeft: 13, spotsPaid: 9 },
+      { playersLeft: 14, spotsPaid: 9 },
+      { playersLeft: 9, spotsPaid: 9 },
+      { inMoney: true },
+      { nearBubble: true },
+      { handForHand: true },
+      { finalTable: true },
+      { spotsPaid: undefined },
+      { playersLeft: undefined },
+    ])
+      same(staged(stage));
+    for (const stage of [
+      { playersLeft: 15, spotsPaid: 9 },
+      { playersLeft: 6, spotsPaid: 1 },
+    ])
+      for (const r of all(staged(stage), true)) expect(calls(r.action)).toBe(true);
+    // the predicate itself, at its edges
+    const at = (playersLeft: number, spotsPaid: number) =>
+      threeBettorStandsAsideNearTheMoney({ playersLeft, spotsPaid });
+    expect([at(151, 100), at(150, 100), at(4, 2), at(3, 2), at(3, 1)]).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(threeBettorStandsAsideNearTheMoney(undefined)).toBe(true);
+    expect(threeBettorStandsAsideNearTheMoney({ playersLeft: NaN, spotsPaid: 9 })).toBe(true);
   });
 
   it('off, absent and a truthy non-boolean are the same decision on every spot of this law', () => {

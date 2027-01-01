@@ -340,3 +340,30 @@ Ruling 21 stands: a budget shared between players refuses nobody.
 ## Monthly reward plans from measured issuance (2026-12-23; docs/changelog/2026-12-23-a-reward-budget-line-shows-what-was-spent.md)
 
 `diamond_reward_budgets.spent_diamonds` is now `issued_before_ledger`: the figure from before the append-only ledger, never the spending. The spending is `fn_ca_diamond_engine_spent`. The December and January plans are set from what the engines issued in October, November and December. Ruling 21 is unchanged: a line over its plan reports and refuses nobody.
+
+## Ruling 27 (decided by Claude on Dan's delegation, 2026-12-31): chips follow the Diamonds that paid for them (migration 20270101034500; docs/changelog/2027-01-01-chips-follow-the-diamonds-that-paid-for-them.md)
+
+Dan, 2026-12-31: "Yes diamons purchased should deliver regular unrestricted chips. but diamonds received in a $1 vip or vip renewal are restricted". Asked about a spin that mixes the two: "thats on you to decide... you need to figure out exactly how you want to track and what counts and what doesn't and finalize a system".
+
+**This replaces the rule of 2026-12-30** (migration 20261230201000), under which the larger share decided the whole prize. That rule let 501 purchased Diamonds turn 499 reward ones into regular chips, and turned 500 purchased ones into promo chips at an even split.
+
+1. **Two kinds.** PURCHASED is every Diamond in a pack paid for by card, its bonus included. REWARD is every other Diamond: VIP months and renewals, missions, logins, referrals, surveys, gifts received, Diamonds won, the first purchase reward and staff credits. What nothing proves is REWARD.
+2. **One record.** `diamond_purchase_lots` is the only proof of PURCHASED. REWARD is the balance less what is left in the lots. Only `settle_diamond_card_purchase_atomic` writes a lot, and `fn_ca_purchased_diamonds` is the one answer to how much is left. A lot never counts Diamonds the wallet no longer holds.
+3. **Order.** PURCHASED is spent first, oldest pack first (ruling 1). A conversion and a gift spend REWARD only.
+4. **A chip prize is split.** It is regular in the share PURCHASED paid and promo (4x play-through) in the rest, for the spin and for any game it won. The promo part is rounded up to the cent once, over the whole prize or the whole game. Welcome and daily spins pay promo. The promo part is recorded whichever bank paid the prize.
+5. **Won and given Diamonds are REWARD**, whatever paid for the spin.
+6. **A conversion (Earn Diamonds to chips)** pays promo and spends REWARD only. When REWARD does not cover it, it is refused and nothing is taken.
+7. **A returned entry goes back as what it was.** Its purchased Diamonds return to the packs they came from, once, and never more than it took. A part refund returns them in the share they paid. When nothing links a refund to its entry, it is REWARD. This holds for a stake, a shop or merchandise order, club and union Diamond Costs, and a seat in the Diamond arena. Diamonds of a pack in dispute pay as REWARD and still return to their pack, so a dispute won later finds them there.
+8. **A card refund or dispute** works as before. When it takes Diamonds that another pack still counts, that pack counts fewer, and `diamond_lot_covers` remembers who paid: another pack, REWARD, or a debt. When the refunded pack's own Diamonds come home, they belong to whoever paid. Its alert counts the regular part of every spin purchased Diamonds helped to pay for.
+9. **Every chip prize says what it is.** `diamond_chip_prize_splits` holds the prize, the regular part, the promo part and the Diamonds of each kind. The player reads the split before the spin and on the result.
+10. **A promise made before this ruling is kept.** A spin won earlier and told that its prizes are regular chips pays regular chips in every game it still has to play.
+
+**Open: an ordinary player can reach the mint.** Club creation is open to everyone (`create_club` is on at 100%), `fn_create_club_atomic` makes the player its owner, and `fn_cashier_mint_scope` answers `club` for the owner, co-owner or admin of any club that is in no union. `fn_mint_chips_from_diamonds` then turns any Diamonds, VIP months included, into regular chips in that club's own bank at 100 to 1. Those chips stay in that club: `fn_enforce_club_enters_union_empty` refuses a club that still holds chips, so they never reach a union's games. It had been used 0 times on 2026-12-31.
+
+**Open: two doors outside this ruling take Diamonds without asking the packs.** `fn_offerwall_settle` (a partner's reversal, World Hub) and `fn_ca_burn` (an expired lifetime month, a staff correction) lower the wallet themselves. When they take more than the player's reward Diamonds, a pack counts Diamonds that are gone until the next credit through `add_diamonds_to_balance`. A credit written another way in between would read as purchased. 0 reversals had happened on 2026-12-31. Each needs one line after its wallet update: `PERFORM public.fn_ca_clip_purchase_lots(<the player>)`.
+
+**A bridge that ends by itself.** Until 2027-01-15, a page that was open at the change is given half the true purchased figure on a mixed spin, because the sentence it prints would otherwise promise too much. The date is in the function, so no later release has to remember it. The follow-up "remove the old page figure from `fn_ca_my_diamond_spin_funding_preview`" then deletes the words.
+
+## Ruling 12 built: KingFish has no send limit (Dan, 2027-01-01; migration 20270101075014; docs/changelog/2027-01-01-kingfish-has-no-diamond-send-limit.md)
+
+Dan, verbatim: "do not put any limits on the amount of diamonds KingFish can send, 2-5k a day is for EVERYONE ELSE! not my account EVER!" The owner's table of ruling 12 is `smarter_private.diamond_send_limit_exemptions`; KingFish is its one row. Everyone else keeps the limits.

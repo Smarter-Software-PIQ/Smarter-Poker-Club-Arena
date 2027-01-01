@@ -71,7 +71,7 @@ export async function searchClubs(query: string): Promise<Club[]> {
   const { data, error } = await supabase
     .from('clubs')
     .select(
-      'id, club_id, name, slug, description, avatar_url, logo_url, banner_url, color_theme, member_count, online_count, table_count, is_public, requires_approval, gps_restricted, owner_id, union_id, settings, created_at, updated_at, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
+      'id, club_id, name, slug, description, avatar_url, logo_url, banner_url, color_theme, member_count, online_count, table_count, is_public, requires_approval, gps_restricted, owner_id, union_id, created_at, updated_at, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
     )
     /* `%` and `_` are ilike WILDCARDS. Interpolated raw, a search for "100%"
        matched every club and "a_b" matched "axb". The escaper is already in
@@ -112,7 +112,7 @@ export async function getClub(identifier: string): Promise<Club | null> {
   const { data, error } = await supabase
     .from('clubs')
     .select(
-      'id, club_id, name, slug, description, avatar_url, logo_url, banner_url, color_theme, member_count, online_count, table_count, is_public, requires_approval, gps_restricted, owner_id, union_id, settings, created_at, updated_at, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
+      'id, club_id, name, slug, description, avatar_url, logo_url, banner_url, color_theme, member_count, online_count, table_count, is_public, requires_approval, gps_restricted, owner_id, union_id, created_at, updated_at, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
     )
     .eq('id', clubUUID)
     .maybeSingle();
@@ -731,6 +731,7 @@ export async function leaveClub(clubId: string): Promise<void> {
       !/^(0|[1-9]\d*)\.\d{2}$/.test(row.amount) ||
       !Number.isFinite(amount) ||
       amount <= 0 ||
+      // server-limit-ok: past this a chip amount is no longer exact to the cent.
       amount > 1e9 ||
       amount.toFixed(2) !== row.amount
     ) {
@@ -883,7 +884,7 @@ async function _getUserMembershipsUncached(
         .select(
           `
       club_id, user_id, role, status, tier, chip_balance, credit_used, diamonds, trust_score, rank_level, sessions_played, orange_ball_status, joined_at, agent_id, hands_played, chips_won, chips_lost, total_rake_paid,
-      club:clubs(id, asset, is_platform, club_id, name, slug, description, avatar_url, logo_url, card_image_url, banner_url, color_theme, member_count, table_count, is_public, is_union, requires_approval, owner_id, union_id, lifecycle_status, retired_at, settings, created_at, updated_at, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next)
+      club:clubs(id, asset, is_platform, club_id, name, slug, description, avatar_url, logo_url, card_image_url, banner_url, color_theme, member_count, table_count, is_public, is_union, requires_approval, owner_id, union_id, lifecycle_status, retired_at, created_at, updated_at, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next)
     `
         )
         .eq('user_id', userId)
@@ -1053,7 +1054,9 @@ export async function getClubLeaderboard(
 export async function retireClub(
   clubId: string,
   confirmedName: string,
-  reason?: string
+  reason?: string,
+  /** A club that has played closes through its own door, which retires its own chips. */
+  hasPlayed = false
 ): Promise<void> {
   const { data: user } = await getAuthUser();
   if (!user.user) throw new Error('Authentication required');
@@ -1064,11 +1067,14 @@ export async function retireClub(
 
   /* The preview is guidance. The RPC re-authorizes the current owner and
      repeats every check under locks before changing lifecycle state. */
-  const { data, error } = await supabase.rpc('fn_retire_settled_club', {
+  const args = {
     p_club_id: resolvedId,
     p_confirm_name: confirmedName,
     p_reason: reason ?? null,
-  });
+  };
+  const { data, error } = hasPlayed
+    ? await supabase.rpc('fn_close_played_club', args)
+    : await supabase.rpc('fn_retire_settled_club', args);
   if (error) {
     reportError(error, 'ClubsService.Retire_club_failed');
     throw error;
@@ -1092,6 +1098,10 @@ export async function retireClub(
     console.warn('[ClubsService] retireClub: bus emit failed (non-critical):', e);
   }
 }
+
+/** Close a club outside every union that has been played in: its own chips go with it. */
+export const closePlayedClub = (clubId: string, confirmedName: string): Promise<void> =>
+  retireClub(clubId, confirmedName, undefined, true);
 
 /** @deprecated Use retireClub; owner-facing hard deletion no longer exists. */
 export const deleteClub = retireClub;
@@ -1172,7 +1182,7 @@ export async function updateClub(clubId: string, updates: Record<string, any>): 
     .update(sanitizedUpdates)
     .eq('id', resolvedId)
     .select(
-      'id, name, description, owner_id, created_at, is_union, club_id, avatar_url, is_public, requires_approval, gps_restricted, settings, updated_at, union_id, color_theme, slug, online_count, game_types, member_count, table_count, code, rake_percent, rake_cap_bb, max_tables, max_members, status, logo_url, banner_url, game_variants, settlement_locked, settlement_locked_until, auto_settlement_enabled, auto_settlement_day, auto_settlement_hour, bbj_enabled, player_level, hierarchy_level, level, player_threshold_current, player_threshold_next, hierarchy_units, hierarchy_units_rounded_up, hierarchy_threshold_current, hierarchy_threshold_next, tags, average_rating, game_type, settlement_lock_until, card_image_url, active_players, default_rake_percent, rake_cap, min_buyin_bb, max_buyin_bb, allow_straddle, allow_run_it_twice, allow_rabbit_hunt, logo, is_private, min_buy_in, max_buy_in, default_game_type, allow_insurance, auto_approve_agents, auto_settlement, active_tables, admin_count, super_agent_count, agent_count, bbj_rake_enabled, spins_enabled, ticker_enabled, guarantee_enforcement_enabled, tagline, opening_checklist_started_at, lobby_message, lobby_message_updated_at, message_revision, lifecycle_status, retired_at, retired_by, retirement_reason, asset, is_platform'
+      'id, name, description, owner_id, created_at, is_union, club_id, avatar_url, is_public, requires_approval, gps_restricted, updated_at, union_id, color_theme, slug, online_count, game_types, member_count, table_count, code, rake_percent, rake_cap_bb, max_tables, max_members, status, logo_url, banner_url, game_variants, settlement_locked, settlement_locked_until, auto_settlement_enabled, auto_settlement_day, auto_settlement_hour, bbj_enabled, player_level, hierarchy_level, level, player_threshold_current, player_threshold_next, hierarchy_units, hierarchy_units_rounded_up, hierarchy_threshold_current, hierarchy_threshold_next, tags, average_rating, game_type, settlement_lock_until, card_image_url, active_players, default_rake_percent, rake_cap, min_buyin_bb, max_buyin_bb, allow_straddle, allow_run_it_twice, allow_rabbit_hunt, logo, is_private, min_buy_in, max_buy_in, default_game_type, allow_insurance, auto_approve_agents, auto_settlement, active_tables, admin_count, super_agent_count, agent_count, bbj_rake_enabled, spins_enabled, ticker_enabled, guarantee_enforcement_enabled, tagline, opening_checklist_started_at, lifecycle_status, retired_at, retired_by, retirement_reason, asset, is_platform'
     )
     .maybeSingle();
 
@@ -1441,6 +1451,7 @@ export const ClubsService = {
   redeemStoredInviteCode,
   leave: leaveClub,
   retire: retireClub,
+  closePlayed: closePlayedClub,
   delete: deleteClub,
   getUserMemberships,
   getMembers: getClubMembers,

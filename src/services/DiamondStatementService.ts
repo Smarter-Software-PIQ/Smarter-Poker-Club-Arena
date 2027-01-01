@@ -72,7 +72,6 @@ export async function loadDiamondStatements(
     result.profit_burn_bps < 0 ||
     result.profit_burn_bps > 10000 ||
     !Array.isArray(result.days) ||
-    result.days.length > 31 ||
     (result.next_before_day !== null && !day(result.next_before_day))
   )
     bad();

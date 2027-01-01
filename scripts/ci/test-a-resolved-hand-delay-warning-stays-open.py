@@ -173,6 +173,9 @@ try:
     run('TRUNCATE operational_alert_events, financial_alerts, operational_source_intake.snapshots CASCADE')
     run(migration('*_an_intended_wait_is_not_left_unread'))
     check('the second probe leaves nothing', run('SELECT count(*) FROM operational_alert_events'), '0')
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        run(Path(os.environ['PLAY_BODY']).read_text())
     check('AFTER: it closes', resolved('fn_ca_hand_gap_watch', INTENDED)[1], 'resolved/informational')
     check('a critical one still waits for an agent', resolved('fn_ca_hand_gap_watch', INTENDED, 'critical')[1], 'resolved/new')
     check('a real delay still waits for an agent', resolved('fn_ca_hand_gap_watch', CLEAR)[1], 'resolved/new')

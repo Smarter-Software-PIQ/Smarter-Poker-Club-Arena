@@ -47,6 +47,8 @@ import {
 } from './standalone-club-case.mjs';
 import { settleStandaloneCashOuts } from './standalone-club-owner-case.mjs';
 import { clearPrizes } from './standalone-club-prize-case.mjs';
+import { putRolesBack } from './standalone-club-roles-case.mjs';
+import { clientReads } from './standalone-club-isolation-case.mjs';
 import {
   clubReading,
   emptyStandingClub,
@@ -1049,6 +1051,11 @@ async function main() {
           }),
         clearPrizes: (note) =>
           clearPrizes({ svc, rpc, note, clubId: S.clubId, players: roles.map((role) => P[role]) }),
+        putRolesBack: (note) =>
+          putRolesBack({
+            svc, rpc, note, clubId: S.clubId, owner: P.owner,
+            players: roles.map((role) => P[role]),
+          }),
       };
       // Whatever a run that died left behind is put away before this one starts.
       const left = [];
@@ -1141,9 +1148,30 @@ async function main() {
     }
     if (standalone) {
       ({ unknown } = await runStandaloneClubCase({
-        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop, svc, svcRpc, rpc, engine,
+        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop,
+        // The owner of the club each run opens and closes: kept, like the others.
+        closer: async () => {
+          writeFileSync(join(scratch, 'env-closer'), '');
+          const account = await standingAccount({
+            svc,
+            role: 'Closer',
+            create: (standing) =>
+              createProductionE2EAccount({ environment: envFor('closer'), standing }),
+          });
+          return sessionFor(account.email);
+        },
+        svc, svcRpc, rpc, engine,
         sleep, step, origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
         ownerApi: ownerApi({ SUPA, ANON, fetchImpl: deadlineFetch() }), publicBase: SUPA,
+        request: clientReads({ SUPA, ANON, fetchImpl: deadlineFetch() }),
+        removePictures: async (names) => {
+          const r = await deadlineFetch()(`${SUPA}/storage/v1/object/club-assets`, {
+            method: 'DELETE',
+            headers: { apikey: SR, Authorization: `Bearer ${SR}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prefixes: names }),
+          });
+          step('screens: the pictures of that club were removed from storage', r.ok, r.status);
+        },
       }));
       return;
     }

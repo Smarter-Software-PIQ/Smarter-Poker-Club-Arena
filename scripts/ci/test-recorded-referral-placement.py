@@ -37,7 +37,11 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261224042900_primetime_phase7_push_outbox_indexes.sql',
                            '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql',
                            '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
-                           '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql']
+                           '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql',
+                           '20270101040852_the_bell_knows_the_member_attention_alerts.sql',
+                           # Keeps a club's or a game's notice inside its club. A join notice is
+                           # its recipient's own, so every notice and push below is unchanged.
+                           '20270101041530_a_club_notification_stays_inside_its_club.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -57,6 +61,10 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql',
     '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql',
     '20261229173000_free_signup_bonus_zero_human_auto_deny.sql',
+    # 2026-12-31: a Facebook signup with no confirmed email proves it before the free 25.
+    '20261231234220_facebook_signups_prove_their_email_before_free_chips.sql',
+    # 2027-01-01: the free 25 window is read from one place and ends February 1.
+    '20270101154551_the_free_signup_chips_window_has_one_source.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -141,10 +149,10 @@ def check(name, ok, detail=''):
     print(f'PASS: {name}')
 
 
-def body(file, name):
+def body(file, name, schema='public'):
     """The CREATE FUNCTION statement for `name` exactly as the migration holds it."""
     sql = (MIG / file).read_text()
-    start = re.search(r'CREATE OR REPLACE FUNCTION public\.' + name + r'\(', sql)
+    start = re.search(r'CREATE OR REPLACE FUNCTION ' + schema + r'\.' + name + r'\(', sql)
     if not start:
         raise SystemExit(f'{file} no longer defines {name}')
     tag = re.compile(r'AS (\$\w*\$)').search(sql, start.start())
@@ -728,6 +736,22 @@ try:
             # otherwise outside this chain, so run its own map step, byte for byte.
             step = (MIG / '20261223210607_owner_push_alert_on_four_verified_referrals.sql').read_text()
             q('DO $edit_pref_key$' + step.split('DO $edit_pref_key$', 1)[1].split('END $edit_pref_key$;', 1)[0] + 'END $edit_pref_key$;')
+        if successor == '20270101041530_a_club_notification_stays_inside_its_club.sql':
+            # Production's guard has learnt the join receipts since, which this chain
+            # does not write. So its helpers run byte for byte, and its question is put
+            # in the guard this chain has: the same text, in front of the same row.
+            q((ROOT / 'scripts/ci/fixtures/messenger-notification/club-notice.sql').read_text())
+            sql = (MIG / successor).read_text()
+            q(sql[sql.index('CREATE OR REPLACE FUNCTION smarter_private.notification_audience('):
+                  sql.index('CREATE OR REPLACE FUNCTION public.fn_notification_delivery_guard()')])
+            question = sql[sql.index('  IF NOT smarter_private.club_notice_may_reach(NEW.type'):]
+            question = question[:question.index('END IF;') + len('END IF;')]
+            guard = q("SELECT pg_get_functiondef('public.fn_notification_delivery_guard()'::regprocedure)")
+            check('the guard of this chain takes the question once', guard.count('\nBEGIN\n') == 1)
+            q(guard.replace('\nBEGIN\n', '\nBEGIN\n' + question + '\n') + ';')
+            # A join notice reads no game; the later steps bring their own tables.
+            q('DROP TABLE public.tournaments, public.tables, public.tournament_players, public.table_seats')
+            continue
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}')") == FRIEND)
@@ -1493,6 +1517,31 @@ try:
             CREATE OR REPLACE FUNCTION public.fn_get_or_create_conversation(uuid, uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('conversation_id', gen_random_uuid())$$;
             CREATE OR REPLACE FUNCTION public.fn_send_message_once(uuid, uuid, uuid, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":true}'::jsonb$$;
             """)
+        if successor == '20261231234220_facebook_signups_prove_their_email_before_free_chips.sql':
+            # It replaces the owed list 20261231183500 left behind; that file is
+            # otherwise outside this chain.
+            q("CREATE TABLE IF NOT EXISTS smarter_private.sp_real_humans(id uuid PRIMARY KEY); "
+              "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_verified boolean; "
+              "CREATE TABLE IF NOT EXISTS public.low_chip_notices(user_id uuid, stage text);")
+            q(body('20261231183500_owed_signup_chips_excludes_ticket35_and_signup_reliability.sql', 'owed_signup_chips', 'smarter_private'))
+        if successor == '20270101154551_the_free_signup_chips_window_has_one_source.sql':
+            # It pins seventeen live bodies. This chain wrote the signup doors itself;
+            # the boards, messages and reconcilers it never built come from production.
+            live = (ROOT / 'tests/fixtures/free-signup-window-20261226/before.sql').read_text()
+            q("CREATE TABLE IF NOT EXISTS public.arena_onboarding_deliveries(user_id uuid, kind text, variant text, status text, reason text, message_id uuid, "
+              "created_at timestamptz, due_at timestamptz, decided_at timestamptz, attempts integer DEFAULT 0); "
+              "CREATE TABLE IF NOT EXISTS public.arena_onboarding_preferences(user_id uuid, reminders_enabled boolean, timezone text); "
+              "ALTER TABLE public.notification_preferences ADD COLUMN IF NOT EXISTS mute_all boolean, ADD COLUMN IF NOT EXISTS social_alerts boolean, "
+              "ADD COLUMN IF NOT EXISTS marketing_enabled boolean, ADD COLUMN IF NOT EXISTS push_enabled boolean, ADD COLUMN IF NOT EXISTS quiet_hours_tz text, "
+              "ADD COLUMN IF NOT EXISTS quiet_hours_start integer, ADD COLUMN IF NOT EXISTS quiet_hours_end integer; "
+              "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS alias text, ADD COLUMN IF NOT EXISTS last_seen timestamptz; "
+              "ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz, ADD COLUMN IF NOT EXISTS banned_until timestamptz, ADD COLUMN IF NOT EXISTS last_sign_in_at timestamptz;")
+            pins_now = dict(re.findall(r'^-- @replaces-md5: ([\w.]+)\(.*\)=([0-9a-f]{32})$', (MIG / successor).read_text(), re.M))
+            for text, name in re.findall(r'(CREATE OR REPLACE FUNCTION ([\w.]+)\(.*?\n\$function\$;)', live, re.S):
+                installed = q(f"SELECT md5(pg_get_functiondef(to_regproc('{name}')))")
+                # A pinned body is production's; any other is only added where missing.
+                if installed != pins_now.get(name, installed or 'missing'):
+                    q('SET check_function_bodies = off;' + text)
         q((MIG / successor).read_text())
 
     def awarded(u):
@@ -1531,6 +1580,18 @@ try:
           and not dec_alt_res.get('success')
           and dec_alt_res.get('status') == 'review_denied'
           and awarded(dec_alt) == '0', (alt_reason, dec_alt_res))
+    # 2026-12-31 (Dan): a Facebook signup that skipped its email proves phone AND email first.
+    fb = player('dec-facebook-no-email', AGENT, verified=True)
+    q(f"UPDATE profiles SET created_at='2026-12-31 18:00:00+00', email_verified=false WHERE id='{fb}'; "
+      f"UPDATE auth.users SET email=NULL, email_confirmed_at=NULL, raw_app_meta_data='{{\"provider\":\"facebook\"}}' WHERE id='{fb}'; "
+      f"INSERT INTO public.anti_cheat_device_sightings(user_id, device_id, ip) VALUES ('{fb}', '22222222-2222-4222-8222-222222222222', '203.0.113.20')")
+    held = json.loads(q(f"SELECT fn_ca_signup_bonus('{fb}')"))
+    check('a Facebook signup with a verified phone and no confirmed email is not paid the free 25',
+          not held.get('success') and held.get('status') == 'email_not_verified' and awarded(fb) == '0', held)
+    q(f"UPDATE auth.users SET email='fb-proven@x.test', email_confirmed_at=now() WHERE id='{fb}'; "
+      f"UPDATE profiles SET email_verified=true WHERE id='{fb}'")
+    proven = json.loads(q(f"SELECT fn_ca_signup_bonus('{fb}')"))
+    check('the same Facebook signup is paid once its email is confirmed', proven.get('success') and awarded(fb) == '1', proven)
     dec_vip = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{dec_p}','sub_decvip1','in_decvip1',100,now())"))
     check('a Dec 23-31 signup who also buys 1 USD VIP receives another 25 chips',
           dec_vip.get('status') == 'qualified' and dec_vip.get('chips_status') == 'granted'
