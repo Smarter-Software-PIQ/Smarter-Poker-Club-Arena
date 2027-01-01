@@ -311,3 +311,7 @@ Leave the queue on only with section 6's switch on as well (`MAIN_MERGE_QUEUE` =
 - **The hold is in the writer, not in GitHub.** A `merge_queue` rule removed by hand in the settings is not held by anything (section 7.4). Only a re-run of the whole run clears a light head; `gh run rerun --failed` does not run "What changed" again.
 - **Commit messages of group commits** keep the pull request's title and the "(#number)" suffix (observed on the three Stage A group commits, 2027-01-01).
 - **A rehearsal on a queue that is not main's can leave listener runs on main** (section 7.2, step 3). The nine of 2027-01-01 stay in the run history; nothing deleted them.
+
+## January 1, 2027: Two Green Pull Requests Broke Main
+
+#15662 and #15723 merged one minute apart. Each was green alone. Together they failed a law about a job's name, and client pull requests that ran it were red from 11:23 AM to 12:14 PM Central, when #15740 repaired it. This is the fault a merge queue prevents. It stays off while about one finished full run in four fails, because each failure would hold everybody behind it. Measure again before you turn it on. Where the machines go: `docs/ops/where-the-test-machines-go.md`.
