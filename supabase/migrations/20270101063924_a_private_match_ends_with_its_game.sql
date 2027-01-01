@@ -69,6 +69,8 @@ BEGIN
   RETURN NULL;
 END
 $function$;
+-- As before: only the trigger runs it.
+REVOKE ALL ON FUNCTION public.fn_tournament_record_conclusion() FROM PUBLIC, anon, authenticated, service_role;
 
 DO $post$
 BEGIN
