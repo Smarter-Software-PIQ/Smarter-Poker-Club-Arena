@@ -4,25 +4,26 @@
  * file. Installs the real migration on a scratch PostgreSQL.
  */
 import { spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { postgresBin } from '../helpers/postgresBin';
+import {
+  scratchPostgresListenOptions,
+  scratchPostgresSocket,
+  showServerLogWhenStartFails,
+} from '../helpers/scratchPostgres';
 
-const bin = [
-  process.env.PG_BIN,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/opt/homebrew/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-  '/usr/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
+const bin = postgresBin();
 const migration = readdirSync('supabase/migrations').find((file) =>
   file.endsWith('_a_club_page_follows_its_club_picture.sql')
 )!;
 const env = { ...process.env, LC_ALL: 'C', LANG: 'C' };
-for (const key of Object.keys(env)) if (key.startsWith('PG') && key !== 'PG_BIN') delete env[key];
+for (const key of Object.keys(env)) if (key.startsWith('PG')) delete env[key];
+// PostgreSQL refuses to run as root, so there it runs as its own account.
+const as =
+  process.getuid?.() === 0
+    ? { uid: Number(execFileSync('id', ['-u', 'postgres'], { encoding: 'utf8' })) }
+    : {};
 
 let scratch = '';
 const sql = (input: string) => {
@@ -40,23 +41,13 @@ const OWNER = '00000000-0000-4000-8000-000000000001';
 
 describe.skipIf(!bin)("a club page follows its club's picture", () => {
   beforeAll(() => {
-    scratch = mkdtempSync(join(tmpdir(), 'cp-'));
-    execFileSync(`${bin}/initdb`, ['-D', `${scratch}/d`, '-U', 'postgres', '--auth=trust'], {
-      env,
-    });
-    execFileSync(
-      `${bin}/pg_ctl`,
-      [
-        '-D',
-        `${scratch}/d`,
-        '-l',
-        `${scratch}/log`,
-        '-w',
-        '-o',
-        `-k ${scratch} -c listen_addresses=''`,
-        'start',
-      ],
-      { env, stdio: 'ignore' }
+    scratch = scratchPostgresSocket();
+    const run = { env, cwd: scratch, stdio: 'ignore' as const, ...as };
+    const data = ['-D', `${scratch}/d`];
+    execFileSync(`${bin}/initdb`, [...data, '-U', 'postgres', '--auth=trust'], run);
+    const start = ['-l', `${scratch}/log`, '-w', '-o', scratchPostgresListenOptions(scratch)];
+    showServerLogWhenStartFails(`${scratch}/log`, () =>
+      execFileSync(`${bin}/pg_ctl`, [...data, ...start, 'start'], run)
     );
     sql(`
       CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -71,7 +62,11 @@ describe.skipIf(!bin)("a club page follows its club's picture", () => {
   }, 60_000);
   afterAll(() => {
     if (!scratch) return;
-    spawnSync(`${bin}/pg_ctl`, ['-D', `${scratch}/d`, '-m', 'immediate', 'stop'], { env });
+    spawnSync(`${bin}/pg_ctl`, ['-D', `${scratch}/d`, '-m', 'immediate', 'stop'], {
+      env,
+      cwd: scratch,
+      ...as,
+    });
     rmSync(scratch, { recursive: true, force: true });
   });
 
