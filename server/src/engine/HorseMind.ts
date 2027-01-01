@@ -93,6 +93,11 @@ import {
 } from './opponentRecord/OpponentRecordDecision.js';
 import { OPPONENT_RECORD_CONSTANTS } from './opponentRecord/OpponentRecordConstants.js';
 import {
+  evaluateSoftTendencyRareSpotFromSources,
+  type SoftTendencyRareSpotRead,
+  type SoftTendencyRareStat,
+} from './opponentRecord/HorseOpponentSoftTendencyPrior.js';
+import {
   SHARED_RECORD_DRIFT,
   sharedLevelFromCounts,
   sharedLevelFromRecord,
@@ -608,6 +613,13 @@ export interface DecisionReadOptions {
    *  three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) when
    *  under the raw session/short-memory floor. Only an explicit true engages; absent, every read is what it was. */
   opponentPreflopReadsStartFromHisSharedRecord?: boolean;
+  /** CROSS-STAT EMPIRICAL BAYES SOFT TENDENCY-CLUSTER PRIOR (2027-01-01, HorseDecideOpts.
+   *  opponentRecordSoftTendencyPriorShiftsRareSpots, default off): computes continuous soft responsibility weights
+   *  across 5 human-only tendency archetypes from fast public stats (vpip, pfr, rfi, betCheckedTo) in {opponentRecord}
+   *  and current-session ExploitCounters to shift ONLY the starting prior on thin rare spots (threeBet, foldTo3Bet,
+   *  foldToBet, riverCall), bounded <= 0.42, asymmetrically damped 0.5x on the exploitable side, and washing out
+   *  smoothly to 100% individualized memory as n_ind grows. Only an explicit true engages. */
+  opponentRecordSoftTendencyPriorShiftsRareSpots?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -3700,6 +3712,65 @@ export class HorseMind {
     noteFire('opponent_preflop_reads_shared_record_seen');
     this.preflopSharedReadActedInDecision = true;
   }
+  /** opponentRecordSoftTendencyPriorShiftsRareSpots: set where the soft tendency-cluster prior shifted a thin
+   *  rare-spot read of the decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (opponent_soft_tendency_prior_rare_spot_decided). Cleared on read and on reset. */
+  private static softTendencyPriorActedInDecision = false;
+  static takeSoftTendencyPriorActed(): boolean {
+    const v = this.softTendencyPriorActedInDecision;
+    this.softTendencyPriorActedInDecision = false;
+    return v;
+  }
+  private static noteSoftTendencyPriorActed(): void {
+    noteFire('opponent_soft_tendency_prior_rare_spot_seen');
+    this.softTendencyPriorActedInDecision = true;
+  }
+  private static softTendencyRareSpot(
+    userId: string,
+    stat: SoftTendencyRareStat,
+    priorStrength?: number
+  ): SoftTendencyRareSpotRead | null {
+    const scope = this.decisionScope;
+    const env = scope ? exploitEnvelopeFor(scope, this.decisionVariant) : null;
+    const rawCounters = this.decisionExploitCounters(userId);
+    const counters = rawCounters ? this.probeAdjusted(userId, rawCounters) : undefined;
+    const s = this.readStats(userId);
+    const mv = memoryVariant(this.decisionVariant);
+    const family = mv === 'nlh' || mv === 'plo4' || mv === 'plo5' || mv === 'plo6' ? mv : null;
+    return evaluateSoftTendencyRareSpotFromSources(
+      stat,
+      {
+        rec: decisionRecordOf(userId),
+        ctx: decisionRecordContext(),
+        pfRead: decisionRecordPfOf(userId),
+        sessionCounters: counters ?? null,
+        countersFromOneRecord: this.decisionReadOptions.opponentRecordIsOnePerPlayer === true,
+        sessionParticipation: s
+          ? {
+              opps: s.hands,
+              vpipHits: this.vpipRateOf(userId, s) * s.hands,
+              pfrHits: this.pfrRateOf(userId, s) * s.hands,
+              f3bOpps: s.f3bOpps,
+              f3bFolds: s.f3bFolds,
+            }
+          : null,
+        envelope: env
+          ? {
+              vpip: env.vpip.mean,
+              pfr: env.pfr.mean,
+              rfi: env.rfi.mean,
+              betCheckedTo: env.betCheckedTo.mean,
+              threeBet: env.threeBet.mean,
+              foldTo3Bet: env.foldTo3Bet.mean,
+              foldToBet: env.foldToBet.mean,
+              riverCall: env.riverCall.mean,
+            }
+          : null,
+        family,
+      },
+      priorStrength
+    ).read;
+  }
   /**
    * Shared-record levels for opponentSampleGatesStartFromHisSharedRecord (default off): reads the installed
    * OpponentRecordPacket (decisionRecordOf + decisionRecordContext) via sharedLevelFromRecord, falling back to
@@ -5017,6 +5088,7 @@ export class HorseMind {
     this.sharedGateActedInDecision = false;
     this.plo6SharedRecordActedInDecision = false;
     this.preflopSharedReadActedInDecision = false;
+    this.softTendencyPriorActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
     const globalResetHooks = (
@@ -6039,6 +6111,7 @@ export class HorseMind {
     // the share of hands THEY raise, not the seat's. A 100% raiser's open is
     // nearly any hand; a nit's is the top of the deck. Null read = no change.
     const read = this.opponentRead(userId);
+    let widthApplied = false;
     if (read) {
       // 2026-10-22 MANIAC PRESSURE: a seat that shoves or pots every hand
       // re-raises with the same range it opens with. Its 3-bet is read at its
@@ -6082,7 +6155,26 @@ export class HorseMind {
       if (sharedMeasuredReRaise !== null && sharedMeasuredReRaise < maniacWhole!) {
         this.notePreflopSharedReadActed();
       }
-      const effectiveMeasuredReRaise = measuredReRaise ?? sharedMeasuredReRaise;
+      const softMeasuredReRaise =
+        measuredReRaise === null &&
+        sharedMeasuredReRaise === null &&
+        this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true &&
+        this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
+        maniacWhole !== null &&
+        read.presumed !== true &&
+        (line === 'threebet' || line === 'fourbet')
+          ? (() => {
+              const soft3b = this.softTendencyRareSpot(userId, 'threeBet');
+              return soft3b && Math.abs(soft3b.shiftLogit) > 1e-6
+                ? Math.min(maniacWhole, Math.max(0.02, soft3b.posteriorRate))
+                : null;
+            })()
+          : null;
+      if (softMeasuredReRaise !== null && softMeasuredReRaise < maniacWhole!) {
+        this.noteSoftTendencyPriorActed();
+      }
+      const effectiveMeasuredReRaise =
+        measuredReRaise ?? sharedMeasuredReRaise ?? softMeasuredReRaise;
       // The receipt obeys the decision's telemetry gate and fires once per
       // decision, however many range reads the decision makes (audit
       // 2026-11-15, item 10).
@@ -6119,13 +6211,39 @@ export class HorseMind {
       // the score bar for that share (Short Deck its own combo scale); the
       // Omaha reservoir maps a band through its own percentile CDF, where
       // `1 - width` is already the share.
-      if (width !== null)
+      if (width !== null) {
+        widthApplied = true;
         lo =
           this.decisionScope === null || this.decisionScope.startsWith('holdem:')
             ? strengthBarForTopShare(width)
             : this.decisionScope.startsWith('sixplus:')
               ? shortDeckStrengthBarForTopShare(width)
               : 1 - width;
+      }
+    }
+    if (
+      !widthApplied &&
+      this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true &&
+      (line === 'threebet' || line === 'fourbet')
+    ) {
+      const soft3b = this.softTendencyRareSpot(userId, 'threeBet');
+      if (soft3b && Math.abs(soft3b.shiftLogit) > 1e-6) {
+        const lineScale = line === 'fourbet' ? 0.5 : 1;
+        const flatShare = Math.max(0.01, Math.min(0.95, soft3b.flatPosteriorRate * lineScale));
+        const softShare = Math.max(0.01, Math.min(0.95, soft3b.posteriorRate * lineScale));
+        const barOf = (w: number): number =>
+          this.decisionScope === null || this.decisionScope.startsWith('holdem:')
+            ? strengthBarForTopShare(w)
+            : this.decisionScope.startsWith('sixplus:')
+              ? shortDeckStrengthBarForTopShare(w)
+              : 1 - w;
+        const deltaLo = Math.max(-0.14, Math.min(0.14, barOf(softShare) - barOf(flatShare)));
+        const nextLo = Math.max(0.04, Math.min(hi - 0.02, lo + deltaLo));
+        if (Math.abs(nextLo - lo) > 1e-6) {
+          lo = nextLo;
+          this.noteSoftTendencyPriorActed();
+        }
+      }
     }
 
     // V5/V7: every postflop street they bet or raised narrows the read
@@ -6349,8 +6467,10 @@ export class HorseMind {
     // fold-to-bet (the lifetime fold rate mixes preflop folds and bluffed a
     // tight-preflop maniac more). Null read = the legacy profile, unchanged.
     const read = this.opponentRead(userId);
-    if (!read) return legacy;
-    let bluff = postflopBluffMod(read);
+    if (!read && this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots !== true) {
+      return legacy;
+    }
+    let bluff = read ? postflopBluffMod(read) : null;
     // STYLE READ, PRE-REPAIR (2026-11-14): the over-folder increase of this read stands on the same stored
     // fold-to-bet counter the legacy branch below stands down for. A cash table-speed profile built before the
     // showdown-memory repair holds folds without the calls, so while its post-release count is under the engagement
@@ -6366,10 +6486,46 @@ export class HorseMind {
       } else if (options.styleFoldRatePreRepairShadow === true)
         noteStyleShadowEngaged('styleFoldRatePreRepair', 1);
     }
-    const thinRead = readValueThinMod(read);
+    const thinRead = read ? readValueThinMod(read) : null;
     const thin = withheld && thinRead !== null && thinRead < 1 ? null : thinRead;
-    const shift = callDownRespectShift(read);
-    if (bluff === null && thin === null && shift === 0) return legacy;
+    const shift = read ? callDownRespectShift(read) : 0;
+    let softBluff: number | null = null;
+    let softThin: number | null = null;
+    if (
+      this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true &&
+      (bluff === null || thin === null)
+    ) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet');
+      const softRc = this.softTendencyRareSpot(userId, 'riverCall');
+      const fbDelta = softFb ? softFb.posteriorRate - softFb.flatPosteriorRate : 0;
+      const rcDelta = softRc ? softRc.posteriorRate - softRc.flatPosteriorRate : 0;
+      if (Math.abs(fbDelta) > 1e-4 || Math.abs(rcDelta) > 1e-4) {
+        if (bluff === null) {
+          const rawBluffScale = Math.max(0.72, Math.min(1.22, 1 + 0.9 * fbDelta - 0.6 * rcDelta));
+          if (
+            rawBluffScale > 1 &&
+            this.foldToBetPreRepairExcluded(userId) &&
+            options.styleFoldRatePreRepair === true
+          ) {
+            softBluff = null;
+          } else if (Math.abs(rawBluffScale - 1) > 1e-4) {
+            softBluff = legacy.bluffMod * rawBluffScale;
+          }
+        }
+        if (thin === null) {
+          const rawThinScale = Math.max(0.85, Math.min(1.18, 1 + 0.5 * rcDelta - 0.4 * fbDelta));
+          if (Math.abs(rawThinScale - 1) > 1e-4) {
+            softThin = legacy.valueThinMod * rawThinScale;
+          }
+        }
+        if (softBluff !== null || softThin !== null) {
+          this.noteSoftTendencyPriorActed();
+        }
+      }
+    }
+    const effBluff = bluff ?? softBluff;
+    const effThin = thin ?? softThin;
+    if (effBluff === null && effThin === null && shift === 0) return legacy;
     let callDownMod = shift !== 0 ? 1 - shift : legacy.callDownMod;
     // LATER LAYERS KEEP THE STYLE READ (2026-11-15, rule 4): STYLE READ #2 must
     // hold on the read that decides. A frequent bet-when-checked-to engages
@@ -6382,9 +6538,9 @@ export class HorseMind {
       callDownMod = Math.min(1, legacy.callDownMod);
     }
     return {
-      bluffMod: bluff ?? legacy.bluffMod,
+      bluffMod: effBluff ?? legacy.bluffMod,
       callDownMod,
-      valueThinMod: thin ?? legacy.valueThinMod,
+      valueThinMod: effThin ?? legacy.valueThinMod,
     };
   }
 
@@ -7059,7 +7215,22 @@ export class HorseMind {
     const k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     if (!Number.isFinite(n) || !Number.isFinite(k)) return 0;
     const m = BREAK_EVEN_PRIOR_STRENGTH;
-    return (k + m * pop) / (n + m) - pop;
+    const flatShift = (k + m * pop) / (n + m) - pop;
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet', m);
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        const prior = Math.max(
+          1e-6,
+          Math.min(1 - 1e-6, 1 / (1 + Math.exp(-(Math.log(pop / (1 - pop)) + softFb.shiftLogit))))
+        );
+        const softShift = (k + m * prior) / (n + m) - pop;
+        if (Math.abs(softShift - flatShift) > 1e-6) {
+          this.noteSoftTendencyPriorActed();
+          return softShift;
+        }
+      }
+    }
+    return flatShift;
   }
 
   /**
@@ -7108,6 +7279,31 @@ export class HorseMind {
   static foldToBetCountersOf(userId: string): { hit: number; opp: number } | null {
     if (!this.decisionScope) return null;
     const c = this.decisionExploitCounters(userId);
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet');
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        const recFb = decisionRecordOf(userId)?.foldToBet;
+        const oneRec = this.decisionReadOptions.opponentRecordIsOnePerPlayer === true;
+        const shOpp =
+          !oneRec && recFb && Array.isArray(recFb.post) && recFb.post[1] > 0
+            ? Math.min(32, recFb.post[1])
+            : 0;
+        const shHit = shOpp > 0 && recFb ? Math.max(0, Math.min(1, recFb.mean)) * shOpp : 0;
+        const sessOpp = c ? Math.max(0, Number(c.foldToBetOpp ?? 0)) : 0;
+        const sessHit =
+          c && sessOpp > 0 ? Math.max(0, Math.min(sessOpp, Number(c.foldToBet ?? 0))) : 0;
+        const ownOpp = shOpp + (Number.isFinite(sessOpp) ? sessOpp : 0);
+        const ownHit = shHit + (Number.isFinite(sessHit) ? sessHit : 0);
+        const pseudoOpp =
+          8 * softFb.clusterWashout * Math.min(1, Math.abs(softFb.shiftLogit) / 0.08);
+        if (pseudoOpp > 1e-4) {
+          this.noteSoftTendencyPriorActed();
+          const opp = ownOpp + pseudoOpp;
+          const hit = Math.max(0, Math.min(opp, ownHit + pseudoOpp * softFb.shiftedPrior));
+          return { hit, opp };
+        }
+      }
+    }
     if (!c) return null;
     const opp = Math.max(0, Number(c.foldToBetOpp ?? 0));
     const hit = Math.max(0, Math.min(opp, Number(c.foldToBet ?? 0)));
@@ -7147,10 +7343,25 @@ export class HorseMind {
     const n = Math.max(0, Number(c?.foldToBetOpp ?? 0));
     const k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     const m = OMAHA_EV_FOLD_PRIOR_STRENGTH;
-    const fold =
-      Number.isFinite(n) && Number.isFinite(k)
-        ? (k + m * cell.population) / (n + m)
-        : cell.population;
+    let priorPop = cell.population;
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet', m);
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        priorPop = Math.max(
+          1e-6,
+          Math.min(
+            1 - 1e-6,
+            1 /
+              (1 +
+                Math.exp(-(Math.log(cell.population / (1 - cell.population)) + softFb.shiftLogit)))
+          )
+        );
+        if (Math.abs(priorPop - cell.population) > 1e-6) {
+          this.noteSoftTendencyPriorActed();
+        }
+      }
+    }
+    const fold = Number.isFinite(n) && Number.isFinite(k) ? (k + m * priorPop) / (n + m) : priorPop;
     let mul = (cell.foldOverMdf * fold) / cell.population;
     if (isProvenWinner(userId, this.activeWinnerScope()) && !this.isLagBully(userId))
       mul *= WINNER_BLUFF_MOD;
@@ -7187,10 +7398,25 @@ export class HorseMind {
       k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     }
     const m = OMAHA_EV_FOLD_PRIOR_STRENGTH;
-    const fold =
-      Number.isFinite(n) && Number.isFinite(k)
-        ? (k + m * cell.population) / (n + m)
-        : cell.population;
+    let priorPop = cell.population;
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softFb = this.softTendencyRareSpot(userId, 'foldToBet', m);
+      if (softFb && Math.abs(softFb.shiftLogit) > 1e-6) {
+        priorPop = Math.max(
+          1e-6,
+          Math.min(
+            1 - 1e-6,
+            1 /
+              (1 +
+                Math.exp(-(Math.log(cell.population / (1 - cell.population)) + softFb.shiftLogit)))
+          )
+        );
+        if (Math.abs(priorPop - cell.population) > 1e-6) {
+          this.noteSoftTendencyPriorActed();
+        }
+      }
+    }
+    const fold = Number.isFinite(n) && Number.isFinite(k) ? (k + m * priorPop) / (n + m) : priorPop;
     let mul = (cell.foldOverMdf * fold) / cell.population;
     if (isProvenWinner(userId, this.activeWinnerScope()) && !this.isLagBully(userId))
       mul *= WINNER_BLUFF_MOD;
@@ -8037,6 +8263,24 @@ export class HorseMind {
       if (sharedRate !== null) {
         this.notePreflopSharedReadActed();
         return sharedRate;
+      }
+    }
+    if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
+      const softF3b = this.softTendencyRareSpot(id, 'foldTo3Bet');
+      if (softF3b && Math.abs(softF3b.shiftLogit) > 1e-6) {
+        const envMean = this.decisionScope
+          ? exploitEnvelopeFor(this.decisionScope, this.decisionVariant)?.foldTo3Bet.mean
+          : undefined;
+        let rate = softF3b.posteriorRate;
+        if (typeof envMean === 'number' && envMean > 1e-4 && envMean < 1 - 1e-4) {
+          const shiftedEnv =
+            1 / (1 + Math.exp(-(Math.log(envMean / (1 - envMean)) + softF3b.shiftLogit)));
+          const clampedEnv = Math.max(1e-4, Math.min(1 - 1e-4, shiftedEnv));
+          const priorK = 8;
+          rate = (softF3b.ownHits + priorK * clampedEnv) / (softF3b.ownOpps + priorK);
+        }
+        this.noteSoftTendencyPriorActed();
+        return rate;
       }
     }
     return null;

@@ -22412,6 +22412,11 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   if (omahaDecideDepth === 1 && HorseMind.takePreflopSharedReadActed() && telemetryOn(opts)) {
     noteDecisionRuleReceipt('opponent_preflop_reads_shared_record_decided', null, final);
   }
+  // opponentRecordSoftTendencyPriorShiftsRareSpots PER-HAND RECEIPT (2027-01-01, telemetry only): where the soft
+  // tendency-cluster prior acted on a thin rare-spot read of the OUTERMOST decision. The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takeSoftTendencyPriorActed() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('opponent_soft_tendency_prior_rare_spot_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -33818,6 +33823,10 @@ export class HorseLogic {
       // OPPONENT PREFLOP READS START FROM HIS SHARED RECORD (2026-12-29): plumbing only, key added only when true.
       ...(opts.opponentPreflopReadsStartFromHisSharedRecord === true
         ? { opponentPreflopReadsStartFromHisSharedRecord: true }
+        : {}),
+      // CROSS-STAT EMPIRICAL BAYES SOFT TENDENCY-CLUSTER PRIOR (2027-01-01): plumbing only, key added only when true.
+      ...(opts.opponentRecordSoftTendencyPriorShiftsRareSpots === true
+        ? { opponentRecordSoftTendencyPriorShiftsRareSpots: true }
         : {}),
       // SHORT-HANDED MANIAC REACH (2026-11-15): plumbing only, key added only when true.
       ...(opts.holdemManiacShortHandedReach === true ? { holdemManiacShortHandedReach: true } : {}),
