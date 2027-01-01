@@ -92,7 +92,8 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           WORKFLOW_FILE: club-pages-after-publish.yml
-          CERT_JOB: pages
+          # The name GitHub lists the job under, not its key in this file.
+          CERT_JOB: Open every club page on the published app
           CERT_RESULT: ${{ needs.pages.result }}
         run: node scripts/ci/certification-failure-streak.mjs
       - name: Install the pinned database client
