@@ -51,6 +51,9 @@
 -- @replaces-md5: smarter_private.empty_clubs_due(timestamp with time zone)=none
 -- @replaces-md5: smarter_private.empty_club_nudge_tick(timestamp with time zone)=none
 -- @live-proof: smarter_private.notification_audience('club_empty_nudge') = 'person' AND smarter_private.notification_audience('table_invite') = 'club'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.notification_audience(text)'::regprocedure)) = '90064d36a136d31a398c5d5a7fc6ec5f'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.abandoned_club_reason(uuid)'::regprocedure)) = 'dfd7c632b441bca8dbff0926693ffa5e'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.close_abandoned_clubs_tick()'::regprocedure)) = '5c4ee8f19af45538f82cb254c72a2e70'
 -- @live-proof: EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-empty-club-nudge' AND active)
 -- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.empty_club_nudge_tick(timestamp with time zone)', 'EXECUTE')
 
@@ -401,6 +404,15 @@ BEGIN
   END IF;
 END
 $cron$;
+
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('smarter_private.notification_audience(text)'::regprocedure)) <> '90064d36a136d31a398c5d5a7fc6ec5f'
+     OR md5(pg_get_functiondef('smarter_private.abandoned_club_reason(uuid)'::regprocedure)) <> 'dfd7c632b441bca8dbff0926693ffa5e'
+     OR md5(pg_get_functiondef('smarter_private.close_abandoned_clubs_tick()'::regprocedure)) <> '5c4ee8f19af45538f82cb254c72a2e70' THEN
+    RAISE EXCEPTION 'a function is not installed as this file writes it';
+  END IF;
+END $post$;
 
 -- Every notice below is unwound with the block: nobody is told anything by the install.
 -- @probe-for: smarter_private.notification_audience
