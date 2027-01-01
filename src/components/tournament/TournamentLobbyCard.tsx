@@ -48,10 +48,8 @@ import {
  */
 
 import { useState, useEffect, useLayoutEffect, useRef, memo } from 'react';
-import { gameInviteText, shareLink, tournamentShareUrl } from '../../lib/share';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
-import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import { InviteLinkIcon } from '../table/TableMenuIcons';
 /* Dan 2026-08-28: this card is the SatellitesTab of TournamentDetails, which
    MultiTablePage renders inside a lobby tab. All three of its navigate calls
@@ -327,26 +325,6 @@ function TournamentLobbyCardInner({
     () => tournament.status === 'running' && tournamentEntryWindowOpen(tournament, Date.now())
   );
   const [mounted, setMounted] = useState(false);
-  const [inviteFeedback, setInviteFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
-  const [inviteFallbackUrl, setInviteFallbackUrl] = useState('');
-  const inviteCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    setInviteFeedback('idle');
-    setInviteFallbackUrl('');
-    if (inviteCopiedTimer.current) {
-      clearTimeout(inviteCopiedTimer.current);
-      inviteCopiedTimer.current = null;
-    }
-  }, [tournament.id]);
-
-  useEffect(
-    () => () => {
-      if (inviteCopiedTimer.current) clearTimeout(inviteCopiedTimer.current);
-    },
-    []
-  );
-
   /* The invite link carries the sender's club code (2026-11-22). Asked once
      per club for the session, so a lobby of cards in one club asks once; the
      lobby and the satellites hand the card its club. A card handed no club
@@ -358,8 +336,11 @@ function TournamentLobbyCardInner({
   const handleInviteToTournament = (e: React.MouseEvent) => {
     e.stopPropagation();
     const row = tournament as unknown as Record<string, unknown>;
-    void privateInvite
-      .offer({
+    void privateInvite.invite({
+      target: { kind: 'tournament', id: tournament.id, inviteCode },
+      name: mttTitle(tournament, tournament.name || 'Tournament'),
+      source: 'TournamentLobbyCard.inviteToGame',
+      row: {
         id: tournament.id,
         name: tournament.name,
         status: String(row.status ?? ''),
@@ -370,28 +351,7 @@ function TournamentLobbyCardInner({
         started_at: typeof row.started_at === 'string' ? row.started_at : null,
         alreadySeated: isRegistered,
         inviteCode,
-      })
-      .then((taken) => {
-        if (!taken) shareTournamentLink();
-      });
-  };
-
-  const shareTournamentLink = () => {
-    const url = tournamentShareUrl(tournament.id, { inviteCode });
-    setInviteFallbackUrl('');
-    void shareLink({
-      source: 'TournamentLobbyCard.inviteToGame',
-      title: mttTitle(tournament, tournament.name || 'Tournament'),
-      text: gameInviteText(mttTitle(tournament, tournament.name)),
-      url,
-    }).then((outcome) => {
-      if (outcome === 'copied' || outcome === 'shared') {
-        setInviteFeedback(outcome);
-        if (inviteCopiedTimer.current) clearTimeout(inviteCopiedTimer.current);
-        inviteCopiedTimer.current = setTimeout(() => setInviteFeedback('idle'), 2400);
-      } else if (outcome === 'failed') {
-        setInviteFallbackUrl(url);
-      }
+      },
     });
   };
 
@@ -1357,19 +1317,8 @@ function TournamentLobbyCardInner({
                 onDoubleClick={(e) => e.stopPropagation()}
               >
                 <InviteLinkIcon />
-                <span>
-                  {inviteFeedback === 'copied'
-                    ? 'Invite Link Copied'
-                    : inviteFeedback === 'shared'
-                      ? 'Invite Link Shared'
-                      : 'Invite To Game'}
-                </span>
+                <span>Invite To Game</span>
               </button>
-              {inviteFallbackUrl && (
-                <div onClick={(e) => e.stopPropagation()}>
-                  <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
-                </div>
-              )}
             </div>
           )}
       </Section>

@@ -17,6 +17,7 @@ import {
   hasShareSheet,
   shareButtonLabel,
   shareLink,
+  shareOutcomeLine,
 } from '../../lib/share';
 import { reportError } from '../../utils/errorReporter';
 import { ShareLinkFallback } from '../common/ShareLinkFallback';
@@ -77,6 +78,8 @@ export function HeadsUpWaitingModal({
   const [step, setStep] = useState<'choice' | 'invite'>(initialStep);
   const [copied, setCopied] = useState(false);
   const [fallbackUrl, setFallbackUrl] = useState('');
+  /* Said in the popup: a toast sits behind a modal dialog's backdrop. */
+  const [outcomeLine, setOutcomeLine] = useState('');
   const [showFriendPicker, setShowFriendPicker] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -213,15 +216,10 @@ export function HeadsUpWaitingModal({
       url: inviteUrl,
     });
     if (!isMounted.current) return;
-    if (outcome === 'copied') {
-      markCopied();
-      onNotify?.('success', 'Game Invite Link Copied');
-    } else if (outcome === 'shared') {
-      onNotify?.('success', 'Game Invite Link Shared');
-    } else if (outcome === 'failed') {
-      setFallbackUrl(inviteUrl);
-    }
-  }, [inviteUrl, isMounted, markCopied, onNotify, tableName]);
+    setOutcomeLine(shareOutcomeLine(outcome));
+    if (outcome === 'copied') markCopied();
+    if (outcome === 'failed') setFallbackUrl(inviteUrl);
+  }, [inviteUrl, isMounted, markCopied, tableName]);
 
   const handlePickSpecific = useCallback(() => {
     if (busyRef.current) return;
@@ -343,6 +341,11 @@ export function HeadsUpWaitingModal({
                   </button>
                 )}
               </div>
+              {outcomeLine && (
+                <p className="hu-waiting-dialog__outcome" role="status">
+                  {outcomeLine}
+                </p>
+              )}
               {fallbackUrl && (
                 <div className="hu-waiting-dialog__fallback">
                   <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />
@@ -368,9 +371,6 @@ export function HeadsUpWaitingModal({
                       tableName={tableName || 'Heads Up Sit N Go'}
                       inviteCode={friendInviteTarget.inviteCode}
                       inviteToken={friendInviteTarget.inviteToken}
-                      onInviteSent={(contact) =>
-                        onNotify?.('success', `Invite Sent To ${contact.displayName}`)
-                      }
                     />
                   )}
                 </div>

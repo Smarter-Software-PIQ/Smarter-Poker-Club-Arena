@@ -111,6 +111,17 @@
 .hu-waiting-dialog__fallback {
   margin-top: 10px;
 }
+
+.hu-waiting-dialog__outcome {
+  margin: 8px 0 0;
+  color: #d8efff;
+  font:
+    600 0.82rem/1.4 Inter,
+    system-ui,
+    sans-serif;
+  text-align: center;
+}
+
 .hu-waiting-dialog__share-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -118,7 +129,7 @@
 }
 
 .hu-waiting-dialog__friends-section {
-  margin-top: 12px;
+  margin: 12px 0;
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -159,7 +159,7 @@ import {
   type PrivateMatchFormat,
 } from '../lib/privateSeatFirstMatch';
 import { privateGameInviteUrl } from '../lib/privateGameInvite';
-import { gameInviteText, shareLink } from '../lib/share';
+import { gameInviteText, shareLink, shareOutcomeLine } from '../lib/share';
 import {
   cashEntry,
   cashStyleKeyOf,
@@ -5366,6 +5366,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       });
       if (outcome === 'copied') toast.success('Game Invite Link Copied');
       else if (outcome === 'shared') toast.success('Game Invite Link Shared');
+      // A closed or refused sheet is answered too; the page has the link to copy.
+      else if (outcome === 'cancelled') toast.info(shareOutcomeLine(outcome));
+      else toast.error('Could Not Share The Link. Open Match Details To Copy It.');
     },
     [toast]
   );

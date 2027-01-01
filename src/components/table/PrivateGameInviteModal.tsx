@@ -30,6 +30,7 @@ import {
   hasShareSheet,
   shareButtonLabel,
   shareLink,
+  shareOutcomeLine,
 } from '../../lib/share';
 import { formatHoldRemaining, type PrivateGameHold } from '../../lib/privateGameInvite';
 import { ShareLinkFallback } from '../common/ShareLinkFallback';
@@ -71,7 +72,6 @@ export interface PrivateGameInviteModalProps {
   onCancelHold: () => void;
   onTakeSeat: () => void;
   onClose: () => void;
-  onNotify?: (kind: 'success' | 'info', message: string) => void;
 }
 
 export function PrivateGameInviteModal({
@@ -93,7 +93,6 @@ export function PrivateGameInviteModal({
   onCancelHold,
   onTakeSeat,
   onClose,
-  onNotify,
 }: PrivateGameInviteModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -102,6 +101,8 @@ export function PrivateGameInviteModal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [copied, setCopied] = useState(false);
+  /* Said in the popup: a toast sits behind a modal dialog's backdrop. */
+  const [outcomeLine, setOutcomeLine] = useState('');
   const [fallbackUrl, setFallbackUrl] = useState('');
   const [showFriendPicker, setShowFriendPicker] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -118,6 +119,7 @@ export function PrivateGameInviteModal({
 
   useEffect(() => {
     setCopied(false);
+    setOutcomeLine('');
     setFallbackUrl('');
     setShowFriendPicker(false);
   }, [inviteUrl, step]);
@@ -201,35 +203,37 @@ export function PrivateGameInviteModal({
       text: gameInviteText(tableName || formatLabel),
       url: shareUrl,
     });
-    if (outcome === 'copied') {
-      setCopied(true);
-      onNotify?.('success', 'Game Invite Link Copied');
-    } else if (outcome === 'shared') {
-      onNotify?.('success', 'Game Invite Link Shared');
-    } else if (outcome === 'failed') {
-      setFallbackUrl(shareUrl);
-    }
-  }, [formatLabel, shareUrl, onNotify, tableName]);
+    setCopied(outcome === 'copied');
+    setOutcomeLine(shareOutcomeLine(outcome));
+    if (outcome === 'failed') setFallbackUrl(shareUrl);
+  }, [formatLabel, shareUrl, tableName]);
 
   const copyOnly = useCallback(async () => {
     setFallbackUrl('');
-    if (await copyText(inviteUrl, 'PrivateGameInviteModal.copy')) {
-      setCopied(true);
-      onNotify?.('success', 'Game Invite Link Copied');
-    } else {
-      setFallbackUrl(inviteUrl);
-    }
-  }, [inviteUrl, onNotify]);
+    const ok = await copyText(inviteUrl, 'PrivateGameInviteModal.copy');
+    setCopied(ok);
+    setOutcomeLine(shareOutcomeLine(ok ? 'copied' : 'failed'));
+    if (!ok) setFallbackUrl(inviteUrl);
+  }, [inviteUrl]);
 
   const left = formatHoldRemaining(hold?.expiresAtMs ?? null, now);
   const permanentPrivate = hold?.permanentPrivate === true;
   const seatsWord = (hold?.seatsHeld ?? 1) === 1 ? 'Seat' : 'Seats';
   const friendsWord = friends === 1 ? 'Seat' : 'Seats';
 
-  const linkFallback = fallbackUrl && (
-    <div className="hu-waiting-dialog__fallback">
-      <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />
-    </div>
+  const linkFallback = (
+    <>
+      {outcomeLine && (
+        <p className="hu-waiting-dialog__outcome" role="status">
+          {outcomeLine}
+        </p>
+      )}
+      {fallbackUrl && (
+        <div className="hu-waiting-dialog__fallback">
+          <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />
+        </div>
+      )}
+    </>
   );
   const canSharePlayer = Boolean(friendInviteTarget?.tableId || friendInviteTarget?.tournamentId);
   const playerToggle = canSharePlayer && (
@@ -254,7 +258,6 @@ export function PrivateGameInviteModal({
       tableName={tableName || formatLabel}
       inviteCode={friendInviteTarget.inviteCode}
       inviteToken={friendInviteTarget.inviteToken}
-      onInviteSent={(contact) => onNotify?.('success', `Invite Sent To ${contact.displayName}`)}
     />
   );
   const playerShare = canSharePlayer && (
@@ -266,9 +269,6 @@ export function PrivateGameInviteModal({
   /* Before a seat is held: the game can be shared as it is, buying nothing. */
   const plainShare = plainShareUrl && (
     <div className="hu-waiting-dialog__friends-section" data-testid="private-invite-plain-share">
-      <p className="hu-waiting-dialog__hint">
-        Or Share This Game As It Is. Nothing Is Bought And No Seat Is Held.
-      </p>
       <div className="hu-waiting-dialog__share-row">
         <button
           type="button"
@@ -282,6 +282,10 @@ export function PrivateGameInviteModal({
       </div>
       {linkFallback}
       {playerPicker}
+      <p className="hu-waiting-dialog__hint">
+        Sharing Buys Nothing And Holds No Seat. Or Hold {most > 1 ? 'Seats' : 'The Seat'} For{' '}
+        {most > 1 ? 'Your Friends' : 'Your Friend'} Below.
+      </p>
     </div>
   );
 
@@ -307,6 +311,7 @@ export function PrivateGameInviteModal({
           },
         }}
       >
+        {plainShare}
         <p className="hu-waiting-dialog__prompt">
           {alreadySeated
             ? 'Your Entry Is Already Bought. Choose How Many Seats To Hold For The Friends You Send The Link To.'
@@ -340,7 +345,6 @@ export function PrivateGameInviteModal({
           Game Starts When Every Seat Is Taken. If Your Friends Do Not Register In Time, The Held
           Seats Open And The Game Fills As Usual.
         </p>
-        {plainShare}
         {errorMessage && (
           <p className="hu-waiting-dialog__error" role="alert">
             {errorMessage}
@@ -372,6 +376,7 @@ export function PrivateGameInviteModal({
           },
         }}
       >
+        {plainShare}
         <p className="hu-waiting-dialog__prompt">
           {alreadySeated
             ? 'Your Seat Is Already Bought. The Open Seat Is Held For The Friend You Send The Link To.'
@@ -381,7 +386,6 @@ export function PrivateGameInviteModal({
           Nobody Else Can Take A Held Seat For 10 Minutes. If Your Friend Does Not Sit Down In Time,
           The Seat Opens And The Game Fills As Usual.
         </p>
-        {plainShare}
         {errorMessage && (
           <p className="hu-waiting-dialog__error" role="alert">
             {errorMessage}
