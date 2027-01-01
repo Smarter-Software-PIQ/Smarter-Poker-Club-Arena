@@ -23,6 +23,8 @@
 -- THE LOCK. CREATE TRIGGER takes a brief lock on union_clubs (4 rows); it gives
 -- up after five seconds rather than wait in front of anybody.
 --
+-- @standalone-clubs: this trigger refuses nobody and no club. It only stops early while the club is still in a union its owner holds; a standalone club gets the point of it, which is that no union owner is left inside it.
+--
 -- @live-proof: (SELECT count(*) = 1 FROM pg_trigger WHERE tgrelid = 'public.union_clubs'::regclass AND tgname = 'zz_union_owner_leaves_with_the_union' AND tgenabled = 'O')
 
 SET lock_timeout = '5s';
