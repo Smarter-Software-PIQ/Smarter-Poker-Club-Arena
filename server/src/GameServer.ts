@@ -2479,6 +2479,7 @@ export class GameServer {
         (seatedCounts.get(id) ?? 0) === 0 &&
         engine.seatedCount() === 0 &&
         !engine.hasActiveHand() &&
+        !this.servesLightning(id, engine) &&
         tableStateHub.subscriberCount(id) === 0;
       if (!isIdle) {
         this.idleCashTableSince.delete(id);
@@ -2505,6 +2506,18 @@ export class GameServer {
     return evicted;
   }
 
+  /**
+   * AN EMPTY LIGHTNING TABLE IS NOT IDLE (2026-12-30, alerts 465918 and 465919).
+   * A Lightning pool's hands run beside the table engine and settle under that
+   * table's lease. On December 30 the last seated player left at 07:14:56 UTC and
+   * the table was evicted three minutes later with five hands on it: three were
+   * voided, two finished and were never paid, and the pool stopped until 07:22.
+   * Its engine shows no seats and no hand of its own, so both have to be asked.
+   */
+  private servesLightning(tableId: string, engine: ServerTableEngine): boolean {
+    return engine.isHeldForLightning() || this.lightningHosting.handsOnTable(tableId) > 0;
+  }
+
   private async evictIdleCashTableEngine(
     tableId: string,
     engine: ServerTableEngine
@@ -2522,6 +2535,7 @@ export class GameServer {
     if (
       engine.seatedCount() > 0 ||
       engine.hasActiveHand() ||
+      this.servesLightning(tableId, engine) ||
       tableStateHub.subscriberCount(tableId) > 0
     ) {
       this.idleCashTableSince.delete(tableId);
