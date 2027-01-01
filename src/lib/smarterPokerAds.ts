@@ -231,10 +231,21 @@ export function smarterPokerAdsFor(
   return [...ads.filter((ad) => !ad.used), ...ads.filter((ad) => ad.used)];
 }
 
+/** The ids shown this round, oldest first. The last one is on screen. */
+const round = () => (shown ? shown.split(',') : []);
+
+/**
+ * The first ad not shown this round. Never "the one after the last": opening an
+ * ad moves it among the ones already tried, and its old neighbours were skipped.
+ */
 function following(userId: string | null): SmarterPokerAdEntry {
   const ads = smarterPokerAdsFor(userId);
-  const at = ads.findIndex((ad) => ad.id === shown);
-  return ads[(at + 1) % ads.length];
+  const seen = round();
+  return (
+    ads.find((ad) => !seen.includes(ad.id)) ??
+    ads.find((ad) => ad.id !== seen[seen.length - 1]) ??
+    ads[0]
+  );
 }
 
 /** The app restarts itself for a new version. The player did not come or go. */
@@ -244,7 +255,7 @@ function restartedItself(): boolean {
   return Math.abs(Date.now() - at) < RESTART_MS;
 }
 
-/** The ad after the last one this device showed, so each gets its turn. */
+/** The next ad for this device: every one gets its turn before any repeats. */
 export function nextSmarterPokerAd(userId: string | null = null): SmarterPokerAdEntry {
   const opening = shown === null;
   for (const store of ['localStorage', 'sessionStorage'] as const) {
@@ -256,12 +267,14 @@ export function nextSmarterPokerAd(userId: string | null = null): SmarterPokerAd
     }
   }
   const held =
-    opening && restartedItself() && smarterPokerAdsFor(userId).find((ad) => ad.id === shown);
+    opening &&
+    restartedItself() &&
+    smarterPokerAdsFor(userId).find((ad) => ad.id === round().pop());
   const ad = held || following(userId);
-  shown = ad.id;
+  if (!held) shown = (round().includes(ad.id) ? [ad.id] : [...round(), ad.id]).join(',');
   for (const store of ['localStorage', 'sessionStorage'] as const) {
     try {
-      window[store].setItem(SMARTER_POKER_AD_KEY, ad.id);
+      window[store].setItem(SMARTER_POKER_AD_KEY, shown ?? ad.id);
     } catch {
       /* As above. */
     }
