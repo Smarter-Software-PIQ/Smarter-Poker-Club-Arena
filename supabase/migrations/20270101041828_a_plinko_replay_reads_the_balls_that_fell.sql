@@ -45,7 +45,7 @@ CREATE OR REPLACE FUNCTION public.fn_diamond_bonus_replay(p_bonus_id uuid)
  SET search_path TO 'public'
 AS $function$
 DECLARE e public.diamond_bonus_entries; c public.crash_rounds; d public.diamond_choice_rounds;
- p public.wheel_plinko_sessions; v_plinko jsonb; v_data jsonb; v_payout numeric; v_completed timestamptz; v_road_end integer; v_coins boolean[];
+ v_session public.wheel_plinko_sessions; v_plinko jsonb; v_data jsonb; v_payout numeric; v_completed timestamptz; v_road_end integer; v_coins boolean[];
 BEGIN
  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Sign In To See Your Replays'); END IF;
  SELECT * INTO e FROM public.diamond_bonus_entries WHERE id=p_bonus_id AND user_id=auth.uid();
@@ -54,10 +54,10 @@ BEGIN
   -- A game won on the wheel drops its balls after the entry is written, so the
   -- entry holds none of them: the sealed session does, once every ball has fallen.
   v_plinko:=e.result;
-  SELECT * INTO p FROM public.wheel_plinko_sessions WHERE commit_id=e.commit_id AND user_id=e.user_id;
-  IF p.award_id IS NOT NULL THEN
-   IF NOT p.complete THEN RETURN jsonb_build_object('ok',false,'error','Finish This Bonus Before Replaying It'); END IF;
-   v_plinko:=p.sealed_result;
+  SELECT * INTO v_session FROM public.wheel_plinko_sessions WHERE commit_id=e.commit_id AND user_id=e.user_id;
+  IF v_session.award_id IS NOT NULL THEN
+   IF NOT v_session.complete THEN RETURN jsonb_build_object('ok',false,'error','Finish This Bonus Before Replaying It'); END IF;
+   v_plinko:=v_session.sealed_result;
   END IF;
   v_data:=jsonb_build_object('multipliers_cents',v_plinko->'multipliers_cents','drops',v_plinko->'drops',
    'diamonds_per_drop',v_plinko->'diamonds_per_drop','table_name',v_plinko->'table_name',
@@ -126,7 +126,7 @@ END $function$;
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_diamond_bonus_replay(uuid)'::regprocedure)) <> 'c0bcf01b99ce313caa0c5c1d504e0a36'
+  IF md5(pg_get_functiondef('public.fn_diamond_bonus_replay(uuid)'::regprocedure)) <> 'e0ffd322cce2718397205041d0f03cb7'
      OR md5(pg_get_functiondef('public.fn_diamond_bonus_replays(uuid,timestamp with time zone,uuid)'::regprocedure)) <> '265829b162fb885c96e6504381297530' THEN
     RAISE EXCEPTION 'installed: % %', md5(pg_get_functiondef('public.fn_diamond_bonus_replay(uuid)'::regprocedure)), md5(pg_get_functiondef('public.fn_diamond_bonus_replays(uuid,timestamp with time zone,uuid)'::regprocedure));
   END IF;
