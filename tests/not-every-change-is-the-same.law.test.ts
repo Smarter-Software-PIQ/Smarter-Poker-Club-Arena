@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { load } from 'js-yaml';
@@ -96,6 +96,28 @@ describe('which changes are simple', () => {
 });
 
 describe('what a simple change runs', () => {
+  /* A pull request that changed only tests/live-turn/ was green with none of its cases run (2027-01-01). */
+  it('a suite that opens the built client runs when it, or what it imports, changes', () => {
+    const dir = 'tests/live-turn';
+    const read: string[] = ['playwright.live-turn.config.ts'];
+    for (const name of readdirSync(join(ROOT, dir))) {
+      if (!name.endsWith('.ts') || name.startsWith('phone-table-layout')) continue;
+      read.push(`${dir}/${name}`);
+      for (const m of readFileSync(join(ROOT, dir, name), 'utf8').matchAll(
+        /from '(\.\.\/(?!\.\.\/)[^']+)'/g
+      ))
+        read.push(`${join(dir, m[1])}.ts`);
+    }
+    expect(read.length).toBeGreaterThan(8);
+    for (const file of read) {
+      expect(existsSync(join(ROOT, file)), file).toBe(true);
+      expect(
+        jobsFor({ complete: true, paths: [file, 'docs/a.md'] }, plain).browser_tier,
+        `${file} is read by a suite only the full browser run opens`
+      ).toBe('full');
+    }
+  });
+
   it('runs the seat matrix on the existing browser for all-in geometry changes', () => {
     for (const file of [
       'src/components/table/PotDisplay.css',

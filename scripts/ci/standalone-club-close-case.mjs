@@ -55,6 +55,7 @@ export async function runClosingCase({
   one,
   until,
   sleep,
+  openClub,
 }) {
   await part('closing a club', async () => {
     const owner = await closer();
@@ -65,19 +66,34 @@ export async function runClosingCase({
     if (mine.length > 1 || (mine[0] && mine[0].description !== CLOSING_DESCRIPTION))
       throw Error(`the closing owner has clubs that are not his: ${JSON.stringify(mine)}`);
     // A run that died left one open: it is played in and closed like a new one.
-    const club =
-      mine[0] ??
-      (
-        await rpc(owner.token, 'fn_create_club_atomic', {
-          p_request_id: randomUUID(),
-          p_name: `Cert RH ${Date.now().toString().slice(-8)}`,
-          p_description: CLOSING_DESCRIPTION,
-          p_color_theme: 'blue',
-          p_is_public: false,
-          p_requires_approval: false,
-          p_logo_url: null,
-        })
-      ).body;
+    const name = `Cert RH ${Date.now().toString().slice(-8)}`;
+    let club = mine[0];
+    if (!club) {
+      // On the Create A Club screen, as an owner does. When the screen fails that
+      // is its own failure, and the club it may have made is still closed below.
+      const made = await openClub({ owner, name, description: CLOSING_DESCRIPTION }).then(
+        ({ clubId }) => ({ clubId }),
+        (error) => ({ clubId: error.clubId, error: String(error?.message ?? error) })
+      );
+      step(
+        'screens: a new owner made his club with Create A Club, with its own picture',
+        !made.error,
+        made
+      );
+      club = made.clubId
+        ? { id: made.clubId, name }
+        : (
+            await rpc(owner.token, 'fn_create_club_atomic', {
+              p_request_id: randomUUID(),
+              p_name: name,
+              p_description: CLOSING_DESCRIPTION,
+              p_color_theme: 'blue',
+              p_is_public: false,
+              p_requires_approval: false,
+              p_logo_url: null,
+            })
+          ).body;
+    }
     if (!club?.id) throw Error(`the club was not created: ${JSON.stringify(club)}`);
     for (const event of await svc(
       `tournaments?club_id=eq.${club.id}&status=not.in.(COMPLETED,CANCELLED)&name=like.Cert*&select=id`

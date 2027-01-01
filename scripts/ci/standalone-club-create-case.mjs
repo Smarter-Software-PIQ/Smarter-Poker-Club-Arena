@@ -42,51 +42,6 @@ const rowsOf = (rows, what) => {
 const named = (root, role, name) => root.getByRole(role, { name, exact: true });
 
 /**
- * A page signed in as a reserved account, as a returning player's phone is. New
- * terms are read and agreed to when they are shown, as the player would.
- */
-export async function signedInPage({ browser, origin, account, browserId }) {
-  const { userId, token, refresh, user } = account;
-  const context = await browser.newContext({
-    viewport: { width: 393, height: 852 },
-    timezoneId: 'America/Chicago',
-    storageState: {
-      cookies: [],
-      origins: [
-        {
-          origin,
-          localStorage: [
-            { name: 'ca_device_id', value: browserId(userId) },
-            {
-              name: 'smarter-poker-auth',
-              value: JSON.stringify({
-                access_token: token,
-                refresh_token: refresh,
-                token_type: 'bearer',
-                expires_in: 3600,
-                expires_at: Math.floor(Date.now() / 1000) + 3600,
-                user,
-              }),
-            },
-            { name: 'club_arena_welcome_accepted', value: 'true' },
-          ],
-        },
-      ],
-    },
-  });
-  const page = await context.newPage();
-  await page.addLocatorHandler(named(page, 'heading', 'Terms Of Service'), async () => {
-    await named(
-      page,
-      'checkbox',
-      'I Have Read And Agree To The Terms Of Service And Privacy Policy'
-    ).check();
-    await named(page, 'button', 'Accept & Continue').click();
-  });
-  return page;
-}
-
-/**
  * The answer one of the page's own requests gets when `press` is done. Pressed
  * once, never again. A form that refuses sends nothing and says why in a message
  * that is gone in seconds, so what it said is kept for the report.
