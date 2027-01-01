@@ -21,7 +21,7 @@
 --
 -- @replaces-md5: smarter_private.ca_owner_settlement_blocked_subject()=ae3de621414f7850c5652fe8957ff2ec
 -- @replaces-md5: smarter_private.ca_owner_stopped_game_keys()=878d3016b6e4dcb0b6674ffd07625070
--- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_settlement_blocked_subject()'::regprocedure)) = 'ff276b89c0128a9423a326364bc64da4'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_settlement_blocked_subject()'::regprocedure)) = 'e93d96942a8f86aa93df43c74e512601'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_stopped_game_keys()'::regprocedure)) = '79da612f19ad385d9e138a32b312bb9d'
 -- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.ca_owner_settlement_blocked_subject()', 'EXECUTE')
 
@@ -64,11 +64,11 @@ BEGIN
   -- A_STUCK_HAND_NAMES_ITS_TABLE_20270101. The table watch excuses a silent
   -- table for four minutes while the rest of its event deals. This alert comes
   -- after about a hundred seconds, so until then it could name nothing. When no
-  -- table is counted as stopped, the silent ones it excuses for that reason are.
+  -- table is counted as stopped, the silent ones it excuses for that reason are
+  -- named below. They never count here: a quiet table in somebody else's club
+  -- must not keep this page from him.
   SELECT count(*) INTO v_stopped_anywhere
-    FROM smarter_private.ca_table_stall_watch w
-   WHERE (w.intended_reason IS NULL OR (w.intended_reason = 'waiting_on_other_tables'
-                 AND NOT EXISTS (SELECT 1 FROM smarter_private.ca_table_stall_watch n WHERE n.intended_reason IS NULL)));
+    FROM smarter_private.ca_table_stall_watch w WHERE w.intended_reason IS NULL;
 
   FOR r IN
     WITH his AS (
@@ -181,7 +181,7 @@ REVOKE ALL ON FUNCTION smarter_private.ca_owner_stopped_game_keys() FROM PUBLIC,
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('smarter_private.ca_owner_settlement_blocked_subject()'::regprocedure)) IS DISTINCT FROM 'ff276b89c0128a9423a326364bc64da4'
+  IF md5(pg_get_functiondef('smarter_private.ca_owner_settlement_blocked_subject()'::regprocedure)) IS DISTINCT FROM 'e93d96942a8f86aa93df43c74e512601'
      OR md5(pg_get_functiondef('smarter_private.ca_owner_stopped_game_keys()'::regprocedure)) IS DISTINCT FROM '79da612f19ad385d9e138a32b312bb9d' THEN
     RAISE EXCEPTION 'A_STUCK_HAND_NAMES_ITS_TABLE_20270101: post-image drift';
   END IF;

@@ -1355,6 +1355,16 @@ it('a hand that cannot be saved names its event and its table, and is the same e
   expect(sent()).toBe(start + 1);
   frozen(other, 'TournamentBustsNotRecorded');
   expect(sent()).toBe(start + 2);
+  // A quiet, excused table in somebody else's club never keeps the page from him.
+  fresh();
+  const foreign = event(73, 'RUNNING', { club_id: `'${OTHER_CLUB}'` });
+  silent(974, foreign, 'waiting_on_other_tables', 95_000);
+  db.sql(`UPDATE public.tables SET club_id = '${OTHER_CLUB}' WHERE id = '${id(974)}';`);
+  const quiet = sent();
+  blocked();
+  expect(sent()).toBe(quiet + 1);
+  expect(last()).toContain('The alert does not say which tables. Your games open now:');
+  expect(last()).not.toContain('Event 73');
   // A table that is counted as stopped is named alone, as before.
   fresh();
   silent(973, other, null, 300_000);
