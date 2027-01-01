@@ -15,6 +15,7 @@ import {
   effectiveSharedDriftCap,
   recordPeoplePrior,
   sharedLevelFastWindow,
+  sharedLevelFromCounts,
   sharedLevelFromRecord,
   sharedPostflopSpotContextOf,
   sharedRateRead,
@@ -23,6 +24,11 @@ import {
   type SharedRegimeShiftConfig,
 } from '../HorseOpponentSharedRead.js';
 import type { PublicBoardCard } from './HorseOpponentRegimeShift.js';
+import {
+  SOFT_TENDENCY_RARE_STATS,
+  evaluateSoftTendencyRareSpotFromSources,
+  type SoftTendencyRareStat,
+} from './HorseOpponentSoftTendencyPrior.js';
 import { OPPONENT_RECORD_CONSTANTS } from './OpponentRecordConstants.js';
 import {
   RECORD_STATS,
@@ -237,6 +243,8 @@ export function decisionSharedRateOf(
     readonly sessionInShared?: boolean;
     readonly drift?: number;
     readonly regimeShift?: boolean | SharedRegimeShiftConfig;
+    readonly softTendencyPrior?: boolean;
+    readonly sessionCounters?: Partial<ExploitCounters> | null;
     readonly constants?: RecordReadConstants;
   }
 ): DecisionSharedRateRead | null | undefined {
@@ -247,13 +255,61 @@ export function decisionSharedRateOf(
   const ctx = installed.ctx;
   const people = recordPeoplePrior(stat, ctx, constants);
   if (!people) return null;
-  const level = sharedLevelFromRecord(opp[stat], stat, ctx, constants);
+  const rawLevel = sharedLevelFromRecord(opp[stat], stat, ctx, constants);
   const baseDrift = options?.drift ?? SHARED_RECORD_DRIFT[stat];
   const session = options?.session ?? null;
   const sessionInShared = options?.sessionInShared === true;
   const regimeShift = options?.regimeShift;
+  let effectivePop = people.pop;
+  let level = rawLevel;
+  if (
+    options?.softTendencyPrior === true &&
+    (SOFT_TENDENCY_RARE_STATS as readonly string[]).includes(stat)
+  ) {
+    const sessOpps =
+      session && Number.isFinite(session.chances) && session.chances > 0 ? session.chances : 0;
+    const sessHits =
+      sessOpps > 0 && session && Number.isFinite(session.hits) && session.hits > 0
+        ? Math.min(sessOpps, session.hits)
+        : 0;
+    const soft = evaluateSoftTendencyRareSpotFromSources(stat as SoftTendencyRareStat, {
+      rec: opp,
+      ctx,
+      pfRead: installed.pf?.[userId] ?? null,
+      sessionCounters:
+        options.sessionCounters ??
+        (sessOpps > 0
+          ? ({
+              [`${stat}Opp`]: sessOpps,
+              [stat]: sessHits,
+            } as Partial<ExploitCounters>)
+          : null),
+      constants,
+    });
+    if (soft.read.shiftLogit !== 0) {
+      effectivePop = soft.read.shiftedPrior;
+      if (rawLevel && rawLevel.chances > 0) {
+        const impliedHits = Math.max(
+          0,
+          Math.min(
+            rawLevel.chances,
+            rawLevel.mean * (rawLevel.chances + rawLevel.strength) -
+              rawLevel.strength * rawLevel.pop
+          )
+        );
+        level = sharedLevelFromCounts(
+          impliedHits,
+          rawLevel.chances,
+          effectivePop,
+          rawLevel.strength
+        );
+      } else {
+        level = null;
+      }
+    }
+  }
   const est = sharedRateRead({
-    pop: people.pop,
+    pop: effectivePop,
     popStrength: people.popStrength,
     shared: level,
     session: session ? { hits: session.hits, chances: session.chances } : null,
@@ -263,13 +319,13 @@ export function decisionSharedRateOf(
   });
   if (!est) return null;
   const evalDrift =
-    regimeShift && level && est.sharedChances > 0
+    regimeShift && rawLevel && est.sharedChances > 0
       ? effectiveSharedDriftCap({
           baseCap: baseDrift,
           lifetimeRate: est.prior,
           lifetimeOpps: est.sharedChances,
           session,
-          shared: level,
+          shared: rawLevel,
           regimeShift,
         })
       : { effectiveDrift: baseDrift, divergenceZ: 0 };
@@ -277,7 +333,7 @@ export function decisionSharedRateOf(
     ...est,
     effectiveDrift: evalDrift.effectiveDrift,
     divergenceZ: evalDrift.divergenceZ,
-    fastWindow: sharedLevelFastWindow(level),
+    fastWindow: sharedLevelFastWindow(rawLevel),
   });
 }
 
@@ -310,6 +366,8 @@ export function decisionSharedPostflopOf(
     readonly sessionInShared?: boolean;
     readonly drift?: number;
     readonly regimeShift?: boolean | SharedRegimeShiftConfig;
+    readonly softTendencyPrior?: boolean;
+    readonly sessionCounters?: Partial<ExploitCounters> | null;
     readonly constants?: RecordReadConstants;
   }
 ): DecisionSharedPostflopRead | null | undefined {
@@ -327,6 +385,8 @@ export function decisionSharedPostflopOf(
     sessionInShared: options?.sessionInShared,
     drift: options?.drift,
     regimeShift: options?.regimeShift,
+    softTendencyPrior: options?.softTendencyPrior,
+    sessionCounters: options?.sessionCounters,
     constants: options?.constants,
   });
   const riverCall = decisionSharedRateOf(userId, 'riverCall', {
@@ -334,6 +394,8 @@ export function decisionSharedPostflopOf(
     sessionInShared: options?.sessionInShared,
     drift: options?.drift,
     regimeShift: options?.regimeShift,
+    softTendencyPrior: options?.softTendencyPrior,
+    sessionCounters: options?.sessionCounters,
     constants: options?.constants,
   });
   if (!betCheckedTo || !foldToBet || !riverCall) return null;

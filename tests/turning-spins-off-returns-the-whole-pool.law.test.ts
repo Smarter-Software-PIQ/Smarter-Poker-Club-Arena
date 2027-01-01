@@ -18,6 +18,7 @@ import {
   OTHER_CLUB,
   OWN,
   OWNER,
+  productionBodies,
   UNION,
   unionFence,
   WAITING,
@@ -93,6 +94,54 @@ describe('turning Spins off', () => {
     const command = `fn_spin_owner_command('${'c'.repeat(8)}-0000-4000-8000-000000000001', ${OWN}, ${OWN}, ${OWNER}, 'deactivate')`;
     const setup = given(pool(200, 200) + waiting(8));
     expect(ask(s, `${setup} select ${command}; select ${command};`, SEEN)).toBe('0|0|200|0|200');
+  });
+
+  /** The command and another session at the same moment, on one club with a pool of 200 and no games. */
+  const crossed = (first: string, rest: string, body: string, club = '') => {
+    s.play(body);
+    try {
+      s.play(
+        `begin; ${given(
+          `delete from tournaments; delete from tournament_players; delete from chip_ledger;
+           delete from smarter_private.spin_owner_command_receipts;
+           update clubs set chip_treasury = 0, promo_balance = 0, insurance_balance = 0 where id = ${OWN}; ${club} ${pool(200, 200)}`
+        )} commit;`
+      );
+      const command = `select fn_spin_owner_command('${'d'.repeat(8)}-0000-4000-8000-000000000001', ${OWN}, ${OWN}, ${OWNER}, 'deactivate')`;
+      return s.crossing(first, command, rest);
+    } finally {
+      s.play(newestFunction('public.fn_spin_owner_command'));
+      s.play(
+        `begin; ${given(`delete from chip_ledger; delete from smarter_private.spin_owner_command_receipts; update clubs set chip_treasury = 0 where id = ${OWN};`)} commit;`
+      );
+    }
+  };
+  const before = () =>
+    productionBodies().find((f) => f.name === 'fn_spin_owner_command')!.body +
+    (productionBodies()
+      .find((f) => f.name === 'fn_spin_owner_command')!
+      .body.trimEnd()
+      .endsWith(';')
+      ? ''
+      : ';');
+  const POOL = `select 1 from spin_bonus_pools where club_id = ${OWN} for update;`;
+
+  it.each([
+    [
+      'a union join, which holds the lane and the club and then wants the pool',
+      `select fn_ca_lock_settlement_lane_for_club(${OWN}); select 1 from clubs where id = ${OWN} for update;`,
+    ],
+    [
+      'a new game, which holds the key of the club and then wants the pool',
+      `select 1 from clubs where id = ${OWN} for key share;`,
+    ],
+  ])('the command never refuses %s', (_who, holds) => {
+    expect(crossed(holds, POOL, before()).first, 'the command as it was').toMatch(
+      /deadlock detected/
+    );
+    const now = crossed(holds, POOL, newestFunction('public.fn_spin_owner_command'));
+    expect(now.first).toBe('done');
+    expect(now.second).toMatch(/"ok": true[\s\S]*done$/);
   });
 
   it('a Spin with a player in it is not touched, and the pool waits for it', () => {

@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { carryForward } from './helpers/carryForward';
 import { PromoStory } from './helpers/promoStory';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
@@ -152,6 +153,7 @@ describe('after the migration', () => {
   beforeAll(() => {
     s = production(false);
     s.migrate(MIGRATION);
+    carryForward(s, MIGRATION);
   }, 120_000);
   afterAll(() => s?.stop());
 
