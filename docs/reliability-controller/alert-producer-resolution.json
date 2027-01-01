@@ -269,6 +269,12 @@
       "since": "20261206195814 (member_timeout_report)",
       "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
     },
+    "diamond-running-supply": {
+      "kind": "in-function",
+      "resolvers": ["smarter_private.fn_ca_diamond_running_supply_check"],
+      "since": "20270101081506: the running Diamond supply is compared with the register every hour",
+      "condition": "the running supply and the register agree in one snapshot, with the opening row there"
+    },
     "private-match-close-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_private_close_refused_watch"],
