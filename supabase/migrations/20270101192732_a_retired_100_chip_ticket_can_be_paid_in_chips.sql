@@ -235,4 +235,28 @@ BEGIN
 END
 $patch$;
 
+-- Pays one real unused ticket end to end, through the guard above, then undoes it.
+-- A copy of the schema holds no ticket; there the door's own refusal is what runs.
+-- @probe-for: public.fn_ca_pay_retired_value_ticket_in_chips
+DO $probe$
+DECLARE
+  v_id uuid;
+  v_result jsonb;
+BEGIN
+  SELECT k.id INTO v_id FROM public.tournament_tickets k
+   WHERE k.status = 'issued' AND k.value = 100
+     AND public.fn_ca_value_ticket_price_is_retired(k.id)
+     AND public.fn_ca_satellite_value_ticket_marked(k.id)
+     AND public.fn_ca_satellite_ticket_target_is_closed(k.source_tournament_id)
+   LIMIT 1;
+  v_result := public.fn_ca_pay_retired_value_ticket_in_chips(COALESCE(v_id, gen_random_uuid()), 'install probe');
+  IF (v_id IS NOT NULL AND v_result->>'ok' IS DISTINCT FROM 'true')
+     OR (v_id IS NULL AND v_result->>'reason' IS DISTINCT FROM 'ticket_not_found') THEN
+    RAISE EXCEPTION 'RETIRED_TICKET_PROBE_FAILED: %', v_result;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
