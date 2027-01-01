@@ -85,6 +85,7 @@ on:
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
       - scripts/ci/test-roster-live-audience-postgres.py
+      - scripts/ci/test-location-trail-audience-postgres.py
       - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
       - scripts/ci/fixtures/trivia-standings-predecessor.sql
       - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
@@ -410,6 +411,20 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-roster-live-audience-postgres.py
+
+      # ── location-trail-audience ──
+      # The member location trail and the club drop-off report keep the live roster's audience
+      # (owner of record the whole club, an agent their own downline, a member and a signed-out
+      # caller nothing), honour the club's location switch, never list a closed or unlisted
+      # account, give a horse the trail the roster's own formula implies, and count session ends
+      # exactly on a fixed fixture (20270101040442).
+      - name: The location trail keeps the roster audience
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-location-trail-audience-postgres.py
 
       # ── trivia-standings-ask-once-per-player ──
       # The monthly standings answer as the body they replaced and ask who is listed once per
