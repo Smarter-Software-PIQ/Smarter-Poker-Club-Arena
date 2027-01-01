@@ -173,7 +173,12 @@ describe('readClubLiveSeats', () => {
         error: null,
       });
       rpc
-        .mockResolvedValueOnce({ data: seatRows.rows, error: null })
+        // The seats arrive in the one answer (ca_club_roster_live, 2026-12-31);
+        // the award plan is the next request.
+        .mockResolvedValueOnce({
+          data: { seats: seatRows.rows, locations: [], show_locations: true },
+          error: null,
+        })
         .mockReturnValueOnce({ abortSignal: async () => ({ data, error: null }) });
       const seats = await readClubLiveSeats('club');
       expect(seats).toHaveLength(2);

@@ -864,3 +864,94 @@ test('a phone player card prints the name on one line above the portrait', async
   expect(desktop.name.left).toBeGreaterThanOrEqual(desktop.avatar.right);
   expect(desktop.name.top).toBeLessThan(desktop.avatar.bottom);
 });
+
+// Dan, 2026-12-31: "MAKE SURE THAT THE USERNAME IS ALWAYS ONE LINE, NEVER 2
+// LINES. REDUCE THE SIZE IF YOU HAVE TO". The stylesheet holds the line and
+// fitNameToLine shrinks the type to the room, on a phone only.
+test('a phone player card never prints a name on two lines, however long it is', async ({
+  page,
+}) => {
+  const { build } = await import('esbuild');
+  const bundle = await build({
+    entryPoints: [resolve(process.cwd(), 'src/lib/fitNameToLine.ts')],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'fit',
+  });
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const names = ['Al', 'Christopher0175', 'WWWWWWWWWWWWWWWW', 'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM'];
+  const card = (name: string, online: boolean) => `
+    <div class="member-row${online ? ' member-row--online' : ' member-row--seated'}" data-player-card>
+      <div class="member-row__open">
+        <button class="member-row__record"></button>
+        <button class="player-message">Message</button>
+        <span class="member-avatar"></span>
+        <span class="member-main">
+          <span class="member-identity">
+            <span class="player-name-line"><span class="member-alias" data-long-name="${name.length > 10}">${name}</span>${
+              online ? '<span class="member-online player-card-online">Online</span>' : ''
+            }</span>
+            <span class="member-upline">Upline: KingFish</span>
+          </span>
+          <span class="member-subline">${
+            online
+              ? ''
+              : '<button class="member-seated member-seated--table"><span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong></button>'
+          }</span>
+        </span>
+        <span class="member-chevron">&rsaquo;</span>
+      </div>
+    </div>`;
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}
+      *, *::before, *::after { box-sizing: border-box; } body { margin: 0; }</style>
+    <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+      ${names.flatMap((name) => [card(name, false), card(name, true)]).join('')}
+    </main><script>${bundle.outputFiles[0].text}</script>`);
+  const measure = () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll<HTMLElement>('.player-name-line')];
+      for (const line of lines)
+        (window as never as { fit: { fitNameToLine(e: HTMLElement): void } }).fit.fitNameToLine(
+          line
+        );
+      return lines.map((line) => {
+        const name = line.querySelector<HTMLElement>('.member-alias')!;
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        const row = line.closest('.member-row')!;
+        const online = line.querySelector('.player-card-online')?.getBoundingClientRect();
+        const box = name.getBoundingClientRect();
+        return {
+          name: name.textContent,
+          rows: new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size,
+          clipped: name.scrollWidth > name.clientWidth,
+          size: parseFloat(getComputedStyle(name).fontSize),
+          inline: name.style.fontSize,
+          clearOfMessage:
+            box.right <= row.querySelector('.player-message')!.getBoundingClientRect().left,
+          onlineBeside:
+            !online ||
+            (online.left >= box.right - 0.5 &&
+              Math.abs(online.top + online.height / 2 - (box.top + box.height / 2)) < box.height),
+        };
+      });
+    });
+  for (const width of [320, 375, 393, 430, 482]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const line of await measure()) {
+      expect(line.rows, `${line.name} at ${width}px`).toBe(1);
+      expect(line.clearOfMessage, `${line.name} at ${width}px runs under Message`).toBe(true);
+      expect(line.onlineBeside, `${line.name} at ${width}px drops its Online mark`).toBe(true);
+      // Sixteen capital Ws beside an Online mark, or thirty Ms, fit no phone at a
+      // readable size: those end in an ellipsis. An ordinary long name is whole.
+      if (line.name!.length <= 15) {
+        expect(line.clipped, `${line.name} at ${width}px is cut off`).toBe(false);
+      }
+      expect(line.size).toBeGreaterThanOrEqual(9);
+    }
+  }
+  // Desktop lets the name wrap as it always has; nothing is resized there.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const line of await measure()) expect(line.inline).toBe('');
+});

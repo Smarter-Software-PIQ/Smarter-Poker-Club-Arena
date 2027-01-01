@@ -3,6 +3,8 @@ import {
   omahaDecisionTimestampOf,
   omahaRaiseNeedsNutsWideOrBoatCall,
   omahaSharedAggressorExpansionOf,
+  omahaSharedLimperIsoWidenOf,
+  omahaSharedPreflopOpenerProfile,
 } from './HorseOmahaSharedAggressorWidth.js';
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
 import { omahaSharedPolarAggressor } from './HorseOmahaSharedPolarRead.js';
@@ -42344,6 +42346,7 @@ export class HorseLogic {
     let exploitOpenerBeforeStyle: typeof exploitOpener;
     let styleOpenerApplied = false;
     let evidencedWideRaiser87 = false;
+    let sharedOmahaOpenerCallBump = 0;
     let exploitIso = 0;
     // RESPONSES TO TIGHT PLAYERS (styleTightPlayerExploit): the isolation bar move against tight limpers.
     let styleTightIsoWiden: number | undefined;
@@ -42589,16 +42592,116 @@ export class HorseLogic {
                   ? tightReRaiserRespect(personaStyle)
                   : null) !== null;
           }
+          // Hand-1 Omaha shared-memory preflop opener & 3-bet presumption adaptation (PLO4/5/6, cash & tournament):
+          // differentiates a selective low-PFR player (e.g. 66/6 passive limper who only raises premiums)
+          // from a high-PFR maniac (e.g. 82/62) on hand 1 via decisionOpponentKnowledge, even when om.h = 0
+          // (where HorseMind's preflop read otherwise defaults to read.presumed === true).
+          if (
+            isW4cOptionActive(opts) &&
+            vi.isOmaha &&
+            !vi.isHiLo &&
+            !vi.isFixedLimit &&
+            raises >= 1
+          ) {
+            const pfMode: 'cash' | 'tournament' = isTournamentMode(gs) ? 'tournament' : 'cash';
+            if (pfMode === 'cash' || decisionRecordInstalled()) {
+              const bountyActive =
+                pfMode === 'tournament' &&
+                styleBountyStandsDown(gs, player, trustedTournament, opts);
+              const pfAtMs = omahaDecisionTimestampOf(gs, opts.decisionTimeMs);
+              const sharedOpener = omahaSharedPreflopOpenerProfile(raiser.user_id, pfAtMs, {
+                mode: pfMode,
+                holeCount: vi.holeCount,
+                effectiveStackBB: styleEffBB,
+                bountyActive,
+              });
+              const localOnlyPresumed = read === null || read.presumed === true;
+              if (raises === 1) {
+                if (
+                  sharedOpener?.kind === 'tight' &&
+                  (exploitOpener?.wide !== true || localOnlyPresumed)
+                ) {
+                  exploitOpener = {
+                    wide: false,
+                    threeBetBar: strengthBarForTopShare(sharedOpener.threeBetShare),
+                    flatBar: null,
+                    bbFlatBar: null,
+                    noBluffThreeBet: true,
+                  };
+                  if (localOnlyPresumed) {
+                    exploitPressure = undefined;
+                    if (!observedManiacRaiser) maniacRaiserWidth = null;
+                  }
+                  sharedOmahaOpenerCallBump = sharedOpener.callBump;
+                  evidencedWideRaiser87 = false;
+                } else if (sharedOpener?.kind === 'wide' && (!exploitOpener || localOnlyPresumed)) {
+                  const rawSharedWide: PreflopOpenerExploit = {
+                    wide: true,
+                    threeBetBar: strengthBarForTopShare(sharedOpener.threeBetShare),
+                    flatBar: strengthBarForTopShare(sharedOpener.flatShare),
+                    bbFlatBar: strengthBarForTopShare(sharedOpener.bbFlatShare),
+                    noBluffThreeBet: sharedOpener.noBluffThreeBet,
+                  };
+                  exploitOpener =
+                    opts.v87DeepDiveDiscipline !== false
+                      ? v87SanitizeOmahaOpenerExploit(
+                          rawSharedWide,
+                          false,
+                          vi.isOmaha,
+                          vi.isHiLo,
+                          vi.holeCount,
+                          callers
+                        )
+                      : rawSharedWide;
+                  evidencedWideRaiser87 = true;
+                  observedManiacRaiser = true;
+                  maniacRaiserWidth = Math.max(maniacRaiserWidth ?? 0, sharedOpener.raiseWidth);
+                }
+              } else if (
+                raises >= 2 &&
+                localOnlyPresumed &&
+                !observedManiacRaiser &&
+                sharedOpener?.kind === 'tight'
+              ) {
+                const threeBetStat =
+                  pfMode === 'tournament' ? 'omaha.tournament.threeBet' : 'omaha.cash.threeBet';
+                const tb = decisionOpponentKnowledge(raiser.user_id, threeBetStat, {
+                  prior: pfMode === 'tournament' ? 0.08 : 0.07,
+                  atMs: pfAtMs,
+                });
+                if (!tb || tb.tier === 'prior' || tb.p <= 0.11) {
+                  maniacRaiserWidth = null;
+                }
+              }
+            }
+          }
         }
         const allowOmahaIso86 =
           v86 &&
           vi.isOmaha &&
           (omahaElite?.canThreeBet === true || (omahaElite?.cleanSuits ?? 0) >= 2);
         if (raises === 0 && limpers > 0 && (!vi.isOmaha || allowOmahaIso86)) {
+          const pfIsoMode: 'cash' | 'tournament' = isTournamentMode(gs) ? 'tournament' : 'cash';
+          const pfIsoAtMs = omahaDecisionTimestampOf(gs, opts.decisionTimeMs);
           for (const a of gs.actionHistory ?? []) {
             if (a.stage !== 'preflop' || a.action !== 'call' || a.userId === player.user_id)
               continue;
             exploitIso = Math.max(exploitIso, isolationWiden(HorseMind.opponentRead(a.userId)));
+            if (
+              isW4cOptionActive(opts) &&
+              vi.isOmaha &&
+              !vi.isHiLo &&
+              !vi.isFixedLimit &&
+              (pfIsoMode === 'cash' || decisionRecordInstalled())
+            ) {
+              exploitIso = Math.max(
+                exploitIso,
+                omahaSharedLimperIsoWidenOf(a.userId, pfIsoAtMs, {
+                  mode: pfIsoMode,
+                  holeCount: vi.holeCount,
+                })
+              );
+            }
             if ((opts.limpReraiseIsoRead ?? true) !== false) {
               const lr = HorseMind.limpReraiseOf(a.userId);
               const rate = limpReraiseRate(lr?.raises ?? 0, lr?.opps ?? 0);
@@ -44135,6 +44238,7 @@ export class HorseLogic {
       omahaHoleCount: vi.isOmaha ? vi.holeCount : undefined,
       omahaHiLo: vi.isHiLo,
       evidencedWideRaiser: evidencedWideRaiser87,
+      ...(sharedOmahaOpenerCallBump > 0 ? { sharedOmahaOpenerCallBump } : {}),
       ...(typeof opts.tournamentFlatBump === 'number'
         ? { tournamentFlatBump: opts.tournamentFlatBump }
         : {}),

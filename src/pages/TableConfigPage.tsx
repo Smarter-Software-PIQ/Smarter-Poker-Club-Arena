@@ -106,6 +106,7 @@ import {
   type CreatedTournamentStageIntent,
 } from '../utils/createdTournamentStageIntent';
 import CashGameCreateFlow from '../components/cash/CashGameCreateFlow';
+import { freezeRefusalText } from '../hooks/useEntryFreeze';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import '../components/ops/ArenaOps.css';
 import './TableConfigPage.css';
@@ -1395,6 +1396,12 @@ export default function TableConfigPage({
         createdStageIntent.current?.key === intentKey
           ? createdStageIntent.current.value.tournamentId
           : null;
+      const frozen = retainedId ? null : await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) {
+        toast.warning(frozen);
+        return;
+      }
       toast.error(
         retainedId
           ? `Tournament ${retainedId} Was Created. Its Day Schedule Is Not Verified. ${error instanceof Error ? error.message : 'Check The Existing Tournament'}`

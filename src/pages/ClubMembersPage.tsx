@@ -5,6 +5,7 @@ import {
 } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
+import { PlayerNameLine } from '../components/club/PlayerNameLine';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
   memo,
@@ -32,11 +33,16 @@ import {
   useLiveStates,
   orderByActivity,
   useClubLiveSeats,
+  useLiveFastRefresh,
   useLoadedPresence,
   type LiveState,
 } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
-import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
+import {
+  currentLocationLabel,
+  type OnlineLocations,
+  watchClubOnlineLocations,
+} from '../lib/clubOnlineLocations';
 import LiveNowStrip from '../components/club/LiveNowStrip';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
@@ -355,6 +361,7 @@ export default function ClubMembersPage() {
      keeps the 180-second floor above); under Active Now the loaded rows are
      re-ranked from them in place. */
   const liveSeats = useClubLiveSeats(resolvedClubId, directoryAvailable);
+  useLiveFastRefresh(resolvedClubId, directoryAvailable);
   const presence = useLoadedPresence(loadedMemberIds);
   const orderedMembers = useMemo(
     () =>
@@ -364,8 +371,9 @@ export default function ClubMembersPage() {
     [members, liveSeats, presence, sortKey, searchQuery]
   );
   const liveStates = useLiveStates(members, liveSeats, presence);
-  /* Where each online member is (Dan, 2026-12-31): one read a minute on the
-     presence clock, from the door that lists a viewer only their own people. */
+  /* Where each member is (Dan, 2026-12-31): it rides in the same answer as
+     the live seats, from the door that lists a viewer only their own people.
+     The card prints the label of a report that is current. */
   const [onlineLocations, setOnlineLocations] = useState<OnlineLocations>(NO_LOCATIONS);
   useEffect(() => {
     setOnlineLocations(NO_LOCATIONS);
@@ -2109,7 +2117,7 @@ export default function ClubMembersPage() {
                 onMessage={openMessage}
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
-                location={onlineLocations.get(member.user_id)}
+                location={currentLocationLabel(onlineLocations.get(member.user_id))}
                 onWatch={watchTable}
               />
             ))}
@@ -2257,7 +2265,7 @@ export const MemberRow = memo(function MemberRow({
         <span className="member-main">
           <span className="member-identity">
             {!simpleMode && <RoleBadge role={member.role} size="sm" />}
-            <span className="player-name-line">
+            <PlayerNameLine>
               <span className="member-alias" data-long-name={member.alias.length > 10}>
                 <NotedPlayerMark playerId={member.user_id} size={12} />
                 {highlight(member.alias, query)}
@@ -2265,7 +2273,7 @@ export const MemberRow = memo(function MemberRow({
               {!seated && online && (
                 <span className="member-online player-card-online">Online</span>
               )}
-            </span>
+            </PlayerNameLine>
             {member.username && member.username.toLowerCase() !== member.alias.toLowerCase() && (
               <span className="member-username">{highlight(member.username, query)}</span>
             )}

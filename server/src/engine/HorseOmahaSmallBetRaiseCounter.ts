@@ -136,7 +136,7 @@ export function omahaSmallBetRaiserRead(
   });
 }
 
-function inOmahaHighSingleBoardScope(gs: HorseGameStateV2): boolean {
+function inOmahaHighSingleBoardPublicScope(gs: HorseGameStateV2): boolean {
   const vi = variantInfo(gs.gameVariant);
   if (!vi.isOmaha || vi.isFixedLimit || gs.bettingStructure === 'fixed_limit') return false;
   if (gs.variantRules ? gs.variantRules.splitLow8OrBetter : vi.isHiLo) return false;
@@ -147,10 +147,16 @@ function inOmahaHighSingleBoardScope(gs: HorseGameStateV2): boolean {
     (gs.communityCards3?.length ?? 0) > 0
   )
     return false;
+  if (omahaIsTournamentMode(gs)) return true;
+  if (gs.gameMode !== undefined && gs.gameMode !== 'cash') return false;
+  return true;
+}
+
+function inOmahaHighSingleBoardScope(gs: HorseGameStateV2): boolean {
+  if (!inOmahaHighSingleBoardPublicScope(gs)) return false;
   if (omahaIsTournamentMode(gs)) {
     return isW4cLifetimeHudActive() && decisionRecordInstalled();
   }
-  if (gs.gameMode !== undefined && gs.gameMode !== 'cash') return false;
   return true;
 }
 
@@ -283,6 +289,55 @@ export function omahaSmallBetPostflopFilter(
     return out;
   }
   return decision;
+}
+
+/**
+ * Request-pure main-thread receipt admission for `omahaSmallBetPostflopFilter`'s
+ * `bet -> check` conversion inside `wager_rules` (`wager_rules.omaha_own_bet_rules`).
+ * Re-checks the exact public single-board high-only Omaha cash/tournament spot,
+ * small-bet size ceiling (`<= 0.45 * pot`, non-all-in), live opponent presence,
+ * and vulnerable hand/draw class without reading worker-only HUD frames.
+ */
+export function omahaSmallBetFilterAdmitsCheck(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  beforeBetAmount: number | null | undefined
+): boolean {
+  if (!fin(beforeBetAmount) || !(beforeBetAmount > 0)) return false;
+  if (!inOmahaHighSingleBoardPublicScope(gs)) return false;
+  const stage = String(gs.stage ?? '');
+  if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') return false;
+  const board = gs.communityCards ?? [];
+  const hole = player.cards ?? [];
+  const vi = variantInfo(gs.gameVariant);
+  if (hole.length !== vi.holeCount || board.length < 3) return false;
+  const heroBet = fin(player.bet) ? Math.max(0, player.bet) : 0;
+  const toCall = fin(gs.toCall)
+    ? Math.max(0, gs.toCall)
+    : Math.max(0, (gs.currentBet || 0) - heroBet);
+  if (toCall > 0.005) return false;
+  const pot = fin(gs.pot) ? gs.pot : 0;
+  const stack = fin(player.stack) ? player.stack : 0;
+  if (!(pot > 0.005) || !(stack > 0.005)) return false;
+  if (beforeBetAmount >= stack - 0.005) return false;
+  if (beforeBetAmount / pot > OMAHA_SMALL_BET_FRAC_MAX) return false;
+  const liveOpps = (gs.players ?? []).filter(
+    (p) =>
+      p.seat !== player.seat &&
+      !p.is_folded &&
+      !p.is_sitting_out &&
+      !p.is_all_in &&
+      fin(p.stack) &&
+      p.stack > 0
+  );
+  if (liveOpps.length === 0) return false;
+  const made = omahaMadeClass(hole, board);
+  const cat = made.category;
+  const drawsLive = stage === 'flop' || stage === 'turn';
+  const draw = drawsLive ? omahaDrawQuality(hole, board, false) : null;
+  const overpair = hasPocketOverpair(hole, board);
+  const hasNutDraw = !!draw && (draw.nutFlushDraw || draw.nutStraightOuts >= 6);
+  return (cat <= 2 || (cat === 3 && made.cls === 'board2p' && !overpair)) && !hasNutDraw;
 }
 
 export interface OmahaRaisedSmallBetContext {
