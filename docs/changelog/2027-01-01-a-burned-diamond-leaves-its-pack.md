@@ -1,4 +1,4 @@
-# A burned Diamond leaves its pack, and the club mint has its fence written down (2027-01-01)
+# A burned Diamond leaves its pack, and the club mint has its rule (2027-01-01)
 
 **The burn.** `fn_ca_burn` takes Diamonds out of a player's wallet: an expired lifetime month, or a correction by staff. It
 did not tell the purchase records. A player with 300 bought and 100 free Diamonds who had 350 retired kept a pack of 300
@@ -10,5 +10,4 @@ it. `tests/a-burned-diamond-leaves-its-pack.law.test.ts` shows both.
 themselves. The World Hub's `fn_offerwall_settle` was the other one and has its own change there.
 
 **The club mint.** Ruling 27 has a rule 11: owners may keep turning Diamonds into chips in their own club, because those
-chips cannot leave it. `tests/chips-never-leave-a-club-outside-a-union.law.test.ts` holds that. It also names six gaps
-that are open today. They are listed in the ruling and are not fixed here.
+chips cannot leave it. The gaps found in that fence are closed by their own change, which also carries the law that holds it.
