@@ -17,6 +17,7 @@
 -- @live-proof: NOT has_function_privilege('anon','public.fn_poker_diamond_tournament_drain(uuid,text,bigint,text,text,uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_poker_diamond_tournament_drain(uuid,text,bigint,text,text,uuid)','EXECUTE') AND has_function_privilege('service_role','public.fn_poker_diamond_tournament_drain(uuid,text,bigint,text,text,uuid)','EXECUTE')
 -- @live-proof: md5(pg_get_functiondef('public.fn_poker_diamond_spin_draw(uuid,uuid,uuid)'::regprocedure)) = '0d78abd422042b97247d897ed1e3016d'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_poker_diamond_spin_draw(uuid,uuid,uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_poker_diamond_spin_draw(uuid,uuid,uuid)','EXECUTE') AND NOT has_function_privilege('service_role','public.fn_poker_diamond_spin_draw(uuid,uuid,uuid)','EXECUTE')
+-- @live-proof: md5(pg_get_functiondef('smarter_private.capture_diamond_supply_delta()'::regprocedure)) = '8c09eb37aca3b6cf6c7c49093906f98c'
 -- @probe-exempt: public.fn_poker_diamond_tournament_drain moves Diamonds out of a live event's custody; executed before and after in tests/unit/diamondWritersReadTheRunningSupply.pg.test.ts
 -- @probe-exempt: public.fn_poker_diamond_spin_draw draws a live Spin; executed before and after in tests/unit/diamondWritersReadTheRunningSupply.pg.test.ts
 BEGIN;
