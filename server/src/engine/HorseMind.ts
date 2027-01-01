@@ -3728,13 +3728,13 @@ export class HorseMind {
   private static softTendencyRareSpot(
     userId: string,
     stat: SoftTendencyRareStat,
-    priorStrength?: number
+    priorStrength?: number,
+    ownF3b?: { readonly folds: number; readonly opps: number } | null
   ): SoftTendencyRareSpotRead | null {
     const scope = this.decisionScope;
     const env = scope ? exploitEnvelopeFor(scope, this.decisionVariant) : null;
     const rawCounters = this.decisionExploitCounters(userId);
     const counters = rawCounters ? this.probeAdjusted(userId, rawCounters) : undefined;
-    const s = this.readStats(userId);
     const mv = memoryVariant(this.decisionVariant);
     const family = mv === 'nlh' || mv === 'plo4' || mv === 'plo5' || mv === 'plo6' ? mv : null;
     return evaluateSoftTendencyRareSpotFromSources(
@@ -3745,15 +3745,16 @@ export class HorseMind {
         pfRead: decisionRecordPfOf(userId),
         sessionCounters: counters ?? null,
         countersFromOneRecord: this.decisionReadOptions.opponentRecordIsOnePerPlayer === true,
-        sessionParticipation: s
-          ? {
-              opps: s.hands,
-              vpipHits: this.vpipRateOf(userId, s) * s.hands,
-              pfrHits: this.pfrRateOf(userId, s) * s.hands,
-              f3bOpps: s.f3bOpps,
-              f3bFolds: s.f3bFolds,
-            }
-          : null,
+        sessionParticipation:
+          ownF3b && ownF3b.opps > 0
+            ? {
+                opps: 0,
+                vpipHits: 0,
+                pfrHits: 0,
+                f3bOpps: ownF3b.opps,
+                f3bFolds: ownF3b.folds,
+              }
+            : null,
         envelope: env
           ? {
               vpip: env.vpip.mean,
@@ -8266,7 +8267,12 @@ export class HorseMind {
       }
     }
     if (this.decisionReadOptions.opponentRecordSoftTendencyPriorShiftsRareSpots === true) {
-      const softF3b = this.softTendencyRareSpot(id, 'foldTo3Bet');
+      const softF3b = this.softTendencyRareSpot(
+        id,
+        'foldTo3Bet',
+        undefined,
+        s && s.f3bOpps > 0 ? { folds: s.f3bFolds, opps: s.f3bOpps } : null
+      );
       if (softF3b && Math.abs(softF3b.shiftLogit) > 1e-6) {
         const envMean = this.decisionScope
           ? exploitEnvelopeFor(this.decisionScope, this.decisionVariant)?.foldTo3Bet.mean

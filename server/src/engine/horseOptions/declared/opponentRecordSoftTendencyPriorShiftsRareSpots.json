@@ -16,7 +16,7 @@
   },
   "costLaw": "engine/opponentRecordSoftTendencyPriorShiftsRareSpotsIsFast.law.test.ts",
   "shadowStage": {
-    "games": [4, 5, "nlh_tournament", "nlh_cash"],
+    "games": ["nlh_tournament", "nlh_cash"],
     "streets": ["preflop", "flop", "turn", "river"]
   },
   "league": [

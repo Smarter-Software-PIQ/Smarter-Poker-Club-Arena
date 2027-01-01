@@ -16,7 +16,6 @@
  * Pure arithmetic on public action counts only: zero IO, zero RNG, zero clock, zero player identity flags,
  * zero unshown hole cards.
  */
-import type { HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import type { ExploitCounters } from '../HorseOpponentExploit.js';
 import { OPPONENT_RECORD_CONSTANTS } from './OpponentRecordConstants.js';
 import {
@@ -26,6 +25,8 @@ import {
   type RecordReadContext,
 } from './OpponentRecordRead.js';
 import { recordCtxKey, type RecordPfRead } from './OpponentRecordSections.js';
+
+export type SoftTendencyFamily = 'nlh' | 'plo4' | 'plo5' | 'plo6';
 
 export const SOFT_TENDENCY_FIT_VERSION =
   'human-soft-tendency-eb-v1:wm_lt_1798783200000:profiles=950:eligible=667:hands=155253' as const;
@@ -391,7 +392,7 @@ export interface SoftTendencyCombinedSources {
   } | null;
   /** Fallback family/scope baseline rates when ctx is absent (e.g. session-only read without installed packet). */
   readonly envelope?: Partial<SoftTendencyBaselineEnvelope> | null;
-  readonly family?: HudFamily | null;
+  readonly family?: SoftTendencyFamily | null;
   readonly constants?: RecordReadConstants;
 }
 
