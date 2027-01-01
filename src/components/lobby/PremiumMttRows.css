@@ -1619,6 +1619,22 @@
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav.is-on {
   color: #69cfff;
 }
+/* The reminder bell on a starred scheduled tournament (starReminder.ts).
+   On the corner of the star it was 14px and half hidden by it at phone width.
+   Here it stands BESIDE the star, in the strip nothing else can enter: the
+   summary's text stops var(--scene-star) short of its right edge, and the
+   star sits centred in a bay that starts one gutter further right, so the
+   strip left of the star is always gutter + (bay - star) / 2 wide (22px at
+   375px, 20px at 320px, measured). The bell takes 18px to 26px of it. It is
+   absolutely placed against the star, so the star, the row height and the
+   text bay do not move when it appears. */
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav__bell {
+  top: 50%;
+  right: calc(100% + 1px);
+  width: clamp(18px, 5cqw, 26px);
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 3px #46adff99);
+}
 .compact-lobby.has-premium-chassis
   tbody
   tr[data-mtt-artwork]
