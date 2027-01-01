@@ -2166,7 +2166,7 @@ export class OpponentHudStore {
     this.queuedPersist = null;
     const nextKind: 'full' | 'targeted' = next.full ? 'full' : 'targeted';
     const nextKeys = next.full ? undefined : next.keys;
-    this.launchPersistPass(nextKind, next.force, nextKeys, next.resolve);
+    void this.launchPersistPass(nextKind, next.force, nextKeys, next.resolve);
   }
 
   private launchPersistPass(
