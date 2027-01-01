@@ -280,6 +280,10 @@ describe('browser qualification parallel delivery', () => {
         "${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}",
       PLAYFIELD_DUE:
         "${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}",
+      // True only on a light pull request run (a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
+      // Unset, as below, every result but success is refused as before.
+      LIGHT_DEFERRED:
+        "${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}",
     });
     for (const result of ['success', 'failure', 'cancelled', 'skipped', '', 'unknown']) {
       for (const field of ['BEATS_RESULT', 'COMPONENTS_RESULT', 'PLAYFIELD_RESULT']) {
