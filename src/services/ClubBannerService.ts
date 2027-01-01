@@ -25,13 +25,12 @@ export interface ClubBannerRecord {
   name: string;
   owner_id: string;
   banner_url: string | null;
-  settings?: Record<string, unknown> | null;
 }
 
 export async function readClubBanner(clubId: string): Promise<ClubBannerRecord> {
   const { data, error } = await supabase
     .from('clubs')
-    .select('id, name, owner_id, banner_url, settings')
+    .select('id, name, owner_id, banner_url')
     .eq('id', clubId)
     .maybeSingle();
   if (error) throw error;
@@ -72,9 +71,7 @@ export async function saveClubBanner(
     .eq('id', clubId)
     .eq('owner_id', ownerId);
   query = expectedUrl === null ? query.is('banner_url', null) : query.eq('banner_url', expectedUrl);
-  const { data, error } = await query
-    .select('id, name, owner_id, banner_url, settings')
-    .maybeSingle();
+  const { data, error } = await query.select('id, name, owner_id, banner_url').maybeSingle();
   if (error) throw error;
   if (!data) {
     // A lost response may have committed this exact image already. Read the

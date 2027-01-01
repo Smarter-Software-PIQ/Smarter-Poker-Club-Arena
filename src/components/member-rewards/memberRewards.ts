@@ -119,6 +119,8 @@ export type StreakProtection = {
   /** Yesterday, when today's check-in will forgive it. */
   willProtect: string | null;
   dates: { date: string; source: 'vip' | 'shield' }[];
+  /** Missed dates we made good because World Hub had no claim button. Newest first. */
+  covered?: string[];
 };
 export type RewardTerms = {
   version: number;
@@ -175,7 +177,7 @@ export function readCatalog(): Promise<Catalog> {
         if (
           !Array.isArray(catalog.index) ||
           !Array.isArray(catalog.arena) ||
-          catalog.arena.length !== 28
+          catalog.arena.length === 0
         ) {
           throw new Error('Reward Collection Could Not Be Loaded');
         }

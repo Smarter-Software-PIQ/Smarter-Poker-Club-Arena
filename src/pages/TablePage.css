@@ -253,9 +253,9 @@
   max-width: calc(100% - 84px);
   padding: 5px 9px;
   transform: translateX(-50%);
-  border: 1px solid rgba(218, 172, 82, 0.5);
+  border: 1px solid rgba(134, 218, 255, 0.5);
   border-radius: 4px;
-  color: #d9aa4e;
+  color: #86daff;
   background: linear-gradient(180deg, rgba(7, 13, 23, 0.96), rgba(2, 6, 12, 0.94));
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.55),
@@ -270,13 +270,13 @@
 }
 .final-table-broadcast-hud strong {
   padding-inline: 7px;
-  border-inline: 1px solid rgba(218, 172, 82, 0.25);
+  border-inline: 1px solid rgba(134, 218, 255, 0.25);
   color: #fff;
   font-size: 9px;
   letter-spacing: 0.14em;
 }
 .final-table-broadcast-hud b {
-  color: #d9aa4e;
+  color: #86daff;
   font: inherit;
 }
 
@@ -2240,6 +2240,15 @@
    explicit and wins on specificity rather than on file order. */
 .seat-wrapper--hero:not(.seat-wrapper--showing) {
   z-index: 11;
+}
+
+/* On a short six-max phone felt a lower player's headwear reaches the name box
+   of the player above him. The box is what is read there. Seats are drawn in
+   seat order, which starts anywhere on the ring, so the order is stated. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-seats='6'] .seat-wrapper--low:not(.seat-wrapper--showing) {
+    z-index: 9;
+  }
 }
 
 /* The two `@media (max-height: 700px|600px)` blocks that used to sit here held
@@ -4960,7 +4969,7 @@ button.post-bb-overlay-button {
   font-size: clamp(11px, 1.4vw, 15px);
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: rgba(255, 235, 200, 0.9);
+  color: rgba(189, 208, 226, 0.9);
 }
 @keyframes bombScoopIn {
   from {

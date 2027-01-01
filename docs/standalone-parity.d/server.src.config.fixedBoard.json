@@ -1,0 +1,13 @@
+{
+  "path": "server/src/config/fixedBoard.ts",
+  "why": "The house board Dan wrote for Midway and the Diamond Arena, kept by the engine.",
+  "standaloneGets": "Its owner writes his own board: any event, any day, one time or recurring.",
+  "asks": {
+    "club.clubId === MIDWAY_FREE_BUY_UNION_ID": 1,
+    "clubId === MIDWAY_FREE_BUY_UNION_ID": 1,
+    "id: Midway Union": 2,
+    "isRetiredMidwayBoardEvent(club.clubId, event.name)": 1,
+    "name === MIDWAY_MIDNIGHT_FREE_BUY": 1,
+    "want.config.midwayFreeBuyFormat": 1
+  }
+}

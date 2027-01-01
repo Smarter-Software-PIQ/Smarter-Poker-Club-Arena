@@ -148,6 +148,12 @@ export interface ClubRetirementImpact {
   unionAffiliated: boolean;
   alreadyRetired: boolean;
   pristineWelcomeRetireAvailable: boolean;
+  /**
+   * A club outside every union that has been played in: what still stands in the
+   * way of closing it, in the server's own words, and the club's own chips that
+   * leave with it. Null when the club is not one.
+   */
+  played?: { reason: string | null; clubChips: number | null } | null;
 }
 
 /**
@@ -167,15 +173,24 @@ export function blockingRetirementReason(impact: ClubRetirementImpact): string |
   // will unwind those resources atomically before applying the ordinary
   // zero-impact lifecycle gate.
   if (impact.pristineWelcomeRetireAvailable) return null;
+  // Its own bank, jackpot and Spins money are not in the way: the server stops
+  // every game and retires them as it closes. Only other people's money is.
+  if (impact.played) return impact.played.reason;
+  // Spin and Heads Up boards are posted again within a minute of being closed
+  // while Spins are on, so closing them one by one never finishes (2026-12-31).
+  const spinsFirst =
+    impact.activeTournaments > 0
+      ? ' If Spins are on, turn them off first, or their boards open again.'
+      : '';
   if (impact.runningTables > 0) {
     return `Close the ${impact.runningTables} running table${
       impact.runningTables === 1 ? '' : 's'
-    } before retiring this club.`;
+    } before retiring this club.${spinsFirst}`;
   }
   if (impact.activeTournaments > 0) {
     return `Complete or cancel the ${impact.activeTournaments} active tournament${
       impact.activeTournaments === 1 ? '' : 's'
-    } before retiring this club.`;
+    } before retiring this club.${spinsFirst}`;
   }
   if (impact.walletChips > 0) {
     return `This club still has ${impact.walletChips.toLocaleString()} chips or credit across its wallets, seats, pools, escrow, tournaments, or leaderboard reserve. Settle every account before retiring.`;

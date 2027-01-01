@@ -98,6 +98,7 @@
         "nashPushFoldIcm",
         "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "liveByReleaseDefault": false
@@ -110,6 +111,7 @@
         "nashPushFoldIcm",
         "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "note": "the same readers, their factor moved toward 1 by the prize share of the award",
@@ -196,6 +198,7 @@
         "nashPushFoldIcm",
         "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "liveByReleaseDefault": false
@@ -208,6 +211,7 @@
         "nashPushFoldIcm",
         "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "note": "the same readers, their factor moved toward 1 by the prize share of the award",
@@ -294,6 +298,7 @@
         "nashPushFoldIcm",
         "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "liveByReleaseDefault": false
@@ -306,6 +311,7 @@
         "nashPushFoldIcm",
         "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "note": "the same readers, their factor moved toward 1 by the prize share of the award",

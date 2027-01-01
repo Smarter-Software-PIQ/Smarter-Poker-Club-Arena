@@ -1,0 +1,9 @@
+{
+  "path": "src/components/navigation/HamburgerMenu.tsx",
+  "why": "Sends the manager of a union club to the union screens.",
+  "standaloneGets": "Its owner is sent to Manage Games on the club.",
+  "asks": {
+    "access.unionId": 1,
+    "routeUnionId": 1
+  }
+}

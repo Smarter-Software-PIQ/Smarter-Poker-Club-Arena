@@ -10,11 +10,20 @@ import {
   ownerClaimAmount,
   ownerClaimExactInput,
   ownerClaimReceipt,
-  ownerClaimQueuePreview,
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
+  ownerClaimReplacesMessage,
+  ownerClaimCents,
+  planInstantClaim,
+  instantClaimPreview,
+  type OpenOwnerClaimSummary,
   type OwnerClaimReceipt,
   type ClaimSource,
   OWNER_CLAIM_SOURCES,
   CLAIM_SOURCE_LABELS,
+  preferredClaimSource,
+  fundedClaimAlternative,
+  claimAlternativeMessage,
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import CashierActions, {
@@ -31,7 +40,9 @@ import {
   SEND_SOURCE_LABELS,
   SEND_DESTINATION_LABELS,
   canSendPromoTicket,
+  preferredSendSource,
   recipientSendWallets,
+  sendSourceBalancesRead,
   type SendSource,
   type SendDestination,
 } from '../utils/cashierSendWallets';
@@ -114,18 +125,40 @@ import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import {
+  type LiveFilter,
+  cashRollup,
+  filterByLiveBy,
+  liveFilterCountsBy,
+  pageNotReported,
+  readsWholeClubLocations,
+} from '../lib/rosterLiveView';
+import { attentionFromKey } from '../lib/rosterAttention';
+import { deskAttention, deskLiveStates, deskRowId } from '../lib/deskLiveView';
+import { useJustSatClock } from '../hooks/useJustSatClock';
+import {
+  PlayerAttentionTags,
+  PlayerCashRollup,
+  PlayerLiveKeys,
+} from '../components/club/PlayerLiveExtras';
+import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
 import '../components/club/PlayerCards.css';
 import { useClubLiveSeats, useLoadedPresence } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import {
+  WATCH_CLOSED_MESSAGE,
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
   watchMemberTable,
 } from '../components/club/watchMemberTable';
+const NO_CARD_LOCATIONS: OnlineLocations = new Map();
+const NO_CARD_SEATS: readonly LiveSeat[] = [];
 import { clubLevel, roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
@@ -257,6 +290,7 @@ import {
   sumChips,
   formatCashierAmountInput,
   cashierAmountInputValue,
+  chipCents,
 } from '../utils/cashierAmount';
 import { titleCase } from '../utils/titleCase';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
@@ -802,6 +836,16 @@ function historyTotalNumber(value: unknown): number {
 }
 
 /** True when no read that started later has already painted this figure. */
+/** The two ledger-read counters, advanced together. Takes the refs, so a
+    cleanup that calls it reads each counter's value at cleanup time. */
+function retireRecordReads(seq: { current: number }, filterEpoch: { current: number }): void {
+  ++seq.current;
+  ++filterEpoch.current;
+}
+
+/** The chip wallets a ticket may be paid from, in the order the form lists them. */
+const TICKET_CHIP_SOURCES = ['player_wallet', 'agent_wallet'] as const;
+
 function isNewestRead(reads: { applied: number }, started: number): boolean {
   if (started < reads.applied) return false;
   reads.applied = started;
@@ -1142,6 +1186,14 @@ function CashierTradeWorkspace() {
   useEffect(() => {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen, clubUuid]);
+  const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
+  /** The opened member whose claim wallet has been chosen from its balances. */
+  const claimSourceSettledFor = useRef<string | null>(null);
+  /** Counts openings of Claim Back, so no opening reads another's balances. */
+  const [claimOpening, setClaimOpening] = useState(0);
+  /* The owner's own choice to also take the rest when chips return to the
+     wallet. Off on every opening: a claim never waits unless it is asked to. */
+  const [claimWaitsForChips, setClaimWaitsForChips] = useState(false);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
   const lastRowTapRef = useRef<{ userId: string; at: number; picked: boolean } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
@@ -1193,6 +1245,13 @@ function CashierTradeWorkspace() {
   } | null>(null);
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
+  /* Counts the times the send and ticket wallets were put back to their
+     defaults: one count is one opening of the form. Each wallet is chosen from
+     the viewer's balances once per opening (CLAUDE.md 10.91); a wallet the
+     viewer picks, or one a recovery restores, marks its opening as settled. */
+  const sendOpening = useRef(0);
+  const sendSourceSettledFor = useRef<number | null>(null);
+  const ticketSourceSettledFor = useRef<number | null>(null);
   // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
   // co_owner, super_agent, agent, sub_agent) promo_wallet with Play Through.
   const [ticketSource, setTicketSource] = useState<
@@ -2092,6 +2151,7 @@ function CashierTradeWorkspace() {
     setBankBalance(null);
     setPromoBalances({ own: null, club: null });
     setTargetBalances({});
+    sendOpening.current += 1;
     setSendSource('agent_wallet');
     setTicketSource('player_wallet');
     setDownline([]);
@@ -2239,8 +2299,7 @@ function CashierTradeWorkspace() {
   // Retire the prior book before paint, including its in-flight older page.
   // The new filter must never label the old book's rows or receipt as its own.
   useLayoutEffect(() => {
-    ++recordSeqRef.current;
-    ++recordFilterEpochRef.current;
+    retireRecordReads(recordSeqRef, recordFilterEpochRef);
     recordsKeyRef.current = null;
     setRecords([]);
     setRecordsHasMore(false);
@@ -2248,10 +2307,9 @@ function CashierTradeWorkspace() {
     setRecordsLoadingMore(false);
     setRecordsError(null);
     setReceipt(null);
-    return () => {
-      ++recordSeqRef.current;
-      ++recordFilterEpochRef.current;
-    };
+    // The counters as they stand when the book is retired, not as they stood
+    // when it opened: every read in between has advanced them.
+    return () => retireRecordReads(recordSeqRef, recordFilterEpochRef);
   }, [historyFilterKey]);
 
   const loadRecords = useCallback(async () => {
@@ -3240,7 +3298,30 @@ function CashierTradeWorkspace() {
   );
   const activeRoleFilter = roleFilterHeld ? roleFilter : 'all';
 
-  const list = useMemo(() => {
+  // Only subscribe to the visible, authorized cashier page. Observer actions
+  // stay independent of the recipient selection and the transaction dock.
+  const cardClub =
+    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
+      ? clubUuid
+      : null;
+  const cardSeats = useClubLiveSeats(cardClub);
+  /* Where each listed member is (2026-12-31): it rides in the live answer
+     this page already watches for its table strips, so it costs no request.
+     A club that hides locations answers none. */
+  const [cardLocations, setCardLocations] = useState<OnlineLocations>(NO_CARD_LOCATIONS);
+  /* True once the live answer says this club shows locations. */
+  const [cardLocationsShown, setCardLocationsShown] = useState(false);
+  useEffect(() => {
+    setCardLocations(NO_CARD_LOCATIONS);
+    setCardLocationsShown(false);
+    if (!cardClub) return;
+    return watchClubOnlineLocations(cardClub, (answer, showLocations) => {
+      setCardLocations(showLocations ? answer : NO_CARD_LOCATIONS);
+      setCardLocationsShown(showLocations);
+    });
+  }, [cardClub]);
+
+  const rosterList = useMemo(() => {
     let rows = downline;
     // "the players assigned to me" - the question an agent actually asks, and
     // one an owner could not ask at all before, because an owner sees the whole
@@ -3264,6 +3345,38 @@ function CashierTradeWorkspace() {
     }
     return rows;
   }, [downline, search, rosterSort, rosterSortKeys, groupByRole, mineOnly, activeRoleFilter]);
+
+  /* THE DESK'S LIVE KEYS AND TAGS (2027-01-01). Player Management's own
+     readings (src/lib/deskLiveView.ts), from the live answer this page already
+     watches: nothing is requested, sent or saved. No key is pressed until the
+     cashier presses one, so the list is the roster's own until then; a pressed
+     key narrows `list` itself, so a selection it hides is caught by the same
+     hidden-selection guard as a search or a role filter. */
+  const deskStates = useMemo(
+    () => deskLiveStates(rosterList, cardSeats.byUser, cardLocations),
+    [rosterList, cardSeats.byUser, cardLocations]
+  );
+  const deskNow = useJustSatClock(cardSeats.seats);
+  const deskFlags = useMemo(
+    () =>
+      deskAttention(rosterList, deskStates, cardLocations, deskNow, (row) =>
+        holdsPlayerWallet(row.role)
+      ),
+    [rosterList, deskStates, cardLocations, deskNow]
+  );
+  const [deskLiveFilter, setDeskLiveFilter] = useState<LiveFilter | null>(null);
+  useEffect(() => {
+    setDeskLiveFilter(null);
+  }, [clubUuid]);
+  const activeLiveFilter = cardClub ? deskLiveFilter : null;
+  const deskLiveCounts = useMemo(
+    () => liveFilterCountsBy(rosterList, deskRowId, deskStates),
+    [rosterList, deskStates]
+  );
+  const list = useMemo(
+    () => filterByLiveBy(rosterList, deskRowId, activeLiveFilter, deskStates),
+    [rosterList, activeLiveFilter, deskStates]
+  );
 
   /* Sort keys for the WHOLE roster (fn_cashier_roster_sort_keys): the agent
   wallet, player wallet and last cashier transaction of every member in the
@@ -3310,14 +3423,7 @@ function CashierTradeWorkspace() {
     [list, visibleCount]
   );
   const visibleWalletIds = JSON.stringify(visibleIds);
-  // Only subscribe to the visible, authorized cashier page. Observer actions
-  // stay independent of the recipient selection and the transaction dock.
-  const cardClub =
-    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
-      ? clubUuid
-      : null;
   const { openMessage, composer } = usePlayerMessage(user?.id, clubUuid);
-  const cardSeats = useClubLiveSeats(cardClub);
   const cardPresence = useLoadedPresence(cardClub ? visibleIds : []);
   const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
   const cardWeek = useScopedRosterWinLoss(
@@ -3344,7 +3450,11 @@ function CashierTradeWorkspace() {
       watching.current = null;
     };
   }, [user?.id, clubParam, cardClub, tab]);
-  const watchRecipient = async (table: LiveSeat, row: Pick<DownlineRow, 'userId' | 'name'>) => {
+  const watchRecipient = async (
+    table: Pick<LiveSeat, 'table_id' | 'tournament_id'>,
+    row: Pick<DownlineRow, 'userId' | 'name'>,
+    leftMessage: string = WATCH_LEFT_MESSAGE
+  ) => {
     if (!cardClub || !user?.id) {
       toast.error(WATCH_ERROR_MESSAGE);
       return;
@@ -3366,7 +3476,7 @@ function CashierTradeWorkspace() {
       );
       if (!watchCurrent()) return;
       if (result.status === 'left') {
-        toast.error(WATCH_LEFT_MESSAGE);
+        toast.error(leftMessage);
         recheckClubLiveSeats(cardClub);
       } else if (result.status === 'refused') toast.error(result.message);
       else if (result.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
@@ -3469,7 +3579,7 @@ function CashierTradeWorkspace() {
 
   useEffect(() => {
     setVisibleCount(25);
-  }, [clubUuid, search, mineOnly, groupByRole, rosterSort, activeRoleFilter]);
+  }, [clubUuid, search, mineOnly, groupByRole, rosterSort, activeRoleFilter, activeLiveFilter]);
 
   // Search and filters can hide a selection. Track those IDs separately and
   // require the cashier to reveal or remove them before opening a form.
@@ -3516,9 +3626,14 @@ function CashierTradeWorkspace() {
     setBatchReceipt(null);
   }, [user?.id, clubUuid]);
 
+  /* The toast this render holds, for the recovery effect below: it reads it
+     when it starts, so it still runs only when the viewer or the club changes. */
+  const recoveryToast = useRef(toast);
+  recoveryToast.current = toast;
   useEffect(() => {
     if (!user?.id || !clubUuid) return;
     let live = true;
+    const notify = recoveryToast.current;
     const view = transferView.current;
     setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
     const current = () => live && isMounted.current && transferView.current === view;
@@ -3552,15 +3667,15 @@ function CashierTradeWorkspace() {
       .then((rows) => {
         if (!current()) return;
         setPendingRecovery(rows[0] ?? null);
-        if (closed) toast?.info?.('A Previous Send Was Closed Without Sending Chips');
+        if (closed) notify?.info?.('A Previous Send Was Closed Without Sending Chips');
         if (refusedCount)
-          toast?.info?.(
+          notify?.info?.(
             `Previous Transfers Refused: ${refusedCount}. No Chips Were Sent For Those Requests`
           );
         if (confirmed.size) {
           if (rows.some((row) => confirmed.has(row.submissionId)))
-            toast?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
-          else toast?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
+            notify?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
+          else notify?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
         }
       })
       .catch((error) => {
@@ -3652,6 +3767,7 @@ function CashierTradeWorkspace() {
         opIdsRef.current = new Map();
         transferRecoveryScopeRef.current = null;
       }
+      sendOpening.current += 1;
       setSendSource('agent_wallet');
       setTicketSource('player_wallet');
       setRecipientWallets({});
@@ -3896,6 +4012,42 @@ function CashierTradeWorkspace() {
           : source === 'promo_wallet'
             ? promoBalances.own
             : promoBalances.club;
+  /* SEND FROM FOLLOWS THE CHIPS (CLAUDE.md 10.91). The form used to open on
+     the Agent Wallet whatever it held, so a viewer with an empty Agent Wallet
+     and a funded Main Bank was refused and had to switch wallets first. Once
+     the viewer's own balances are read, each opening settles its wallet once:
+     the default stays when it holds chips, otherwise the allowed chip wallet
+     holding the most. Never a promo wallet, never a restored transfer, and a
+     wallet the viewer picks is never moved. */
+  const sendSettleAllowed = useRef(availableSendSources);
+  sendSettleAllowed.current = availableSendSources;
+  useEffect(() => {
+    if (amountModal !== 'send' || transferRecovery) return;
+    if (sendSourceSettledFor.current === sendOpening.current) return;
+    const balances = {
+      player_wallet: myBalance,
+      agent_wallet: agentWallet,
+      club_bank: bankBalance,
+    };
+    const allowed = sendSettleAllowed.current;
+    if (!sendSourceBalancesRead(balances, sendSource, allowed)) return;
+    sendSourceSettledFor.current = sendOpening.current;
+    const next = preferredSendSource(balances, sendSource, allowed);
+    if (next !== sendSource) setSendSource(next);
+  }, [amountModal, transferRecovery, sendSource, myBalance, agentWallet, bankBalance]);
+  /* A ticket is paid from the Player Wallet or the Agent Wallet, and its form
+     opened on the Player Wallet whatever it held: the same defect, the same
+     rule. The Promo Wallet is only ever the viewer's own choice. */
+  useEffect(() => {
+    if (amountModal !== 'ticket' || transferRecovery) return;
+    if (ticketSourceSettledFor.current === sendOpening.current) return;
+    if (ticketSource === 'promo_wallet') return;
+    const balances = { player_wallet: myBalance, agent_wallet: agentWallet };
+    if (!sendSourceBalancesRead(balances, ticketSource, TICKET_CHIP_SOURCES)) return;
+    ticketSourceSettledFor.current = sendOpening.current;
+    const next = preferredSendSource(balances, ticketSource, TICKET_CHIP_SOURCES);
+    if (next !== ticketSource) setTicketSource(next);
+  }, [amountModal, transferRecovery, ticketSource, myBalance, agentWallet]);
   // Keep the user's choice even if a refresh removes its authority or balance.
   // A different wallet must never be substituted for a blocked send.
   const sourceAllowed = availableSendSources.includes(sendSource);
@@ -3988,6 +4140,7 @@ function CashierTradeWorkspace() {
     setSearch('');
     setRecipientAmounts({});
     setRecipientWallets({});
+    sendOpening.current += 1;
     setSendSource('agent_wallet');
     setTicketSource('player_wallet');
     setTicketTournamentId('');
@@ -5214,6 +5367,15 @@ function CashierTradeWorkspace() {
     ]
   );
 
+  /* The wallets this viewer may claim from on this member. One list feeds the
+     picker and the opening choice, so the form can never open on a wallet the
+     picker does not offer. */
+  const claimSourceOptions = OWNER_CLAIM_SOURCES.filter(
+    (wallet) =>
+      (wallet !== 'member_promo_wallet' || ownerQueuedClaim) &&
+      (!personalClaim || managementClaims || wallet !== 'promo_wallet') &&
+      (!personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(myRole))
+  );
   const claimDestinations = claimReturnWallets(mgmtClaimSource, myRole).filter(
     (wallet) => !personalClaim || wallet !== mgmtClaimSource
   );
@@ -5223,6 +5385,10 @@ function CashierTradeWorkspace() {
   const claimDestinationLabel = CLAIM_DESTINATION_LABELS[claimDestination];
 
   const claimWalletKey = JSON.stringify([
+    /* Each opening is its own read. Without this, reopening Claim Back on the
+       same member rebuilt the same key, and the form chose its wallet from the
+       balances of the PREVIOUS opening before the fresh read landed. */
+    claimOpening,
     clubUuid,
     user?.id,
     claimOpen,
@@ -5245,39 +5411,117 @@ function CashierTradeWorkspace() {
         )
       : null;
   const claimAllBalance = claimLimit?.available ?? claimWalletBalance;
-  const claimQueuePreview =
-    ownerQueuedClaim && requestedClaim.ok && claimWalletBalance !== null
-      ? ownerClaimQueuePreview(
-          ownerClaimAmount(mgmtClaimAmount, requestedClaim.value),
-          claimWalletBalance
-        )
-      : '';
+  const activeOpenClaim = useMemo(
+    () =>
+      ownerQueuedClaim && managementClaimTarget
+        ? findOpenOwnerClaim(openOwnerClaims, {
+            clubId: clubUuid,
+            holderId: managementClaimTarget.userId,
+            source: mgmtClaimSource,
+          })
+        : null,
+    [ownerQueuedClaim, openOwnerClaims, clubUuid, managementClaimTarget, mgmtClaimSource]
+  );
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
+  /* What each opening resets to, as this render holds it. The effect below
+     reads it when it starts, so it still runs only when the opening changes. */
+  const claimResetInputs = useRef({ personalClaim, myRole });
+  claimResetInputs.current = { personalClaim, myRole };
   useEffect(() => {
-    setMgmtClaimSource(
-      personalClaim && !holdsPlayerWallet(myRole) ? 'agent_wallet' : 'player_wallet'
-    );
+    const { personalClaim: personal, myRole: role } = claimResetInputs.current;
+    claimSourceSettledFor.current = null;
+    setClaimWaitsForChips(false);
+    setMgmtClaimSource(personal && !holdsPlayerWallet(role) ? 'agent_wallet' : 'player_wallet');
     setMgmtClaimAmount('');
   }, [claimWalletKey]);
+
+  /* THE CLAIM FOLLOWS THE CHIPS (incident 2026-12-31). The form used to stay on
+     Player Wallet whatever the member held, so an owner claim was queued on an
+     empty wallet while the chips sat in the Agent Wallet. Once the balances are
+     read, the form opens on the wallet that holds the chips. It decides once
+     per opened member: a wallet the viewer picks is never moved. */
+  const claimSettleInputs = useRef({
+    options: claimSourceOptions,
+    targetId: managementClaimTarget?.userId,
+    reversible,
+  });
+  claimSettleInputs.current = {
+    options: claimSourceOptions,
+    targetId: managementClaimTarget?.userId,
+    reversible,
+  };
+  useEffect(() => {
+    if (!claimWalletRead || claimWalletRead.key !== claimWalletKey || claimWalletRead.error) return;
+    if (claimSourceSettledFor.current === claimWalletKey) return;
+    claimSourceSettledFor.current = claimWalletKey;
+    const { options, targetId, reversible: sends } = claimSettleInputs.current;
+    const recentSend = sends
+      .filter((row) => row.to_user_id === targetId && row.remaining > 0)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    setMgmtClaimSource((current) =>
+      preferredClaimSource(claimWalletRead.balances, current, options, recentSend?.destination)
+    );
+  }, [claimWalletRead, claimWalletKey]);
+  const claimAlternative =
+    managementClaimTarget && claimWalletRead?.key === claimWalletKey && !claimWalletRead.error
+      ? fundedClaimAlternative(
+          claimWalletRead.balances,
+          mgmtClaimSource,
+          requestedClaim.ok ? requestedClaim.value : 0,
+          claimSourceOptions
+        )
+      : null;
+  const claimAlternativeText =
+    claimAlternative && managementClaimTarget
+      ? claimAlternativeMessage(
+          titleCase(managementClaimTarget.name),
+          mgmtClaimSource,
+          claimAlternative
+        )
+      : '';
+  /* What one tap will do. Read by the button, the preview line and the claim
+     itself, so the three can never disagree. */
+  const claimPlan =
+    managementClaimTarget &&
+    requestedClaim.ok &&
+    claimWalletRead?.key === claimWalletKey &&
+    !claimWalletRead.error &&
+    claimWalletBalance !== null
+      ? planInstantClaim({
+          requested: requestedClaim.value,
+          selected: mgmtClaimSource,
+          balances: claimWalletRead.balances,
+          allowed: claimSourceOptions,
+          waitForChips: ownerQueuedClaim && claimWaitsForChips,
+          crossWallet: !personalClaim,
+        })
+      : null;
+  const claimPlanPreview = claimPlan ? instantClaimPreview(claimPlan) : '';
 
   useEffect(() => {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen]);
 
+  /* Whose wallets an opening reads, as this render holds it. The effect below
+     reads it when it starts, so it still runs only for a new opening or a
+     requested reload, and the whole read is about the member it started for. */
+  const claimReadInputs = useRef({ claimOpen, clubUuid, target: managementClaimTarget });
+  claimReadInputs.current = { claimOpen, clubUuid, target: managementClaimTarget };
   useEffect(() => {
-    if (!claimOpen || !managementClaimTarget || !clubUuid) return;
+    const { claimOpen: open, clubUuid: clubId, target } = claimReadInputs.current;
+    if (!open || !target || !clubId) return;
     let live = true;
     setClaimWalletRead(null);
     void (async () => {
       try {
         const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
-          p_club_id: clubUuid,
-          p_user_ids: [managementClaimTarget.userId],
+          p_club_id: clubId,
+          p_user_ids: [target.userId],
         });
         if (error) throw error;
         if (!Array.isArray(data)) throw new Error('Wallet Balance Response Missing');
-        const row = data.find((item) => item.user_id === managementClaimTarget.userId);
+        const row = data.find((item) => item.user_id === target.userId);
         if (!row) throw new Error('Member Wallet Balances Missing');
         const balances: Partial<Record<ClaimSource, number>> = {};
         for (const wallet of OWNER_CLAIM_SOURCES) {
@@ -5444,6 +5688,13 @@ function CashierTradeWorkspace() {
     }
   };
 
+  /* A CLAIM BACK IS ONE TAP (Dan, 2026-12-31: "TRANSACTIONS SHOULD BE INSTANT
+     AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS ... AUTO SEND, AUTO
+     TAKE BACK"). The tap takes what the chosen wallet holds, takes the rest
+     from the member's other chip wallet, and an owner's remainder waits for
+     chips still in play. Nothing is confirmed twice, and an earlier waiting
+     claim of the viewer's own on the same wallet is replaced by this one
+     rather than refusing it. */
   const claimToBank = async (target: DownlineRow) => {
     if (!clubUuid || !user?.id || busyRef.current || mgmtClaiming) return;
     if (!requireOnline()) return;
@@ -5460,15 +5711,17 @@ function CashierTradeWorkspace() {
       toast?.error?.(claimLimit.message);
       return;
     }
-    if (!ownerQueuedClaim && parsed.value > claimWalletBalance) {
-      toast?.error?.(
-        `${CLAIM_SOURCE_LABELS[mgmtClaimSource]} Only Holds ${exactChipFigure(claimWalletBalance)}`
-      );
+    const plan = claimPlan;
+    if (!plan) return;
+    if (plan.steps.length === 0) {
+      toast?.error?.(`${titleCase(target.name)} Holds No Chips To Take Back Right Now`);
       return;
     }
-    const requested = ownerQueuedClaim
-      ? ownerClaimAmount(mgmtClaimAmount, parsed.value)
-      : parsed.value;
+    const wholeClaim =
+      plan.steps.length === 1 && plan.steps[0].source === mgmtClaimSource && plan.missing === 0;
+    const claimSource = mgmtClaimSource;
+    const destination = claimDestination;
+    const destinationLabel = claimDestinationLabel;
     const owningView = transferView.current;
     const owningAuthority = transferAuthorityEpoch.current;
     const current = () =>
@@ -5478,6 +5731,57 @@ function CashierTradeWorkspace() {
     busyRef.current = true;
     setMgmtClaiming(true);
     let reservedOperationId: string | null = null;
+    let collectedCents = 0n;
+    let waitingCents = 0n;
+    let waitingSource: ClaimSource | null = null;
+    let replacedEarlier = false;
+    let lastOperationId: string | undefined;
+    let wholeMessage: string | null = null;
+    type ClaimAnswer = {
+      success?: boolean;
+      error?: string;
+      code?: string;
+      replayed?: boolean;
+      existing_op_id?: string;
+      existing_actor_is_caller?: boolean;
+    } & OwnerClaimReceipt;
+    /* One wallet, one audited call. The journal entry is closed on a definitive
+       answer, exactly as a single claim always was. */
+    const claimOnce = async (source: ClaimSource, amount: number | string) => {
+      const args = {
+        p_club_id: clubUuid,
+        p_from_user_id: target.userId,
+        p_source: source,
+        p_destination: destination,
+        p_amount: amount,
+        p_reason: 'Cashier Claim Back',
+      };
+      const operation = await reserveCashierWalletOperation(
+        user.id,
+        clubUuid,
+        managementClaimAction,
+        args
+      );
+      if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
+      try {
+        // Authority or the view changed while the reservation was written:
+        // nothing is submitted, and the entry stays for recovery to review.
+        if (!current()) return null;
+        const { data, error } = await supabase.rpc(managementClaimAction, {
+          ...args,
+          p_op_id: operation.operationId,
+        });
+        if (error) throw error;
+        const res = (Array.isArray(data) ? data[0] : data) as ClaimAnswer | null;
+        // A definitive refusal moved nothing, so its journal entry is closed.
+        if (res && res.success === false) await clearCashierWalletOperation(operation);
+        return { res, operation };
+      } finally {
+        releaseCashierWalletOperationInFlight(operation.operationId);
+        reservedOperationId = null;
+      }
+    };
     try {
       const allowClaimDuplicate = await confirmDuplicateCashierSend({
         clubId: clubUuid,
@@ -5489,91 +5793,131 @@ function CashierTradeWorkspace() {
             recipientId: target.userId,
             recipientName: titleCase(target.name),
             amount: parsed.value,
-            targetWallet: mgmtClaimSource,
+            targetWallet: claimSource,
             currentBalance: claimWalletBalance,
           },
         ],
       });
       if (!allowClaimDuplicate || !current()) return;
-      const operation = await reserveCashierWalletOperation(
-        user.id,
-        clubUuid,
-        managementClaimAction,
-        {
-          p_club_id: clubUuid,
-          p_from_user_id: target.userId,
-          p_source: mgmtClaimSource,
-          p_destination: claimDestination,
-          p_amount: requested,
-          p_reason: 'Cashier Claim Back',
+      for (const step of plan.steps) {
+        const amount =
+          wholeClaim && ownerQueuedClaim
+            ? ownerClaimAmount(mgmtClaimAmount, parsed.value)
+            : step.amount;
+        let answer = await claimOnce(step.source, amount);
+        if (!answer) return;
+        /* An earlier waiting claim of the viewer's own on this wallet is
+           replaced, never a reason to refuse: the newest claim is what the
+           viewer wants now, so the old one is released and this one is sent
+           again once. Another owner's claim is theirs and still refuses. */
+        if (
+          isOpenClaimExistsRefusal(answer.res) &&
+          answer.res?.existing_actor_is_caller &&
+          answer.res.existing_op_id
+        ) {
+          const { data: released, error: releaseError } = await supabase.rpc(
+            'fn_cancel_owner_wallet_claim',
+            { p_op_id: answer.res.existing_op_id }
+          );
+          if (releaseError || !released?.success) {
+            throw releaseError ?? new Error(answer.res.error || 'Claim Back Failed');
+          }
+          replacedEarlier = true;
+          answer = await claimOnce(step.source, amount);
+          if (!answer) return;
         }
-      );
-      if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
-      reservedOperationId = operation.operationId;
-      if (!current()) return;
-      const { data, error } = await supabase.rpc(managementClaimAction, {
-        p_club_id: clubUuid,
-        p_from_user_id: target.userId,
-        p_amount: requested,
-        p_source: mgmtClaimSource,
-        p_destination: claimDestination,
-        p_reason: 'Cashier Claim Back',
-        p_op_id: operation.operationId,
-      });
-      if (error) throw error;
-      const res = (Array.isArray(data) ? data[0] : data) as
-        | ({
-            success?: boolean;
-            error?: string;
-            replayed?: boolean;
-          } & OwnerClaimReceipt)
-        | null;
-      // A definitive refusal moved nothing, so its journal entry is closed.
-      if (res && res.success === false) await clearCashierWalletOperation(operation);
-      if (!res?.success) throw new Error(res?.error || 'Those Chips Could Not Be Claimed Back');
-      const ownerReceipt = ownerQueuedClaim
-        ? ownerClaimReceipt(res, requested, claimDestinationLabel)
-        : null;
-      await clearCashierWalletOperation(operation);
-      recordRecentCashierSend({
-        clubId: clubUuid,
-        senderId: user.id,
-        recipientId: target.userId,
-        amount: parsed.value,
-        destination: mgmtClaimSource,
-        direction: 'claim',
-      });
-      if (!current()) return;
-      if (ownerReceipt?.queuedOnly) {
-        (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
-        setOwnerClaimsAutoExpand((n) => n + 1);
-      } else {
-        toast?.success?.(
-          ownerReceipt?.message ??
-            (res.replayed
-              ? `That Claim Had Already Gone Through. ${exactChipFigure(parsed.value)} Chips Are In ${claimDestinationLabel}`
-              : `Claimed ${exactChipFigure(parsed.value)} From ${titleCase(target.name)} Into ${claimDestinationLabel}`),
-          undefined,
-          undefined,
-          operation.operationId
-        );
+        const res = answer.res;
+        if (!res?.success) throw new Error(res?.error || 'Those Chips Could Not Be Claimed Back');
+        lastOperationId = answer.operation.operationId;
+        // A receipt whose totals do not add up keeps its journal entry, so the
+        // same claim can be retried to learn what happened.
+        const receipt = ownerQueuedClaim ? ownerClaimReceipt(res, amount, destinationLabel) : null;
+        await clearCashierWalletOperation(answer.operation);
+        if (receipt) {
+          collectedCents += ownerClaimCents(res.collected_amount_text ?? res.collected_amount);
+          const leftWaiting = receipt.hasOutstanding;
+          let released = false;
+          if (leftWaiting && step.waits === 0 && res.pending_reason !== 'platform_frozen') {
+            /* The wallet paid out less than it showed a moment ago. Nothing
+               was asked to wait, so nothing is left waiting: the remainder is
+               released here, in the same tap. A claim sent during the
+               maintenance break is the exception it always was: nothing can
+               move until play resumes, so it collects then. */
+            const { data: cancelled, error: cancelError } = await supabase.rpc(
+              'fn_cancel_owner_wallet_claim',
+              { p_op_id: answer.operation.operationId }
+            );
+            released = !cancelError && Boolean(cancelled?.success);
+          }
+          if (leftWaiting && !released) {
+            waitingCents += ownerClaimCents(res.outstanding_amount_text ?? res.outstanding_amount);
+            waitingSource = step.source;
+          }
+          if (wholeClaim && !released) wholeMessage = receipt.message;
+        } else {
+          collectedCents += ownerClaimCents(step.amount);
+          if (wholeClaim) {
+            wholeMessage = res.replayed
+              ? `That Claim Had Already Gone Through. ${exactChipFigure(parsed.value)} Chips Are In ${destinationLabel}`
+              : `Claimed ${exactChipFigure(parsed.value)} From ${titleCase(target.name)} Into ${destinationLabel}`;
+          }
+        }
+        recordRecentCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          recipientId: target.userId,
+          amount: step.amount,
+          destination: step.source,
+          direction: 'claim',
+        });
       }
+      if (!current()) return;
+      const figure = (cents: bigint) => exactChipFigure(chipCents(Number(cents) / 100));
+      const waitingLabel = waitingSource ? CLAIM_SOURCE_LABELS[waitingSource as ClaimSource] : '';
+      const message =
+        (wholeMessage ??
+          (collectedCents > 0n
+            ? `Collected ${figure(collectedCents)} From ${titleCase(target.name)} Into ${destinationLabel}.`
+            : `No Chips Collected Now.`) +
+            (waitingCents > 0n
+              ? ` ${figure(waitingCents)} Is Taken When Chips Return To The ${waitingLabel}.`
+              : '') +
+            (plan.missing > 0 && collectedCents > 0n
+              ? ` ${exactChipFigure(plan.missing)} Was Not In Their Wallets.`
+              : '')) + (replacedEarlier ? ' Your Earlier Waiting Claim Was Replaced.' : '');
+      if (collectedCents === 0n && waitingCents > 0n) {
+        (toast?.warning ?? toast?.info)?.(message);
+      } else {
+        toast?.success?.(message, undefined, undefined, lastOperationId);
+      }
+      if (waitingCents > 0n || replacedEarlier) setOwnerClaimsAutoExpand((n) => n + 1);
       addRecipient(target.userId);
       void loadClub(true);
       void loadBankBalance();
+      void loadReversible();
       setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
-      if (!ownerReceipt?.queuedOnly) resetCompletedClaim();
+      if (waitingCents === 0n) resetCompletedClaim();
       masterBus.emit('BALANCE_UPDATED', {
         source: 'cashier_trade_bank_claim',
         userId: user.id,
         clubId: clubUuid,
-        affectedUserIds: ownerReceipt?.queuedOnly ? [] : [target.userId],
+        affectedUserIds: collectedCents > 0n ? [target.userId] : [],
       });
     } catch (e) {
       if (!current()) return;
       reportError(e, 'CashierTradePage.claimToBank');
-      toast?.error?.(safeErrorMessage(e, 'Claim Back Failed'));
+      const reason = safeErrorMessage(e, 'Claim Back Failed');
+      toast?.error?.(
+        collectedCents > 0n
+          ? `Collected ${exactChipFigure(chipCents(Number(collectedCents) / 100))} Into ${destinationLabel}. The Rest Was Not Claimed: ${reason}`
+          : reason
+      );
+      if (collectedCents > 0n) {
+        void loadClub(true);
+        void loadBankBalance();
+        setClaimWalletReload((value) => value + 1);
+      }
     } finally {
       if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
@@ -5810,6 +6154,9 @@ function CashierTradeWorkspace() {
       [...pendingTargets].sort(),
       saved.tournamentId ?? ticketTournamentId,
     ]);
+    // A restored transfer keeps the wallet it was sent from.
+    sendSourceSettledFor.current = sendOpening.current;
+    ticketSourceSettledFor.current = sendOpening.current;
     setSendSource(saved.source ?? 'agent_wallet');
     setRecipientWallets(saved.destinations ?? {});
     submissionIdRef.current = saved.submissionId;
@@ -5901,6 +6248,9 @@ function CashierTradeWorkspace() {
         )
       )
     );
+    // A refused transfer is reviewed on the wallet it was sent from.
+    sendSourceSettledFor.current = sendOpening.current;
+    ticketSourceSettledFor.current = sendOpening.current;
     if (batchReceipt.kind === 'send') setSendSource(batchReceipt.source ?? 'agent_wallet');
     else {
       setTicketSource(
@@ -6155,6 +6505,7 @@ function CashierTradeWorkspace() {
       setClaimRecipient(picked.length === 1 ? picked[0].userId : null);
       setMgmtClaimAmount('');
       setMemberClaimSearch('');
+      setClaimOpening((n) => n + 1);
       setClaimOpen(true);
       return;
     }
@@ -6213,9 +6564,7 @@ function CashierTradeWorkspace() {
             aria-controls={clubPickerListboxId}
             aria-label={`Open Another Club Cashier. Current Club: ${currentClubLabel}`}
           >
-            {currentClub?.logoUrl ? (
-              <img src={currentClub.logoUrl} alt="" className={styles.entityLogo} />
-            ) : null}
+            <ClubLogoImage src={currentClub?.logoUrl} className={styles.entityLogo} />
             <span className={styles.entityText}>
               <span className={styles.entityName}>{currentClubLabel}</span>
               <span
@@ -6637,9 +6986,7 @@ function CashierTradeWorkspace() {
                         }
                       }}
                     >
-                      {m.logoUrl ? (
-                        <img src={m.logoUrl} alt="" className={styles.entityLogo} />
-                      ) : null}
+                      <ClubLogoImage src={m.logoUrl} className={styles.entityLogo} />
                       <span className={styles.pickerName}>{titleCase(m.name)}</span>
                       <span className={styles.pickerBalance}>
                         {m.entityType === 'union'
@@ -6876,6 +7223,7 @@ function CashierTradeWorkspace() {
                       setAmount('');
                       setRecipientAmounts({});
                       setRecipientWallets({});
+                      sendOpening.current += 1;
                       setSendSource('agent_wallet');
                       setTransferFailures([]);
                       setAmountModal('send');
@@ -7127,6 +7475,13 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
+              {cardClub && (
+                <PlayerLiveKeys
+                  counts={deskLiveCounts}
+                  active={activeLiveFilter}
+                  onToggle={setDeskLiveFilter}
+                />
+              )}
               {cardClub && cardSeats.seats.length > 0 && (
                 <LiveNowStrip
                   key={cardClub}
@@ -7164,7 +7519,7 @@ function CashierTradeWorkspace() {
                   !clubResolveFailed &&
                   list.length === 0 && (
                     <div className={styles.empty}>
-                      {activeRoleFilter !== 'all'
+                      {activeLiveFilter || activeRoleFilter !== 'all'
                         ? 'No Members Match These Filters.'
                         : mineOnly
                           ? 'No Players Are Assigned To You In This Club.'
@@ -7210,6 +7565,49 @@ function CashierTradeWorkspace() {
                     const hasResults =
                       playerValue !== null && !!week && !!today && week.fees !== undefined;
                     const table = cardClub && cardSeats.byUser.get(r.userId)?.[0];
+                    const reported = cardClub ? cardLocations.get(r.userId) : undefined;
+                    const where =
+                      !table && reported?.online && cardPresence.get(r.userId)
+                        ? reported
+                        : undefined;
+                    /* Online with no page on record: the strip says so. */
+                    const unreported = pageNotReported({
+                      locationsShown: !!cardClub && cardLocationsShown,
+                      wholeClub: readsWholeClubLocations(myRole),
+                      seated: !!table,
+                      online: cardPresence.get(r.userId) === true,
+                      location: reported,
+                    });
+                    /* Player Management's tags and multi-table roll-up, above
+                       the strip (src/components/club/PlayerLiveExtras.tsx). */
+                    const flags = attentionFromKey(deskFlags.get(r.userId));
+                    const rollup = cardClub
+                      ? cashRollup(cardSeats.byUser.get(r.userId) ?? NO_CARD_SEATS)
+                      : null;
+                    const liveStrip = table ? (
+                      <PlayerTableButton
+                        table={table}
+                        onWatch={() => void watchRecipient(table, r)}
+                      />
+                    ) : where ? (
+                      /* A watcher is not seated at the table, so the door
+                             is asked about the table alone. */
+                      <PlayerLocationStrip
+                        location={where}
+                        onWatch={
+                          where.tableId
+                            ? () =>
+                                void watchRecipient(
+                                  { table_id: where.tableId as string, tournament_id: null },
+                                  { userId: '', name: '' },
+                                  WATCH_CLOSED_MESSAGE
+                                )
+                            : undefined
+                        }
+                      />
+                    ) : unreported ? (
+                      <PlayerLocationStrip />
+                    ) : null;
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -7302,12 +7700,15 @@ function CashierTradeWorkspace() {
                             <span className={styles.rowSub}>@{r.username}</span>
                           )}
                         </Link>
-                        {table ? (
-                          <PlayerTableButton
-                            table={table}
-                            onWatch={() => void watchRecipient(table, r)}
-                          />
-                        ) : null}
+                        {flags.length > 0 || rollup ? (
+                          <span className="member-live-stack">
+                            <PlayerAttentionTags flags={flags} />
+                            {rollup && <PlayerCashRollup rollup={rollup} />}
+                            {liveStrip}
+                          </span>
+                        ) : (
+                          liveStrip
+                        )}
                         {cardClub && !r.isSelf ? (
                           <PlayerMessageButton
                             onMessage={openMessage}
@@ -8959,6 +9360,7 @@ function CashierTradeWorkspace() {
                                   disabled={busy || Boolean(transferRecovery)}
                                   onClick={() => {
                                     if (selected || busyRef.current || transferRecovery) return;
+                                    sendSourceSettledFor.current = sendOpening.current;
                                     setSendSource(source);
                                     setTransferFailures([]);
                                   }}
@@ -8993,6 +9395,19 @@ function CashierTradeWorkspace() {
                           {sendLimit && (
                             <p role={sendLimit.over ? 'alert' : 'status'}>{sendLimit.message}</p>
                           )}
+                          {/* WHERE THE CHIPS LAND, IN WORDS (incident 2026-12-31:
+                              a send landed in a super agent's Agent Wallet
+                              unnoticed). No extra step: the same one tap, with
+                              the wallet named when the one recipient holds more
+                              than one. */}
+                          {picked.length === 1 &&
+                            picked[0].userId !== user?.id &&
+                            recipientSendWallets(picked[0].role).length > 1 && (
+                              <p role="status" data-send-lands-in={transferDestination(picked[0])}>
+                                Goes Into {titleCase(picked[0].name)}&rsquo;s{' '}
+                                {SEND_DESTINATION_LABELS[transferDestination(picked[0])]}.
+                              </p>
+                            )}
                           {selfSelected && (
                             <p>
                               Your Promo Wallet Cannot Fund Your Own Account. Select Other Players
@@ -9028,6 +9443,7 @@ function CashierTradeWorkspace() {
                             disabled={busy || Boolean(transferRecovery)}
                             onChange={(event) => {
                               const next = event.target.value;
+                              ticketSourceSettledFor.current = sendOpening.current;
                               setTicketSource(
                                 next === 'promo_wallet' && canSendPromoTicket(myRole)
                                   ? 'promo_wallet'
@@ -9086,6 +9502,7 @@ function CashierTradeWorkspace() {
                         className={styles.actionsBack}
                         disabled={busy}
                         onClick={() => {
+                          ticketSourceSettledFor.current = sendOpening.current;
                           setTicketSource('promo_wallet');
                           setTransferFailures([]);
                         }}
@@ -9457,8 +9874,9 @@ function CashierTradeWorkspace() {
                           cashierAuthorityBlocked ||
                           claimWalletBalance === null ||
                           Boolean(claimLimit?.over) ||
-                          (!ownerQueuedClaim && claimWalletBalance <= 0) ||
+                          (claimPlan !== null && claimPlan.steps.length === 0) ||
                           !parseTradeAmount(mgmtClaimAmount).ok,
+                        // One tap. Nothing is confirmed twice (Dan 2026-12-31).
                         onClick: () => void claimToBank(managementClaimTarget),
                       },
                     }
@@ -9485,10 +9903,54 @@ function CashierTradeWorkspace() {
                     memberName={(id) => rosterById.get(id)?.name}
                     actionClassName={styles.claimAll}
                     autoExpandKey={ownerClaimsAutoExpand}
+                    selectedClubId={clubUuid}
+                    selectedHolderId={managementClaimTarget?.userId ?? null}
+                    selectedSource={managementClaimTarget ? mgmtClaimSource : null}
+                    onOpenClaimsChange={setOpenOwnerClaims}
                   />
                 )}
                 {managementClaimTarget && (
                   <>
+                    {/* ONE TAP UNDOES A SEND (Dan 2026-12-31). A send of the
+                        viewer's own to this member that is still inside its
+                        window is taken back whole, from the wallet it went
+                        into, by its own button. No wallet to choose, no amount
+                        to type. */}
+                    {stillClaimable
+                      .filter(
+                        (row) =>
+                          row.to_user_id === managementClaimTarget.userId && row.remaining > 0
+                      )
+                      .map((row) => {
+                        const left = secondsLeftFor(row);
+                        const seconds = left % 60;
+                        const clock = `${Math.floor(left / 60)}:${seconds < 10 ? '0' : ''}${seconds}`;
+                        const wallet =
+                          row.destination === 'promo_wallet'
+                            ? 'Promo Wallet'
+                            : row.destination === 'agent_wallet'
+                              ? 'Agent Wallet'
+                              : 'Player Wallet';
+                        return (
+                          <button
+                            key={row.transaction_id}
+                            type="button"
+                            className={styles.claimAll}
+                            data-undo-send={row.transaction_id}
+                            disabled={
+                              !isOnline ||
+                              claimingId !== null ||
+                              mgmtClaiming ||
+                              cashierAuthorityBlocked
+                            }
+                            onClick={() => void claimBack(row)}
+                          >
+                            {claimingId === row.transaction_id
+                              ? 'Working...'
+                              : `Take Back ${formatWalletChips(row.remaining)} Sent To Their ${wallet} · ${clock} Left`}
+                          </button>
+                        );
+                      })}
                     <CashierPlayerCard
                       row={managementClaimTarget}
                       balanceLabel={CLAIM_SOURCE_LABELS[mgmtClaimSource]}
@@ -9500,18 +9962,12 @@ function CashierTradeWorkspace() {
                           value={mgmtClaimSource}
                           disabled={mgmtClaiming}
                           onChange={(event) => {
+                            claimSourceSettledFor.current = claimWalletKey;
                             setMgmtClaimSource(event.target.value as ClaimSource);
                             setMgmtClaimAmount('');
                           }}
                         >
-                          {OWNER_CLAIM_SOURCES.filter(
-                            (wallet) =>
-                              (wallet !== 'member_promo_wallet' || ownerQueuedClaim) &&
-                              (!personalClaim || managementClaims || wallet !== 'promo_wallet') &&
-                              (!personalClaim ||
-                                wallet !== 'player_wallet' ||
-                                holdsPlayerWallet(myRole))
-                          ).map((wallet) => {
+                          {claimSourceOptions.map((wallet) => {
                             const balance =
                               claimWalletRead?.key === claimWalletKey
                                 ? claimWalletRead.balances[wallet]
@@ -9558,9 +10014,33 @@ function CashierTradeWorkspace() {
                         Claims Submitted During Maintenance Collect After Play Resumes.
                       </p>
                     )}
-                    {!breakFrozen && claimQueuePreview && claimWalletBalance !== null && (
-                      <p className={styles.modalHint}>
-                        {exactChipFigure(claimWalletBalance)} In This Wallet. {claimQueuePreview}
+                    {activeOpenClaim && (
+                      <p className={styles.modalHint} role="status">
+                        {ownerClaimReplacesMessage(activeOpenClaim)}
+                      </p>
+                    )}
+                    {ownerQueuedClaim &&
+                      claimPlan &&
+                      (claimPlan.missing > 0 || claimWaitsForChips) && (
+                        <label className={styles.modalHint}>
+                          <input
+                            type="checkbox"
+                            checked={claimWaitsForChips}
+                            disabled={mgmtClaiming}
+                            onChange={(event) => setClaimWaitsForChips(event.target.checked)}
+                          />{' '}
+                          Also Take The Rest When Chips Return To Their{' '}
+                          {CLAIM_SOURCE_LABELS[mgmtClaimSource]}
+                        </label>
+                      )}
+                    {!breakFrozen && claimPlanPreview && (
+                      <p className={styles.modalHint} role="status">
+                        {claimPlanPreview}
+                      </p>
+                    )}
+                    {!claimPlanPreview && claimAlternative && (
+                      <p className={styles.modalHint} role="status">
+                        {claimAlternativeText}
                       </p>
                     )}
                     {claimLimit && (

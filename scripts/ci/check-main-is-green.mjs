@@ -74,6 +74,16 @@
  * detector, and alarms as before the moment any other job of it is red.
  * `onlyFailingJobIs` in the lib carries the full reasoning.
  *
+ * ── AND IT SAYS WHY, AND SEES ONE THAT NEVER ANSWERS (2026-12-31) ────────────
+ * "Migration merge window" failed 53 times over nine hours. This file named it and
+ * nothing else, six hours in, in an issue no agent is given. "A red main is paged"
+ * was started 487 times by pushes, always ended `cancelled`, and was not named at
+ * all. So: a workflow that fails five times in a row over an hour alarms without
+ * waiting for six; each red carries its job, step and error; a workflow that keeps
+ * starting and never answers is `starved` and alarms like a failure; and the issue
+ * carries the facts pipeline-watch.mjs turns into production alerts.
+ * See lib/redWorkflowFacts.mjs.
+ *
  * Usage:
  *   node scripts/ci/check-main-is-green.mjs                # 6h threshold
  *   MAIN_RED_HOURS=24 node scripts/ci/check-main-is-green.mjs
@@ -81,13 +91,16 @@
  * Needs GITHUB_TOKEN (Actions: read) and GITHUB_REPOSITORY, both of which a
  * workflow already has.
  */
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
+import { ghApiTextLater } from './lib/gh-text.mjs';
 import {
   classifyRedState,
   collectActiveWorkflowRuns,
   groupByWorkflow,
   issueCarriesWorkflowAlarm,
+  listenerRunLines,
   MAIN_HEALTH_JOB_NAME,
   MAIN_HEALTH_READER_LABEL,
   onlyFailingJobIs,
@@ -96,6 +109,17 @@ import {
   SELF_ALARMING_WORKFLOWS,
   workflowAlarmMarker,
 } from './lib/workflowVerdicts.mjs';
+import {
+  answeredElsewhere,
+  askAgain,
+  factMarker,
+  isRepeated,
+  REPEATED,
+  starvedCandidates,
+  whyRed,
+  whyStarved,
+} from './lib/redWorkflowFacts.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || '';
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
@@ -149,15 +173,22 @@ const api = async (path) => {
   if (!res.ok) throw new Error(`${path} -> ${res.status} ${res.statusText}`);
   return res.json();
 };
+const jobsOf = (run) => runJobs((path) => api(`/repos/${REPO}/${path}`), run);
 
 let runs = [];
 let activeWorkflows = [];
 let notApplicable = [];
+let unanswered = [];
+let setAside = [];
+let unattributed = [];
 try {
   const inventory = await collectActiveWorkflowRuns(api, REPO, BRANCH);
   runs = inventory.runs;
   activeWorkflows = inventory.workflows;
   notApplicable = inventory.notApplicable;
+  unanswered = inventory.unanswered;
+  setAside = inventory.setAside;
+  unattributed = inventory.unattributed;
 } catch (err) {
   // NOT fail-open. It does not page (the workflow treats 3 as a warning), and
   // it does not close a standing alarm either, which exit 0 used to do.
@@ -261,10 +292,7 @@ async function isSelfReferential(red) {
   if (!runId) return false;
   let jobs;
   try {
-    const d = await api(
-      `/repos/${REPO}/actions/runs/${encodeURIComponent(String(runId))}/jobs?per_page=100`
-    );
-    jobs = d?.jobs;
+    jobs = await jobsOf(runId);
   } catch {
     return false;
   }
@@ -278,8 +306,40 @@ console.log(
     `${activeWorkflows.length} active workflows; ${notApplicable.length} had no completed ` +
     `${BRANCH} run and were not applicable.`
 );
+const names = (list) => list.map((workflow) => workflow.name).join(', ');
+if (unanswered.length)
+  console.log(`No completed verdict on ${BRANCH} yet, so not known: ${names(unanswered)}.`);
 
-if (red.length === 0) {
+/** Nothing readable is overdue, which is all-green only when everything was readable. */
+function stopUnlessAllAnswered() {
+  if (unanswered.length === 0) return;
+  console.error(`COULD NOT TELL: no completed verdict on ${BRANCH} for ${names(unanswered)}.`);
+  process.exit(UNKNOWN);
+}
+for (const line of listenerRunLines({ setAside, unattributed, branch: BRANCH })) console.log(line);
+
+/**
+ * Workflows that keep starting on main and never answer. One whose jobs another run
+ * of it did finish was only superseded. What could not be read stays in the list.
+ */
+const starved = [];
+for (const candidate of starvedCandidates(runs, now, HOURS)) {
+  const read = async (list) => {
+    try {
+      const jobs = [];
+      for (const run of list) jobs.push(...(await jobsOf(run.id)));
+      return jobs;
+    } catch {
+      return null;
+    }
+  };
+  const cancelled = await read(candidate.longest);
+  if (answeredElsewhere(cancelled, await read(candidate.others))) continue;
+  starved.push({ ...candidate, why: whyStarved(cancelled) });
+}
+
+if (red.length === 0 && starved.length === 0) {
+  stopUnlessAllAnswered();
   console.log(`OK - every workflow's latest VERDICT on ${BRANCH} is green.`);
   process.exit(0);
 }
@@ -293,7 +353,7 @@ for (const r of red) {
     tracked: isAlreadyReported(r.name, r.since),
     selfAlarmed: await isSelfAlarming(r),
     selfReferential: await isSelfReferential(r),
-    thresholdHours: HOURS,
+    thresholdHours: isRepeated(r) ? 0 : HOURS,
   });
   r.state = verdict.state;
   r.alarms = verdict.alarms;
@@ -304,6 +364,39 @@ for (const r of red) {
 // own issue already names it. Under the threshold is a normal transient -
 // somebody broke main a moment ago and is probably already fixing it.
 const overdue = red.filter((r) => r.alarms);
+
+const pathOf = new Map(activeWorkflows.map(({ name, path }) => [name, path]));
+/** The event that has this workflow answer again, when its file declares one for an audit. */
+function again(name) {
+  try {
+    return askAgain(readFileSync(pathOf.get(name), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+const sayWhy = (why) =>
+  why
+    ? `${why.job} / ${why.step || 'no step'}: ${why.error || 'no error line'}` +
+      (why.more ? ` (and ${why.more} more failed job(s))` : '')
+    : 'no job could be read';
+for (const r of overdue) {
+  try {
+    // gh signs itself in with GITHUB_TOKEN, which this job already has.
+    r.why = await whyRed(await jobsOf(r.latestRunId), (job) =>
+      ghApiTextLater(`repos/${REPO}/actions/jobs/${job.id}/logs`)
+    );
+  } catch {
+    r.why = null;
+  }
+}
+const told = [
+  ...overdue.map((r) => ({
+    ...r,
+    kind: 'red',
+    check: `gh run view ${r.latestRunId} --log-failed`,
+  })),
+  ...starved.map((s) => ({ ...s, kind: 'starved', check: `gh run view ${s.longest[0]?.id}` })),
+];
 
 console.log('');
 for (const r of red) {
@@ -342,7 +435,38 @@ for (const r of red.filter((x) => x.state === RED_STATE.SELF_REFERENTIAL)) {
   );
 }
 
-if (overdue.length === 0) {
+for (const t of told) {
+  const event = again(t.name);
+  t.again = event ? `gh api repos/${REPO}/dispatches -f event_type=${event}` : null;
+  if (t.kind === 'starved') {
+    console.log(
+      `  starved ${t.name} (${t.event}) - ${t.runs} run(s) on ${BRANCH} ended with no answer over ` +
+        `${t.windowLimited ? 'at least ' : ''}${hrs(t.hours)}` +
+        (t.lastAnswer ? `, last answer ${t.lastAnswer}` : ', no answer in the window')
+    );
+    console.log(`  ${workflowAlarmMarker(t.name)}`);
+  }
+  console.log(`  why ${t.name}: ${sayWhy(t.why)}`);
+  console.log(
+    `  look ${t.name}: ${t.check}${t.again ? `; after the repair, ask again: ${t.again}` : ''}`
+  );
+  // For pipeline-watch.mjs: one production alert each.
+  console.log(
+    `  ${factMarker({
+      workflow: t.name,
+      kind: t.kind,
+      event: t.event ?? '',
+      since: t.since,
+      runs: t.kind === 'starved' ? t.runs : t.consecutive,
+      why: t.why ?? null,
+      look: t.check,
+      again: t.again,
+      url: t.url,
+    })}`
+  );
+}
+
+if (told.length === 0) {
   const quiet = red.filter((r) => r.state === RED_STATE.SELF_ALARMING).length;
   const mirrored = red.filter((r) => r.state === RED_STATE.SELF_REFERENTIAL).length;
   console.log(
@@ -350,6 +474,7 @@ if (overdue.length === 0) {
       `${red.length - quiet - mirrored} still fresh, ${quiet} declared self-alarming and ` +
       `currently speaking, ${mirrored} this detector's own verdict reflected back at it.`
   );
+  stopUnlessAllAnswered();
   process.exit(0);
 }
 
@@ -358,8 +483,13 @@ const lines = overdue.map(
     `- **${r.name}** (${r.state}) - ${r.consecutive} consecutive failed verdicts over ` +
     `${r.windowLimited ? 'at least ' : ''}${hrs(r.hours)}` +
     (r.lastGreen ? `, last green \`${r.lastGreen}\`` : ', no green run in the scanned window') +
-    `\n  ${r.url}`
+    `\n  ${sayWhy(r.why)}\n  ${r.url}`
 );
+for (const s of starved)
+  lines.push(
+    `- **${s.name}** (starved, ${s.event}) - ${s.runs} runs started and none answered over ` +
+      `${s.windowLimited ? 'at least ' : ''}${hrs(s.hours)}\n  ${sayWhy(s.why)}\n  ${s.url}`
+  );
 
 console.log('::group::report');
 console.log(lines.join('\n'));
@@ -368,11 +498,17 @@ console.log('::endgroup::');
 // The annotation names the WORST one and how long it has run, so the alarm text
 // itself changes as the estate gets better or worse. A chronic alarm whose
 // wording never moves is the same blind spot as no alarm.
-const worst = overdue[0];
 console.error('');
+if (starved.length)
+  console.error(
+    `::error title=NEVER ANSWERS ON ${BRANCH.toUpperCase()}::${starved.length} workflow(s) keep ` +
+      `starting on ${BRANCH} and never finish: ${starved.map((s) => `${s.name} (${s.event})`).join(', ')}`
+  );
+const worst = overdue[0];
+if (!worst) process.exit(1);
 console.error(
   `::error title=RED ON ${BRANCH.toUpperCase()}::${overdue.length} workflow(s) have been failing on ` +
-    `${BRANCH} for over ${HOURS}h; the oldest is ${worst.name} at ` +
+    `${BRANCH} for over ${HOURS}h or ${REPEATED.verdicts} times in a row; the oldest is ${worst.name} at ` +
     `${worst.windowLimited ? 'at least ' : ''}${hrs(worst.hours)} over ${worst.consecutive} ` +
     `consecutive failed verdicts. All of them: ${overdue.map((r) => r.name).join(', ')}`
 );

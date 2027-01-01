@@ -2770,11 +2770,11 @@
 /* PHASE 3 2026-08-31: 'discard' had no modifier, so a discard label would have
    fallen through to the bare .seat__action background - the one action on a
    Crazy Pineapple table that is neither a wager nor a fold, drawn as neither.
-   Amber-leaning slate: it belongs to the same family as the fold above (a card
+   Blue-leaning slate: it belongs to the same family as the fold above (a card
    leaving) without claiming the fold's "this hand is dead" grey. */
 .seat__action--discard {
-  background: rgba(120, 96, 62, 0.92);
-  color: #fdf1d8;
+  background: rgba(62, 84, 120, 0.92);
+  color: #f4f8ff;
 }
 
 .seat__action--all_in {
@@ -3014,10 +3014,10 @@
    so the seat that took the pot is the one the eye lands on. Text colour and
    glow only; the label is not a control and gets no frame. */
 .seat__hand-name--winner {
-  color: #ffe097;
+  color: #4dc660;
   text-shadow:
     0 1px 3px rgba(0, 0, 0, 0.85),
-    0 0 10px rgba(240, 170, 50, 0.55);
+    0 0 10px rgba(77, 198, 96, 0.55);
 }
 
 /* ...and a beaten hand that is still face up names itself, muted, so every
@@ -6991,6 +6991,23 @@
     .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat__avatar--bust {
     --portrait-half: 0.3;
+  }
+}
+
+/* The tournament side lanes stand two pixels off the screen's edge, and a
+   closed six-card fan is wider than its seat: its outer corner left the screen
+   by a pixel. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-tournament-side-lanes='true'][data-hole-card-count='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --sp-fan-clear-x: 2px;
+  }
+  .table-page[data-tournament-side-lanes='true'][data-hole-card-count='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat--cards-right
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --sp-fan-clear-x: -2px;
   }
 }
 

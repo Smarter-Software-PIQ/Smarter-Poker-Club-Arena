@@ -2,8 +2,9 @@ import './StatsReadouts.css';
 import { StatRow } from './StatRow';
 import { ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { FullStats, OverallStats } from './types';
+import { cutFixed } from '../../utils/format';
 
-const percent = (v: number) => `${v.toFixed(1)}%`;
+const percent = (v: number) => `${cutFixed(v, 1)}%`;
 
 export default function TournamentPlayingStats({
   overall,
@@ -93,7 +94,7 @@ export default function TournamentPlayingStats({
             value={ratioOrUnmeasured(
               overall.aggression_factor,
               measured?.aggression_factor_denominator ?? 0,
-              (v) => v.toFixed(2)
+              (v) => cutFixed(v, 2)
             )}
           />
         </div>

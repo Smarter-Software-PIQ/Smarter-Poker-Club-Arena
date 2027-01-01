@@ -21,7 +21,10 @@
  * end, never a poll. The database decides what happened.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PrivateGameInviteModal, type PrivateGameInviteStep } from '../components/table/PrivateGameInviteModal';
+import {
+  PrivateGameInviteModal,
+  type PrivateGameInviteStep,
+} from '../components/table/PrivateGameInviteModal';
 import {
   acceptPrivateGameInvite,
   cancelPrivateGameHold,
@@ -52,11 +55,23 @@ export function usePrivateSitAndGoHold(opts: {
   /** `?held=1`: the inviter arrived from Invite To Game. */
   heldParam: boolean;
   inviteCode: string | null | undefined;
+  /** The club the viewer is inside, for Share With Player. */
+  clubId?: string | null;
   /** The page's ordinary registration (Sign Up card, then the door). */
   onRegister: () => void;
   notify?: (kind: 'success' | 'info' | 'error', message: string) => void;
 }) {
-  const { tournament, userId, isRegistered, inviteToken, heldParam, inviteCode, onRegister, notify } = opts;
+  const {
+    tournament,
+    userId,
+    isRegistered,
+    inviteToken,
+    heldParam,
+    inviteCode,
+    clubId,
+    onRegister,
+    notify,
+  } = opts;
   const [hold, setHold] = useState<PrivateGameHold | null>(null);
   const [step, setStep] = useState<PrivateGameInviteStep | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,7 +116,8 @@ export function usePrivateSitAndGoHold(opts: {
   /* When the inviter's hold runs out unanswered, say so in plain words. One
      read at the hold's end, not a poll: the database decides what happened. */
   useEffect(() => {
-    if (!hold?.isCreator || !hold.live || hold.expiresAtMs === null || !tournamentId || !open) return;
+    if (!hold?.isCreator || !hold.live || hold.expiresAtMs === null || !tournamentId || !open)
+      return;
     const timer = window.setTimeout(
       () => {
         void (async () => {
@@ -109,7 +125,10 @@ export function usePrivateSitAndGoHold(opts: {
           setHold(next);
           if (next && next.outcome === 'expired') {
             setStep('expired');
-            notifyRef.current?.('info', 'Your Friends Did Not Join In Time, The Held Seats Are Open Again');
+            notifyRef.current?.(
+              'info',
+              'Your Friends Did Not Join In Time, The Held Seats Are Open Again'
+            );
           }
         })();
       },
@@ -190,7 +209,16 @@ export function usePrivateSitAndGoHold(opts: {
               })
             : ''
         }
-        friendInviteTarget={null}
+        friendInviteTarget={
+          hold?.isCreator
+            ? {
+                tournamentId: hold.tournamentId,
+                clubId: clubId ?? null,
+                inviteCode: inviteCode ?? null,
+                inviteToken: hold.inviteToken,
+              }
+            : null
+        }
         busy={busy}
         errorMessage={error}
         onStart={() => undefined}

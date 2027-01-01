@@ -433,7 +433,8 @@ describe("a detector's own verdict is not evidence about the estate", () => {
     const start = src.indexOf('async function isSelfReferential');
     expect(start).toBeGreaterThan(-1);
     const body = src.slice(start, src.indexOf('\n}', start));
-    expect(body).toMatch(/\/actions\/runs\/.*\/jobs/);
+    expect(body).toContain('await jobsOf(runId)');
+    expect(src).toMatch(/const jobsOf = \(run\) => runJobs\(/);
     expect(body).toContain('onlyFailingJobIs');
     expect(body).not.toContain('MAIN_HEALTH_READER_LABEL');
     expect(body).not.toContain('openIssues');
@@ -465,7 +466,7 @@ describe("a detector's own verdict is not evidence about the estate", () => {
     const allGreen = "OK - every workflow's latest VERDICT on ${BRANCH} is green.";
     const idx = src.indexOf(allGreen);
     expect(idx).toBeGreaterThan(-1);
-    expect(src.slice(0, idx)).toContain('if (red.length === 0) {');
+    expect(src.slice(0, idx)).toContain('if (red.length === 0 && starved.length === 0) {');
     expect(read(HOST)).toContain("OK - every workflow's latest VERDICT on main is green.");
   });
 

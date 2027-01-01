@@ -9,6 +9,7 @@ import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 
 import { useMemo } from 'react';
 import CircularGauge from '../common/CircularGauge';
+import { cutFixed } from '../../utils/format';
 
 interface SecurityDashboardProps {
   memberCount: number;
@@ -57,7 +58,7 @@ export default function SecurityDashboard({
     list.push({
       label: 'Agent Coverage',
       status: agentRatio > 0.1 ? 'pass' : agentRatio > 0.05 ? 'warn' : 'fail',
-      detail: `${agentCount} agent${agentCount !== 1 ? 's' : ''} for ${memberCount} members (${(agentRatio * 100).toFixed(1)}%)`,
+      detail: `${agentCount} agent${agentCount !== 1 ? 's' : ''} for ${memberCount} members (${cutFixed(agentRatio * 100, 1)}%)`,
     });
 
     // Activity ratio
@@ -79,7 +80,7 @@ export default function SecurityDashboard({
     return Math.min(100, points);
   }, [checks]);
 
-  const statusColors = { pass: '#22c55e', warn: '#f59e0b', fail: '#ef4444' };
+  const statusColors = { pass: '#22c55e', warn: '#86daff', fail: '#ef4444' };
   const statusIcons = { pass: '✓', warn: '⚠', fail: '✕' };
 
   return (
@@ -99,7 +100,7 @@ export default function SecurityDashboard({
         <CircularGauge
           value={score}
           label=""
-          accent={score >= 70 ? '#22c55e' : score >= 40 ? '#f59e0b' : '#ef4444'}
+          accent={score >= 70 ? '#22c55e' : score >= 40 ? '#86daff' : '#ef4444'}
           size={64}
           strokeWidth={5}
         />
@@ -108,7 +109,7 @@ export default function SecurityDashboard({
           <span
             style={{
               fontSize: '0.7rem',
-              color: score >= 70 ? '#22c55e' : score >= 40 ? '#f59e0b' : '#ef4444',
+              color: score >= 70 ? '#22c55e' : score >= 40 ? '#86daff' : '#ef4444',
             }}
           >
             {score >= 70 ? 'Good' : score >= 40 ? 'Needs Attention' : 'Critical'}

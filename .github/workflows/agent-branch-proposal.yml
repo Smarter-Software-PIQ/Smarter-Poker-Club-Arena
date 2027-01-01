@@ -19,6 +19,13 @@ on:
       - 'preview/**'
       - 'renovate/**'
       - 'revert-*'
+      # A merge queue's own branch is never a proposal (2027-01-01). GitHub
+      # raises `push` for gh-readonly-queue/<base>/pr-<n>-<sha>; in a rehearsal
+      # three of them signalled here (runs 53092418083, 53093618737,
+      # 53093621838) and only a `wip:` subject stopped a pull request. On main's
+      # queue every entry would be proposed into main again. Agent Open PR
+      # refuses them too.
+      - 'gh-readonly-queue/**'
 
 permissions:
   contents: read

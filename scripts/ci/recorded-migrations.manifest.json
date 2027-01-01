@@ -3304,6 +3304,34 @@
         "Commander check-sql-migration-laws: missing-lock-timeout and missing-statement-timeout"
       ],
       "liveVerdict": "Production 2026-12-29 06:42 UTC. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
+    },
+    {
+      "version": "20261231234220",
+      "name": "facebook_signups_prove_their_email_before_free_chips",
+      "file": "supabase/migrations/20261231234220_facebook_signups_prove_their_email_before_free_chips.sql",
+      "md5": "ecdcff8548c389cc9ac10767ed884cec",
+      "appliedToProductionAt": "2026-12-31T23:42:20Z",
+      "recoveredOn": "2027-01-01",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against the stored text on 2027-01-01.",
+      "issue": "Pull request #15551. Installed from the pushed file before the merge. Never replay it.",
+      "refusedBy": [
+        "scripts/ci/check-new-migration-law-invariants.mjs: statement_timeout of 15 s is over the 12 s install budget"
+      ],
+      "liveVerdict": "Production 2027-01-01 00:06 UTC. public.fn_ca_signup_bonus(uuid) is baf84bba681c11825fe61ed365f7af87 with its grants unchanged (postgres, service_role). fn_signup_chips_waiting_on_verification(integer) runs for service_role only; facebook_email_unproven(uuid) runs for no browser role. owed_signup_chips was put back by 20270101000526. It installed in under a second."
+    },
+    {
+      "version": "20270101000526",
+      "name": "owed_signup_chips_keeps_its_body_for_the_single_offer_truth",
+      "file": "supabase/migrations/20270101000526_owed_signup_chips_keeps_its_body_for_the_single_offer_truth.sql",
+      "md5": "57d83a6154d8afec5766dc6491295dcb",
+      "appliedToProductionAt": "2027-01-01T00:05:26Z",
+      "recoveredOn": "2027-01-01",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against the stored text on 2027-01-01.",
+      "issue": "Pull request #15551. Installed from the pushed file before the merge. Never replay it.",
+      "refusedBy": [
+        "Installed from the pushed file before the merge, so its first line names that file and it must not be installed again"
+      ],
+      "liveVerdict": "Production 2027-01-01 00:06 UTC. smarter_private.owed_signup_chips(uuid) is d5b4fe0a0371404903771d1ef5ad15fc, the body 20261231183500 installed, and only postgres may run it."
     }
   ]
 }

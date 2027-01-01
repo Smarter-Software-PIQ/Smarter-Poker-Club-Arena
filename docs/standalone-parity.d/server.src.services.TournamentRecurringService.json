@@ -1,0 +1,19 @@
+{
+  "path": "server/src/services/TournamentRecurringService.ts",
+  "why": "Skips the engine-made boards Midway no longer uses, and reads targets, entrants and horse wallets by union. Horses an owner borrows are for cash tables only, so none is offered to that club's own Spins, Heads Up or tournaments.",
+  "standaloneGets": "Those engine-made boards and satellite feeders still serve it, read from its own club. Its owner may turn on Horses in Club Settings for cash tables; its tournaments fill with real players.",
+  "asks": {
+    "MIDWAY_BOARD_IS_ON_THE_FIXED_SCHEDULE": 3,
+    "host.clubId === MIDWAY_UNION_ID": 1,
+    "host.union_id === null": 1,
+    "id: Club JAQK": 1,
+    "id: KINGS CLUB": 1,
+    "id: Midway Union": 1,
+    "owner.clubId === MIDWAY_UNION_ID": 1,
+    "owner.unionId": 3,
+    "owner.unionId === MIDWAY_UNION_ID": 1,
+    "row.union_id": 1,
+    "union.id === MIDWAY_UNION_ID": 1,
+    "unionId": 3
+  }
+}

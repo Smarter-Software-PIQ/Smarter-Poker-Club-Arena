@@ -51,7 +51,7 @@ const FB = {
   text: '#E4E6EB',
   dim: '#B0B3B8',
   border: '#3E4042',
-  gold: '#FFD700',
+  gold: '#86daff',
   success: '#31A24C',
   danger: '#FA383E',
   promo: '#9333ea',

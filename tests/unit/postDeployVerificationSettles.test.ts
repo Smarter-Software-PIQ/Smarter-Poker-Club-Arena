@@ -262,6 +262,9 @@ it.each([
   ['clubs/uuid/cashier-classic', '/clubs/slug/cashier-classic', false],
   ['clubs/uuid/cashier-classic', '/clubs/slug/cashier', true],
   ['clubs/uuid/cashier-classic', '/clubs/slug', false],
+  // The old jackpot page redirects to the lobby once the membership read answers.
+  ['clubs/uuid/jackpot', '/clubs/slug/jackpot', false],
+  ['clubs/uuid/jackpot', '/clubs/slug', true],
 ] as const)('waits for the final member destination of %s at %s', async (route, path, settled) => {
   const { memberDestinationReady } = await import('../e2e/support/settledRoute');
   expect(memberDestinationReady(route, '/hub/club-arena' + path)).toBe(settled);

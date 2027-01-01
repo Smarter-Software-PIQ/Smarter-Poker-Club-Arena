@@ -134,12 +134,21 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
     }
   );
 
-  it('uses the workspace transfer review with the confirmed recipient and amount', () => {
+  /* Owner ruling, Dan 2026-12-31 (CLAUDE.md 10.91), verbatim: "TRANSACTIONS
+     SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY
+     NEED TO AUTO SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT". This case
+     pinned the classic cashier's "Protected Transfer" review dialog for a Send
+     of 10,000 or more. That dialog is removed, so it now pins the one tap. */
+  it('the classic Send is one tap: no transfer review dialog stands before it', () => {
     const page = read('src/pages/CashierPage.tsx');
-    expect(page).toContain('className="arena-case arena-transfer-review"');
-    expect(page).toContain('chipFigure(sendConfirm.value)');
-    expect(page).toContain('{sendConfirm.recipientName}');
-    expect(page).toContain('handleAction(confirmed)');
+    expect(page).not.toContain('arena-transfer-review');
+    expect(page).not.toContain('sendConfirm');
+    expect(page).not.toContain('role="dialog"');
+    expect(page).toMatch(
+      /aria-label=\{`Send \$\{amount \|\| '0'\} Chips To Selected Recipient`\}\s+onClick=\{\(\) => handleAction\(\)\}/
+    );
+    // The duplicate-send failsafe (owner order 2026-12-29) still stands in the path.
+    expect(page).toContain('await confirmDuplicateCashierSend({');
   });
 
   it('the table top-up uses the owner-supplied October 9 purchase master', () => {

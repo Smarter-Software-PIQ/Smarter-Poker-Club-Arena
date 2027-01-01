@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +33,7 @@ import { InAppAlerts } from '../../src/components/notifications/InAppAlerts';
 import {
   formatNotificationDisplayText,
   isInAppClubArenaRoute,
+  notificationArenaRoute,
   resolveOperationalResolutionStatus,
   stripClubArenaBasePrefix,
   stripInternalEngineeringTokens,
@@ -207,5 +210,54 @@ describe('CA-P4-6 notification display, routing, and service hardening', () => {
     );
     expect(screen.getByText('Delay Alert')).toBeInTheDocument();
     expect(screen.getByText('Slow phase=Deal Retain Start on')).toBeInTheDocument();
+  });
+
+  /* 2027-01-01: the weekly rakeback notice carries /club/<its club>. A tap on it left the app for World
+     Hub's page of a card room, which knows no such id and said "Venue Not Found". */
+  it('a notice about a club opens the club, whichever address its writer used', () => {
+    const club = 'c36ae5c2-32a5-4bdb-b5d7-1a07b8b3f8a1';
+    const tap = (link: string, data: Record<string, unknown> | null = { club_id: club }) => {
+      const nav = vi.fn();
+      const hub = vi.fn();
+      navigateFromNotificationCenter({ type: 'rakeback_received', link, data }, nav, hub);
+      return { nav: nav.mock.calls[0]?.[0], hub: hub.mock.calls[0]?.[0] };
+    };
+    expect(tap(`/club/${club}`)).toEqual({ nav: `/clubs/${club}`, hub: undefined });
+    expect(tap(`https://smarter.poker/club/${club}?from=bell`).nav).toBe(
+      `/clubs/${club}?from=bell`
+    );
+    expect(tap(`/hub/club-arena/club/${club}`, null).nav).toBe(`/clubs/${club}`);
+    expect(tap(`/clubs/${club}/members`).nav).toBe(`/clubs/${club}/members`);
+    // A card room's page is World Hub's: its id is not the id of a club the notice names.
+    expect(tap(`/club/${club}`, { page_id: club })).toEqual({
+      nav: undefined,
+      hub: `/club/${club}`,
+    });
+    expect(tap('/club/another-room').hub).toBe('/club/another-room');
+  });
+
+  it('every surface that opens a notification asks the one resolver', () => {
+    for (const file of [
+      'src/pages/NotificationsPage.tsx',
+      'src/pages/NotificationCenter.tsx',
+      'src/components/navigation/NotificationDropdown.tsx',
+    ]) {
+      const source = readFileSync(resolve(__dirname, '../..', file), 'utf8');
+      expect(source, file).toContain('notificationArenaRoute(path, ');
+      expect(source, file).not.toMatch(/isInAppClubArenaRoute|stripClubArenaBasePrefix/);
+    }
+  });
+
+  it('knows every page of this app by its first word', () => {
+    const app = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8');
+    const first = [...app.matchAll(/\bpath="\/?([a-z][a-z-]*)[^"]*"/g)].map(([, word]) => word);
+    expect(first.length).toBeGreaterThan(150);
+    // Sign-in belongs to World Hub, and the other two are not for players.
+    const notOurs = ['auth', 'dev', 'sim'];
+    expect(
+      [...new Set(first)].filter(
+        (word) => !notOurs.includes(word) && notificationArenaRoute(`/${word}/x`) === null
+      )
+    ).toEqual([]);
   });
 });

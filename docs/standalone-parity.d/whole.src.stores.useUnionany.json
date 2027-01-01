@@ -1,0 +1,5 @@
+{
+  "path": "src/stores/useUnion*",
+  "why": "Holds the union the operator is viewing.",
+  "standaloneGets": "Its club screens read the club."
+}

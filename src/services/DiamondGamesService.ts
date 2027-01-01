@@ -37,6 +37,7 @@ function safeInvalidateOwnProfile(userId?: string): void {
 import { crashCashoutFloorCents, crashPointFloorCents } from '../utils/diamondGamesFairness';
 import { SEALED_FLOOR_CENTS } from '../utils/sealedGame';
 import { bonusAdded, bonusTotal, earnedReceiptBudget } from '../utils/bonusGameBudget';
+import { cutFixed } from '../utils/format';
 
 export type DiamondGame = 'plinko' | 'crash' | 'crossing' | 'mines';
 
@@ -189,6 +190,8 @@ export interface CrashRound {
   bet_diamonds: number;
   bet_chips: number;
   award_id?: string;
+  /** The server's split of what this game paid (Ruling 27). Shown, never counted with. */
+  prize_split?: unknown;
   bonus?: {
     base_diamonds: number;
     entry_diamonds: number;
@@ -544,6 +547,7 @@ export function normaliseCrash(raw: Record<string, unknown>): CrashRound {
         }
       : {}),
     wheel_minimum_payout_chips: earnedWheelMinimum(raw) ?? undefined,
+    prize_split: raw.prize_split,
     minimum_payout_chips:
       raw.minimum_payout_chips === undefined ? undefined : num(raw.minimum_payout_chips),
     // A RECEIPT KEEPS THE CONTRACT IT WAS SEALED WITH (2026-09-23). This read
@@ -753,7 +757,7 @@ const DiamondGamesService = {
       displayedCents !== undefined &&
       (!Number.isSafeInteger(displayedCents) || displayedCents < floor)
     )
-      throw new Error(`Cash Out Starts At ${(floor / 100).toFixed(2)}x`);
+      throw new Error(`Cash Out Starts At ${cutFixed(floor / 100, 2)}x`);
     const request =
       cashout && displayedCents !== undefined
         ? supabase.rpc('fn_crash_cashout', {

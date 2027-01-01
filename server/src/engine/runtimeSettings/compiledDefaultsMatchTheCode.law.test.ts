@@ -51,6 +51,25 @@ import {
 import { OMAHA_RERAISED_FLOP_FOLD_FIELD_DEFAULT } from '../HorseOmahaReraisedFlopFoldPriced.js';
 import { RUNTIME_SETTINGS_REGISTRY } from './registry.js';
 import {
+  FREE_ENTRY_FIELD_MAX_SETTING,
+  FREE_ENTRY_FIELD_MIN_SETTING,
+  GUARANTEE_COUNTS_REBUY_ENTRIES_COMPILED,
+  GUARANTEE_COUNTS_REBUY_ENTRIES_SETTING,
+  HORSE_FIELD_COMPILED,
+  horseFieldSettingsFrom,
+} from '../../services/horseFieldFitsTheGuarantee.js';
+import { FREE_ENTRY_FIELD_MAX, FREE_ENTRY_FIELD_MIN } from '../../services/mttHorseArrivalPlan.js';
+import {
+  COVERED_POOL_CEILINGS_COMPILED,
+  COVERED_POOL_CEILING_BOUNTY_SETTING,
+  COVERED_POOL_CEILING_COMPILED,
+  COVERED_POOL_CEILING_FREE_BUY_SETTING,
+  COVERED_POOL_CEILING_MAX_PCT,
+  COVERED_POOL_CEILING_MIN_PCT,
+  COVERED_POOL_CEILING_REBUY_MTT_SETTING,
+  coveredPoolCeilingsFrom,
+} from '../../services/horsesPassOnceTheGuaranteeIsCovered.js';
+import {
   OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED,
   OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING,
   operatorEventsDatabaseFallbackFrom,
@@ -91,6 +110,13 @@ import {
   playerHudIntegrityPublishFrom,
 } from '../../integrity/PublicCountEventSink.js';
 
+import {
+  SPIN_BOARD_RETIRED_COMPILED,
+  SPIN_BOARD_RETIRED_SETTING_PREFIX,
+  SPIN_BOARD_RETIREMENT_SLUGS,
+  retiredSpinBoardSlugs,
+} from '../../services/spinBoardRetirement.js';
+
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const read = (p: string) => readFileSync(join(REPO, p), 'utf8');
 const MIGRATION =
@@ -109,6 +135,11 @@ const BLANKET_ROW_OFF_KEYS: readonly string[] = OMAHA_BLANKET_ROWS_OFF_REGISTRY.
 /** The game keys of vpipFloorLimpOnlyTenHandWindow (HorseVpipFloorTenHandWindowGames.ts), one per variant. */
 const TEN_HAND_WINDOW_GAME_KEYS: readonly string[] = VPIP_FLOOR_TEN_HAND_WINDOW_GAMES.map(
   (game) => VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX + game
+);
+
+/** The retirement keys of the house Spin boards (spinBoardRetirement.ts), one per board. */
+const SPIN_BOARD_RETIRED_KEYS: readonly string[] = SPIN_BOARD_RETIREMENT_SLUGS.map(
+  (slug) => SPIN_BOARD_RETIRED_SETTING_PREFIX + slug
 );
 
 /** The constant the code reads for each key. */
@@ -142,6 +173,14 @@ const CODE_VALUE: Readonly<Record<string, number>> = {
   [GUARANTEED_MTT_WAITS_FOR_HUMAN_SETTING]: GUARANTEED_MTT_WAITS_FOR_HUMAN_COMPILED,
   // humanDemandHorseSupply rule D: 0 is off (one horse opens a Spin and the ladder fills it)
   [SPIN_WAITS_FOR_HUMAN_SETTING]: SPIN_WAITS_FOR_HUMAN_COMPILED,
+  // horseFieldFitsTheGuarantee: 0 keeps the paid-entry rule with bounty events; the free field is 400 to 600
+  [GUARANTEE_COUNTS_REBUY_ENTRIES_SETTING]: GUARANTEE_COUNTS_REBUY_ENTRIES_COMPILED,
+  [FREE_ENTRY_FIELD_MIN_SETTING]: FREE_ENTRY_FIELD_MIN,
+  [FREE_ENTRY_FIELD_MAX_SETTING]: FREE_ENTRY_FIELD_MAX,
+  // horsesPassOnceTheGuaranteeIsCovered: 0 is off (a Horse decides its rebuys, add-ons and late entries as before)
+  [COVERED_POOL_CEILING_BOUNTY_SETTING]: COVERED_POOL_CEILING_COMPILED,
+  [COVERED_POOL_CEILING_REBUY_MTT_SETTING]: COVERED_POOL_CEILING_COMPILED,
+  [COVERED_POOL_CEILING_FREE_BUY_SETTING]: COVERED_POOL_CEILING_COMPILED,
   [OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING]: OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED,
   // retirementPace: 1000 ms is today's revisit delay after an adaptive retention pass
   [ADAPTIVE_RETIREMENT_PASS_GAP_SETTING]: ADAPTIVE_RETIREMENT_PASS_GAP_COMPILED_MS,
@@ -151,6 +190,8 @@ const CODE_VALUE: Readonly<Record<string, number>> = {
   ...Object.fromEntries(BLANKET_ROW_OFF_KEYS.map((key) => [key, 0])),
   // HorseVpipFloorTenHandWindowGames: 0 is "not listed" (no game listed = the switch as published)
   ...Object.fromEntries(TEN_HAND_WINDOW_GAME_KEYS.map((key) => [key, 0])),
+  // spinBoardRetirement: 0 is "open" (no house Spin board is retired until its key is published as 1)
+  ...Object.fromEntries(SPIN_BOARD_RETIRED_KEYS.map((key) => [key, SPIN_BOARD_RETIRED_COMPILED])),
 };
 
 /**
@@ -172,11 +213,18 @@ const ADDED_AFTER_THE_SEED: readonly string[] = [
   MTT_NO_HUMAN_FIELD_FRACTION_SETTING,
   GUARANTEED_MTT_WAITS_FOR_HUMAN_SETTING,
   SPIN_WAITS_FOR_HUMAN_SETTING,
+  GUARANTEE_COUNTS_REBUY_ENTRIES_SETTING,
+  FREE_ENTRY_FIELD_MIN_SETTING,
+  FREE_ENTRY_FIELD_MAX_SETTING,
+  COVERED_POOL_CEILING_BOUNTY_SETTING,
+  COVERED_POOL_CEILING_REBUY_MTT_SETTING,
+  COVERED_POOL_CEILING_FREE_BUY_SETTING,
   OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING,
   ADAPTIVE_RETIREMENT_PASS_GAP_SETTING,
   ...GAME_SCOPE_KEYS,
   ...BLANKET_ROW_OFF_KEYS,
   ...TEN_HAND_WINDOW_GAME_KEYS,
+  ...SPIN_BOARD_RETIRED_KEYS,
 ];
 
 function seed(): Record<string, unknown> {
@@ -268,6 +316,63 @@ describe('every runtime-tunable setting has a published default equal to its com
           values: { ...COMPILED_RUNTIME_SETTINGS.values, [spec.key]: spec.min },
         });
         expect(on, spec.key).not.toEqual(off);
+      } else if (spec.consumer === 'tournament_horse_field') {
+        // horseFieldSettingsFrom (read from the store's current snapshot each time the fleet sizes a field)
+        expect(spec.key.startsWith('tournamentSupply.'), spec.key).toBe(true);
+        expect(horseFieldSettingsFrom(COMPILED_RUNTIME_SETTINGS)).toEqual(HORSE_FIELD_COMPILED);
+        const read = (values: Record<string, number>) =>
+          horseFieldSettingsFrom({ values: { ...COMPILED_RUNTIME_SETTINGS.values, ...values } });
+        if (spec.key === GUARANTEE_COUNTS_REBUY_ENTRIES_SETTING) {
+          expect(spec.compiledDefault).toBe(GUARANTEE_COUNTS_REBUY_ENTRIES_COMPILED);
+          expect(read({ [spec.key]: 1 }).guaranteeCountsRebuyEntries).toBe(true);
+          expect(read({ [spec.key]: 0 }).guaranteeCountsRebuyEntries).toBe(false);
+        } else if (spec.key === FREE_ENTRY_FIELD_MIN_SETTING) {
+          expect(spec.compiledDefault).toBe(FREE_ENTRY_FIELD_MIN);
+          expect(read({ [spec.key]: spec.min }).freeEntryField).toEqual({
+            min: spec.min,
+            max: FREE_ENTRY_FIELD_MAX,
+          });
+        } else {
+          expect(spec.key, spec.key).toBe(FREE_ENTRY_FIELD_MAX_SETTING);
+          expect(spec.compiledDefault).toBe(FREE_ENTRY_FIELD_MAX);
+          expect(
+            read({ [FREE_ENTRY_FIELD_MIN_SETTING]: spec.min, [spec.key]: spec.min + 1 })
+              .freeEntryField
+          ).toEqual({ min: spec.min, max: spec.min + 1 });
+        }
+      } else if (spec.consumer === 'tournament_horse_optional_buys') {
+        // coveredPoolCeilingsFrom (read from the store's current snapshot by the overlay guard each cycle)
+        const kind = (
+          {
+            [COVERED_POOL_CEILING_BOUNTY_SETTING]: 'bounty',
+            [COVERED_POOL_CEILING_REBUY_MTT_SETTING]: 'rebuyMtt',
+            [COVERED_POOL_CEILING_FREE_BUY_SETTING]: 'freeBuy',
+          } as const
+        )[spec.key];
+        expect(kind, spec.key).toBeDefined();
+        expect(spec.compiledDefault).toBe(COVERED_POOL_CEILING_COMPILED);
+        expect([spec.min, spec.max]).toEqual([0, COVERED_POOL_CEILING_MAX_PCT]);
+        expect(coveredPoolCeilingsFrom(COMPILED_RUNTIME_SETTINGS)).toEqual(
+          COVERED_POOL_CEILINGS_COMPILED
+        );
+        const at = (value: number) =>
+          coveredPoolCeilingsFrom({
+            values: { ...COMPILED_RUNTIME_SETTINGS.values, [spec.key]: value },
+          });
+        expect(at(COVERED_POOL_CEILING_MIN_PCT)).toEqual({
+          ...COVERED_POOL_CEILINGS_COMPILED,
+          [kind!]: COVERED_POOL_CEILING_MIN_PCT,
+        });
+        expect(at(spec.max)[kind!]).toBe(spec.max);
+        // Under 100 a covered guarantee would be refused its own cover: it reads as off.
+        expect(at(COVERED_POOL_CEILING_MIN_PCT - 1)).toEqual(COVERED_POOL_CEILINGS_COMPILED);
+      } else if (spec.consumer === 'spin_board_retirement') {
+        // retiredSpinBoardSlugs (read by TournamentRecurringService.checkAndLaunchSpins on each board tick)
+        const slug = spec.key.slice(SPIN_BOARD_RETIRED_SETTING_PREFIX.length);
+        expect(spec.compiledDefault).toBe(SPIN_BOARD_RETIRED_COMPILED);
+        expect([...retiredSpinBoardSlugs({ values: { [spec.key]: 1 } })]).toEqual([slug]);
+        expect(retiredSpinBoardSlugs({ values: { [spec.key]: 0 } }).size).toBe(0);
+        expect(retiredSpinBoardSlugs(COMPILED_RUNTIME_SETTINGS).size).toBe(0);
       } else if (spec.consumer === 'lightning_operator_events') {
         // operatorEventsDatabaseFallbackFrom (read by GameServer when the change feed's grace ends)
         expect(spec.key, spec.key).toBe(OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING);

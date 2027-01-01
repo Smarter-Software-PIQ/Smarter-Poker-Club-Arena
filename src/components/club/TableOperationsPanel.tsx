@@ -147,8 +147,8 @@ const styles: Record<string, React.CSSProperties> = {
     transition: 'all 0.2s',
   },
   pauseBtn: {
-    background: 'rgba(234,179,8,0.15)',
-    color: '#eab308',
+    background: 'rgba(134,218,255,0.15)',
+    color: '#86daff',
   },
   resumeBtn: {
     background: 'rgba(34,197,94,0.15)',
@@ -310,7 +310,7 @@ const getStatusBadgeStyle = (status: string): React.CSSProperties => ({
     status === 'running'
       ? 'rgba(34,197,94,0.15)'
       : status === 'paused'
-        ? 'rgba(234,179,8,0.15)'
+        ? 'rgba(134,218,255,0.15)'
         : status === 'waiting'
           ? 'rgba(59,130,246,0.15)'
           : 'rgba(255,255,255,0.1)',
@@ -318,7 +318,7 @@ const getStatusBadgeStyle = (status: string): React.CSSProperties => ({
     status === 'running'
       ? '#22c55e'
       : status === 'paused'
-        ? '#eab308'
+        ? '#86daff'
         : status === 'waiting'
           ? '#3b82f6'
           : '#888',

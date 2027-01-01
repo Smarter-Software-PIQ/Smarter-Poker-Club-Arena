@@ -1,5 +1,6 @@
 import { newMttCode, mttEntryHash } from '../../lib/mttPrivateEntry';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   RESTART_MAX_MINUTES,
   RESTART_WEEKLY_MINUTES,
@@ -90,6 +91,7 @@ import {
 import { canRunAsSpin, type TournamentGameVariant } from '../../config/tournamentVariants';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { confirmDialog } from '../common/confirmDialog';
+import { freezeRefusalText } from '../../hooks/useEntryFreeze';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   MTT_DEFAULT_PAYOUT_DEPTH,
@@ -107,6 +109,7 @@ import {
   describeStoredMttStructure,
   mttClockDescription,
 } from '../../../server/src/tournament/mttStructureDescription';
+import { cutFixed } from '../../utils/format';
 
 interface Props {
   clubId: string;
@@ -1535,7 +1538,10 @@ export default function CreateTournamentModal({
       onSuccess();
     } catch (error: any) {
       reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
-      if (isCurrent()) toast.error(error?.message || 'Failed to create tournament');
+      const frozen = await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) toast.warning(frozen);
+      else toast.error(error?.message || 'Failed to create tournament');
     } finally {
       if (isCurrent()) submittingRef.current = false;
       /* onSuccess() unmounts this modal, so a bare setState here wrote to a
@@ -1785,8 +1791,12 @@ export default function CreateTournamentModal({
   const canSubmit =
     coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting && !uploadingArt;
 
-  return (
-    /* THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
+  return createPortal(
+    /* ON THE PAGE'S OWN ROOT, NOT INSIDE THE PAGE (2026-12-31). The pages that
+       open this are layered under the header, so the dialog was too, whatever its
+       own z-index: its title and its Close were behind the header on every screen.
+
+       THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
        `onClick={onClose}` threw away a fully filled form on a mis-tap, with no
        confirmation, and it was live while a create was in flight. Escape and
        the body-scroll lock were missing too - every other modal in this folder
@@ -2108,7 +2118,7 @@ export default function CreateTournamentModal({
                   */}
                     <span className={styles.sectionLabel}>Spin Payout Table</span>
                     <span className={styles.helperText}>
-                      {`One Table, ${SPIN_TIERS.length} Multipliers. Expected Return ${expectedMultiplier().toFixed(2)}X Per Buy In Across ${SPIN_SEATS} Seats, A House Edge Of ${(impliedHouseEdge() * 100).toFixed(1)}%.`}
+                      {`One Table, ${SPIN_TIERS.length} Multipliers. Expected Return ${cutFixed(expectedMultiplier(), 2)}X Per Buy In Across ${SPIN_SEATS} Seats, A House Edge Of ${cutFixed(impliedHouseEdge() * 100, 1)}%.`}
                     </span>
                   </div>
                 </div>
@@ -3232,7 +3242,7 @@ export default function CreateTournamentModal({
                 {!blindsValid && <p>Blind Structure Must Have At Least One Level</p>}
                 {!payoutsValid && (
                   <p>
-                    Payouts Must Total 100 Percent. They Currently Total {payoutsTotal.toFixed(1)}
+                    Payouts Must Total 100 Percent. They Currently Total {cutFixed(payoutsTotal, 1)}
                   </p>
                 )}
                 {!buyInValid && (
@@ -3258,6 +3268,7 @@ export default function CreateTournamentModal({
           </SpadeConsole>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,0 +1,8 @@
+{
+  "path": "src/services/NotificationService.ts",
+  "why": "Opens a union settlement notice on the union screens.",
+  "standaloneGets": "Its notice opens Club Financials.",
+  "asks": {
+    "metadata.unionId": 1
+  }
+}
