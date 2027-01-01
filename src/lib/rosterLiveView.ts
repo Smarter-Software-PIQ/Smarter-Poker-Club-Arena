@@ -9,6 +9,7 @@
  */
 import type { LiveSeat } from './clubLiveSeats';
 import type { MemberLocation } from './memberLocation';
+import { needsAttention } from './rosterAttention';
 
 /** The middle dot the location strip has always joined its parts with. */
 const DOT = ' \u00b7 ';
@@ -168,9 +169,9 @@ export interface LiveFilterState {
 export function matchesLiveFilter(
   filter: LiveFilter,
   state: LiveFilterState | undefined,
-  needsAttention: boolean
+  flagged: boolean
 ): boolean {
-  if (filter === 'attention') return needsAttention;
+  if (filter === 'attention') return flagged;
   if (!state) return false;
   if (filter === 'cash') return state.tables.some(isCashSeat);
   if (filter === 'tournaments') return state.tables.some((seat) => !isCashSeat(seat));
@@ -190,7 +191,7 @@ export function liveFilterCountsBy<T>(
   for (const row of rows) {
     const id = idOf(row);
     const state = states.get(id);
-    const flagged = Boolean(attention.get(id));
+    const flagged = needsAttention(attention.get(id));
     for (const filter of LIVE_FILTERS)
       if (matchesLiveFilter(filter, state, flagged)) counts[filter] += 1;
   }
@@ -208,7 +209,7 @@ export function filterByLiveBy<T>(
   if (!filter) return rows;
   return rows.filter((row) => {
     const id = idOf(row);
-    return matchesLiveFilter(filter, states.get(id), Boolean(attention.get(id)));
+    return matchesLiveFilter(filter, states.get(id), needsAttention(attention.get(id)));
   });
 }
 

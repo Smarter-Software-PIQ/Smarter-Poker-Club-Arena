@@ -14,6 +14,7 @@ import {
   attentionFlags,
   attentionFromKey,
   attentionKey,
+  needsAttention,
   seatIsStuck,
   seatJustSat,
 } from '../../src/lib/rosterAttention';
@@ -110,6 +111,13 @@ describe('the tags one card carries', () => {
     expect(attentionFromKey(attentionKey(flags))).toEqual(flags);
     expect(attentionFromKey(undefined)).toEqual([]);
     expect(attentionFromKey('stuck,nonsense')).toEqual(['stuck']);
+  });
+  it('puts Stuck and an empty wallet under Needs Attention, never Just Sat alone', () => {
+    expect(needsAttention('stuck')).toBe(true);
+    expect(needsAttention('cashier_empty')).toBe(true);
+    expect(needsAttention('just_sat')).toBe(false);
+    expect(needsAttention('stuck,just_sat')).toBe(true);
+    expect(needsAttention(undefined)).toBe(false);
   });
   it('raises the cashier tag only off a table', () => {
     const base = { location: at('Cashier'), wallet: 0, canViewFinancials: true, now: NOW };

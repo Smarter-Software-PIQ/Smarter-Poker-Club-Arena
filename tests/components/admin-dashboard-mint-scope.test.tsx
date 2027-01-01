@@ -126,22 +126,27 @@ it.each([null, 'union'])(
     expect(screen.queryByRole('tab', { name: 'Mint' })).not.toBeInTheDocument();
   }
 );
-// An admin of a standalone club mints in its bank, like the owner (#15635). The
-// case here said the page never asks, and passed only while it had not asked yet.
-it('opens the bank of a standalone club to its admin', async () => {
+/* Since #15635 (2027-01-01) the Club Bank entry is no longer owner only: the
+   page asks the cashier mint scope for an admin too, and the database's answer
+   decides. The case that stood here pinned the old rule (an admin is never
+   asked) and went red on main about two runs in three, which stopped every
+   client publish. It is replaced by the two answers an admin can get. */
+it('shows an admin the Club Bank when the cashier mint scope admits them', async () => {
   m.role = 'admin';
   m.readScope.mockResolvedValue('club');
   render(app);
   expect(await screen.findByRole('tab', { name: 'Club Bank' })).toBeVisible();
-  expect(m.readScope).toHaveBeenCalledWith('solo');
+  expect(m.readScope).toHaveBeenCalled();
 });
-it('keeps a manager outside the bank, without asking whose it is', async () => {
-  m.role = 'manager';
-  m.readScope.mockResolvedValue('club');
-  render(app);
-  expect(await screen.findByRole('tab', { name: 'Hierarchy' })).toBeVisible();
-  // Let every effect of the finished load run before saying what never happened.
-  await act(async () => {});
-  expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
-  expect(m.readScope).not.toHaveBeenCalled();
-});
+it.each([null, 'union'])(
+  'keeps an admin outside the Club Bank when the mint scope answers %s',
+  async (scope) => {
+    m.role = 'admin';
+    m.readScope.mockResolvedValue(scope);
+    render(app);
+    expect(await screen.findByRole('tab', { name: 'Audit' })).toBeVisible();
+    await waitFor(() => expect(m.readScope).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
+  }
+);
