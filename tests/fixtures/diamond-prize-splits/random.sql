@@ -132,3 +132,19 @@ end $$;
 
 create or replace function lab.safe(i int) returns void language plpgsql as $$ declare m text; begin perform lab.step(i);
 exception when others then get stacked diagnostics m=message_text; if m='These Chips Are Reserved For Open Game Rounds' then perform set_config('role','postgres',true); perform lab.t('host short of cover, undone whole'); else raise; end if; end $$;
+
+-- A Plinko game of 300 purchased and 700 reward Diamonds, four drops of 250, every one paid by the store named:
+-- the playing club's bank, the union's, or neither, so the platform issues it. A drop pays at least its stake, so
+-- each one owes at least 1.75 promo chips and has a grant of its own. Under 1 chip they share the grant of the day.
+create or replace function lab.paidby(w uuid,payer text) returns text language plpgsql as $$ declare a uuid; g jsonb; got text; begin
+ perform lab.fund(1e6,0,0); perform lab.reward(w,700); perform lab.buy(w,300);
+ g:=lab.spin(w,1000,1); a:=(g#>>'{bonus,id}')::uuid; if a is null then raise exception 'no Plinko award: %',g; end if;
+ -- Starting the game drops the first ball.
+ perform lab.fund(0,case payer when 'bank' then 1e6 else 0 end,case payer when 'union' then 1e6 else 0 end);
+ g:=lab.play(a,250,true); if g->>'ok'<>'true' then raise exception 'plinko %',g; end if;
+ for i in 1..3 loop perform lab.act(null); perform lab.fund(0,case payer when 'bank' then 1e6 else 0 end,case payer when 'union' then 1e6 else 0 end);
+  perform lab.act(w); set local role authenticated; g:=fn_wheel_plinko_release(a,gen_random_uuid(),false); reset role; if g->>'ok'<>'true' then raise exception 'drop %: %',i,g; end if; end loop;
+ if g->>'complete'<>'true' then raise exception 'not four drops: %',g; end if; set constraints all immediate;
+ select string_agg(k||' '||n,', ' order by k) into got from (select split_part(l.idempotency_key,':',4) k,count(*) n from chip_ledger l join ca_promo_play_through_grants p on p.source_ref='chip_ledger:'||l.id
+  where l.idempotency_key like 'plinko-drop:'||a||':%' group by 1) x;
+ return got; end $$;

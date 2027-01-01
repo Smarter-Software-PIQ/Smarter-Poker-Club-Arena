@@ -280,20 +280,19 @@ describe('random play', () => {
     const told = `from wheel_bonus_awards a where fn_diamond_award_split(a.id) is not null`;
     const banked = `from ca_promo_play_through_grants g join chip_ledger l on g.source_ref = 'chip_ledger:' || l.id
       where l.idempotency_key ~ '^plinko-drop:.*:(bank|union|platform)$'`;
-    // Which prizes come up is not fixed, so it goes on until both kinds checked below were won.
-    const won = () =>
-      s.play(`select exists(select 1 ${told}) and exists(select 1 ${banked});`) === 't';
-    for (
-      let batch = 0;
-      batch < Math.max(40, target / 10) && (spins() < target || !won());
-      batch += 1
-    ) {
+    for (let batch = 0; spins() < target; batch += 1) {
       const steps = Array.from({ length: 200 }, (_, i) => `select lab.safe(${batch * 200 + i});`);
       s.play(
         `set client_min_messages = error; select setseed(${(batch % 97) / 100});\n${steps.join('\n')}`
       );
     }
     expect(spins()).toBeGreaterThanOrEqual(target);
+    // Which prizes come up there is luck. The two kinds checked below are played on purpose: a mixed
+    // Plinko game of four drops with one store holding chips, so that store pays every drop.
+    for (const [i, payer] of ['bank', 'union', 'platform'].entries())
+      expect(
+        s.play(`set client_min_messages = error; select lab.paidby(lab.u(${5 + i}), '${payer}');`)
+      ).toBe(`${payer} 4`);
     expect(
       s
         .play(`select lab.act(null); select fn_ca_promo_untracked_leak_check() ->> 'leak_count';`)

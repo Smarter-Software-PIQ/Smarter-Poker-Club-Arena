@@ -16,7 +16,8 @@ the tests. Many stayed green. This closes what it found.
 - **An hourly close that is withdrawn (#15489).** The required law read words. It now plays the race on
   PostgreSQL.
 - **Three cases for #15599 that nothing played:** a card purchase that pays an older debt, the split a
-  game shows against the split it paid, and the grants of a Plinko drop a bank paid.
+  game shows against the split it paid, and the grants of a Plinko drop a bank paid. The last two
+  are played on purpose, one game for each store that can pay, because the random play wins them by luck.
 - **The page's promo part (#15629)** could be rounded to the nearest cent; a third of a cent now tells.
 
 **A law that turned red by chance.** The random play of the Ruling 27 law compared the server with a
