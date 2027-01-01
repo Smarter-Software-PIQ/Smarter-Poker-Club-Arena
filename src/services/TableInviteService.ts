@@ -194,15 +194,17 @@ async function fetchMyLine(
       .limit(5),
     supabase.from('clubs').select('owner_id').eq('id', clubId).maybeSingle(),
   ]);
-  for (const [name, res] of [
-    ['downline', downlineRes],
-    ['upline', membershipRes],
-    ['owner', clubRes],
-  ] as const) {
-    if (res.error) {
-      reportError(res.error, `TableInviteService.fetchMyLine.${name}`);
-      throw res.error;
-    }
+  if (downlineRes.error) {
+    reportError(downlineRes.error, 'TableInviteService.fetchMyLine.downline');
+    throw downlineRes.error;
+  }
+  if (membershipRes.error) {
+    reportError(membershipRes.error, 'TableInviteService.fetchMyLine.upline');
+    throw membershipRes.error;
+  }
+  if (clubRes.error) {
+    reportError(clubRes.error, 'TableInviteService.fetchMyLine.owner');
+    throw clubRes.error;
   }
 
   const line = new Map<string, InvitableContactSource>();
