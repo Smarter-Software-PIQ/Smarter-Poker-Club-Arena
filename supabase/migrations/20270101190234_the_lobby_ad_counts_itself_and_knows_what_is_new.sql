@@ -169,4 +169,19 @@ COMMENT ON FUNCTION public.fn_lobby_ads() IS
 REVOKE ALL ON FUNCTION public.fn_lobby_ads() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_lobby_ads() TO authenticated;
 
+-- @probe-for: public.fn_lobby_ads
+DO $probe$
+DECLARE
+  v_user uuid := COALESCE((SELECT id FROM public.profiles LIMIT 1), gen_random_uuid());
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_user)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_user::text, true);
+  IF jsonb_array_length(public.fn_lobby_ads()) <> 14 THEN
+    RAISE EXCEPTION 'fn_lobby_ads returned % ads, not 14', jsonb_array_length(public.fn_lobby_ads());
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
