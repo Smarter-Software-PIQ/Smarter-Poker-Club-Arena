@@ -47,7 +47,7 @@ global:
   smtp_require_tls: true
 
 route:
-  receiver: email-critical
+  receiver: codex-inbox
   group_by: [alertname, component]
   group_wait: 30s
   group_interval: 5m
@@ -226,25 +226,15 @@ receivers:
             type: Bearer
             credentials_file: /etc/alertmanager/cron_secret
 
+  # Retired 2026-12-28 (owner direction: consolidate internal emails into ONE
+  # daily summary instead of hundreds of separate emails daily). Every alert
+  # still reaches codex-inbox (operational_alert_events -> Reliability
+  # Controller -> Daily Digest), and true road-down / domain-expiry alerts
+  # still reach email-delivery-loss (max once/day). The receiver name stays
+  # empty only because deploy-monitoring.yml refuses a deploy that removes a
+  # receiver name present in the live file (same pattern as email-warning and
+  # email-engine-crash).
   - name: email-critical
-    email_configs:
-      - to: 'admin@smarter.poker'
-        send_resolved: true
-        headers:
-          Subject: '{{ if eq .Status "firing" }}[CRITICAL]{{ else }}[RESOLVED]{{ end }} {{ .CommonLabels.alertname }} — smarter.poker engine'
-        html: |
-          <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px">
-            <h2 style="color:#c0392b;margin-bottom:4px">{{ .CommonLabels.alertname }}</h2>
-            {{ range .Alerts }}
-              <p><strong>{{ .Annotations.summary }}</strong></p>
-              <p style="color:#555;white-space:pre-wrap">{{ .Annotations.description }}</p>
-              {{ if .Annotations.runbook }}<p><a href="{{ .Annotations.runbook }}">Runbook</a></p>{{ end }}
-            {{ end }}
-            <p style="color:#888;font-size:12px;margin-top:16px">
-              Engine health: <a href="https://engine.smarter.poker/health">engine.smarter.poker/health</a><br>
-              Check <code>stalledTables</code> for the affected table ids.
-            </p>
-          </div>
 
   # Retired 2026-12-10 (the owner hears only money): no route reaches this
   # receiver and it sends nothing. The name stays only because

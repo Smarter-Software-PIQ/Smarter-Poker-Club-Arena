@@ -146,7 +146,7 @@ function makeFakeRunner({
         return JSON.stringify([{ check_runs: checkRuns }]);
       }
       if (args[0] === 'api' && args.some((a) => a.includes(`/contents/${MIG_PATH}`))) {
-        return 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
+        return 'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
       }
       if (
         args[0] === 'api' &&

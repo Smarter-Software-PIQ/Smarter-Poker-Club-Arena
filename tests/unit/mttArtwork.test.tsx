@@ -7,6 +7,15 @@ import {
   resolveMttTheme,
 } from '../../src/components/tournament/MttArtwork';
 describe('scheduled event artwork', () => {
+  it('gives the Sunday 10K its rebuy scene without changing the Sunday 200 or custom art', () => {
+    const event = { name: 'Sunday 10K Rebuy + Add-On (NLH)' };
+    const rebuy = resolveMttTheme(event);
+    const deep = resolveMttTheme({ name: 'Sunday 200 Deep Stack' });
+    expect(rebuy.id).toBe('library-137');
+    expect(rebuy.src).not.toBe(deep.src);
+    expect(deep.id).toBe('major');
+    expect(resolveMttTheme({ ...event, mtt_artwork: { theme: 'shark' } }).id).toBe('shark');
+  });
   it('resolves every asset to a different bundled URL', () => {
     expect(MTT_THEMES.length).toBeGreaterThanOrEqual(174);
     expect(new Set(MTT_THEMES.map((t) => t.src)).size).toBe(MTT_THEMES.length);

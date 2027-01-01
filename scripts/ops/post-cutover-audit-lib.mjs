@@ -228,7 +228,15 @@ export function validateExploitSplitAt(raw) {
  */
 export function evaluateExploitReport(
   result,
-  { strict = false, splitAt, since, until, deadline = null, closed = false, beforeHours = null } = {}
+  {
+    strict = false,
+    splitAt,
+    since,
+    until,
+    deadline = null,
+    closed = false,
+    beforeHours = null,
+  } = {}
 ) {
   const exitCode = result?.exitCode ?? null;
   const gateLine = result?.gateLine ?? null;
@@ -256,9 +264,12 @@ export function evaluateExploitReport(
   if (exitCode === 0) return finish('pass', 'pass', 'OUTCOME: pass');
   if (exitCode === 1) {
     const msg = `the Horse exploit gate fired after ${splitAt} (a shown-air regression or a large theoretical jump at the change): rollback trigger (${gateLine ?? 'see the report'})`;
-    return finish(strict ? 'fail' : 'warn', 'finding', `OUTCOME: finding (${strict ? 'fail' : 'warning'})`, [
-      msg,
-    ]);
+    return finish(
+      strict ? 'fail' : 'warn',
+      'finding',
+      `OUTCOME: finding (${strict ? 'fail' : 'warning'})`,
+      [msg]
+    );
   }
   if (exitCode === 2) {
     // Three distinct answers, never one open-ended "too few" (CLAUDE.md 10.86 rule 1). The 50 needed stays 50.
@@ -273,14 +284,9 @@ export function evaluateExploitReport(
       : (gateLine ?? 'exit 2');
     const by = deadline ? chicagoStamp(Date.parse(deadline)) : null;
     if (closed && by) {
-      return finish(
-        'warn',
-        'insufficient_sample',
-        `OUTCOME: insufficient sample by ${by}`,
-        [
-          `insufficient sample by ${by}: the windows closed short of ${EXPLOIT_MIN_DECISIONS} decisions per decisive cell (${short}); no verdict for the change at ${splitAt}`,
-        ]
-      );
+      return finish('warn', 'insufficient_sample', `OUTCOME: insufficient sample by ${by}`, [
+        `insufficient sample by ${by}: the windows closed short of ${EXPLOIT_MIN_DECISIONS} decisions per decisive cell (${short}); no verdict for the change at ${splitAt}`,
+      ]);
     }
     return finish(
       'unknown',
@@ -292,9 +298,12 @@ export function evaluateExploitReport(
     );
   }
   const msg = `horse-exploit-report did not answer (exit ${exitCode ?? 'none'}${result?.error ? `: ${result.error}` : ''})`;
-  return finish(strict ? 'fail' : 'unknown', 'unread', 'OUTCOME: could not tell (the report did not answer)', [
-    msg,
-  ]);
+  return finish(
+    strict ? 'fail' : 'unknown',
+    'unread',
+    'OUTCOME: could not tell (the report did not answer)',
+    [msg]
+  );
 }
 
 /**
@@ -353,6 +362,42 @@ export function evaluateSwitchRecords({ committedText, liveRows, strict = false 
   return strict
     ? { ...base, status: 'fail', failures: [msg], details }
     : { ...base, status: 'warn', warnings: [msg], details };
+}
+
+export const STORED_TRAILS_FILE = 'docs/horse-later-rule-stored-trails.json';
+export const STORED_TRAILS_MAX_AGE_DAYS = 14;
+
+/**
+ * Pure. The stored trails that the order-of-prices law checks its verdicts against must be recent: a rule added or
+ * changed since they were counted is not checked by data. The age is asked here and not in a law, because a law that
+ * reads the clock turns every branch red on one day.
+ */
+export function evaluateStoredTrailsAge(text, nowMs) {
+  const base = { name: 'horse_stored_trails_age', failures: [], warnings: [] };
+  let to = Number.NaN;
+  try {
+    to = Date.parse(JSON.parse(String(text ?? '')).to);
+  } catch {
+    /* unreadable: said below */
+  }
+  if (!Number.isFinite(to))
+    return {
+      ...base,
+      status: 'fail',
+      failures: [`${STORED_TRAILS_FILE} is missing or holds no end date`],
+      details: null,
+    };
+  const ageDays = Math.floor((nowMs - to) / 86_400_000);
+  const details = { to: new Date(to).toISOString(), ageDays };
+  if (ageDays <= STORED_TRAILS_MAX_AGE_DAYS) return { ...base, status: 'pass', details };
+  return {
+    ...base,
+    status: 'fail',
+    failures: [
+      `${STORED_TRAILS_FILE} ends ${ageDays} days ago (limit ${STORED_TRAILS_MAX_AGE_DAYS}). Count newer records: node scripts/ops/horse-later-rule-trails.mjs`,
+    ],
+    details,
+  };
 }
 
 /**
@@ -478,6 +523,33 @@ export function validateAlarmsSince(since) {
   return new Date(Date.parse(text)).toISOString();
 }
 
+/**
+ * COUNTERS THAT MUST READ 0 ONCE THEIR REPAIR IS ON (2026-12-28, PLO/NLH lane worker gate3). Each counts a fault the
+ * Horse brain can see itself make; while its options are off the count is the size of the fault, once ALL of them are on
+ * any later fire is the fault coming back. opponent_read_price_changed_by_later_rule_seen is NOT here: its keepers cover one
+ * rule, and HorseStepOrder.ts still lists open and unexamined rules it rightly counts. The audit reads the switch rows, so nobody has to remember to arm a line.
+ */
+export const MUST_READ_ZERO_ONCE_ON = Object.freeze([
+  Object.freeze({
+    feature: 'opponent_read_credible_but_withheld_seen',
+    options: Object.freeze(['opponentReadIsNotWithheldOnAHandCount']),
+  }),
+]);
+
+/** Pure. The SQL test of the list above for a row `t` of horse_brain_telemetry: its last fire is after every switch-on. */
+function mustReadZeroSql() {
+  return MUST_READ_ZERO_ONCE_ON.map(
+    ({ feature, options }) => `(
+    t.feature = '${feature}'
+    AND (
+      SELECT count(*) = ${options.length} AND max(s.updated_at) < t.updated_at
+      FROM public.ca_horse_style_switch s
+      WHERE s.state = 'on' AND s.option IN (${options.map((o) => `'${o}'`).join(', ')})
+    )
+  )`
+  ).join('\n  OR ');
+}
+
 export function buildConfigAlarmsSql(compareHours, alarmsSince = null) {
   const hours = validateCompareHours(compareHours);
   const secs = Math.max(1, Math.round(hours * 3600));
@@ -489,8 +561,8 @@ SELECT
   feature,
   fires,
   updated_at
-FROM public.horse_brain_telemetry
-WHERE feature LIKE 'option_switch_config_%'
+FROM public.horse_brain_telemetry t
+WHERE (feature LIKE 'option_switch_config_%' OR ${mustReadZeroSql()})
   AND fires > 0
   AND updated_at > '${since}'::timestamptz
 ORDER BY updated_at DESC, feature ASC
@@ -502,8 +574,8 @@ SELECT
   feature,
   fires,
   updated_at
-FROM public.horse_brain_telemetry
-WHERE feature LIKE 'option_switch_config_%'
+FROM public.horse_brain_telemetry t
+WHERE (feature LIKE 'option_switch_config_%' OR ${mustReadZeroSql()})
   AND fires > 0
   AND (
     updated_at >= now() - make_interval(secs => ${secs})
@@ -952,16 +1024,24 @@ export function evaluateConfigAlarms(rows, compareHours, alarmsSince = null) {
       updatedAt: row.updated_at ?? null,
     }));
 
-  const failures =
-    alarms.length > 0
+  const tail = alarmsSince
+    ? ` (last fire after the previous receipt, ${validateAlarmsSince(alarmsSince)})`
+    : '';
+  const listed = (some) =>
+    some.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', ') + tail;
+  const back = new Set(MUST_READ_ZERO_ONCE_ON.map((m) => m.feature));
+  const returned = alarms.filter((a) => back.has(a.feature));
+  const config = alarms.filter((a) => !back.has(a.feature));
+  const failures = [
+    ...(config.length > 0
+      ? [`${config.length} option_switch_config_* alarm(s) found: ${listed(config)}`]
+      : []),
+    ...(returned.length > 0
       ? [
-          `${alarms.length} option_switch_config_* alarm(s) found: ` +
-            alarms.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', ') +
-            (alarmsSince
-              ? ` (last fire after the previous receipt, ${validateAlarmsSince(alarmsSince)})`
-              : ''),
+          `${returned.length} counter(s) that must read 0 with their repair on fired again (docs/horse-root-causes.d, by option name): ${listed(returned)}`,
         ]
-      : [];
+      : []),
+  ];
 
   return {
     name: 'zero_config_alarms',
@@ -1135,6 +1215,34 @@ function isMissingSchemaError(err) {
   return /\b(42P01|42703)\b/i.test(msg) || /does not exist/i.test(msg);
 }
 
+/**
+ * The engine's own scheduled break (a two-minute last hand, then the countdown) runs every cycle, a
+ * keep-serving cycle included. A sweep that started inside it read `last_hand` as a fault
+ * (2026-12-27 00:59 CST). While the engine reports one of these phases, wait for it to end, re-reading
+ * every 15 s for at most 8 minutes, then judge the last reading. A break that does not end inside that
+ * still fails, so a stuck break is still reported.
+ */
+export const SCHEDULED_BREAK_PHASES = Object.freeze(['last_hand', 'counting_down']);
+export const SCHEDULED_BREAK_WAIT_MS = 8 * 60_000;
+export const SCHEDULED_BREAK_POLL_MS = 15_000;
+
+export function isScheduledBreakPhase(body) {
+  const phase = body && typeof body === 'object' ? body.maintenance?.phase : null;
+  return SCHEDULED_BREAK_PHASES.includes(phase);
+}
+
+export async function readHealthAfterScheduledBreak(deps, healthUrl) {
+  const now = () => (deps.now ? deps.now() : Date.now());
+  const sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + SCHEDULED_BREAK_WAIT_MS;
+  let res = await deps.fetchHealth(healthUrl);
+  while (res.status === 200 && isScheduledBreakPhase(res.body) && now() < deadline) {
+    await sleep(Math.min(SCHEDULED_BREAK_POLL_MS, Math.max(0, deadline - now())));
+    res = await deps.fetchHealth(healthUrl);
+  }
+  return res;
+}
+
 export async function runPostCutoverAudit(options, deps) {
   const {
     expectShas = [],
@@ -1156,7 +1264,7 @@ export async function runPostCutoverAudit(options, deps) {
   // 1. Live /health check
   let liveHealthCheck;
   try {
-    const res = await deps.fetchHealth(healthUrl);
+    const res = await readHealthAfterScheduledBreak(deps, healthUrl);
     liveHealthCheck = evaluateLiveHealth(res.body, res.status, { strictLatency });
   } catch (err) {
     liveHealthCheck = {
@@ -1362,6 +1470,16 @@ export async function runPostCutoverAudit(options, deps) {
       };
     }
     checks.push(recordsCheck);
+  }
+  // 9. The age of the stored trails behind the order-of-prices law (only when the caller can read the committed file)
+  if (typeof deps.readStoredTrails === 'function') {
+    let text = null;
+    try {
+      text = deps.readStoredTrails();
+    } catch {
+      text = null;
+    }
+    checks.push(evaluateStoredTrailsAge(text, Date.parse(auditedAt)));
   }
   const failedChecks = checks.filter((c) => c.status === 'fail');
   const overallStatus = failedChecks.length === 0 ? 'PASS' : 'FAIL';

@@ -127,12 +127,24 @@ export default function JoinClubModal({
   useEffect(() => {
     if (!isOpen) return;
     ClubEntryTrustService.track('join', 'opened', { outcome: 'viewed' });
+    const parsedInitial =
+      initialCode && !ClubJoinService.isValidIdentifier(initialCode)
+        ? ClubJoinService.parseInput(initialCode)
+        : null;
     const code =
-      initialCode && ClubJoinService.isValidIdentifier(initialCode) ? initialCode.trim() : '';
+      initialCode && ClubJoinService.isValidIdentifier(initialCode)
+        ? initialCode.trim()
+        : parsedInitial && 'identifier' in parsedInitial
+          ? parsedInitial.identifier
+          : '';
+    const resolvedRef =
+      initialRef?.trim() ||
+      (parsedInitial && 'referralCode' in parsedInitial ? parsedInitial.referralCode : null) ||
+      null;
     setClubCode(code);
     setInvite(null);
     setIsPreviewing(false);
-    setReferralCode(initialRef?.trim() || null);
+    setReferralCode(resolvedRef);
     setPreview(null);
     verifiedIdentifierRef.current = null;
     setStatusMessage(null);
@@ -413,9 +425,9 @@ export default function JoinClubModal({
                 id="join-club-code"
                 ref={inputRef}
                 type="tel"
-                inputMode="numeric"
-                pattern="[0-9]{5,6}"
-                maxLength={6}
+                inputMode={/^\d*$/.test(clubCode) ? 'numeric' : 'text'}
+                pattern={/^\d*$/.test(clubCode) ? '[0-9]{5,6}' : undefined}
+                maxLength={/^\d*$/.test(clubCode) ? 6 : undefined}
                 placeholder="48291"
                 className={styles.codeInput}
                 value={clubCode}

@@ -16,17 +16,19 @@ import {
   VIP_MONTHLY_TIME_BANKS,
 } from '../constants/vipMonthlyAllowances';
 
-export type VipWeekMoment = 'day_5' | 'day_6' | 'day_7' | 'ended' | 'day_14';
+export type VipWeekMoment = 'day_5' | 'day_6' | 'day_7' | 'ended' | 'day_14' | 'month_ended';
 export type VipWeekPrice = 'intro' | 'verify' | 'regular';
 export interface VipWeekOffer {
   moment: VipWeekMoment;
   price: VipWeekPrice;
   endsAt: string;
-  /** What the player used in the week; null when they used none of it. */
+  /** What the player used in the week; null when they used none of it, and at the end of a free month. */
   recap: { rabbitHunts: number; timeBanks: number; throwables: number } | null;
 }
 
-const MOMENTS: readonly string[] = ['day_5', 'day_6', 'day_7', 'ended', 'day_14'];
+const MOMENTS: readonly string[] = ['day_5', 'day_6', 'day_7', 'ended', 'day_14', 'month_ended'];
+/** Said when asking. The server keeps a showing this app could not draw: a tab from before it shows nothing. */
+export const VIP_WEEK_OFFER_SHOWS = ['month_ended'] as const;
 const PRICES: readonly string[] = ['intro', 'verify', 'regular'];
 const whole = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -83,14 +85,14 @@ export function vipWeekOfferCopy(
 ): VipWeekOfferCopy {
   const when = endText(offer.endsAt, timeZone);
   const left = Math.max(1, Math.ceil((Date.parse(offer.endsAt) - now) / 86_400_000));
-  const running = offer.moment !== 'ended' && offer.moment !== 'day_14';
+  const running = ['day_5', 'day_6', 'day_7'].includes(offer.moment);
   const intro = offer.price === 'intro';
   const terms = [
     // Joining early does not add the days that are left to the paid month.
     running && 'Your Paid Month Starts The Day You Join.',
     intro &&
-      `Next Month Your Card Is Charged ${vipUsd(20)}. Every ${vipUsd(20)} Charge Includes 20 Promo Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime.`,
-    intro && '25 Chips Available Once Per Account With Verified Phone.',
+      `Next Month Your Card Is Charged ${vipUsd(20)}. Every ${vipUsd(20)} Charge Includes 25 Promo Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime After The First 10 Days Of Activation.`,
+    intro && '25 Promo Chips Once Per Account With Your Paid VIP Signup.',
     intro &&
       `One ${vipUsd(1)} Signup Per Account And Payment Method. If Your Payment Method Was Used Before, We Refund The ${vipUsd(1)} And Cancel The New Subscription.`,
   ].filter(Boolean);
@@ -98,6 +100,9 @@ export function vipWeekOfferCopy(
   let line = `Your Free Week Ends ${when}. Nothing Is Charged When It Ends.`;
   if (offer.moment === 'ended') {
     title = 'Your VIP Week Has Ended';
+    line = `It Ended ${when}. Nothing Was Charged.`;
+  } else if (offer.moment === 'month_ended') {
+    title = 'Your Free VIP Month Has Ended';
     line = `It Ended ${when}. Nothing Was Charged.`;
   } else if (offer.moment === 'day_14') {
     title = 'VIP Is Still Open To You';
@@ -107,7 +112,9 @@ export function vipWeekOfferCopy(
     title,
     line,
     price: intro ? `${vipUsd(1)} Today` : `${vipUsd(20)} A Month`,
-    then: intro ? `Then ${vipUsd(20)} A Month, Cancel Anytime` : 'Cancel Anytime',
+    then: intro
+      ? `Then ${vipUsd(20)} A Month, Cancel Anytime After The First 10 Days Of Activation`
+      : 'Cancel Anytime After The First 10 Days Of Activation',
     verify:
       offer.price === 'verify' ? `Verify Your Email To Unlock The ${vipUsd(1)} First Month` : null,
     cta: intro ? `Start VIP For ${vipUsd(1)}` : 'Join VIP',

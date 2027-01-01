@@ -1,0 +1,9 @@
+{
+  "path": "src/components/table/MustMoveLobbyModal.tsx",
+  "why": "Uses the union of the game when the game names one.",
+  "standaloneGets": "The same lobby. Its staff act through their club role.",
+  "asks": {
+    "effectiveUnionId": 1,
+    "lobby?.game?.union_id !== undefined": 1
+  }
+}

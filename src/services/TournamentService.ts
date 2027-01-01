@@ -102,7 +102,11 @@ import {
   recoveryFeeCents,
   tournamentPurchaseFeeRatio,
 } from '../../server/src/tournament/recoveryFee';
-import { withTournamentPurchaseIntent } from './TournamentPurchaseIntent';
+import {
+  tournamentPromoRefusal,
+  tournamentPurchaseRefusal,
+  withTournamentPurchaseIntent,
+} from './TournamentPurchaseIntent';
 import {
   acceptPrivateGameInvite,
   isPrivateGameSeatHeldError,
@@ -114,6 +118,7 @@ import {
   withTournamentUnregistrationIntent,
   ObsoleteTournamentUnregistrationIntentError,
 } from './TournamentUnregistrationIntent';
+import { cutNumberFormat } from '../utils/format';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -540,7 +545,7 @@ async function executeTournamentUnregisterRpc(
   }
 }
 
-const unregisterAmount = new Intl.NumberFormat(undefined, {
+const unregisterAmount = cutNumberFormat(undefined, {
   maximumFractionDigits: 2,
 });
 
@@ -1624,11 +1629,15 @@ class TournamentService {
        * the shortfall and the remedy. tournamentCreateDbErrorMessage owns the
        * map; the raw error still goes to the reporter above.
        */
-      throw new Error(
+      const refused = new Error(
         tournamentCreateDbErrorMessage(
           rpcError as { code?: string; message?: string; details?: string }
         )
       );
+      // The reason is what lets the form name when the break ends.
+      throw isPlatformFrozenError(rpcError)
+        ? Object.assign(refused, { reason: 'platform_frozen' })
+        : refused;
     }
     const result = rpcResult as {
       request_id?: string;
@@ -2000,6 +2009,8 @@ class TournamentService {
       const registrationId = res?.registration_id;
       // Maintenance break refusal is definitive (2026-10-16).
       if (isPlatformFrozenError(rpcError)) throw registerRefusal('platform_frozen');
+      const promoRefusal = tournamentPromoRefusal(rpcError);
+      if (promoRefusal) throw promoRefusal;
       const ticketRefusal = freeBuyTicketRefusalReason(rpcError);
       if (ticketRefusal) throw new Error(registerReasonText(ticketRefusal));
       // The entry guard refused a seat held for an invited friend: say so.
@@ -2821,6 +2832,8 @@ class TournamentService {
       throw new Error('The rebuy prompt token is invalid');
     }
 
+    // The quote is built only for a first request. A saved one may still commit.
+    let everyRequestWasAnswered = false;
     const purchase = await withTournamentPurchaseIntent(
       { tournamentId, userId, kind: 'rebuy', token: normalizedClientToken },
       async () => {
@@ -2849,6 +2862,7 @@ class TournamentService {
         // the remainder feeds the prize pool. Until this, a 20 rebuy charged 22
         // while a 20 entry charged 20 - two prices for one rule.
         const rebuyTotalCost = rebuyCost;
+        everyRequestWasAnswered = true;
         if (expectedTotal !== undefined) {
           if (!tournament.is_rebuy) throw new Error('Auto Rebuy Is Unavailable For This Event');
           if (rebuyTotalCost !== expectedTotal) throw new Error('The Rebuy Price Changed');
@@ -2891,6 +2905,7 @@ class TournamentService {
             !receipt.table_id ||
             !Number.isSafeInteger(receipt.seat_number) ||
             Number(receipt.seat_number) < 1 ||
+            // server-limit-ok: no table has an eleventh chair.
             Number(receipt.seat_number) > 10
           ) {
             throw new Error('The Tournament Purchase Seat Could Not Be Confirmed.');
@@ -2903,9 +2918,16 @@ class TournamentService {
           // so asking once more returns the purchase already made and cannot double-charge.
           return await ask().catch((error) => {
             if (!addOnUnanswered(error)) throw error;
+            everyRequestWasAnswered = false;
             return ask();
           });
         } catch (error) {
+          const refusal = tournamentPromoRefusal(error);
+          if (refusal) throw refusal;
+          const plainRefusal = everyRequestWasAnswered
+            ? tournamentPurchaseRefusal(error, 'rebuy')
+            : null;
+          if (plainRefusal) throw plainRefusal;
           reportError(error, 'TournamentService.Rebuy_RPC_outcome_unconfirmed');
           throw error;
         }
@@ -2934,10 +2956,10 @@ class TournamentService {
 
     if (!tournament.add_on_available) return { allowed: false, reason: 'Add-ons not available' };
     const now = serverNow();
+    if (tournament.prize_pool_finalized)
+      return { allowed: false, reason: 'Add-On Period Has Ended' };
     if (!tournamentAddOnEntryBoundaryPassed(tournament as unknown as Record<string, unknown>, now))
       return { allowed: false, reason: 'Add-On Period Has Not Begun' };
-    if (tournament.prize_pool_finalized)
-      return { allowed: false, reason: 'The prize pool is finalized' };
 
     const startsAt = Date.parse(String(tournament.addon_period_started_at || ''));
     const endsAt = Date.parse(String(tournament.addon_period_ends_at || ''));
@@ -2959,6 +2981,8 @@ class TournamentService {
   ): Promise<{ success: true; newStack: number }> {
     const clickedAtMs = Date.now();
     let addOnEndsAt: string | null | undefined;
+    // The quote is built only for a first request. A saved one may still commit.
+    let everyRequestWasAnswered = false;
     const newStack = await withTournamentPurchaseIntent(
       { tournamentId, userId, kind: 'addon' },
       async () => {
@@ -2973,6 +2997,7 @@ class TournamentService {
         if (!tournament) throw new Error('Tournament not found');
 
         addOnEndsAt = tournament.addon_period_ends_at;
+        everyRequestWasAnswered = true;
         // What the money core pays: addon_chips (the starting stack on every event
         // created or corrected since Dan's 2026-11-01 ruling).
         const addonChips = Number(tournament.addon_chips || tournament.starting_chips || 0);
@@ -3025,15 +3050,24 @@ class TournamentService {
           // purchase already made and can never make a second one.
           return await ask().catch((error) => {
             if (!addOnUnanswered(error)) throw error;
+            everyRequestWasAnswered = false;
             return ask();
           });
         } catch (error) {
+          const refusal = tournamentPromoRefusal(error);
+          if (refusal) throw refusal;
+          // The rule working is not an error. A person who asked in time and was
+          // told the period had closed still is, and is still counted.
+          const plainRefusal = everyRequestWasAnswered
+            ? tournamentPurchaseRefusal(error, 'addon')
+            : null;
           const code = addOnNotServedCode(error, clickedAtMs, addOnEndsAt);
+          if (plainRefusal && !code) throw plainRefusal;
           reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed', {
             tournamentId,
             ...(code ? { code } : {}),
           });
-          throw error;
+          throw plainRefusal ?? error;
         }
       }
     );

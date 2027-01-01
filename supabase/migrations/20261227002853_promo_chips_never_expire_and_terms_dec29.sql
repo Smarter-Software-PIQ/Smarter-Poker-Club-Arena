@@ -73,8 +73,8 @@ END $constraint_settings$;
 ALTER TABLE public.ca_promo_play_through_settings
   VALIDATE CONSTRAINT ca_promo_play_through_settings_no_expiry;
 
--- 2. Clear expiration dates on all open grants (constraint added in Transaction 2
---    after this UPDATE commits, so no pending AFTER UPDATE trigger events block ALTER TABLE).
+-- 2. Clear expiration dates on all open grants (the constraint is
+--    added at the end, once the custody checks this UPDATE queues have run).
 UPDATE public.ca_promo_play_through_grants
    SET expires_at = NULL
  WHERE closed_at IS NULL
@@ -420,13 +420,11 @@ BEGIN
   END IF;
 END $postimage$;
 
-COMMIT;
-
--- Transaction 2: enforce no-expiry CHECK on open grants after Transaction 1's UPDATE
--- has committed and flushed all AFTER UPDATE trigger events on ca_promo_play_through_grants.
-BEGIN;
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '8s';
+-- One transaction, as the applier sends it (corrected 2026-12-26: two were refused at
+-- install). The UPDATE above queued the custody check of every open grant for COMMIT, and
+-- ALTER TABLE refuses a table with checks waiting, so exactly that check runs now. Never
+-- SET CONSTRAINTS ALL here: it would also run the applier's own claim check, too early.
+SET CONSTRAINTS public.ca_promo_grant_custody_conserved IMMEDIATE;
 
 DO $constraint_grants$
 BEGIN

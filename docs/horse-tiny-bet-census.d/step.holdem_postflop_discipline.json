@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "2-card NLH cash: explicitly passes standing calls through untouched at or below the 0.15 token-call line (potOdds <= 0.15), folding a call below 0.15 only on double-paired turn/river boards playing the board's two pairs with Queen-high or worse when discounted equity (0.06) falls strictly under potOdds > 0.08",
+  "reads": ["HorseHoldemPostflopDiscipline.ts#applyHoldemPostflopDiscipline"],
+  "read": "b1c5366583ab"
+}

@@ -31,9 +31,8 @@ test.describe('Visible catalog production reads', () => {
   test('refreshes completed events and a selected recorded standing through real reads', async ({
     page,
   }, info) => {
-    const match = (url: URL) =>
-      url.searchParams.get('status') === 'eq.COMPLETED' && url.searchParams.get('limit') === '100';
-    const initial = read(page, 'tournaments', match);
+    const match = (url: URL) => url.searchParams.get('p_type') === 'all';
+    const initial = read(page, 'rpc/fn_ca_tournament_archive_page', match);
     await page.goto('tournament-results', { waitUntil: 'domcontentloaded' });
     const first = await initial;
     expect(first.ok()).toBe(true);
@@ -51,7 +50,7 @@ test.describe('Visible catalog production reads', () => {
     expect(standing.ok()).toBe(true);
     expect(Array.isArray(await standing.json())).toBe(true);
     // No browser reload or data write supplies either successor request.
-    const nextList = read(page, 'tournaments', match);
+    const nextList = read(page, 'rpc/fn_ca_tournament_archive_page', match);
     const nextStanding = read(
       page,
       STANDINGS_RELATION,

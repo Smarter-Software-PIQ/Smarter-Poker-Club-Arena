@@ -50,6 +50,7 @@ import {
 import { reportError } from './errorReporter.js';
 import { raiseFinancialAlert } from './financialAlerts.js';
 import { isGuaranteeBankRefusal } from '../domain/guaranteeBankRefusal.js';
+import { ScheduleRefusalBook, scheduleRefusalCode } from './scheduleRefusals.js';
 import { GuaranteeRefusalBackoff } from './guaranteeRefusalBackoff.js';
 import { buyInFor, freeBuyColumns, rakeRateFor, wholeChips } from '../config/buyIn.js';
 import {
@@ -88,7 +89,7 @@ import {
   mttLateRegistrationMinutes,
 } from '../tournament/mttStructurePolicy.js';
 import { SPIN_SEATS, SPIN_TIERS, spinBlindsForLevel } from '../config/spinSpec.js';
-import { localDateIn, zonedStartUtc } from './scheduleWallClock.js';
+import { isSupportedTimeZone, localDateIn, zonedStartUtc } from './scheduleWallClock.js';
 import { dailyWindowCarveOut, tournamentStartAllowed } from '../maintenance/dailyWindow.js';
 import {
   FIXED_BOARD_RESYNC_MS,
@@ -135,6 +136,7 @@ export interface TournamentScheduleRow {
    * in this zone, converted per occurrence by scheduleWallClock.zonedStartUtc.
    */
   time_zone?: string | null;
+  updated_at?: string | null;
 }
 
 /** The club columns a scheduled spawn reads: its bank and its arena identity. */
@@ -799,6 +801,8 @@ export class ScheduledTournamentService {
    * passed. See guaranteeRefusalBackoff.ts. The database stays the judge.
    */
   private readonly guaranteeBackoff = new GuaranteeRefusalBackoff();
+  /** What each club's managers are told about an occurrence that was refused. */
+  private readonly refusals = new ScheduleRefusalBook();
   /** One funding-bank read per club per poll, shared by every deferred spawn. */
   private fundingBankReads = new Map<string, Promise<number | null>>();
   /** One club row read per club per poll, shared by the bank and the arena check. */
@@ -1096,6 +1100,15 @@ export class ScheduledTournamentService {
 
   private async processSchedule(schedule: TournamentScheduleRow): Promise<void> {
     const cfg = this.parseConfig(schedule);
+    // An unreadable row can never spawn: its managers see why (scheduleRefusals.ts).
+    const unreadable = !cfg
+      ? 'settings_unreadable'
+      : schedule.time_zone && !isSupportedTimeZone(schedule.time_zone)
+        ? 'time_zone_unknown'
+        : null;
+    if (unreadable) {
+      await this.refusals.refused(schedule, `${schedule.id}:schedule`, null, unreadable);
+    }
     if (!cfg) return; // unparseable config — reported inside, fail closed
 
     const hasTimes = (schedule.start_times_utc ?? []).length > 0;
@@ -1493,6 +1506,10 @@ export class ScheduledTournamentService {
       startTime
     );
     if (!carvedOut) {
+      // An interval schedule reaches the closed hours every night, by design.
+      if (deferralKey === spawnKey && !tournamentStartAllowed(startTime)) {
+        await this.refusals.refused(schedule, spawnKey, startTime, 'outside_daily_hours');
+      }
       if (!tournamentStartAllowed(startTime)) return;
     }
     // A spawn the bank refused is asked again only when the answer can have
@@ -1503,7 +1520,14 @@ export class ScheduledTournamentService {
     // skipped spawn (e.g. satellite target not found yet) is retried next poll
     // instead of being burned forever.
     // Dan 2026-10-21: every MTT and satellite runs one locked clock per level.
-    const built = await this.buildInsertRow(schedule, cfg, startTime);
+    let built: Record<string, unknown> | null;
+    try {
+      built = await this.buildInsertRow(schedule, cfg, startTime);
+    } catch (err: unknown) {
+      // The builder throws on a structure it cannot use; the poll reports it.
+      await this.tellManagers(schedule, deferralKey, spawnKey, startTime, 'settings_refused');
+      throw err;
+    }
     // Dan 2026-10-21: no bounty, PKO or mystery bounty MTT is a freezeout;
     // each rebuys until registration closes (bountyRebuyPolicy.ts).
     // Dan 2026-10-22: a mystery bounty seals its whole bounty pool into chests
@@ -1527,6 +1551,13 @@ export class ScheduledTournamentService {
         startTime,
         this.takeRefusalReason(schedule.id, startTime) ??
           'its configuration was refused before creation (the ScheduledTournaments error log names the rule)'
+      );
+      await this.tellManagers(
+        schedule,
+        deferralKey,
+        spawnKey,
+        startTime,
+        this.takeRefusalCode(schedule.id, startTime) ?? 'settings_refused'
       );
       return;
     }
@@ -1558,6 +1589,7 @@ export class ScheduledTournamentService {
           'ScheduledTournaments.diamond_config_refused'
         );
         await this.pageMissedOccurrence(schedule, startTime, mapped.reason);
+        await this.tellManagersMessage(schedule, deferralKey, spawnKey, startTime, mapped.reason);
         return;
       }
       diamondConfig = mapped.config;
@@ -1576,6 +1608,7 @@ export class ScheduledTournamentService {
       if (!diamondId) return;
       await this.clearMissedOccurrencePage(schedule.id);
       await this.finishSpawn(row, cfg, spawnKey, startTime, diamondId);
+      await this.refusals.created(schedule.id, deferralKey);
       return;
     }
 
@@ -1609,6 +1642,19 @@ export class ScheduledTournamentService {
           .delete()
           .eq('spawn_key', spawnKey)
           .is('tournament_id', null);
+        // This schedule's own event is a normal deferral. Another event
+        // holding the name and minute is a refusal the managers can act on.
+        const own = await this.ownOccurrenceIsLive(schedule.id, startTime);
+        if (own === true) await this.refusals.created(schedule.id, deferralKey);
+        if (own === false) {
+          await this.tellManagers(
+            schedule,
+            deferralKey,
+            spawnKey,
+            startTime,
+            'name_and_time_already_used'
+          );
+        }
         return;
       }
       // RELEASE THE CLAIM (2026-08-23). The key is claimed before the
@@ -1637,6 +1683,7 @@ export class ScheduledTournamentService {
         'ScheduledTournaments.insert_failed'
       );
       await this.pageMissedOccurrence(schedule, startTime, msg);
+      await this.tellManagersMessage(schedule, deferralKey, spawnKey, startTime, msg);
       // THE POP-UP (Dan 2026-08-29): "IF THE BANK DOESN'T HOLD ENOUGH CHIPS A
       // POP UP MUST APPEAR LETTING THE CLUB OR UNION KNOW THEY NEED MORE CHIPS
       // IN THE BANK TO COVER THE GUARANTEE."
@@ -1674,6 +1721,7 @@ export class ScheduledTournamentService {
     this.guaranteeBackoff.settled(deferralKey);
     await this.clearMissedOccurrencePage(schedule.id);
     await this.finishSpawn(row, cfg, spawnKey, startTime, created.id);
+    await this.refusals.created(schedule.id, deferralKey);
   }
 
   /**
@@ -1756,6 +1804,7 @@ export class ScheduledTournamentService {
       'ScheduledTournaments.diamond_spawn_refused'
     );
     await this.pageMissedOccurrence(schedule, startTime, answer.reason);
+    await this.tellManagersMessage(schedule, deferralKey, spawnKey, startTime, answer.reason);
     await this.guaranteeBackoff.refused(
       deferralKey,
       schedule.club_id,
@@ -1814,6 +1863,54 @@ export class ScheduledTournamentService {
    * occurrence). Read once by spawnInstance's page, then forgotten.
    */
   private readonly refusalReasons = new Map<string, string>();
+
+  /** The code managers are shown for a row buildInsertRow refused, read once. */
+  private readonly refusalCodes = new Map<string, string>();
+
+  private takeRefusalCode(scheduleId: string, startTime: Date): string | undefined {
+    const key = occurrenceKey(scheduleId, startTime);
+    const code = this.refusalCodes.get(key);
+    this.refusalCodes.delete(key);
+    return code;
+  }
+
+  /** An interval schedule's start moves every poll, so its refusal has no date. */
+  private tellManagers(
+    schedule: TournamentScheduleRow,
+    key: string,
+    spawnKey: string,
+    startTime: Date,
+    code: string
+  ): Promise<void> {
+    return this.refusals.refused(schedule, key, key === spawnKey ? startTime : null, code);
+  }
+
+  /** A passing problem is shown only once it is close enough to cost the event. */
+  private async tellManagersMessage(
+    schedule: TournamentScheduleRow,
+    key: string,
+    spawnKey: string,
+    startTime: Date,
+    message: string
+  ): Promise<void> {
+    const code = scheduleRefusalCode(message);
+    if (code === null && !(key === spawnKey && missedOccurrenceIsPageable(startTime, new Date()))) {
+      return;
+    }
+    await this.tellManagers(schedule, key, spawnKey, startTime, code ?? 'not_created');
+  }
+
+  /** Null when it could not be read: unknown is never shown as a refusal. */
+  private async ownOccurrenceIsLive(scheduleId: string, startTime: Date): Promise<boolean | null> {
+    const { count, error } = await supabase
+      .from('tournaments')
+      .select('id', { count: 'exact', head: true })
+      .eq('schedule_id', scheduleId)
+      .eq('start_time', startTime.toISOString())
+      .in('status', ['ANNOUNCED', ...LIVE_STATUSES]);
+    if (error || typeof count !== 'number') return null;
+    return count > 0;
+  }
 
   /** (schedule, cancelled target) pairs already written to the error log. */
   private readonly reportedCancelledTargets = new Set<string>();
@@ -2044,6 +2141,7 @@ export class ScheduledTournamentService {
         ),
         'ScheduledTournaments.unsupported_bounty_satellite'
       );
+      this.refusalCodes.set(occurrenceKey(schedule.id, startTime), 'bounty_satellite');
       return null;
     }
 
@@ -2089,6 +2187,7 @@ export class ScheduledTournamentService {
           'ScheduledTournaments.seat_first_format_refused'
         );
       }
+      this.refusalCodes.set(occurrenceKey(schedule.id, startTime), 'seat_first_format');
       return null;
     }
 
@@ -2103,6 +2202,7 @@ export class ScheduledTournamentService {
         ),
         'ScheduledTournaments.unknown_game_variant'
       );
+      this.refusalCodes.set(occurrenceKey(schedule.id, startTime), 'game_not_supported');
       return null;
     }
     const dbGameType = GAME_TYPE_MAP[gameVariant];
@@ -2179,6 +2279,7 @@ export class ScheduledTournamentService {
         ),
         'ScheduledTournaments.structure_missing'
       );
+      this.refusalCodes.set(occurrenceKey(schedule.id, startTime), 'structure_missing');
       return null;
     }
 
@@ -2224,6 +2325,7 @@ export class ScheduledTournamentService {
         ),
         'ScheduledTournaments.more_paid_places_than_players'
       );
+      this.refusalCodes.set(occurrenceKey(schedule.id, startTime), 'more_paid_places_than_players');
       return null;
     }
     const requestedMinPlayers = Math.max(clampInt(cfg.minPlayers, 2, 10000, 3), 2);
@@ -2283,6 +2385,7 @@ export class ScheduledTournamentService {
           ),
           'ScheduledTournaments.bounty_invalid'
         );
+        this.refusalCodes.set(occurrenceKey(schedule.id, startTime), 'bounty_settings_refused');
         return null;
       }
     }
@@ -2347,6 +2450,10 @@ export class ScheduledTournamentService {
             );
           }
           this.refusalReasons.set(occurrenceKey(schedule.id, startTime), reason);
+          this.refusalCodes.set(
+            occurrenceKey(schedule.id, startTime),
+            'satellite_target_cancelled'
+          );
           return null;
         }
         console.log(
@@ -2854,18 +2961,38 @@ export class ScheduledTournamentService {
       // The restarted row is the SATELLITE: a satellite is never itself a
       // bounty or Spin event, whatever its target is (2026-10-16).
       if (!satelliteSourceIsSupported(old as unknown as SatelliteTargetRow)) return;
-      const target = await this.resolveSatelliteTarget(
-        {
-          id: String(old.id),
-          club_id: String(old.club_id),
-          union_id: typeof old.union_id === 'string' ? old.union_id : null,
-        } as TournamentScheduleRow,
-        '',
-        String(targetId),
-        startTime
-      );
+      const scheduleStub = {
+        id: String(old.id),
+        club_id: String(old.club_id),
+        union_id: typeof old.union_id === 'string' ? old.union_id : null,
+      } as TournamentScheduleRow;
+      let target = await this.resolveSatelliteTarget(scheduleStub, '', String(targetId), startTime);
+      if (!target) {
+        // When the original target instance has already started and spawned its
+        // next recurring instance, resolve by the target's base title prefix.
+        const { data: priorTarget } = await supabase
+          .from('tournaments')
+          .select('name')
+          .eq('id', String(targetId))
+          .maybeSingle();
+        const priorName = typeof priorTarget?.name === 'string' ? priorTarget.name.trim() : '';
+        if (priorName) {
+          target = await this.resolveSatelliteTarget(scheduleStub, priorName, undefined, startTime);
+        }
+      }
       if (!target) return;
       row.satellite_target_id = target.id;
+      if ('satellite_target' in row) row.satellite_target = null;
+      const diamondSat = !scheduleStub.union_id
+        ? await this.scheduleIsDiamondArena(scheduleStub)
+        : false;
+      if (diamondSat === null) return;
+      if (
+        !diamondSat &&
+        (!Number.isFinite(Number(row.satellite_seats)) || Number(row.satellite_seats) < 1)
+      ) {
+        row.satellite_seats = 1;
+      }
       if (isPersistedUnlimitedMtt(old) && Number(row.buy_in_amount) + Number(row.buy_in_fee) > 0) {
         const entry = satelliteEntryValue(
           target.nativeEntryValue,

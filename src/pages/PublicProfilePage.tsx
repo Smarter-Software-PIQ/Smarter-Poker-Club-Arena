@@ -1,3 +1,6 @@
+import { RewardPortrait, WornBadges } from '../components/member-rewards/WornRewards';
+import { useWornRewards } from '../components/member-rewards/wornRewardState';
+import { PublicTrophies } from '../components/member-rewards/RewardCenter';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -66,6 +69,7 @@ export default function PublicProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
   const { user } = useAuthUser();
+  const worn = useWornRewards(user?.id, userId);
   const toast = useToast();
   const isMounted = useIsMounted();
 
@@ -471,21 +475,24 @@ export default function PublicProfilePage() {
       {/* Header with avatar & name */}
       <header className={`${styles.publicProfileHeader} arena-case arena-ops-case`}>
         <div className={styles.profileHero}>
-          <PlayerAvatar
-            src={
-              profile.avatarUrl
-                ? getAvatarWithFallback(profile.avatarUrl, profile.id, arenaName)
-                : getDefaultPokerAvatarUrl()
-            }
-            name={arenaName}
-            size="xl"
-            showPresence={false}
-            showLevelBadge={true}
-            level={profile.level}
-            showVipRing={false}
-          />
+          <RewardPortrait worn={worn} size={84}>
+            <PlayerAvatar
+              src={
+                profile.avatarUrl
+                  ? getAvatarWithFallback(profile.avatarUrl, profile.id, arenaName)
+                  : getDefaultPokerAvatarUrl()
+              }
+              name={arenaName}
+              size="xl"
+              showPresence={false}
+              showLevelBadge={true}
+              level={profile.level}
+              showVipRing={false}
+            />
+          </RewardPortrait>
           <h1 className={styles.profileUsername}>
             {arenaName}
+            <WornBadges worn={worn} />
             <NotedPlayerMark
               playerId={profile.id}
               viewerId={user?.id ?? null}
@@ -498,6 +505,9 @@ export default function PublicProfilePage() {
           </h1>
           {profile.playerNumber && (
             <span className={styles.profileHandle}>Player #{profile.playerNumber}</span>
+          )}
+          {user?.id && userId && (
+            <PublicTrophies key={user.id + ':' + userId} member={user.id} target={userId} />
           )}
           {profile.bio && <p className={styles.profileBio}>{profile.bio}</p>}
           <div className={styles.profileBadges}>

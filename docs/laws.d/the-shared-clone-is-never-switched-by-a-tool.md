@@ -1,0 +1,3 @@
+# tests/the-shared-clone-is-never-switched-by-a-tool.law.test.ts
+
+`~/Documents/club-arena` is shared by every agent and stays on `main`. On 2026-12-30 a failed `cd` left a shell in it and the branch switch after that ran there. Git cannot refuse a checkout before it rewrites the tree, so a Claude Code PreToolUse hook on Bash (`scripts/agent-hooks/refuse-shared-clone-switch.sh`) refuses `git switch`, `git checkout <branch>` and `gh pr checkout` when they would run in that clone, following `cd` and `-C`; `git switch main`, file checkouts, linked worktrees and other clones pass. The Mac's `host_terminal` starts in the home folder, never in a git checkout.

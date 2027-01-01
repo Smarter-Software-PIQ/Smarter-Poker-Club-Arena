@@ -159,6 +159,44 @@
  * is now on /metrics (poker_event_db_bulkhead_in_flight_peak) beside the
  * ceiling (poker_event_db_bulkhead_on_the_wire_ceiling).
  *
+ * A RESTART IS NEVER THE ONLY CURE (2026-12-30, Nightly 35K)
+ *
+ * That night the Nightly 35K's bound sat at 6 of 16 for forty minutes with over
+ * 200 calls parked while the database answered in about 100 ms, and only a
+ * hard engine restart, which threw this in-memory state away, ended it. The
+ * labels that held the bound down came from the callers; this file had the
+ * contrary evidence all along, on its own clock, and did not look at it.
+ *
+ * Two rules now use it. Both read only what the bulkhead measures itself: the
+ * time from the moment it let a call through to the moment the call came back.
+ * A call cannot have been at the database longer than that.
+ *
+ *   A 'slow' label is not believed when the call was out for less than the
+ *   slow mark by that clock (poker_event_db_bulkhead_disbelieved_slow_labels_total).
+ *
+ *   A lane that has stood below its full bound with calls parked for
+ *   EVENT_DB_SELF_HEAL_AFTER_MS, while EVENT_DB_SELF_HEAL_FAST_ANSWERS of its
+ *   own hand-path calls came back inside EVENT_DB_SELF_HEAL_FAST_MS and none
+ *   came back slow or congested, with no slot cooling and no call still out
+ *   past the slow mark, gets its full bound and clean streaks back at once
+ *   (healIfFalselyThrottled; one log line, poker_event_db_bulkhead_self_heals_total).
+ *   A database that is really slow or silent fails every one of those tests,
+ *   so it is never healed: a lock timeout, a gateway answer or an answer out
+ *   past the slow mark restarts the count and the wait.
+ *
+ * A LARGE EVENT'S FLOOR IS ITS SIZE (2026-12-30)
+ *
+ * The floor of six was measured on events of 43 to 61 tables. The Nightly 35K
+ * had 83, and at six it could not record its own knockouts while the fleet
+ * count read 24 of 24. An event's floor is now the square root of its live
+ * table count (the weight the dispatcher already uses), never under
+ * EVENT_DB_MIN_IN_FLIGHT and never over EVENT_DB_LARGE_EVENT_FLOOR_FRACTION of
+ * the full bound: 6 up to 36 tables, 7 at 49, 10 at 83 to 100, 12 from 122.
+ * The same number is what an event may still hold when the other events'
+ * calls have reached the all-events bound (EVENT_DB_HELD_OVERFLOW). No
+ * ceiling moves: the full per-event bound, the all-events bound, its
+ * overflow and both ceilings on the wire are what they were.
+ *
  * Limits are per engine process. Production runs one dealing process.
  */
 
@@ -253,6 +291,30 @@ export const EVENT_DB_HEALTHY_RECOVERY_MS = 5_000;
  * slow/congested answers after which a throttled event resets straight to its
  * full ceiling (e.g. tournament breaks or completed events). */
 export const EVENT_DB_IDLE_RESET_MS = 30_000;
+/**
+ * How long a lane must stand below its full bound with calls parked, and how
+ * long since its last really slow or congested answer, before it may heal
+ * itself. Long enough that an ordinary dip (16 -> 8 -> 6 and back inside two
+ * seconds) is left to the ordinary rules; short enough that no bust waits
+ * anywhere near the two minutes the stalled-bust watchdog allows.
+ */
+export const EVENT_DB_SELF_HEAL_AFTER_MS = 3_000;
+/** An answer back inside this, on the bulkhead's own clock, is a fast answer:
+ * half the slow mark, and about the healthy p95 of the hand-path RPCs. */
+export const EVENT_DB_SELF_HEAL_FAST_MS = EVENT_DB_SLOW_CALL_MS / 2;
+/** Fast answers, with no slow or congested one among them, that show the
+ * database is answering: two full bounds' worth of the event's own calls. */
+export const EVENT_DB_SELF_HEAL_FAST_ANSWERS = 2 * EVENT_DB_MAX_IN_FLIGHT;
+/** A large event's floor never passes this share of the full bound (12 of 16),
+ * so a really troubled event is still throttled whatever its size. */
+export const EVENT_DB_LARGE_EVENT_FLOOR_FRACTION = 0.75;
+/** Clear readings needed before a starved lane's clock ends, so one scrape that
+ * lands between two parked calls does not restart it. Two 15-second scrapes. */
+export const EVENT_DB_STARVED_CLEAR_MS = 30_000;
+/** A starved lane gets its own labelled series only past this. */
+export const EVENT_DB_STARVED_PUBLISH_MS = 60_000;
+/** Most starved lanes that get their own labelled series at one time. */
+export const EVENT_DB_STARVED_SERIES_CAP = 20;
 /** First pause after a congested answer; doubles per consecutive one. */
 export const EVENT_DB_BACKOFF_BASE_MS = 100;
 /** Longest pause. Bounded so a recovered lane is found again within two seconds. */
@@ -323,6 +385,15 @@ export const EVENT_DB_TRANSIT_SAFETY = 0.9;
 export const EVENT_DB_TRANSIT_FLOOR_MAX_MS = 250;
 /** The decile is re-read from the ring at most this often. */
 export const EVENT_DB_TRANSIT_RECOMPUTE_MS = 1_000;
+/**
+ * Maximum transit-aging credit applied for a single local event-loop stall.
+ * Prevents a local V8 GC/CPU pause from falsely aging healthy in-transit calls
+ * into "held" while bounding credit so a genuinely dead database still closes
+ * the bulkhead once the event loop resumes.
+ */
+export const EVENT_DB_MAX_STALL_CREDIT_PER_PAUSE_MS = 5_000;
+/** Maximum cumulative transit-aging credit any single permit may receive. */
+export const EVENT_DB_MAX_STALL_CREDIT_PER_PERMIT_MS = 10_000;
 
 /**
  * The time a round trip to the database takes when the database does no
@@ -577,6 +648,7 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_nit_status',
   'fn_nit_enforce',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_withdraw',
   'fn_cash_hourly_table_drain_candidate',
   'fn_horse_fund_from_treasury',
   'atomic_table_addon',
@@ -589,6 +661,45 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_move_tournament_players_batch',
   // Immediate rebuy decline (unblocks player elimination without queueing behind rebuy storms)
   'fn_decline_tournament_rebuy',
+  // The blind level of the whole field: one call per level per event, and the
+  // deadline every player is playing against. At `normal` it waited behind
+  // the event's sweeps and reloads and timed out there, so a due level was
+  // not published at all (Nightly 35K, 2026-12-30).
+  'fn_publish_tournament_blind_level',
+  // F06 20-second orphan-claim custody admission, mixed transfer & abandoned-generation doors
+  'fn_f06_assert_drained_manager_custody',
+  'fn_f06_prepare_mixed_manager_custody',
+  'fn_f06_admit_mixed_manager_custody',
+  'fn_f06_dispose_dead_origin_originals',
+  'fn_f06_find_mixed_manager_custody',
+  'fn_f06_mixed_custody_intent',
+  'fn_f06_complete_mixed_manager_custody',
+  'fn_f06_abort_abandoned_generation',
+  // Non-change-lane tournament bounty-marker, final-two & F06 table-break / movement doors
+  // (change-lane doors fn_eliminate_tournament_player_atomic / fn_claim_tournament_bounty_elimination
+  // / fn_collect_bounty* stay 'normal' outside an active bust sweep and elevate via
+  // runWithEventDbPriority('high', ...); background fn_f06_discover_breaks stays 'normal')
+  'fn_bounty_obligation_has_complete_marker',
+  'fn_ca_bounty_only_pko_final_two',
+  'fn_f06_admit_parked_movement',
+  'fn_close_empty_tournament_table',
+  'fn_f06_break_state',
+  'fn_f06_close_break',
+  'fn_f06_claim_custody',
+  'fn_f06_ack_cleanup',
+  'fn_f06_amend_attempt',
+  'fn_f06_table_state',
+  'fn_f06_continue_no_start_last_table',
+  'fn_f06_withdraw_unplaceable_park',
+  'fn_f06_withdraw_unproven_movement_park',
+  // Balancer board read, final-table transition, add-on close, and H4H recording
+  // doors called while tables are parked on a tournament boundary (2027-01-01, Nightly 35K)
+  'fn_ca_read_tournament_balancer_board',
+  'fn_ack_final_table_announcement',
+  'fn_claim_final_table_transition',
+  'fn_read_final_table_transition',
+  'fn_close_tournament_addon_period',
+  'fn_ca_note_hand_for_hand',
 ]);
 
 /**
@@ -609,11 +720,52 @@ export const EVENT_DB_MIDHAND_PRIORITY_RPCS: ReadonlySet<string> = new Set([
  * without quoting hand-writing door names in a non-caller module (keeping
  * `aHandNamesTheEngineBuildThatDealtIt.law.test.ts` door discovery exact).
  */
-const EVENT_DB_HIGH_PRIORITY_RPC_PREFIXES: readonly string[] = [
+export const EVENT_DB_HIGH_PRIORITY_RPC_PREFIXES: readonly string[] = [
   'fn_ca_commit_hand_',
   'fn_ca_retain_hand_',
   'fn_ca_resume_hand_',
 ];
+
+/**
+ * Tournament & dealing RPCs that are intentionally `normal` bulkhead priority
+ * (background sweeps, one-time launch/recovery steps, purchase-lane calls,
+ * mystery-bounty setup, prize-guarantee reconciliation, and operator-abort
+ * boundaries — none of which sit on a live dealing or table-parking critical
+ * path). Pinned exhaustively against `ServerTableEngineDealing.ts`,
+ * `TournamentManager.ts`, and `TournamentManagerBase.ts` by
+ * `everyTournamentAndDealingRpcHasExplicitPriority.law.test.ts`.
+ */
+export const EVENT_DB_KNOWN_NORMAL_RPCS: ReadonlySet<string> = new Set([
+  // Background late-registration table capacity expansion & ack
+  'fn_ack_tournament_capacity_tables',
+  'fn_ensure_late_registration_capacity',
+  'fn_ensure_late_registration_capacity_batch',
+  // Add-on fee pre-warming, horse add-on ordering & purchase-lane RPCs
+  'fn_ca_ready_tournament_addon_fees',
+  'fn_ca_order_tournament_horse_addons',
+  'fn_process_tournament_horse_addons_batch',
+  'process_tournament_rebuy',
+  // Background entry-window close, reprice, late-reg seating & prize guarantee
+  'fn_close_tournament_entry_window',
+  'fn_complete_tournament_entry_reprice',
+  'fn_seat_late_registrant',
+  'fn_apply_prize_guarantee',
+  // Background mystery-bounty inventory setup & sealing
+  'fn_mystery_bounty_unrecorded_head_cents',
+  'fn_mystery_bounty_seed',
+  'fn_mystery_bounty_seal',
+  // One-time tournament launch, spin draw & startup recovery proofs
+  'fn_begin_tournament_launch_atomic',
+  'fn_complete_tournament_launch_atomic',
+  'fn_poker_diamond_spin_draw_proof',
+  'fn_prove_played_launch_recovery',
+  'fn_prove_played_spin_launch_recovery',
+  'fn_spin_draw_and_settle_atomic',
+  // Operator tournament abort stop-state & boundary acknowledgement
+  'fn_ca_tournament_abort_stop_state',
+  'fn_ca_cancel_tournament_abort_unsettled_hand',
+  'fn_ca_ack_tournament_abort_boundary',
+]);
 
 /** Classify a Supabase fetch target into bulkhead priority. */
 export function classifyEventDbPriority(input: string | URL | Request): EventDbPriority {
@@ -669,6 +821,15 @@ export interface EventDbPermit {
   released: boolean;
   /** When the call was let through (bulkhead clock). Set by the bulkhead. */
   admittedAt?: number;
+  /**
+   * Effective admission timestamp for transit-floor aging only. Starts equal
+   * to `admittedAt` and is advanced by bounded local event-loop stall credits
+   * (`recordEventLoopStall`) without mutating `admittedAt`, so latency and
+   * `TransitFloorEstimator` measurements remain exact.
+   */
+  transitAdmittedAt?: number;
+  /** Cumulative local event-loop stall credit applied to `transitAdmittedAt`. */
+  transitStallCreditMs?: number;
 }
 
 interface Waiter {
@@ -717,12 +878,28 @@ interface EventState {
   goodSinceIncrease: number;
   lastDecreaseAt: number;
   lastCongestionOrSlowAt: number;
+  /** Admitted calls not yet back, oldest first (see healIfFalselyThrottled). */
+  readonly out: Set<EventDbPermit>;
+  /** Since when the lane has stood below its full bound with calls parked; NaN when it does not. */
+  starvedSince: number;
+  /** Hand-path answers back inside EVENT_DB_SELF_HEAL_FAST_MS since the last slow or congested one. */
+  fastAnswersSinceTrouble: number;
+  /** The last hand-path answer that was really slow or congested. */
+  lastRealTroubleAt: number;
   congestedStreak: number;
+  /** Consecutive congested answers on the purchase lane; paces that lane's own pause only. */
+  rebuyCongestedStreak: number;
   slowStreak: number;
   lastLoggedAt: number;
   consecutiveHighServed: number;
   consecutiveHighOverMidhand: number;
   consecutiveMidhandServed: number;
+  /**
+   * `high` calls let through while a parked non-high call was kept out only by
+   * this event's own occupancy (see nonHighKeptOutByOccupancy). Reset by every
+   * `normal` admission.
+   */
+  highServedPastKeptOutNonHigh: number;
   readonly highQueue: Waiter[];
   readonly midhandQueue: Waiter[];
   readonly normalQueue: Waiter[];
@@ -844,6 +1021,8 @@ export class EventDatabaseBulkhead {
   private readonly random: () => number;
   private readonly log: (line: string) => void;
   private readonly events = new Map<string, EventState>();
+  /** Lanes throttled with calls parked, and since when; see observeStarvedLanes. */
+  private readonly starvedLanes = new Map<string, { since: number; lastStarvedAt: number }>();
   /** Events with a parked call, in the order they are next owed a slot. */
   private readonly waiting = new Set<string>();
   private totalInFlight = 0;
@@ -864,6 +1043,8 @@ export class EventDatabaseBulkhead {
   private parkedTotal = 0;
   private parkTimeoutsTotal = 0;
   private refusedFullTotal = 0;
+  private selfHealsTotal = 0;
+  private disbelievedSlowLabelsTotal = 0;
   private readonly waitByPriority: Record<EventDbPriority, WaitHistogram> = {
     high: { buckets: new Array(EVENT_DB_QUEUE_WAIT_BUCKETS_MS.length).fill(0), count: 0, sum: 0 },
     midhand: {
@@ -946,6 +1127,9 @@ export class EventDatabaseBulkhead {
       this.activeTablesByEvent.delete(key);
     } else {
       this.activeTablesByEvent.set(key, normalized);
+      // An event that grew past its old floor is not left under its new one.
+      const state = this.events.get(key);
+      if (state && state.limit < this.floorFor(key)) state.limit = this.floorFor(key);
     }
     if (this.waiting.size > 0 && !this.open) {
       this.pump();
@@ -991,12 +1175,18 @@ export class EventDatabaseBulkhead {
         goodSinceIncrease: 0,
         lastDecreaseAt: Number.NEGATIVE_INFINITY,
         lastCongestionOrSlowAt: Number.NEGATIVE_INFINITY,
+        out: new Set(),
+        starvedSince: Number.NaN,
+        fastAnswersSinceTrouble: 0,
+        lastRealTroubleAt: Number.NEGATIVE_INFINITY,
         congestedStreak: 0,
+        rebuyCongestedStreak: 0,
         slowStreak: 0,
         lastLoggedAt: Number.NEGATIVE_INFINITY,
         consecutiveHighServed: 0,
         consecutiveHighOverMidhand: 0,
         consecutiveMidhandServed: 0,
+        highServedPastKeptOutNonHigh: 0,
         highQueue: [],
         midhandQueue: [],
         normalQueue: [],
@@ -1040,10 +1230,16 @@ export class EventDatabaseBulkhead {
       blockingParked === 0 &&
       rebuyRoom &&
       nonHighRoom &&
-      this.eventHasRoom(state, isHigh) &&
-      this.allEventsHaveRoomFor(state, isHigh)
+      (isHigh
+        ? this.highMayBeAdmitted(state)
+        : this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false))
     ) {
       this.stampAdmission(permit);
+      if (isHigh) {
+        if (this.nonHighKeptOutByOccupancy(state)) state.highServedPastKeptOutNonHigh++;
+      } else if (effectivePriority === 'normal') {
+        state.highServedPastKeptOutNonHigh = 0;
+      }
       state.inFlight++;
       this.totalInFlight++;
       if (!isHigh) {
@@ -1096,6 +1292,9 @@ export class EventDatabaseBulkhead {
           this.forgetIfIdle(key, state);
           this.syncRecoveryTimer();
           reject(signal.reason);
+          // A `high` call held for this one (highMayBeAdmitted) is owed
+          // nothing once it has left: let it through now, not at the next reply.
+          if (this.waiting.size > 0 && !this.open) this.pump();
         };
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
@@ -1109,18 +1308,28 @@ export class EventDatabaseBulkhead {
         targetQueue.push(waiter);
       }
       this.waiting.add(key);
+      this.observeStarved(state, enqueuedAt);
       this.syncRecoveryTimer();
       this.note(key, state, 'is parking calls');
     });
   }
 
   /** Give the slot back and say how the request ended. Idempotent per permit. */
-  release(permit: EventDbPermit, outcome: EventDbOutcome): void {
+  release(permit: EventDbPermit, reported: EventDbOutcome): void {
     if (permit.released || permit.key === null) return;
     permit.released = true;
     const key = permit.key;
     const state = this.events.get(key);
     if (!state) return;
+    state.out.delete(permit);
+    // How long the call was out by this bulkhead's own clock. It was let
+    // through before it was sent, so the database never had it for longer.
+    const outMs = permit.admittedAt === undefined ? null : this.now() - permit.admittedAt;
+    let outcome = reported;
+    if (reported === 'slow' && outMs !== null && outMs < EVENT_DB_SLOW_CALL_MS && !this.open) {
+      outcome = 'neutral';
+      this.disbelievedSlowLabelsTotal++;
+    }
     state.inFlight = Math.max(0, state.inFlight - 1);
     this.totalInFlight = Math.max(0, this.totalInFlight - 1);
     if (permit.priority !== 'high') {
@@ -1141,6 +1350,7 @@ export class EventDatabaseBulkhead {
     }
     if (outcome === 'ok') {
       state.congestedStreak = 0;
+      state.rebuyCongestedStreak = 0;
       state.slowStreak = 0;
       if (permit.priority === 'high') {
         state.highTroubleStreak = 0;
@@ -1164,10 +1374,15 @@ export class EventDatabaseBulkhead {
         // already bounded to <= maxRebuyPerEvent / TournamentLaneCoordinator.
         // Neither slow 200s nor lock/gateway congestion on R(id) may halve the
         // tournament's general hand-path bound or cool `high` between-hands slots.
+        // The lane keeps its own streak: `congestedStreak` is what the general
+        // rule below halves on, and purchases queueing behind one another on
+        // the database's own lane are not evidence about the hand path
+        // (2026-12-30: one lane lock timeout armed the next hand-path answer
+        // to halve the bound on its own).
         if (outcome === 'congested') {
-          state.congestedStreak++;
+          state.rebuyCongestedStreak++;
           const ceiling = Math.min(
-            EVENT_DB_BACKOFF_BASE_MS * 2 ** Math.min(state.congestedStreak - 1, 10),
+            EVENT_DB_BACKOFF_BASE_MS * 2 ** Math.min(state.rebuyCongestedStreak - 1, 10),
             EVENT_DB_BACKOFF_MAX_MS
           );
           const pause = Math.round(ceiling * (0.5 + 0.5 * this.random()));
@@ -1199,7 +1414,7 @@ export class EventDatabaseBulkhead {
         if (shouldHalve && at - state.lastDecreaseAt >= EVENT_DB_DECREASE_INTERVAL_MS) {
           state.lastDecreaseAt = at;
           state.goodSinceIncrease = 0;
-          const next = Math.max(this.minPerEvent, Math.floor(state.limit / 2));
+          const next = Math.max(this.floorFor(key), Math.floor(state.limit / 2));
           if (next < state.limit) {
             state.limit = next;
             this.note(key, state, `is congested (${outcome}); bound lowered`);
@@ -1237,9 +1452,89 @@ export class EventDatabaseBulkhead {
         }
       }
     }
+    if (permit.lane !== 'serialized_rebuy') {
+      // The change lane serialises in the database and is slow by design: its
+      // answers are evidence neither way about the hand path.
+      if (outcome === 'slow' || outcome === 'congested') {
+        state.lastRealTroubleAt = this.now();
+        state.fastAnswersSinceTrouble = 0;
+      } else if (
+        (reported === 'ok' || reported === 'slow') &&
+        outMs !== null &&
+        outMs < EVENT_DB_SELF_HEAL_FAST_MS
+      ) {
+        state.fastAnswersSinceTrouble++;
+      }
+    }
+    this.healIfFalselyThrottled(key, state, this.now());
     this.pump();
+    this.observeStarved(state, this.now());
     this.forgetIfIdle(key, state);
     this.syncRecoveryTimer();
+  }
+
+  /** Keep the clock of a lane that stands below its full bound with calls parked. */
+  private observeStarved(state: EventState, at: number): boolean {
+    if (state.limit >= this.maxPerEvent || this.parkedCount(state) === 0) {
+      state.starvedSince = Number.NaN;
+      return false;
+    }
+    if (Number.isNaN(state.starvedSince)) state.starvedSince = at;
+    return true;
+  }
+
+  /**
+   * A RESTART IS NEVER THE ONLY CURE (see the head of this file). Give a lane
+   * its full bound back when it is throttled with calls parked and the
+   * database is shown, on this bulkhead's own clock, to be answering fast.
+   * Every test must pass; a really slow or silent database fails at least one.
+   */
+  private healIfFalselyThrottled(key: string, state: EventState, at: number): boolean {
+    if (this.open || !this.observeStarved(state, at)) return false;
+    if (at - state.starvedSince < EVENT_DB_SELF_HEAL_AFTER_MS) return false;
+    if (at - state.lastRealTroubleAt < EVENT_DB_SELF_HEAL_AFTER_MS) return false;
+    if (state.cooling > 0) return false;
+    if (state.fastAnswersSinceTrouble < EVENT_DB_SELF_HEAL_FAST_ANSWERS) return false;
+    // A hand-path call still out past the slow mark: the database is silent on it.
+    for (const waitedOn of state.out) {
+      if (waitedOn.lane === 'serialized_rebuy') continue;
+      if (at - (waitedOn.admittedAt ?? at) >= EVENT_DB_SLOW_CALL_MS) return false;
+    }
+    const from = state.limit;
+    state.limit = this.maxPerEvent;
+    state.goodSinceIncrease = 0;
+    state.congestedStreak = 0;
+    state.slowStreak = 0;
+    state.highTroubleStreak = 0;
+    state.lastCongestionOrSlowAt = Number.NEGATIVE_INFINITY;
+    state.starvedSince = Number.NaN;
+    state.fastAnswersSinceTrouble = 0;
+    this.selfHealsTotal++;
+    state.lastLoggedAt = Number.NEGATIVE_INFINITY;
+    this.note(
+      key,
+      state,
+      `healed itself: bound ${from} with calls parked while the database answered fast; full bound restored`
+    );
+    return true;
+  }
+
+  /** How many times a lane healed itself, and how many 'slow' labels were not believed. */
+  selfHealTotals(): { selfHeals: number; disbelievedSlowLabels: number } {
+    return {
+      selfHeals: this.selfHealsTotal,
+      disbelievedSlowLabels: this.disbelievedSlowLabelsTotal,
+    };
+  }
+
+  /** The bound a troubled event of this size settles at (see "A LARGE EVENT'S FLOOR IS ITS SIZE"). */
+  private floorFor(key: string): number {
+    const tables = this.activeTablesByEvent.get(key) ?? 1;
+    const ceiling = Math.max(
+      this.minPerEvent,
+      Math.floor(this.maxPerEvent * EVENT_DB_LARGE_EVENT_FLOOR_FRACTION)
+    );
+    return Math.min(ceiling, Math.max(this.minPerEvent, Math.ceil(Math.sqrt(tables))));
   }
 
   /**
@@ -1272,6 +1567,12 @@ export class EventDatabaseBulkhead {
       }
     }
     this.waiting.clear();
+  }
+
+  /** Calls of one event waiting for a slot now. 0 for an event with no lane. */
+  parkedFor(key: string): number {
+    const state = this.events.get(key);
+    return state ? this.parkedCount(state) : 0;
   }
 
   snapshot(): EventDbBulkheadSnapshot {
@@ -1339,6 +1640,7 @@ export class EventDatabaseBulkhead {
     let oldestNormalMs = 0;
     let coolingCurrent = 0;
     let throttledEvents = 0;
+    const starved = this.observeStarvedLanes(nowMs);
     for (const state of this.events.values()) {
       parkedCurrent += this.parkedCount(state);
       parkedHigh += state.highQueue.length;
@@ -1404,6 +1706,18 @@ export class EventDatabaseBulkhead {
       '# HELP poker_event_db_bulkhead_throttled_events Active tournament event lanes currently throttled below their normal concurrency limit',
       '# TYPE poker_event_db_bulkhead_throttled_events gauge',
       `poker_event_db_bulkhead_throttled_events ${throttledEvents}`,
+      '# HELP poker_event_db_bulkhead_lane_starved_oldest_seconds Longest time any tournament lane has been throttled below its full bound with calls parked behind it',
+      '# TYPE poker_event_db_bulkhead_lane_starved_oldest_seconds gauge',
+      `poker_event_db_bulkhead_lane_starved_oldest_seconds ${Math.round((starved[0]?.ms ?? 0) / 1000)}`,
+      '# HELP poker_event_db_bulkhead_lane_starved_seconds Time one tournament lane has been throttled below its full bound with calls parked behind it; a series exists only past one minute',
+      '# TYPE poker_event_db_bulkhead_lane_starved_seconds gauge',
+      ...starved
+        .filter((lane) => lane.ms >= EVENT_DB_STARVED_PUBLISH_MS)
+        .slice(0, EVENT_DB_STARVED_SERIES_CAP)
+        .map(
+          (lane) =>
+            `poker_event_db_bulkhead_lane_starved_seconds{tournament_id="${lane.key.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64)}"} ${Math.round(lane.ms / 1000)}`
+        ),
       '# HELP poker_event_db_bulkhead_parked_total Cumulative event-scoped database calls parked by the bulkhead',
       '# TYPE poker_event_db_bulkhead_parked_total counter',
       `poker_event_db_bulkhead_parked_total ${this.parkedTotal}`,
@@ -1413,6 +1727,12 @@ export class EventDatabaseBulkhead {
       '# HELP poker_event_db_bulkhead_refused_full_total Cumulative event-scoped database calls refused immediately because the bulkhead wait queue was full',
       '# TYPE poker_event_db_bulkhead_refused_full_total counter',
       `poker_event_db_bulkhead_refused_full_total ${this.refusedFullTotal}`,
+      '# HELP poker_event_db_bulkhead_self_heals_total Cumulative times a tournament lane throttled with calls parked got its full bound back by itself because the database was answering fast on the bulkhead own clock',
+      '# TYPE poker_event_db_bulkhead_self_heals_total counter',
+      `poker_event_db_bulkhead_self_heals_total ${this.selfHealsTotal}`,
+      '# HELP poker_event_db_bulkhead_disbelieved_slow_labels_total Cumulative slow labels not believed because the call was out for less than the slow mark on the bulkhead own clock',
+      '# TYPE poker_event_db_bulkhead_disbelieved_slow_labels_total counter',
+      `poker_event_db_bulkhead_disbelieved_slow_labels_total ${this.disbelievedSlowLabelsTotal}`,
       '# HELP poker_event_db_bulkhead_queue_wait_ms Milliseconds parked event-scoped database calls waited in the bulkhead queue before admission, split by priority',
       '# TYPE poker_event_db_bulkhead_queue_wait_ms histogram',
     ];
@@ -1430,6 +1750,33 @@ export class EventDatabaseBulkhead {
       lines.push(`poker_event_db_bulkhead_queue_wait_ms_count{priority="${priority}"} ${h.count}`);
     }
     return lines;
+  }
+
+  /**
+   * A LANE THROTTLED WITH CALLS PARKED BEHIND IT IS TIMED (2026-12-30).
+   *
+   * On 2026-12-30 the Nightly 35K's lane sat below its full bound with over 200
+   * calls parked for 40 minutes while the database answered in about 100 ms.
+   * /metrics said only that one event was throttled, with no name and no
+   * duration, so no rule could tell a two-second dip from a starved event.
+   * Read at scrape time: a lane is starved while its bound is below the full
+   * per-event bound and at least one call is parked. One clear reading does
+   * not end it; EVENT_DB_STARVED_CLEAR_MS of clear readings does. Longest first.
+   */
+  private observeStarvedLanes(nowMs: number): Array<{ key: string; ms: number }> {
+    for (const [key, state] of this.events) {
+      if (state.limit < this.maxPerEvent && this.parkedCount(state) > 0) {
+        const lane = this.starvedLanes.get(key);
+        if (lane) lane.lastStarvedAt = nowMs;
+        else this.starvedLanes.set(key, { since: nowMs, lastStarvedAt: nowMs });
+      }
+    }
+    const out: Array<{ key: string; ms: number }> = [];
+    for (const [key, lane] of this.starvedLanes) {
+      if (nowMs - lane.lastStarvedAt >= EVENT_DB_STARVED_CLEAR_MS) this.starvedLanes.delete(key);
+      else out.push({ key, ms: Math.max(0, nowMs - lane.since) });
+    }
+    return out.sort((a, b) => b.ms - a.ms);
   }
 
   private perEventNonHighLimit(limit: number): number {
@@ -1458,7 +1805,61 @@ export class EventDatabaseBulkhead {
     // The non-high calls held are another event's (EVENT_DB_HELD_OVERFLOW).
     return (
       this.totalNonHighInFlight < this.heldOverflowCeiling(this.maxAllEventsNonHigh) &&
-      ownHeld + state.nonHighCooling < this.perEventNonHighLimit(this.minPerEvent)
+      ownHeld + state.nonHighCooling < this.perEventNonHighLimit(this.floorFor(state.key))
+    );
+  }
+
+  /**
+   * NO CALL OF AN EVENT WAITS FOR EVER BEHIND ITS OWN HANDS (Nightly 35K,
+   * 2026-12-30).
+   *
+   * `high` calls may run past the event's bound: four reserved slots above a
+   * throttled bound of six, the large-field borrow, the transit overflow.
+   * A non-high call is admitted only below the bound itself. So while an
+   * event's tables kept at least `limit` hand calls in flight, every freed
+   * slot went to the next hand call and nothing else of the event was
+   * admitted at all: 200 parked sweep, bust and table-load calls against
+   * `nonHigh=0/16`, each leaving at its 15 s deadline. The existing turn
+   * counters did not see it, because they count only while a non-high call is
+   * admissible, and here none ever was.
+   *
+   * A `normal` call (a sweep or resume read, or a change-lane call no table
+   * waits on) is OWED a slot when it is parked and its own shares have room
+   * (its per-event and fleet non-high bounds, and for a change-lane call its
+   * lane); it is KEPT OUT when the only thing then refusing it is this
+   * event's occupancy. `high` admissions made while one is kept out are
+   * counted, and after EVENT_DB_HIGH_PRIORITY_BURST_LIMIT of them no further
+   * `high` call of the event is admitted until one such call has gone
+   * (highMayBeAdmitted): the freed slots stay empty until the bound has room.
+   * The hold ends by itself when that call is admitted or leaves the queue,
+   * and it never engages for a call its own share keeps out. No bound is
+   * raised. `midhand` snapshot writes keep their own turn rules and neither
+   * engage nor end the hold.
+   */
+  private nonHighOwedASlot(state: EventState): boolean {
+    const laneHead = state.rebuyQueue[0];
+    const waiting =
+      state.normalQueue.length > 0 ||
+      (laneHead !== undefined &&
+        laneHead.priority !== 'high' &&
+        state.rebuyInFlight < this.rebuyLimitFor(state) &&
+        this.totalRebuyInFlight < this.allEventsRebuyLimit());
+    return waiting && this.canAdmitNonHigh(state);
+  }
+
+  private nonHighKeptOutByOccupancy(state: EventState): boolean {
+    return (
+      this.nonHighOwedASlot(state) &&
+      !(this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false))
+    );
+  }
+
+  /** Room for a `high` call, unless the event owes its next slot to a non-high one. */
+  private highMayBeAdmitted(state: EventState): boolean {
+    if (!this.eventHasRoom(state, true) || !this.allEventsHaveRoomFor(state, true)) return false;
+    return !(
+      state.highServedPastKeptOutNonHigh >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT &&
+      this.nonHighOwedASlot(state)
     );
   }
 
@@ -1506,7 +1907,7 @@ export class EventDatabaseBulkhead {
         0,
         this.maxPerEvent - this.perEventNonHighLimit(this.maxPerEvent)
       );
-      limit = Math.min(this.maxPerEvent, Math.max(limit, this.minPerEvent + reservedHigh));
+      limit = Math.min(this.maxPerEvent, Math.max(limit, this.floorFor(state.key) + reservedHigh));
     }
     // Dynamic `high` headroom borrowing for large active tournaments (`activeTables > maxPerEvent`)
     // only while healthy (`state.limit >= maxPerEvent`, `highCooling === 0`) and global held calls
@@ -1604,16 +2005,70 @@ export class EventDatabaseBulkhead {
     // Past the bound every call counts, on the wire or not, so the calls held never pass the ceiling.
     return (
       this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents) &&
-      state.inFlight - state.inTransit < this.minPerEvent
+      state.inFlight - state.inTransit < this.floorFor(state.key)
     );
+  }
+
+  /**
+   * Credit active in-flight permits for a local event-loop stall (V8 GC or
+   * synchronous CPU pause) so healthy in-transit database calls do not falsely
+   * age past `transitFloorNow` into "held" and trigger a fleet-wide bulkhead
+   * freeze across `inFlight=0` sibling tournaments.
+   *
+   * Bounded per stall (`EVENT_DB_MAX_STALL_CREDIT_PER_PAUSE_MS`) and per permit
+   * (`EVENT_DB_MAX_STALL_CREDIT_PER_PERMIT_MS`), and never mutates `admittedAt`
+   * so `TransitFloorEstimator` and slow-call accounting stay exact. A real DB
+   * stall (healthy event loop, method not called) ages permits identically.
+   */
+  recordEventLoopStall(stallMs: number): void {
+    if (this.open || this.transitHeadroom <= 1) return;
+    if (!Number.isFinite(stallMs) || stallMs <= 0) return;
+    const credit = Math.min(stallMs, EVENT_DB_MAX_STALL_CREDIT_PER_PAUSE_MS);
+    const at = this.now();
+    const activeRecent: EventDbPermit[] = [];
+    for (const state of this.events.values()) {
+      for (const permit of state.out) {
+        if (permit.released || permit.admittedAt === undefined) continue;
+        const alreadyCredited = permit.transitStallCreditMs ?? 0;
+        const remainingAllowance = Math.max(
+          0,
+          EVENT_DB_MAX_STALL_CREDIT_PER_PERMIT_MS - alreadyCredited
+        );
+        const applied = Math.min(credit, remainingAllowance);
+        const base = permit.transitAdmittedAt ?? permit.admittedAt;
+        if (applied > 0) {
+          permit.transitStallCreditMs = alreadyCredited + applied;
+          permit.transitAdmittedAt = Math.min(at, base + applied);
+        }
+        const effectiveAt = permit.transitAdmittedAt ?? permit.admittedAt;
+        if (at - effectiveAt < EVENT_DB_TRANSIT_FLOOR_MAX_MS) {
+          activeRecent.push(permit);
+        }
+      }
+    }
+    if (activeRecent.length > 0) {
+      activeRecent.sort(
+        (a, b) =>
+          (a.transitAdmittedAt ?? a.admittedAt ?? 0) - (b.transitAdmittedAt ?? b.admittedAt ?? 0)
+      );
+      this.recentAdmissions = activeRecent;
+    }
+    this.refreshTransit();
+    if (this.waiting.size > 0 && !this.open) {
+      this.pump();
+    }
   }
 
   /** A call was let through: remember when, for the transit count and the floor. */
   private stampAdmission(permit: EventDbPermit): void {
-    permit.admittedAt = this.now();
+    const at = this.now();
+    permit.admittedAt = at;
+    permit.transitAdmittedAt = at;
+    permit.transitStallCreditMs = 0;
     // Both callers count the call in flight on their next line.
     if (this.totalInFlight + 1 > this.peakInFlight) this.peakInFlight = this.totalInFlight + 1;
     if (this.transitHeadroom > 1) this.recentAdmissions.push(permit);
+    if (permit.key !== null) this.events.get(permit.key)?.out.add(permit);
   }
 
   /**
@@ -1641,7 +2096,8 @@ export class EventDatabaseBulkhead {
         while (
           keepFrom < recent.length &&
           (recent[keepFrom].released ||
-            at - (recent[keepFrom].admittedAt ?? at) >= EVENT_DB_TRANSIT_FLOOR_MAX_MS)
+            at - (recent[keepFrom].transitAdmittedAt ?? recent[keepFrom].admittedAt ?? at) >=
+              EVENT_DB_TRANSIT_FLOOR_MAX_MS)
         ) {
           keepFrom++;
         }
@@ -1652,14 +2108,15 @@ export class EventDatabaseBulkhead {
     let keepFrom = 0;
     while (
       keepFrom < recent.length &&
-      (recent[keepFrom].released || at - (recent[keepFrom].admittedAt ?? at) >= floor)
+      (recent[keepFrom].released ||
+        at - (recent[keepFrom].transitAdmittedAt ?? recent[keepFrom].admittedAt ?? at) >= floor)
     ) {
       keepFrom++;
     }
     if (keepFrom > 0) recent.splice(0, keepFrom);
     for (const permit of recent) {
       if (permit.released || permit.key === null) continue;
-      if (at - (permit.admittedAt ?? at) >= floor) continue;
+      if (at - (permit.transitAdmittedAt ?? permit.admittedAt ?? at) >= floor) continue;
       const state = this.events.get(permit.key);
       if (!state) continue;
       if (state.inTransit === 0) this.transitStates.push(state);
@@ -1703,7 +2160,7 @@ export class EventDatabaseBulkhead {
   }
 
   private hasAdmissibleWaiter(state: EventState): boolean {
-    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowHigh = this.highMayBeAdmitted(state);
     const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
     if (!allowHigh && !allowNonHigh) return false;
     if (allowHigh && state.highQueue.length > 0) return true;
@@ -1725,7 +2182,7 @@ export class EventDatabaseBulkhead {
    *   0 = general high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
    */
   private nextPriorityRank(state: EventState): 0 | 1 | 2 {
-    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowHigh = this.highMayBeAdmitted(state);
     const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
     const hasHigh = allowHigh && state.highQueue.length > 0;
     const nonHighAllowed = allowNonHigh && this.canAdmitNonHigh(state);
@@ -1790,7 +2247,7 @@ export class EventDatabaseBulkhead {
       for (const key of this.waiting) {
         const state = this.events.get(key);
         if (!state) continue;
-        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowHigh = this.highMayBeAdmitted(state);
         const allowNonHigh =
           this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
         if (
@@ -1825,7 +2282,7 @@ export class EventDatabaseBulkhead {
           this.waiting.delete(key);
           continue;
         }
-        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowHigh = this.highMayBeAdmitted(state);
         const allowNonHigh =
           this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
         if (!allowHigh && !allowNonHigh) continue;
@@ -1888,8 +2345,7 @@ export class EventDatabaseBulkhead {
         }
       }
       if (!bestKey || !bestState) return;
-      const bestAllowHigh =
-        this.eventHasRoom(bestState, true) && this.allEventsHaveRoomFor(bestState, true);
+      const bestAllowHigh = this.highMayBeAdmitted(bestState);
       const bestAllowNonHigh =
         this.eventHasRoom(bestState, false) && this.allEventsHaveRoomFor(bestState, false);
       const hasHigh = bestAllowHigh && bestState.highQueue.length > 0;
@@ -1947,6 +2403,11 @@ export class EventDatabaseBulkhead {
         if (waitedMs <= EVENT_DB_QUEUE_WAIT_BUCKETS_MS[i]) hist.buckets[i]++;
       }
       this.stampAdmission(waiter.permit);
+      if (waiter.priority === 'high') {
+        if (this.nonHighKeptOutByOccupancy(bestState)) bestState.highServedPastKeptOutNonHigh++;
+      } else if (waiter.priority === 'normal') {
+        bestState.highServedPastKeptOutNonHigh = 0;
+      }
       bestState.inFlight++;
       this.totalInFlight++;
       if (waiter.priority !== 'high') {
@@ -1989,6 +2450,7 @@ export class EventDatabaseBulkhead {
       state.limit = this.maxPerEvent;
       state.goodSinceIncrease = 0;
       state.congestedStreak = 0;
+      state.rebuyCongestedStreak = 0;
       state.slowStreak = 0;
       state.highTroubleStreak = 0;
       state.lastLoggedAt = Number.NEGATIVE_INFINITY;
@@ -2004,6 +2466,7 @@ export class EventDatabaseBulkhead {
     state.highTroubleStreak = 0;
     if (state.limit === this.maxPerEvent) {
       state.congestedStreak = 0;
+      state.rebuyCongestedStreak = 0;
       state.slowStreak = 0;
       state.lastLoggedAt = Number.NEGATIVE_INFINITY;
       this.note(key, state, 'recovered its full bound');
@@ -2117,7 +2580,12 @@ export function classifyEventDbOutcome(
   status: number,
   errorCode: unknown,
   elapsedMs: number,
-  options?: { errorMessage?: unknown; lane?: EventDbConcurrencyLane }
+  options?: {
+    errorMessage?: unknown;
+    lane?: EventDbConcurrencyLane;
+    /** Time in `elapsedMs` the engine's own event loop was stalled (eventLoopStall.ts). */
+    loopStalledMs?: number;
+  }
 ): EventDbOutcome {
   if (status === 502 || status === 503 || status === 504) return 'congested';
   if (status >= 400 && isExpectedRebuyPlayerBusy(errorCode, options?.errorMessage, options?.lane)) {
@@ -2125,18 +2593,44 @@ export function classifyEventDbOutcome(
   }
   // Whatever status PostgREST gives the SQLSTATE, the SQLSTATE is the evidence.
   if (status >= 400 && isCongestionSqlstate(errorCode)) return 'congested';
-  if (elapsedMs >= EVENT_DB_SLOW_CALL_MS) return 'slow';
+  if (elapsedMs >= EVENT_DB_SLOW_CALL_MS) {
+    // The reply may have sat unread for as long as the loop was stalled: what
+    // is left is all the database can be shown to have taken. Short of the
+    // slow mark it is evidence neither way, not a prompt answer.
+    return databaseHeldPastTheSlowMark(elapsedMs, options?.loopStalledMs) ? 'slow' : 'neutral';
+  }
   // Any other 5xx is a fault in the work, not in the lane.
   if (status >= 500) return 'neutral';
   // A prompt 4xx is the database deciding: the lane itself answered.
   return 'ok';
 }
 
-/** A thrown attempt: our own transport deadline or a call that actually waited
- * at least EVENT_DB_SLOW_CALL_MS is congestion; a caller's shorter abort (such
- * as an observe-only 1.5 s AbortSignal.timeout) is not evidence that the event's
- * lane is congested. */
-export function classifyEventDbFailure(error: unknown, elapsedMs: number): EventDbOutcome {
-  if (error instanceof Error && error.message === 'supabase_timeout') return 'congested';
-  return elapsedMs >= EVENT_DB_SLOW_CALL_MS ? 'congested' : 'neutral';
+/** A thrown attempt: a call the database held for at least EVENT_DB_SLOW_CALL_MS
+ * is congestion. A caller's shorter abort (such as an observe-only 1.5 s
+ * AbortSignal.timeout) is not evidence that the event's lane is congested, and
+ * neither is our own 15 s deadline when almost all of it was spent parked in
+ * this queue: `elapsedMs` counts from the moment the call left for the gateway
+ * (Nightly 35K, 2026-12-30). Nor is time the engine's own event loop was
+ * stalled (`loopStalledMs`, eventLoopStall.ts): a deadline that came due
+ * while the loop could not read the reply does not show the database held it. */
+export function classifyEventDbFailure(
+  _error: unknown,
+  elapsedMs: number,
+  loopStalledMs?: number
+): EventDbOutcome {
+  return databaseHeldPastTheSlowMark(elapsedMs, loopStalledMs) ? 'congested' : 'neutral';
+}
+
+/** Whether the database is shown to have held a call for the slow mark once
+ * the time its reply could have sat unread behind a stalled event loop is
+ * taken off. A stall that is not a positive finite number takes nothing off. */
+function databaseHeldPastTheSlowMark(
+  elapsedMs: number,
+  loopStalledMs: number | undefined
+): boolean {
+  const stalled =
+    typeof loopStalledMs === 'number' && Number.isFinite(loopStalledMs) && loopStalledMs > 0
+      ? loopStalledMs
+      : 0;
+  return elapsedMs - stalled >= EVENT_DB_SLOW_CALL_MS;
 }

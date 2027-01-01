@@ -57,7 +57,7 @@ function captureHostScript() {
   return () =>
     append.mock.calls.find(
       ([node]) =>
-        node instanceof HTMLScriptElement && node.getAttribute('src') === '/first-table/host.js'
+        node instanceof HTMLScriptElement && node.getAttribute('src') === '/first-table/host.js?v=5'
     )?.[0] as HTMLScriptElement | undefined;
 }
 

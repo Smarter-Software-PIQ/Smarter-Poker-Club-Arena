@@ -42,7 +42,7 @@ describe('tournament break console', () => {
     expect(CSS).not.toMatch(/border-image:|tournament-break-v3\//);
   });
 
-  it('shares the approved Cobalt frame between the full card and the on-table card', () => {
+  it('keeps the approved Cobalt artwork on the full card and live hand notice', () => {
     // Dan rejected the CSS approximation on December 15, 2026. Both states
     // use the approved reference artwork while keeping live text and actions.
     const frame = readFileSync(
@@ -139,10 +139,15 @@ describe('tournament break console', () => {
     expect(SCREEN).toContain('aria-modal="false"');
     expect(CSS).toContain('@media (max-height: 500px)');
     expect(CSS).toMatch(
-      /\.break-screen__minimized--on-table\s*\{[^}]*position:\s*absolute;[^}]*top:\s*65%/s
+      /\.break-screen__minimized--on-table\s*\{[^}]*position:\s*absolute;[^}]*top:\s*50%/s
     );
     expect(CSS).toContain('calc(var(--bottom-nav-clearance, 44px) + 12px)');
     expect(CSS).toMatch(/\.break-screen__minimized\s*\{[^}]*width:\s*min\(\d+px,\s*\d+%\)/s);
+    expect(CSS).toContain("background: #031226 url('/assets/break-clock-v1.webp')");
+    expect(CSS).toContain('.table-scaler:has(> .break-screen__clock-card) .table-brand');
+    expect(CSS).toMatch(
+      /\.break-screen__minimized--notice\.break-screen__minimized--on-table\s*\{[^}]*top:\s*65%/s
+    );
     expect(SCREEN).toContain('createPortal(button, tableAnchor)');
     expect(PAGE).toContain('tableAnchorRef={tableScalerRef}');
     expect(MODALS).toContain('tableAnchorRef={tableAnchorRef}');

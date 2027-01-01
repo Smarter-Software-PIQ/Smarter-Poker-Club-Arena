@@ -58,4 +58,4 @@ Development figures (seen data and development seeds, never a grade), 2026-12-22
 
 ## Off Status
 
-- Off status: booked 2026-12-26. seatorder24/RUN-GRADE.sh; the lane expects NOT MET on prize money.
+- Off status: dead. Graded once 2026-12-26 (seatorder24, build 9ffab1998164): Evidence NOT MET on B4 prize money (-15.22 +/- 3.60 millionths near the money; 3-dealt and 4-dealt proven losing); option stays OFF, needs successor after short-stack prize options are on.

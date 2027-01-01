@@ -442,7 +442,7 @@ export function registerDesktopAutoFitCases(
           ).toBeLessThanOrEqual(vp.height - 20);
 
           expect(measured.seatBlurReduced).toBe('none');
-          expect(measured.roomBlurReduced).toContain('blur(12px)');
+          expect(measured.roomBlurReduced).toContain('blur(1px)');
         });
       }
     }

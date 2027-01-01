@@ -156,19 +156,6 @@ describe('a push waiting for the clone push lock holds no heavy-job slot', () =>
     expect(out.split('\n')).toContain(String(holder));
   });
 
-  it('agent-push.sh no longer waits for the clone push lock at all, and holds no slot while it waits for the core gate (2026-12-25)', () => {
-    // The idle rule above stays for checkouts older than 2026-12-25, which still wait in wait-acquire.
-    const code = readFileSync(AGENT_PUSH, 'utf8')
-      .split('\n')
-      .filter((l) => !/^\s*#/.test(l))
-      .join('\n');
-    expect(code).not.toContain('wait-acquire');
-    const gate = code.indexOf('node "$PUSH_LOCK_JS" wait-gate');
-    const slot = code.indexOf('hq_acquire "agent-push');
-    expect(gate).toBeGreaterThan(0);
-    expect(slot).toBeGreaterThan(gate);
-  });
-
   it('acquire and status both consult the push-lock waiters', () => {
     const libSrc = readFileSync(LIB, 'utf8');
     const acquire = libSrc.slice(

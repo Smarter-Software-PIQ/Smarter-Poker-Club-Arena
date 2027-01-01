@@ -1,16 +1,20 @@
 import { useId, useRef, useState } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
+  HOLD_STATUS_WORDS,
+  MISSING_CREDIT_BUTTON,
   TASK_STAGES,
   askForTaskHelp,
   completedWasPaid,
   countPaidMilestones,
   formatMissingClaimCountdown,
+  holdUnlockLine,
   taskWords,
   microTaskImageSrcSet,
   microTaskTimeLine,
   monthDay,
   type EarnCompletedOffer,
+  type EarnHold,
   type EarnInProgressOffer,
 } from '../../lib/earnDiamondsFeed';
 import { screenshotProof } from '../../utils/screenshotProof';
@@ -189,6 +193,14 @@ export function InProgressRow({
           </b>
         </p>
         <StageLine {...item} />
+        {typeof item.creditedDiamonds === 'number' ? (
+          <p>Credited {item.creditedDiamonds.toLocaleString('en-US')} Diamonds</p>
+        ) : null}
+        {item.timeLeftWords ? (
+          <p>{item.timeLeftWords}</p>
+        ) : item.deadlineListed === true ? null : (
+          <p>No Deadline Listed</p>
+        )}
         {total > 1 && (
           <span
             className="micro-task-history-row__progress"
@@ -214,6 +226,8 @@ export function InProgressRow({
         ) : null}
         {countdown && <p>Missing Diamonds? Unlocks In {countdown}</p>}
         {claimed && <p>Claim Sent</p>}
+        {item.ticket && <p>Your Ticket Is {item.ticket}</p>}
+        {item.ticketStatusWords && <p>{item.ticketStatusWords}</p>}
       </div>
       <div className="arena-switch micro-progress__keys">
         {working && item.clickUrl && (
@@ -227,7 +241,7 @@ export function InProgressRow({
         )}
         {!claimed && item.canClaimMissing && (
           <button type="button" disabled={claiming} onClick={() => onClaim(item)}>
-            {claiming ? 'Sending...' : 'Report Missing Diamonds'}
+            {claiming ? 'Sending...' : MISSING_CREDIT_BUTTON}
           </button>
         )}
         {help !== 'sent' && (
@@ -284,6 +298,29 @@ export function CompletedRow({ item }: { item: EarnCompletedOffer }) {
         </div>
       )}
       {help !== 'closed' && <TaskHelp item={item} onSent={() => setHelp('sent')} />}
+    </article>
+  );
+}
+
+/** One held, pending or reversed Diamond amount from the feed. */
+export function HoldRow({ item }: { item: EarnHold }) {
+  const amount = `${item.diamonds.toLocaleString('en-US')} Diamonds`;
+  const unlock = holdUnlockLine(item);
+  const stage =
+    item.status === 'held' ? 'held' : item.status === 'reversed' ? 'reversed' : 'waiting';
+  return (
+    <article className="micro-progress arena-ledger-row" aria-label={taskWords(item.title)}>
+      <Thumb image="" />
+      <div className="micro-progress__body">
+        <h3>{taskWords(item.title)}</h3>
+        <p>
+          <b>{amount}</b>
+        </p>
+        <span className="micro-stage" data-stage={stage}>
+          <b>{HOLD_STATUS_WORDS[item.status]}</b>
+        </span>
+        {unlock && <p>{unlock}</p>}
+      </div>
     </article>
   );
 }

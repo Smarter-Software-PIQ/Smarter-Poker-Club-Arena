@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOpponentJamRate.ts",
+  "rules": {
+    "JAM_DEPTH_SHARE": "a counting rule, not a rate about how players act: a past raise is counted toward an opponent's all-in rate at a decision only when its size band starts at half the effective depth now or more (an all-in that large, or a raise to half the stacks in play); every chance is counted, so the rule can only under-read him; stated in the module header and pinned by aFrequentJammerIsPricedOnHisOwnJamRate.law.test.ts"
+  }
+}

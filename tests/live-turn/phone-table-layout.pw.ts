@@ -22,10 +22,17 @@
  * player, at a table whose engine socket is answered in the browser. Every
  * measurement is in the 600px layout's own CSS px unless it says device px.
  */
+import { SIX_SEAT_PHONE_HERO_RATIO } from '../../src/components/table/mobileAvatarSize';
+import { DRAWABLE_SEAT_RINGS } from '../../src/lib/tableSeatGeometry';
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { verifyLightningStaleCashout } from '../e2e/support/lightningStaleCashout';
 import { verifyLightningPreviousHandReview } from '../e2e/support/lightningPreviousHandReview';
+import {
+  DESKTOP_LIVE_TABLE_SIZES,
+  desktopLayoutViolations,
+  readDesktopTableLayout,
+} from '../e2e/support/desktopLiveTableLayout';
 import { misreadWagers } from '../e2e/support/wagerOwnership';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -47,7 +54,10 @@ const NOTCH_PX = 59;
  *  at 1x, which measures the same layout and keeps a failure's trace small. */
 const SHOT_DPR = process.env.PHONE_LAYOUT_SHOTS ? 3 : 1;
 
-test.skip(!process.env.LIVE_TURN_DIST, 'requires the isolated build under test');
+test.skip(
+  !process.env.LIVE_TURN_DIST && process.env.LIVE_TURN_DEV !== '1',
+  'requires the isolated client under test'
+);
 test.skip(({ browserName }) => browserName !== 'chromium', 'safe-area emulation is Chromium CDP');
 // A retained trace of this animated table did not finish writing inside the
 // test's budget (measured: a red assertion became a 60s timeout). A failure
@@ -76,6 +86,7 @@ const NAMES = [
   'Wahoo',
   'Tarpon',
   'Bonito',
+  'Mahi',
 ];
 
 interface Scenario {
@@ -83,7 +94,9 @@ interface Scenario {
   name: string;
   width: number;
   height: number;
-  seats: 6 | 9;
+  tournament?: 'sng' | 'spin' | 'mtt';
+  seats: number;
+  desktopWagers?: boolean;
   bombPot?: boolean;
   lightning?: boolean;
   plo4?: boolean;
@@ -94,6 +107,7 @@ interface Scenario {
   pricedOffTurn?: boolean;
   heroAlias?: string;
   heroStack?: number;
+  bounties?: boolean;
   /** A Lightning game still in its feeder (MUST MOVE) game: its own table, the
    *  game's live players and Lightning start count as the database reports them. */
   feeder?: { live: number; on: number };
@@ -138,7 +152,7 @@ function snapshot(s: Scenario, heroSeat: number) {
       equipped_frame: '',
       equipped_aura: '',
       stack: hero ? (s.heroStack ?? 1000) : 1000,
-      bet: s.heroDealerWithBet && hero ? 8 : omaha && seat === 4 ? 4 : 0,
+      bet: s.desktopWagers ? 25 : s.heroDealerWithBet && hero ? 8 : omaha && seat === 4 ? 4 : 0,
       totalInvested: 0,
       cards: [],
       is_folded: false,
@@ -178,7 +192,7 @@ function snapshot(s: Scenario, heroSeat: number) {
         }
       : {}),
     hand_number: 101,
-    pot: omaha ? 16 : 15,
+    pot: s.bounties ? 2000 : s.desktopWagers ? 150 + s.seats * 25 : omaha ? 16 : 15,
     community_cards: [
       { rank: 'K', suit: 's' },
       { rank: '8', suit: 'd' },
@@ -194,7 +208,7 @@ function snapshot(s: Scenario, heroSeat: number) {
     kill_next: null,
     ante: 0,
     ante_mode: null,
-    current_bet: omaha ? 4 : 0,
+    current_bet: s.desktopWagers ? 25 : omaha ? 4 : 0,
     current_player: s.pricedOffTurn ? players.find((p) => p.user_id !== PLAYER)!.user_id : PLAYER,
     dealer_seat: s.heroDealerWithBet ? heroSeat : omaha ? 4 : s.seats,
     stage: 'flop',
@@ -445,14 +459,23 @@ class TableEngine {
   street(
     wagers: Record<number, { bet: number; allIn?: boolean }>,
     dealerSeat: number,
-    stage: 'preflop' | 'flop' = 'preflop'
+    stage: 'preflop' | 'flop' | 'turn' | 'river' = 'preflop'
   ): void {
     this.seq += 1;
     this.state = {
       ...this.state,
       stage,
       dealer_seat: dealerSeat,
-      community_cards: stage === 'preflop' ? [] : this.state.community_cards,
+      community_cards:
+        stage === 'preflop'
+          ? []
+          : stage === 'turn' || stage === 'river'
+            ? [
+                ...snapshot(this.s, this.heroSeat).community_cards,
+                { rank: '5', suit: 'h' },
+                { rank: 'J', suit: 'd' },
+              ].slice(0, stage === 'turn' ? 4 : 5)
+            : this.state.community_cards,
       community_cards2: stage === 'preflop' ? [] : this.state.community_cards2,
       current_bet: Math.max(0, ...Object.values(wagers).map(({ bet }) => bet)),
       players: this.state.players.map((p) => ({
@@ -463,6 +486,38 @@ class TableEngine {
       })),
     } as typeof this.state;
     this.publicHandOnly();
+  }
+
+  dealTurn() {
+    this.all({
+      type: 'EVENT',
+      tableId: this.id,
+      seq: ++this.eventSeq,
+      ts: Date.now(),
+      payload: {
+        type: 'community_cards_dealt',
+        table_id: this.id,
+        hand_number: this.state.hand_number,
+        timestamp: Date.now(),
+        stage: 'turn',
+        board: ['Ks', '8d', '2c', '5h'],
+        new_cards: ['5h'],
+      },
+    });
+  }
+
+  /** A full all-in runout has no active bettor. The pot stays when the stacks leave. */
+  allInStreet(collected: boolean) {
+    this.state = {
+      ...this.state,
+      current_player: '',
+      pot: this.s.seats * 1000,
+      community_cards: snapshot(this.s, this.heroSeat).community_cards,
+    };
+    const ring = Object.fromEntries(
+      this.state.players.map(({ seat }) => [seat, { bet: collected ? 0 : 1000, allIn: true }])
+    );
+    this.street(ring, this.s.seats, collected ? 'flop' : 'preflop');
   }
 
   /** A new hand: every chip off the felt, nothing kept from the last one. */
@@ -599,6 +654,8 @@ function backendFor(s: Scenario, heroSeat: number) {
     arena_avatar_url: '/hub/club-arena/default-avatar.png',
   };
   const arena = { id: CLUB, asset: 'chips', is_platform: false, union_id: null };
+  const eventId = 'b1120000-0000-4000-8000-000000000011';
+  const started = new Date(Date.now() - 60000).toISOString();
   return newBackend({
     engineHttp: 'answered',
     rpc: {
@@ -655,11 +712,11 @@ function backendFor(s: Scenario, heroSeat: number) {
               club_id: CLUB,
               arena,
               union_id: null,
-              tournament_id: null,
+              tournament_id: s.tournament ? eventId : null,
               name: s.game ? `${variantOf(s).toUpperCase()} 2/5` : 'NLH 2/5',
               ...(s.feeder ? { cluster_id: CLUSTER } : {}),
               game_variant: s.game ? variantOf(s) : 'nlh',
-              game_type: 'cash',
+              game_type: s.tournament ? 'tournament' : 'cash',
               status: 'running',
               small_blind: 2,
               big_blind: 5,
@@ -685,6 +742,54 @@ function backendFor(s: Scenario, heroSeat: number) {
                 button_id: 'classic-white',
                 cards_id: 'classic_red',
               },
+            ],
+          }
+        : {}),
+      ...(s.tournament
+        ? {
+            tournaments: [
+              {
+                id: eventId,
+                club_id: CLUB,
+                is_bounty: s.bounties,
+                name: `Fixture ${s.tournament}`,
+                game_type: 'nlh',
+                variant: 'nlh',
+                tournament_type: s.tournament,
+                format_contract: `${s.tournament}-v1`,
+                status: 'RUNNING',
+                current_players: s.seats,
+                max_players: s.tournament === 'mtt' ? 100 : s.seats,
+                starting_chips: 1000,
+                level_started_at: started,
+                started_at: started,
+                start_time: started,
+                current_level: 1,
+                blind_structure: JSON.stringify([{ smallBlind: 2, bigBlind: 5, duration: 600 }]),
+              },
+            ],
+            tournament_players: [
+              {
+                tournament_id: eventId,
+                user_id: PLAYER,
+                club_id: CLUB,
+                table_id: TABLE,
+                seat_number: heroSeat,
+                status: 'playing',
+                chips: 1000,
+                current_bounty: s.bounties ? 15 : 0,
+              },
+              ...(s.bounties
+                ? Array.from({ length: s.seats - 1 }, (_, i) => ({
+                    tournament_id: eventId,
+                    user_id: villain(i + 1),
+                    table_id: TABLE,
+                    seat_number: i + 2,
+                    status: 'playing',
+                    chips: 1000,
+                    current_bounty: i % 2 ? 26.25 : 15,
+                  }))
+                : []),
             ],
           }
         : {}),
@@ -745,7 +850,7 @@ async function openTable(page: Page, s: Scenario, holdFirstDeal = false): Promis
   // The Dynamic Island, as the phone reports it, before the first paint.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {
-    insets: { top: NOTCH_PX, bottom: 34 },
+    insets: s.desktopWagers ? { top: 0, bottom: 0 } : { top: NOTCH_PX, bottom: 34 },
   });
   // A phone can open its table with browser chrome showing, then reclaim that
   // screen space. The stable felt budget is smaller than the visible action slot.
@@ -894,11 +999,18 @@ async function measure(page: Page) {
       const w = img.naturalWidth * fit;
       const h = img.naturalHeight * fit;
       const x = rect.left + (rect.width - w) / 2;
-      const y = rect.top + (rect.height - h) * (cs.objectPosition.endsWith('100%') ? 1 : 0.5);
+      const y =
+        rect.top + (rect.height - h) * (parseFloat(cs.objectPosition.split(/\s+/)[1]) / 100);
       let l = x + a.l * w,
         t = y + a.t * h,
         r = x + a.r * w,
         b = y + a.b * h;
+      if (cs.objectFit === 'cover') {
+        t = Math.max(t, rect.top);
+        b = Math.min(b, rect.bottom);
+        l = Math.max(l, rect.left);
+        r = Math.min(r, rect.right);
+      }
       // A fixed portrait zoom crops its hidden torso at the name plate.
       // getBoundingClientRect includes that hidden canvas; measure the actual
       // CSS inset before comparing paint with the action row or other seats.
@@ -973,6 +1085,7 @@ async function measure(page: Page) {
     const avatars: Array<
       Box & {
         hero: boolean;
+        cap: boolean;
         paint: { width: number; height: number };
         scale: string;
         photo: boolean;
@@ -984,6 +1097,7 @@ async function measure(page: Page) {
       if (!img || !disc || !shown(img)) continue;
       avatars.push({
         hero: w.classList.contains('seat-wrapper--hero'),
+        cap: w.classList.contains('seat-wrapper--cap'),
         ...box(disc),
         paint: await painted(img, disc),
         scale: (disc as HTMLElement).style.getPropertyValue('--sp-mobile-art-scale') || '1',
@@ -1045,6 +1159,338 @@ async function measure(page: Page) {
         .map((t) => (t as HTMLElement).innerText)
         .join(' | '),
     };
+  });
+}
+
+test.describe('gameplay portrait scale and rail depth', () => {
+  test.use({ viewport: { width: 400, height: 858 }, isMobile: true, hasTouch: true });
+  for (const seats of [6, 9])
+    test(`${seats}-max keeps large sides and recesses the top shoulders behind the active skin`, async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'portrait depth',
+        seats,
+        width: 400,
+        height: 858,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['aztec'] },
+      });
+      try {
+        const portraits = page.locator('.seat-wrapper--cap .seat__avatar-img[data-portrait]');
+        await expect(portraits).toHaveCount(seats === 6 ? 1 : 2);
+        const skin = await page
+          .locator('.table-art')
+          .evaluate((node: HTMLImageElement) => node.src);
+        for (const portrait of await portraits.all()) {
+          await expect(portrait).toHaveCSS('mask-image', /url\(/);
+          const style = await portrait.evaluate((el) => getComputedStyle(el).maskImage);
+          expect(style).toContain(skin);
+          await expect(portrait).toHaveCSS('mask-composite', /^subtract/);
+          const rail = (await page.locator('.table-art').boundingBox())!;
+          const art = (await portrait.boundingBox())!;
+          expect(art.y + art.height - rail.y).toBeGreaterThan(30);
+        }
+        const sides = page.locator(
+          '.seat-wrapper:not(.seat-wrapper--cap,.seat-wrapper--hero) .seat__avatar-img[data-portrait]'
+        );
+        await expect(sides).toHaveCount(seats === 6 ? 4 : 6);
+        for (const side of await sides.all())
+          expect((await side.boundingBox())!.height).toBeGreaterThanOrEqual(
+            seats === 6 ? 225 : 165
+          );
+        const design = await page.evaluate(() => {
+          const rail = document.querySelector('.table-rail')!;
+          const piping = getComputedStyle(rail, '::before');
+          return {
+            color: piping.borderTopColor,
+            width: parseFloat(piping.borderTopWidth),
+            type: Array.from(document.querySelectorAll('.table-brand__line'), (line) =>
+              parseFloat(getComputedStyle(line).fontSize)
+            ),
+            frames: Array.from(document.querySelectorAll('.seat__info'), (frame) => {
+              const rect = frame.getBoundingClientRect();
+              return [
+                rect.width,
+                rect.height,
+                parseFloat(getComputedStyle(frame.querySelector('.seat__name')!).fontSize),
+              ];
+            }),
+            shifts: Array.from(
+              document.querySelectorAll<HTMLElement>(
+                '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat'
+              ),
+              (seat) => parseFloat(seat.style.getPropertyValue('--sp-opponent-y')) || 0
+            ),
+          };
+        });
+        expect(design.color).toBe('rgb(180, 0, 5)');
+        expect(design.width).toBeGreaterThanOrEqual(5);
+        expect(design.type.length).toBeGreaterThanOrEqual(3);
+        expect(Math.min(...design.type)).toBeGreaterThanOrEqual(18);
+        expect(design.frames).toHaveLength(seats);
+        for (const [width, height, name] of design.frames) {
+          expect(width).toBeGreaterThanOrEqual(110);
+          expect(height).toBeGreaterThanOrEqual(49);
+          expect(name).toBeGreaterThanOrEqual(17);
+        }
+        expect(design.shifts).toEqual(Array(seats === 6 ? 4 : 6).fill(0));
+      } finally {
+        await engine.dispose();
+      }
+    });
+});
+
+test.describe('mobile chip collection', () => {
+  test.use({ viewport: { width: 400, height: 858 }, isMobile: true, hasTouch: true });
+  test('the board is excluded throughout the sweep from the hero and both rails', async ({
+    page,
+  }) => {
+    const engine = await openTable(page, {
+      name: 'collection',
+      width: 400,
+      height: 858,
+      seats: 9,
+      bounties: true,
+      tournament: 'mtt',
+      art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+    });
+    try {
+      engine.street({ 1: { bet: 20 }, 3: { bet: 25 }, 8: { bet: 25 } }, 2, 'flop');
+      await expect(page.locator('.cp-amount')).toHaveCount(3);
+      const sample = await page.evaluateHandle(() => {
+        const result = { frames: 0, unprotected: 0 };
+        const watch = () => {
+          const moving = document.querySelectorAll('.cp--collect');
+          for (const el of moving) {
+            result.frames++;
+            if (!getComputedStyle(el).clipPath.startsWith('polygon(evenodd')) result.unprotected++;
+          }
+          if (!result.frames || moving.length) requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+        return result;
+      });
+      engine.dealTurn();
+      await page.waitForFunction((r) => r.frames > 0, sample);
+      await expect(page.locator('.cp--collect')).toHaveCount(0);
+      expect((await sample.jsonValue()).unprotected).toBe(0);
+    } finally {
+      await engine.dispose();
+    }
+  });
+});
+
+for (const [width, height, seats] of [
+  [400, 858, 9],
+  [375, 667, 9],
+  [375, 667, 6],
+] as const) {
+  test.describe(`bounty tournament ${width}x${height} ${seats}-max`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    test('mobile bounty capsules and the dealer button stay clear at every seat', async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'bounties',
+        width,
+        height,
+        seats,
+        bounties: true,
+        tournament: 'mtt',
+        art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+      });
+      try {
+        const crowns = page.locator('.seat-wrapper--cap .seat__avatar-img[data-portrait]');
+        await expect
+          .poll(() =>
+            crowns.evaluateAll(
+              (images) =>
+                images.length > 0 &&
+                images.every((image) => {
+                  const rect = image.getBoundingClientRect();
+                  const img = image as HTMLImageElement;
+                  const overflow =
+                    (rect.width * img.naturalHeight) / img.naturalWidth - rect.height;
+                  const css = getComputedStyle(image);
+                  const offset =
+                    parseFloat(css.getPropertyValue('--portrait-position')) -
+                    parseFloat(css.objectPosition.split(' ')[1]);
+                  return (
+                    rect.top + (offset * overflow) / 100 >=
+                    image.closest('.table-page')!.getBoundingClientRect().top
+                  );
+                })
+            )
+          )
+          .toBe(true);
+        if (seats === 9) {
+          for (const [middle, lower] of [
+            [3, 2],
+            [8, 9],
+          ]) {
+            const upper = page.locator(`[data-seat-wrapper="${middle}"] .seat__info`);
+            const bust = page.locator(`[data-seat-wrapper="${lower}"] .seat__avatar-img`);
+            await expect(bust).toHaveCSS('mask-composite', /^intersect/);
+            await expect
+              .poll(async () => {
+                const box = (await upper.boundingBox())!;
+                return (await bust.boundingBox())!.y - box.y - box.height;
+              })
+              .toBeGreaterThan(2);
+          }
+        }
+        const badges = page.locator('.seat__bounty');
+        await expect(badges).toHaveCount(seats);
+        const sizes = await badges.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const val = node.querySelector('.seat__bounty-val')!;
+            const box = node.getBoundingClientRect();
+            const head = node
+              .closest('.seat')!
+              .querySelector('.seat__info')!
+              .getBoundingClientRect();
+            const bar = document.querySelector('.table-tab-bar')!.getBoundingClientRect();
+            return {
+              value: val.textContent,
+              centerError: Math.abs(box.left + box.width / 2 - head.left - head.width / 2),
+              underBar: box.top >= bar.bottom,
+              frameGap: head.top - box.bottom,
+              clear: [...document.querySelectorAll('.seat__info,.seat__bounty')].every((other) => {
+                if (other === node) return true;
+                const r = other.getBoundingClientRect();
+                return (
+                  box.bottom <= r.top ||
+                  box.top >= r.bottom ||
+                  box.right <= r.left ||
+                  box.left >= r.right
+                );
+              }),
+              size:
+                parseFloat(getComputedStyle(val).fontSize) /
+                parseFloat(getComputedStyle(document.documentElement).fontSize),
+              fits:
+                node.scrollWidth <= node.clientWidth + 1 &&
+                box.left >= 0 &&
+                box.right <= innerWidth,
+            };
+          })
+        );
+        expect(sizes.map((b) => b.value)).toContain('26.25');
+        for (const badge of sizes) {
+          expect(badge.size).toBeCloseTo(1.08, 2);
+          expect(badge.fits).toBe(true);
+          expect(badge.clear).toBe(true);
+          expect(badge.centerError).toBeLessThan(1);
+          expect(badge.underBar).toBe(true);
+          expect(badge.frameGap).toBeGreaterThanOrEqual(0);
+          expect(badge.frameGap).toBeLessThan(2);
+        }
+        for (const [i, stage] of (['flop', 'turn', 'river'] as const).entries()) {
+          engine.street(
+            { 1: { bet: 8 }, 3: { bet: 25 }, 6: { bet: 125 }, [seats - 1]: { bet: 25 } },
+            2,
+            stage
+          );
+          await expect(page.locator('.community-cards__card')).toHaveCount(3 + i);
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(4);
+          if (seats === 9) {
+            await expect
+              .poll(() =>
+                page.evaluate(() => {
+                  const rail = document.querySelector('.table-rail')!.getBoundingClientRect();
+                  const stacks = [
+                    ...document.querySelectorAll(
+                      '.seat-wrapper[data-board-side="true"] .seat__bet-chips .cp-chip'
+                    ),
+                  ];
+                  return (
+                    stacks.length >= 2 &&
+                    stacks.every((chip) => {
+                      const box = chip.getBoundingClientRect();
+                      return (
+                        Math.min(box.left - rail.left, rail.right - box.right) > rail.width * 0.155
+                      );
+                    })
+                  );
+                })
+              )
+              .toBe(true);
+          }
+          await expect(page.locator('.pot-display__pile--pot')).toBeVisible();
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const cards = Array.from(document.querySelectorAll('.community-cards__card'), (c) =>
+                  c.getBoundingClientRect()
+                );
+                return Array.from(
+                  document.querySelectorAll(
+                    '.pot-display__main,.pot-display__pile-chip,.seat__bet-chips .cp-chip,.seat__bet-chips .cp-amount,.seat__bounty'
+                  )
+                )
+                  .filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    return cards.some(
+                      (c) =>
+                        Math.max(
+                          c.left - r.right,
+                          r.left - c.right,
+                          c.top - r.bottom,
+                          r.top - c.bottom
+                        ) < 4
+                    );
+                  })
+                  .map((el) => el.className);
+              })
+            )
+            .toEqual([]);
+        }
+        // Seat one is the hero. Verify every rotation with chips still out,
+        // after the button has actually reached the selected chair.
+        for (let dealer = 1; dealer <= seats; dealer++) {
+          engine.street({ [dealer]: { bet: 25 } }, dealer, 'river');
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(1);
+          await expect
+            .poll(
+              () =>
+                page.evaluate((seat) => {
+                  const chair = document.querySelector<HTMLElement>(
+                    `[data-seat-wrapper="${seat}"]`
+                  )!;
+                  const d = document.querySelector<HTMLElement>('.dealer-button')!;
+                  if (
+                    Math.abs(parseFloat(chair.style.left) - Number(d.dataset.ownerX)) > 0.01 ||
+                    Math.abs(parseFloat(chair.style.top) - Number(d.dataset.ownerY)) > 0.01 ||
+                    d.getAnimations().some((a) => a.playState === 'running')
+                  )
+                    return ['moving'];
+                  const b = d.getBoundingClientRect();
+                  const obstacles = document.querySelectorAll(
+                    '.seat__bounty,.seat__info,.seat__position-badge,.seat__avatar-wrap,.seat__cards .seat__card,.seat__bet-chips,.seat__action'
+                  );
+                  return [...obstacles]
+                    .filter((el) => {
+                      const r = el.getBoundingClientRect();
+                      return (
+                        r.width > 0 &&
+                        r.height > 0 &&
+                        b.left < r.right &&
+                        b.right > r.left &&
+                        b.top < r.bottom &&
+                        b.bottom > r.top
+                      );
+                    })
+                    .map((el) => el.className);
+                }, dealer),
+              { message: `Dealer seat ${dealer}` }
+            )
+            .toEqual([]);
+        }
+      } finally {
+        await engine.dispose();
+      }
+    });
   });
 }
 
@@ -1191,14 +1637,20 @@ for (const s of SCENARIOS) {
         // 3c. Previous Hand moved up with them: wholly above the row.
         expect(m.prev, 'the Previous Hand button is shown').not.toBeNull();
         expect(m.prev!.bottom).toBeLessThanOrEqual(rowTop);
-        // 3d. The hero's avatar is as large as every other avatar: its circle
-        // is never the smaller one and its portrait takes the table's one
-        // size. (A portrait with transparent margins in a full circle reads
+        // 3d. The hero's circle is never the smaller one. His portrait takes the
+        // table's one size, except on six-max, where the approved reference
+        // draws the bottom chair at three quarters of the side chairs. (A portrait with transparent margins in a full circle reads
         // small, so like art is also compared by its painted height.)
         const hero = m.avatars.find((a) => a.hero)!;
         const others = m.avatars.filter((a) => !a.hero);
         expect(hero, 'the hero avatar is drawn').toBeTruthy();
         expect(others.length).toBeGreaterThan(0);
+        const sixMax = (await page.locator(".table-page[data-seats='6']").count()) > 0;
+        const heroShare = sixMax ? SIX_SEAT_PHONE_HERO_RATIO : 1;
+        // A full ring draws equal portrait boxes, but a side chair's window shows
+        // up to 5% more of the same art (seatPortrait.ts lanes), so its painted
+        // height reads that much taller at one and the same size.
+        const laneSlack = sixMax ? 0.02 : 0.05;
         for (const o of others) {
           expect(hero.width, 'hero circle vs an opponent circle').toBeGreaterThanOrEqual(
             o.width - 1
@@ -1211,8 +1663,18 @@ for (const s of SCENARIOS) {
           // drawing (a few px of transparent margin), never by a smaller size.
           if (!hero.photo && !o.photo)
             expect(hero.scale, 'hero portrait size vs an opponent portrait size').toBe(o.scale);
+          const share = heroShare * o.paint.height;
           expect(hero.paint.height, 'hero portrait vs an opponent portrait').toBeGreaterThanOrEqual(
-            o.paint.height - Math.max(2, o.paint.height * 0.02)
+            share - Math.max(2, share * laneSlack)
+          );
+        }
+        // Dan 2026-12-30: "the hero avatar is too large and too high".
+        // Measured against the side chairs only: the top chair is drawn smaller too.
+        const sides = others.filter((o) => !o.cap);
+        if ((heroShare < 1 || (s.seats === 9 && !hero.photo)) && sides.length > 0) {
+          const side = heroShare * Math.max(...sides.map((o) => o.paint.height));
+          expect(hero.paint.height, 'the bottom chair is never drawn larger').toBeLessThanOrEqual(
+            side + Math.max(2, side * 0.02)
           );
         }
         // 6. The notch band is cleared in DEVICE px, at the table's scale.
@@ -1905,11 +2367,474 @@ test.describe('six seated phone chairs', () => {
           })
         )
         .toBe(true);
+
+      // Measure the rendered 600px phone layout, before device scaling.
+      const sizes = await page.evaluate(() => {
+        const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        const font = (selector: string) =>
+          parseFloat(style(selector).fontSize) * Number(style(selector).zoom);
+        const table = parseFloat(style('.table-scaler').getPropertyValue('--table-w'));
+        const rem = parseFloat(style('html').fontSize);
+        return {
+          table,
+          rem,
+          chip: parseFloat(style('.seat--hero .cp-chip').width),
+          pile: parseFloat(style('.pot-display__pile-chip').width),
+          wager: font('.seat--hero .cp-amount'),
+          pot: font('.pot-display__amount') * Number(style('.pot-display__main').zoom),
+          stack: font('.seat--hero .seat__stack-text'),
+        };
+      });
+      const { table, rem } = sizes;
+      expect(sizes.chip).toBeCloseTo(1.5 * Math.max(10, table * 0.036), 1);
+      expect(sizes.pile).toBe(sizes.chip);
+      expect(sizes.wager).toBeCloseTo(1.5 * 0.8 * rem, 1);
+      expect(sizes.pot).toBeCloseTo(1.5 * 0.85 * rem, 1);
+      expect(sizes.stack).toBeCloseTo(
+        1.5 * Math.min(1.1875 * rem, Math.max(rem, table * 0.046)),
+        1
+      );
     } finally {
       await engine.dispose();
     }
   });
 });
+
+// Owner, 2026-12-30: six-max is a clone of the approved reference. One name
+// box size, a bottom player three quarters of the side portraits whose head
+// stays under the whole print, and a position pill that can be read.
+for (const height of [700, 851] as const)
+  test.describe(`approved six-max reference at 390x${height}`, () => {
+    test.use({ viewport: { width: 390, height }, isMobile: true, hasTouch: true });
+    test('the bottom player clears the print and the side portraits stay large', async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'reference',
+        width: 390,
+        height,
+        seats: 6,
+        bombPot: true,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['wolf'] },
+      });
+      try {
+        engine.state.players.forEach((player, i) => {
+          player.position = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'HJ'][i];
+        });
+        engine.street({ 2: { bet: 20 }, 3: { bet: 80 } }, 3, 'flop');
+        await expect(page.locator('.seat__position-badge')).toHaveCount(6);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const all = (query: string) => [...document.querySelectorAll<HTMLElement>(query)];
+              const boxes = all('.seat__info').map((box) =>
+                Math.round(
+                  parseFloat(box.style.getPropertyValue('--sp-frame-w')) || box.offsetWidth
+                )
+              );
+              const head = document
+                .querySelector('.seat-wrapper--hero .seat__avatar-img')!
+                .getBoundingClientRect();
+              const sides = all(
+                '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat__avatar-img'
+              ).map((image) => image.getBoundingClientRect().height);
+              const print = document.querySelector('.table-brand__meta')!.getBoundingClientRect();
+              return {
+                boxes: new Set(boxes).size,
+                // The crop leaves 1.2% of air above the crown.
+                headOnPrint: print.bottom > head.top + head.height * 0.05,
+                ratios: sides.map((side) => Math.round((20 * head.height) / side) / 20),
+                pills: all('.seat__position-badge').every(
+                  (pill) => parseFloat(getComputedStyle(pill).fontSize) >= 13
+                ),
+              };
+            })
+          )
+          .toEqual({ boxes: 1, headOnPrint: false, ratios: Array(4).fill(0.75), pills: true });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
+
+// Owner, 2026-12-30, a 593x1222 window on a desktop monitor: "the top avatar
+// is appearing at the top of the screen, and the table shrunk". The phone rail
+// cap applied by width alone while the chair was placed by the desktop rules.
+// 700px is the band where the rail mask had hidden that player completely.
+for (const [width, height] of [
+  [593, 1222],
+  [700, 1222],
+  [1440, 900],
+] as const)
+  test.describe(`desktop six-max window ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test('the top player sits on the rail of a full-size table', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(screen, 'width', { get: () => 2560 });
+      });
+      const engine = await openTable(page, {
+        name: 'desktop window',
+        width,
+        height,
+        seats: 6,
+        desktopWagers: true,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['wolf'] },
+      });
+      try {
+        await expect(page.locator('.table-page')).toHaveClass(/table-page--desktop-ui/);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const rect = (query: string) =>
+                document.querySelector(query)!.getBoundingClientRect();
+              const rail = rect('.table-art');
+              const plate = rect('.seat-wrapper--cap .seat__info');
+              const head = rect('.seat-wrapper--cap .seat__avatar-img');
+              return {
+                offTheRail: Math.max(0, Math.round(rail.top - plate.bottom)),
+                squat: rail.height / rail.width < 1.4,
+                hidden: head.top > rail.top,
+              };
+            })
+          )
+          .toEqual({ offTheRail: 0, squat: false, hidden: false });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
+
+// Dan 2026-12-30, a live nine-max tournament in a desktop window: "the avatars
+// in the middle of the table seem to be cut off on both sides".
+for (const [width, height] of [
+  [593, 1222],
+  [1440, 900],
+] as const)
+  test.describe(`desktop nine-max window ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test('no side player is sliced down his sides', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(screen, 'width', { get: () => 2560 });
+      });
+      const engine = await openTable(page, {
+        name: 'desktop window',
+        width,
+        height,
+        seats: 9,
+        desktopWagers: true,
+        art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+      });
+      try {
+        await expect(page.locator('.table-page')).toHaveClass(/table-page--desktop-ui/);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const board = document.querySelector('.community-area')!.getBoundingClientRect();
+              const view = document.querySelector('.table-page')!.getBoundingClientRect();
+              const art = document.querySelectorAll<HTMLElement>(
+                '.seat-wrapper:not(.seat-wrapper--cap,.seat-wrapper--hero) .seat__avatar-img[data-portrait]'
+              );
+              const sliced = Array.from(art).flatMap((image) => {
+                const style = getComputedStyle(image);
+                const box = image.getBoundingClientRect();
+                // The untrimmed strip, in portrait heights either side of him.
+                const half = parseFloat(style.getPropertyValue('--portrait-half'));
+                const free = Math.max(0, 0.5 - (half * box.height) / box.width);
+                const cut = (side: string) =>
+                  parseFloat(image.style.getPropertyValue(`--board-${side}`)) / 100 || 0;
+                const left = box.left + cut('left') * box.width;
+                const right = box.right - cut('right') * box.width;
+                const near = (a: number, b: number) => Math.abs(a - b) <= 3;
+                const measured =
+                  (cut('left') <= free + 0.001 ||
+                    near(left, board.right) ||
+                    near(left, view.left)) &&
+                  (cut('right') <= free + 0.001 ||
+                    near(right, board.left) ||
+                    near(right, view.right));
+                return half >= 0.5 && measured ? [] : [{ half, left, right }];
+              });
+              return { players: art.length, sliced };
+            })
+          )
+          .toEqual({ players: 6, sliced: [] });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
+
+// Dan 2026-12-30: "avatars displays and sizes were not changed or altered for
+// the spins or sit n go's. They are both still using the old style".
+for (const [format, seats] of [
+  ['spin', 3],
+  ['sng', 2],
+] as const)
+  for (const [width, height, desktop] of [
+    [393, 851, false],
+    [390, 700, false],
+    [320, 568, false],
+    [593, 1222, true],
+  ] as const)
+    test.describe(`${format} portraits ${width}x${height}`, () => {
+      test.use({
+        viewport: { width, height },
+        ...(desktop ? {} : { isMobile: true, hasTouch: true }),
+      });
+      test('every player is a head-and-shoulders portrait clear of the board', async ({ page }) => {
+        if (desktop)
+          await page.addInitScript(() => {
+            Object.defineProperty(screen, 'width', { get: () => 2560 });
+          });
+        const engine = await openTable(page, {
+          name: `${format} portraits`,
+          width,
+          height,
+          seats,
+          tournament: format,
+          desktopWagers: desktop,
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+        });
+        try {
+          await expect(page.locator('.table-page--short-match')).toHaveCount(1);
+          engine.street({ 2: { bet: 60 } }, 1, 'river');
+          await expect(page.locator('.community-cards__card')).toHaveCount(5);
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const cards = Array.from(
+                  document.querySelectorAll('.community-cards__card'),
+                  (card) => card.getBoundingClientRect()
+                );
+                const players = Array.from(
+                  document.querySelectorAll<HTMLElement>('.seat__avatar-img[data-portrait]')
+                );
+                return {
+                  players: players.length,
+                  oldStyle: players.filter((i) => getComputedStyle(i).objectFit !== 'cover').length,
+                  onTheBoard: players.filter((image) => {
+                    const box = image.getBoundingClientRect();
+                    return cards.some(
+                      (card) =>
+                        box.left < card.right &&
+                        box.right > card.left &&
+                        box.top < card.bottom - 2 &&
+                        box.bottom > card.top + 2
+                    );
+                  }).length,
+                };
+              })
+            )
+            .toEqual({ players: seats, oldStyle: 0, onTheBoard: 0 });
+        } finally {
+          await engine.dispose();
+        }
+      });
+    });
+
+test('two all-in markers stay put through collection and clear on the next hand', async ({
+  page,
+}) => {
+  const size = { width: 1280, height: 800 };
+  await page.setViewportSize(size);
+  const engine = await openTable(page, {
+    name: 'all-in collection',
+    ...size,
+    seats: 6,
+    art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+  });
+  try {
+    const pucks = page.locator('.seat__allin-puck');
+    const chips = page.locator('[data-wager-kind="chips"]');
+    const shoves = (bet: number) => ({ 2: { bet, allIn: true }, 4: { bet, allIn: true } });
+    engine.street(shoves(1000), 3);
+    await expect(chips).toHaveCount(2);
+    await expect(pucks).toHaveCount(2);
+    // Allow both stacks to land before sampling the street change.
+    await page.waitForTimeout(1800);
+    const drift = await page.evaluateHandle(() => {
+      const markers = Array.from(document.querySelectorAll('.seat__allin-puck'));
+      const start = markers.map((el) => el.getBoundingClientRect());
+      const sample = { max: 0, collectedFrames: 0 };
+      function frame() {
+        markers.forEach((el, i) => {
+          const r = el.getBoundingClientRect();
+          sample.max = Math.max(sample.max, Math.hypot(r.x - start[i].x, r.y - start[i].y));
+        });
+        if (!document.querySelector('[data-wager-kind="chips"]')) sample.collectedFrames++;
+        if (sample.collectedFrames < 30) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      return sample;
+    });
+    engine.street(shoves(0), 3, 'flop');
+    await expect(chips).toHaveCount(0);
+    await page.waitForFunction((sample) => sample.collectedFrames === 30, drift);
+    await expect(pucks).toHaveCount(2);
+    expect((await drift.jsonValue()).max).toBeLessThan(0.5);
+    engine.freshHand(3);
+    await expect(pucks).toHaveCount(0);
+  } finally {
+    engine.dispose();
+  }
+});
+
+// Every seat at once includes the hero, the dealer and both edges of a full ring.
+// Check the transition itself: a marker can jump out and back between screenshots.
+for (const mobile of [false, true]) {
+  test.describe(`all-in anchors on ${mobile ? 'mobile' : 'desktop'}`, () => {
+    const size = mobile ? { width: 393, height: 852 } : { width: 1280, height: 800 };
+    test.use({ viewport: size, isMobile: mobile, hasTouch: mobile });
+    for (const format of ['cash', 'sng', 'spin', 'mtt'] as const) {
+      for (const seats of Object.keys(DRAWABLE_SEAT_RINGS).map(Number)) {
+        if (format === 'spin' && seats !== 3) continue;
+        test(`${format} ${seats} seats stay fixed through collection`, async ({ page }) => {
+          const tournament = format === 'cash' ? undefined : format;
+          const engine = await openTable(page, {
+            name: 'all-in ring',
+            ...size,
+            seats,
+            tournament,
+            art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+          });
+          try {
+            await expect(page.locator('.table-page')).toHaveAttribute('data-seats', String(seats));
+            await expect(page.locator('.table-page--tournament')).toHaveCount(tournament ? 1 : 0);
+            if (tournament)
+              await expect(page.locator('.table-brand__game')).toContainText(`Fixture ${format}`, {
+                ignoreCase: true,
+              });
+            const chairs = Array.from({ length: seats }, (_, i) => i + 1);
+            const chips = page.locator('[data-wager-kind="chips"]');
+            const markers = page.locator('.seat__allin-puck');
+            engine.allInStreet(false);
+            await expect(chips).toHaveCount(seats);
+            await expect(markers).toHaveCount(seats);
+            await page.waitForTimeout(1800);
+            // A loaded runner can still be placing the last marker then. The
+            // drift below must start from rest: wait for half a second in
+            // which no marker moves.
+            await markers.evaluateAll(
+              (pucks) =>
+                new Promise<void>((resolve) => {
+                  const read = () =>
+                    pucks.map((puck) => {
+                      const { x, y } = puck.getBoundingClientRect();
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    });
+                  let last = '';
+                  let since = performance.now();
+                  const look = () => {
+                    const now = read().join(' ');
+                    if (now !== last) {
+                      last = now;
+                      since = performance.now();
+                    }
+                    if (performance.now() - since >= 500) resolve();
+                    else requestAnimationFrame(look);
+                  };
+                  look();
+                })
+            );
+            expect(await page.evaluate(misreadWagers)).toEqual([]);
+            const sample = await page.evaluateHandle((numbers) => {
+              const seats = numbers.map((n) => {
+                const seat = document.querySelector(`[data-seat-num="${n}"][data-player-id]`);
+                const marker = seat?.querySelector('.seat__allin-puck');
+                if (!seat || !marker) throw new Error(`Missing marker at seat ${n}`);
+                return {
+                  seat,
+                  marker,
+                  owner: seat.getAttribute('data-player-id'),
+                  start: marker.getBoundingClientRect(),
+                };
+              });
+              const result = { frames: 0, drift: numbers.map(() => 0), lost: 0 };
+              function frame() {
+                seats.forEach(({ seat, marker, owner, start }, i) => {
+                  const r = marker.getBoundingClientRect();
+                  if (
+                    !marker.isConnected ||
+                    !seat.contains(marker) ||
+                    !owner ||
+                    seat.getAttribute('data-player-id') !== owner ||
+                    !r.width ||
+                    !r.height ||
+                    getComputedStyle(marker).visibility !== 'visible'
+                  )
+                    result.lost = i + 1;
+                  result.drift[i] = Math.max(
+                    result.drift[i],
+                    Math.hypot(r.x - start.x, r.y - start.y)
+                  );
+                });
+                if (!document.querySelector('[data-wager-kind="chips"]')) result.frames++;
+                if (result.frames < 30) requestAnimationFrame(frame);
+              }
+              frame();
+              return result;
+            }, chairs);
+            engine.allInStreet(true);
+            await expect(chips).toHaveCount(0);
+            await page.waitForFunction((s) => s.frames === 30, sample);
+            await expect(markers).toHaveCount(seats);
+            const { lost, drift } = await sample.jsonValue();
+            expect(lost, 'seat lost its marker').toBe(0);
+            expect(Math.max(...drift), `drift by seat ${drift.join(', ')}`).toBeLessThan(0.5);
+            expect(await page.evaluate(misreadWagers)).toEqual([]);
+            engine.freshHand(seats);
+            await expect(markers).toHaveCount(0);
+          } finally {
+            engine.dispose();
+          }
+        });
+      }
+    }
+  });
+}
+
+// The live spectator cannot measure capacities that are not dealing.
+// Replay a full flop with short wagers and the same desktop checks in CI.
+for (const seats of [3, 4, 5, 7, 8] as const) {
+  test(`desktop ${seats}-seat wagers clear the pot rim through resize`, async ({ page }) => {
+    const first = DESKTOP_LIVE_TABLE_SIZES[0];
+    await page.setViewportSize(first);
+    const engine = await openTable(page, {
+      name: 'desktop ring',
+      ...first,
+      seats,
+      desktopWagers: true,
+      art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+    });
+    try {
+      for (const size of DESKTOP_LIVE_TABLE_SIZES) {
+        await page.setViewportSize(size);
+        await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(seats);
+        await expect(page.locator('.pot-display')).toBeVisible();
+        await expect
+          .poll(
+            async () => {
+              const layout = await readDesktopTableLayout(page);
+              return {
+                seats: layout.seats,
+                occupied: layout.occupied,
+                violations: [
+                  ...desktopLayoutViolations(layout),
+                  ...(await page.evaluate(misreadWagers)),
+                ],
+              };
+            },
+            { message: `${seats} seats at ${size.width}x${size.height}`, timeout: 12000 }
+          )
+          .toEqual({ seats, occupied: seats, violations: [] });
+      }
+    } finally {
+      engine.dispose();
+    }
+  });
+}
 
 /* ChrisMorgan21, 2026-12-25, Nightly 35K Table 63: ZoeA was all in for 6.8 BB
  * and her chips were drawn beside bluffsh4rk's name plate, on top of his blind.

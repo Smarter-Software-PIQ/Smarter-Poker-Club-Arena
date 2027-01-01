@@ -1,5 +1,8 @@
 import type { ClubNavigationCapabilities } from './clubArenaNavigation';
 import { mediaUrl } from '../utils/mediaBase';
+import { OPERATION_SUFFIXES } from './clubOperationRoutes';
+
+export { getClubOperationContext } from './clubOperationRoutes';
 
 export type ClubOperationGroupId = 'people' | 'finance' | 'control';
 export type ClubOperationAccess = 'staff' | 'finance' | 'control';
@@ -55,21 +58,21 @@ const GROUPS: Array<Omit<ClubOperationGroup, 'items'>> = [
     label: 'People & Safety',
     eyebrow: 'Roster Circuit',
     description: 'Run The Team, Review Player Activity, And Protect The Integrity Of The Club.',
-    art: mediaUrl('assets/club-buttons/club/club-identity-template-bbj-finish-v1.png'),
+    art: mediaUrl('images/club-members/player-instrument-felt-v1.webp'),
   },
   {
     id: 'finance',
     label: 'Finance & Risk',
     eyebrow: 'Ledger Circuit',
     description: 'Read Live Club Economics, Settle Balances, And Inspect Insurance Exposure.',
-    art: mediaUrl('images/club-data/data-vault-hero-v1.webp'),
+    art: mediaUrl('images/wallet/value-vault-hero-v1.webp'),
   },
   {
     id: 'control',
     label: 'Club Control',
     eyebrow: 'House Circuit',
     description: 'Publish Club Policy, Manage Communications, And Control The Operating Profile.',
-    art: mediaUrl('assets/club-buttons/lobby/lobby-command-chassis-v2.png'),
+    art: mediaUrl('images/account/control-room-hero-v1.webp'),
   },
 ];
 
@@ -143,14 +146,15 @@ const DEFINITIONS: OperationDefinition[] = [
   },
   {
     /* PHASE 6 (2026-09-06): the hands players flagged, and the audited lookup
-       that opens any hand dealt at this club. Staff triage; the cards
-       themselves are owner/admin and Postgres enforces that. */
+       that opens any hand dealt at this club. Control, as fn_ca_is_club_staff
+       has been since October 20: an agent sees his own players, not the club's
+       queue, and was offered a page that always refused him. */
     id: 'hand-review',
     label: 'Hand Review',
     description: 'Flagged Hands And The Audited Hand Lookup',
     suffix: 'hand-review',
     group: 'people',
-    access: 'staff',
+    access: 'control',
     rail: true,
   },
   /**
@@ -487,49 +491,6 @@ export function getClubOperationRailItems(
   return getClubOperationItems(clubId, capabilities).filter((item) => item.rail);
 }
 
-/**
- * Every suffix the operator workspace owns. This set is what
- * ClubCapabilityGuard consults, so a registry item missing from it is a tool
- * with NO route-level permission check: `anti-cheat` was exactly that until
- * 2026-09-03, which also meant the operations rail vanished on that page
- * because getClubOperationContext could not recognise the route either.
- * `tests/unit/clubOperationsRegistryIntegrity.test.ts` now fails if a
- * definition is ever added without its suffix.
- */
-const OPERATION_SUFFIXES = new Set([
-  'operations',
-  'dashboard',
-  'dashboard-full',
-  'data',
-  'finance',
-  'control',
-  'members',
-  'applicants',
-  'agents',
-  'agent-dashboard',
-  'anti-cheat',
-  'reports',
-  'hand-review',
-  'disputes',
-  'blacklist',
-  'financials',
-  'cashier',
-  'cashier-classic',
-  'settlement',
-  'wheel-operations',
-  'diamond-games-operations',
-  'diamond-costs',
-  'insurance-report',
-  'bomb-pot-report',
-  'table-management',
-  'lightning',
-  'announcements',
-  'promotions',
-  'promo-vault',
-  'rules',
-  'settings',
-]);
-
 const FINANCE_SUFFIXES = new Set([
   'finance',
   'financials',
@@ -545,6 +506,7 @@ const CONTROL_SUFFIXES = new Set([
   'control',
   'agents',
   'blacklist',
+  'hand-review',
   'settings',
   'bomb-pot-report',
   'table-management',
@@ -584,18 +546,6 @@ export function getRequiredClubOperationAccess(pathname: string): ClubOperationA
   if (CONTROL_SUFFIXES.has(suffix)) return 'control';
   if (FINANCE_SUFFIXES.has(suffix)) return 'finance';
   return 'staff';
-}
-
-/** Return the club id only for routes that belong to the operator workspace. */
-export function getClubOperationContext(pathname: string): string | null {
-  const current = pathname.replace(/\/+$/, '');
-  const match = current.match(/^\/clubs\/([^/]+)\/([^/]+)/);
-  if (!match || !OPERATION_SUFFIXES.has(match[2])) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
 }
 
 /** The rail item that stands for a group when the current tool is not itself

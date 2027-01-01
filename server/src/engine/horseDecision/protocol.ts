@@ -21,6 +21,7 @@ import type { HorsePlanAcceptance } from '../HorsePlanEffectReceipt.js';
 
 import { createHash } from 'node:crypto';
 import { HORSE_REVIEW_SIGNAL_KEYS } from '../HorseReviewSignals.js';
+import { keptImmutable } from '../../lib/keptImmutable.js';
 
 import type { HorseDecideOpts, HorseGameStateV2, HorseProfileMods } from '../HorseLogic.js';
 import type { HorseMindDecisionEffect, ReadScope } from '../HorseMind.js';
@@ -107,7 +108,7 @@ function formatDecisionPath(segments: readonly (string | number)[]): string {
 const CANONICAL_HASH_CHUNK_CHARS = 16 * 1024;
 
 interface CanonicalHashWriter {
-  readonly hash: ReturnType<typeof createHash>;
+  readonly hash: { update(text: string | Uint8Array): unknown };
   chunk: string;
 }
 
@@ -131,12 +132,15 @@ function flushCanonicalChunk(writer: CanonicalHashWriter): void {
  * neither allocate intermediate sorted-key object trees nor pay thousands of
  * per-token JS->C++ OpenSSL hash.update crossings per horse decision
  * (incident 1e532243). Byte-identical to
- * `JSON.stringify(canonicalDecisionValue(value))` for every valid input.
+ * `JSON.stringify(canonicalDecisionValue(value))` for every valid input. The
+ * text of a value kept immutable (lib/keptImmutable.ts) is written from what
+ * this same walk produced the first time.
  */
 function streamCanonicalDecisionJson(
   writer: CanonicalHashWriter,
   value: unknown,
-  path: (string | number)[]
+  path: (string | number)[],
+  keptRoot = false
 ): void {
   if (value === null) {
     appendCanonicalChunk(writer, 'null');
@@ -158,6 +162,29 @@ function streamCanonicalDecisionJson(
     }
     appendCanonicalChunk(writer, Object.is(num, -0) ? '0' : String(num));
     return;
+  }
+  if (!keptRoot && type === 'object') {
+    const kept = keptImmutable(value as object);
+    if (kept !== undefined) {
+      if (kept.canonical === null) {
+        // Kept as its UTF-8 bytes, outside the collected heap. A string built by appending stays a chain of every
+        // piece appended until something flattens it, and join('') of one piece hands that same chain back: kept,
+        // it held about 700 KB of small objects per opponent (2026-12-31, 700 MB live on the serving engine).
+        const parts: Uint8Array[] = [];
+        const own: CanonicalHashWriter = {
+          hash: {
+            update: (text) => parts.push(typeof text === 'string' ? Buffer.from(text) : text),
+          },
+          chunk: '',
+        };
+        streamCanonicalDecisionJson(own, value, path, true);
+        flushCanonicalChunk(own);
+        kept.canonical = Buffer.concat(parts);
+      }
+      flushCanonicalChunk(writer);
+      writer.hash.update(kept.canonical);
+      return;
+    }
   }
   if (Array.isArray(value)) {
     appendCanonicalChunk(writer, '[');
@@ -268,6 +295,8 @@ export const HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS = Object.freeze([
   // completion under options that are OFF. Carrying it resamples nothing: every decision of a tournament with an
   // offer open keeps the strategy draw it had before the field existed.
   'pendingRecoveryPlayers',
+  // What the engine did with this table's own stacks (nashfin3, 2026-12-28): a mark for the record and the replays.
+  'tableStacksInField',
 ] as const);
 
 /** In the strategy draw's key since before this list existed (2026-12-26). Never add here: use ADDED with a reason. */
@@ -363,6 +392,63 @@ export const HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS = Object.freeze([
  */
 export const HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS: Readonly<Record<string, string>> =
   Object.freeze({});
+
+/**
+ * WHAT IS INSIDE THE FIELDS THAT ARE NOT ONE VALUE (n08, 2026-12-26). The lists above name the projection's own keys.
+ * A field added INSIDE one of them (`m.newFigure`, an entry of `stackByUser` that is not a player) is in the draw's
+ * key just the same, and no list named it. Every field of the projection that is in the draw and is not a single
+ * number, string, flag or null is one of these, and aTournamentDecisionRecordsTheContextItRead holds each delivered
+ * projection to it:
+ *   - LISTS: every element is one value;
+ *   - MAPS: number by player id; the delivered ids are never more than the ids of the context the engine read;
+ *   - SHAPES: the exact nested keys (`*` stands for every element of a list).
+ * A field of the excluded list is not held to a shape: nothing inside it reaches the draw.
+ */
+export const HORSE_DRAW_KEY_LIST_TOURNAMENT_FIELDS = Object.freeze([
+  'contextIssues',
+  'stacks',
+  'payoutPct',
+] as const);
+export const HORSE_DRAW_KEY_MAP_TOURNAMENT_FIELDS = Object.freeze([
+  'stackByUser',
+  'bountyByUser',
+  'bountyByUserAfterKnockouts',
+] as const);
+export const HORSE_DRAW_KEY_SHAPED_TOURNAMENT_FIELDS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    m: Object.freeze([
+      'schemaVersion',
+      'orbitCostChips',
+      'realM',
+      'effectiveM',
+      'projectedOrbitCostChips',
+      'projectedM',
+      'projectedEffectiveM',
+      'projectedStackBB',
+      'velocityMPerMinute',
+      'coveringOpponentM',
+      'coveringOpponents',
+      'coveringOpponents.*',
+      'coveringOpponents.*.userId',
+      'coveringOpponents.*.stackChips',
+      'coveringOpponents.*.realM',
+      'coveringOpponents.*.effectiveM',
+      'zone',
+      'previousZone',
+    ]),
+    satelliteProvisional: Object.freeze([
+      'version',
+      'seats',
+      'paidLine',
+      'handForHandLine',
+      'payoutPct',
+      'payoutPct.*',
+      'inMoney',
+      'nearBubble',
+      'pool',
+      'ticketValue',
+    ]),
+  });
 
 /**
  * Sampling excludes observational evidence; the FULL decision key above still

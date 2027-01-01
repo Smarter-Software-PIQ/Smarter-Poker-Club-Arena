@@ -1,6 +1,6 @@
 /**
  * Dan, 2026-12-24: finish, wire and harden the Promotions page. A player's Text
- * Now reaches a host who can see who asked, a used-up budget says when it comes
+ * Now opens a private SMS draft, a used-up budget says when it comes
  * back, a claim sends one notice, and the results compare against players who
  * were never shown the offer. Behaviour is proved on PostgreSQL, with real
  * sessions racing, by scripts/ci/test-promo-engine.py; this reads the LATEST
@@ -104,10 +104,17 @@ it('nothing here runs on a schedule', () => {
   expect(mine).not.toMatch(/LOCK TABLE/i);
 });
 
-it('the text opens by itself, whatever the request door answers', () => {
-  const card = readFileSync('src/components/lobby/PromoCampaignCard.tsx', 'utf8');
-  expect(card).toMatch(/href=\{text\}\s+onClick=\{\(\) => onText\?\.\(c\)\}/);
-  expect(card).not.toContain('preventDefault();\n            onText');
-  const lib = readFileSync('src/lib/clubPromoReady.ts', 'utf8');
-  expect(lib).toMatch(/recordDepositRequest = [\s\S]{0,80}sendQuietly\(/);
+it('opening a draft never creates a platform deposit request', () => {
+  for (const path of [
+    'src/components/lobby/PromoCampaignCard.tsx',
+    'src/components/lobby/ClubPromotions.tsx',
+    'src/components/games/DiamondBustPrompt.tsx',
+    'src/lib/clubPromoReady.ts',
+    'src/lib/promoCampaigns.ts',
+    'src/hooks/useFirstDepositOffer.ts',
+  ]) {
+    expect(readFileSync(path, 'utf8'), path).not.toMatch(
+      /recordDepositRequest|fn_club_promo_deposit_request\b/
+    );
+  }
 });

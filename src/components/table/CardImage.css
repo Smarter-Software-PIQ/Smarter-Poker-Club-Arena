@@ -695,3 +695,57 @@
   .card-back {
   border-width: 1px !important;
 }
+
+/* RiverPeelFace is a face variant rendered inside the enlarged board card. */
+.river-peel__face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font:
+    800 17cqw/1 Arial,
+    sans-serif;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #fff 40%, #edf1f7);
+}
+.river-peel__face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--face-deck-glint, none), var(--face-deck-edge-pattern, none);
+  box-shadow:
+    inset 0 0 0 var(--face-deck-edge-width, 0px) var(--face-deck-edge, transparent),
+    inset 0 0 0 var(--face-deck-inner-width, 0px) var(--face-deck-inner, transparent);
+}
+.river-peel__index,
+.river-peel__column {
+  position: absolute;
+  left: 6%;
+  width: 18%;
+  text-align: center;
+}
+.river-peel__index {
+  top: 4%;
+}
+.river-peel__column {
+  top: 12%;
+  bottom: 12%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+.river-peel__face [data-side='right'] {
+  left: auto;
+  right: 6%;
+}
+.river-peel__index[data-side='right'] {
+  top: auto;
+  bottom: 4%;
+}
+.river-peel__index[data-side='right'],
+.river-peel__pip:last-child,
+.river-peel__pip:nth-child(3):nth-last-child(2) {
+  transform: rotate(180deg);
+}

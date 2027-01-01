@@ -3,19 +3,20 @@
 Empty dependency columns captured 2026-10-12; no financial function stubs.
 All scratch belongs to supplied evidence directory; never production.
 """
-import argparse,json,sys,datetime,subprocess,time
+import argparse,json,os,sys,datetime,subprocess,time
 from pathlib import Path
 sys.dont_write_bytecode=True
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT/'scripts/ci'))
 from satellite_qualifier_fixture import module,lit,sha
 FIX=ROOT/'scripts/verification-harness/fixtures/horse-settlement-key'
 MIG=ROOT/'supabase/migrations/20261012161313_settled_horse_settlement_keys_retain_compact_replay_certificates.sql'
+GUARD=ROOT/'supabase/migrations/20261228015217_preserve_hand_settlement_keys_before_compaction.sql'
 def extract(path,start,end):
  s=(ROOT/path).read_text();return s[s.index(start):s.index(end,s.index(start))]
 def main():
  parser=argparse.ArgumentParser();parser.add_argument('--pg-bin',type=Path,required=True);parser.add_argument('--evidence',type=Path,required=True);args=parser.parse_args()
- out=args.evidence.resolve();out.mkdir(parents=True,exist_ok=False);sock=(Path('/Volumes/SmarterWork/agent-work') if sys.platform=='darwin' else Path('/tmp'))/('hkr-'+__import__('hashlib').sha256(str(ROOT).encode()).hexdigest()[:8]);sock.mkdir(exist_ok=True)
- native=module(ROOT/'scripts/ci/test-mtt-unlimited.py','horse_key_native');e=native.Execution(ROOT,out,args.pg_bin.resolve(),out,300,socket_parent=str(sock));e.report['source_sha256']={str(p.relative_to(ROOT)):sha(p) for p in [MIG,Path(__file__),*FIX.iterdir()]};passed=[]
+ out=args.evidence.resolve();out.mkdir(parents=True,exist_ok=False);sock=Path(os.environ['TMPDIR']) if sys.platform=='darwin' else Path('/tmp')
+ native=module(ROOT/'scripts/ci/test-mtt-unlimited.py','horse_key_native');e=native.Execution(ROOT,out,args.pg_bin.resolve(),out,300,socket_parent=str(sock));e.report['source_sha256']={str(p.relative_to(ROOT)):sha(p) for p in [MIG,GUARD,Path(__file__),*FIX.iterdir()]};passed=[]
  def check(db,sql,label,want='t'):
   _,val,_=e.sql(db,sql,label=label);assert val.strip()==want,(label,val);passed.append(label)
  try:
@@ -59,6 +60,32 @@ def main():
   _,before,_=e.sql(db,"SELECT jsonb_build_object('evidence',public.fn_pnl_cash_hand_evidence('c1000000-0000-4000-8000-000000000001',1000001),'key',result,'money',(SELECT jsonb_agg(to_jsonb(l)) FROM public.chip_ledger l)) FROM public.settlement_idempotency_keys;",label='original-response-money-evidence')
   for name,change in [('human',"UPDATE public.hand_history SET has_human=true;"),('original-history-unknown',"UPDATE public.hand_history SET has_human=NULL;"),('young',"UPDATE public.hand_history SET created_at=now();"),('unfinished',"UPDATE public.hand_atomic_commits SET post_commit_completed_at=NULL;"),('recently-complete',"UPDATE public.hand_atomic_commits SET post_commit_completed_at=now();"),('reported',"UPDATE public.hand_history SET reported=true;"),('blocked',"UPDATE public.settlement_idempotency_keys SET status='failed';")]:
    case=e.database(db);e.sql(case,change,label=name+'-change');check(case,"SELECT smarter_private.compact_horse_settlement_keys(ARRAY['c2000000-0000-4000-8000-000000000001'::uuid]);",name+'-retained','0');e.discard(case)
+  # Before compaction the predecessor allowed replacement or loss of the only replay key.
+  erase="DELETE FROM public.settlement_idempotency_keys;"
+  rewrite="UPDATE public.settlement_idempotency_keys SET result=result-'request';"
+  for name,stmt in [('erase',erase),('rewrite',rewrite)]:
+   case=e.database(db);e.sql(case,stmt,label='unguarded-'+name)
+   check(case,"SELECT NOT EXISTS (SELECT FROM public.settlement_idempotency_keys WHERE result ? 'request');",'unprotected-before-'+name)
+   e.discard(case)
+  e.sql(db,file=GUARD,label='preserve-original-settlement')
+  for mode in ['origin','replica']:
+   for name,stmt in [('delete',erase),('replace',rewrite),('reopen',"UPDATE public.settlement_idempotency_keys SET status='failed';"),('truncate',"TRUNCATE public.settlement_idempotency_keys;"),('remove-proof',"DELETE FROM public.cash_hand_provenance_receipts;")]:
+    label=mode+'-refuses-'+name
+    code,_,err=e.sql(db,"SET session_replication_role="+mode+";"+stmt,label=label,check=False)
+    assert code and ('PERMANENT' in err or 'immutable' in err.lower()),(label,err)
+    passed.append(label)
+  retry=e.database(db)
+  e.sql(retry,"""
+   INSERT INTO public.settlement_idempotency_keys(table_id,hand_id) VALUES
+    ('c1000000-0000-4000-8000-000000000001','c2000000-0000-4000-8000-000000000099');
+   UPDATE public.settlement_idempotency_keys SET status='failed',error='timeout' WHERE status='in_flight';
+  """,label='transient-failure')
+  code,_,err=e.sql(retry,"UPDATE public.settlement_idempotency_keys SET hand_id=gen_random_uuid() WHERE status='failed';",label='no-rekey',check=False)
+  assert code and 'PERMANENT' in err
+  e.sql(retry,"""UPDATE public.settlement_idempotency_keys SET status='in_flight',error=NULL,attempt_count=attempt_count+1 WHERE status='failed';
+   UPDATE public.settlement_idempotency_keys SET status='succeeded',result='{"success":true}',completed_at=now() WHERE status='in_flight';""",label='valid-retry')
+  check(retry,"SELECT count(*)=1 FROM public.settlement_idempotency_keys WHERE status='succeeded' AND attempt_count=2 AND result='{\"success\":true}'::jsonb;",'retry-retains-identity')
+  e.discard(retry)
   boundary=e.database(db);check(boundary,"BEGIN;UPDATE public.hand_history SET created_at=now()-interval '8 days';SELECT smarter_private.compact_horse_settlement_keys(ARRAY['c2000000-0000-4000-8000-000000000001'::uuid]);ROLLBACK;",'exact-eight-day-boundary-retained','0');e.discard(boundary)
   rollback=e.database(db);e.sql(rollback,"BEGIN;SELECT public.sp_prune_hand_history(250);ROLLBACK;",label='original-prune-rollback');check(rollback,"SELECT result ? 'request' AND EXISTS(SELECT 1 FROM public.hand_history) AND EXISTS(SELECT 1 FROM public.hand_atomic_commits) AND NOT EXISTS(SELECT 1 FROM smarter_private.horse_settlement_key_certificates) FROM public.settlement_idempotency_keys;",'prune-compaction-rollback-atomic');e.discard(rollback)
   race=e.database(db);argv=[str(e.pg/'psql'),'-X','-qAt','-h',str(e.socket),'-p',e.port,'-U','postgres','-d',race,'-v','ON_ERROR_STOP=1']
@@ -89,6 +116,9 @@ def main():
   code,_,err=e.sql(db,call.replace("0,0,'',0","1,0,'',0")+';',label='different-payload-rejected',check=False);assert code and 'different payload' in err;passed.append('different-payload-rejected')
   for name,sql in [('certificate-update','UPDATE smarter_private.horse_settlement_key_certificates SET original_result_sha256=repeat(\'0\',64);'),('certificate-delete','DELETE FROM smarter_private.horse_settlement_key_certificates;'),('certificate-truncate','TRUNCATE smarter_private.horse_settlement_key_certificates;'),('key-delete','DELETE FROM public.settlement_idempotency_keys;'),('key-truncate','TRUNCATE public.settlement_idempotency_keys;'),('key-identity',"UPDATE public.settlement_idempotency_keys SET hand_id=gen_random_uuid();"),('key-status',"UPDATE public.settlement_idempotency_keys SET status='failed';"),('unauthorized-compaction',"SET ROLE service_role; SELECT smarter_private.compact_horse_settlement_keys(ARRAY[]::uuid[]);")]:
    code,_,err=e.sql(db,sql,label=name,check=False);assert code and ('IMMUTABLE' in err or 'PERMANENT' in err or 'permission denied' in err);passed.append(name)
+  code,_,err=e.sql(db,"SET session_replication_role=replica; DELETE FROM smarter_private.horse_settlement_key_certificates;",label='replica-keeps-certificate',check=False)
+  assert code and 'IMMUTABLE' in err
+  passed.append('replica-keeps-certificate')
   case=e.database(db);e.sql(case,"ALTER TABLE public.settlement_idempotency_keys DISABLE TRIGGER horse_settlement_key_guard;UPDATE public.settlement_idempotency_keys SET result=result||'{\"tampered\":true}';",label='tamper-compact');code,_,err=e.sql(case,call+';',label='tamper-refused',check=False);assert code and 'COMPACT_ORIGINAL_CONFLICT' in err;passed.append('tamper-refused');e.discard(case)
   case=e.database(db);e.sql(case,"ALTER TABLE public.settlement_idempotency_keys DISABLE TRIGGER horse_settlement_key_guard;UPDATE public.settlement_idempotency_keys SET status='failed';",label='tamper-status');code,_,err=e.sql(case,call+';',label='tamper-status-refused',check=False);assert code and 'COMPACT_STATUS_CONFLICT' in err;passed.append('tampered-status-cannot-reapply');e.discard(case)
   _,catalog,_=e.sql(db,"SELECT jsonb_agg(jsonb_build_object('signature',p.oid::regprocedure::text,'md5',md5(pg_get_functiondef(p.oid)),'owner',pg_get_userbyid(p.proowner),'acl',p.proacl::text,'secdef',p.prosecdef,'config',p.proconfig) ORDER BY p.oid::regprocedure::text) FROM pg_proc p WHERE p.oid=ANY(ARRAY['public.fn_ca_settle_hand_stacks_absolute(uuid,bigint,jsonb,numeric,numeric,text,numeric)'::regprocedure,'public.fn_pnl_cash_hand_evidence(uuid,bigint)'::regprocedure,'public.sp_prune_hand_history(integer)'::regprocedure,'smarter_private.horse_settlement_original_result(uuid,uuid,jsonb)'::regprocedure,'smarter_private.compact_horse_settlement_keys(uuid[])'::regprocedure,'smarter_private.horse_settlement_key_guard()'::regprocedure,'smarter_private.horse_settlement_certificate_immutable()'::regprocedure]);",label='qualified-postimage-catalog');e.report['qualified_postimage']=json.loads(catalog)

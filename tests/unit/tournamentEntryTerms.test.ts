@@ -27,12 +27,16 @@ const row = (over: Record<string, unknown> = {}) =>
   }) as Tournament;
 
 describe('tournament Details entry terms', () => {
-  it('names the 90 second break of a 35 chip event', () => {
-    const terms = { buy_in_amount: 31.5, buy_in_fee: 3.5 };
-    const result = tournamentEntryTerms(row(terms), now, CHIP_UNIT_CENTS);
-    expect(result.timing).toContain('90 Sec Break');
-    expect(result.lateRegistration).toContain('90-Second Add-On Period');
-    expect(tournamentEntryTerms(row(terms), now, DIAMOND_UNIT_CENTS).timing).toContain('1 Min');
+  it('names the 60 second break of a 35 chip and 100 chip event', () => {
+    const terms35 = { buy_in_amount: 31.5, buy_in_fee: 3.5 };
+    const result35 = tournamentEntryTerms(row(terms35), now, CHIP_UNIT_CENTS);
+    expect(result35.timing).toContain('1 Min Break');
+    expect(result35.lateRegistration).toContain('60-Second Add-On Period');
+    const terms100 = { buy_in_amount: 90, buy_in_fee: 10 };
+    const result100 = tournamentEntryTerms(row(terms100), now, CHIP_UNIT_CENTS);
+    expect(result100.timing).toContain('1 Min Break');
+    expect(result100.lateRegistration).toContain('60-Second Add-On Period');
+    expect(tournamentEntryTerms(row(terms35), now, DIAMOND_UNIT_CENTS).timing).toContain('1 Min');
   });
   it('shows the actual paid add-on price, stack and timed break instead of an invented level window', () => {
     const result = tournamentEntryTerms(row(), now, CHIP_UNIT_CENTS);

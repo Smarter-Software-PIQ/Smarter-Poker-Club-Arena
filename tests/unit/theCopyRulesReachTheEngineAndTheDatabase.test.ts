@@ -207,9 +207,13 @@ describe('the two gaps in how work reaches production', () => {
     expect(CI).toContain('name: What this run verified');
     expect(CI).toContain('::warning title=NO TESTS RAN::');
     // It must not be able to hide behind a skipped dependency.
-    expect(CI).toMatch(/verdict:[\s\S]{0,400}if: always\(\)/);
+    // Only a simple change whose tests answered under their own name leaves it out (2026-12-31,
+    // tests/a-simple-change-waits-for-few-machines.law.test.ts).
+    expect(parseWorkflow(CI).jobs.verdict.if).toMatch(
+      /^always\(\) && !\(needs\.changes\.result == 'success' && needs\.changes\.outputs\.tier == 'simple' &&/
+    );
     expect(CI).toContain(
-      'needs: [changes, stub_gate, typecheck, typecheck_compile, fixture_native, unit, server]'
+      'needs: [changes, typecheck, typecheck_compile, fixture_native, unit_shards, unit, server]'
     );
   });
 
@@ -239,7 +243,7 @@ describe('the two gaps in how work reaches production', () => {
       oneLine(jobs.server_shards.if).replace(
         "needs.changes.outputs.engine == 'true' || " +
           "(needs.changes.outputs.engine != 'false' && needs.changes.outputs.server == 'true')",
-        "(needs.changes.outputs.server == 'true' && " +
+        "(needs.changes.outputs.server == 'true' && needs.changes.outputs.accounting != 'false' && " +
           "(needs.changes.outputs.listed_client_only != 'true' || " +
           "needs.changes.outputs.engine != 'false'))"
       )

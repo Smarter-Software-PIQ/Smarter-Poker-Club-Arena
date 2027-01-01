@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "Hold'em tournaments: a commitment the prize price stops may become the fold, on every street",
+  "reads": ["HorseLogic.ts#holdemTournamentPrizePriceDecision"],
+  "read": "6399bc3b804c",
+  "option": "holdemTournamentPrizePressureIsPricedPerDecision"
+}

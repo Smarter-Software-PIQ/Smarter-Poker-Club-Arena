@@ -29,7 +29,11 @@ import {
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { independence } from '../scripts/ci/migration-independence.mjs';
+import {
+  independence,
+  readMigration,
+  verifyAnchoredFunctionEditDoBlock,
+} from '../scripts/ci/migration-independence.mjs';
 import { extractFailedMigrationFile } from '../scripts/ci/migration-apply-refusal-alert.mjs';
 import {
   BATCH_BUDGET_MS,
@@ -448,5 +452,236 @@ describe('the wiring', () => {
     expect(src).toMatch(/olderPending: pendingOlderFiles\(\{[^}]*\}\)\.install/);
     expect(src).toContain('readHistory: readInstalled');
     expect(src).not.toMatch(/setTimeout|setInterval/);
+  });
+
+  it('single-table pg_constraint / pg_trigger literal regclass guards do not cause false could-not-tell', () => {
+    const olderWithConstraintGuard = tx(`
+      DO $c$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'public.table_alpha'::regclass
+             AND conname = 'table_alpha_check'
+        ) THEN
+          PERFORM 1;
+        END IF;
+      END $c$;
+    `);
+    const newerOtherTable = tx(fn('fn_beta_only', 'SELECT count(*) FROM public.table_beta'));
+    const newerSameTable = tx(fn('fn_alpha_only', 'SELECT count(*) FROM public.table_alpha'));
+    expect(verdict(olderWithConstraintGuard, newerOtherTable)).toBe('independent');
+    expect(verdict(olderWithConstraintGuard, newerSameTable)).toBe('dependent');
+
+    // An unscoped pg_constraint scan (no conrelid literal) still fails closed to could-not-tell.
+    const unscopedScan = tx(`
+      DO $c$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'anything') THEN
+          PERFORM 1;
+        END IF;
+      END $c$;
+    `);
+    expect(verdict(unscopedScan, newerOtherTable)).toBe('could-not-tell');
+  });
+
+  it('classifies single-target anchored + uniqueness-checked DO $edit$ blocks as readable and detects independence and same-function/table conflicts', () => {
+    const validAnchoredEditDollar = tx(`
+      DO $edit$
+      DECLARE
+        v_src text := pg_get_functiondef('public.fn_alpha_target(uuid)'::regprocedure);
+        v_old constant text := $old$SELECT count(*) FROM public.table_alpha WHERE id = p_id$old$;
+        v_new constant text := $new$SELECT count(*) FROM public.table_alpha WHERE id = p_id AND active = true$new$;
+      BEGIN
+        IF position(v_old IN v_src) = 0 THEN
+          RAISE EXCEPTION 'fn_alpha_target anchor missing';
+        END IF;
+        IF position(v_old IN substr(v_src, position(v_old IN v_src) + length(v_old))) > 0 THEN
+          RAISE EXCEPTION 'fn_alpha_target anchor is not unique';
+        END IF;
+        v_src := replace(v_src, v_old, v_new);
+        EXECUTE v_src;
+      END
+      $edit$;
+    `);
+
+    const validAnchoredEditSplitPart = tx(`
+      DO $edit$
+      DECLARE
+        v_src text;
+        v_old text := 'INSERT INTO table_gamma (id) VALUES (p_id)';
+        v_new text := 'INSERT INTO table_gamma (id, seen) VALUES (p_id, true)';
+      BEGIN
+        v_src := pg_get_functiondef('smarter_private.fn_gamma_writer(uuid)'::regprocedure);
+        IF strpos(v_src, v_old) <= 0 OR split_part(v_src, v_old, 3) <> '' THEN
+          RAISE EXCEPTION 'fn_gamma_writer anchor missing or ambiguous';
+        END IF;
+        EXECUTE replace(v_src, v_old, v_new);
+      END
+      $edit$;
+    `);
+
+    const validAnchoredEditLengthDiff = tx(`
+      DO $edit$
+      DECLARE
+        v_src text := pg_get_functiondef('public.fn_delta_calc(integer)'::regprocedure);
+        v_old text := 'RETURN p_x + 1;';
+        v_new text := 'RETURN p_x + 2;';
+      BEGIN
+        IF position(v_old IN v_src) = 0 THEN
+          RAISE EXCEPTION 'missing anchor';
+        END IF;
+        IF (length(v_src) - length(replace(v_src, v_old, ''))) <> length(v_old) THEN
+          RAISE EXCEPTION 'duplicate anchor';
+        END IF;
+        v_src := replace(v_src, v_old, v_new);
+        EXECUTE v_src;
+      END
+      $edit$;
+    `);
+
+    // Readable both as older and as newer migration (INSERT inside replacement literal is function-body SQL, not outer DML!)
+    expect(readMigration(A, validAnchoredEditDollar).readable).toBe(true);
+    expect(readMigration(B, validAnchoredEditDollar, { newer: true }).readable).toBe(true);
+    expect(readMigration(B, validAnchoredEditSplitPart, { newer: true }).readable).toBe(true);
+    expect(readMigration(B, validAnchoredEditLengthDiff, { newer: true }).readable).toBe(true);
+
+    // Unrelated function & table -> independent in both directions
+    const unrelatedBeta = tx(
+      fn('fn_beta_unrelated', 'SELECT count(*)::int FROM public.table_beta')
+    );
+    expect(verdict(validAnchoredEditDollar, unrelatedBeta)).toBe('independent');
+    expect(verdict(unrelatedBeta, validAnchoredEditDollar)).toBe('independent');
+    expect(verdict(validAnchoredEditDollar, validAnchoredEditSplitPart)).toBe('independent');
+
+    // Same target function conflict -> dependent
+    expect(verdict(validAnchoredEditDollar, tx(fn('fn_alpha_target')))).toBe('dependent');
+    expect(
+      verdict(
+        validAnchoredEditDollar,
+        `-- @replaces-md5: public.fn_alpha_target(uuid)=abcd\n${unrelatedBeta}`
+      )
+    ).toBe('dependent');
+
+    // Same table conflict (both dollar-quoted and single-quoted unqualified table inside replacement!) -> dependent
+    expect(
+      verdict(
+        validAnchoredEditDollar,
+        tx(fn('fn_other_reader', 'SELECT 1 FROM public.table_alpha'))
+      )
+    ).toBe('dependent');
+    expect(
+      verdict(
+        validAnchoredEditSplitPart,
+        tx('ALTER TABLE public.table_gamma ADD COLUMN seen boolean;')
+      )
+    ).toBe('dependent');
+  });
+
+  it('rejects DO $edit$ blocks missing position=0 guard, missing uniqueness guard, with empty anchor, or with multi-target loops as could-not-tell', () => {
+    const unrelated = tx(fn('fn_unrelated_clean', 'SELECT 1 FROM public.table_clean'));
+
+    // 1. Missing position = 0 presence guard (uniqueness only: split_part(..., 3) is '' when anchor is absent!)
+    const missingPresenceGuard = tx(`
+      DO $edit$
+      DECLARE
+        v_src text := pg_get_functiondef('public.fn_alpha(uuid)'::regprocedure);
+        v_old text := 'SELECT 1';
+        v_new text := 'SELECT 2';
+      BEGIN
+        IF split_part(v_src, v_old, 3) <> '' THEN
+          RAISE EXCEPTION 'duplicate';
+        END IF;
+        EXECUTE replace(v_src, v_old, v_new);
+      END
+      $edit$;
+    `);
+
+    // 2. Missing uniqueness guard (presence only)
+    const missingUniquenessGuard = tx(`
+      DO $edit$
+      DECLARE
+        v_src text := pg_get_functiondef('public.fn_alpha(uuid)'::regprocedure);
+        v_old text := 'SELECT 1';
+        v_new text := 'SELECT 2';
+      BEGIN
+        IF position(v_old IN v_src) = 0 THEN
+          RAISE EXCEPTION 'missing';
+        END IF;
+        EXECUTE replace(v_src, v_old, v_new);
+      END
+      $edit$;
+    `);
+
+    // 3. Empty anchor literal
+    const emptyAnchor = tx(`
+      DO $edit$
+      DECLARE
+        v_src text := pg_get_functiondef('public.fn_alpha(uuid)'::regprocedure);
+        v_old text := '';
+        v_new text := 'SELECT 2';
+      BEGIN
+        IF position(v_old IN v_src) = 0 THEN
+          RAISE EXCEPTION 'missing';
+        END IF;
+        IF split_part(v_src, v_old, 3) <> '' THEN
+          RAISE EXCEPTION 'duplicate';
+        END IF;
+        EXECUTE replace(v_src, v_old, v_new);
+      END
+      $edit$;
+    `);
+
+    // 4. Multi-target FOR loop
+    const multiTargetLoop = tx(`
+      DO $edit$
+      DECLARE
+        v_sig text;
+        v_src text;
+        v_old text := 'SELECT 1';
+        v_new text := 'SELECT 2';
+      BEGIN
+        FOR v_sig IN SELECT unnest(ARRAY['public.fn_a()', 'public.fn_b()']) LOOP
+          v_src := pg_get_functiondef(v_sig::regprocedure);
+          IF position(v_old IN v_src) = 0 OR split_part(v_src, v_old, 3) <> '' THEN
+            RAISE EXCEPTION 'bad anchor';
+          END IF;
+          EXECUTE replace(v_src, v_old, v_new);
+        END LOOP;
+      END
+      $edit$;
+    `);
+
+    // 5. Two different target function signatures in one DO block
+    const twoFunctionsOneBlock = tx(`
+      DO $edit$
+      DECLARE
+        v_src text := pg_get_functiondef('public.fn_a()'::regprocedure);
+        v_other text := pg_get_functiondef('public.fn_b()'::regprocedure);
+        v_old text := 'SELECT 1';
+        v_new text := 'SELECT 2';
+      BEGIN
+        IF position(v_old IN v_src) = 0 OR split_part(v_src, v_old, 3) <> '' THEN
+          RAISE EXCEPTION 'bad anchor';
+        END IF;
+        EXECUTE replace(v_src, v_old, v_new);
+      END
+      $edit$;
+    `);
+
+    for (const bad of [
+      missingPresenceGuard,
+      missingUniquenessGuard,
+      emptyAnchor,
+      multiTargetLoop,
+      twoFunctionsOneBlock,
+    ]) {
+      const olderRes = independence({ older: A, olderSql: bad, newer: B, newerSql: unrelated });
+      expect(olderRes.verdict).toBe('could-not-tell');
+      expect(olderRes.why).toContain('EXECUTE');
+      const newerRes = independence({ older: A, olderSql: unrelated, newer: B, newerSql: bad });
+      expect(newerRes.verdict).toBe('could-not-tell');
+      expect(newerRes.why).toContain('EXECUTE');
+    }
+    expect(verifyAnchoredFunctionEditDoBlock(null, [])).toEqual({ ok: false });
   });
 });

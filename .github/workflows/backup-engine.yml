@@ -491,7 +491,8 @@ jobs:
           # >>> keep-serving target is prequalified (2026-12-10)
           pq_none=0
           if [ "$EVENT" != push ] && [ "$EVENT" != repository_dispatch ] && [ -z "${INPUT_SHA:-}" ]; then
-            pq=$(gh_api_retry "repos/$GITHUB_REPOSITORY/actions/workflows/engine-release-prequalification.yml/runs?branch=main&event=push&per_page=10" --jq 'if (.workflow_runs | type) == "array" then (([.workflow_runs[]? | select((.head_sha // "") != "" and .conclusion == "success")][0].head_sha) // (if (.workflow_runs | length) > 0 then "NONE" else "" end)) else "" end' 2>/dev/null || :)
+            # status=success: a page of runs is not an answer (2026-12-25 04:00).
+            pq=$(gh_api_retry "repos/$GITHUB_REPOSITORY/actions/workflows/engine-release-prequalification.yml/runs?branch=main&event=push&status=success&per_page=1" --jq 'if (.workflow_runs | type) == "array" then (([.workflow_runs[]? | select((.head_sha // "") != "" and .conclusion == "success")][0].head_sha) // "NONE") else "" end' 2>/dev/null || :)
             if [ "$pq" = NONE ]; then
               pq_none=1
             elif [[ "$pq" =~ ^[0-9a-f]{40}$ ]] && [ "$pq" != "$sha" ] && [ "$(gh_api_retry "repos/$GITHUB_REPOSITORY/compare/$pq...$sha" --jq .status 2>/dev/null || echo x)" = ahead ]; then
@@ -2034,7 +2035,7 @@ jobs:
             fi
             verdict=$(python3 -B server/scripts/engine-release-installed-migrations.py refresh-due \
               --copy-evidence o1-copy-evidence.json --copy-evidence-sha "$evidence_sha" \
-              --control "$judge_control" 2> o1-copy-reason.txt) || verdict=''
+              --control "$judge_control" --sha "$SHA" 2> o1-copy-reason.txt) || verdict=''
             due_answer=$(printf '%s\n' "$verdict" | sed -n 's/^due=//p')
             production_digest=$(printf '%s\n' "$verdict" | sed -n 's/^production=//p')
             if ! [[ "$production_digest" =~ ^[0-9a-f]{64}$ ]]; then echo unreadable

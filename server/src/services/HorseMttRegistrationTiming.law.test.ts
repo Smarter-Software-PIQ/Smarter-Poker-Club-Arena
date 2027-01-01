@@ -26,7 +26,7 @@ function harness(over: Record<string, unknown> = {}) {
     variant: 'freezeout',
     max_players: null,
     status: 'REGISTERING',
-    start_time: new Date(NOW + 60 * 60_000 + 1).toISOString(),
+    start_time: new Date(NOW + 8 * 60 * 60_000 + 1).toISOString(),
     current_players: 0,
     guaranteed_prize: 5000,
     prize_pool: 0,
@@ -54,10 +54,10 @@ describe('free entry classification reads the initial charge, not the prize shar
   it.each([
     [{ buy_in_amount: 0, buy_in_fee: 0 }, true, 24],
     [{ buy_in_amount: 0, buy_in_fee: null }, true, 24],
-    [{ buy_in_amount: 0, buy_in_fee: 5 }, false, 1],
-    [{ buy_in_amount: 5, buy_in_fee: 0, bounty_amount: 5 }, false, 1],
+    [{ buy_in_amount: 0, buy_in_fee: 5 }, false, 8],
+    [{ buy_in_amount: 5, buy_in_fee: 0, bounty_amount: 5 }, false, 8],
     [{ free_buy: true, buy_in_amount: 36, buy_in_fee: 0 }, true, 24],
-    [{ buy_in_fee: 0 }, false, 1],
+    [{ buy_in_fee: 0 }, false, 8],
   ] as const)('classifies %j as free=%s with a %sh window', (row, free, hours) => {
     expect(mttIsFreeEntry(row)).toBe(free);
     expect(mttHorsePrestartWindowMs(row)).toBe(hours * 60 * 60_000);
@@ -66,7 +66,7 @@ describe('free entry classification reads the initial charge, not the prize shar
 
 describe('automated MTT callers share the paid-hour and free-hours entry policy', () => {
   it.each(['REGISTERING', 'ANNOUNCED'])(
-    'rejects a paid %s event one millisecond before the one-hour window',
+    'rejects a paid %s event one millisecond before the eight-hour window',
     async (status) => {
       const h = harness({ status });
       expect(await h.svc.registerHorses('event', 139)).toBe(0);
@@ -75,17 +75,20 @@ describe('automated MTT callers share the paid-hour and free-hours entry policy'
     }
   );
   it.each(['mtt-v1', 'mtt-v2'])(
-    'admits a handful at T-60 and later trickles for %s',
+    'admits a handful at T-8h and later trickles for %s',
     async (format_contract) => {
-      const h = harness({ format_contract, start_time: new Date(NOW + 60 * 60_000).toISOString() });
+      const h = harness({
+        format_contract,
+        start_time: new Date(NOW + 8 * 60 * 60_000).toISOString(),
+      });
       await h.svc.registerHorses('event', 139);
       expect(h.load).toHaveBeenCalledOnce();
-      vi.setSystemTime(NOW + 30 * 60_000);
+      vi.setSystemTime(NOW + 4 * 60 * 60_000);
       await h.svc.registerHorses('event', 139);
       expect(h.load).toHaveBeenCalledTimes(2);
     }
   );
-  it.each([24, 12, 4])('admits zero-cost initial entry %sh ahead', async (hours) => {
+  it.each([24, 12, 9])('admits zero-cost initial entry %sh ahead', async (hours) => {
     const h = harness({
       buy_in_amount: 0,
       start_time: new Date(NOW + hours * 60 * 60_000).toISOString(),
@@ -93,20 +96,20 @@ describe('automated MTT callers share the paid-hour and free-hours entry policy'
     await h.svc.registerHorses('event', 139);
     expect(h.load).toHaveBeenCalledOnce();
   });
-  it('does not admit a charged entry hours early just because its prize share is zero', async () => {
+  it('does not admit a charged entry beyond eight hours just because its prize share is zero', async () => {
     const h = harness({
       buy_in_amount: 0,
       buy_in_fee: 5,
-      start_time: new Date(NOW + 4 * 60 * 60_000).toISOString(),
+      start_time: new Date(NOW + 9 * 60 * 60_000).toISOString(),
     });
     await h.svc.registerHorses('event', 139);
     expect(h.load).not.toHaveBeenCalled();
     expect(h.rpc).not.toHaveBeenCalled();
   });
-  it('honors an explicit Free Buy initial-entry contract hours ahead', async () => {
+  it('honors an explicit Free Buy initial-entry contract beyond eight hours ahead', async () => {
     const h = harness({
       free_buy: true,
-      start_time: new Date(NOW + 4 * 60 * 60_000).toISOString(),
+      start_time: new Date(NOW + 12 * 60 * 60_000).toISOString(),
     });
     await h.svc.registerHorses('event', 139);
     expect(h.load).toHaveBeenCalledOnce();
@@ -168,7 +171,7 @@ describe('scheduled horse timing stays in required native accounting', () => {
 
 describe('restarted MTTs exist for their signup window', () => {
   it.each([
-    { entry: { buy_in_amount: 10, buy_in_fee: 1 }, minutes: 60 },
+    { entry: { buy_in_amount: 10, buy_in_fee: 1 }, minutes: 480 },
     { entry: { buy_in_amount: 0, buy_in_fee: 0 }, minutes: 1440 },
   ])('retains the entry window without a guarantee: $minutes minutes', ({ entry, minutes }) => {
     const now = Date.parse('2026-11-01T06:00:00Z');

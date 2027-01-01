@@ -1,3 +1,5 @@
+import { UnreadDepositBadge } from './DepositBadge';
+import './LobbyIcon.css';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import haptic from '../../services/HapticService';
@@ -41,21 +43,11 @@ export default function ClubPromotionsPill({
       data-ready={count > 0 || undefined}
       onClick={() => haptic.light()}
     >
-      <svg
-        width="24"
-        height="24"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <rect x="3" y="7" width="18" height="5" rx="1" />
-        <path d="M5 12V21H19V12M12 7V21M12 7C1 7 9 -3 12 7C15 -3 23 7 12 7Z" />
-      </svg>
+      <span aria-hidden="true" className="lobby-icon lobby-icon--gift" />
       <span className="lobby-club-promotions-pill__copy">
-        <span className="lobby-club-promotions-pill__label">Club Promotions</span>
+        <span className="lobby-club-promotions-pill__label">
+          Club Promotions {userId && <UnreadDepositBadge key={scope} clubId={clubId} />}
+        </span>
         <span className="lobby-club-promotions-pill__sub">
           {count > 0
             ? `${count} ${count === 1 ? 'Reward' : 'Rewards'} Ready`

@@ -1,3 +1,5 @@
+import type { EngineFrame, EngineSocketJournal } from './liveTableRealtime';
+
 /**
  * Pure helper for detecting when a scheduled cutover safely refused and the
  * predecessor engine thawed cleanly on its existing SHA instead of swapping
@@ -153,4 +155,69 @@ export async function keepAnOpenTable(watch: {
     await watch.pause();
   }
   return moved;
+}
+
+// The table page can reconnect during the long idle wait. A stale socket
+// cannot span the freeze. Bind only a newly observed, complete subscription
+// on that same page and predecessor, before the announcement. Never navigate
+// or reconnect the client to manufacture a witness.
+export async function refreshIdleSpectator({
+  journal,
+  state,
+  verify,
+  identity,
+}: {
+  journal: Pick<
+    EngineSocketJournal,
+    'transportIdsOpenAt' | 'areTransportsClosed' | 'openTransportUrls' | 'matchingFrames'
+  >;
+  state: {
+    tableId: string;
+    armedAt: number;
+    armedPhase: string;
+    initial: EngineFrame;
+    before: { releaseSha: string; instanceId: string };
+  };
+  verify: () => Promise<void>;
+  identity: () => Promise<CutoverHealthSnapshot & { instanceId?: unknown }>;
+}): Promise<{ initial: EngineFrame; armedAt: number } | null> {
+  if (state.armedPhase !== 'idle') return null;
+  const ids = journal.transportIdsOpenAt(Date.now());
+  if (
+    ids.length !== 1 ||
+    ids[0] === state.initial.socketId ||
+    !journal.areTransportsClosed([state.initial.socketId])
+  )
+    return null;
+  const socket = ids[0];
+  const urls = journal.openTransportUrls();
+  if (urls.length !== 1 || new URL(urls[0]).pathname !== '/ws/multi') return null;
+  const frames = journal
+    .matchingFrames({ tableId: state.tableId, since: state.armedAt })
+    .filter((f) => f.socketId === socket && f.at >= state.armedAt);
+  const sent = frames
+    .map((f) => f.direction === 'sent' && f.message.type === 'SUBSCRIBE')
+    .lastIndexOf(true);
+  if (sent < 0) return null;
+  const ack = frames.findIndex(
+    (f, i) => i > sent && f.direction === 'received' && f.message.type === 'SUBSCRIBED'
+  );
+  if (ack < 0) return null;
+  const initial = frames.find(
+    (f, i) => i > ack && f.direction === 'received' && f.message.type === 'SNAPSHOT'
+  );
+  if (!initial) return null;
+  await verify();
+  const health = await identity();
+  const armedAt = Date.now();
+  const current = journal.transportIdsOpenAt(armedAt);
+  if (
+    current.length !== 1 ||
+    current[0] !== socket ||
+    health.instanceId !== state.before.instanceId ||
+    !spectatorMayChooseAgain(health, state.before.releaseSha) ||
+    health.maintenance?.phase !== 'idle'
+  )
+    return null;
+  return { initial, armedAt };
 }

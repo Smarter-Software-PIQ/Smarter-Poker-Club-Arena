@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/opponentKnowledge/OpponentKnowledge.ts",
+  "rules": {
+    "OPPONENT_KNOWLEDGE_PEOPLE_PRIORS": "a published solver width, realization or break-even reference, or a design width built on one: people-anchored baseline shrinkage priors for postflop polarity/check-raise statistics and Omaha tournament shared-read statistics when explicit prior is omitted and n === 0 (inactive at tier === 'prior')"
+  }
+}

@@ -22,21 +22,28 @@
  * quarter of the horse's stack, or the call would leave the horse all in.
  * A token call getting better than 5.7:1 (required equity under 15%) is left
  * to the brain, so a horse with three chips behind never folds a flush to a
- * shove for two of them. Hi-lo and multi-board pots are out of scope: half a
- * pot or one board of three is a different question.
+ * shove for two of them. That price is the price of the call the horse can
+ * make (pairedBoardCallablePrice), never of the whole bet faced. Hi-lo and
+ * multi-board pots are out of scope: half a pot or one board of three is a
+ * different question.
  */
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
-import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
+import { tokenCallIsATokenOfPotAndStack } from './HorseTokenCallPrice.js';
+import { omahaDrawQuality, omahaRiverBeatProbability, scoreOmahaHiPartial } from './HorseEval.js';
 import {
   omahaStrategyGameInScope,
   omahaStrategyConstant,
   omahaStrategyHoleCount,
 } from './HorseOmahaStrategyGame.js';
+import { plo6SharedLifetimeHudFrameNow as plo6WidthHudFrameNow } from './HorsePlo6SharedAggressorWidth.js';
+import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 
 export const PLO_PAIRED_BOARD_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5', 'plo6']);
 const FULL_HOUSE = 7;
 const COMMIT_STACK_SHARE = 0.25;
 const TOKEN_CALL_REQUIRED_EQUITY = 0.15;
+const TOURNEY_PAIRED_COMMIT_MIN_RATIO = 0.55;
+const TOURNEY_PAIRED_COMMIT_EQ_MARGIN = 0.06;
 
 export interface PairedBoardFoldInput {
   gameVariant: string | undefined;
@@ -48,22 +55,18 @@ export interface PairedBoardFoldInput {
   currentBet: number;
   toCall?: number;
   pot: number;
+  equity?: number;
+  hudActive?: boolean;
   v86MultiStreetUnblocked?: boolean;
-  /**
-   * omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off; only `true` turns it on): the token-call line
-   * (required equity under 15% is left to the brain) reads the call the Horse can make and the pot that call can
-   * win (pairedBoardCallablePrice), not the whole bet faced. Absent or false: exactly as before.
-   */
-  priceTheCallTheHorseCanMake?: boolean;
 }
 
 /**
- * THE PRICE OF THE CALL THE HORSE CAN MAKE (omahaPairedBoardFoldPricesTheCallTheHorseCanMake, 2026-12-25, PLO lead-26
- * worker hupair31; docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md).
+ * THE PRICE OF THE CALL THE HORSE CAN MAKE (hupair31, 2026-12-25, as a default-off option; the rule's own reading since
+ * 2026-12-28, hetiny3; docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md).
  *
  * A Horse with 1.7 big blinds facing a bet of 15 can put in 1.7, and can win only the part of the pot those 1.7 match.
- * The fold below read its price on the whole bet faced (15 over pot + 15), so a call offered at 7% read as 23% and the
- * rule's own under-15% line never saw a short stack. This is that price on the chips that can go in: call = the bet
+ * The fold below used to read its price on the whole bet faced (15 over pot + 15), so a call offered at 7% read as 23%
+ * and the rule's own under-15% line never saw a short stack. This is that price on the chips that can go in: call = the bet
  * faced capped at the Horse's stack; pot = the pot less the part of every other live bet the Horse's call cannot match.
  * When the bet faced is within the stack it is exactly toCall / (pot + toCall). Pure arithmetic on public chip counts:
  * no card, no identity, no random draw.
@@ -92,6 +95,78 @@ export function boardIsPaired(board: Card[]): boolean {
   return new Set(board.map((c) => c.rank)).size < board.length;
 }
 
+/**
+ * Reconstructs Hero's whole-hand chips invested (`priorStreets + hero.bet`) when `hero.totalInvested`
+ * is `0` or missing/current-street-only, reading public `actionHistory` and `hero.bet` only.
+ */
+export function reconstructWholeHandHeroInvested(
+  hero: Pick<SeatPlayer, 'user_id' | 'bet' | 'totalInvested'>,
+  heroSeat?: number,
+  actionHistory?: readonly ActionRecord[],
+  stage?: string,
+  boardLength = 0
+): number {
+  const heroBet = Number.isFinite(hero.bet) ? Math.max(0, hero.bet || 0) : 0;
+  const rawTotal = Number.isFinite(hero.totalInvested)
+    ? Math.max(0, hero.totalInvested as number)
+    : 0;
+  if (rawTotal > heroBet + 0.005) return rawTotal;
+  if (!Array.isArray(actionHistory) || actionHistory.length === 0) {
+    return Math.max(rawTotal, heroBet);
+  }
+
+  const normStage = String(stage ?? '').toLowerCase();
+  const curStreet =
+    normStage === 'preflop' || normStage === 'flop' || normStage === 'turn' || normStage === 'river'
+      ? normStage
+      : boardLength >= 5
+        ? 'river'
+        : boardLength === 4
+          ? 'turn'
+          : boardLength === 3
+            ? 'flop'
+            : 'preflop';
+
+  const streetOrder = ['preflop', 'flop', 'turn', 'river'] as const;
+  const curIdx = streetOrder.indexOf(curStreet);
+  let priorInvested = 0;
+
+  for (let sIdx = 0; sIdx < curIdx; sIdx++) {
+    const st = streetOrder[sIdx]!;
+    let streetWagerTotal = 0;
+    let streetDead = 0;
+    for (const a of actionHistory) {
+      if (String(a.stage).toLowerCase() !== st) continue;
+      const matchesHero =
+        (typeof a.userId === 'string' && a.userId.length > 0 && a.userId === hero.user_id) ||
+        (typeof heroSeat === 'number' && a.seat === heroSeat);
+      if (!matchesHero) continue;
+      const amt = Number.isFinite(a.amount) ? Math.max(0, a.amount) : 0;
+      if (!(amt > 0)) continue;
+      const act = String(a.action);
+      if (act === 'ante') {
+        streetDead += amt;
+      } else if (act === 'call') {
+        streetWagerTotal += amt;
+      } else if (
+        act === 'bet' ||
+        act === 'raise' ||
+        act === 'all_in' ||
+        act === 'post' ||
+        act === 'sb' ||
+        act === 'bb' ||
+        act === 'blind' ||
+        act === 'straddle'
+      ) {
+        streetWagerTotal = Math.max(streetWagerTotal, amt);
+      }
+    }
+    priorInvested += streetWagerTotal + streetDead;
+  }
+
+  return Math.max(rawTotal, priorInvested + heroBet);
+}
+
 /** True when the horse must fold rather than call or raise this bet. */
 export function ploPairedBoardMustFold(i: PairedBoardFoldInput): boolean {
   const variant = String(i.gameVariant ?? '').toLowerCase();
@@ -117,11 +192,30 @@ export function ploPairedBoardMustFold(i: PairedBoardFoldInput): boolean {
   if (!(category > 0) || category >= FULL_HOUSE) return false;
 
   const pot = Number.isFinite(i.pot) ? Math.max(0, i.pot) : 0;
-  const requiredEquity =
-    i.priceTheCallTheHorseCanMake === true
-      ? pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot }).price
-      : toCall / (pot + toCall || 1);
+  const requiredEquity = toCall / (pot + toCall || 1);
   if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;
+  // The same line on the call the Horse can make (2026-12-28): a bet larger than its stack is not the price it pays.
+  // Within the stack the two prices are one number, so this only ever reads an all-in call (the one token line,
+  // HorseTokenCallPrice). Every test below keeps reading the whole bet faced, as before.
+  const callable = pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot });
+  if (tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)) return false;
+  const plo6HudActive =
+    i.hudActive === true ||
+    (i.hudActive !== false &&
+      (plo6SharedLifetimeHudFrameNow() || plo6WidthHudFrameNow() || isW4cOptionActive()));
+  if (
+    plo6HudActive &&
+    variant === 'plo6' &&
+    hole.length === 6 &&
+    category >= 4 &&
+    callable.price <= TOKEN_CALL_REQUIRED_EQUITY + 1e-9
+  ) {
+    const eq6 =
+      typeof i.equity === 'number' && Number.isFinite(i.equity)
+        ? i.equity
+        : deterministicPairedBoardHeroEquity(hole, i.board);
+    if (eq6 >= 3 * callable.price) return false;
+  }
 
   const bettorAllIn = i.players.some(
     (p) =>
@@ -184,6 +278,10 @@ export interface PairedBoardFoldPriceInput {
    * share of the call) to be within its bar. 0 or absent: cash, unchanged.
    */
   icmRisk?: number;
+  icmRequiredEquity?: number;
+  equity?: number;
+  tournament?: boolean;
+  hudActive?: boolean;
   stage?: string;
   heroSeat?: number;
   actionHistory?: readonly ActionRecord[];
@@ -273,36 +371,62 @@ export function ploPairedBoardCallPrice(i: PairedBoardFoldPriceInput): number | 
 /** True when the paired-board fold stands aside for the price (the caller checks the fold itself, cash and the option). */
 export function ploPairedBoardFoldRespectsPrice(i: PairedBoardFoldPriceInput): boolean {
   try {
-    if (!omahaStrategyGameInScope(PAIRED_FOLD_RESPECTED_VARIANTS, i)) return false;
-    const price0 = ploPairedBoardCallPrice(i);
-    if (price0 === null) return false;
+    const variant = String(i.gameVariant ?? '').toLowerCase();
+    const hudActive =
+      i.hudActive === true ||
+      (i.hudActive !== false &&
+        (isW4cOptionActive() || plo6SharedLifetimeHudFrameNow() || plo6WidthHudFrameNow()));
     const risk =
       Number.isFinite(i.icmRisk) && (i.icmRisk as number) > 0 ? (i.icmRisk as number) : 0;
+    const isTourney =
+      i.tournament === true ||
+      risk > 0 ||
+      (Number.isFinite(i.icmRequiredEquity) && (i.icmRequiredEquity as number) > 0);
+    const tourneyParityScope = hudActive && isTourney && PLO_PAIRED_BOARD_VARIANTS.has(variant);
+
+    if (!omahaStrategyGameInScope(PAIRED_FOLD_RESPECTED_VARIANTS, i) && !tourneyParityScope) {
+      return false;
+    }
+
     const heroStack = Number.isFinite(i.hero.stack) ? Math.max(0, i.hero.stack) : 0;
     const owed = Number.isFinite(i.toCall)
       ? Math.max(0, i.toCall as number)
       : Math.max(0, (i.currentBet || 0) - (i.hero.bet || 0));
     const callChips = Math.min(owed, heroStack);
-    const price =
-      price0 +
-      (risk > 0 && heroStack > 0 ? risk * Math.sqrt(Math.min(1, callChips / heroStack)) : 0);
-    if (price > omahaStrategyConstant('pairedFoldRespectedMaxPrice', i) + 1e-9) return false;
+    if (!(callChips > 0.005)) return false;
+
+    const callable = pairedBoardCallablePrice({
+      hero: i.hero,
+      players: i.players,
+      toCall: owed,
+      pot: i.pot,
+    });
+    const price0 = tourneyParityScope ? callable.price : ploPairedBoardCallPrice(i);
+    if (price0 === null) return false;
+
     const hole = i.hero.cards;
     if (!Array.isArray(hole) || hole.length < 4) return false;
     if (isPairedRiverDonkIntoTurnAggressor(i)) return false;
+
+    const invested = hudActive
+      ? reconstructWholeHandHeroInvested(
+          i.hero,
+          i.heroSeat,
+          i.actionHistory,
+          i.stage,
+          i.board.length
+        )
+      : Number.isFinite(i.hero.totalInvested)
+        ? Math.max(0, i.hero.totalInvested as number)
+        : 0;
+    const wholeHandDenom = hudActive ? Math.max(heroStack, invested + heroStack) : heroStack;
+    const price =
+      price0 +
+      (risk > 0 && wholeHandDenom > 0
+        ? risk * Math.sqrt(Math.min(1, callChips / wholeHandDenom))
+        : 0);
+
     const category = Math.floor(scoreOmahaHiPartial(hole, i.board) / 0x100000);
-    if (category >= STRAIGHT) return true;
-    // PLO6 (reached only with omahaStrategyInPlo6 on; PLO6 lane SPEC-A 3.15,
-    // adapt): arm (a) only. The committed-stack arm below would call off a
-    // stack on a paired board with two pair or trips, the call the owner's
-    // PLO6 ruling names; in six-card games it needs a straight or better
-    // too, which is arm (a).
-    if (omahaStrategyHoleCount(i) === 6) return false;
-    const stack = Number.isFinite(i.hero.stack) ? Math.max(0, i.hero.stack) : 0;
-    const toCall = Number.isFinite(i.toCall)
-      ? Math.max(0, i.toCall as number)
-      : Math.max(0, (i.currentBet || 0) - (i.hero.bet || 0));
-    const call = Math.min(toCall, stack);
     const bettorAllIn = i.players.some(
       (p) =>
         p.user_id !== i.hero.user_id &&
@@ -310,12 +434,39 @@ export function ploPairedBoardFoldRespectsPrice(i: PairedBoardFoldPriceInput): b
         p.is_all_in &&
         (p.bet || 0) > (i.hero.bet || 0)
     );
-    if (!(call >= stack - 0.005 || bettorAllIn)) return false;
-    const invested = Number.isFinite(i.hero.totalInvested)
-      ? Math.max(0, i.hero.totalInvested as number)
-      : 0;
+
+    if (tourneyParityScope) {
+      if (callable.price <= PAIRED_FOLD_RESPECTED_MAX_PRICE + 1e-9 && category >= STRAIGHT) {
+        return true;
+      }
+      const closingOrCheap =
+        callChips >= heroStack - 0.005 ||
+        bettorAllIn ||
+        callable.price <= PAIRED_FOLD_RESPECTED_MAX_PRICE + 1e-9;
+      const investedRatio = invested / Math.max(1e-9, invested + callChips);
+      if (closingOrCheap && investedRatio >= TOURNEY_PAIRED_COMMIT_MIN_RATIO - 1e-9) {
+        const reqEq =
+          typeof i.icmRequiredEquity === 'number' && Number.isFinite(i.icmRequiredEquity)
+            ? Math.max(callable.price, i.icmRequiredEquity)
+            : price;
+        const heroEq =
+          typeof i.equity === 'number' && Number.isFinite(i.equity)
+            ? i.equity
+            : deterministicPairedBoardHeroEquity(hole, i.board);
+        if (heroEq >= reqEq + TOURNEY_PAIRED_COMMIT_EQ_MARGIN - 1e-9) {
+          return true;
+        }
+      }
+    }
+
+    if (price > omahaStrategyConstant('pairedFoldRespectedMaxPrice', i) + 1e-9) return false;
+    if (category >= STRAIGHT) return true;
+    // PLO6 (reached only with omahaStrategyInPlo6 on; PLO6 lane SPEC-A 3.15,
+    // adapt): arm (a) only in cash.
+    if (omahaStrategyHoleCount(i) === 6) return false;
+    if (!(callChips >= heroStack - 0.005 || bettorAllIn)) return false;
     return (
-      invested / (invested + call) >=
+      invested / (invested + callChips) >=
       omahaStrategyConstant('pairedFoldRespectedInvestedShare', i) - 1e-9
     );
   } catch {
@@ -385,4 +536,112 @@ export function ploPairedBoardRiverMustCheck(i: PairedBoardRiverCheckInput): boo
     }
   }
   return lastAggressor === i.hero.user_id && calledAfter;
+}
+
+const PLO6_DECK_RANKS: ReadonlyArray<Card['rank']> = [
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  'T',
+  'J',
+  'Q',
+  'K',
+  'A',
+];
+const PLO6_DECK_SUITS: ReadonlyArray<Card['suit']> = ['clubs', 'diamonds', 'hearts', 'spades'];
+
+/**
+ * Deterministic card-seeded PLO4 / PLO5 / PLO6 heads-up equity estimate used for
+ * paired-board commitment and tiny-price guards when precomputed `equity` was not
+ * supplied by the caller. Pure function of `(hole, board)`; never touches `fastRandom()`.
+ */
+export function deterministicPairedBoardHeroEquity(hole: Card[], board: Card[]): number {
+  const holeCount = hole.length;
+  if (holeCount < 4 || holeCount > 6 || board.length < 3 || board.length > 5) return 0;
+  if (board.length === 5) {
+    const beaten = omahaRiverBeatProbability(hole, board, holeCount);
+    return beaten === null ? 0 : Math.max(0, Math.min(1, 1 - beaten));
+  }
+  const used = new Set<string>();
+  let seed = 2166136261 >>> 0;
+  for (const c of [...hole, ...board]) {
+    const key = `${c.rank}:${c.suit}`;
+    used.add(key);
+    for (let k = 0; k < key.length; k++) {
+      seed ^= key.charCodeAt(k);
+      seed = Math.imul(seed, 16777619) >>> 0;
+    }
+  }
+  const unseen: Card[] = [];
+  for (const r of PLO6_DECK_RANKS) {
+    for (const s of PLO6_DECK_SUITS) {
+      if (!used.has(`${r}:${s}`)) unseen.push({ rank: r, suit: s });
+    }
+  }
+  const boardNeed = 5 - board.length;
+  const totalNeed = boardNeed + holeCount;
+  if (unseen.length < totalNeed) return 0;
+
+  const nextUint = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+
+  const pool = unseen.slice();
+  const samples = 160;
+  let scoreSum = 0;
+  for (let s = 0; s < samples; s++) {
+    for (let j = 0; j < totalNeed; j++) {
+      const pick = j + (nextUint() % (pool.length - j));
+      const tmp = pool[j]!;
+      pool[j] = pool[pick]!;
+      pool[pick] = tmp;
+    }
+    const fullBoard =
+      boardNeed === 2
+        ? [board[0]!, board[1]!, board[2]!, pool[0]!, pool[1]!]
+        : [board[0]!, board[1]!, board[2]!, board[3]!, pool[0]!];
+    const oppHole = pool.slice(boardNeed, totalNeed);
+    const heroScore = scoreOmahaHiPartial(hole, fullBoard);
+    const oppScore = scoreOmahaHiPartial(oppHole, fullBoard);
+    if (heroScore > oppScore) scoreSum += 1;
+    else if (heroScore === oppScore) scoreSum += 0.5;
+  }
+  return scoreSum / samples;
+}
+
+let plo6SharedLifetimeHudFrame = false;
+let plo6SharedLifetimeHudFrameMode: 'cash' | 'tournament' = 'cash';
+
+/** True while a decision frame with `opts.omahaOpponentLifetimeHud === true` is executing. */
+export function plo6SharedLifetimeHudFrameNow(): boolean {
+  return plo6SharedLifetimeHudFrame;
+}
+
+/** Active game mode (`'cash'` or `'tournament'`) of the current PLO6 shared-HUD frame. */
+export function plo6SharedLifetimeHudFrameModeNow(): 'cash' | 'tournament' {
+  return plo6SharedLifetimeHudFrameMode;
+}
+
+/** Runs `fn` with the six-card PLO6 `omahaOpponentLifetimeHud` frame active, restoring the prior frame in `finally`. */
+export function withPlo6SharedLifetimeHudFrame<T>(
+  active: boolean,
+  fn: () => T,
+  mode: 'cash' | 'tournament' = 'cash'
+): T {
+  const prev = plo6SharedLifetimeHudFrame;
+  const prevMode = plo6SharedLifetimeHudFrameMode;
+  plo6SharedLifetimeHudFrame = active;
+  plo6SharedLifetimeHudFrameMode = active ? mode : 'cash';
+  try {
+    return fn();
+  } finally {
+    plo6SharedLifetimeHudFrame = prev;
+    plo6SharedLifetimeHudFrameMode = prevMode;
+  }
 }

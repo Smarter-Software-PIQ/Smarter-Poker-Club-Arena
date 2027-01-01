@@ -10,7 +10,7 @@
  * faint "Finished 61st" beside a stack of "0 / 0 BB", and the champion - whose
  * status is `winner`, which isPlayerOut does not count - as "Not Seated Yet".
  */
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -111,9 +111,9 @@ describe('Rewards says which player won which prize', () => {
   it('names every paid place and prints what was actually paid', () => {
     const { container } = render(<RewardsTab {...props(FINISHED, [50, 30, 20])} />);
     expect(ladder(container)).toEqual([
-      ['1st', 'player1', '500'],
+      ['1st', 'player1', '500.00'],
       ['2nd', 'player2', '299.98'],
-      ['3rd', 'player3', '200'],
+      ['3rd', 'player3', '200.00'],
     ]);
   });
 
@@ -164,11 +164,28 @@ describe('Rewards includes all received bounties', () => {
       const { container, rerender } = render(<RewardsTab {...props(field, [60, 40], flags)} />);
       const rows = [...container.querySelectorAll('.rw-payouts .rw-row')];
       expect(rows).toHaveLength(4);
-      expect(rows[0].textContent).toContain('Place Prize 500Bounties 75.25Total 575.25');
-      expect(rows[1].textContent).toContain('Place Prize 300Bounties 0Total 300');
-      expect(rows[2].textContent).toContain('4thplayer3Bounties 25Total 25');
-      expect(rows[3].textContent).toContain('In Playplayer4Bounties 40Total 40');
+      expect(rows[0].textContent).toContain('Place Prize 500.00Bounties 75.25Total 575.25');
+      expect(rows[1].textContent).toContain('Place Prize 300.00Bounties 0.00Total 300.00');
+      expect(rows[2].textContent).toContain('4thplayer3Bounties 25.00Total 25.00');
+      expect(rows[3].textContent).toContain('In Playplayer4Bounties 40.00Total 40.00');
       expect(container.querySelector('.rw-payouts')?.textContent).not.toContain('player5');
+      expect(container.querySelector('.rw-bounty ~ .rw-payouts')).toBeTruthy();
+      for (const row of rows)
+        expect(row.querySelector('img.tl-avatar')?.getAttribute('src')).toBeTruthy();
+      const search = container.querySelector('.rw-payouts input[type="search"]')!;
+      for (const term of ['PLAYER2', ' player4 ']) {
+        fireEvent.change(search, { target: { value: term } });
+        const matches = container.querySelectorAll('.rw-payouts .rw-row');
+        expect(matches).toHaveLength(1);
+        expect(matches[0].textContent).toContain(term.trim().toLowerCase());
+      }
+      fireEvent.change(search, { target: { value: '4th' } });
+      expect(container.querySelector('.rw-payouts .rw-row')?.textContent).toContain('player3');
+      fireEvent.change(search, { target: { value: 'player5' } });
+      expect(container.querySelector('.rw-payouts .rw-row')).toBeNull();
+      expect(container.querySelector('.rw-payouts')?.textContent).toContain('No Matching Payouts');
+      fireEvent.click(container.querySelector('.rw-payouts [aria-label="Clear Search"]')!);
+      expect(container.querySelectorAll('.rw-payouts .rw-row')).toHaveLength(4);
       rerender(
         <RewardsTab
           {...props(
@@ -178,7 +195,9 @@ describe('Rewards includes all received bounties', () => {
           )}
         />
       );
-      expect(container.querySelector('.rw-payouts')?.textContent).toContain('Bounties 65Total 65');
+      expect(container.querySelector('.rw-payouts')?.textContent).toContain(
+        'Bounties 65.00Total 65.00'
+      );
     }
   );
 
@@ -189,7 +208,7 @@ describe('Rewards includes all received bounties', () => {
     ];
     const { container } = render(<RewardsTab {...props(field, [100], { is_pko: true })} />);
     const panel = container.querySelector('.rw-payouts')!;
-    expect(panel.textContent).toContain('Place Prize 0Bounties 10Total 10');
+    expect(panel.textContent).toContain('Place Prize 0.00Bounties 10.00Total 10.00');
     expect(panel.textContent).not.toContain('player2');
     expect(panel.textContent).not.toContain('999');
   });
@@ -210,7 +229,7 @@ describe('Ranking says what position each player busted in', () => {
       </MemoryRouter>
     );
     const [first] = rows(container);
-    expect(first).toEqual({ name: 'player1', sub: 'Winner', nums: '500Won' });
+    expect(first).toEqual({ name: 'player1', sub: 'Winner', nums: '500.00Won' });
   });
 
   it('a busted player reads Busted Nth, with what they won or nothing at all', () => {

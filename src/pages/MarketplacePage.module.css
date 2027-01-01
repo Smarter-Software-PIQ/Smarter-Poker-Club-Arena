@@ -351,6 +351,9 @@
   border-radius: 3px;
   color: var(--market-copy);
   background-color: rgba(9, 14, 19, 0.92);
+  box-shadow:
+    inset 0 4px 12px rgb(0 0 0 / 60%),
+    0 1px rgb(184 199 209 / 22%);
   font-size: 16px;
   outline: none;
 }
@@ -1147,7 +1150,7 @@
     sans-serif;
 }
 .planCardFeatured .planPrice {
-  color: #f1d58f;
+  color: #f4f8ff;
 }
 .planPeriod,
 .pkgLabel {
@@ -1616,7 +1619,7 @@
 }
 
 :global([data-theme='light']) .planCardFeatured .planPrice {
-  color: #73520b;
+  color: #0c2635;
 }
 
 :global([data-theme='light']) .grantBadge,
@@ -1950,15 +1953,18 @@
   border: 0;
   border-radius: 0;
   color: #dceaf1;
-  background: #03131d;
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
     stretch;
-  box-shadow: none;
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
   text-shadow: 0 2px 3px #000;
 }
 
 .vipPill {
-  color: #e4c575;
+  color: #bfe8fb;
 }
 
 .tabNav {
@@ -1967,14 +1973,14 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  background: #050d17;
+  box-shadow: 0 6px 10px rgb(0 0 0 / 55%);
   backdrop-filter: none;
 }
 
 .tab {
   min-width: 128px;
-  min-height: 0;
+  min-height: 44px;
   aspect-ratio: 348 / 114;
   flex: 1 0 128px;
   padding: 5px 12px;
@@ -2046,24 +2052,10 @@
   border-radius: 10px;
   outline: 2px solid #a3b2be;
   outline-offset: -2px;
-}
-
-/* The pseudo-element's ancestor is the chassis, so cqw measures that actual
-   card content box, not the store column. Add its declared inline padding
-   to recover the painted width. Native caps are 143/900 and 139/900 of that width;
-   repeating rails paint only BETWEEN them, never behind their alpha margins. */
-.itemCard::before,
-.modal::before,
-.planCard::before,
-.pkgCard::before,
-.createForm::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: calc((100cqw + 2 * var(--chassis-inline-padding)) * 143 / 900) 0
-    calc((100cqw + 2 * var(--chassis-inline-padding)) * 139 / 900);
-  background: #03132c;
-  pointer-events: none;
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
 }
 
 .storeIntro,
@@ -2090,6 +2082,7 @@
 .itemImageArea {
   border: 0;
   background: transparent;
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 50%));
 }
 
 .itemImageArea::after {
@@ -2098,6 +2091,9 @@
 
 .itemArtUnavailable {
   background: #06172c;
+  box-shadow:
+    inset 0 8px 20px rgb(0 0 0 / 58%),
+    inset 0 -3px 8px rgb(116 223 255 / 16%);
 }
 
 .itemArtUnavailableFrame {
@@ -2145,7 +2141,7 @@
 .stockTag,
 .vipStatusBadge,
 .entitlementChip {
-  color: #e4c575;
+  color: #bfe8fb;
 }
 
 .itemBody {
@@ -2190,14 +2186,17 @@
 
 .planCardFeatured,
 .pkgCardPopular {
-  box-shadow: none;
+  box-shadow:
+    inset 0 6px 24px rgb(54 185 255 / 35%),
+    inset 0 -14px 24px #03132c,
+    0 0 12px rgb(54 185 255 / 25%);
 }
 
 .pkgRibbon,
 .pkgBonus {
   margin-top: 0;
   padding: 0;
-  color: #e4c575;
+  color: #bfe8fb;
   background: transparent;
   text-shadow: 0 2px 3px #000;
 }
@@ -2223,6 +2222,12 @@
 .adminRow,
 .editForm,
 .statCard {
+  background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%);
   padding: clamp(22px, 6%, 42px) clamp(20px, 6%, 40px);
 }
 
@@ -2288,13 +2293,15 @@
    shared popup's second frame, opaque header or generic button backgrounds. */
 .modalOverlay .modal.modal[role='dialog'] {
   border: 0 !important;
-  border-radius: 0 !important;
   background-color: transparent !important;
   background-image: linear-gradient(145deg, #0c2b4d, #03132c 68%) !important;
-  border-radius: 10px;
+  border-radius: 10px !important;
   outline: 2px solid #a3b2be;
   outline-offset: -2px;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 4px 12px rgb(116 223 255 / 20%),
+    inset 0 -14px 22px rgb(0 0 0 / 55%),
+    0 4px 12px rgb(0 0 0 / 48%) !important;
   --purchase-sheet-width: min(520px, 100vw);
   padding-top: calc(var(--purchase-sheet-width) * 143 / 900 + 12px);
   padding-bottom: calc(var(--purchase-sheet-width) * 139 / 900 + 12px);
@@ -2326,9 +2333,7 @@
   --rewards-control-image: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 
-/* The approved plate remains unchanged. Its opaque exterior is clipped on
-   a paint-only layer; labels, focus outlines and native hit areas stay whole.
-   Coordinates follow the outer chrome of the 348 x 114 source raster. */
+/* Round the paint itself so the silver corners follow the glass. */
 .categoryBtn,
 .categoryBtnActive,
 .btnPrimary,
@@ -2396,7 +2401,11 @@
   pointer-events: none;
   background: var(--rewards-control-image) center / 100% 100% no-repeat;
   clip-path: inset(0 round 8px);
-  box-shadow: inset 0 0 0 2px #a3b2be;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #a3b2be,
+    inset 0 5px 8px rgb(255 255 255 / 23%),
+    inset 0 -7px 12px rgb(0 0 0 / 52%);
 }
 
 /* Retain the established anchored placement; only the paint clips. */
@@ -2413,7 +2422,7 @@
    and the "Most Popular" label sat on the chrome. Every zone below is measured
    in master pixels of the card's own painted width W. W is the content box
    (100cqw, this card is the container) plus its inline padding on both sides,
-   the same recovery the rail pseudo-element above uses. */
+   keeping the established VIP art placement. */
 .planCard {
   --plan-w: calc(100cqw + 2 * var(--chassis-inline-padding));
   padding-block: 0;
@@ -2450,7 +2459,7 @@
   justify-content: flex-start;
   white-space: nowrap;
   font-size: calc(var(--plan-w) * 24 / 900);
-  color: #ffd700;
+  color: #bfe8fb;
 }
 
 /* Every printed line is centred in the glass, over the centred plates. */
@@ -2466,7 +2475,7 @@
   text-align: center;
 }
 
-/* "Cancel Anytime." is its own line, so the offer never breaks mid-phrase. */
+/* The cancellation terms are their own line, so the offer never breaks mid-phrase. */
 .planOfferTerms {
   display: block;
   color: #9aa5b3;

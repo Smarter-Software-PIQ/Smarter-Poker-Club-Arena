@@ -39,13 +39,35 @@ vi.mock('../src/components/console/SpadeConsole', () => ({
 
 import DriftGatePanel from '../src/pages/DriftGatePanel';
 
+const runTime = new Date().toISOString();
 const panel = {
   gate: {
-    run_at: new Date().toISOString(),
+    run_at: runTime,
     pass: true,
     window_hours: 24,
     failing: null,
-    result: {},
+    result: {
+      pass: true,
+      window_hours: 24,
+      checks: {
+        ledger_chain_clean: { pass: true, breaks: 0, checked: 50000 },
+        zero_suspense_flow: { pass: true, rows: 0, chips: 0 },
+        no_unresolved_unknowns: { pass: true, value: 0 },
+        no_new_criticals_in_window: { pass: true, value: 0 },
+        no_open_critical_incidents: { pass: true, value: 0 },
+        no_unregistered_money_rpcs: { pass: true, value: 0 },
+        zero_ledger_write_failures: { pass: true, value: 0 },
+        play_chip_conservation_clean: { pass: true, alerts_in_window: 0 },
+        all_structural_guards_present: { pass: true, missing: 0 },
+        zero_blocked_tournament_mints: { pass: true, value: 0 },
+        last_supply_snapshot_explained: {
+          pass: true,
+          taken_at: runTime,
+          unexplained: 0,
+        },
+        no_failed_or_stuck_settlements: { pass: true, stuck: 0, failed: 0 },
+      },
+    },
   },
   supply_series: [
     {
@@ -56,8 +78,8 @@ const panel = {
       leaderboard_liability: null,
     },
     {
-      taken_at: '2026-10-05T12:00:00Z',
-      unexplained: 1250,
+      taken_at: runTime,
+      unexplained: 0,
       total: 1250,
       cert_wallets: null,
       leaderboard_liability: null,
@@ -65,10 +87,25 @@ const panel = {
   ],
   diamond_series: [
     { taken_at: '2026-10-05T11:00:00Z', unexplained: 0, total: 0 },
-    { taken_at: '2026-10-05T12:00:00Z', unexplained: 0, total: 0 },
+    { taken_at: runTime, unexplained: 0, total: 0 },
   ],
+  fee_audit: {
+    checked_at: runTime,
+    counts: {
+      I1_drop_under_3_dealt: 0,
+      I2_drop_on_ineligible_variant: 0,
+      I3_deductions_exceed_pot: 0,
+      I4_eligible_flop_no_drop: 0,
+      I5_drop_not_banked_to_pool: 0,
+      I6_ledger_not_reconciled: 0,
+      I7_raked_hand_never_banked: 0,
+      I8_rake_banked_late: 0,
+      I9_rake_owed_by_a_pending_envelope: 0,
+    },
+  },
+  overdue_criticals: 0,
   open_counts: null,
-  generated_at: '2026-10-05T12:00:00Z',
+  generated_at: runTime,
 };
 
 beforeEach(() => {
@@ -80,7 +117,82 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const criticals = (evidence: Record<string, unknown>) => ({
+  ...panel,
+  gate: {
+    ...panel.gate,
+    pass: false,
+    failing: ['no_new_criticals_in_window'],
+    result: {
+      ...panel.gate.result,
+      pass: false,
+      checks: { ...panel.gate.result.checks, no_new_criticals_in_window: evidence },
+    },
+  },
+});
+
 describe('Drift Gate painted console', () => {
+  it('names proven false alarms beside the criticals and stays red', async () => {
+    mocks.gatePanel.mockResolvedValue(criticals({ pass: false, value: 10, proven_false: 6 }));
+    render(<DriftGatePanel />);
+    const label = await screen.findByText('Critical Incidents In Window (6 Proven False Alarms)');
+    expect(label.closest('li')).toHaveTextContent('10 · Fail');
+    expect(screen.getByText('Red')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['no count', { pass: false, value: 10 }],
+    ['more false alarms than criticals', { pass: false, value: 1, proven_false: 6 }],
+    ['a count that is not a number', { pass: false, value: 10, proven_false: '6' }],
+  ])('claims no false alarm from %s', async (_name, evidence) => {
+    mocks.gatePanel.mockResolvedValue(criticals(evidence));
+    render(<DriftGatePanel />);
+    expect(await screen.findByText('Critical Incidents In Window')).toBeInTheDocument();
+    expect(screen.queryByText(/Proven False/)).toBeNull();
+    expect(screen.getByText('Red')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['missing checks', { gate: { ...panel.gate, result: {} } }, 'Unverified'],
+    ['partial audit', { fee_audit: { ...panel.fee_audit, counts: {} } }, 'Unverified'],
+    ['pending audit', { fee_audit: null }, 'Unverified'],
+    [
+      'stale audit',
+      { fee_audit: { ...panel.fee_audit, checked_at: '2000-01-01T00:00:00Z' } },
+      'Unverified',
+    ],
+    [
+      'overdue obligations',
+      {
+        fee_audit: {
+          ...panel.fee_audit,
+          counts: { ...panel.fee_audit.counts, I9_rake_owed_by_a_pending_envelope: 1 },
+        },
+      },
+      'Red',
+    ],
+    ['critical overdue', { overdue_criticals: 1 }, 'Red'],
+    [
+      'supply movement',
+      { supply_series: [{ ...panel.supply_series[1], unexplained: 1250 }] },
+      'Red',
+    ],
+    [
+      'latest unknown',
+      { supply_series: [...panel.supply_series, { ...panel.supply_series[1], unexplained: null }] },
+      'Unverified',
+    ],
+  ] as const)('does not certify %s', async (scenario, change, status) => {
+    mocks.gatePanel.mockResolvedValue({ ...panel, ...change });
+    render(<DriftGatePanel />);
+    await waitFor(() => expect(screen.getByTestId('gate-pill')).toHaveTextContent(status));
+    if (scenario === 'supply movement')
+      expect(screen.getByText('Latest 1,250 Chips')).toBeInTheDocument();
+    if (scenario === 'latest unknown')
+      expect(screen.getByText('No Verified Reading')).toBeInTheDocument();
+    if (scenario === 'pending audit') expect(screen.getByText(/8 Pending/)).toBeInTheDocument();
+  });
+
   it('renders Unavailable, never Green, when a critical incident contradicts a green gate', async () => {
     mocks.gatePanel.mockRejectedValue(new Error('green gate with critical incidents'));
 
@@ -119,7 +231,7 @@ describe('Drift Gate painted console', () => {
     expect(screen.getByRole('textbox', { name: 'Entity ID' })).toBeInTheDocument();
     expect(screen.getByLabelText('Balance As Of Time')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reconstruct' })).toBeDisabled();
-    expect(screen.getByText('Latest 1,250 Chips')).toBeInTheDocument();
+    expect(screen.getByText('Latest 0 Chips')).toBeInTheDocument();
   });
 
   it('keeps the last verified gate but removes Green after a contradictory refresh rejects', async () => {

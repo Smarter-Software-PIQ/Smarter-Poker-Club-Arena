@@ -30,6 +30,13 @@ import {
   withoutFavoritesBeyondHorizon,
 } from '../components/lobby/tournamentFavoriteOrder';
 import {
+  compareTournamentStartOrder,
+  compareTournamentTieBreak,
+  tournamentStartOrderKey,
+  type TournamentStartOrderKey,
+  type TournamentStartOrderRow,
+} from '../lib/tournamentStartOrder';
+import {
   FAVORITES_SCOPE,
   LOBBY_FAVORITES_CHANGED,
   favoriteKindOf,
@@ -38,6 +45,8 @@ import {
   pendingFavoriteStates,
   toggleLobbyFavorite,
 } from '../components/lobby/lobbyFavorites';
+import { offerStarReminderPrompt, starGetsReminder } from '../components/lobby/starReminder';
+import StarReminderNotice from '../components/lobby/StarReminderNotice';
 import { LOBBY_PREFERENCE_ADOPT, flushLobby } from '../components/lobby/lobbyPreferenceSync';
 import { onResume, readPending } from '../lib/preferenceSync';
 import { PreferenceSaveStatus } from '../components/common/PreferenceSaveStatus';
@@ -47,7 +56,6 @@ import { capture } from '../lib/analytics';
 import { subscribeDiamondJackpot, type DiamondJackpotSnapshot } from '../lib/diamondJackpotFeed';
 import { isNamedReferralId, referralIdFor } from '../lib/referralId';
 import { isDiamondJackpotAdvertTarget } from '../components/bbj/diamondJackpotAdvertDoor';
-import { tournamentEntryWindowOpen } from '../utils/tournamentEntryWindow';
 import {
   getTournamentEntryCapacity,
   isTournamentEntryUnavailable,
@@ -102,6 +110,7 @@ import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useCoalescedRefresh } from '../hooks/useCoalescedRefresh';
 import haptic from '../services/HapticService';
 import ClubPromotionsPill from '../components/lobby/ClubPromotionsPill';
+import LobbyRewardReady from '../components/member-rewards/LobbyRewardReady';
 import GameCreationActions, {
   type GameCreationTarget,
 } from '../components/club/GameCreationActions';
@@ -141,13 +150,12 @@ import {
   type ActivePrivateMatchRow,
 } from '../components/lobby/PrivateMatchTopBar';
 import {
-  closePrivateSeatFirstMatch,
   extractOfferedPrivateTemplates,
   readPrivateSeatFirstLobbyState,
   type PrivateLobbyVisibilityState,
   type PrivateMatchFormat,
 } from '../lib/privateSeatFirstMatch';
-import { privateGameInviteUrl, privateGameRefusalText } from '../lib/privateGameInvite';
+import { privateGameInviteUrl } from '../lib/privateGameInvite';
 import { gameInviteText, shareLink } from '../lib/share';
 import {
   cashEntry,
@@ -221,6 +229,7 @@ import {
 const activeClubHomeTableChannelKeys = new Set<string>();
 let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
@@ -250,6 +259,7 @@ import {
   type LobbyTabKey,
 } from '../components/lobby/lobbyViewPrefs';
 import { LobbyPlayerWalletRow } from '../components/lobby/LobbyPlayerWalletRow';
+import { useDownlineMessage } from '../hooks/useDownlineMessage';
 import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
@@ -312,8 +322,6 @@ const LazyAcademyFirstTwentyLobbyBanner = lazyWithRetry(() =>
     default: m.AcademyFirstTwentyLobbyBanner,
   }))
 );
-
-const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 
 // Shark Club fallback logo — used when DB logo_url is null
 /* Dan 2026-08-20: "replace the old logo image with the new one". v25 was a
@@ -777,26 +785,6 @@ function cashKind(t: { game_variant?: string }): 'HOLDEM' | 'OMAHA' | 'LIMIT' | 
 /* `cashRank` used to sit here - a comparator for a Hold'em/Omaha/Limit/Mixed
    ordering that nothing has called since the ALL view was rebuilt around
    per-section lists. */
-// Dan 2026-12-26: tournaments in late registration lead under locked pins,
-// followed by starting-soon tournaments and upcoming registering tournaments in
-// start-time order; registration-closed running events sit at the bottom.
-// Because production writes status='RUNNING' while late reg is open, derive the
-// live status via tournamentStatus() instead of matching raw strings.
-function tournamentOpenFirst(a: TournamentData, b: TournamentData, now: number): number {
-  const rank = (t: TournamentData) => {
-    const key = tournamentStatus(t as unknown as LobbyTournamentRow, now).key;
-    if (key === 'late_reg') return 0;
-    if (key === 'starting_soon') return 1;
-    if (key === 'registering' || key === 'open') return 2;
-    // A registration-closed running or multi-day bagged event sorts at the bottom.
-    if (key === 'running' || key === 'waitlist' || key === 'full') return 3;
-    return 4;
-  };
-  const r = rank(a) - rank(b);
-  if (r !== 0) return r;
-  return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
-}
-
 /**
  * Dan 2026-08-19: `clubIdOverride` lets the club lobby render OUTSIDE its own
  * route — specifically inside a Club Arena lobby tab after a player leaves a
@@ -1098,6 +1086,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
      the BBJ currently is"). The range the mini pays across this club's
      stakes, from the one feed per club (lib/bbjMiniFeed). */
   const currentUser = useUserStore((state) => state.user);
+  const downlineMessage = useDownlineMessage(club?.id, currentUser?.id);
   const diamondJackpotOwner = `${clubId}:${currentUser?.id ?? ''}:${isAutomaticArena}`;
   const [diamondJackpotRead, setDiamondJackpotRead] = useState<{
     owner: string;
@@ -1111,17 +1100,18 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     setDiamondJackpotRead(snapshot ? { owner: diamondJackpotOwner, snapshot } : null);
   const [lobbyMini, setLobbyMini] = useState<BbjMiniSnapshot | null>(null);
   const [showBBJInfo, setShowBBJInfo] = useState(false);
-  /* LOBBY V2 follow-up (Dan's QA, 2026-08-22): the lobby landed on the MTT
-     tab, a leftover from before All Games was a real tab. A club with no open
-     MTTs therefore opened onto an empty screen blaming "filters" - every
-     single visit. All Games is the landing view of a dense lobby. */
-  const [gameType, setGameType] = useState<GameType>(initialGameType ?? 'ALL');
+  // New visits open tournaments. Deep links and saved tabs still win.
+  const [gameType, setGameType] = useState<GameType>(initialGameType ?? 'MTT');
   const gameTypeRef = useRef(gameType);
   gameTypeRef.current = gameType;
   // Browsing starts with an explicit choice. A requested landing remains a
   // deliberate navigation and opens its own section without another click.
   const [gameSection, setGameSection] = useState<'cash' | 'tournaments' | null>(
-    initialGameType ? (TOURNAMENT_TYPES.includes(initialGameType) ? 'tournaments' : 'cash') : null
+    initialGameType
+      ? TOURNAMENT_TYPES.includes(initialGameType)
+        ? 'tournaments'
+        : 'cash'
+      : 'tournaments'
   );
   /* The landing this MOUNT was opened on. Held here, not re-read from the
      prop: the strip clears the prop as soon as the landing is reported
@@ -2568,7 +2558,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // The landing was a request about the club it was made in.
     if (switchingClubs) landingGameTypeRef.current = undefined;
     if (switchingClubs) linkedGameTypeRef.current = undefined;
-    if (switchingClubs || switchingAccounts) setGameSection(null);
+    if (switchingClubs || switchingAccounts) setGameSection('tournaments');
 
     const saved = loadViewPrefs(resolvedClubId, currentUser?.id);
     setViewPrefs(saved);
@@ -2576,7 +2566,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const applyView = (p: LobbyViewPrefs) => {
       /* A requested landing list outranks the saved tab for this mount only
          (see `initialGameType`); the saved sort and Favorites still apply. */
-      const tab = landingGameTypeRef.current ?? p.tab ?? 'ALL';
+      const tab = landingGameTypeRef.current ?? p.tab ?? 'MTT';
       /* A shared link's own tab outranks both the same way, for this mount
          only (see `linkedGameTypeRef`). Undefined on every other visit. */
       const shown = linkedGameTypeRef.current ?? tab;
@@ -3046,12 +3036,25 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
       // Load club info — smart resolve: clubId may be UUID or integer club_id
       const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
-      const { data: clubData, error: clubError } = await retryFetch(
+      // The message and the settings are for the club's own people and come from
+      // their own door. Asked at the same time whenever the id is already known.
+      const readDetails = (id: string) =>
+        retryFetch(
+          () =>
+            readClubPrivateDetails(id).then(
+              (data) => ({ data, error: null }),
+              (error: unknown) => ({ data: null, error })
+            ),
+          { maxRetries: 4, baseDelayMs: 500, isMountedRef }
+        );
+      const knownClubUUID = resolveClubUUIDSync(clubId);
+      const earlyDetails = knownClubUUID ? readDetails(knownClubUUID) : null;
+      const { data: clubRow, error: clubError } = await retryFetch(
         () =>
           supabase
             .from('clubs')
             .select(
-              'id, club_id, name, slug, description, tagline, lobby_message, avatar_url, logo_url, banner_url, settings, member_count, online_count, owner_id, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next, spins_enabled, created_at, is_union, union_id, opening_checklist_started_at'
+              'id, club_id, name, slug, description, tagline, avatar_url, logo_url, banner_url, member_count, online_count, owner_id, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next, spins_enabled, created_at, is_union, union_id, opening_checklist_started_at'
             )
             .eq(clubCol, clubVal)
             .maybeSingle()
@@ -3060,7 +3063,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       );
 
       if (!getIsMounted()) return;
-      if (clubError || !clubData) {
+      if (clubError || !clubRow) {
         /* reportError only for an ACTUAL error - "no row matched" arrives as
            `clubError === null` and was being reported as a fault every time.
            And the toast only when there is nothing on screen: this same path
@@ -3090,7 +3093,18 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         return;
       }
 
+      const details = await (earlyDetails && knownClubUUID === clubRow.id
+        ? earlyDetails
+        : readDetails(clubRow.id));
       if (getIsMounted && !getIsMounted()) return;
+      // A read that failed is not a club with no message: keep the last answer.
+      if (details?.error) reportError(details.error, 'ClubHomePage.club_details');
+      const known = details?.error ? getClubHomeCache(clubId)?.club : details?.data;
+      const clubData = {
+        ...clubRow,
+        lobby_message: (known?.lobby_message ?? null) as string | null,
+        settings: (known?.settings ?? null) as Record<string, unknown> | null,
+      };
       setClub(clubData);
 
       // Pre-warm the single shared club_members lookup as soon as clubData.id is
@@ -4366,7 +4380,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   });
   const [privateLobbyTick, setPrivateLobbyTick] = useState(0);
   const [createPrivateFormat, setCreatePrivateFormat] = useState<PrivateMatchFormat | null>(null);
-  const [closingPrivateMatchId, setClosingPrivateMatchId] = useState<string | null>(null);
   const privateTournamentIdsKey = useMemo(
     () =>
       tournaments
@@ -4423,14 +4436,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const advValue =
       advType && advSpec ? (advFilters[advType] ?? emptyFilterValue(advSpec)) : undefined;
 
-    const stillEnterable = (t: TournamentData) => {
-      const status = String(t.status).toUpperCase();
-      if (['ANNOUNCED', 'REGISTERING', 'STARTING_SOON'].includes(status)) return true;
-      if (['RUNNING', 'LATE_REG', 'LATE_REGISTRATION'].includes(status))
-        return tournamentEntryWindowOpen(t, Date.now());
-      return false;
-    };
-
     /* Dan 2026-08-24: "WHEN A TOURNAMENT MOVES PAST THE REBUY/ADD-ON PHASE IT
        ENTERS RUNNING, WHERE IT SHOULD STILL DISPLAY AT THE BOTTOM OF THE MTT
        PAGE AS EVENTS THAT ARE RUNNING, WHERE PEOPLE CAN CLICK AND WATCH AND
@@ -4440,11 +4445,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        so a club's biggest event of the night vanished from its own lobby at
        the exact moment it got interesting. Being enterable and being worth
        showing are two different questions: this one decides what is LISTED,
-       stillEnterable() above still decides what can be JOINED, and the card's
-       buttons read that to offer Watch instead of Register.
+       the entry window (tournamentEntryWindowOpen) still decides what can be
+       JOINED, and the card's buttons read that to offer Watch instead of Register.
 
-       They sort to the bottom on their own — compareTournaments already ranks
-       RUNNING below anything still open. */
+       They sort to the bottom on their own: the shared start order
+       (tournamentStartOrder.ts) ranks an event nobody can enter below every
+       one still open. */
     const isListable = (t: TournamentData) => {
       const status = String(t.status).toUpperCase();
       return [
@@ -4455,7 +4461,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         'RUNNING',
         'IN_PROGRESS',
         // Multi-day, between days: listed (a player looks for tomorrow's Day 2
-        // here) but never enterable; stillEnterable() above says no.
+        // here) but never enterable; the entry window says no.
         'BAGGED',
       ].includes(status);
     };
@@ -4519,8 +4525,31 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const cmpBuyInLow = (a: TournamentData, b: TournamentData) => buyIn(a) - buyIn(b);
     const cmpPlayersTourn = (a: TournamentData, b: TournamentData) =>
       (b.current_players || 0) - (a.current_players || 0);
-    const cmpNameTourn = (a: TournamentData, b: TournamentData) =>
-      (a.name || '').localeCompare(b.name || '');
+
+    /* ONE ORDER FOR EVERY TOURNAMENT LIST (owner 2027-01-01: "always make sure
+       that the 'recommended' are in order from starting time ... kept up at the
+       top during 'late register' they should never be in a random order";
+       src/lib/tournamentStartOrder.ts). Recommended and Starting Time are that
+       order: late registration open on top, then strictly by start time, then
+       name, then id. Until that day Recommended broke an equal start by buy-in
+       and then by the live entry count, so two events on the same minute traded
+       places whenever an entry arrived, and a Spin or Sit N Go was ordered by
+       the minute its lobby row was made. A chosen price or player order stays
+       as chosen and ends in the same start, name, id, never in arrival order. */
+    const orderKeys = new Map<TournamentData, TournamentStartOrderKey>();
+    for (const row of rows)
+      orderKeys.set(
+        row,
+        tournamentStartOrderKey(
+          row as unknown as TournamentStartOrderRow,
+          windowNow,
+          tournamentStartsWhenFull(row)
+        )
+      );
+    const byStart = (a: TournamentData, b: TournamentData) =>
+      compareTournamentStartOrder(orderKeys.get(a)!, orderKeys.get(b)!);
+    const tieBreak = (a: TournamentData, b: TournamentData) =>
+      compareTournamentTieBreak(orderKeys.get(a)!, orderKeys.get(b)!);
 
     // Dan 2026-12-26: defaultSortForTab('ALL') is 'stakes_high' for cash tables,
     // which previously sorted ALL-tab tournaments by buy-in descending and buried
@@ -4531,41 +4560,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     switch (tournSortKey) {
       case 'stakes_high':
-        return rows.sort((a, b) => cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b));
+        return rows.sort((a, b) => cmpBuyIn(a, b) || tieBreak(a, b));
       case 'stakes_low':
-        return rows.sort(
-          (a, b) => cmpBuyInLow(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b)
-        );
+        return rows.sort((a, b) => cmpBuyInLow(a, b) || tieBreak(a, b));
       case 'players':
-        return rows.sort((a, b) => cmpPlayersTourn(a, b) || cmpBuyIn(a, b) || cmpNameTourn(a, b));
-      case 'starting_soon': {
-        const at = (t: TournamentData) => {
-          // Seat-first games start on fill, not their recycler's stored timestamp.
-          if (isSeatFirstTournament(t)) return Infinity;
-          const ms = new Date(t.start_time).getTime();
-          return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
-        };
-        const phaseRank = (t: TournamentData) => {
-          const key = tournamentStatus(t as unknown as LobbyTournamentRow, windowNow).key;
-          if (key === 'late_reg') return 0;
-          if (key === 'starting_soon') return 1;
-          return stillEnterable(t) ? 2 : 3;
-        };
-        return rows.sort((a, b) => {
-          const r = phaseRank(a) - phaseRank(b);
-          if (r !== 0) return r;
-          return at(a) - at(b) || cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b);
-        });
-      }
+        return rows.sort((a, b) => cmpPlayersTourn(a, b) || cmpBuyIn(a, b) || tieBreak(a, b));
+      case 'starting_soon':
       case 'recommended':
       default:
-        return rows.sort(
-          (a, b) =>
-            tournamentOpenFirst(a, b, windowNow) ||
-            cmpBuyIn(a, b) ||
-            cmpPlayersTourn(a, b) ||
-            cmpNameTourn(a, b)
-        );
+        return rows.sort(byStart);
     }
   }, [
     tournaments,
@@ -4906,6 +4909,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         next,
         favoriteRevisionsRef.current[gameId] ?? 0
       );
+      /* A starred scheduled tournament is a reminder three minutes before it
+         starts, but only a device enrolled for push receives it. Said once per
+         session, after the star is already saved (starReminder.ts). */
+      void offerStarReminderPrompt(toast, kind, next);
     },
     [currentUserId, toast]
   );
@@ -5305,32 +5312,21 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     [registerMtt, openTournamentLobby, spinQuickJoin]
   );
 
+  /* Closing asks and answers in one place, the private match page
+     (PrivateMatchWaitScreen, ?close=1): what comes back, one confirmation, and
+     the server's real answer. This lobby never closes a match itself. */
   const handleClosePrivateMatch = useCallback(
-    async (tournamentId: string) => {
-      if (!currentUserId || closingPrivateMatchId) return;
-      setClosingPrivateMatchId(tournamentId);
-      try {
-        const res = await closePrivateSeatFirstMatch(tournamentId);
-        if (!res.ok) {
-          toast.error(privateGameRefusalText(res.reason));
-          return;
-        }
-        setTournaments((prev) => prev.filter((row) => row.id !== tournamentId));
-        setRegisteredTournamentIds((prev) => {
-          const s = new Set(prev);
-          s.delete(tournamentId);
-          return s;
-        });
-        setPrivateLobbyTick((n) => n + 1);
-        toast.success('Private Match Closed. Your Buy-In Has Been Refunded.');
-      } catch (e) {
-        reportError(e, 'ClubHomePage.handleClosePrivateMatch', { tournamentId });
-        toast.error('Could Not Close Private Match, Please Try Again');
-      } finally {
-        setClosingPrivateMatchId(null);
+    (tournamentId: string) => {
+      const tableId = privateLobbyState.myMatches.get(tournamentId)?.tableId;
+      if (tableId) {
+        navigate(withClubContext(`/table/${tableId}?close=1`, clubId));
+        return;
       }
+      // No open table: the match already ended. Read the lobby again.
+      setPrivateLobbyTick((n) => n + 1);
+      toast.info('This Private Match Is No Longer Open');
     },
-    [currentUserId, closingPrivateMatchId, toast]
+    [clubId, navigate, privateLobbyState.myMatches, toast]
   );
 
   const handleSharePrivateMatch = useCallback(
@@ -5383,7 +5379,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     async (t: LobbyTournamentRow) => {
       if (!currentUserId || actionBusy) return;
       if (privateLobbyState.myMatches.get(t.id)?.isCreator) {
-        await handleClosePrivateMatch(t.id);
+        handleClosePrivateMatch(t.id);
         return;
       }
       setActionBusy(true);
@@ -6532,6 +6528,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               display of the club message (the entry popup was permanently retired
               on 2026-12-12). Staff tap it to edit. */}
             <LobbyClubMessageRow
+              downline={downlineMessage}
               userId={currentUser?.id}
               clubId={club.id}
               clubName={club.name}
@@ -6545,6 +6542,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 userId={currentUser?.id}
               />
             )}
+            {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
             {isOwner && !isAutomaticArena && (
               <button
@@ -6606,18 +6604,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
-          {currentUserId && club?.id && (
-            <Suspense fallback={null}>
-              <LazyPromoExpiryBanner
-                clubId={club.id}
-                onPlayNow={() => {
-                  document
-                    .getElementById('lobby-game-section-controls')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-              />
-            </Suspense>
-          )}
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner
@@ -7148,6 +7134,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             {/* Render while loading too: LobbyTable owns the skeleton rows, and
             gating on entries>0 made them unreachable - first load flashed the
             empty state instead (review 2026-08-22). */}
+            {gameSection &&
+              currentUserId &&
+              lobbyEntries.some((entry) => starGetsReminder(entry.kind)) && <StarReminderNotice />}
             {gameSection && (lobbyEntries.length > 0 || loading || showPrivateMatchRows) && (
               <LobbyTable
                 entries={lobbyEntries}
@@ -7159,7 +7148,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                           colSpan={colSpan}
                           canCreate={canCreatePrivateMatch}
                           activeMatches={activePrivateMatchesForTab}
-                          closingId={closingPrivateMatchId}
                           onOpenCreate={() =>
                             setCreatePrivateFormat(gameType === 'SPIN' ? 'spin' : 'heads_up')
                           }
@@ -7181,7 +7169,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                           onShareLink={(match) =>
                             void handleSharePrivateMatch(match, clubInviteCode)
                           }
-                          onCloseMatch={(id) => void handleClosePrivateMatch(id)}
+                          onCloseMatch={handleClosePrivateMatch}
                         />
                       )
                     : undefined

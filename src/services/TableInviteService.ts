@@ -50,6 +50,7 @@ export type SendTableInviteFailureReason =
   | 'cooldown'
   | 'invalid_target'
   | 'not_allowed'
+  | 'not_a_member'
   | 'rate_limited'
   | 'insert_failed';
 
@@ -147,6 +148,9 @@ function pruneExpiredCooldowns(now: number): void {
 }
 
 /**
+ * A GAME INVITE STAYS INSIDE ITS CLUB (2026-12-31): with a club named, a friend
+ * is offered only when the server says that club's games may be brought to him.
+ *
  * Loads accepted friends (bidirectional) and optionally active clubmates
  * (deduplicated, preferring 'friend'), hydrated with arena-safe profile fields.
  * Never selects `is_horse` or social-only `profiles.avatar_url`.
@@ -160,7 +164,7 @@ export async function fetchInvitableContacts(
 
   const cleanClubId = cleanText(clubId);
 
-  const [outboundRes, inboundRes, clubRes] = await Promise.all([
+  const [outboundRes, inboundRes, clubRes, reachRes] = await Promise.all([
     supabase
       .from('friendships')
       .select('friend_id')
@@ -179,6 +183,9 @@ export async function fetchInvitableContacts(
           .neq('user_id', cleanUserId)
           .limit(CLUBMATE_FETCH_LIMIT)
       : Promise.resolve({ data: null, error: null }),
+    cleanClubId
+      ? supabase.rpc('fn_game_invite_friends', { p_club_id: cleanClubId })
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   if (outboundRes.error) {
@@ -191,15 +198,25 @@ export async function fetchInvitableContacts(
     reportError(clubRes.error, 'TableInviteService.fetchInvitableContacts.clubmates');
   }
 
+  if (reachRes.error) {
+    reportError(reachRes.error, 'TableInviteService.fetchInvitableContacts.reach');
+  }
+  // Unread is nobody: the server would refuse a friend from outside the club.
+  const reachable = cleanClubId
+    ? new Set(Array.isArray(reachRes.data) ? reachRes.data.map(cleanText) : [])
+    : null;
+
   const sourceByUserId = new Map<string, InvitableContactSource>();
 
   for (const row of outboundRes.data || []) {
     const id = cleanText((row as { friend_id?: unknown }).friend_id);
-    if (id && id !== cleanUserId) sourceByUserId.set(id, 'friend');
+    if (id && id !== cleanUserId && (!reachable || reachable.has(id)))
+      sourceByUserId.set(id, 'friend');
   }
   for (const row of inboundRes.data || []) {
     const id = cleanText((row as { user_id?: unknown }).user_id);
-    if (id && id !== cleanUserId) sourceByUserId.set(id, 'friend');
+    if (id && id !== cleanUserId && (!reachable || reachable.has(id)))
+      sourceByUserId.set(id, 'friend');
   }
   for (const row of clubRes.data || []) {
     const member = row as { user_id?: unknown; status?: unknown };
@@ -217,7 +234,7 @@ export async function fetchInvitableContacts(
 
   const profileMap = new Map<string, Record<string, unknown>>();
   const { data: profiles, error: profileErr } = await supabase
-    .from('profiles')
+    .from('ca_listed_profiles')
     .select(
       `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
     )
@@ -225,6 +242,7 @@ export async function fetchInvitableContacts(
 
   if (profileErr) {
     reportError(profileErr, 'TableInviteService.fetchInvitableContacts.profiles');
+    throw profileErr;
   } else if (Array.isArray(profiles)) {
     for (const row of profiles) {
       const id = cleanText((row as { id?: unknown }).id);
@@ -232,18 +250,20 @@ export async function fetchInvitableContacts(
     }
   }
 
-  const contacts: InvitableContact[] = allIds.map((id) => {
-    const profile = profileMap.get(id);
-    return {
-      userId: id,
-      displayName: playerDisplayName(profile),
-      username: cleanText(profile?.username),
-      avatarUrl: cleanText(profile?.avatar_url) || undefined,
-      level: typeof profile?.level === 'number' ? profile.level : 1,
-      vipTier: ringTier(profile as VipColumns | undefined),
-      source: sourceByUserId.get(id) ?? 'clubmate',
-    };
-  });
+  const contacts: InvitableContact[] = allIds
+    .filter((id) => profileMap.has(id))
+    .map((id) => {
+      const profile = profileMap.get(id);
+      return {
+        userId: id,
+        displayName: playerDisplayName(profile),
+        username: cleanText(profile?.username),
+        avatarUrl: cleanText(profile?.avatar_url) || undefined,
+        level: typeof profile?.level === 'number' ? profile.level : 1,
+        vipTier: ringTier(profile as VipColumns | undefined),
+        source: sourceByUserId.get(id) ?? 'clubmate',
+      };
+    });
 
   contacts.sort((a, b) => {
     if (a.source !== b.source) return a.source === 'friend' ? -1 : 1;
@@ -272,8 +292,8 @@ interface SendGameInviteAnswer {
  * admits it: World Hub migrations 20261020170027 and 20261020171316), so every
  * in-app invite answered "Could Not Send Invite" and nobody received one. And
  * where a wide INSERT policy did exist it let any account write any notice to
- * anyone. public.fn_send_game_invite is the one door: it checks the friend is
- * a friend or plays in the game's club, that the sender can see the game,
+ * anyone. public.fn_send_game_invite is the one door: it checks the invited
+ * player already plays in the game's club, that the sender can see the game,
  * names the game the way the share door does (a tournament as its tournament,
  * a Heads Up hold as its table and token), builds the title, sentence and
  * link itself, answers a repeat inside a minute with the first invite and
@@ -372,6 +392,12 @@ export async function sendInAppTableInvite(
         ok: false,
         reason: 'not_allowed',
         message: 'Only Friends And Clubmates Can Be Invited To This Game.',
+      };
+    case 'not_a_member':
+      return {
+        ok: false,
+        reason: 'not_a_member',
+        message: 'Only Members Of This Club Can Be Invited To Its Games.',
       };
     case 'rate_limited':
       return {
@@ -474,7 +500,7 @@ export async function fetchInviteeDisplayName(userId: string): Promise<string> {
   if (!cleanUserId) return 'Friend';
 
   const { data, error } = await supabase
-    .from('profiles')
+    .from('ca_listed_profiles')
     .select(`id, ${PLAYER_NAME_COLUMNS}`)
     .eq('id', cleanUserId)
     .maybeSingle();

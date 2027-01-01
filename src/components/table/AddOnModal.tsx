@@ -17,9 +17,12 @@ import './AddOnModal.css';
 import { haptic, soundService } from '../../services/SoundService';
 
 // Whole-number tournament money (Dan 2026-08-20).
-import { money } from '../../utils/buyIn';
+import { money, moneyExact } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
-import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPurchaseIntent';
+import {
+  TournamentPromoRefusal,
+  TournamentPurchaseNotSubmittedError,
+} from '../../services/TournamentPurchaseIntent';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { showMaintenanceBreakDialog } from '../tournament/maintenanceBreakDialog';
@@ -147,7 +150,7 @@ export default function AddOnModal({
   // price made canAfford unconditionally true and let players buy at a price
   // the modal never actually showed them.
   const fundingLabel = (amount: number): string =>
-    arenaAsset === 'diamonds' ? `${money(amount)} Diamonds` : chipLabel(money(amount));
+    arenaAsset === 'diamonds' ? `${money(amount)} Diamonds` : chipLabel(moneyExact(amount));
   const fundingKnown = arenaAsset === 'diamonds' || arenaAsset === 'chips';
   const priceKnown =
     fundingKnown &&
@@ -200,7 +203,7 @@ export default function AddOnModal({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isVisible, deadlineMs]);
+  }, [isVisible, deadlineMs, result]);
 
   const handleAccept = async () => {
     const retrying = confirmationNeededRef.current;
@@ -238,6 +241,19 @@ export default function AddOnModal({
         setFailureMessage('The Purchase May Have Completed. Retry To Confirm The Same Purchase.');
       }
     } catch (error) {
+      if (error instanceof TournamentPromoRefusal) {
+        confirmationNeededRef.current = false;
+        decidedRef.current = false;
+        setDecided(false);
+        setResult(null);
+        setFailureMessage(error.message);
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId,
+          arenaAsset: arenaAsset ?? null,
+          reason: error.reason,
+        });
+        return;
+      }
       if (error instanceof TournamentPurchaseNotSubmittedError) {
         confirmationNeededRef.current = false;
         decidedRef.current = false;

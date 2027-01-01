@@ -24,10 +24,12 @@ DECLARE
   v_promo_returns_installed boolean;
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
+  v_self_promo_installed boolean;
   v_owner_claims_installed boolean;
   v_owner_claim_hardening_installed boolean;
   v_union_clawback_hardened_installed boolean;
   v_secondary_sweep_hardened_installed boolean;
+  v_owner_claim_single_open_installed boolean;
   v_staff_2fa_installed boolean;
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
@@ -36,6 +38,7 @@ DECLARE
   v_empty_wallet_installed boolean;
   v_receipt_lookup_installed boolean;
   v_cashier_portrait_installed boolean;
+  v_cashier_listed_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
   c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
@@ -45,6 +48,7 @@ DECLARE
   v_promo_op_lock_installed boolean;
   v_promo_ticket_redeem_installed boolean;
   v_cashout_timeout_10s_installed boolean;
+  v_test_identity_refused_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -92,6 +96,14 @@ BEGIN
        AND name = 'a_deleted_account_leaves_every_club_and_every_list'
   ) THEN
     RAISE EXCEPTION 'cashier deleted-account directory migration history drift';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261230021509'
+       AND name = 'listed_player_search_and_secondary_rankings'
+  ) THEN
+    RAISE EXCEPTION 'cashier listed-player search migration history drift';
   END IF;
 
   IF NOT EXISTS (
@@ -303,6 +315,12 @@ BEGIN
     RAISE EXCEPTION 'cashier owner claim migration history drift';
   END IF;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261231092317'
+       AND name = 'one_open_owner_claim_for_each_wallet'
+  ) INTO v_owner_claim_single_open_installed;
+
   -- 20261211030036 (security lane W3-B, 2026-12-10) inserts one second-factor
   -- statement as the first statement of fn_admin_remove_player_chips,
   -- fn_club_bank_send, fn_club_bank_reverse and fn_owner_wallet_claim_back.
@@ -368,6 +386,12 @@ BEGIN
      WHERE version = '20261220150019'
   ) INTO v_cashier_portrait_installed;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261230213520'
+       AND name = 'remaining_player_lists_and_rankings_name_listed_players'
+  ) INTO v_cashier_listed_installed;
+
   -- 20261211015845: every money and role door asks fn_caller_session_is_live()
   -- first. Its rewritten bodies are accepted only once it is installed.
   SELECT EXISTS (
@@ -426,6 +450,12 @@ BEGIN
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261216170723'
   ) INTO v_cashout_timeout_10s_installed;
+  -- 20261231195223: a release-test account decides no cash-out in a real club.
+  -- The two decision wrappers gain that refusal; the money function is unchanged.
+  SELECT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261231195223'
+  ) INTO v_test_identity_refused_installed;
   IF v_cashout_timeout_10s_installed AND NOT EXISTS (
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261216170723'
@@ -553,7 +583,9 @@ BEGIN
       'hash', '052a7ade475196368af0e465417f23eb',
       -- 20261021172828 allows self-funding. 20261220150019 changes only the portrait.
       'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6',
-      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf'
+      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf',
+      -- 20261230213520 adds only the listed-player predicate.
+      'listed_successor_hash', '10482474e480bb8bed582117f53ae6f4'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_trade_ledger(uuid,integer,integer)',
@@ -708,11 +740,15 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashout_approve_v2(uuid,uuid,numeric,uuid,uuid,text)',
-      'hash', '6fecd34df575557d81966dc1166a2fc4'
+      'hash', CASE WHEN v_test_identity_refused_installed
+                   THEN 'dd343195d00fd99f587177138c207f9f'
+                   ELSE '6fecd34df575557d81966dc1166a2fc4' END
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashout_release_v2(uuid,uuid,numeric,uuid,uuid,text)',
-      'hash', '3122994e23d96770a2f50e4fe6a191a6'
+      'hash', CASE WHEN v_test_identity_refused_installed
+                   THEN '472d9b7b45eecc98325e87e73e0118bf'
+                   ELSE '3122994e23d96770a2f50e4fe6a191a6' END
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashout_queue(uuid,text)',
@@ -848,11 +884,9 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_player_directory(uuid)',
-      -- Installed history 20261017001657 applies the reserved 20261016224731
-      -- deleted-account filter. Removing that exact predicate from the full
-      -- live definition reproduces the former d7cae706425a055f9039ba2b9535da48
-      -- preimage. Only the qualified filtered directory is accepted now.
-      'hash', 'fc06a6bf8f02822da43f6f4b4fe76385',
+      -- 20261230021509 keeps the deleted-account filter from 20261017001657
+      -- and requires fn_ca_listed_player(cm.user_id) before pagination.
+      'hash', '4fc4ffbc5edbdee4be07e91ba6e018e5',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
@@ -921,6 +955,10 @@ BEGIN
     END IF;
     IF v_cashier_portrait_installed AND v_item ? 'portrait_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'portrait_successor_hash');
+      v_item := v_item - 'replacement_hash';
+    END IF;
+    IF v_cashier_listed_installed AND v_item ? 'listed_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'listed_successor_hash');
       v_item := v_item - 'replacement_hash';
     END IF;
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
@@ -1001,11 +1039,14 @@ BEGIN
   IF v_owner_claims_installed THEN
     FOR v_item IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
       jsonb_build_object('signature', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)',
+        -- 20261231092317 enforces at most one open owner claim per (club, holder, source_wallet).
         -- 20261211015845 adds the live-session guard as the first statement.
-        'hash', CASE WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
+        'hash', CASE WHEN v_owner_claim_single_open_installed THEN '770bf5386760c4e29ae70f9b8bb4eba3'
+                     WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
                      ELSE '537988baae1f9e9d5151927b2a703bf9' END),
       jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',
-        'hash', '2669dd4c6195b4bc20f9aaf2fd95935d'),
+        -- The same migration filters owner search by fn_ca_listed_player(m.user_id).
+        'hash', '8742d23e998324395ab4f2b11ca022b9'),
       jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
         'hash', '62cf3cb39ba31cca96923a7280253b83'),
       jsonb_build_object('signature', 'public.fn_cancel_owner_wallet_claim(uuid)',
@@ -1024,6 +1065,19 @@ BEGIN
         RAISE EXCEPTION 'owner cashier function body or access drift: %',v_item->>'signature';
       END IF;
     END LOOP;
+    IF v_owner_claim_single_open_installed AND NOT EXISTS (
+      SELECT 1
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'smarter_private'
+         AND c.relname = 'owner_claims_one_open_per_wallet'
+         AND i.indisunique
+         AND i.indisvalid
+         AND i.indisready
+    ) THEN
+      RAISE EXCEPTION 'owner cashier single-open partial unique index missing or invalid';
+    END IF;
   END IF;
 
   -- Private helpers are source-pinned separately because they must not satisfy
@@ -1372,6 +1426,18 @@ BEGIN
     RAISE EXCEPTION 'cashier limiter access boundary drift';
   END IF;
 
+  SELECT EXISTS (SELECT FROM supabase_migrations.schema_migrations
+    WHERE version = '20261227060058') INTO v_self_promo_installed;
+  IF v_self_promo_installed AND NOT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261227060058'
+       AND name = 'agents_fund_their_own_promo_wallet_from_agent_chips'
+       AND cardinality(statements) = 1
+       AND md5(statements[1]) = '755d12e8ba4d015c44e6782c5b0da818'
+  ) THEN
+    RAISE EXCEPTION 'cashier personal promo funding migration history drift';
+  END IF;
+
   -- Structural promo-wallet invariants (20261124042000): pin every promo
   -- allowance helper and agent-wallet send core, plus the DB-level chip_ledger
   -- promo-conservation guard and play-through exit lock guard so no future
@@ -1379,7 +1445,8 @@ BEGIN
   IF v_promo_hardening_installed THEN
     v_private_contract := jsonb_build_array(
       jsonb_build_object('signature', 'public.fn_agent_wallet_send_core_20260830(uuid,uuid,numeric,text,text,uuid)',
-        'hash', '0595ac89538448cc983f8ac942a3b170', 'service_execute', true),
+        'hash', '0595ac89538448cc983f8ac942a3b170',
+        'self_promo_hash', 'cc82df8110a6a5453b5634882ace9857', 'service_execute', true),
       jsonb_build_object('signature', 'public.fn_ca_agent_promo_downline_sent_7d(uuid,uuid,timestamptz)',
         'hash', '6a68b134a7aea0f8ea709160a420647e', 'service_execute', true),
       jsonb_build_object('signature', 'public.fn_ca_agent_promo_daily_allowance(uuid,uuid,timestamptz)',
@@ -1387,6 +1454,9 @@ BEGIN
     );
     FOR v_item IN SELECT value FROM jsonb_array_elements(v_private_contract)
     LOOP
+      IF v_self_promo_installed AND v_item ? 'self_promo_hash' THEN
+        v_item := jsonb_set(v_item, '{hash}', v_item -> 'self_promo_hash');
+      END IF;
       v_oid := to_regprocedure(v_item ->> 'signature');
       IF v_oid IS NULL THEN
         RAISE EXCEPTION 'promo hardening function missing: %', v_item ->> 'signature';

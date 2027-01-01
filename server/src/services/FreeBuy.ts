@@ -306,13 +306,13 @@ export function rebuysOpen(nowMs: number, startMs: number, cfg: FreeBuyConfig): 
  * is supposed to take the add on, only 80% of them are...  in the 100 chip
  * mystery bounty 100% of the horses in the field took the add on. CHANGE IT SO
  * ONLY 80% OF THE HORSES AT RANDOM TAKE THE ADD ON." This supersedes his
- * October 25 rule that every seated, funded Horse adds on. Each Horse is drawn
- * by a hash of (horse, event): a fresh random 80% in every event, and the same
- * answer on every repeat offer and after an engine restart, so a Horse that
- * passed is never asked again until it says yes. The canonical purchase RPC
+ * October 25 rule that every seated, funded Horse adds on. The field is ranked by
+ * a hash of (horse, event) and its first 80% may buy (horsesTakingAddOn): a fresh
+ * random 80% in every event, and the same answer on every repeat offer and after
+ * an engine restart, so a Horse that passed is never asked again until it says
+ * yes. The canonical purchase RPC
  * (fn_ca_process_tournament_chip_purchase_money_v1) still refuses a Horse with
  * no live seat or without the chips. */
-export const HORSE_ADDON_IMMEDIATE_RATE = 0.35;
 export const HORSE_ADDON_PARTICIPATION_RATE = 0.8;
 
 /** Owner rule 2026-11-04: in the Midway Union's daily Free Buys that offer an
@@ -333,34 +333,41 @@ export function horseAddOnRateFor(row: Record<string, unknown> | null | undefine
     : MIDWAY_FREE_BUY_HORSE_ADDON_RATE;
 }
 
-export function horseTakesAddOn(
-  horseId: string,
+/** The one place the horses' add-ons are decided. The whole field of horses is
+ * ranked by its random draw for this event and the first 80% may buy, rounded
+ * down, so no field of any size sends more ("ONLY 80%") and none sends everyone.
+ * Until 2026-12-27 each horse was drawn alone: 80% on average, but 18 of 18 in
+ * one satellite and 9 of 14 in another.
+ *
+ * `field` is every horse still in the event, buyers included, so a repeat offer
+ * or a restarted engine ranks the same field and reaches the same answer.
+ * `alreadyTook` caps the total if that field changed between two passes. */
+export function horsesTakingAddOn(
+  field: readonly string[],
   eventId: string,
-  rate: number = HORSE_ADDON_PARTICIPATION_RATE
-): boolean {
-  return shHash(horseId, eventId, 'addon-participation') % 1000 < rate * 1000;
-}
-
-export function horseAddsOnImmediately(horseId: string, eventId: string): boolean {
-  return shHash(horseId, eventId, 'addon-immediate') % 1000 < HORSE_ADDON_IMMEDIATE_RATE * 1000;
-}
-
-export type AddOnTiming = 'immediate' | 'at_break' | 'busted_before_break' | 'declined';
-
-/**
- * When this horse takes its add-on. Outside a Midway Free Buy a stable 80%
- * cohort takes it; a Midway Free Buy keeps its stable 90% cohort. Busted entries
- * cannot buy chips, and the canonical purchase RPC still owns funding checks.
- */
-export function horseAddOnTiming(
-  horseId: string,
-  eventId: string,
-  aliveAtBreak: boolean,
-  rate: number = HORSE_ADDON_PARTICIPATION_RATE
-): AddOnTiming {
-  if (!horseTakesAddOn(horseId, eventId, rate)) return 'declined';
-  if (horseAddsOnImmediately(horseId, eventId)) return 'immediate';
-  return aliveAtBreak ? 'at_break' : 'busted_before_break';
+  rate: number = HORSE_ADDON_PARTICIPATION_RATE,
+  alreadyTook: ReadonlySet<string> = new Set(),
+  /** The most Horse add-ons this event takes in all, buyers included
+   * (horsesPassOnceTheGuaranteeIsCovered.ts). Null or absent is no limit: the
+   * rate alone decides. It only ever lowers the rate's own count, and the
+   * Horses it keeps are the first of the same random order. */
+  mostInAll: number | null = null
+): string[] {
+  const ranked = [...new Set(field)]
+    .map((id) => ({ id, draw: shHash(id, eventId, 'addon-participation') }))
+    .sort((a, b) => a.draw - b.draw || (a.id < b.id ? -1 : 1))
+    .map((horse) => horse.id);
+  // The epsilon keeps 0.8 x n whole where floating point lands just under it.
+  const byRate = Math.floor(ranked.length * rate + 1e-9);
+  const quota =
+    mostInAll !== null && Number.isSafeInteger(mostInAll) && mostInAll >= 0
+      ? Math.min(byRate, mostInAll)
+      : byRate;
+  const left = Math.max(0, quota - ranked.filter((id) => alreadyTook.has(id)).length);
+  return ranked
+    .slice(0, quota)
+    .filter((id) => !alreadyTook.has(id))
+    .slice(0, left);
 }
 
 /** Dan: "HORSES REBUY BACK INTO THE EVENT RANDOMLY 0-5 TIMES." Deterministic
@@ -375,31 +382,15 @@ export const HORSE_MAX_REBUYS = 5;
 export function horseRebuyAllowance(
   horseId: string,
   eventId: string,
-  tournament?: Record<string, unknown> | null
+  tournament?: Record<string, unknown> | null,
+  // A field near its paid places lifts it too (owner 2026-12-27).
+  thinField = false
 ): number {
+  if (thinField) return HORSE_MAX_REBUYS;
   if (tournament && isMidwayFreeBuy(tournament)) return HORSE_MAX_REBUYS;
   // A short guarantee lifts the hashed allowance to its upper bound (owner 2026-11-13).
   if (guaranteeShortNow(eventId)) return HORSE_MAX_REBUYS;
   return shHash(horseId, eventId, 'rebuy-allowance') % (HORSE_MAX_REBUYS + 1); // 0..5
-}
-
-export function horseMayRebuy(opts: {
-  horseId: string;
-  eventId: string;
-  rebuysTaken: number;
-  nowMs: number;
-  startMs: number;
-  cfg: FreeBuyConfig;
-  available: number;
-  tournament?: Record<string, unknown> | null;
-}): boolean {
-  if (!rebuysOpen(opts.nowMs, opts.startMs, opts.cfg)) return false;
-  if (opts.rebuysTaken >= horseRebuyAllowance(opts.horseId, opts.eventId, opts.tournament)) {
-    return false;
-  }
-  // Never spend chips a wallet does not have. Free Buy is free to ENTER; a
-  // rebuy is real money out of the club wallet like any other.
-  return opts.available >= opts.cfg.rebuyCost;
 }
 
 /** What the whole field is expected to contribute, for overlay forecasting. */
@@ -783,7 +774,7 @@ export function freeBuyTournamentRow(opts: {
     rebuy_levels: opts.lateRegLevels,
     // NULL, not 0: process_tournament_rebuy reads a NOT NULL 0 as
     // "Rebuy limit reached (0 of 0)" and denies every rebuy. Dan set the
-    // horse allowance at 0-5 and that is enforced in FreeBuy.horseMayRebuy,
+    // horse allowance at 0-5 and that is enforced by horseRebuyAllowance,
     // not by a column that would also cap humans.
     max_rebuys: null,
     max_reentries: null,
@@ -1075,46 +1066,4 @@ export function auditFreeBuyBoard(
     }
   }
   return { problems, checked: liveRows.length };
-}
-
-export interface CompletedRebuyAddOnAuditRow {
-  id: string;
-  name?: string | null;
-  status?: string | null;
-  started_at?: string | null;
-  is_rebuy?: boolean | null;
-  add_on_available?: boolean | null;
-  entries: number;
-  addons: number;
-}
-
-/**
- * PURE. Flags any completed rebuy tournament starting at or after the universal
- * add-on ruling (owner 2026-12-07) that either disabled add-ons or finished a
- * meaningful field (10+ entries) with zero add-ons.
- */
-export function auditCompletedRebuyAddOns(
-  rows: readonly CompletedRebuyAddOnAuditRow[],
-  minEntries = 10
-): string[] {
-  const problems: string[] = [];
-  for (const row of rows) {
-    if (row.is_rebuy !== true) continue;
-    if (String(row.status ?? '').toUpperCase() !== 'COMPLETED') continue;
-    const startedMs = Date.parse(String(row.started_at ?? ''));
-    if (Number.isFinite(startedMs) && startedMs < MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS) {
-      continue;
-    }
-    const label = `${String(row.name ?? 'unnamed')} (${row.id.slice(0, 8)})`;
-    if (row.add_on_available !== true) {
-      problems.push(`${label}: completed rebuy tournament had add_on_available=false`);
-      continue;
-    }
-    if (row.entries >= minEntries && row.addons <= 0) {
-      problems.push(
-        `${label}: completed rebuy tournament had 0 add-ons across ${row.entries} entries`
-      );
-    }
-  }
-  return problems;
 }

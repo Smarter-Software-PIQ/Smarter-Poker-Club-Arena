@@ -4,13 +4,13 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
  * ♠ CLUB ARENA — Avatar Service (Database-Driven)
  *
  * All avatar data comes from Supabase:
- *   - profiles.avatar_url        → user's current active avatar
- *   - user_avatars table         → user's generated/custom avatar history
+ *   - profiles.arena_avatar_url  → user's current active avatar
+ *   - custom_avatar_gallery      → saved Hub creations
+ *   - user_avatars               → active avatar mirror
  *   - social-media/avatars/      → AI-generated preset avatar storage bucket
  *   - custom-avatars/generated/  → user's custom AI-generated avatars
  *
- * The World Hub at smarter.poker/hub/avatars handles the full
- * avatar creation + selection experience. Club Arena reads the results.
+ * The in-page creator saves through the Hub API. Mine reads the durable gallery.
  *
  * SVG fallback (avatarGenerator) is used ONLY when no real image exists.
  */
@@ -31,7 +31,6 @@ import {
   resolveCosmetic,
   type AvatarCosmetic,
 } from '../cosmetics/avatarCosmetics';
-import { openInBrowser } from '../lib/openExternal';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -47,6 +46,10 @@ export interface Avatar {
    * a gallery paints 74 of them at 48px.
    */
   thumbUrl?: string;
+  /** The catalog's own words for this avatar (tags and kind), for search. */
+  keywords?: string;
+  /** A current membership is required, even when an unlock row exists. */
+  vipOnly?: boolean;
   category: 'free' | 'vip' | 'custom';
   isOwned: boolean;
 }
@@ -72,6 +75,7 @@ export interface AvatarLibraryResult {
   presetsFailed: boolean;
   /** A saved avatar source failed. "Mine" may be incomplete. */
   customFailed: boolean;
+  equippedCreation?: string;
 }
 
 // Re-export for convenience
@@ -110,7 +114,8 @@ const DEFAULT_POKER_AVATAR = getDefaultPokerAvatarUrl();
 // SERVICE
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function normalizeAvatarUrl(url: string): string {
+/** The one saved spelling of a portrait; the catalog and the profile write it differently. */
+export function normalizeAvatarUrl(url: string): string {
   if (!url) return url;
 
   // 1. Hub native paths: /avatars/vip/slug.webp -> /avatars/table/vip_slug@2x.webp
@@ -202,6 +207,8 @@ export function normalizeUnlockToken(raw: string | null | undefined): string {
     .replace(/[\s-]+/g, '_');
 }
 
+const isMemberPortrait = (url: string) => /\/avatars\/(?:table\/vip_|vip\/)club25_/i.test(url);
+
 /** Every id under which this avatar could legitimately have been unlocked. */
 export function unlockTokensForAvatar(avatar: {
   id: string;
@@ -229,10 +236,10 @@ export function unlockTokensForAvatar(avatar: {
 
 /** True when any identity of `avatar` appears in the player's unlock set. */
 export function isAvatarUnlocked(
-  avatar: { id: string; imageUrl: string; category: Avatar['category'] },
+  avatar: { id: string; imageUrl: string; category: Avatar['category']; vipOnly?: boolean },
   unlocked: Set<string>
 ): boolean {
-  if (unlocked.size === 0) return false;
+  if (avatar.vipOnly || isMemberPortrait(avatar.imageUrl) || unlocked.size === 0) return false;
   return unlockTokensForAvatar(avatar).some((t) => unlocked.has(t));
 }
 
@@ -268,15 +275,6 @@ class AvatarServiceClass {
     } finally {
       if (tails.get(userId) === tail) tails.delete(userId);
     }
-  }
-
-  /**
-   * Get the Hub avatar page URL for embedding or navigation
-   */
-  getHubAvatarUrl(): string {
-    // /hub/avatars is the live avatar page (avatars-complete was removed;
-    // the Hub keeps a redirect for old builds, but link directly here)
-    return 'https://smarter.poker/hub/avatars';
   }
 
   /**
@@ -324,9 +322,13 @@ class AvatarServiceClass {
    * RENDERS the list should use this instead, so "the API is down" and "there
    * are none" do not reach the player as the same sentence.
    */
-  async getAvatarLibraryResult(userId?: string): Promise<AvatarLibraryResult> {
+  async getAvatarLibraryResult(
+    userId?: string,
+    returningFromCreator = false
+  ): Promise<AvatarLibraryResult> {
     const results: Avatar[] = [];
     let customFailed = false;
+    let equippedCreation: string | undefined;
 
     // ── 1. Presets (Free + VIP) from the Hub API, and what this player owns ──
     const [presetOutcome, unlocked] = await Promise.all([
@@ -346,7 +348,12 @@ class AvatarServiceClass {
     }
 
     if (userId) {
-      const [history, saved, uploads, generated] = await Promise.allSettled([
+      const [gallery, history, saved, uploads, generated, profile] = await Promise.allSettled([
+        supabase
+          .from('custom_avatar_gallery')
+          .select('id, image_url, prompt, is_deleted')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false }),
         supabase
           .from('user_avatars')
           .select('id, custom_image_url, custom_prompt')
@@ -359,17 +366,73 @@ class AvatarServiceClass {
           .eq('unlock_method', 'operator_upload'),
         this._listOperatorAvatarPaths('avatars/free', `owner_${userId}_`),
         this._listOperatorAvatarPaths('generated', `${userId}_owner_`),
+        returningFromCreator
+          ? supabase.from('profiles').select('arena_avatar_url').eq('id', userId).maybeSingle()
+          : null,
       ]);
 
       const customUrls = new Set<string>();
+      const removed = new Set<string>();
       const addCustom = (id: string, imageUrl: string, name = 'Custom Avatar') => {
-        if (!imageUrl || isLegacyLetterAvatarSvg(imageUrl)) return;
+        if (
+          !imageUrl ||
+          removed.has(imageUrl) ||
+          isMemberPortrait(imageUrl) ||
+          isLegacyLetterAvatarSvg(imageUrl)
+        )
+          return;
         const key = imageUrl.replace(/^https:\/\/smarter\.poker(?=\/avatars\/table\/)/, '');
         if (customUrls.has(key)) return;
         customUrls.add(key);
         const thumbUrl = getAvatarWithFallback(imageUrl, id, name);
         results.push({ id, name, imageUrl, thumbUrl, category: 'custom', isOwned: true });
       };
+
+      if (
+        returningFromCreator &&
+        (profile.status === 'rejected' || !profile.value?.data || profile.value.error)
+      ) {
+        customFailed = true;
+        reportWarning('Equipped avatar read failed', 'AvatarService.getAvatarLibraryResult');
+      }
+      // The active mirror is overwritten on selection. Mine needs the
+      // creator's durable gallery first, including art never equipped.
+      if (gallery.status === 'fulfilled' && !gallery.value.error) {
+        const prefix = supabase.storage
+          .from(CUSTOM_AVATARS_BUCKET)
+          .getPublicUrl('generated/' + userId + '_').data.publicUrl;
+        // A portrait the player deleted stays deleted, whatever else remembers it.
+        for (const row of gallery.value.data ?? []) {
+          if (row.is_deleted) {
+            if (row.image_url) removed.add(row.image_url);
+            continue;
+          }
+          if (
+            !row.image_url?.startsWith(prefix) ||
+            !/^[a-z0-9_-]+\.png$/i.test(row.image_url.slice(prefix.length))
+          ) {
+            customFailed = true;
+            continue;
+          }
+          if (
+            profile.status === 'fulfilled' &&
+            !profile.value?.error &&
+            profile.value?.data?.arena_avatar_url === row.image_url
+          ) {
+            equippedCreation = row.image_url;
+            invalidateOwnProfileCache(userId);
+          }
+          const prompt = row.prompt?.trim();
+          addCustom(
+            'gallery:' + row.id,
+            row.image_url,
+            prompt ? prompt.slice(0, 30) + (prompt.length > 30 ? '...' : '') : undefined
+          );
+        }
+      } else {
+        customFailed = true;
+        reportWarning('Saved creations read failed', 'AvatarService.getAvatarLibraryResult');
+      }
 
       if (history.status === 'fulfilled' && !history.value.error) {
         for (const row of history.value.data ?? []) {
@@ -427,7 +490,12 @@ class AvatarServiceClass {
       }
     }
 
-    return { avatars: results, presetsFailed: presetOutcome.failed, customFailed };
+    return {
+      avatars: results,
+      presetsFailed: presetOutcome.failed,
+      customFailed,
+      equippedCreation,
+    };
   }
 
   /**
@@ -493,7 +561,8 @@ class AvatarServiceClass {
         // FREE entitlement while their art still lives in /avatars/vip/. The
         // source directory therefore owns the file path; entry.tier continues
         // to own access/category semantics below.
-        const tierLower = (entry.tier || 'free').toLowerCase();
+        const vipOnly = entry.vipOnly === true || isMemberPortrait(entry.image);
+        const tierLower = vipOnly ? 'vip' : (entry.tier || 'free').toLowerCase();
         const libraryPathMatch = entry.image.match(
           /\/avatars\/(vip|free)\/([^/?#.]+)\.(?:png|webp)(?:[?#].*)?$/i
         );
@@ -507,6 +576,10 @@ class AvatarServiceClass {
           name: entry.name,
           imageUrl: entry.image,
           thumbUrl,
+          keywords: [...(Array.isArray(entry.tags) ? entry.tags : []), entry.category]
+            .filter(Boolean)
+            .join(' '),
+          vipOnly,
           category: tierLower === 'vip' ? 'vip' : 'free',
           /* Placeholder. Real ownership is decided per-player in
              getAvatarLibraryResult against avatar_unlocks; the cache is shared
@@ -599,6 +672,7 @@ class AvatarServiceClass {
     return this._runOrdered(this._avatarWriteTails, userId, async () => {
       try {
         avatarUrl = normalizeAvatarUrl(avatarUrl);
+        if (isMemberPortrait(avatarUrl) && !(await this.hasVipAccess(userId))) return false;
 
         /**
          * Reported and refused, not thrown. A caller holding a photo URL should
@@ -697,15 +771,6 @@ class AvatarServiceClass {
    * answer instead of an absence — and so nobody re-adds one thinking it was
    * an oversight. isLibraryAvatarUrl() above is what actually enforces this.
    */
-
-  /**
-   * Open the Hub avatar creator in a new tab/modal.
-   * The Hub handles AI avatar generation and saves to the user's profile.
-   */
-  openAvatarSelector(): void {
-    const url = this.getHubAvatarUrl();
-    openInBrowser(url, 'width=800,height=600');
-  }
 
   /**
    * Check if a user has VIP access for premium avatars

@@ -1,0 +1,3 @@
+# server/src/engine/aHoldemPreflopCashAndPremiumAggressionDiscipline.law.test.ts
+
+Pins Wave-5 W5D 2-card NLH cash preflop discipline (trash offsuit iso-raise ban and 4x+1x/limper value iso sizing, shared-HUD light-3-bet and OOP-squeeze veto, outsized 4.5x-12x open and <12% PFR nit dominated-offsuit cold-call guard, 2-handed IP 3-bet over-fold relief, and <=0.15 token-call retention), holdem_premium_aggression postflop donk-lead and preflop wide/tight 3-bettor guards, Classic NLH VPIP-floor raise call-down block, and Classic/Lightning EP/MP worst-trash >=2-hand VPIP cushion with 1-hand cliff compliance and valid preflop/postflop receipts.

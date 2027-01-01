@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "no call",
+  "why": "an opening price: it returns the decision when a bet is faced, and holds no fold",
+  "reads": ["HorseLogic.ts#holdemOpeningPriced"],
+  "read": "b6a1f3cc1fe7"
+}

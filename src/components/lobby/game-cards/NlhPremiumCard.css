@@ -115,6 +115,8 @@
 }
 
 .agc-nlh-premium__title {
+  /* Measure the title, not the entire stretched grid cell. */
+  justify-items: start;
   align-items: center;
   padding-left: 0;
 }
@@ -225,8 +227,8 @@
 }
 
 .agc-nlh-premium__status--gold {
-  --status-glow: #ffd700;
-  --status-ink: #ffd700;
+  --status-glow: #45adff;
+  --status-ink: #45adff;
 }
 
 .agc-nlh-premium__status--neutral {

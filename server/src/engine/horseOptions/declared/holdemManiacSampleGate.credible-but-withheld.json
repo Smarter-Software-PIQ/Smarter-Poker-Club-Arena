@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "holdemManiacSampleGate",
+  "ledger": {
+    "receipts": [
+      {
+        "key": "opponent_read_credible_but_withheld_seen",
+        "consumer": "HorseMind.opponentRead (holdemManiacSampleGate)",
+        "note": "THE COUNTER THAT MUST READ 0 (2026-12-27, gate28): a read whose own 0.90 credibility test was met was withheld by a raw count: the sample gate's 15 decayed hands or 8 re-raise chances (Hold'em), or the 15 decayed hands in front of the Omaha presumption's disproof. It counts while opponentReadIsNotWithheldOnAHandCount is off and cannot fire with it on; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  }
+}

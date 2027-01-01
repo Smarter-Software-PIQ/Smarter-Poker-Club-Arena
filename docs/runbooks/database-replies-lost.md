@@ -17,6 +17,10 @@ HTTPS. Every attempt that ends without a database answer is counted in
 - `gateway`: PostgREST or its proxy answered 502, 503 or 504 instead of the
   database.
 
+A request that ran out its deadline while still waiting in the game server's
+own queue (parked behind a tournament's bound) was never sent and is not
+counted here: read `poker_event_db_bulkhead_park_timeouts_total` for those.
+
 `DatabaseRepliesLost` fires when five or more are lost in one minute. The
 writes that retry themselves have recovered so far, so no table has been
 stopped by it yet.

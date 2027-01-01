@@ -316,7 +316,7 @@ describe('every completed satellite result consumer names the actual award', () 
       </MemoryRouter>
     );
     expect([...container.querySelectorAll('.dov-podium__prize')].map((e) => e.textContent)).toEqual(
-      ['1 Ticket (35)', 'Cash 3', '-']
+      ['1 Ticket (35.00)', 'Cash 3.00', '-']
     );
     expect(container.textContent).not.toContain('35 Chips');
   });
@@ -348,7 +348,7 @@ describe('every completed satellite result consumer names the actual award', () 
         <RankingTab {...props} satelliteAwards={awards} />
       </MemoryRouter>
     );
-    expect(container.textContent).toContain('Registered Seat (10) + Left Over 407');
+    expect(container.textContent).toContain('Registered Seat (10.00) + Left Over 407.00');
   });
 
   it('prints the same award units in Ranking', () => {
@@ -358,8 +358,8 @@ describe('every completed satellite result consumer names the actual award', () 
         <RankingTab {...props} />
       </MemoryRouter>
     );
-    expect(container.textContent).toContain('1 Ticket (35)');
-    expect(container.textContent).toContain('Cash 3');
+    expect(container.textContent).toContain('1 Ticket (35.00)');
+    expect(container.textContent).toContain('Cash 3.00');
   });
   it('does not call an unknown podium value chips or a ticket', () => {
     const props = {

@@ -174,6 +174,17 @@ export default function TOSGuard({ children }: TOSGuardProps) {
        account that looks accepted to the client and is not accepted anywhere
        that counts. The modal reports and stays open. */
     if (!response.ok) {
+      // He may already have accepted newer Terms in another tab: the database will not put the
+      // older ones this tab shows over them, so every Accept here was refused (2026-12-27).
+      if (userId) {
+        invalidateOwnProfileCache(userId);
+        const { profileService } = await import('../../services/ProfileService');
+        if ((await profileService.getTOSStatus(userId)) === 'accepted') {
+          confirmedForRef.current = userId;
+          setState('accepted');
+          return;
+        }
+      }
       const body = await response.json().catch(() => ({}));
       throw new Error(body?.error || `Could not record acceptance (${response.status})`);
     }

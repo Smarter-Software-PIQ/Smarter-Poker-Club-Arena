@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { readClubPromoReady } from '../lib/clubPromoReady';
 import { depositTextHref, type PromoCampaign } from '../lib/promoCampaigns';
-import { referralIdFor } from '../lib/referralId';
 import { reportError } from '../utils/errorReporter';
 
 /** How long an out-of-chips player waits for the offer before the popup opens without it. */
@@ -46,13 +45,14 @@ export function useFirstDepositOffer(
       try {
         const [ready, profile] = await Promise.all([
           readClubPromoReady(clubId, userId, { fresh: true }),
-          supabase.from('profiles').select('player_number').eq('id', userId).maybeSingle(),
+          supabase.from('profiles').select('alias, username').eq('id', userId).maybeSingle(),
         ]);
-        // Without the number the text still sends; it just does not name the player.
-        if (profile.error) reportError(profile.error, 'useFirstDepositOffer.playerNumber');
-        const number = profile.error ? null : referralIdFor(profile.data?.player_number);
+        if (profile.error) reportError(profile.error, 'useFirstDepositOffer.pokerAlias');
+        const alias = profile.error
+          ? null
+          : profile.data?.alias?.trim() || profile.data?.username?.trim();
         for (const campaign of ready.campaigns) {
-          const textHref = depositTextHref(campaign, number);
+          const textHref = depositTextHref(campaign, alias);
           if (textHref) return settle({ campaign, textHref });
         }
         settle(null);

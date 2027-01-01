@@ -47,9 +47,6 @@ on:
     # always counts; the others count when somebody re-ran them after CI.
     workflows:
       - CI — Build & Type Safety
-      - Incident class proofs
-      - Weekly refusal receipt cover
-      - Promo play-through locks the grant until its fees are paid
       - Window Migrations Install Before Merge
       - Trusted Money Trigger Recovery
     types: [completed]
@@ -65,13 +62,13 @@ permissions: {}
 
 # One run per pull request: a new push replaces the run for the old head, and a
 # renewal waits behind a running one. Setting auto-merge changes no code, so it
-# waits too and never cancels the run that is already answering. All pushes to main share one group: a
-# waiting run replaced by a later one loses nothing, because each compares every
-# verdict with the main that is current when it runs. A finished check
-# has a group of its own.
+# waits too and never cancels the run that is already answering. All pushes to main share one group
+# and cancel superseded in-progress sweeps: a newer main push compares every
+# verdict with the latest main, so finishing an older all-PR sweep loses nothing
+# and only piles up redundant runs. A finished check has a group of its own.
 concurrency:
   group: laws-on-current-main-${{ github.event.pull_request.number || inputs.pr || (github.event_name == 'workflow_run' && format('run-{0}', github.run_id)) || 'all' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}
+  cancel-in-progress: ${{ (github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled') || github.event_name == 'push' }}
 
 # A fetch that goes silent is dropped after two minutes and asked for again, as
 # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
@@ -266,10 +263,7 @@ jobs:
       && github.event.workflow_run.head_repository.full_name == github.repository
       && (github.event.workflow_run.path == '.github/workflows/ci.yml'
       || (github.event.workflow_run.run_attempt > 1
-      && (github.event.workflow_run.path == '.github/workflows/incident-class-proofs.yml'
-      || github.event.workflow_run.path == '.github/workflows/weekly-refusal-cover.yml'
-      || github.event.workflow_run.path == '.github/workflows/promo-play-through.yml'
-      || github.event.workflow_run.path == '.github/workflows/window-migrations-install-before-merge.yml'
+      && (github.event.workflow_run.path == '.github/workflows/window-migrations-install-before-merge.yml'
       || github.event.workflow_run.path == '.github/workflows/money-trigger-recovery.yml'))))
     runs-on: ubuntu-latest
     timeout-minutes: 15

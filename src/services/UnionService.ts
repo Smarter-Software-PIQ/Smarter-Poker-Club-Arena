@@ -419,7 +419,7 @@ class UnionServiceClass {
       try {
         // Public name columns only: a legal name is its owner's (ruling 25).
         const { data: profiles, error: profilesError } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', adminUserIds);
         if (profilesError) throw profilesError;
@@ -428,18 +428,21 @@ class UnionServiceClass {
         }
       } catch (err) {
         reportError(err, 'UnionService.getUnionProfile');
+        throw err;
       }
     }
 
-    const admins = rows.map((a) => ({
-      id: a.id,
-      unionId: a.union_id,
-      userId: a.user_id,
-      role: a.role as 'union_lead' | 'union_admin',
-      permissions: a.permissions || { manageClubs: true, manageSettlements: true },
-      displayName: nameMap.get(a.user_id),
-      createdAt: a.created_at,
-    }));
+    const admins = rows
+      .filter((a) => nameMap.has(a.user_id))
+      .map((a) => ({
+        id: a.id,
+        unionId: a.union_id,
+        userId: a.user_id,
+        role: a.role as 'union_lead' | 'union_admin',
+        permissions: a.permissions || { manageClubs: true, manageSettlements: true },
+        displayName: nameMap.get(a.user_id),
+        createdAt: a.created_at,
+      }));
 
     return admins;
   }
@@ -601,7 +604,7 @@ class UnionServiceClass {
       try {
         // Public name columns only: a legal name is its owner's (ruling 25).
         const { data: profiles, error: profilesError } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', ownerIds);
         if (profilesError) throw profilesError;

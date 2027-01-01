@@ -1,8 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ frozen: false, rpc: vi.fn(), from: vi.fn() }));
+const fixture = vi.hoisted(() => ({
+  depth: async (): Promise<{ data: unknown; error: unknown }> => ({
+    data: { players_left: 500, entries: 1000, paid_places: 100 },
+    error: null,
+  }),
+  frozen: false,
+  rpc: vi.fn(),
+  from: vi.fn(),
+}));
 vi.mock('../services/supabase/client.js', () => ({
-  supabase: { rpc: fixture.rpc, from: fixture.from },
+  // A deep field unless a test says otherwise, so the draw itself decides.
+  supabase: {
+    rpc: (name: string, args: unknown) =>
+      name === 'fn_ca_rebuy_field_depth' ? fixture.depth() : fixture.rpc(name, args),
+    from: fixture.from,
+  },
   maintenanceSupabase: { rpc: fixture.rpc, from: fixture.from },
 }));
 vi.mock('../maintenance/freezeState.js', () => ({ isMaintenanceFrozen: () => fixture.frozen }));
@@ -112,7 +125,7 @@ describe('the tournament input device reads the authoritative closed window once
       fixture.rpc.mock.calls.filter((call) => call[0] === 'process_tournament_rebuy')
     ).toHaveLength(willingUsers.length);
     expect([...result.rebought]).toEqual(willingUsers);
-    expect([...result.answered]).toEqual(users);
+    expect([...result.answered].sort()).toEqual([...users].sort());
   });
 
   // 2026-12-25: a Horse that busts on the last hand is not in the field the add-on
@@ -196,7 +209,7 @@ describe('the tournament input device reads the authoritative closed window once
       fixture.rpc.mock.calls.filter((call) => call[0] === 'process_tournament_rebuy')
     ).toHaveLength(willingUsers.length);
     expect([...result.rebought]).toEqual(willingUsers);
-    expect([...result.answered]).toEqual(users);
+    expect([...result.answered].sort()).toEqual([...users].sort());
   });
 
   it('rereads policy for each batch and does not cache an earlier open window', async () => {

@@ -111,13 +111,9 @@ const fact = (label: string) =>
   screen.getByText(label, { selector: 'dt' }).parentElement!.querySelector('dd')!.textContent;
 
 describe('the detail tab speaks the event unit', () => {
-  it('a chip event prints its podium and its head exactly as before', () => {
+  it('a chip event prints its podium with two decimal places and keeps its head', () => {
     const { container } = renderTab(completedBountyEvent(CHIP_CLUB));
-    expect(podium(container)).toEqual([
-      `${compactChips(1250)} Chips`,
-      `${compactChips(700)} Chips`,
-      `${compactChips(300)} Chips`,
-    ]);
+    expect(podium(container)).toEqual(['1,250.00 Chips', '700.00 Chips', '300.00 Chips']);
     expect(fact('Bounty')).toBe('5 per KO');
   });
 

@@ -10,6 +10,7 @@
  *   node scripts/push-to-live.mjs               the last 20 changes
  *   node scripts/push-to-live.mjs 50            the last 50
  *   node scripts/push-to-live.mjs --kind client only client-only changes
+ *   node scripts/push-to-live.mjs --by-day      each day: first tries and minutes
  *   node scripts/push-to-live.mjs --json        the records themselves
  *
  * Minutes. Total is from the push of the merged commit until the origin served
@@ -43,6 +44,36 @@ export function median(values) {
 export function lastRecords(records, count, kind) {
   const chosen = kind ? records.filter((r) => r.kind === kind) : records;
   return [...chosen].sort((a, b) => Date.parse(a.live_at) - Date.parse(b.live_at)).slice(-count);
+}
+
+/**
+ * How many changes went in on one CI run, never started again (2026-12-26). A
+ * change that failed costs a whole second round of testing, more than any
+ * minute saved inside a round. Records without the count are left out.
+ */
+export function firstTries(records) {
+  const counted = records.filter((r) => typeof r.ci_attempts === 'number' && r.ci_attempts > 0);
+  if (!counted.length) return 'first try n/m';
+  const once = counted.filter((r) => r.ci_attempts === 1).length;
+  return `first try ${once} of ${counted.length} (${Math.round((100 * once) / counted.length)}%)`;
+}
+
+const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', dateStyle: 'short' });
+/** One line a day in Chicago, oldest first. */
+export function byDay(records) {
+  if (records.length === 0) return 'No push-to-live record yet.\n';
+  const days = new Map();
+  for (const r of records) {
+    const key = day.format(new Date(r.live_at));
+    days.set(key, [...(days.get(key) ?? []), r]);
+  }
+  const lines = [...days]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, of]) => {
+      const m = (stage) => cell(median(of.map((r) => r.minutes[stage])));
+      return `${key}  ${String(of.length).padStart(3)} changes  ${firstTries(of)}, median CI ${m('ci')}, wait ${m('merge_wait')}, publish ${m('publish')}, total ${m('total')}`;
+    });
+  return lines.join('\n') + '\n';
 }
 
 export function table(records) {
@@ -84,7 +115,7 @@ export function table(records) {
     if (of.length === 0) continue;
     const m = (stage) => cell(median(of.map((r) => r.minutes[stage])));
     lines.push(
-      `${kind} (${of.length}): median CI ${m('ci')}, wait ${m('merge_wait')}, publish ${m('publish')}, total ${m('total')}`
+      `${kind} (${of.length}): median CI ${m('ci')}, wait ${m('merge_wait')}, publish ${m('publish')}, total ${m('total')}; ${firstTries(of)}`
     );
   }
   lines.push(
@@ -149,6 +180,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } catch (error) {
     console.error(`COULD NOT TELL: ${error.message}`);
     process.exit(3);
+  }
+  if (argv.includes('--by-day')) {
+    process.stdout.write(byDay(kind ? records.filter((r) => r.kind === kind) : records));
+    process.exit(0);
   }
   const chosen = lastRecords(records, count, kind);
   process.stdout.write(

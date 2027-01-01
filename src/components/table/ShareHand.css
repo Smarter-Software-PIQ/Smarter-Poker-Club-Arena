@@ -79,8 +79,8 @@
 }
 
 .share-hand__close {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -265,6 +265,7 @@
 
 .share-hand__url-input {
   flex: 1;
+  min-width: 0;
   padding: 12px 14px;
   font-size: 0.8125rem;
   font-family: 'JetBrains Mono', monospace;
@@ -574,7 +575,10 @@
   margin: 8px 0 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: #ff6b6b;
+  padding: 10px;
+  background: linear-gradient(155deg, #12273b, #07111c 70%);
+  border-left: 2px solid var(--sd-red);
+  color: var(--sd-white);
 }
 
 /* Keep the full share controls reachable on short screens. */
@@ -592,13 +596,18 @@
 }
 .share-hand__header,
 .share-hand__result {
-  border-bottom: 1px solid #4282b9;
+  border-bottom: 1px solid rgb(163 178 190 / 64%);
   background: linear-gradient(98deg, #0a2546, #03132c 65%);
 }
 .share-hand__header {
   justify-content: center;
   position: relative;
   padding: 10px 44px;
+  background:
+    url('/rewards/daily-v2/cobaltdeck.webp') 5px center / 36px auto no-repeat,
+    linear-gradient(90deg, rgb(3 19 41 / 34%), rgb(3 19 41 / 82%)),
+    url('/images/final-table-stage.webp') center 65% / cover #031329;
+  text-shadow: 0 2px 2px #050607;
 }
 .share-hand__header .share-hand__title {
   font-family: Impact, 'Arial Narrow', sans-serif;
@@ -609,7 +618,10 @@
   position: absolute;
   right: 4px;
   color: white;
-  background: #181b21;
+  background: linear-gradient(#152639, #06111e 65%);
+  box-shadow:
+    inset 0 2px 4px rgb(116 223 255 / 26%),
+    inset 0 -3px 6px #050607;
 }
 .share-hand__preview {
   margin: 0;
@@ -666,10 +678,25 @@
 .share-hand-modal .share-hand__copy-embed {
   color: white;
   background: linear-gradient(155deg, #103a68, #051935 70%);
+  border: 2px solid #a3b2be;
+  box-shadow:
+    inset 0 2px 5px rgb(116 223 255 / 28%),
+    inset 0 -3px 6px #050607;
+}
+.share-hand-modal .share-hand__copy-btn--success {
+  background: linear-gradient(#0e4563, #061927);
+  color: var(--sd-ice-strong, #74dfff);
+}
+.share-hand-modal :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--sd-ice-strong, #74dfff);
+  outline-offset: 1px;
+}
+.share-hand-modal button:active:not(:disabled) {
+  filter: brightness(1.14);
 }
 .share-hand__tabs,
 .share-hand__content {
-  background: #0d1016;
+  background: linear-gradient(155deg, #091727, #030b14 74%);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -679,6 +706,9 @@
    in chrome readouts. Text, handlers and the clip flow are unchanged.
    ═══════════════════════════════════════════════════════════════════════════ */
 .share-hand__video .share-hand__video-btn.share-hand__video-btn {
+  box-shadow:
+    inset 0 2px 4px rgb(116 223 255 / 22%),
+    inset 0 -4px 6px #050607 !important;
   min-height: 50px;
   border: 5px solid transparent !important;
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
@@ -690,7 +720,6 @@
     var(--sd-cobalt-deep)
   ) !important;
   background-clip: padding-box !important;
-  box-shadow: none !important;
   color: #fff !important;
   font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
   font-size: 17px;
@@ -706,6 +735,16 @@
   background: #13202c !important;
   color: #a7b7c8 !important;
   opacity: 1;
+}
+.share-hand__video[data-clip-phase='idle'] .share-hand__video-btn::before {
+  content: '';
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: url('/rewards/daily-v2/replaypack.webp') center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px #050607);
 }
 .share-hand__video .share-hand__video-btn:focus-visible {
   outline: 2px solid #9ee3ff;

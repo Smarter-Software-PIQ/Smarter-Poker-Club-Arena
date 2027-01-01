@@ -101,8 +101,8 @@ describe('the image codec this law needs', () => {
 });
 
 describe.skipIf(!sharpAvailable)('table skin art is sound', () => {
-  it('ships fifteen skins, so a deletion is not silent', () => {
-    expect(skins.length).toBe(15);
+  it('ships twenty skins, so a deletion is not silent', () => {
+    expect(skins.length).toBe(20);
   });
 
   it.each(skins)('%s is a 605x1000 canvas', async (file) => {

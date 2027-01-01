@@ -25,6 +25,8 @@ import {
 import { useAuthUser } from './useAuthUser';
 import { reportError } from '../utils/errorReporter';
 import { masterBus } from '../core/MasterBus';
+import { useUserStore } from '../stores/useUserStore';
+import { VIP_SYNC_CHANNEL } from '../lib/vipMenuOffer';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -119,6 +121,28 @@ export function useVIP(): VIPContextValue {
 // SIMPLE HOOK (No provider required - for standalone use)
 // ═══════════════════════════════════════════════════════════════════════════════
 
+let vipSyncWatched = false;
+
+/**
+ * VIP BOUGHT ON THE WORLD HUB OPENS HERE AT ONCE (2026-12-31). The Hub announces
+ * a purchase on this channel. Only the menu listened, so a table open beside the
+ * checkout went on selling VIP to the player who had just paid. One listener per
+ * page turns it into the event every VIP reader already answers.
+ */
+function watchVipSync(): void {
+  if (vipSyncWatched || typeof BroadcastChannel !== 'function') return;
+  vipSyncWatched = true;
+  try {
+    new BroadcastChannel(VIP_SYNC_CHANNEL).onmessage = () => {
+      const userId = useUserStore.getState().user?.id;
+      if (userId)
+        masterBus.emit('ENTITLEMENTS_CHANGED', { userId, category: 'vip', source: 'vip-purchase' });
+    };
+  } catch {
+    /* Refused by the browser: the re-read on return to the tab covers it. */
+  }
+}
+
 /**
  * The signed-in player's entitlement (services/vipEntitlement).
  *
@@ -181,11 +205,18 @@ export function useVIPStatus(enabled = true) {
   useEffect(() => {
     if (!userId) return undefined;
     void check();
+    watchVipSync();
+    // Bought, renewed or ended while this tab was away.
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
+    document.addEventListener('visibilitychange', onReturn);
     const unsubscribe = masterBus.subscribe('ENTITLEMENTS_CHANGED', (event) => {
       if (event.payload.userId === userId && event.payload.category === 'vip') void check(true);
     });
     return () => {
       requestRef.current += 1;
+      document.removeEventListener('visibilitychange', onReturn);
       unsubscribe();
     };
   }, [check, userId]);

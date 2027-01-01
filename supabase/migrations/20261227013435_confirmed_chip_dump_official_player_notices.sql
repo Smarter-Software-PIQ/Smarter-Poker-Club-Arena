@@ -90,6 +90,7 @@ DECLARE
   v_meta jsonb;
   v_send jsonb;
   v_msg_id uuid;
+  v_told boolean;
   v_notif_id uuid;
   v_url text;
   v_notif_data jsonb;
@@ -220,7 +221,19 @@ BEGIN
       'amount', k.amount
     );
 
-    IF v_sender IS NOT NULL THEN
+    v_told := false;
+    v_req := md5('chip-dump-confirmed-official:' || p_case::text || ':' || rec.user_id::text)::uuid;
+    -- A player who has this notice keeps it as it was worded. fn_send_message_once refuses the same
+    -- request with other words, so composing it again refused this whole install: both players of
+    -- the first case had been told by hand on December 25, in slightly different words.
+    IF v_sender IS NOT NULL AND v_has_send_once AND v_has_conv THEN
+      EXECUTE 'SELECT r.message_id, r.conversation_id FROM public.messenger_send_requests r
+                WHERE r.sender_id = $1 AND r.request_id = $2 AND r.message_id IS NOT NULL'
+        INTO v_msg_id, v_conv USING v_sender, v_req;
+      v_told := v_msg_id IS NOT NULL;
+    END IF;
+
+    IF v_sender IS NOT NULL AND NOT v_told THEN
       IF v_has_conv THEN
         PERFORM pg_advisory_xact_lock(hashtextextended(
           'club-welcome-pair:' || least(v_sender::text, rec.user_id::text) || ':' || greatest(v_sender::text, rec.user_id::text),
@@ -254,8 +267,6 @@ BEGIN
       ELSE
         v_conv := md5('chip-dump-official-conv:' || v_sender::text || ':' || rec.user_id::text)::uuid;
       END IF;
-
-      v_req := md5('chip-dump-confirmed-official:' || p_case::text || ':' || rec.user_id::text)::uuid;
 
       IF NOT v_has_blocked OR NOT EXISTS (
         SELECT 1 FROM public.messenger_blocked b

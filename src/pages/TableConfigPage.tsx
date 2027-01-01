@@ -106,6 +106,7 @@ import {
   type CreatedTournamentStageIntent,
 } from '../utils/createdTournamentStageIntent';
 import CashGameCreateFlow from '../components/cash/CashGameCreateFlow';
+import { freezeRefusalText } from '../hooks/useEntryFreeze';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import '../components/ops/ArenaOps.css';
 import './TableConfigPage.css';
@@ -338,7 +339,7 @@ const GAME_TYPE_LABELS: Record<string, { name: string; color: string }> = {
   plo5: { name: 'PLO5', color: '#7c3aed' },
   plo6: { name: 'PLO6', color: '#7c3aed' },
   plo8: { name: 'PLO8', color: '#7c3aed' },
-  pineapple: { name: 'CRAZY PINEAPPLE', color: '#f59e0b' },
+  pineapple: { name: 'CRAZY PINEAPPLE', color: '#86daff' },
   short_deck: { name: '6+', color: '#0d9488' },
   // Green, matching the limit cards on the create-table screen.
   flh: { name: 'FLH', color: '#059669' },
@@ -746,18 +747,41 @@ export default function TableConfigPage({
         const resolved = await resolveClubUUID(clubId);
         const { data, error } = await supabase
           .from('tournaments')
-          .select('id, name, tournament_type, status, start_time')
+          .select(
+            'id, name, tournament_type, status, start_time, variant, buy_in_amount, buy_in_fee, free_buy, is_bounty, is_pko, is_mystery_bounty, is_premium_spin'
+          )
           .eq('club_id', resolved)
-          .neq('tournament_type', 'satellite')
+          .neq('tournament_type', 'SATELLITE')
           .in('status', ['REGISTERING', 'ANNOUNCED'])
           .order('start_time', { ascending: true })
           .limit(50);
         if (error) throw error;
         if (alive) {
+          const nowMs = Date.now();
+          const deliverable = ((data as Array<Record<string, unknown>> | null) || []).filter(
+            (t) => {
+              const entryTotal = Number(t.buy_in_amount ?? 0) + Number(t.buy_in_fee ?? 0);
+              const hasPaidBuyIn =
+                (t.buy_in_amount === undefined && t.buy_in_fee === undefined) || entryTotal > 0;
+              const startMs =
+                typeof t.start_time === 'string' && t.start_time
+                  ? new Date(t.start_time).getTime()
+                  : Number.NaN;
+              const upcoming = !t.start_time || !Number.isFinite(startMs) || startMs > nowMs;
+              return (
+                t.is_premium_spin !== true &&
+                t.free_buy !== true &&
+                hasPaidBuyIn &&
+                upcoming &&
+                String(t.variant ?? '').toLowerCase() !== 'spin' &&
+                !['SPIN', 'SATELLITE'].includes(String(t.tournament_type ?? '').toUpperCase())
+              );
+            }
+          );
           setSatelliteTargets(
-            ((data as Array<{ id: string; name: string }> | null) || []).map((t) => ({
-              id: t.id,
-              name: t.name,
+            deliverable.map((t) => ({
+              id: String(t.id),
+              name: String(t.name),
             }))
           );
         }
@@ -1372,6 +1396,12 @@ export default function TableConfigPage({
         createdStageIntent.current?.key === intentKey
           ? createdStageIntent.current.value.tournamentId
           : null;
+      const frozen = retainedId ? null : await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) {
+        toast.warning(frozen);
+        return;
+      }
       toast.error(
         retainedId
           ? `Tournament ${retainedId} Was Created. Its Day Schedule Is Not Verified. ${error instanceof Error ? error.message : 'Check The Existing Tournament'}`
@@ -1578,7 +1608,7 @@ export default function TableConfigPage({
               aria-pressed={config.gameMode === 'mtt'}
               className={`mode-tab ${config.gameMode === 'mtt' ? 'active' : ''}`}
               onClick={() =>
-                // Every new MTT pays the top 15% (owner October 29).
+                // Every MTT pays the top 10% (owner December 27).
                 setConfig((prev) =>
                   prev.gameMode === 'mtt'
                     ? prev

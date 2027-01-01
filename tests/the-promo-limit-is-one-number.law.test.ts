@@ -75,6 +75,11 @@ beforeAll(() => {
   now.migrate('_unplayed_promo_chips_go_back_and_owners_see_who_deposits.sql');
   now.migrate('_every_way_out_follows_the_promo_chips_after_a_deposit.sql');
   now.migrate('_promo_limits_are_the_same_for_everyone_and_the_return_job_as.sql');
+  // Recreate the pending start the installer saw on December 26. The rule
+  // preserves earlier starts, so the historical December 28 default ages out.
+  now.play(
+    `update ca_promo_only_policy set promo_unplayed_counts_from = now() + interval '2 days';`
+  );
   now.migrate(RULE);
 }, 240_000);
 afterAll(() => now?.stop());
@@ -183,3 +188,37 @@ it('every page that names the limit reads the one number', () => {
   expect(typed).toEqual([]);
   // Reads every source file, which a busy disk makes slow.
 }, 120_000);
+
+it('the combined seven-day send allowance never stops play, even with a mixed wallet', () => {
+  now.play("select l_new('mixed'); select l_promo('mixed',76.50); select l_dep('mixed',65);");
+  const addOn = "select l_enter('mixed','mystery',100,0,'addon');";
+  expect(now.refusal(addOn)).toContain('Your Own Chips Do Not Cover This Entry');
+  expect(Number(now.play("select bal('mixed');"))).toBe(141.5);
+  now.migrate('_promo_chips_may_play_any_tournament_and_cash_stakes.sql');
+  expect(now.refusal(addOn)).toBeNull();
+  expect(Number(now.play("select bal('mixed');"))).toBe(41.5);
+  expect(now.wallet('mixed').cashable).toBe(0);
+  for (const kind of ['tournament_buyin', 'tournament_rebuy', 'rebuy', 'reentry', 'addon']) {
+    now.play(`select l_new('only-${kind}'); select l_promo('only-${kind}',150);`);
+    expect(
+      now.refusal(`select l_enter('only-${kind}','event-${kind}',100,0,'${kind}');`),
+      kind
+    ).toBeNull();
+    expect(Number(now.play(`select bal('only-${kind}');`))).toBe(50);
+  }
+  now.play("select l_new('high'); select l_promo('high',150);");
+  expect(
+    now.refusal("select fn_ca_promo_assert_table_funding(cl(),lu('high'),lt('big'),150,100);")
+  ).toBeNull();
+  expect(now.play("select l_buy('high','big',100);")).toContain('promo used 100');
+  expect(now.refusal('update ca_promo_only_policy set promo_max_tournament_entry=50;')).toContain(
+    'promo_play_is_unlimited'
+  );
+  expect(now.refusal('update ca_promo_only_policy set promo_only_max_big_blind=0.5;')).toContain(
+    'promo_play_is_unlimited'
+  );
+  expect(PROMO_PLAY_THROUGH_TERMS).toContain(
+    'All Agents Combined Can Send You Up To 50 Promo Chips'
+  );
+  expect(PROMO_PLAY_THROUGH_TERMS).not.toContain('Enter Events Up To');
+}, 60000);

@@ -127,6 +127,8 @@ export class BackgroundDatabaseBulkhead {
   private recentAdmissions: BackgroundDbPermit[] = [];
   private readonly queue: BackgroundWaiter[] = [];
   private readonly inFlightBySource = new Map<string, number>();
+  private readonly sourceLastDispatchedSeq = new Map<string, number>();
+  private dispatchSeq = 0;
   private inFlight = 0;
   private open = false;
   private admittedTotal = 0;
@@ -171,9 +173,28 @@ export class BackgroundDatabaseBulkhead {
     }
   }
 
+  /**
+   * Dynamic per-source fair share across all currently active and parked
+   * distinct sources. When a single source runs uncontended it may use all
+   * `maxInFlight` slots; when multiple distinct sources compete (e.g. 2 heavy
+   * read tags plus waiting observation/presence tags), each source's fair
+   * share scales down to `Math.min(sourceShare, Math.max(1, Math.floor(maxInFlight / distinctSources)))`
+   * so no single tag or pair of tags can monopolize all slots and starve other
+   * waiting tags.
+   */
+  private effectiveSourceShare(): number {
+    const distinct = new Set<string>();
+    for (const [k, v] of this.inFlightBySource) {
+      if (v > 0) distinct.add(k);
+    }
+    for (const w of this.queue) distinct.add(w.source);
+    if (distinct.size <= 1) return this.maxInFlight;
+    return Math.min(this.sourceShare, Math.max(1, Math.floor(this.maxInFlight / distinct.size)));
+  }
+
   /** Whether `source` may take a slot now without passing over another source's waiter. */
-  private withinShare(source: string): boolean {
-    if ((this.inFlightBySource.get(source) ?? 0) < this.sourceShare) return true;
+  private withinShare(source: string, fairShare = this.effectiveSourceShare()): boolean {
+    if ((this.inFlightBySource.get(source) ?? 0) < fairShare) return true;
     return !this.queue.some((w) => w.source !== source);
   }
 
@@ -250,14 +271,16 @@ export class BackgroundDatabaseBulkhead {
     const cont = this.useContinuation ? (continuation ?? isBackgroundDbContinuation()) : false;
     const label = source && source.trim().length > 0 ? source.trim() : this.defaultSource;
     const permit: BackgroundDbPermit = { source: label, released: false };
-    const hasBlockingWaiter = cont
-      ? this.queue.some((w) => w.continuation && this.sourceWithinWireCeiling(w.source))
-      : this.queue.some((w) => this.sourceWithinWireCeiling(w.source));
+    const hasBlockingWaiter = this.queue.some(
+      (w) =>
+        this.sourceWithinWireCeiling(w.source) && (w.source !== label || !cont || w.continuation)
+    );
     if (!hasBlockingWaiter && this.hasRoom() && this.sourceWithinWireCeiling(label)) {
       this.stampAdmission(permit);
       this.inFlight++;
       this.admittedTotal++;
       this.inFlightBySource.set(label, (this.inFlightBySource.get(label) ?? 0) + 1);
+      this.sourceLastDispatchedSeq.set(label, ++this.dispatchSeq);
       return permit;
     }
     if (this.queue.length >= this.maxParked) {
@@ -386,25 +409,74 @@ export class BackgroundDatabaseBulkhead {
     ];
   }
 
+  /**
+   * Pick the next waiter index to admit from `this.queue` using per-tag
+   * fair-share isolation and round-robin across waiting tags:
+   *  1. Starved waiting tags (`inFlight === 0` and within `fairShare`) always
+   *     take precedence over tags that already hold slots, rotating round-robin
+   *     by oldest `sourceLastDispatchedSeq` (tie-breaking continuation then FIFO).
+   *  2. Other tags still within `fairShare` come next (continuation first, then
+   *     lowest in-flight, then oldest `sourceLastDispatchedSeq`, then FIFO).
+   *  3. Fallback when every waiting tag is already at/above `fairShare` (e.g. a
+   *     single active tag or only active tags queued): continuation first, then
+   *     lowest in-flight, then oldest `sourceLastDispatchedSeq`, then FIFO.
+   */
+  private pickNextWaiterIndex(fairShare: number): number {
+    let bestIdx = -1;
+    let bestTier = 4;
+    let bestCont = 0;
+    let bestInFlight = Number.POSITIVE_INFINITY;
+    let bestLastSeq = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < this.queue.length; i++) {
+      const w = this.queue[i]!;
+      if (!this.sourceWithinWireCeiling(w.source)) continue;
+      const held = this.inFlightBySource.get(w.source) ?? 0;
+      const within = this.withinShare(w.source, fairShare);
+      const tier = within ? (held === 0 ? 1 : 2) : 3;
+      const contRank = w.continuation ? 0 : 1;
+      const lastSeq = this.sourceLastDispatchedSeq.get(w.source) ?? 0;
+
+      if (bestIdx < 0) {
+        bestIdx = i;
+        bestTier = tier;
+        bestCont = contRank;
+        bestInFlight = held;
+        bestLastSeq = lastSeq;
+        continue;
+      }
+
+      let better = false;
+      if (tier !== bestTier) {
+        better = tier < bestTier;
+      } else if (tier === 1) {
+        // Among starved (0-in-flight) distinct tags, rotate round-robin first;
+        // for the same tag (same lastSeq), prefer continuation then FIFO.
+        if (lastSeq !== bestLastSeq) better = lastSeq < bestLastSeq;
+        else if (contRank !== bestCont) better = contRank < bestCont;
+      } else {
+        // Within tier 2 or tier 3, keep continuation ahead of unstarted primary
+        // reads, then balance by lowest in-flight and round-robin across tags.
+        if (contRank !== bestCont) better = contRank < bestCont;
+        else if (held !== bestInFlight) better = held < bestInFlight;
+        else if (lastSeq !== bestLastSeq) better = lastSeq < bestLastSeq;
+      }
+
+      if (better) {
+        bestIdx = i;
+        bestTier = tier;
+        bestCont = contRank;
+        bestInFlight = held;
+        bestLastSeq = lastSeq;
+      }
+    }
+    return bestIdx;
+  }
+
   private pump(): void {
     while (!this.open && this.queue.length > 0 && this.hasRoom()) {
-      // Continuation calls finishing an already-answered primary read go ahead of
-      // unstarted primary reads so shared-deadline loads finish and populate cache;
-      // within each tier, the oldest waiter whose source is within its share goes
-      // first, falling back to FIFO among sources under their per-source wire ceiling.
-      let at = this.queue.findIndex(
-        (w) =>
-          w.continuation && this.withinShare(w.source) && this.sourceWithinWireCeiling(w.source)
-      );
-      if (at < 0) {
-        at = this.queue.findIndex((w) => w.continuation && this.sourceWithinWireCeiling(w.source));
-      }
-      if (at < 0) {
-        at = this.queue.findIndex(
-          (w) => this.withinShare(w.source) && this.sourceWithinWireCeiling(w.source)
-        );
-      }
-      if (at < 0) at = this.queue.findIndex((w) => this.sourceWithinWireCeiling(w.source));
+      const fairShare = this.effectiveSourceShare();
+      const at = this.pickNextWaiterIndex(fairShare);
       if (at < 0) return;
       const [waiter] = this.queue.splice(at, 1);
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
@@ -419,6 +491,7 @@ export class BackgroundDatabaseBulkhead {
       this.inFlight++;
       this.admittedTotal++;
       this.inFlightBySource.set(waiter.source, (this.inFlightBySource.get(waiter.source) ?? 0) + 1);
+      this.sourceLastDispatchedSeq.set(waiter.source, ++this.dispatchSeq);
       waiter.resolve(waiter.permit);
     }
   }

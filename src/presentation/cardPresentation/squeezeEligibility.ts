@@ -29,7 +29,74 @@
  * vip-is-not-a-ladder.md). There is no other rung to hold.
  */
 
+import { allInEquityBoardKey, allInEquityHandMatches } from '../../lib/allInEquityDisplay';
+
+type RiverEquity = {
+  userId: string;
+  handNumber: number;
+  boardKey: string;
+  exact?: boolean;
+  equity: number;
+};
+
+/** A closed field's pre-river proof can arrive before the public cards.
+ * The final percentages, a different hand and a different board prove nothing. */
+export function preRiverEquity(
+  board: readonly unknown[],
+  hand: number,
+  userId: string | undefined | null,
+  entries: readonly RiverEquity[]
+): RiverEquity | undefined {
+  if (!userId || board.length < 4 || board.length > 5) return;
+  const hero = entries.find((e) => e.userId === userId);
+  if (!hero || !allInEquityHandMatches(hand, hero.handNumber)) return;
+  // Exact zero on the flop also rules out every turn-river combination.
+  if ([4, 3].some((n) => hero.boardKey === allInEquityBoardKey([board.slice(0, n)]))) return hero;
+}
+
+/** Exact raw shares include chops and eligible side pots. */
+export function drawingDeadBeforeRiver(
+  board: readonly unknown[],
+  hand: number,
+  userId: string | undefined | null,
+  entries: readonly RiverEquity[]
+): boolean {
+  const hero = preRiverEquity(board, hand, userId, entries);
+  return board.length === 5 && hero?.exact === true && hero.equity === 0;
+}
+
+/** A short stack cannot peel while two deeper stacks are still betting. */
+export function liveRunoutViewer(
+  hero:
+    | {
+        id: string;
+        isHero: boolean;
+        status: string;
+        waitingForButton?: boolean;
+        seatArrival?: string;
+      }
+    | null
+    | undefined,
+  viewer: string | null | undefined
+): boolean {
+  return (
+    !!viewer &&
+    !!hero?.isHero &&
+    hero.id === viewer &&
+    !hero.waitingForButton &&
+    !hero.seatArrival &&
+    ['active', 'disconnected', 'all_in'].includes(hero.status)
+  );
+}
+
+/** The strength label follows the board this viewer has actually seen. */
+export function visibleStrengthBoard<T>(board: T[], holding: boolean): T[] {
+  return holding && board.length === 5 ? board.slice(0, 4) : board;
+}
+
 export interface SqueezeEligibilityInput {
+  readonly drawingDead?: boolean;
+  readonly outcomeFixed?: boolean;
   /** The viewer is seated and their status this hand is all_in. */
   readonly heroAllIn: boolean;
   /**
@@ -51,7 +118,15 @@ export interface SqueezeEligibilityInput {
 
 /** True when THIS viewer may squeeze the run-out cards of THIS hand. */
 export function viewerMaySqueeze(i: SqueezeEligibilityInput): boolean {
-  return i.heroAllIn && i.isVip && i.settingOn && !i.runItMultiple && !i.bombPot;
+  return (
+    !i.drawingDead &&
+    !i.outcomeFixed &&
+    i.heroAllIn &&
+    i.isVip &&
+    i.settingOn &&
+    !i.runItMultiple &&
+    !i.bombPot
+  );
 }
 
 /**
@@ -110,7 +185,7 @@ export function heroInTabledRunout(
       index !== heroSeat - 1 &&
       seat?.showCards &&
       seat.holeCards?.length &&
-      seat.status !== 'folded' &&
+      ['all_in', 'active', 'disconnected'].includes(seat.status ?? '') &&
       (hero.status === 'all_in' || seat.status === 'all_in')
   );
 }

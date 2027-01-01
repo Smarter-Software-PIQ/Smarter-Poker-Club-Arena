@@ -1,5 +1,6 @@
 import { newMttCode, mttEntryHash } from '../../lib/mttPrivateEntry';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   RESTART_MAX_MINUTES,
   RESTART_WEEKLY_MINUTES,
@@ -90,6 +91,7 @@ import {
 import { canRunAsSpin, type TournamentGameVariant } from '../../config/tournamentVariants';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { confirmDialog } from '../common/confirmDialog';
+import { freezeRefusalText } from '../../hooks/useEntryFreeze';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   MTT_DEFAULT_PAYOUT_DEPTH,
@@ -107,6 +109,7 @@ import {
   describeStoredMttStructure,
   mttClockDescription,
 } from '../../../server/src/tournament/mttStructureDescription';
+import { cutFixed } from '../../utils/format';
 
 interface Props {
   clubId: string;
@@ -147,7 +150,7 @@ type MttPrizeStyle = 'regular' | 'bounty' | 'progressive_bounty' | 'mystery_boun
 type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly';
 const EVERY_DAY_OF_WEEK = [0, 1, 2, 3, 4, 5, 6];
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
-/* Owner October 29: every new and unfinalized MTT pays the top 15%.
+/* Owner December 27: every MTT pays the top 10% of its entries.
    The database enforces this for every club. Finalized ladders stay booked. */
 const CREATOR_PAID_FIELD_PERCENTS: readonly MttPayoutDepth[] = MTT_PAYOUT_DEPTH_CHOICES.map(
   (choice) => choice.percent
@@ -225,6 +228,10 @@ export default function CreateTournamentModal({
   // See CREATOR_PAID_FIELD_PERCENTS. 15 is the default for every new MTT.
   const [payoutPercent, setPayoutPercent] = useState<MttPayoutDepth>(MTT_DEFAULT_PAYOUT_DEPTH);
   const isSngOrSpin = format === 'sng' || format === 'spin';
+  /* A Spin or a Heads Up is entered by taking a seat and is never restarted on
+     a clock (ScheduledTournamentService.maybeRestartTournament), so the form
+     does not offer a restart that would do nothing. */
+  const isSeatFirst = format === 'spin' || (format === 'sng' && parseInt(maxPlayers) <= 2);
   const isSatellite = format === 'satellite';
   /** Heads Up, Spin and Satellite carry no entry-rules or prize-style axes. */
   const isFixedCategory = format === 'sng' || format === 'spin' || isSatellite;
@@ -504,6 +511,8 @@ export default function CreateTournamentModal({
   const payoutStructure = useMemo(() => {
     if (format === 'sng') {
       const mp = parseInt(maxPlayers) || 0;
+      // Two players: the winner takes the pool, as on every Heads Up board.
+      if (mp <= 2) return [{ place: 1, percentage: 100 }];
       return mp <= 6 ? PAYOUT_STRUCTURES.sng6 : PAYOUT_STRUCTURES.sng9;
     }
     return provisionalMttPayoutStructure();
@@ -632,7 +641,7 @@ export default function CreateTournamentModal({
             supabase
               .from('tournaments')
               .select(
-                'id, name, tournament_type, status, start_time, variant, is_bounty, is_pko, is_mystery_bounty, is_premium_spin'
+                'id, name, tournament_type, status, start_time, variant, buy_in_amount, buy_in_fee, free_buy, is_bounty, is_pko, is_mystery_bounty, is_premium_spin'
               )
               .eq('club_id', resolved)
               .neq('tournament_type', 'SATELLITE')
@@ -646,19 +655,30 @@ export default function CreateTournamentModal({
            it could not load rather than "No Upcoming Tournaments". */
         if (error) throw error;
         // A satellite can only award a seat the settlement authority can
-        // deliver: never into a Spin event or one whose bounty flags are
-        // unknown (the database refuses that insert too, 20260911110907).
+        // deliver: never into a Spin event, a zero-buy-in / Free Buy event, a
+        // past-start event, or one whose bounty flags are unknown (the database
+        // refuses that insert too, 20260911110907 / 20261227055647).
         // A bounty, PKO or mystery-bounty event IS deliverable: its seat is
         // booked exactly like a paid entry (20261017004440).
-        const deliverable = (data || []).filter(
-          (t: any) =>
+        const nowMs = Date.now();
+        const deliverable = (data || []).filter((t: any) => {
+          const entryTotal = Number(t.buy_in_amount ?? 0) + Number(t.buy_in_fee ?? 0);
+          const hasPaidBuyIn =
+            (t.buy_in_amount === undefined && t.buy_in_fee === undefined) || entryTotal > 0;
+          const startMs = t.start_time ? new Date(t.start_time).getTime() : Number.NaN;
+          const upcoming = !t.start_time || !Number.isFinite(startMs) || startMs > nowMs;
+          return (
             typeof t.is_bounty === 'boolean' &&
             typeof t.is_pko === 'boolean' &&
             typeof t.is_mystery_bounty === 'boolean' &&
             t.is_premium_spin === false &&
+            t.free_buy !== true &&
+            hasPaidBuyIn &&
+            upcoming &&
             String(t.variant ?? '').toLowerCase() !== 'spin' &&
             !['SPIN', 'SATELLITE'].includes(String(t.tournament_type ?? '').toUpperCase())
-        );
+          );
+        });
         if (alive) {
           setSatelliteTargets(deliverable.map((t: any) => ({ id: t.id, name: t.name })));
           setSatelliteTargetsFailed(false);
@@ -706,7 +726,7 @@ export default function CreateTournamentModal({
     switch (f) {
       case 'sng':
         setMttEntryRules('freezeout');
-        setMaxPlayers('6');
+        setMaxPlayers('2');
         setLateRegLevels('0');
         setStartTimeMode('now');
         setAddOnAvailable(false);
@@ -1117,7 +1137,8 @@ export default function CreateTournamentModal({
         .replace('xmtt', 'mtt');
 
       // ── Advanced-options validation mirroring the server ──
-      const restartMinutes = restartEvery.trim() === '' ? null : Math.round(Number(restartEvery));
+      const restartMinutes =
+        isSeatFirst || restartEvery.trim() === '' ? null : Math.round(Number(restartEvery));
       if (restartMinutes !== null && (restartMinutes < 5 || restartMinutes > RESTART_MAX_MINUTES)) {
         toast.error('Restart interval must be between 5 minutes and one week (10080 minutes).');
         submittingRef.current = false;
@@ -1311,7 +1332,9 @@ export default function CreateTournamentModal({
       let sealedPlan: SealedStagePlanBody | SealedFlightPlanBody | null = null;
       if (multiDayMtt && dayOneFlights) {
         if (isFixedCategory || multiDayGate !== 'available' || multiFlightGate !== 'available')
-          throw new Error('Day 1 Flights Are Unavailable For This Event. Turn Them Off To Continue.');
+          throw new Error(
+            'Day 1 Flights Are Unavailable For This Event. Turn Them Off To Continue.'
+          );
         if (
           startTimeMode !== 'scheduled' ||
           effectiveScheduleEnabled ||
@@ -1432,7 +1455,10 @@ export default function CreateTournamentModal({
           format !== 'bounty' &&
           format !== 'progressive_bounty' &&
           format !== 'mystery_bounty' &&
-          format !== 'spin';
+          format !== 'spin' &&
+          format !== 'mtt_free_buy' &&
+          mttEntryRules !== 'free_buy' &&
+          parsedBuyIn > 0;
         if (!isSatellite && mainTakesSatellites && generateSatellites) {
           const satCount = Math.max(1, parseInt(genSatCount) || 1);
           const satBuyIn = parseInt(genSatBuyIn) || Math.max(1, Math.round(parsedBuyIn * 0.1));
@@ -1512,7 +1538,10 @@ export default function CreateTournamentModal({
       onSuccess();
     } catch (error: any) {
       reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
-      if (isCurrent()) toast.error(error?.message || 'Failed to create tournament');
+      const frozen = await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) toast.warning(frozen);
+      else toast.error(error?.message || 'Failed to create tournament');
     } finally {
       if (isCurrent()) submittingRef.current = false;
       /* onSuccess() unmounts this modal, so a bare setState here wrote to a
@@ -1762,8 +1791,12 @@ export default function CreateTournamentModal({
   const canSubmit =
     coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting && !uploadingArt;
 
-  return (
-    /* THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
+  return createPortal(
+    /* ON THE PAGE'S OWN ROOT, NOT INSIDE THE PAGE (2026-12-31). The pages that
+       open this are layered under the header, so the dialog was too, whatever its
+       own z-index: its title and its Close were behind the header on every screen.
+
+       THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
        `onClick={onClose}` threw away a fully filled form on a mis-tap, with no
        confirmation, and it was live while a create was in flight. Escape and
        the body-scroll lock were missing too - every other modal in this folder
@@ -2085,7 +2118,7 @@ export default function CreateTournamentModal({
                   */}
                     <span className={styles.sectionLabel}>Spin Payout Table</span>
                     <span className={styles.helperText}>
-                      {`One Table, ${SPIN_TIERS.length} Multipliers. Expected Return ${expectedMultiplier().toFixed(2)}X Per Buy In Across ${SPIN_SEATS} Seats, A House Edge Of ${(impliedHouseEdge() * 100).toFixed(1)}%.`}
+                      {`One Table, ${SPIN_TIERS.length} Multipliers. Expected Return ${cutFixed(expectedMultiplier(), 2)}X Per Buy In Across ${SPIN_SEATS} Seats, A House Edge Of ${cutFixed(impliedHouseEdge() * 100, 1)}%.`}
                     </span>
                   </div>
                 </div>
@@ -2351,7 +2384,7 @@ export default function CreateTournamentModal({
             )}
 
             {/* ── Start Time ── */}
-            {format !== 'sng' && format !== 'spin' && !isSatellite && (
+            {format !== 'sng' && format !== 'spin' && (
               <div className={styles.formGroup}>
                 <label htmlFor="tournament-start-time-mode">Start Time</label>
                 <div className={styles.row}>
@@ -2465,8 +2498,8 @@ export default function CreateTournamentModal({
                   ))}
                 </select>
                 <span className={styles.helperText}>
-                  Paid Places Follow Actual Entries When Registration Closes, Rounded Up. MTT
-                  Tournaments Always Pay The Top 15 Percent.
+                  Paid Places Follow Actual Entries When Registration Closes, Rounded Down. MTT
+                  Tournaments Always Pay The Top 10 Percent.
                 </span>
               </div>
             )}
@@ -2760,7 +2793,7 @@ export default function CreateTournamentModal({
                         <div className={styles.readOnlyRule}>
                           {isFreeBuy
                             ? 'From Seating Until The Add-On Window Closes'
-                            : 'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'}
+                            : 'One 60-Second Period When The Rebuy Period Closes'}
                         </div>
                         <span className={styles.helperText}>
                           {isFreeBuy
@@ -2802,11 +2835,15 @@ export default function CreateTournamentModal({
                       onChange={setDayOneFlights}
                     />
                     <span className={styles.helperText}>
-                      Several Day 1 Flights Feed One Day 2. Each Player Keeps One Surviving Entry; Re-Enter A Later Flight Only After Busting.
+                      Several Day 1 Flights Feed One Day 2. Each Player Keeps One Surviving Entry;
+                      Re-Enter A Later Flight Only After Busting.
                     </span>
                   </>
                 )}
-                {multiDayMtt && multiDayGate === 'available' && dayOneFlights && multiFlightGate === 'available' ? (
+                {multiDayMtt &&
+                multiDayGate === 'available' &&
+                dayOneFlights &&
+                multiFlightGate === 'available' ? (
                   <FlightScheduleEditor
                     value={flightPlan}
                     onChange={setFlightPlan}
@@ -2826,86 +2863,91 @@ export default function CreateTournamentModal({
             )}
 
             {/* ── Auto Satellite Generation ── */}
-            {!isSatellite && !isBountyFormat && format !== 'spin' && (
-              <div className={styles.row}>
-                <div className={styles.col} style={{ flex: '1 1 100%' }}>
-                  <div className={`${styles.formGroup} ${styles.engravedTop}`}>
-                    <div className={styles.toggleRow}>
-                      <Toggle
-                        label="Generate Satellites To This Event"
-                        value={generateSatellites}
-                        onChange={setGenerateSatellites}
-                      />
-                    </div>
-                    {generateSatellites && (
-                      <div
-                        style={{
-                          marginTop: '16px',
-                          display: 'flex',
-                          gap: '16px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
-                          <label htmlFor="tournament-generated-satellite-count">
-                            Number Of Satellites
-                          </label>
-                          <input
-                            id="tournament-generated-satellite-count"
-                            type="text"
-                            inputMode="numeric"
-                            className={styles.input}
-                            value={genSatCount}
-                            onChange={(e) => setGenSatCount(digitsOnly(e.target.value))}
-                            min="1"
-                            max="10"
-                          />
-                        </div>
-                        <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
-                          <label htmlFor="tournament-generated-satellite-buy-in">
-                            Satellite Buy-In
-                          </label>
-                          <input
-                            id="tournament-generated-satellite-buy-in"
-                            type="text"
-                            inputMode="numeric"
-                            className={styles.input}
-                            value={genSatBuyIn}
-                            onChange={(e) => setGenSatBuyIn(digitsOnly(e.target.value))}
-                            min="1"
-                            placeholder={Math.round(parseInt(buyIn) * 0.1 || 10).toString()}
-                          />
-                        </div>
-                        <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
-                          <label htmlFor="tournament-generated-satellite-seats">
-                            Seats Awarded
-                          </label>
-                          <input
-                            id="tournament-generated-satellite-seats"
-                            type="text"
-                            inputMode="numeric"
-                            className={styles.input}
-                            value={genSatSeats}
-                            onChange={(e) => setGenSatSeats(digitsOnly(e.target.value))}
-                            min="1"
-                          />
-                        </div>
+            {!isSatellite &&
+              !isBountyFormat &&
+              format !== 'spin' &&
+              format !== 'mtt_free_buy' &&
+              mttEntryRules !== 'free_buy' &&
+              (parseInt(buyIn, 10) || 0) > 0 && (
+                <div className={styles.row}>
+                  <div className={styles.col} style={{ flex: '1 1 100%' }}>
+                    <div className={`${styles.formGroup} ${styles.engravedTop}`}>
+                      <div className={styles.toggleRow}>
+                        <Toggle
+                          label="Generate Satellites To This Event"
+                          value={generateSatellites}
+                          onChange={setGenerateSatellites}
+                        />
                       </div>
-                    )}
-                    {generateSatellites && (
-                      <span
-                        className={styles.helperText}
-                        style={{ marginTop: 8, display: 'block' }}
-                      >
-                        Satellites Will Be Created Automatically Using The Same Format/Rules As This
-                        Event, But Linked As Feeders. You Can Edit Their Start Times In The Lobby
-                        Later.
-                      </span>
-                    )}
+                      {generateSatellites && (
+                        <div
+                          style={{
+                            marginTop: '16px',
+                            display: 'flex',
+                            gap: '16px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
+                            <label htmlFor="tournament-generated-satellite-count">
+                              Number Of Satellites
+                            </label>
+                            <input
+                              id="tournament-generated-satellite-count"
+                              type="text"
+                              inputMode="numeric"
+                              className={styles.input}
+                              value={genSatCount}
+                              onChange={(e) => setGenSatCount(digitsOnly(e.target.value))}
+                              min="1"
+                              max="10"
+                            />
+                          </div>
+                          <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
+                            <label htmlFor="tournament-generated-satellite-buy-in">
+                              Satellite Buy-In
+                            </label>
+                            <input
+                              id="tournament-generated-satellite-buy-in"
+                              type="text"
+                              inputMode="numeric"
+                              className={styles.input}
+                              value={genSatBuyIn}
+                              onChange={(e) => setGenSatBuyIn(digitsOnly(e.target.value))}
+                              min="1"
+                              placeholder={Math.round(parseInt(buyIn) * 0.1 || 10).toString()}
+                            />
+                          </div>
+                          <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
+                            <label htmlFor="tournament-generated-satellite-seats">
+                              Seats Awarded
+                            </label>
+                            <input
+                              id="tournament-generated-satellite-seats"
+                              type="text"
+                              inputMode="numeric"
+                              className={styles.input}
+                              value={genSatSeats}
+                              onChange={(e) => setGenSatSeats(digitsOnly(e.target.value))}
+                              min="1"
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {generateSatellites && (
+                        <span
+                          className={styles.helperText}
+                          style={{ marginTop: 8, display: 'block' }}
+                        >
+                          Satellites Will Be Created Automatically Using The Same Format/Rules As
+                          This Event, But Linked As Feeders. You Can Edit Their Start Times In The
+                          Lobby Later.
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {/* ── Smarter HUD Switch (per-tournament, stored on player_hud_table_switches) ── */}
             <div className={styles.sectionDivider}>
@@ -3056,26 +3098,30 @@ export default function CreateTournamentModal({
                   </div>
 
                   <div className={styles.row}>
-                    <div className={styles.col}>
-                      <div className={styles.formGroup}>
-                        <label htmlFor="tournament-restart-minutes">Restart Every (Minutes)</label>
-                        <input
-                          id="tournament-restart-minutes"
-                          type="number"
-                          className={styles.input}
-                          value={restartEvery}
-                          onChange={(e) => setRestartEvery(digitsOnly(e.target.value))}
-                          placeholder="Off"
-                          min={5}
-                          max={RESTART_MAX_MINUTES}
-                          step={5}
-                          inputMode="numeric"
-                        />
-                        <span className={styles.helperText}>
-                          Blank = Off. 5 To 10080: The Tournament Respawns On This Interval.
-                        </span>
+                    {!isSeatFirst && (
+                      <div className={styles.col}>
+                        <div className={styles.formGroup}>
+                          <label htmlFor="tournament-restart-minutes">
+                            Restart Every (Minutes)
+                          </label>
+                          <input
+                            id="tournament-restart-minutes"
+                            type="number"
+                            className={styles.input}
+                            value={restartEvery}
+                            onChange={(e) => setRestartEvery(digitsOnly(e.target.value))}
+                            placeholder="Off"
+                            min={5}
+                            max={RESTART_MAX_MINUTES}
+                            step={5}
+                            inputMode="numeric"
+                          />
+                          <span className={styles.helperText}>
+                            Blank = Off. 5 To 10080: The Tournament Respawns On This Interval.
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    )}
                     {(isRebuy || isReentry) && (
                       <div className={styles.col}>
                         <div className={styles.formGroup}>
@@ -3196,7 +3242,7 @@ export default function CreateTournamentModal({
                 {!blindsValid && <p>Blind Structure Must Have At Least One Level</p>}
                 {!payoutsValid && (
                   <p>
-                    Payouts Must Total 100 Percent. They Currently Total {payoutsTotal.toFixed(1)}
+                    Payouts Must Total 100 Percent. They Currently Total {cutFixed(payoutsTotal, 1)}
                   </p>
                 )}
                 {!buyInValid && (
@@ -3222,6 +3268,7 @@ export default function CreateTournamentModal({
           </SpadeConsole>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

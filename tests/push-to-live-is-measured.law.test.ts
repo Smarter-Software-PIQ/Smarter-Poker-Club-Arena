@@ -30,6 +30,8 @@ import {
 } from '../scripts/ci/push-to-live-record.mjs';
 import { STORE_BRANCH } from '../scripts/ci/push-to-live-store.mjs';
 
+import { byDay, firstTries } from '../scripts/push-to-live.mjs';
+
 const ROOT = resolve(__dirname, '..');
 const text = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 const WORKFLOW = '.github/workflows/push-to-live-record.yml';
@@ -172,5 +174,27 @@ describe('the budgets exist', () => {
     expect(BUDGET_MINUTES).toEqual({ localHook: 3, ci: 12, publish: 6, clientTotal: 30 });
     expect(Object.isFrozen(BUDGET_MINUTES)).toBe(true);
     expect(BUDGETED_KIND).toBe('client');
+  });
+});
+
+describe('the first try', () => {
+  const record = (live_at: string, ci_attempts: number | null, total = 20) =>
+    ({ live_at, ci_attempts, minutes: { ci: 10, merge_wait: 0, publish: 8, total } }) as any;
+
+  it('counts the changes that went in on one run, and leaves out what was not measured', () => {
+    const at = '2026-12-26T18:00:00Z';
+    expect(firstTries([record(at, 1), record(at, 1), record(at, 3), record(at, null)])).toBe(
+      'first try 2 of 3 (67%)'
+    );
+    expect(firstTries([record(at, null)])).toBe('first try n/m');
+  });
+
+  it('is told by the day in Chicago', () => {
+    // 05:30 UTC on the 27th is still the evening of the 26th there.
+    const lines = byDay([record('2026-12-27T05:30:00Z', 1), record('2026-12-27T07:00:00Z', 2)]);
+    expect(lines.split('\n').slice(0, 2)).toEqual([
+      expect.stringMatching(/^2026-12-26 +1 changes +first try 1 of 1 \(100%\), median CI 10,/),
+      expect.stringMatching(/^2026-12-27 +1 changes +first try 0 of 1 \(0%\)/),
+    ]);
   });
 });

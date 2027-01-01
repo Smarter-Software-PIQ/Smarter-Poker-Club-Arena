@@ -1,0 +1,69 @@
+{
+  "screens": [
+    {
+      "calls": [
+        "unionService.createUnion",
+        "unionService.addClub",
+        "unionService.removeClub",
+        "unionService.updateUnion",
+        "unionService.getUnion",
+        "unionService.getUnions",
+        "unionService.getUnionClubs",
+        "unionService.getOnlineCount",
+        "unionOpsService.expelClub",
+        "unionOpsService.getClubExitBlockers",
+        "rpc fn_is_union_operator"
+      ],
+      "why": "Making a union, its member list and its settings.",
+      "standaloneGets": "It has no member clubs. Its owner makes a union with the same button any owner has."
+    },
+    {
+      "calls": [
+        "rpc ca_union_insurance_pnl",
+        "rpc ca_union_set_statement_paid",
+        "rpc ca_union_statement_board",
+        "rpc ca_union_statement_payment_actions",
+        "rpc fn_union_record_presettlement",
+        "settlementService.closePeriod",
+        "settlementService.executeMondayPayouts",
+        "settlementService.generateSettlements",
+        "settlementService.getCurrentPeriod",
+        "settlementService.getPeriodRecord",
+        "unionService.getSettlementReport",
+        "unionService.getSettlementReportForPeriod",
+        "unionOpsService.getDistributionCheck",
+        "unionOpsService.getSettlementPreview",
+        "unionOpsService.getSettlementRounds",
+        "route /statements"
+      ],
+      "why": "The weekly money between a union and its member clubs.",
+      "standaloneGets": "Club Settlement, Cashier Statements, Club Financials and its own Insurance Report."
+    },
+    {
+      "calls": [
+        "rpc fn_union_clawback_from_club",
+        "rpc fn_union_deposit_from_wallet",
+        "rpc fn_union_send_to_member",
+        "rpc fn_union_treasury_log",
+        "rpc fn_owner_wallet_claim_back"
+      ],
+      "why": "The bank of a union: sending to and claiming from its member clubs.",
+      "standaloneGets": "The Club Cashier, which sends, claims back and logs from the Club Bank."
+    },
+    {
+      "calls": [
+        "unionOpsService.getAgentRisk",
+        "unionOpsService.getCoverageStrict",
+        "unionOpsService.getLawSelfTest",
+        "unionOpsService.runIntegritySweep"
+      ],
+      "why": "Checks across the agents and books of every member club.",
+      "standaloneGets": "Its own Agents page, Agent Dashboard and Club Financials."
+    },
+    {
+      "calls": ["tableService.getUnionTables", "rpc get_bbj_pool", "route /games"],
+      "why": "The list of games and the shared jackpot across a union.",
+      "standaloneGets": "Its club lobby, Manage Games and Bad Beat Jackpot page."
+    }
+  ]
+}

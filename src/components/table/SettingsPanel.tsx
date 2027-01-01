@@ -17,7 +17,6 @@ import { TableSettingsPanel } from './TableSettingsPanel';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { useVIPStatus } from '../../hooks/useVIP';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
 import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
@@ -47,6 +46,7 @@ export interface TableSettings {
 }
 
 export interface SettingsPanelProps {
+  tableId?: string;
   isOpen: boolean;
   onClose: () => void;
   settings: TableSettings;
@@ -144,6 +144,7 @@ export function resetPayload(): Partial<TableSettings> {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export function SettingsPanel({
+  tableId,
   isOpen,
   onClose,
   settings,
@@ -163,8 +164,6 @@ export function SettingsPanel({
     loading: v8Loading,
     toggleSetting: v8Toggle,
   } = useUserTableSettings(authUser?.id || userId);
-
-  const vip = useVIPStatus(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -498,6 +497,7 @@ export function SettingsPanel({
           <div className="stp__section">
             <h3 className="stp__heading sc-ink--blue">Table Preferences</h3>
             <TableSettingsPanel
+              tableId={tableId}
               settings={v8Settings}
               loading={v8Loading}
               onToggle={v8Toggle}
@@ -513,8 +513,6 @@ export function SettingsPanel({
         onClose={() => setShowAvatarGallery(false)}
         userId={authUser?.id || userId}
         currentAvatarUrl={currentAvatarUrl}
-        isVip={vip.isMember}
-        vipUnknown={!vip.known}
         onAvatarChanged={onAvatarChanged}
       />
 

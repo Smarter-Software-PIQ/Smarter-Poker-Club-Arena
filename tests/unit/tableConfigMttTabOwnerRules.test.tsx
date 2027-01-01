@@ -72,6 +72,10 @@ import { tournamentService } from '../../src/services/TournamentService';
 import { tournamentScheduleService } from '../../src/services/TournamentScheduleService';
 import { MTT_ENTRY_WINDOW_REQUIRED } from '../../src/lib/tournamentFromTableConfig';
 import { localDateValue } from '../../src/lib/quarterHourStartSelect';
+import { scheduleWriteTimeZone, scheduleZoneLabel } from '../../src/utils/scheduleTimeZone';
+
+/** A new schedule is on its owner's own clock, whatever machine runs this. */
+const ZONE = scheduleZoneLabel(scheduleWriteTimeZone());
 
 type Created = Parameters<typeof tournamentService.createTournament>[1];
 
@@ -332,7 +336,7 @@ describe('Repeat: Does Not Repeat, Daily, Weekly or Monthly', () => {
     expect(screen.queryByRole('radiogroup', { name: 'How This Schedule Repeats' })).toBeNull();
     choose('Day Of Month', '31');
     expect(screen.getByText('Months With Fewer Than 31 Days Are Skipped.')).toBeTruthy();
-    choose('Start Time 1 (UTC)', '19:30');
+    choose(`Start Time 1 (${ZONE})`, '19:30');
 
     await start();
     expect(upsert).toHaveBeenCalledTimes(1);
@@ -361,16 +365,16 @@ describe('Repeat: Does Not Repeat, Daily, Weekly or Monthly', () => {
 });
 
 describe('paid places', () => {
-  it('a new MTT pays fifteen percent and offers only that depth', async () => {
+  it('a new MTT pays ten percent and offers only that depth', async () => {
     await openMttTab();
     const payout = screen
       .getAllByRole('combobox')
-      .find((el) => within(el).queryByRole('option', { name: 'Top 15% Of Field (Standard)' }))!;
+      .find((el) => within(el).queryByRole('option', { name: 'Top 10% Of Field (Standard)' }))!;
     expect(
       within(payout)
         .getAllByRole('option')
         .map((o) => o.textContent)
-    ).toEqual(['Top 15% Of Field (Standard)']);
+    ).toEqual(['Top 10% Of Field (Standard)']);
     expect((payout as HTMLSelectElement).value).toBe('payout3');
   });
 });
@@ -431,7 +435,7 @@ describe('an accepted schedule belongs to the same creation intent', () => {
     await start();
     expect(toast.error).toHaveBeenCalledWith('One-Off Refused');
     expect(onExit).not.toHaveBeenCalled();
-    choose('Start Time 1 (UTC)', '20:30');
+    choose(`Start Time 1 (${ZONE})`, '20:30');
     await start();
     expect(upsert).toHaveBeenCalledTimes(2);
     expect(upsert.mock.calls[0][0].id).toBeUndefined();

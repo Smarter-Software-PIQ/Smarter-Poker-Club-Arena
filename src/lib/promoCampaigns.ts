@@ -195,7 +195,13 @@ export function depositTextHref(c: PromoCampaign, pokerAlias?: string | null): s
   const words = `Hi, I Would Like To Make ${
     c.kind === 'deposit_match' ? 'My First' : 'A'
   } Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
-  return `sms:${c.contactPhone}?&body=${encodeURIComponent(words)}`;
+  // Messages on iOS uses &body directly after the number. Android uses ?body.
+  const apple =
+    typeof navigator !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  const separator = apple ? '&' : '?';
+  return `sms:${c.contactPhone}${separator}body=${encodeURIComponent(words)}`;
 }
 
 /** What a host may type for their number, as the server will store it. */
@@ -724,7 +730,7 @@ export function draftFrom(c: EngineCampaign): PromoDraft {
 
 /* ── WHO ASKED, WHAT IT DID, WHAT IT PAID ──────────────────────────────── */
 
-export type DepositRequestStatus = 'waiting' | 'deposited' | 'claimed';
+export type DepositRequestStatus = 'waiting' | 'answered' | 'deposited' | 'claimed';
 export interface DepositRequest {
   id: string;
   player: string;
@@ -744,6 +750,7 @@ export interface DepositRequests {
 }
 const REQUEST_STATUS: Record<DepositRequestStatus, string> = {
   waiting: 'Waiting For You',
+  answered: 'Contacted',
   deposited: 'Deposited',
   claimed: 'Bonus Claimed',
 };
@@ -757,7 +764,12 @@ export function normaliseRequests(raw: unknown): DepositRequests | null {
     waiting: Number(raw.waiting) || 0,
     requests: (Array.isArray(raw.requests) ? raw.requests : [])
       .filter(isRecord)
-      .filter((r) => text(r.id) && text(r.asked_at) && String(r.status) in REQUEST_STATUS)
+      .filter(
+        (r) =>
+          text(r.id) &&
+          text(r.asked_at) &&
+          Object.prototype.hasOwnProperty.call(REQUEST_STATUS, String(r.status))
+      )
       .map((r) => ({
         id: String(r.id),
         player: text(r.player) ?? 'Player',

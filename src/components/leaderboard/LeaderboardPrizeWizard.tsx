@@ -498,7 +498,7 @@ export function LeaderboardPrizeWizard({
 
   return createPortal(
     <div
-      className="lb-prize-wizard-backdrop"
+      className="lb-prize-wizard-backdrop vip-rewards"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) dismiss();
       }}
@@ -602,7 +602,7 @@ export function LeaderboardPrizeWizard({
                 <div className="lb-prize-choice-grid">
                   <button
                     type="button"
-                    className={enabled ? 'selected' : ''}
+                    className={enabled ? 'selected vip-control vip-active' : 'vip-control'}
                     onClick={() => setEnabled(true)}
                     aria-pressed={enabled}
                   >
@@ -611,7 +611,7 @@ export function LeaderboardPrizeWizard({
                   </button>
                   <button
                     type="button"
-                    className={!enabled ? 'selected' : ''}
+                    className={!enabled ? 'selected vip-control vip-active' : 'vip-control'}
                     onClick={disableRewards}
                     aria-pressed={!enabled}
                   >
@@ -710,7 +710,9 @@ export function LeaderboardPrizeWizard({
                     <button
                       key={key}
                       type="button"
-                      className={planKey === key ? 'selected' : ''}
+                      className={
+                        planKey === key ? 'selected vip-control vip-active' : 'vip-control'
+                      }
                       onClick={() => applyPlan(key)}
                       aria-pressed={planKey === key}
                     >
@@ -726,7 +728,9 @@ export function LeaderboardPrizeWizard({
                   ))}
                   <button
                     type="button"
-                    className={planKey === 'custom' ? 'selected' : ''}
+                    className={
+                      planKey === 'custom' ? 'selected vip-control vip-active' : 'vip-control'
+                    }
                     onClick={() => setPlanKey('custom')}
                     aria-pressed={planKey === 'custom'}
                   >
@@ -913,7 +917,7 @@ export function LeaderboardPrizeWizard({
                           <button
                             key={club.club_id}
                             type="button"
-                            className={selected ? 'selected' : ''}
+                            className={selected ? 'selected vip-control vip-active' : 'vip-control'}
                             aria-pressed={selected}
                             disabled={saving}
                             onClick={() =>
@@ -942,7 +946,7 @@ export function LeaderboardPrizeWizard({
                   <strong>Starts Next Period</strong>
                   <span>
                     Current Standings Keep Their Published Rules. This Becomes Program Version{' '}
-                    {setup.program_version + 1} At The Next Weekly And Monthly UTC Boundaries.
+                    {setup.program_version + 1} When The Next Week And Month Start.
                   </span>
                 </div>
                 <div className="lb-prize-safety-note" role="note">

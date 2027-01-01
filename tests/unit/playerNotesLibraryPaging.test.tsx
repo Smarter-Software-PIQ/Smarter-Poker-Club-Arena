@@ -65,7 +65,7 @@ const seed = (count: number) => {
       last_seen_at: n % 4 === 0 ? at(n) : null,
     };
   });
-  db().tables.profiles = Array.from({ length: count }, (_, index) => ({
+  db().tables.ca_listed_profiles = Array.from({ length: count }, (_, index) => ({
     id: id(index + 1),
     username: `Player ${String(count - index).padStart(3, '0')}`,
   }));
@@ -132,7 +132,7 @@ describe('the library pages', () => {
     expect(read.range).toEqual([0, 49]);
     expect(read.filters).toEqual([`user_id=eq.${ME}`, 'target_user_id=not.is.null']);
     // Fifty names were asked for, not 137.
-    const names = db().calls.filter((call) => call.table === 'profiles');
+    const names = db().calls.filter((call) => call.table === 'ca_listed_profiles');
     expect(names).toHaveLength(1);
     expect(names[0].filters[0].split(',')).toHaveLength(50);
     expect(screen.queryByText('Not Mine')).toBeNull();
@@ -214,6 +214,20 @@ describe('the database sorts', () => {
     expect(screen.getAllByTestId('note-last-played')).toHaveLength(34);
   });
 
+  it('omits unlisted targets before counting and slicing notes even on a text match', async () => {
+    seed(3);
+    db().tables.ca_listed_profiles = db().tables.ca_listed_profiles.slice(1);
+    const page = await readLibraryPage(ME, {
+      sort: 'updated',
+      search: 'Read',
+      names: null,
+      offset: 0,
+      limit: 1,
+    });
+    expect(page.matched).toBe(2);
+    expect(page.notes.map((note) => note.targetUserId)).toEqual([id(2)]);
+  });
+
   it('Name (A To Z) orders the whole library by name and still reads one page of text', async () => {
     seed(137);
     render(<PlayerNotesPanel onClose={() => {}} />);
@@ -225,7 +239,9 @@ describe('the database sorts', () => {
     );
     // The names came from an ids-only read; the note text for fifty ids only.
     const index = db().calls.find(
-      (call) => call.table === 'player_notes' && call.columns === 'target_user_id'
+      (call) =>
+        call.table === 'player_notes' &&
+        call.columns === 'target_user_id, listed:ca_listed_profiles!target_user_id!inner()'
     )!;
     expect(index.limit).toBe(5000);
     const page = pageReads().at(-1)!;
@@ -408,7 +424,7 @@ describe('export and import at the foot of the library', () => {
 
   it('a valid file is imported, the list reads once afterwards and says what happened', async () => {
     seed(2);
-    db().tables.profiles.push({ id: id(50), username: 'Newcomer' });
+    db().tables.ca_listed_profiles.push({ id: id(50), username: 'Newcomer' });
     render(<PlayerNotesPanel onClose={() => {}} />);
     await screen.findByText('Showing 2 Of 2');
     const readsBefore = pageReads().length;

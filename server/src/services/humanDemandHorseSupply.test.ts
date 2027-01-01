@@ -27,6 +27,7 @@ const on = (scope: 0 | 1 | 2 = 2, fraction = 0.5): HumanDemandSupplySettings => 
 
 const satellite = {
   format_contract: 'mtt-v2',
+  guaranteedBounty: false,
   name: 'Satellite Into Saturday Night Big Stack',
   buy_in_amount: 9,
   buy_in_fee: 1,
@@ -36,6 +37,7 @@ const satellite = {
 };
 const paid = {
   format_contract: 'mtt-v2',
+  guaranteedBounty: false,
   name: 'Turbo Tuesday PKO',
   buy_in_amount: 18,
   buy_in_fee: 2,
@@ -247,6 +249,7 @@ describe('the pre-start ramp builds toward the adjusted goal', () => {
     msUntilStart: 45_000,
     maxPlayers: null,
     format_contract: 'mtt-v2',
+    guaranteedBounty: false,
     variant: 'nlh',
     currentPlayers: 0,
     guaranteedPrize: 0,

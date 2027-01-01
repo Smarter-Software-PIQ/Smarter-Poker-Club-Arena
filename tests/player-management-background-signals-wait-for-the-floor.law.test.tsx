@@ -284,7 +284,13 @@ describe('Player Management: a background signal waits for the floor', () => {
         })
       );
     }
-    expect(screen.getAllByText('Wallet Balance 185.00').length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(
+        (_, node) =>
+          node?.classList.contains('member-simple-balance__wallet') === true &&
+          node.textContent === 'Wallet Balance 185.00'
+      ).length
+    ).toBeGreaterThan(0);
     expect(f.winLoss).toHaveBeenCalledTimes(2);
     expect(signals.every((signal) => !signal.aborted)).toBe(true);
     await act(async () => finish.forEach((done) => done()));

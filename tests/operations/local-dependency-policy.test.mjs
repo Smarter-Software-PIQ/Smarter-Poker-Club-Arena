@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { localDependencyPolicy } from '../../scripts/local-dependency-policy.mjs';
 
@@ -162,4 +162,37 @@ test('missing or malformed lockfile never claims local qualification', (t) => {
   assert.throws(() => localDependencyPolicy(root), /ENOENT/);
   writeFileSync(join(root, 'package-lock.json'), '{}');
   assert.throws(() => localDependencyPolicy(root), /complete npm lockfile/);
+});
+
+test('the unpushed work audit reports tracked edits without taking a writer lock', () => {
+  const home = mkdtempSync(join(tmpdir(), 'audit-'));
+  const dir = join(home, 'Documents', 'fixture');
+  const audit = join(process.cwd(), 'scripts/check-unpushed-work.sh');
+  const env = { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args) => execFileSync('git', args, { cwd: dir, env });
+  try {
+    mkdirSync(dir, { recursive: true });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'test@example.invalid');
+    git('remote', 'add', 'origin', 'https://example.invalid/fixture.git');
+    writeFileSync(join(dir, 'tracked'), 'base');
+    git('add', 'tracked');
+    git('commit', '-qm', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    writeFileSync(join(dir, 'tracked'), 'edit');
+    writeFileSync(join(dir, 'scratch'), 'untracked');
+    const result = spawnSync('bash', [audit, '--quiet'], {
+      cwd: dir, env: { ...env, GIT_TRACE2_EVENT: join(home, 'trace') }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /1 uncommitted tracked file/);
+    const calls = readFileSync(join(home, 'trace'), 'utf8').trim().split('\n')
+      .map(line => JSON.parse(line)).filter(row => row.argv?.includes('status'));
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].argv.includes('--no-optional-locks'));
+    assert.ok(calls[0].argv.includes('--untracked-files=no'));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

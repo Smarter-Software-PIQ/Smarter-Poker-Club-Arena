@@ -118,8 +118,8 @@ describe('railBackground', () => {
   });
 
   it('lifts the centre stop so the rail has a middle', () => {
-    const css = railBackground('#0b1a33');
-    expect(css).toContain(shade('#0b1a33', 0.14));
+    expect(railBackground('#0b1a33')).toContain('#103766');
+    expect(railBackground('#102334')).toContain(shade('#102334', 0.14));
   });
 
   it('falls back to the house navy on nonsense', () => {

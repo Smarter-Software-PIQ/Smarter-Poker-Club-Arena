@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import DiamondBustPrompt from '../../src/components/games/DiamondBustPrompt';
 import type { FirstDepositOffer } from '../../src/hooks/useFirstDepositOffer';
 import type { PromoCampaign } from '../../src/lib/promoCampaigns';
@@ -24,7 +25,7 @@ vi.mock('../../src/lib/earnDiamondsFeed', async (original) => ({
   readPlayerTasks: state.feed,
   easyTaskNow: (feed: { starters?: object[] }) => feed.starters?.[0] ?? null,
 }));
-vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
+vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: state.request } }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: state.user }) }));
 vi.mock('../../src/hooks/useDiamondGamesEntry', () => ({
   useDiamondGamesEntry: () => ({ entry: state.entry }),
@@ -63,7 +64,7 @@ beforeEach(() => {
   state.deposit = { settled: true, offer: null };
   state.wanted.mockClear();
   state.navigate.mockClear();
-  state.request.mockClear();
+  state.request.mockReset().mockResolvedValue({ data: { can_request: true, host_name: 'Taylor' } });
   state.retainExit = false;
   state.feed.mockReset();
   state.feed.mockResolvedValue({ starters: [] });
@@ -189,12 +190,17 @@ describe('the first deposit bonus leads when the club offers one', () => {
   const funded = { bust_prompt: false, member_chips: 100, diamonds: 25 };
   const campaign = {
     id: 'dep',
+    kind: 'deposit_match',
+    state: 'deposit',
+    minDeposit: 1,
+    playThrough: 4,
+    winningsPlayThrough: 2,
     title: 'First Deposit Bonus',
     matchPercent: 25,
     maxBonus: 250,
     contactPhone: '+17085551234',
   } as PromoCampaign;
-  const offer = { campaign, textHref: 'sms:+17085551234?&body=Hi' };
+  const offer = { campaign, textHref: 'sms:+17085551234?body=Hi' };
   function bust(entry: NonNullable<typeof state.entry>) {
     state.entry = funded;
     const view = render(<DiamondBustPrompt clubId="club-a" />);
@@ -204,21 +210,69 @@ describe('the first deposit bonus leads when the club offers one', () => {
     return view;
   }
 
-  it('tells the host who asked, as the Promotions page does', () => {
+  it('leaves the SMS link active without notifying the host', async () => {
     state.deposit = { settled: true, offer };
     bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
-    fireEvent.click(screen.getByRole('link', { name: 'Text To Deposit' }));
-    expect(state.request).toHaveBeenCalledExactlyOnceWith('club-a', 'dep');
+    const link = await screen.findByRole('link', { name: /Text To Deposit/ });
+    expect(fireEvent.click(link)).toBe(true);
+    expect(link.isConnected).toBe(true);
+    expect(state.request.mock.calls.map(([name]) => name)).toEqual(['fn_my_first_deposit_request']);
   });
 
-  it('opens the written text and keeps Diamond Spins as the second choice', () => {
+  it('keeps the popup actions reachable after expanding the terms on a short phone', () => {
+    // On a 320 x 568 screen the plate was at y=701 with no scroll container.
+    const css = readFileSync('src/components/games/DiamondBustPrompt.css', 'utf8');
+    expect(css).toMatch(/\.diamond-bust-prompt \.ca-modal-content \{[^}]*overflow-y: auto;/);
+  });
+
+  it('removes deposit actions if the account can no longer request this offer', async () => {
+    state.deposit = { settled: true, offer };
+    state.request.mockResolvedValue({ data: { can_request: false } });
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    expect(await screen.findByText(/Unavailable For Your Account/)).toBeInTheDocument();
+    expect(screen.queryByText(/Deposit Now/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Message Host' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Text To Deposit/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Play Diamond Spins' })).toBeInTheDocument();
+  });
+
+  it('uses the same Messenger receipt and opens the conversation from the popup', async () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    const send = await screen.findByRole('button', { name: 'Message Host' });
+    const data = {
+      can_request: true,
+      request_id: 'r',
+      host_name: 'Taylor',
+      conversation_id: 'thread',
+      delivered_at: '2026-12-29T12:00:00Z',
+      status: 'waiting',
+      recorded: true,
+      messaged: true,
+    };
+    state.request.mockResolvedValue({ data });
+    fireEvent.click(send);
+    expect(await screen.findByRole('link', { name: 'Open Messenger' })).toHaveAttribute(
+      'href',
+      '/hub/messenger?conversation=thread'
+    );
+    expect(state.request).toHaveBeenCalledWith('fn_club_promo_deposit_request', {
+      p_campaign_id: 'dep',
+      p_club_id: 'club-a',
+    });
+    expect(screen.getByRole('button', { name: 'Play Diamond Spins' })).toBeInTheDocument();
+  });
+
+  it('opens the written text and keeps Diamond Spins as the second choice', async () => {
     state.deposit = { settled: true, offer };
     bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
     const dialog = screen.getByRole('dialog', { name: 'You Are Out Of Chips' });
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(await screen.findByRole('button', { name: 'Message Host' })).toBeInTheDocument();
     expect(dialog).toHaveTextContent('Deposit Now And Get 25% More Chips, Up To 250 Bonus Chips.');
-    expect(dialog).toHaveTextContent('Your Text To 708-555-1234 Is Already Written.');
-    expect(screen.getByRole('link', { name: 'Text To Deposit' })).toHaveAttribute(
+    expect(dialog).toHaveTextContent('Ask Taylor For Your First Deposit Bonus In Messenger.');
+    expect(dialog).toHaveTextContent('708-555-1234');
+    expect(await screen.findByRole('link', { name: /Text To Deposit/ })).toHaveAttribute(
       'href',
       offer.textHref
     );

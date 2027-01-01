@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing check only; it returns a standing call unchanged",
+  "fn": "fixedLimitRiverStrongHandLead",
+  "guard": "if (decision.action !== 'check' || gs.stage !== 'river' || vi.isFixedLimit !== true) return decision;"
+}

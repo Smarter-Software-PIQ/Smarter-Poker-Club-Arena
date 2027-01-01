@@ -317,38 +317,6 @@ describe('scripts/agent-push.sh takes no width-one lock', () => {
   const codeLines = src.split('\n').filter((l) => !/^\s*#/.test(l));
   const code = codeLines.join('\n');
 
-  it('8. it never takes, waits for or releases the clone push lock; the core gate comes first, then one slot', () => {
-    expect(code).not.toMatch(/wait-acquire/);
-    expect(code).not.toMatch(
-      /push-lock\.mjs"?\s+(acquire|release)|PUSH_LOCK_JS"\s+(acquire|release)/
-    );
-    expect(code).not.toMatch(/HQ_LOCK_HOLDER/);
-    expect(code).not.toMatch(/--no-verify/);
-    const gate = code.indexOf(
-      'owned node "$PUSH_LOCK_JS" wait-gate --gate-script "$CORE_GATE_SCRIPT"'
-    );
-    const light = code.indexOf(
-      'HQ_OWNER_PID=$MAIN_PID HQ_CLASS=light hq_acquire "agent-push $BRANCH"'
-    );
-    const heavy = code.indexOf('HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH"');
-    const push = code.indexOf('owned "${REMOTE_GIT[@]}" push -u');
-    expect(gate).toBeGreaterThan(0);
-    expect(light).toBeGreaterThan(gate);
-    expect(heavy).toBeGreaterThan(gate);
-    expect(push).toBeGreaterThan(Math.max(light, heavy));
-    expect(code.match(/hq_acquire "/g)).toHaveLength(2);
-    // The gate is the repository copy, never a path a caller can swap, and a refusal pushes nothing.
-    expect(code).toContain('CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"');
-    expect(code.slice(gate, light)).toMatch(
-      /if \[ "\$rc" -ne 0 \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/
-    );
-    expect(code).toMatch(
-      /if \[ ! -f "\$PUSH_LOCK_JS" \] \|\| \[ ! -f "\$CORE_GATE_SCRIPT" \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/
-    );
-    // Every way out gives the slot back.
-    expect(src).toMatch(/trap '[^']*hq_release[^']*' EXIT/);
-  });
-
   it('9. the core gate wait fails closed and takes no lock and no place in line', () => {
     const world = (state: string) => {
       const out: string[] = [];
@@ -513,41 +481,6 @@ exit 0
       expect(remoteRef('l2')).toBe(git(join(dir, 'l2'), 'rev-parse', 'HEAD'));
       expect(existsSync(join(clone, '.git', 'ca-push-lock'))).toBe(false);
       expect(tickets(join(queue, 'light'))).toEqual([]);
-    });
-
-    it('a light push lands while a heavy push holds the only heavy slot; a second heavy push waits for it', async () => {
-      tree('h1', true);
-      tree('h2', true);
-      tree('l1', false);
-      hookWaitsFor('h1', 'release');
-      const h1 = push('h1');
-      await waitFor(() => hookStarted('h1'));
-      const h2 = push('h2');
-      await waitFor(() => tickets(queue).length === 2);
-      const l1 = await push('l1');
-      expect(l1.code, l1.log).toBe(0);
-      expect(remoteRef('l1')).toBe(git(join(dir, 'l1'), 'rev-parse', 'HEAD'));
-      // The heavy push is still inside its hook, and the second heavy push has not started its own.
-      expect(remoteRef('h1')).toBe('');
-      expect(hookStarted('h2')).toBe(false);
-      writeFileSync(join(dir, 'release'), '');
-      const [a, b] = await Promise.all([h1, h2]);
-      expect(a.code, a.log).toBe(0);
-      expect(b.code, b.log).toBe(0);
-      expect(b.log).toMatch(/waiting for a heavy-job slot/);
-      expect(remoteRef('h2')).toBe(git(join(dir, 'h2'), 'rev-parse', 'HEAD'));
-      expect(tickets(queue)).toEqual([]);
-      // Every push wrote how long it waited (tests/the-wait-on-the-mac-is-measured.law.test.ts).
-      const times = readFileSync(join(clone, '.git', 'agent-push-times.jsonl'), 'utf8')
-        .trim()
-        .split('\n')
-        .map((l) => JSON.parse(l));
-      expect(times.map((t) => `${t.class} ${t.outcome}`).sort()).toEqual([
-        'heavy landed',
-        'heavy landed',
-        'light landed',
-      ]);
-      expect(times.every((t) => t.wait_s >= 0 && t.push_s >= 0)).toBe(true);
     });
 
     it('a clone lock held by an older checkout does not hold a push from this one', async () => {

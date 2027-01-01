@@ -9,7 +9,9 @@
  * changing any receiver's admission or Prove step.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 // @ts-expect-error untyped CI module
@@ -70,11 +72,12 @@ describe('LAW: the scoped proofs run after every client publish', () => {
     expect(() => decide({ jobs: [origin(), origin()] }, SHA, [SHA, SHA])).toThrow();
   });
 
-  it('sends exactly the three bodies the receivers admit, once each, as the estate App', () => {
+  it('sends exactly the four bodies the receivers admit, once each, as the estate App', () => {
     expect(proofDispatches(SHA)).toEqual([
       { event_type: 'run-hero-celebration-proof', client_payload: { client_sha: SHA } },
       { event_type: 'run-desktop-table-layout-proof', client_payload: { client_sha: SHA } },
       { event_type: 'verify-cashier-ui', client_payload: {} },
+      { event_type: 'run-loss-card-certification', client_payload: { client_sha: SHA } },
     ]);
     // The cashier receiver admits that exact payload.
     expect(() =>
@@ -129,4 +132,70 @@ describe('LAW: the scoped proofs run after every client publish', () => {
       "(github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]')"
     );
   });
+});
+
+it('the dispatch jobs load their real entrypoints using only checked out files', () => {
+  for (const name of ['decide', 'send']) {
+    const checkout = wf.jobs[name].steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith('actions/checkout@')
+    );
+    expect(checkout.with['persist-credentials']).toBe(false);
+    expect(checkout.with['sparse-checkout-cone-mode']).toBe(false);
+    const files = checkout.with['sparse-checkout'].trim().split('\n');
+    const dir = mkdtempSync(join(tmpdir(), 'proof-source-'));
+    try {
+      for (const file of files) {
+        expect(file).toMatch(/^\/scripts\/ci\/[a-z0-9-]+\.(mjs|sh)$/);
+        copyFileSync(join(__dirname, '..', file), join(dir, file.split('/').pop()));
+      }
+      if (name === 'decide') {
+        execFileSync('bash', ['-n', 'selected-revision-is-on-main.sh'], { cwd: dir });
+        execFileSync(
+          process.execPath,
+          ['--input-type=module', '-e', "import './read-publisher-jobs.mjs'"],
+          { cwd: dir }
+        );
+      }
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import { proofDispatches } from './scoped-proofs-after-publish.mjs'; proofDispatches('a'.repeat(40))",
+        ],
+        { cwd: dir }
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+it('attributes a carried main tip to its one verified writer before sending proofs', () => {
+  const steps = [
+    'Publish through the host-owned immutable transaction',
+    'Verify the origin serves this bundle',
+  ].map((name) => ({ name, conclusion: 'success' }));
+  const jobs = [origin({ run_id: 21, run_attempt: 1, head_sha: SHA, steps })];
+  const source = { runId: '21', attempt: '1', writers: ['21', '21'] };
+  for (const target of [SHA, NEWER]) {
+    expect(decide({ jobs }, SHA, [target, target], source)).toMatchObject({
+      dispatch: true,
+      sha: target,
+    });
+    expect(
+      decide({ jobs }, SHA, [target, target], { ...source, writers: ['20', '21'] }).dispatch
+    ).toBe(false);
+  }
+  expect(() => decide({ jobs }, SHA, [SHA, NEWER], source)).toThrow();
+  expect(() => decide({ jobs }, SHA, [NEWER, NEWER], { ...source, attempt: '2' })).toThrow();
+  expect(() =>
+    decide({ jobs }, SHA, [NEWER, NEWER], { ...source, writers: [null, '21'] })
+  ).toThrow();
+  steps[0].conclusion = 'skipped';
+  expect(decide({ jobs }, SHA, [NEWER, NEWER], source).dispatch).toBe(false);
+  const run = wf.jobs.decide.steps.find((step: { id?: string }) => step.id === 'decide').run;
+  expect(run).toContain('selected-revision-is-on-main.sh "$target"');
+  expect(run).toContain('.status == "ahead" and .merge_base_commit.sha == $base');
+  expect(run.indexOf('/compare/')).toBeLessThan(run.indexOf('echo "dispatch='));
 });

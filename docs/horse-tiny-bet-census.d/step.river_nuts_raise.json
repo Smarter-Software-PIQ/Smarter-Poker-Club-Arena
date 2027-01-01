@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers a call or a fold with a raise of the nuts",
+  "file": "HorseRiverNuts.ts",
+  "fn": "riverNutsRaise",
+  "quote": "if (act !== 'call' && act !== 'fold') return decision;"
+}

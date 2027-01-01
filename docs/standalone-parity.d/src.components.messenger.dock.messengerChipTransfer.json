@@ -1,0 +1,8 @@
+{
+  "path": "src/components/messenger/dock/messengerChipTransfer.mjs",
+  "why": "KNOWN GAP: the money half of the same chat buttons sends to Kings Club alone.",
+  "standaloneGets": "The same send and claim from its own Club Cashier and player pages, not from the chat.",
+  "asks": {
+    "uses: KINGS_CLUB_UUID": 1
+  }
+}

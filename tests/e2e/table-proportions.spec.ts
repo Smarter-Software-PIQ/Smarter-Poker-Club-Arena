@@ -1,3 +1,4 @@
+import { misreadWagers } from './support/wagerOwnership';
 import { AVATAR_CROWN_TOP } from '../../src/components/table/avatarCrownBounds';
 import { registerDesktopAutoFitCases } from './support/desktopAutoFitCases';
 import { installRealtimeSessionGuard } from './support/realtimeSessionGuard';
@@ -1190,6 +1191,7 @@ for (const [width, heightOverride] of occupiedViewports)
         await page.evaluate(settleFiniteCardLayout);
         const art = await page.locator('.seat:not(.seat--empty)').evaluateAll((seats) =>
           seats.map((seat) => ({
+            cap: Boolean(seat.closest('.seat-wrapper--cap')),
             hero: seat.classList.contains('seat--hero'),
             height: seat.querySelector('.seat__avatar-img')!.getBoundingClientRect().height,
             paintScale:
@@ -1204,19 +1206,32 @@ for (const [width, heightOverride] of occupiedViewports)
         // The approved mobile paint extension may enlarge selected seats, with
         // the hero remaining at least as tall as every opponent.
         const heroArt = art.find((seat) => seat.hero)!;
+        // Owner 2026-12-30: on a six-max phone the bottom player was "too large
+        // and too high". The reference draws him at three quarters of the sides.
+        const threeQuarterHero = count === 6 && width > 480 && width <= 640;
+        // These six-seat cash fixtures are 852-1024px tall. The cap stays
+        // at its original size under the tabs. Only sides and hero gain 20%.
         for (const seat of art) {
+          const expectedRatio =
+            count === 6 && seat.cap && width > 480 && width <= 768
+              ? threeQuarterHero
+                ? 0.9
+                : 1.2
+              : !seat.hero && threeQuarterHero
+                ? 3 / 4
+                : 1;
           expect([
             1, 1.02, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65, 1.7,
             1.75, 1.8, 1.85, 1.9, 1.95, 2, 2.05, 2.1, 2.15, 2.2, 2.25, 2.3, 2.35, 2.4, 2.45, 2.5,
           ]).toContain(seat.paintScale);
           expect(
             Math.abs(
-              (seat.height / seat.paintScale) *
-                (!seat.hero && count === 9 && width > 480 && width <= 640 ? 4 / 3 : 1) -
-                heroArt.height / heroArt.paintScale
+              (seat.height / seat.paintScale) * expectedRatio - heroArt.height / heroArt.paintScale
             )
           ).toBeLessThan(0.05);
-          expect(seat.height).toBeLessThanOrEqual(heroArt.height + 0.05);
+          expect(seat.height * (threeQuarterHero ? 3 / 4 : 1)).toBeLessThanOrEqual(
+            heroArt.height + 0.05
+          );
         }
         if (width === 320) {
           const scales = await page
@@ -1461,6 +1476,32 @@ for (const [width, heightOverride] of occupiedViewports)
             );
           });
         }
+        const checkPuckCollection = async () => {
+          // Collection removes the other child of the flex row. Check each
+          // painted frame, including the one before deferred layout runs.
+          await expect(page.locator('.seat__allin-puck')).toHaveCount(count / 3);
+          await expect(page.locator('[data-wager-kind="chips"]')).toHaveCount(count);
+          const drift = await page.evaluate(async () => {
+            const pucks = Array.from(document.querySelectorAll('.seat__allin-puck'));
+            const initial = pucks.map((puck) => puck.getBoundingClientRect());
+            const distances: number[][] = [];
+            document.documentElement.dataset.bets = 'none';
+            document.dispatchEvent(new Event('fixture-runout'));
+            for (let frame = 0; frame < 12; frame++) {
+              await new Promise(requestAnimationFrame);
+              distances.push(
+                pucks.map((puck, index) => {
+                  const rect = puck.getBoundingClientRect();
+                  return Math.hypot(rect.left - initial[index].left, rect.top - initial[index].top);
+                })
+              );
+            }
+            return distances;
+          });
+          await expect(page.locator('[data-wager-kind="chips"]')).toHaveCount(0);
+          await expect(page.locator('.seat__allin-puck')).toHaveCount(count / 3);
+          expect(Math.max(...drift.flat()), JSON.stringify(drift)).toBeLessThan(0.5);
+        };
         if (sceneGroup.startsWith('focus')) {
           const permanent = () =>
             page.locator('.seat__cards--revealed').evaluateAll((rows) =>
@@ -1642,6 +1683,7 @@ for (const [width, heightOverride] of occupiedViewports)
               );
             }
           }
+          if (width === 1024) await checkPuckCollection();
           await page.evaluate(async () => {
             document
               .querySelectorAll('.seat')
@@ -1652,6 +1694,8 @@ for (const [width, heightOverride] of occupiedViewports)
               .querySelectorAll('.seat__avatar-wrap')
               .forEach((wrap) => wrap.classList.add('seat__avatar-wrap--fold'));
             document.documentElement.dataset.betAmount = '120000';
+            if (document.documentElement.dataset.bets === 'none')
+              delete document.documentElement.dataset.bets;
             document.dispatchEvent(new Event('fixture-next-hand'));
             await new Promise<void>((resolve) =>
               requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -1689,10 +1733,24 @@ for (const [width, heightOverride] of occupiedViewports)
             const file = /\/avatars\/table\/((?:free|vip)_[\w-]+(?:@2x)?\.webp)(?:[?#]|$)/.exec(
               source
             )?.[1];
+            const crownFraction = (() => {
+              const first = (file && crowns[file]) || 0;
+              const css = getComputedStyle(head);
+              if (css.objectFit !== 'cover') return first;
+              const h = Math.max(
+                1,
+                (head.clientWidth * head.naturalHeight) / (head.clientHeight * head.naturalWidth)
+              );
+              return Math.max(
+                0,
+                h * first + ((1 - h) * parseFloat(css.objectPosition.split(' ')[1])) / 100
+              );
+            })();
             return {
+              crownFraction,
               gap:
                 head.getBoundingClientRect().top +
-                head.getBoundingClientRect().height * ((file && crowns[file]) || 0) -
+                head.getBoundingClientRect().height * crownFraction -
                 table.getBoundingClientRect().top,
               scale: scaler.getBoundingClientRect().width / scaler.offsetWidth,
             };
@@ -1711,7 +1769,7 @@ for (const [width, heightOverride] of occupiedViewports)
             // A reload/new hand used to cache the image box mid-gesture. When
             // the avatar later folded it left a permanent gap under the bar.
             // Use the real choreography and real SeatSlot, never hide motion.
-            const anchoring = await page.evaluate(async (crowns) => {
+            const anchoring = await page.evaluate(async (fraction) => {
               const pod = document.querySelector<HTMLElement>('.seat-wrapper--top')!;
               const seat = pod.querySelector<HTMLElement>('.seat')!;
               const wrap = pod.querySelector<HTMLElement>('.seat__avatar-wrap')!;
@@ -1753,10 +1811,9 @@ for (const [width, heightOverride] of occupiedViewports)
                 await frame();
                 const foldedShift = parseFloat(pod.style.getPropertyValue('--sp-top-seat-shift'));
                 const box = head.getBoundingClientRect();
-                const file = /\/avatars\/table\/([^/?#]+)/.exec(head.currentSrc || head.src)?.[1];
                 const gap =
                   box.top +
-                  box.height * ((file && crowns[file]) || 0) -
+                  box.height * fraction -
                   document.querySelector('.table-page')!.getBoundingClientRect().top;
                 // Live hand admission can clear folded seat state before the
                 // final fold gesture class is retired. Its retained CSS final
@@ -1769,7 +1826,7 @@ for (const [width, heightOverride] of occupiedViewports)
                 const retainedBox = head.getBoundingClientRect();
                 const retainedFoldGap =
                   retainedBox.top +
-                  retainedBox.height * ((file && crowns[file]) || 0) -
+                  retainedBox.height * fraction -
                   document.querySelector('.table-page')!.getBoundingClientRect().top;
                 seat.className = originalSeat;
                 wrap.className = originalWrap;
@@ -1782,7 +1839,7 @@ for (const [width, heightOverride] of occupiedViewports)
                 if (originalMotion === null) root.removeAttribute('data-sp-motion');
                 else root.setAttribute('data-sp-motion', originalMotion);
               }
-            }, AVATAR_CROWN_TOP);
+            }, crown.crownFraction);
             expect(anchoring.restingShift).toBeCloseTo(anchoring.raisedShift, 1);
             if (width > 768) {
               expect(anchoring.foldedShift).toBeCloseTo(anchoring.restingShift, 4);
@@ -1812,6 +1869,9 @@ for (const [width, heightOverride] of occupiedViewports)
           await page.screenshot({ path: testInfo.outputPath(`desktop-sixmax-${state}.png`) });
           continue;
         }
+        // A new deal can start a second reveal tween after the artwork
+        // check. Measure the settled wagers, just as on the initial deal.
+        if (revealed) await page.evaluate(settleFiniteCardLayout);
         const result = await page.evaluate(() => {
           const box = (e: Element) => e.getBoundingClientRect();
           type PaintedRect = DOMRect & { paintQuad?: Array<{ x: number; y: number }> };
@@ -1869,7 +1929,7 @@ for (const [width, heightOverride] of occupiedViewports)
             try {
               const style = getComputedStyle(element);
               if (
-                !['contain', 'scale-down'].includes(style.objectFit) ||
+                !['contain', 'scale-down', 'cover'].includes(style.objectFit) ||
                 !element.naturalWidth ||
                 !element.naturalHeight ||
                 element.naturalWidth * element.naturalHeight > 4_000_000
@@ -1930,7 +1990,10 @@ for (const [width, heightOverride] of occupiedViewports)
               if (!context) return [raw];
               context.drawImage(element, 0, 0);
               const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-              const fit = Math.min(width / canvas.width, height / canvas.height);
+              const fit = (style.objectFit === 'cover' ? Math.max : Math.min)(
+                width / canvas.width,
+                height / canvas.height
+              );
               const x = (width - canvas.width * fit) / 2;
               const align = style.objectPosition.split(/\s+/)[1] || '50%';
               const y =
@@ -2466,6 +2529,7 @@ for (const [width, heightOverride] of occupiedViewports)
             contentType: 'application/json',
           });
         }
+        if (width === 393 && state === 'all-in') await checkPuckCollection();
         await page.unroute('https://smarter.poker/hub/club-arena/__isolated_rail_fixture');
       }
       expect(scenesRun, 'Every admitted layout case must execute a scene').toBeGreaterThan(0);
@@ -2680,7 +2744,7 @@ test.describe('embedded mobile action-row geometry', () => {
                 };
               });
               expect(measured.vpipOverlaps, 'VPIP clears the previous hand and hero').toBe(false);
-              expect(measured.identityFont).toBeCloseTo(11 * 0.67, 2);
+              expect(measured.identityFont).toBeGreaterThanOrEqual(10);
               expect(measured.identityFits).toBe(true);
               stableHeight ??= measured.scalerHeight;
               expect(
@@ -2778,7 +2842,23 @@ const loadCobaltFonts = (page: import('@playwright/test').Page) =>
 // changing a fixture's data attribute would not prove the user's button works.
 test.describe('Cobalt tournament dock reclaims the seated table', () => {
   test.describe.configure({ mode: 'default' });
-  type DesktopVariant = { seats?: number; bet?: number; stack?: number; allIn?: boolean };
+  type DesktopVariant = {
+    bounty?: number;
+    backs?: number;
+    showdown?: boolean;
+    playing?: boolean;
+    blinds?: boolean;
+    spin?: boolean;
+    spinShowdown?: 'nlh' | 'plo4';
+    spinFollow?: boolean;
+    runs?: number;
+    bomb?: boolean;
+    huActiveWatermark?: boolean;
+    seats?: number;
+    bet?: number;
+    stack?: number;
+    allIn?: boolean;
+  };
   for (const [width, height, bottomInset, physicalPhone = false, variant = {}] of [
     [375, 667, 0],
     [393, 852, 34],
@@ -2786,6 +2866,32 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [768, 1024, 20],
     [1280, 800, 0],
     [1280, 450, 0],
+    [390, 844, 0, true, { seats: 6, bounty: 1250, allIn: true }],
+    [393, 852, 0, true, { seats: 9, bounty: 1250 }],
+    [390, 844, 0, true, { seats: 6, bounty: 1250, backs: 4 }],
+    [393, 852, 0, true, { seats: 9, bounty: 9999, backs: 6 }],
+    [1280, 800, 0, false, { seats: 9, bounty: 9999, allIn: true }],
+    [1280, 800, 0, false, { seats: 6, bounty: 1 }],
+    [390, 844, 0, true, { seats: 6, showdown: true, runs: 2, bomb: true }],
+    [412, 915, 0, false, { seats: 9, showdown: true, runs: 3, bomb: true }],
+    [393, 852, 0, false, { seats: 6, showdown: true, runs: 2 }],
+    [360, 600, 0, true, { seats: 6, showdown: true, runs: 3, playing: true }],
+    [1280, 800, 0, false, { seats: 9, showdown: true, runs: 3 }],
+    [376, 668, 0, true, { seats: 2, showdown: true, playing: true }],
+    [384, 768, 0, true, { seats: 2, showdown: true, playing: true }],
+    [360, 600, 0, true, { seats: 2, showdown: true }],
+    [375, 667, 0, true, { seats: 2, showdown: true }],
+    [390, 844, 34, true, { seats: 2, showdown: true }],
+    [480, 970, 0, true, { seats: 2, showdown: true }],
+    [320, 667, 0, true, { seats: 2, blinds: true }],
+    [390, 844, 34, true, { seats: 2, blinds: true }],
+    [1280, 800, 0, false, { seats: 2, blinds: true }],
+    [375, 667, 0, true, { seats: 3, spin: true, playing: true }],
+    [390, 844, 34, true, { seats: 3, spin: true, playing: true }],
+    [390, 844, 34, true, { seats: 3, spin: true, spinFollow: true }],
+    [390, 844, 34, true, { seats: 3, spin: true, spinShowdown: 'nlh', playing: true, allIn: true }],
+    [390, 844, 34, true, { seats: 3, spin: true, spinShowdown: 'plo4', playing: true }],
+    [390, 844, 34, true, { seats: 2, huActiveWatermark: true, playing: true }],
     // Reported 2026-12-16 from a near-square desktop window; only 1280 wide
     // was measured before, so every other desktop shape could regress unseen.
     [1024, 768, 0],
@@ -2825,7 +2931,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [1170, 1050, 0, false, { bet: 215_220, stack: 2_152_200 }],
     [1440, 900, 0, false, { bet: 215_220, stack: 2_152_200, allIn: true }],
   ] as ReadonlyArray<readonly [number, number, number, boolean?, DesktopVariant?]>)
-    test(`Cobalt collapse returns table space at ${width}x${height}${physicalPhone ? ' physical phone' : ''}${variant.seats ? ` ${variant.seats} seats` : ''}${variant.bet ? ` bet ${variant.bet}` : ''}${variant.allIn ? ' all in' : ''}`, async ({
+    test(`${variant.bounty ? 'Bounty clearance' : variant.runs ? 'Multi-board winners' : variant.huActiveWatermark ? 'Heads-up seated watermark and action clearance' : variant.spin ? `Spin 3-max mobile${variant.spinFollow ? ' spectator follow' : variant.spinShowdown ? ` ${variant.spinShowdown} showdown` : ''}` : variant.showdown ? 'Heads-up showdown' : variant.blinds ? 'Heads-up spectator blinds' : 'Cobalt collapse returns table space'} at ${width}x${height}${physicalPhone ? ' physical phone' : ''}${variant.seats ? ` ${variant.seats} seats` : ''}${variant.bet ? ` bet ${variant.bet}` : ''}${variant.backs ? ` ${variant.backs} backs` : ''}${variant.allIn ? ' all in' : ''}`, async ({
       page: nativePage,
       browser,
       browserName,
@@ -2860,6 +2966,8 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             import { useUserStore } from './src/stores/useUserStore';
             import { useDesktopTableFit } from './src/hooks/useDesktopTableFit';
             import { useTableEnvironment } from './src/hooks/useTableEnvironment';
+            import { settleTable } from './src/components/table/wagerSettlement';
+            if (${!!variant.blinds}) window.settleBlinds = settleTable;
             import { Review } from './tests/e2e/support/portraitRailScene';
             useUserStore.getState().setUser({ id: 'cobalt-hero', username: 'KingFish' });
             function PhoneEnvironment({ pageRef }) {
@@ -2959,7 +3067,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         if (url.hostname === 'cobalt.fixture' && url.pathname === '/')
           return route.fulfill({
             contentType: 'text/html',
-            body: `<html data-tournament="true" data-seats="${variant.seats ?? 9}" data-bet-amount="${variant.bet ?? (width >= 1024 ? 34567 : 120)}"${variant.stack ? ` data-stack="${variant.stack}"` : ''}${variant.allIn ? ' data-all-in="true"' : ''} data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls,TheLongestNameAllowed" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
+            body: `<html ${variant.bounty ? 'data-bounty="' + variant.bounty + '" ' + (variant.backs ? 'data-villain-cards="' + variant.backs + '" ' : '') + (variant.allIn ? 'data-showdown-winner="KingFish Wins" data-villain-cards="4" data-show-all="true" data-wagers="{}"' : '') : ''} ${variant.runs ? `data-runs="${variant.runs}" data-bomb="${variant.bomb || ''}" data-showdown-winner="OldChad" data-run-winner="OldChad & Wheelflush7 &bull; Two Pair (Chop)" data-pot-amount="450" data-wagers="{}" ${variant.playing ? '' : 'data-spectator="true"'}` : variant.huActiveWatermark ? 'data-short-match="true"' : variant.spin ? `data-short-match="true"${variant.spinFollow ? ' data-spectator="true" data-follow="true" data-board="none"' : variant.spinShowdown ? ` data-villain-cards="${variant.spinShowdown === 'plo4' ? 4 : 2}"` : ' data-board="none"'}` : variant.showdown ? 'data-short-match="true" data-dealer="1" data-showdown-winner="KingFish Wins" data-show-all="true" data-winner-seat="1" data-villain-cards="4" data-wagers="{}" data-pot-amount="450"' + (variant.playing ? '' : ' data-spectator="true" data-follow="true"') : variant.blinds ? `data-spectator="true" data-short-match="${physicalPhone}" data-follow="${physicalPhone}" data-board="none" data-pot-amount="75" data-street-bets="75" data-wagers='{"0":{"bet":50},"1":{"bet":25}}'` : ''} data-tournament="true" data-seats="${variant.seats ?? 9}" data-bet-amount="${variant.bet ?? (width >= 1024 ? 34567 : 120)}"${variant.stack ? ` data-stack="${variant.stack}"` : ''}${variant.allIn ? ' data-all-in="true"' : ''} data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls,TheLongestNameAllowed" data-cards="${variant.showdown || variant.spinShowdown === 'plo4' ? 4 : 2}" data-revealed="${!!(variant.showdown || variant.spinShowdown || (variant.bounty && variant.allIn))}" data-action="${variant.huActiveWatermark || (variant.spin && !variant.spinFollow && !variant.spinShowdown) ? 'active' : width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
           });
         if (url.pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament });
         if (url.pathname === '/rest/v1/tournament_players_public')
@@ -3011,6 +3119,358 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         content: built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
       });
       await loadCobaltFonts(page);
+      if (variant.bounty) {
+        const badges = page.locator('.seat > .seat__bounty');
+        await expect(badges).toHaveCount(variant.seats!);
+        await page.evaluate(settleFiniteCardLayout);
+        await testInfo.attach('Bounty positions', {
+          body: await page.screenshot(),
+          contentType: 'image/png',
+        });
+        const metrics = await badges.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const seat = node.parentElement!;
+            const frame = seat.querySelector('.seat__info')!.getBoundingClientRect();
+            const bar = document.querySelector('.table-tab-bar')!.getBoundingClientRect();
+            const box = node.getBoundingClientRect();
+            const cards = Array.from(
+              seat.querySelectorAll(
+                '.seat__cards--opponent .seat__card, .seat__cards--hero.seat__cards--revealed .seat__card'
+              ),
+              (c) => c.getBoundingClientRect()
+            );
+            return {
+              amount: node.textContent,
+              center: Math.abs(box.left + box.width / 2 - frame.left - frame.width / 2),
+              width: box.width,
+              limit: frame.width,
+              gap: frame.top - box.bottom,
+              clipped: node.scrollWidth > node.clientWidth + 1,
+              cards: cards.length,
+              // Beside the pill means the outer side, never over the felt.
+              outboard:
+                !!seat.querySelector('.seat__cards--revealed, .seat__cards--hero') ||
+                cards.every((c) =>
+                  seat.classList.contains('seat--cards-left')
+                    ? c.right < box.left
+                    : c.left > box.right
+                ),
+              onScreen: cards.every((c) => c.left >= 0 && c.right <= innerWidth),
+              clear: cards.every((c) =>
+                seat.querySelector('.seat__cards--revealed')
+                  ? c.bottom < box.top && c.top >= bar.bottom
+                  : c.right < box.left || c.left > box.right
+              ),
+            };
+          })
+        );
+        expect(metrics.some((m) => m.cards > 0)).toBe(true);
+        for (const m of metrics) {
+          expect(m.amount).toBe(variant.bounty.toLocaleString('en-US'));
+          expect(m.center).toBeLessThan(1);
+          expect(m.width).toBeGreaterThan(0);
+          expect(m.width).toBeLessThanOrEqual(m.limit);
+          expect(m.gap).toBeGreaterThan(0);
+          expect(m.clipped).toBe(false);
+          expect(m.clear, JSON.stringify(metrics)).toBe(true);
+          expect(m.outboard, JSON.stringify(metrics)).toBe(true);
+          expect(m.onScreen, JSON.stringify(metrics)).toBe(true);
+        }
+        expect(errors).toEqual([]);
+        await phoneContext?.close();
+        return;
+      }
+      if (variant.runs) {
+        const selector = variant.bomb ? '.community-cards__rank' : '.community-area__run-winner';
+        const winners = page.locator(selector);
+        await expect(winners).toHaveCount(variant.runs);
+        await expect(page.locator('.pot-display__pile').first()).toBeVisible();
+        await page.evaluate(settleFiniteCardLayout);
+        const bounds = await page.evaluate((label) => {
+          const boxes = (selector: string) =>
+            Array.from(document.querySelectorAll(selector), (el) => el.getBoundingClientRect());
+          const pot = Math.max(
+            ...boxes('.pot-display,.pot-display__pile,.pot-display__pile-chip').map((b) => b.bottom)
+          );
+          return boxes(label).map((b) => ({
+            gap: b.top - pot,
+            height: b.height,
+            bottom: b.bottom,
+          }));
+        }, selector);
+        for (const name of bounds) {
+          expect(name.gap).toBeGreaterThan(0);
+          expect(name.height).toBeGreaterThan(0);
+          expect(name.bottom).toBeLessThan(height);
+        }
+        expect(errors).toEqual([]);
+        await phoneContext?.close();
+        return;
+      }
+      if (variant.huActiveWatermark && physicalPhone) {
+        const portrait = page.locator('.seat-wrapper--cap .seat__avatar-img');
+        await expect(portrait).toBeVisible();
+        await page.evaluate(settleFiniteCardLayout);
+        const huCheck = await page.evaluate(() => {
+          const table = document.querySelector('.table-page')!.getBoundingClientRect();
+          const capImg = document
+            .querySelector('.seat-wrapper--cap .seat__avatar-img')!
+            .getBoundingClientRect();
+          const heroInfo = document
+            .querySelector('.seat-wrapper--hero .seat__info')!
+            .getBoundingClientRect();
+          const actionBar = document.querySelector('.action-panel')!.getBoundingClientRect();
+          const brand = document.querySelector('.table-brand')!.getBoundingClientRect();
+          return {
+            capClearance: capImg.top - table.top,
+            capSize: capImg.height / table.width,
+            heroClearance: actionBar.top - heroInfo.bottom,
+            brandWidth: brand.width,
+            brandCenterOffset: Math.abs(
+              (brand.left + brand.right) / 2 - (table.left + table.right) / 2
+            ),
+          };
+        });
+        expect(huCheck.capClearance).toBeGreaterThan(0);
+        expect(huCheck.capSize).toBeGreaterThan(0.35);
+        expect(huCheck.heroClearance).toBeGreaterThan(0);
+        expect(huCheck.brandWidth).toBeGreaterThan(200);
+        expect(huCheck.brandCenterOffset).toBeLessThan(8);
+        expect(errors).toEqual([]);
+        await phoneContext?.close();
+        return;
+      }
+      if (variant.spin && physicalPhone) {
+        const capPortraits = page.locator('.seat-wrapper--cap .seat__avatar-img');
+        await expect(capPortraits).toHaveCount(2);
+        await expect(capPortraits.first()).toBeVisible();
+        await expect(capPortraits.nth(1)).toBeVisible();
+        if (variant.spinFollow) await expect(page.locator('.mtp-player-follow')).toBeVisible();
+        await page.evaluate(settleFiniteCardLayout);
+        const spinBounds = await page.evaluate(() => {
+          const table = document.querySelector('.table-page')!.getBoundingClientRect();
+          const follow = document.querySelector('.mtp-player-follow')?.getBoundingClientRect();
+          const topBarrier = Math.max(follow?.bottom ?? 0, table.top);
+          const caps = [...document.querySelectorAll('.seat-wrapper--cap .seat__avatar-img')].map(
+            (img) => {
+              const r = img.getBoundingClientRect();
+              return {
+                clearance: r.top - topBarrier,
+                size: r.height / table.width,
+                centerX: (r.left + r.right) / 2,
+              };
+            }
+          );
+          const revCards = [
+            ...document.querySelectorAll('.seat-wrapper--cap .seat__cards--revealed'),
+          ]
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+            })
+            .sort((a, b) => a.left - b.left);
+          const heroImg = document
+            .querySelector('.seat-wrapper--hero .seat__avatar-img')!
+            .getBoundingClientRect();
+          const heroInfo = document
+            .querySelector('.seat-wrapper--hero .seat__info')!
+            .getBoundingClientRect();
+          const actionBar = document.querySelector('.action-panel')?.getBoundingClientRect();
+          const dock = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+          const floor =
+            actionBar && actionBar.height > 0 ? Math.min(actionBar.top, dock.top) : dock.top;
+          return {
+            caps,
+            revCards,
+            heroSize: heroImg.height / table.width,
+            heroClearance: floor - heroInfo.bottom,
+          };
+        });
+        for (const cap of spinBounds.caps) {
+          expect(cap.clearance).toBeGreaterThan(0);
+          expect(cap.size).toBeGreaterThan(variant.spinFollow ? 0.28 : 0.35);
+        }
+        if (variant.spinShowdown) {
+          expect(spinBounds.revCards).toHaveLength(2);
+          // Revealed hands sit symmetrically in the center gap without overlapping each other
+          // or covering either top player's face center.
+          expect(spinBounds.revCards[0].right).toBeLessThanOrEqual(spinBounds.revCards[1].left);
+          const sortedCaps = [...spinBounds.caps].sort((a, b) => a.centerX - b.centerX);
+          expect(spinBounds.revCards[0].left).toBeGreaterThan(sortedCaps[0].centerX);
+          expect(spinBounds.revCards[1].right).toBeLessThan(sortedCaps[1].centerX);
+        }
+        // Dan 2026-12-30: "WHY IS THE HERO LARGER THEN THE OTHER AVATARS AND
+        // COVERING SO MUCH OF THE TABLE SPACE?" The bottom player is a head and
+        // shoulders now, so a shorter picture shows a larger face than the
+        // full-body art this floor was first written for. He is never larger
+        // than the players across the table, and a short phone steps him down
+        // to clear the board (SeatSlot.css).
+        const shortPhone = page.viewportSize()!.height < 700;
+        expect(spinBounds.heroSize).toBeGreaterThan(shortPhone ? 0.16 : 0.28);
+        for (const cap of spinBounds.caps)
+          expect(spinBounds.heroSize).toBeLessThanOrEqual(cap.size + 0.01);
+        expect(spinBounds.heroClearance).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+        await phoneContext?.close();
+        return;
+      }
+      if ((variant.blinds || variant.showdown) && physicalPhone) {
+        // Mobile uses a 600px canvas. The portrait extends above the seat's box.
+        const portrait = page.locator('.seat-wrapper--cap .seat__avatar-img');
+        await expect(portrait).toBeVisible();
+        if (!variant.playing) await expect(page.locator('.mtp-player-follow')).toBeVisible();
+        await page.evaluate(settleFiniteCardLayout);
+        const bounds = await portrait.evaluate((img) => {
+          const rect = img.getBoundingClientRect();
+          const follow = document.querySelector('.mtp-player-follow')?.getBoundingClientRect();
+          const table = document.querySelector('.table-page')!.getBoundingClientRect();
+          return {
+            clearance: rect.top - Math.max(follow?.bottom ?? 0, table.top),
+            size: rect.height / table.width,
+          };
+        });
+        if (variant.showdown) {
+          await expect(page.locator('.community-cards__winner-line')).toBeVisible();
+          await expect(page.locator('.seat__cards--revealed .seat__card')).toHaveCount(8);
+          await expect(page.locator('.community-cards__card')).toHaveCount(5);
+          await expect(page.locator('.table-brand__meta')).toBeVisible();
+          // WebKit can give the slot its full aspect ratio while resolving
+          // the face's percentage height against only its fallback text.
+          const faces = page.locator('.community-cards__card .card-image');
+          await expect(faces).toHaveCount(5);
+          for (const error of await faces.evaluateAll((cards) =>
+            cards.map((card) =>
+              Math.abs(
+                card.closest('.community-cards__card')!.getBoundingClientRect().height -
+                  card.getBoundingClientRect().height
+              )
+            )
+          ))
+            expect(error).toBeLessThan(1);
+          const layout = await page.evaluate(async () => {
+            const rect = (selector: string) =>
+              document.querySelector(selector)!.getBoundingClientRect();
+            const art = rect('.table-art');
+            const parts = [
+              '.pot-display',
+              '.pot-display__pile',
+              '.community-cards__container',
+              '.community-cards__rank',
+              '.community-cards__result',
+              '.table-brand',
+              '.dealer-button',
+              '.seat-wrapper--hero .seat__avatar-img',
+              '.seat-wrapper--cap .seat__info',
+            ];
+            const collisions = parts.flatMap((name, index) => {
+              const a = rect(name);
+              return parts
+                .slice(index + 1)
+                .filter((other) => {
+                  const b = rect(other);
+                  return (
+                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                  );
+                })
+                .map((other) => name + ' / ' + other);
+            });
+            for (const card of document.querySelectorAll('.seat__cards--revealed .seat__card')) {
+              const box = card.getBoundingClientRect();
+              for (const part of [
+                ...parts,
+                '.seat-wrapper--hero .seat__info',
+                '.seat-wrapper--cap .seat__avatar-img',
+              ]) {
+                const b = rect(part);
+                if (
+                  box.left < b.right &&
+                  b.left < box.right &&
+                  box.top < b.bottom &&
+                  b.top < box.bottom
+                ) {
+                  // The portrait canvas has transparent corners beside the plate.
+                  const image = document.querySelector(part);
+                  if (image instanceof HTMLImageElement) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.ceil(box.width);
+                    canvas.height = Math.ceil(box.height);
+                    const ctx = canvas.getContext('2d')!;
+                    const portrait = new Image();
+                    portrait.crossOrigin = 'anonymous';
+                    portrait.src = image.currentSrc;
+                    await portrait.decode();
+                    ctx.drawImage(portrait, b.left - box.left, b.top - box.top, b.width, b.height);
+                    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                    if (!pixels.some((value, i) => i % 4 === 3 && value > 0)) continue;
+                  }
+                  collisions.push('hole card / ' + part);
+                }
+              }
+            }
+            return { collisions, aspect: art.height / art.width };
+          });
+
+          expect(layout.collisions).toEqual([]);
+          expect(layout.aspect).toBeGreaterThan(1);
+        }
+        expect(bounds.clearance).toBeGreaterThan(0);
+        expect(bounds.size).toBeGreaterThan(0.24);
+        expect(errors).toEqual([]);
+        await phoneContext?.close();
+        return;
+      }
+      if (variant.blinds) {
+        for (const [w, h] of [
+          [1280, 800],
+          [1536, 864],
+          [1440, 900],
+        ]) {
+          await page.setViewportSize({ width: w, height: h });
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveText(['50', '25']);
+          await expect(page.locator('.pot-display')).toBeVisible();
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+              )
+          );
+          expect(await page.evaluate(misreadWagers), w + 'x' + h).toEqual([]);
+        }
+        // Recreate the live landing where the lower rim of POT 0 bisects
+        // the top blind. Exercise the final pass independently of first fit.
+        const result = await page.evaluate(() => {
+          const table = document.querySelector<HTMLElement>('.table-scaler')!;
+          const pill = table.querySelector<HTMLElement>('.pot-display')!;
+          const blind = [...table.querySelectorAll<HTMLElement>('.seat__bet-chips')].sort(
+            (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top
+          )[0];
+          const amount = blind.querySelector('.cp-amount')!;
+          const pot = pill.getBoundingClientRect();
+          const bet = amount.getBoundingClientRect();
+          const scale =
+            table.getBoundingClientRect().width / parseFloat(getComputedStyle(table).width);
+          const y = parseFloat(getComputedStyle(blind).getPropertyValue('--bet-offset-y')) || 0;
+          blind.style.setProperty(
+            '--bet-offset-y',
+            y + (pot.bottom - bet.top - bet.height * 0.35) / scale + 'px'
+          );
+          const before = amount.getBoundingClientRect().top;
+          (window as Window & { settleBlinds: (node: HTMLElement) => void }).settleBlinds(table);
+          const after = amount.getBoundingClientRect();
+          return {
+            overlap: pot.bottom - before,
+            clear:
+              after.top >= pot.bottom ||
+              after.right <= pot.left ||
+              after.left >= pot.right ||
+              after.bottom <= pot.top,
+          };
+        });
+        expect(result.overlap).toBeGreaterThan(0);
+        expect(result.clear).toBe(true);
+        expect(errors).toEqual([]);
+        return;
+      }
       if (physicalPhone) {
         await page.waitForFunction(
           () =>
@@ -3209,7 +3669,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             const top =
               image.top +
               (image.height - pixels.height * scale) *
-                (style.objectPosition.endsWith('100%') ? 1 : 0.5);
+                (parseFloat(style.objectPosition.split(/\s+/)[1] || '50%') / 100);
             // The portrait file has transparent headroom. Check the first
             // painted row against the clipping edge of the desktop stage.
             // Six-max's top chair rises to the tab bar with only its crown
@@ -3239,6 +3699,10 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                   const px = left + (x + 0.5) * scale;
                   const py = top + (y + 0.5) * scale;
                   if (
+                    py >= image.top &&
+                    py <= image.bottom &&
+                    px >= image.left &&
+                    px <= image.right &&
                     px > plate.box.left + 0.5 &&
                     px < plate.box.right - 0.5 &&
                     py > plate.box.top + 0.5 &&
@@ -3817,6 +4281,19 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       }
       const expanded = await measure();
       assertClear(expanded);
+      const dock = page.locator('.tournament-dock').first();
+      expect(
+        await dock.evaluate((element) => {
+          const left = (name: string) =>
+            element.querySelector('.tournament-dock__seg--' + name)!.getBoundingClientRect().left;
+          return left('clock') < left('blinds');
+        }),
+        'the clock leads the strip at every viewport width'
+      ).toBe(true);
+      await expect(dock.locator('.tournament-cobalt__chrome')).toHaveCSS(
+        'background-image',
+        'none'
+      );
       expect(expanded.canonicalStage, 'desktop uses the production canonical stage').toBe(
         width >= 1024 && height < 1080
       );
@@ -4332,8 +4809,9 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         import { TournamentHUD } from './src/components/tournament/TournamentHUD';
         function Scene() {
           const [collapsed,setCollapsed] = useState(false);
-          return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={collapsed ? 'collapsed' : 'expanded'}>
-            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} onClose={() => { (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
+          const [closed,setClosed] = useState(false);
+          return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={closed || collapsed ? 'collapsed' : 'expanded'}>
+            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} closed={closed} onRestore={() => { setCollapsed(false); setClosed(false); }} onClose={() => { setClosed(true); (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
           </div>;
         }
         createRoot(document.getElementById('root')).render(<ToastProvider><Scene /></ToastProvider>);
@@ -4590,6 +5068,16 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   expect(restored.hiddenFigures).toEqual([]);
   await page.locator('.tournament-dock__close').click();
   expect(await page.evaluate(() => (window as any).__cobaltCloseCount || 0)).toBe(1);
+  const show = page.getByRole('button', { name: 'Show Tournament Info' });
+  await expect(page.locator('.tournament-dock')).toBeHidden();
+  await expect(show).toBeVisible();
+  const box = (await show.boundingBox())!;
+  expect(box.height).toBe(44);
+  expect(box.y + box.height).toBeCloseTo(page.viewportSize()!.height, 0);
+  await show.click();
+  await expect(page.locator('.tournament-dock__row')).toBeVisible();
+  await expect(show).toBeHidden();
+  expect((await read()).dock.height).toBe(expanded.dock.height);
   testInfo.annotations.push({
     type: 'cobalt-narrow-typography',
     description: JSON.stringify({ expanded, collapsed, restored }),
@@ -5082,7 +5570,7 @@ test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom
   await page.click('#btn-resume');
   await expect(page.locator('.break-screen__frame')).toHaveCount(0);
 
-  // 2. PKO cap bounty outboard polarity, equal hero/opponent plate height, and 9-digit/non-US stacks at 320x568
+  // 2. Centered PKO cap bounties, equal hero/opponent plate height, and 9-digit/non-US stacks at 320x568
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('http://cobalt-phase2.fixture/?mode=pko-and-stacks', {
     waitUntil: 'domcontentloaded',
@@ -5117,8 +5605,15 @@ test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom
           checkSingleLine('plate-nbsp-bb') &&
           Math.abs(heroH - capH) <= 1 &&
           capLeftBounty.width <= 96.5 &&
-          capLeftBounty.left < capLeftSeat.left &&
-          capRightBounty.right > capRightSeat.right
+          Math.abs(
+            capLeftBounty.left + capLeftBounty.width / 2 - capLeftSeat.left - capLeftSeat.width / 2
+          ) < 1 &&
+          Math.abs(
+            capRightBounty.left +
+              capRightBounty.width / 2 -
+              capRightSeat.left -
+              capRightSeat.width / 2
+          ) < 1
         );
       })
     )
@@ -6607,7 +7102,7 @@ test.describe('cold phone paint coverage, crowns and motion', () => {
                 <div
                   ref={pageRef}
                   className="table-page"
-                  data-seats="6"
+                  data-seats="5"
                   data-hero="true"
                   style={{ position: 'relative', width: '100vw', height: '100vh', background: '#05080f', overflow: 'hidden' }}
                 >

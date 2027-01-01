@@ -292,6 +292,96 @@ class StorageBackupTest(unittest.TestCase):
         self.assertFalse((self.target_dir / 'index.json').exists())
         self.assertEqual(list(self.target_dir.rglob('*.gpg')), [])
 
+    def grow(self, films=6):
+        """One bucket far larger than all the others together (academy-films, 2026-12-27)."""
+        for i in range(films):
+            self.store.put('academy-films', f'film-{i}.mp4', bytes([i]) * 4000, 'video/mp4')
+        self.store.put('social-media', 'clip.mp4', b'a player clip' * 400, 'video/mp4')
+
+    def restorable(self):
+        manifest, _ = sb.load_manifests(self.target_dir, str(self.gnupg), None, None)
+        return {(o['bucket'], o['name']) for o in manifest['objects']}
+
+    def test_nothing_is_fetched_while_an_earlier_group_still_fills_the_disk(self):
+        self.grow()
+        held = []
+        gets = self.store.gets
+
+        class Slow(sb.LocalTarget):
+            def ship(self, stage):
+                before = len(gets)
+                time.sleep(0.15)  # the 2026-12-27 transfer took an hour and the downloads went on
+                held.append(sum(p.stat().st_size for p in stage.rglob('*.gpg')))
+                if len(gets) != before:
+                    raise AssertionError('objects were fetched during a transfer')
+                super().ship(stage)
+
+        self.target = Slow(self.target_dir)
+        s = self.backup(batch_bytes=8000)
+        self.assertEqual((s['copied'], s['left'], s['failed']), (10, 0, 0))
+        self.assertGreaterEqual(len(held), 4)
+        self.assertLess(max(held), 12000)
+
+    def test_a_bucket_that_grew_overnight_waits_behind_the_others(self):
+        self.grow()
+        order = [o['bucket'] for g in sb.in_groups(self.store.listing(), 8000) for o in g]
+        self.assertEqual(order[-6:], ['academy-films'] * 6)
+        self.assertEqual(sum(len(g) for g in sb.in_groups(self.store.listing(), 1)), 10, 'one too large goes alone')
+
+    def test_a_run_out_of_time_or_room_still_names_what_it_copied(self):
+        self.grow()
+
+        class Slow(sb.LocalTarget):
+            def ship(self, stage):
+                time.sleep(0.6)
+                super().ship(stage)
+
+        self.target = Slow(self.target_dir)
+        s = self.backup(batch_bytes=6000, max_seconds=0.5)
+        self.assertGreater(s['left'], 0)
+        self.assertEqual(s['copied'] + s['left'], 10)
+        self.assertEqual(len(self.restorable()), s['copied'])
+        self.assertFalse((self.target_dir / 'last-success').exists(), 'an unfinished copy is not a success')
+
+        time.sleep(1.1)  # a manifest is named by its second
+
+        class Full(sb.LocalTarget):
+            room = 2
+
+            def free_bytes(self):
+                self.room -= 1
+                return 10 ** 9 if self.room >= 0 else 0
+
+        self.target = Full(self.target_dir)
+        with self.assertRaisesRegex(RuntimeError, 'floor'):
+            self.backup(batch_bytes=6000, floor_bytes=1)
+        self.assertGreater(len(self.restorable()), s['copied'])
+        self.assertIn(('bankroll-private', 'user-1/receipts/r1.jpg'), self.restorable())
+        self.target = sb.LocalTarget(self.target_dir)
+        self.assertEqual(self.backup()['in_manifest'], 10)
+
+    def test_the_room_left_is_judged_by_what_was_added(self):
+        now = sb.dt.datetime(2026, 12, 28, 14, tzinfo=sb.dt.timezone.utc)
+        gib = 1024 ** 3
+        row = lambda days, size, bucket='images': {  # noqa: E731
+            'bucket': bucket, 'size': size, 'updated_at': (now - sb.dt.timedelta(days=days)).isoformat()}
+        read = lambda listing, free: sb.space_reading(listing, free * gib, now=now)  # noqa: E731
+        films = row(1, 170_540_000_000, 'academy-films')
+        usual = [row(d, gib) for d in range(1, 90)]
+        # December 28 as read: 90 GiB free after the films arrived.
+        got = read([films, *usual], 90)
+        self.assertEqual((got['level'], got['room_bytes'], got['biggest_bucket']),
+                         ('critical', 50 * gib, 'academy-films'))
+        # December 26: about 1 GiB a day, 248 GiB free.
+        self.assertEqual(read(usual, 248)['level'], 'ok')
+        # At the usual pace the warning comes about a month before the floor.
+        self.assertEqual([read(usual, 40 + n)['level'] for n in (31, 29, 8, 6)],
+                         ['ok', 'warning', 'warning', 'critical'])
+        # Under the floor there is no room, never a negative one.
+        self.assertEqual((read(usual, 12)['room_bytes'], read(usual, 12)['level']), (0, 'critical'))
+        with self.assertRaises(RuntimeError):
+            read([], 248)
+
     def test_the_ssh_target_is_pinned_to_its_directory_and_fails_closed(self):
         with self.assertRaises(ValueError):
             sb.SshTarget('192.0.2.1', '/k', '/kh', '/var/lib/club-arena-standby')
@@ -445,6 +535,24 @@ class StorageBackupTest(unittest.TestCase):
         allowed = self.restore(buckets={'academy-voice'}, apply=True, allow_legacy_missing_sha256=True)
         self.assertEqual((allowed['restored'], allowed['refused']), (1, 0))
         self.assertEqual(self.store.objects[('academy-voice', 'lesson/clip-1.mp3')]['data'], payload)
+
+    def test_a_copy_with_no_fingerprint_is_read_again_until_a_restore_accepts_it(self):
+        # 2026-12-28: 5,103 recordings were held without one and skipped for sixteen days.
+        self.backup()
+        index = self.target_dir / 'index.json'
+        idx = json.loads(index.read_text(encoding='utf-8'))
+        oid = self.store.objects[('club-logos', 'clubs/abc/logo.png')]['id']
+        for meta in idx['objects'][oid]['versions'].values():
+            del meta['sha256']
+        index.write_text(json.dumps(idx), encoding='utf-8')
+        for mf in (self.target_dir / 'manifests').glob('*.gpg'):
+            mf.unlink()
+        self.assertEqual(self.backup()['copied'], 1)
+        self.assertEqual(self.backup()['copied'], 0)
+        del self.store.objects[('club-logos', 'clubs/abc/logo.png')]
+        back = self.restore(buckets={'club-logos'}, apply=True)
+        self.assertEqual((back['restored'], back['refused']), (1, 0))
+        self.assertEqual(self.store.objects[('club-logos', 'clubs/abc/logo.png')]['data'], PUBLIC_LOGO)
 
     def test_cli_refuses_without_credentials_in_the_environment(self):
         env = {k: v for k, v in os.environ.items() if k not in ('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')}

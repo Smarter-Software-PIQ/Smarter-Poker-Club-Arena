@@ -800,6 +800,10 @@ export const COMMIT_TIME_GUARDS = ['fn_ca_function_calls_must_resolve'];
  * these minimal control rows idempotently (only when the target table exists)
  * forces $probe$ blocks to exercise real production enforcement branches
  * before merge.
+ *
+ * Only the columns a probe reads are named (2026-12-27): this row still carried
+ * a 30 day expiry after promo chips stopped expiring, production's own CHECK
+ * refused it, and every migration pull request read UNKNOWN.
  */
 export const PRODUCTION_CONTROL_FIXTURES = [
   'public.ca_promo_play_through_settings',
@@ -820,8 +824,8 @@ DECLARE
 BEGIN
   IF to_regclass('public.ca_promo_play_through_settings') IS NOT NULL THEN
     EXECUTE $s$
-      INSERT INTO public.ca_promo_play_through_settings (id, multiplier, expiry_days, enforced_from, updated_at)
-      VALUES (true, 4, 30, '2026-11-16 00:00:00+00'::timestamptz, '2026-11-16 00:00:00+00'::timestamptz)
+      INSERT INTO public.ca_promo_play_through_settings (id, multiplier, enforced_from, updated_at)
+      VALUES (true, 4, '2026-11-16 00:00:00+00'::timestamptz, '2026-11-16 00:00:00+00'::timestamptz)
       ON CONFLICT (id) DO UPDATE
         SET enforced_from = COALESCE(public.ca_promo_play_through_settings.enforced_from, EXCLUDED.enforced_from),
             updated_at = COALESCE(public.ca_promo_play_through_settings.updated_at, EXCLUDED.updated_at)

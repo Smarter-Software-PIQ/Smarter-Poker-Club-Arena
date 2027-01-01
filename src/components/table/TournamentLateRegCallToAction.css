@@ -13,7 +13,13 @@
   border: 2px solid #a3b2be;
   border-radius: 9px;
   background:
-    radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
+    linear-gradient(90deg, rgb(3 19 41 / 22%), #031329 42%, rgb(3 19 41 / 55%)),
+    url('/images/final-table-stage.webp') center 60% / cover #031329;
+  box-shadow:
+    inset 0 2px 5px rgb(116 223 255 / 36%),
+    inset 0 -5px 9px #050607,
+    0 4px 9px #050607;
+  text-shadow: 0 1px 2px #050607;
   color: #e4e7ec;
   font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
   cursor: pointer;
@@ -97,5 +103,9 @@
   inset: 5% 79% 5% 1%;
   background: url('/assets/promotions/promo-icon-free-buy-ticket-v1.webp') center / contain
     no-repeat;
+  filter: drop-shadow(0 2px 3px #050607);
   pointer-events: none;
+}
+.tournament-entry-holder[data-entry='addon']::before {
+  background-image: url('/game-card-icons/rebuy-addon-chip-stack-v1.webp');
 }

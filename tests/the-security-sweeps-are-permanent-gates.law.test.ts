@@ -32,6 +32,19 @@ const ROOT = resolve(__dirname, '..');
 /** First version after main's newest migration when this law landed. */
 const BINDS_FROM = '20261211010000';
 
+/**
+ * Byte-exact recordings of direct applies: the file cannot gain a line production
+ * never ran. Row security on these three was switched on three seconds later by
+ * 20261227183617 (recorded in World Hub) and read on in production on 2026-12-28.
+ * One rule of one file; every other finding in it still counts. Never for a new file.
+ */
+const RLS_CAME_WITH_THE_NEXT_INSTALL = new Set(
+  ['signup_page_attributions', 'growth_referral_holds', 'growth_city_welcome'].map(
+    (table) =>
+      `20261227183614_growth_referral_attribution_and_city.sql table-without-rls public.${table}`
+  )
+);
+
 const rules = (sql: string) => lintMigration(sql).map((f: { rule: string }) => f.rule);
 
 describe('migration security lint', () => {
@@ -91,6 +104,12 @@ describe('migration security lint', () => {
           (f: { rule: string; line: number; detail: string }) =>
             `${m.name}:${f.line} ${f.rule} ${f.detail}`
         )
+      )
+      .filter(
+        (finding) =>
+          !RLS_CAME_WITH_THE_NEXT_INSTALL.has(
+            finding.replace(/:\d+ /, ' ').split(' ').slice(0, 3).join(' ')
+          )
       );
     expect(findings).toEqual([]);
   });

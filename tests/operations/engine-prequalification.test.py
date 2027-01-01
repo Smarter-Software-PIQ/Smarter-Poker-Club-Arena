@@ -448,7 +448,7 @@ class ControlInputs(unittest.TestCase):
                     ("server/src/maintenance/maintenanceSchedulePolicy.json", '{"frequency":"daily"}\n'),
                     ("server/scripts/engine-release-seal.py", "# seal v2\n"),
                     ("server/scripts/engine-release-transaction.sh", "#!/usr/bin/env bash\necho v2\n"),
-                    ("server/scripts/test_dir/runtime.py", "# directory name test_ is still runtime\n"),
+                    ("server/src/maintenance/test_dir/runtime.py", "# directory name test_ is still runtime\n"),
                     ("scripts/ci/recorded-migrations.manifest.json", '{"recordings":[{"name":"m1"}]}\n'),
                 )
                 for path, content in prod_edits:
@@ -555,7 +555,14 @@ class ControlInputs(unittest.TestCase):
                 with self.assertRaisesRegex(reader.Unqualified, "qualification inputs differ from selected control"):
                     reader.read(args_bad)
 
-    def test_non_release_server_scripts_do_not_invalidate_projection_and_unknown_scripts_fail_closed(self):
+    def test_server_scripts_outside_the_allow_list_never_change_projection_and_listed_ones_do(self):
+        """2026-12-26: projection() hashes only RELEASE_SERVER_SCRIPTS under
+        server/scripts. The O9 HUD scripts, the O31 league and the PLO6 table
+        generator that cost the 07:00 cycle, and a brand-new unknown script,
+        leave every projection unchanged; a listed release script changes it."""
+        self.assertIn("server/scripts", reader.CONTROL_INPUTS)
+        self.assertGreater(len(reader.RELEASE_SERVER_SCRIPTS), 40)
+        self.assertEqual(list(reader.RELEASE_SERVER_SCRIPTS), sorted(set(reader.RELEASE_SERVER_SCRIPTS)))
         with tempfile.TemporaryDirectory() as folder:
             git_env = {
                 "PATH": os.environ["PATH"],
@@ -578,69 +585,57 @@ class ControlInputs(unittest.TestCase):
                 git("commit", "-qm", msg)
                 return git("rev-parse", "HEAD")
 
-            base = commit_files({
+            base_files = {
                 reader.PATH: "workflow v1\n",
                 "scripts/ci/recorded-migrations.manifest.json": '{"recordings":[]}\n',
                 "server/src/maintenance/MaintenanceBreak.ts": "export const v = 1;\n",
-                "server/scripts/engine-release-transaction.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/engine-release-seal.py": "# seal v1\n",
-                "server/scripts/build-engine-image.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/install-engine-supervisor.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/launch-engine-release.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/observe-engine-release.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/retain-engine-images.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/collect-monitoring-health.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/legacy-engine-checkpoint.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/prewarm-engine-image.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/verify-recovery-stack.sh": "#!/usr/bin/env bash\n",
-                "server/scripts/build-public-hist215-native.mjs": "// v1\n",
-                "server/scripts/runtime-settings-publish.ts": "// v1\n",
-                "server/scripts/switch-list-fresh-at-merge.ts": "// v1\n",
-                "server/scripts/privateRecordGatewayCaddy.mts": "// v1\n",
-            }, "base")
+            }
+            for path in reader.RELEASE_SERVER_SCRIPTS:
+                base_files[path] = f"# {path} v1\n"
+            base = commit_files(base_files, "base")
 
             with patch.object(reader, "git", side_effect=git):
                 base_proj = reader.projection(base)
                 base_strict = reader.projection(base, release_authority=True)
                 base_backup = reader.backup_projection(base)
+                for path in reader.RELEASE_SERVER_SCRIPTS:
+                    self.assertIn("\t" + path, base_proj)
 
-                non_release_scripts = (
+                unlisted_scripts = (
                     "server/scripts/opponent-hud-asof.ts",
                     "server/scripts/opponent-hud-build.ts",
                     "server/scripts/opponent-hud-dump.ts",
+                    "server/scripts/oop-reraise-range/league.ts",
+                    "server/scripts/plo6-equity-scale.ts",
                     "server/scripts/horse-strategy-probe.ts",
-                    "server/scripts/holdem-live-measure.ts",
-                    "server/scripts/audited-decision-replay.ts",
-                    "server/scripts/hvh48-audit-nodes.py",
-                    "server/scripts/benchmark-omaha-five-card.ts",
-                    "server/scripts/gen-horse-option-switch-sql.ts",
-                    "server/scripts/generate-hu-bb-defence-equity.ts",
-                    "server/scripts/measure-realtime-envelope.ts",
                     "server/scripts/nash-push-fold/solve.py",
-                    "server/scripts/fixtures/public215-serving-smoke.ts",
-                    "server/scripts/style-shadow-rerun.mjs",
-                    "server/scripts/river-one-pair-fixture.ts",
+                    "server/scripts/runtime-settings-publish.ts",
+                    "server/scripts/engine-release-switch-rows.py",
+                    "server/scripts/brand-new-unknown-script.ts",
+                    "server/scripts/brand-new-family/deep/tool.py",
                 )
+                for path in unlisted_scripts:
+                    self.assertNotIn(path, reader.RELEASE_SERVER_SCRIPTS)
                 for revision in ("v1\n", "v2\n"):
                     commit_sha = commit_files(
-                        {path: revision for path in non_release_scripts},
-                        f"non-release scripts {revision.strip()}",
+                        {path: revision for path in unlisted_scripts},
+                        f"unlisted scripts {revision.strip()}",
                     )
                     with self.subTest(revision=revision.strip()):
                         self.assertEqual(reader.projection(commit_sha), base_proj)
                         self.assertEqual(reader.projection(commit_sha, release_authority=True), base_strict)
                         self.assertEqual(reader.backup_projection(commit_sha), base_backup)
 
-                # Release/runtime/unknown scripts and manifest MUST still change every projection (fail-closed).
+                # Listed release scripts and the manifest MUST still change every projection.
                 prev_proj, prev_strict, prev_backup = base_proj, base_strict, base_backup
-                real_git_included_edits = (
+                included_edits = (
                     ("server/scripts/engine-release-transaction.sh", "#!/usr/bin/env bash\necho v2\n"),
-                    ("server/scripts/runtime-settings-publish.ts", "// v2\n"),
-                    ("server/scripts/brand-new-unknown-script.ts", "// unknown prefix fails closed\n"),
+                    ("server/scripts/engine-release-seal.py", "# seal v2\n"),
+                    ("server/scripts/qualification/retained-original-checkpoint/qualify.mjs", "// v2\n"),
                     ("scripts/ci/recorded-migrations.manifest.json", '{"recordings":[{"name":"m2"}]}\n'),
                 )
                 included_shas = {}
-                for path, content in real_git_included_edits:
+                for path, content in included_edits:
                     changed = commit_files({path: content}, f"edit {path}")
                     included_shas[path] = changed
                     with self.subTest(included_file=path):
@@ -652,40 +647,17 @@ class ControlInputs(unittest.TestCase):
                         self.assertNotEqual(next_backup, prev_backup)
                         prev_proj, prev_strict, prev_backup = next_proj, next_strict, next_backup
 
-                # Verify every must-keep release/runtime script family stays hashed in _filter_projection_tree.
-                must_keep_paths = (
-                    "server/scripts/engine-release-transaction.sh",
-                    "server/scripts/engine-release-seal.py",
-                    "server/scripts/build-engine-image.sh",
-                    "server/scripts/install-engine-supervisor.sh",
-                    "server/scripts/launch-engine-release.sh",
-                    "server/scripts/observe-engine-release.sh",
-                    "server/scripts/retain-engine-images.sh",
-                    "server/scripts/collect-monitoring-health.sh",
-                    "server/scripts/legacy-engine-checkpoint.sh",
-                    "server/scripts/main-inspector-retirement.py",
-                    "server/scripts/phase15-exact-replay.mjs",
-                    "server/scripts/qualify-equity-memory.mjs",
-                    "server/scripts/prewarm-engine-image.sh",
-                    "server/scripts/quarantine-generated-control-cache.py",
-                    "server/scripts/reconcile-legacy-sealed-release-v1.py",
-                    "server/scripts/retained-original-checkpoint-guard.mjs",
-                    "server/scripts/retire-owned-main-inspector.mjs",
-                    "server/scripts/verify-recovery-stack.sh",
-                    "server/scripts/build-public-hist215-native.mjs",
-                    "server/scripts/runtime-settings-publish.ts",
-                    "server/scripts/switch-list-fresh-at-merge.ts",
-                    "server/scripts/privateRecordGatewayCaddy.mts",
-                    "server/scripts/brand-new-unknown-script.ts",
-                )
-                for path in must_keep_paths:
-                    with self.subTest(must_keep=path):
-                        self.assertFalse(reader._is_non_release_server_script_path(path))
+                for path in reader.RELEASE_SERVER_SCRIPTS:
+                    with self.subTest(listed=path):
+                        self.assertFalse(reader._is_server_script_outside_release(path))
                         entry = f"100644 blob {'a' * 40}\t{path}"
                         self.assertEqual(reader._filter_projection_tree(entry), entry)
+                for path in unlisted_scripts:
+                    with self.subTest(unlisted=path):
+                        self.assertTrue(reader._is_server_script_outside_release(path))
 
-            # Reuse the same real git history to verify reader.read() accepts non-release
-            # script deltas and refuses release/unknown script deltas (RC=3).
+            # Reuse the same real git history to verify reader.read() accepts an
+            # unlisted-script delta and refuses a listed release-script delta (RC=3).
             def git_for_read(*args):
                 if args[:2] == ("merge-base", "--is-ancestor"):
                     return ""
@@ -722,7 +694,7 @@ class ControlInputs(unittest.TestCase):
 
                 for bad_path in (
                     "server/scripts/engine-release-transaction.sh",
-                    "server/scripts/brand-new-unknown-script.ts",
+                    "server/scripts/engine-release-seal.py",
                 ):
                     with self.subTest(read_refuses=bad_path):
                         bad_control = included_shas[bad_path]
@@ -731,24 +703,25 @@ class ControlInputs(unittest.TestCase):
                         with self.assertRaisesRegex(reader.Unqualified, "qualification inputs differ from selected control"):
                             reader.read(args_bad)
 
-    def test_projection_filter_non_release_scripts_fails_closed_on_malformed_or_outside_paths(self):
+    def test_projection_filter_keeps_only_listed_server_scripts_by_exact_path(self):
         lines = [
             "100644 blob " + "a" * 40 + "\tserver/scripts/opponent-hud-build.ts",
-            "100644 blob " + "b" * 40 + "\tserver/scripts/style-shadow-rerun.mjs",
-            "100644 blob " + "c" * 40 + "\tserver/scripts/river-one-pair-fixture.ts",
+            "100644 blob " + "b" * 40 + "\tserver/scripts/plo6-equity-scale.ts",
+            "100644 blob " + "c" * 40 + "\tserver/scripts/oop-reraise-range/league.ts",
             "100644 blob " + "d" * 40 + "\tserver/scripts/engine-release-transaction.sh",
-            "100644 blob " + "e" * 40 + "\tserver/scripts/opponent-hud-",
+            "100644 blob " + "e" * 40 + "\tserver/scripts/engine-release-transaction.sh.orig",
             "100644 blob " + "f" * 40 + "\tserver/scripts/unknown-new-helper.ts",
             "100644 blob " + "1" * 40 + "\tscripts/ci/horse-not-excluded.py",
+            "100644 blob " + "2" * 40 + "\tserver/src/maintenance/MaintenanceBreak.ts",
+            "100644 blob server/scripts/engine-release-seal.py\tserver/scripts/unlisted.py",
             "unparsed-line-without-tab server/scripts/opponent-hud-build.ts",
         ]
         filtered = reader._filter_projection_tree("\n".join(lines)).splitlines()
         self.assertEqual(filtered, [
             lines[3],
-            lines[4],
-            lines[5],
             lines[6],
             lines[7],
+            lines[9],
         ])
 
 

@@ -159,6 +159,16 @@ describe('LAW: a field of the tournament projection never moves the strategy dra
       );
     }
     expect(request({ tournamentId: 'event-2' }).draw).not.toBe(plain.draw);
+    // what is INSIDE a field follows the field: a nested key of a field in the draw moves the draw (so the shapes of
+    // protocol.ts are held on the real engine's projections), one inside an excluded field does not
+    const m = { schemaVersion: 1, realM: 9 };
+    expect(request({ m: { ...m, added: 1 } }).draw).not.toBe(request({ m }).draw);
+    expect(request({ stackByUser: { u1: 10, added: 1 } }).draw).not.toBe(
+      request({ stackByUser: { u1: 10 } }).draw
+    );
+    expect(request({ finalizedPrizeLadder: { a: 1, added: 1 } }).draw).toBe(
+      request({ finalizedPrizeLadder: { a: 1 } }).draw
+    );
   });
 
   it('C: a field added to the projection without a list entry is found (plain entry and conditional spread)', () => {

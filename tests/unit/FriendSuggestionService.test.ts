@@ -6,14 +6,17 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+const fixtures = vi.hoisted(() => ({ suggestions: false }));
+
+vi.mock('../../src/lib/ownProfile', () => ({ readPresence: async () => new Map() }));
+
 vi.mock('../../src/lib/supabase', () => {
-  const buildChain = (): any => {
+  const buildChain = (data: unknown = null): any => {
     const handler: ProxyHandler<any> = {
       get: (_target, prop) => {
         if (prop === 'maybeSingle' || prop === 'single')
           return () => Promise.resolve({ data: null, error: null });
-        if (prop === 'then')
-          return (resolve: (v: any) => void) => resolve({ data: null, error: null });
+        if (prop === 'then') return (resolve: (v: any) => void) => resolve({ data, error: null });
         return vi.fn().mockReturnValue(new Proxy({}, handler));
       },
     };
@@ -21,7 +24,31 @@ vi.mock('../../src/lib/supabase', () => {
   };
   return {
     supabase: {
-      from: () => buildChain(),
+      from: (table: string) => {
+        if (table === 'ca_listed_profiles') {
+          return {
+            select: () => ({
+              in: (_column: string, ids: string[]) =>
+                Promise.resolve({
+                  data: ids.filter((id) => id === 'mutual-1').map((id) => ({ id, alias: 'Ace' })),
+                  error: null,
+                }),
+            }),
+          };
+        }
+        if (fixtures.suggestions && ['table_seats', 'club_members'].includes(table)) {
+          return {
+            select: (columns: string) => {
+              if (columns === 'table_id') return buildChain([{ table_id: 'table' }]);
+              if (columns.startsWith('club_id')) return buildChain([{ club_id: 'club' }]);
+              return buildChain(
+                ['retired', 'mutual-1'].map((user_id) => ({ user_id, club_id: 'club' }))
+              );
+            },
+          };
+        }
+        return buildChain();
+      },
       rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
     },
   };
@@ -50,10 +77,18 @@ import { readLocalSession } from '../../src/lib/authUtils';
 describe('FriendSuggestionService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    fixtures.suggestions = false;
     vi.mocked(readLocalSession).mockReturnValue({ userId: 'user-1' } as any);
   });
 
   describe('getSuggestions', () => {
+    it('requires a listed profile for both a shared club and a recent seat before ranking', async () => {
+      fixtures.suggestions = true;
+      expect(await friendSuggestionService.getSuggestions('user-1', 1)).toMatchObject([
+        { userId: 'mutual-1', displayName: 'Ace', score: 5 },
+      ]);
+    });
+
     it('should return empty array when no suggestions', async () => {
       const result = await friendSuggestionService.getSuggestions('user-1');
       expect(result).toEqual([]);
@@ -93,7 +128,10 @@ describe('FriendSuggestionService', () => {
 
     it('uses the recipient-scoped RPC for the authenticated caller', async () => {
       vi.mocked(supabase.rpc).mockResolvedValueOnce({
-        data: [{ id: 'mutual-1', username: 'Table Friend', avatar_url: 'avatar.png' }],
+        data: [
+          { id: 'mutual-1', username: 'Table Friend', avatar_url: 'avatar.png' },
+          { id: 'unlisted', username: 'Deleted-player' },
+        ],
         error: null,
       } as any);
 

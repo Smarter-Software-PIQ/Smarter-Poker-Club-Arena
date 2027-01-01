@@ -1,0 +1,10 @@
+{
+  "path": "server/src/tournament/midwayStructurePolicy.ts",
+  "why": "Puts the blind structure Dan wrote for the Midway board on Midway events.",
+  "standaloneGets": "The structure its owner picks, from the same speeds and stacks.",
+  "asks": {
+    "id: Midway Union": 1,
+    "row.club_id !== MIDWAY_UNION_ID": 1,
+    "row.union_id !== MIDWAY_UNION_ID": 1
+  }
+}

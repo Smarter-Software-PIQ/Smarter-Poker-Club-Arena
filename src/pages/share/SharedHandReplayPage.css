@@ -35,7 +35,7 @@
 
 .arena-workspace.shared-replay-workspace {
   min-height: 100dvh;
-  padding-bottom: max(72px, env(safe-area-inset-bottom));
+  padding-bottom: 12px;
   /* `clip` after `hidden`: `hidden` makes this a scroll container, which
      traps a position:fixed footer inside it. See
      tests/footer-stays-on-the-footer.law.test.ts. */

@@ -11,7 +11,9 @@ vi.mock('../../src/hooks/useVipMenuOffer', () => ({
 }));
 // Its own numbers have their own test (clubPromoNumbers.test.ts).
 vi.mock('../../src/hooks/useClubPromoNumbers', () => ({ useClubPromoNumbers: () => ({}) }));
-vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mock.emit } }));
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: { emit: mock.emit, subscribe: () => () => undefined },
+}));
 vi.mock('../../src/lib/supabase', () => {
   const q: Record<string, unknown> = {};
   for (const f of ['select', 'eq', 'in', 'or', 'order', 'limit']) q[f] = () => q;
@@ -56,6 +58,7 @@ let campaigns: unknown[];
 let engine: Record<string, unknown>;
 let claim: () => unknown;
 beforeEach(() => {
+  status = eligible;
   clearClubPromoReady();
   campaigns = [task, soon, deposit];
   engine = { allowed: false };
@@ -63,6 +66,7 @@ beforeEach(() => {
   mock.emit.mockReset();
   mock.rpc.mockReset();
   mock.rpc.mockImplementation(async (name: string) => {
+    if (name === 'fn_my_first_deposit_request') return { data: status };
     if (name === 'fn_club_promo_ready') return { data: { campaigns, failed: [] } };
     if (name === 'fn_club_promo_engine') return { data: engine };
     if (name === 'fn_club_promo_claim') return claim();
@@ -88,10 +92,13 @@ const page = (view: 'all' | 'active' | 'upcoming' | 'micro' = 'all') =>
   );
 const claims = () => mock.rpc.mock.calls.filter(([n]) => n === 'fn_club_promo_claim');
 
-it('puts the first deposit bonus above every other offer and claims it once per tap', async () => {
+it('includes the first deposit bonus in Start Here and claims it once per tap', async () => {
   page();
   const name = await screen.findByText('25% First Deposit Bonus');
-  expect(screen.getAllByRole('region')[0].getAttribute('aria-label')).toBe('First Deposit Bonus');
+  const start = screen.getAllByRole('region')[0];
+  expect(start.getAttribute('aria-label')).toBe('Start Here');
+  const deposit = screen.getByRole('region', { name: 'First Deposit Bonus' });
+  expect(start.contains(deposit) && deposit.contains(name)).toBe(true);
   const card = name.closest('button')!;
   fireEvent.click(card);
   fireEvent.click(card);
@@ -144,17 +151,174 @@ it('an offer still to open, or an owner looking at one, is not greyed out', asyn
   );
 });
 
-it('a first deposit is a text to the host, already written', async () => {
-  campaigns = [{ ...deposit, state: 'deposit', amount: 0, contact_phone: '+17085550100' }];
+const first = {
+  ...deposit,
+  state: 'deposit',
+  min_deposit: 10,
+  winnings_play_through: 2,
+  amount: 0,
+  contact_phone: '+17085550100',
+};
+const eligible = {
+  can_request: true,
+  host_name: 'Casey',
+  available: true,
+  terms: {
+    match_percent: 25,
+    max_bonus: 250,
+    min_deposit: 10,
+    play_through: 4,
+    winnings_play_through: 2,
+  },
+};
+const pending = {
+  ...eligible,
+  recorded: true,
+  messaged: false,
+  request_id: 'request-id',
+  status: 'waiting',
+  retry_at: '2020-01-01T00:00:00Z',
+};
+const delivered = {
+  ...pending,
+  messaged: true,
+  delivered_at: '2026-12-29T12:01:00Z',
+  conversation_id: 'ca4c89ef-745d-46d6-9841-c3d52e79dc39',
+};
+let status: Record<string, unknown>;
+const requests = () =>
+  mock.rpc.mock.calls.filter(([name]) => name === 'fn_club_promo_deposit_request');
+
+it('keeps private texts separate and retries only the saved request after a delivery failure', async () => {
+  campaigns = [first];
   page();
-  const card = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
-  expect(card.dataset.action).toBe('Text Now');
-  expect(card.textContent).toContain('Text 708-555-0100 To Make Your First Deposit');
-  const href = decodeURIComponent(card.getAttribute('href')!);
-  expect(href.startsWith('sms:+17085550100?&body=Hi, I Would Like To Make My First Deposit')).toBe(
+  const sms = await screen.findByRole('link', { name: /Text To Deposit/ });
+  expect(sms.textContent).toContain('708-555-0100');
+  const href = decodeURIComponent(sms.getAttribute('href')!);
+  expect(href.startsWith('sms:+17085550100?body=Hi, I Would Like To Make My First Deposit')).toBe(
     true
   );
   expect(href).toContain('25% First Deposit Bonus');
+  expect(requests()).toHaveLength(0);
+  status = pending;
+  mock.rpc.mockResolvedValueOnce({ data: pending });
+  const send = screen.getByRole('button', { name: 'Request Bonus In Messenger' });
+  fireEvent.click(send);
+  fireEvent.click(send);
+  expect(await screen.findByText(/Request Saved For Casey. Message Pending/)).toBeTruthy();
+  expect(requests()).toHaveLength(1);
+  expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_deposit_request', {
+    p_club_id: 'club',
+    p_campaign_id: 'dep',
+  });
+  status = delivered;
+  mock.rpc.mockResolvedValueOnce({ data: delivered });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry Message' }));
+  expect(await screen.findByText(/Request Sent In Messenger To Casey/)).toBeTruthy();
+  expect(mock.rpc).toHaveBeenCalledWith('fn_retry_first_deposit_message', {
+    p_request_id: 'request-id',
+  });
+  expect(requests()).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Open Messenger' }).getAttribute('href')).toBe(
+    '/hub/messenger?conversation=' + delivered.conversation_id
+  );
+  expect(screen.queryByRole('button', { name: 'Retry Message' })).toBeNull();
+});
+
+it('reads back after a timeout, guards retries while offline and reconnects to the same conversation', async () => {
+  campaigns = [first];
+  page();
+  const send = await screen.findByRole('button', { name: 'Request Bonus In Messenger' });
+  mock.rpc
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ error: new Error('offline') });
+  fireEvent.click(send);
+  expect(await screen.findByText(/Delivery Unconfirmed/)).toBeTruthy();
+  expect(screen.queryByText('Request Bonus In Messenger')).toBeNull();
+  status = { ...delivered, status: 'answered', answered_at: '2026-12-29T12:01:07Z' };
+  fireEvent(window, new Event('online'));
+  expect(await screen.findByText('Your Request With Casey Is Marked Answered.')).toBeTruthy();
+  expect(requests()).toHaveLength(1);
+  cleanup();
+  page();
+  expect(await screen.findByRole('link', { name: 'Open Messenger' })).toBeTruthy();
+  expect(requests()).toHaveLength(1);
+});
+
+it('shows saved status through cooldown, never treats SMS history as a message and rechecks eligibility', async () => {
+  campaigns = [first];
+  status = { ...pending, retry_at: '2099-01-01T00:00:00Z' };
+  page();
+  expect(await screen.findByText(/Check Again In A Minute/)).toBeTruthy();
+  expect(screen.queryByText('Retry Message')).toBeNull();
+  status = { ...pending, can_request: false, delivery: 'legacy' };
+  fireEvent.click(screen.getByRole('button', { name: 'Check Status' }));
+  expect(await screen.findByText('This Offer Is Unavailable For Your Account.')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /Text To Deposit/ })).toBeNull();
+  status = { ...pending, delivery: 'legacy', available: false };
+  fireEvent.click(screen.getByRole('button', { name: 'Check Eligibility' }));
+  expect(await screen.findByText(/Replies May Take Longer/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Request Bonus In Messenger' })).toBeTruthy();
+  expect(requests()).toHaveLength(0);
+});
+
+it('calculates the capped match locally using fresh terms and rounds positive half-cents up', async () => {
+  campaigns = [first];
+  page();
+  await screen.findByText('Request Bonus In Messenger');
+  fireEvent.click(screen.getByText('25% First Deposit Bonus'));
+  const input = screen.getByLabelText('Deposit In Chips');
+  const change = (value: string) => fireEvent.change(input, { target: { value } });
+  change('9.99');
+  expect(screen.getByText('Minimum Deposit Is 10 Chips.')).toBeTruthy();
+  change('10,02');
+  expect(screen.getByText(/10.02 Deposit \+ 2.51 Promo = 12.53 Total Chips/)).toBeTruthy();
+  change('2000');
+  expect(screen.getByText(/2,000 Deposit \+ 250 Promo = 2,250 Total Chips/)).toBeTruthy();
+  change('1e3');
+  expect(screen.getByText(/Enter A Positive Amount/)).toBeTruthy();
+  expect(screen.getByText(/4x Promo Chips And 2x Promo Winnings/)).toBeTruthy();
+  expect(screen.getByText(/Each Fee Counts Only Once/)).toBeTruthy();
+  expect(requests()).toHaveLength(0);
+});
+
+it('keeps the original host cap on a saved request and clears the conversation on account change', async () => {
+  campaigns = [{ ...first, max_bonus: 500 }];
+  status = delivered;
+  const view = page();
+  await screen.findByRole('link', { name: 'Open Messenger' });
+  fireEvent.click(screen.getByText('25% First Deposit Bonus'));
+  fireEvent.change(screen.getByLabelText('Deposit In Chips'), { target: { value: '2000' } });
+  expect(screen.getByText(/250 Promo = 2,250 Total Chips/)).toBeTruthy();
+  status = { can_request: false };
+  view.rerender(
+    <MemoryRouter>
+      <ClubPromotions
+        clubId="club"
+        userId="another"
+        triviaHref={null}
+        onInvite={vi.fn()}
+        tracked
+        onTournament={vi.fn()}
+      />
+    </MemoryRouter>
+  );
+  expect(screen.queryByRole('link', { name: 'Open Messenger' })).toBeNull();
+  expect(await screen.findByText(/Unavailable For Your Account/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /Text To Deposit/ })).toBeNull();
+});
+
+it('never treats an in-app notification without a receipt as Messenger delivery', async () => {
+  campaigns = [first];
+  page();
+  const send = await screen.findByRole('button', { name: 'Request Bonus In Messenger' });
+  mock.rpc.mockResolvedValueOnce({ data: { recorded: true, notified: true } });
+  fireEvent.click(send);
+  expect(await screen.findByText(/Delivery Unconfirmed/)).toBeTruthy();
+  expect(screen.queryByText('Open Messenger')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check Status' }));
+  expect(await screen.findByText('Request Bonus In Messenger')).toBeTruthy();
+  expect(requests()).toHaveLength(1);
 });
 
 it('tells a host the bonus is off, and turns it on only with a number', async () => {
@@ -207,7 +371,9 @@ it('tells a host the bonus is off, and turns it on only with a number', async ()
   fireEvent.change(screen.getByLabelText('Most Bonus For One Player'), { target: { value: '40' } });
   fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
   expect(
-    await screen.findByText('The Bonus Is On. Your Downline Can Text You To Deposit')
+    await screen.findByText(
+      'The Bonus Is On. Your Downline Can Request It In Messenger Or Text You'
+    )
   ).toBeTruthy();
   expect(saved).toEqual([{ enabled: true, phone: '+13125550199', max_bonus: 40 }]);
 });

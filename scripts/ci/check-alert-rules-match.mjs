@@ -59,14 +59,15 @@ const CANARY = 'MonitoringCanary';
 const SPIN_RULE = 'SpinUnfilledBacklog';
 const SPIN_GROUP = 'spin-experience';
 const SPIN_FILE = '/etc/prometheus/spin-rules.yml';
-const SPIN_BLOCK_SHA256 = 'ca8465099d41f4c36f6f6729c719cd3e548c81374c0dc8707a74b4f290f6c125';
+const SPIN_BLOCK_SHA256 = '0ba516202b8a12ade67235ce6fcca6164430fba6090e496a3784710e618e016c';
 // 2026-10-03: the rule now counts boards past their human window
 // (fn_spin_fill_waits) instead of every partly filled board, which was
 // ~40 at steady state by Dan's 90-350s human-window rule and fired by
 // construction. See docs/changelog/2026-10-03-spin-backlog-counts-who-is-waiting.md.
+// 2026-12-31: and only on a reading under ten minutes old.
 const SPIN_CONTRACT = {
   query:
-    'poker_spin_unfilled_past_window > 5 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1',
+    'poker_spin_unfilled_past_window > 5 and on (instance) poker_spin_metrics_stale_seconds < 600 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1',
   duration: 1200,
   keepFiringFor: 0,
   labels: { severity: 'warning', component: 'spin' },
@@ -790,7 +791,7 @@ async function main() {
     console.error('  the rule evaluates to an empty vector for ever. Prometheus reports it as');
     console.error('  health=ok, state=inactive, which is the same thing it reports for an alarm');
     console.error('  that is genuinely quiet.');
-    console.error('  The engine releases once a day, in the 04:00 America/Chicago window');
+    console.error('  The engine releases every three hours (01, 04, 07 ... 22 America/Chicago)');
     console.error('  (auto-deploy-hetzner.yml). When that release succeeds, deploy-monitoring.yml');
     console.error('  runs again by itself and this check is asked again, so the half that');
     console.error('  publishes the metric and the half that reads it meet without anybody');

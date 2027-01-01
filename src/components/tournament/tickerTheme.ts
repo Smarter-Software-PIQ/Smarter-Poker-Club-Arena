@@ -40,21 +40,18 @@ import { contrastRatio, isHexColor } from '../../utils/colorContrast';
  * should be able to tell which kind of thing is on the bar without reading it:
  *
  *   time     cyan     something is closing - a start, a registration window
- *   money    gold     there is value on the table - an overlay, a guarantee
+ *   money    green    there is value on the table - an overlay, a guarantee
  *   info     silver   something happened or opened - results, a new table
  *   service  amber    the house is talking - maintenance, a club notice
  *
- * Gold rather than green for money: green reads as "success / confirmed"
- * everywhere else in this app (ClubAnnouncementBanner uses it for exactly
- * that), and an overlay is neither. It is treasure. That reasoning was already
- * written in TournamentStartingTicker.css, where the overlay flag was then
- * painted silver anyway. This is the file that settles it.
+ * Money was gold until 2026-12-31. Dan: "we don't use yellow anywhere on
+ * smarter.poker". Value on the table is a gain, so it wears the palette's green.
  */
 export type TickerTone = 'time' | 'money' | 'info' | 'service';
 
 export const TONE_ACCENT: Record<TickerTone, string> = {
   time: '#00d4ff',
-  money: '#f0b429',
+  money: '#4dc660',
   info: '#c3cad2',
   service: '#ff9d3d',
 };
@@ -173,6 +170,12 @@ export function flagBackground(accent: string): string {
  */
 export function railBackground(base: string): string {
   const ground = safeHex(base, DEFAULT_RAIL_BACKGROUND);
+  if (ground === DEFAULT_RAIL_BACKGROUND) {
+    return [
+      'linear-gradient(180deg, #7fcaff33, transparent 44%, #00091666)',
+      'linear-gradient(90deg, #0b1a33, #103766 50%, #0b1a33)',
+    ].join(', ');
+  }
   const centre = shade(ground, 0.14);
   return [
     'linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 42%)',

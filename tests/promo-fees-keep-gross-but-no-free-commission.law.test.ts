@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 describe('Promo-funded fees preserve gross rake and exclude free earnings', () => {
   it('runs native financial proof before retaining its result', () => {
-    const workflow = readFileSync('.github/workflows/promo-play-through.yml', 'utf8');
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
     expect(workflow).toContain('supabase/migrations/*_promo_funded_fees_*.sql');
     expect(workflow).toContain('tests/fixtures/promo-fee-basis/**');
     expect(workflow).toContain('python3 -B scripts/ci/test-promo-fee-basis.py');

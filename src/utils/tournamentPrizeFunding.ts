@@ -1,4 +1,4 @@
-import { formatPrizeAtUnit, moneyWordAtUnit } from './format';
+import { formatPrizeAtUnit, formatTableChips, moneyWordAtUnit } from './format';
 import { CHIP_UNIT_CENTS } from '../../server/src/tournament/tournamentUnit';
 import { chipCents } from './cashierAmount';
 /** Guarantees cover places and bounties together; fees never fund prizes. */
@@ -61,6 +61,17 @@ export function displayTotalPool(
   return chipCents(amount(prizePool) + amount(bountyPool));
 }
 
+/**
+ * A PRIZE POOL IS SHOWN IN WHOLE NUMBERS (Dan, 2026-12-30): "prize pool can
+ * never be displayed with a .50 at the end. ONLY USE WHOLE NUMBERS". Every
+ * surface that prints a pool prints this figure. Truncated, never rounded up,
+ * so the screen never promises more than was collected. Display only: the
+ * stored pool, the payouts and every calculation keep their cents.
+ */
+export function wholePrizePool(pool: unknown): number {
+  return Math.trunc(chipCents(amount(pool)));
+}
+
 /** Fixed-bounty copy comes from charged terms, never an old schedule blurb. */
 export function tournamentEntryDescription(
   t: TournamentPrizeTerms,
@@ -71,7 +82,8 @@ export function tournamentEntryDescription(
   const fee = amount(t.buy_in_fee);
   const places = amount(t.buy_in_amount) - bounty;
   if (places < 0) return null;
-  const chips = (n: number) => formatPrizeAtUnit(n, unitCents);
+  const chips = (n: number) =>
+    unitCents === CHIP_UNIT_CENTS ? formatTableChips(n) : formatPrizeAtUnit(n, unitCents);
   const entry = `Entry: ${chips(places)} Prize Pool + ${chips(bounty)} Bounty + ${chips(fee)} Rake.`;
   // Numeric entry descriptions may contain decimal points. Remove the entire
   // known financial sentence, preserving unrelated authored event rules.

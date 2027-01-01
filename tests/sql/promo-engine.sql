@@ -71,6 +71,37 @@ SELECT regexp_replace(pg_read_file(:'host_file'), '(?s)DO \$precheck\$.*?\$prech
 -- Requests, reloads, audience, held-out group and results over both.
 SELECT pg_read_file(:'asked_file') AS asked_mig \gset
 :asked_mig
+ALTER TABLE clubs ADD COLUMN name text DEFAULT 'Demo';
+CREATE TABLE messenger_blocked(blocker_id uuid,blocked_id uuid);
+CREATE FUNCTION fn_ca_assert_player_action(uuid,text,text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+CREATE TABLE social_conversations(id uuid DEFAULT gen_random_uuid(),is_group boolean,is_request boolean,context_entity_id uuid,last_message_at timestamptz);
+CREATE TABLE social_conversation_participants(conversation_id uuid,user_id uuid,context_entity_id uuid);
+CREATE TABLE social_messages(id uuid DEFAULT gen_random_uuid(),conversation_id uuid,sender_id uuid,content text NOT NULL,message_type text,media_metadata jsonb);
+SELECT pg_read_file(:'dm_file') AS dm_mig \gset
+:dm_mig
+-- Only in scripts/ci/test-promo-engine.py's isolated cluster.
+ALTER TABLE profiles ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN username text;
+ALTER TABLE social_messages ADD COLUMN created_at timestamptz DEFAULT clock_timestamp(), ADD COLUMN is_deleted boolean DEFAULT false;
+ALTER TABLE social_conversation_participants ADD COLUMN last_read_at timestamptz, ADD COLUMN read_receipts_enabled boolean DEFAULT true, ADD COLUMN is_muted boolean DEFAULT false;
+CREATE TABLE responsible_gaming_limits(user_id uuid,self_excluded_until timestamptz,cooling_off_until timestamptz);
+CREATE TABLE ca_player_restrictions(user_id uuid,status text,scope text,expires_at timestamptz);
+CREATE TABLE notification_preferences(user_id uuid,marketing_enabled boolean,push_enabled boolean,mute_all boolean,browser_push boolean);
+CREATE TABLE user_notification_preferences(user_id uuid,messenger_alerts boolean);
+CREATE TABLE push_subscriptions(user_id uuid,is_active boolean);
+CREATE TABLE push_outbox(id uuid DEFAULT gen_random_uuid(),recipient_user_id uuid,related_entity_id uuid,status text);
+CREATE TABLE bug_report_routing(id boolean,sender_user_id uuid,recipient_user_id uuid,conversation_id uuid);
+CREATE FUNCTION fn_rg_check_deposit(uuid,numeric) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('ok',NOT EXISTS(SELECT 1 FROM responsible_gaming_limits WHERE user_id=$1 AND greatest(self_excluded_until,cooling_off_until)>now())) $$;
+CREATE FUNCTION t_notice_mirror() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.data->>'_push' IS NULL THEN INSERT INTO push_outbox(recipient_user_id,related_entity_id,status) VALUES(NEW.user_id,NEW.id,'pending'); END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER t_notice_push AFTER INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION t_notice_mirror();
+CREATE FUNCTION fn_messenger_message_visible_to(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS(SELECT FROM social_messages m JOIN social_conversation_participants p USING(conversation_id) WHERE m.id=$1 AND p.user_id=$2 AND NOT m.is_deleted) $$;
+SELECT pg_read_file(:'request_tools_file') AS request_tools_mig \gset
+:request_tools_mig
+SELECT pg_read_file(:'record_contact_file') AS record_contact_mig \gset
+:record_contact_mig
 DO $$ BEGIN
  ASSERT NOT EXISTS(SELECT 1 FROM notifications) AND NOT EXISTS(SELECT 1 FROM smarter_private.promo_campaign_claims)
   AND (SELECT count(*) FROM smarter_private.promo_campaigns)=1, 'the install launched, paid or notified';
@@ -527,6 +558,137 @@ BEGIN
  UPDATE smarter_private.promo_campaigns SET weekly_budget=50000 WHERE id=dep;
 END $$;
 
+-- Delivery and owner tools run against a real authenticated fixture in
+-- this disposable cluster. Roll back the fixture so the financial proofs
+-- below retain the precise balances and requests they established.
+BEGIN;
+DO $proof$
+DECLARE
+ c uuid := (SELECT club_id FROM union_clubs LIMIT 1);
+ dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match' AND status='live' LIMIT 1);
+ o uuid := current_setting('t.o')::uuid;
+ a uuid; b uuid; staff uuid; stranger uuid; msg uuid; conv uuid; app uuid:=gen_random_uuid();
+ v jsonb; q jsonb; old jsonb; key uuid; n int; v_messages int;
+BEGIN
+ a:=t_player(c); b:=t_player(c); staff:=t_player(c,NULL,true,false,'co_owner'); stranger:=t_player(c);
+ UPDATE profiles SET player_number='771122',username='test-player' WHERE id=a;
+ INSERT INTO push_subscriptions VALUES(o,true);
+ PERFORM t_as(a);
+ ASSERT public.fn_manage_deposit_requests(c,'read','{}')->>'allowed'='false';
+ ASSERT public.fn_my_first_deposit_request(c,dep)->>'can_request'='true';
+ INSERT INTO responsible_gaming_limits VALUES(a,now()+interval '1 day',NULL);
+ ASSERT public.fn_my_first_deposit_request(c,dep)->>'can_request'='false';
+ BEGIN PERFORM public.fn_club_promo_deposit_request(c,dep); RAISE EXCEPTION 'Self excluded player requested'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ DELETE FROM responsible_gaming_limits WHERE user_id=a;
+ -- Simulated storage failure after authorization cannot erase the lead.
+ ALTER TABLE social_messages ADD CONSTRAINT fixture_refuse CHECK (media_metadata->>'source' IS DISTINCT FROM 'promo_deposit_request') NOT VALID;
+ v:=public.fn_club_promo_deposit_request(c,dep);
+ ASSERT v @> '{"recorded":true,"messaged":false,"delivery":"failed","notified":true}',v::text;
+ key:=(v->>'request_id')::uuid;
+ ASSERT (v#>>'{terms,match_percent}')::numeric>0 AND (v#>>'{terms,max_bonus}')::numeric>0;
+ ASSERT NOT EXISTS(SELECT FROM social_messages WHERE sender_id=a);
+ ASSERT EXISTS(SELECT FROM push_outbox x JOIN notifications n0 ON n0.id=x.related_entity_id
+   WHERE n0.data->>'request_id'=key::text AND x.recipient_user_id=o AND n0.message NOT LIKE '%771122%');
+ ALTER TABLE social_messages DROP CONSTRAINT fixture_refuse;
+ PERFORM t_as(stranger);
+ ASSERT public.fn_retry_first_deposit_message(key)->>'recorded'='false';
+ PERFORM t_as(a);
+ ASSERT public.fn_retry_first_deposit_message(key)->>'messaged'='false';
+ UPDATE smarter_private.promo_deposit_requests SET attempted_at=now()-interval '2 minutes' WHERE id=key;
+ v:=public.fn_retry_first_deposit_message(key);
+ ASSERT v @> '{"recorded":true,"messaged":true,"delivery":"delivered"}',v::text;
+ msg:=(v->>'message_id')::uuid; conv:=(v->>'conversation_id')::uuid;
+ ASSERT public.fn_retry_first_deposit_message(key)->>'message_id'=msg::text;
+ ASSERT (SELECT count(*) FROM social_messages WHERE sender_id=a)=1;
+ ASSERT NOT EXISTS(SELECT FROM smarter_private.promo_campaign_claims WHERE user_id=a);
+ -- A receipt written before terms snapshots existed must survive a replay.
+ UPDATE smarter_private.promo_deposit_requests SET terms=NULL WHERE id=key;
+ ASSERT public.fn_club_promo_deposit_request(c,dep)->>'message_id'=msg::text;
+ UPDATE smarter_private.promo_deposit_requests SET terms=v->'terms' WHERE id=key;
+ ASSERT public.fn_my_first_deposit_threads()='[]'::jsonb;
+ PERFORM t_as(o);
+ ASSERT public.fn_my_first_deposit_threads() @> jsonb_build_array(jsonb_build_object('message_id',msg,'recipient_id',o,'player_id',a));
+ v:=public.fn_manage_deposit_requests(c,'read','{"search":"771122"}');
+ ASSERT v->>'allowed'='true' AND v->>'total'='1' AND (v#>>'{health,push}')::boolean,v::text;
+ q:=v#>'{requests,0}';
+ ASSERT q->>'conversation_id'=conv::text AND (q->>'unread')::boolean AND q->>'assigned_id'=o::text,q::text;
+ old:=jsonb_build_object('request_id',key,'updated_at',q->>'updated_at','search','771122');
+ v:=public.fn_manage_deposit_requests(c,'seen',old);
+ ASSERT v#>>'{requests,0,unread}'='false';
+ v:=public.fn_manage_deposit_requests(c,'note',old||'{"note":"Check Details"}');
+ ASSERT v#>>'{requests,0,note}'='Check Details';
+ BEGIN PERFORM public.fn_manage_deposit_requests(c,'dismiss',old); RAISE EXCEPTION 'Stale write succeeded'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Request Changed%' THEN RAISE; END IF; END;
+ old:=old||jsonb_build_object('updated_at',v#>>'{requests,0,updated_at}');
+ BEGIN PERFORM public.fn_manage_deposit_requests(c,'assign',old||jsonb_build_object('assignee_id',stranger)); RAISE EXCEPTION 'Assigned to player'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ v:=public.fn_manage_deposit_requests(c,'assign',old||jsonb_build_object('assignee_id',staff));
+ ASSERT v#>>'{requests,0,assigned_id}'=staff::text;
+ PERFORM t_as(staff);
+ v:=public.fn_manage_deposit_requests(c,'read','{"search":"771122"}');
+ ASSERT v#>>'{requests,0,conversation_id}' IS NULL AND v#>>'{requests,0,can_contact}'='true';
+ BEGIN PERFORM public.fn_manage_deposit_requests(c,'availability','{"available":false}'); RAISE EXCEPTION 'Staff changed owner'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ INSERT INTO notification_preferences(user_id,marketing_enabled) VALUES(a,false);
+ ASSERT public.fn_manage_deposit_requests(c,'read','{"search":"771122"}')#>>'{requests,0,can_contact}'='false';
+ DELETE FROM notification_preferences WHERE user_id=a;
+ old:=old||jsonb_build_object('updated_at',v#>>'{requests,0,updated_at}');
+ v:=public.fn_manage_deposit_requests(c,'dismiss',old||'{"filter":"archived"}');
+ ASSERT v->>'total'='1' AND v#>>'{requests,0,dismissed_at}' IS NOT NULL;
+ old:=old||jsonb_build_object('updated_at',v#>>'{requests,0,updated_at}');
+ v:=public.fn_manage_deposit_requests(c,'restore',old);
+ ASSERT v->>'total'='1' AND v#>>'{requests,0,dismissed_at}' IS NULL;
+ PERFORM t_as(a);
+ ASSERT NOT public.fn_my_first_deposit_request(c,dep) ? 'note';
+ UPDATE social_conversation_participants SET last_read_at=clock_timestamp(),read_receipts_enabled=false WHERE conversation_id=conv AND user_id=o;
+ ASSERT public.fn_my_first_deposit_request(c,dep)->>'delivery'='delivered';
+ UPDATE social_conversation_participants SET read_receipts_enabled=true WHERE conversation_id=conv AND user_id=o;
+ ASSERT public.fn_my_first_deposit_request(c,dep)->>'delivery'='read';
+ INSERT INTO social_messages(conversation_id,sender_id,content) VALUES(conv,o,'How Can I Help?');
+ ASSERT public.fn_my_first_deposit_request(c,dep)->>'status'='answered';
+ PERFORM t_as(o);
+ PERFORM public.fn_manage_deposit_requests(c,'backup',jsonb_build_object('backup_id',staff));
+ PERFORM public.fn_manage_deposit_requests(c,'availability','{"available":false}');
+ PERFORM t_as(b);
+ ASSERT public.fn_my_first_deposit_request(c,dep)->>'available'='false';
+ v:=public.fn_club_promo_deposit_request(c,dep);
+ ASSERT EXISTS(SELECT FROM smarter_private.promo_deposit_requests WHERE id=(v->>'request_id')::uuid AND assigned_id=staff AND dm_recipient=o);
+ PERFORM t_as(o);
+ INSERT INTO social_conversations(is_group,is_request) VALUES(false,false) RETURNING id INTO conv;
+ INSERT INTO social_conversation_participants(conversation_id,user_id) VALUES(conv,app),(conv,o);
+ INSERT INTO bug_report_routing VALUES(true,app,o,conv);
+ v:=public.fn_manage_deposit_requests(c,'test','{}');
+ ASSERT v->>'feedback' LIKE 'Test DM Sent%',v::text;
+ DELETE FROM push_outbox WHERE related_entity_id=(SELECT test_notice FROM smarter_private.promo_deposit_hosts WHERE club_id=c AND host_id=c);
+ ASSERT public.fn_manage_deposit_requests(c,'read','{}')#>>'{health,push}'='false','missing push incorrectly reported healthy';
+ PERFORM public.fn_manage_deposit_requests(c,'test','{}');
+ ASSERT (SELECT count(*) FROM social_messages WHERE sender_id=app)=1;
+ UPDATE smarter_private.promo_deposit_requests SET terms=NULL,dm_message_id=NULL,dm_recipient=NULL,last_asked_at='2026-12-25' WHERE user_id=b;
+ v:=public.fn_manage_deposit_requests(c,'summary','{}');
+ ASSERT v->>'feedback' LIKE 'Summary Sent%',v::text;
+ PERFORM public.fn_manage_deposit_requests(c,'summary','{}');
+ ASSERT (SELECT count(*) FROM social_messages WHERE sender_id=app)=2;
+ ASSERT (SELECT count(*) FROM social_messages WHERE sender_id=b)=1;
+ -- Recording prior contact never sends a message. Old SMS rows have no handler.
+ UPDATE smarter_private.promo_deposit_requests SET assigned_id=NULL WHERE user_id=b;
+ INSERT INTO notification_preferences(user_id,marketing_enabled) VALUES(b,false);
+ SELECT jsonb_build_object('request_id',id,'updated_at',updated_at) INTO STRICT old
+ FROM smarter_private.promo_deposit_requests WHERE user_id=b;
+ SELECT count(*) INTO n FROM notifications;
+ SELECT count(*) INTO v_messages FROM social_messages;
+ v:=public.fn_manage_deposit_requests(c,'contacted',old);
+ ASSERT EXISTS(SELECT FROM smarter_private.promo_deposit_requests r
+   CROSS JOIN LATERAL smarter_private.deposit_progress(r) d
+   WHERE r.user_id=b AND r.assigned_id=o AND d.status='answered'
+    AND r.dm_message_id IS NULL AND r.request_history->-1->>'event'='contacted');
+ ASSERT NOT smarter_private.deposit_contact(b,o,true);
+ PERFORM t_as(staff);
+ BEGIN PERFORM public.fn_manage_deposit_requests(c,'contacted',old);
+ RAISE EXCEPTION 'Stale contact won'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Request Changed%' THEN RAISE; END IF; END;
+ ASSERT (SELECT count(*) FROM notifications)=n AND (SELECT count(*) FROM social_messages)=v_messages;
+ ASSERT NOT EXISTS(SELECT FROM smarter_private.promo_campaign_claims WHERE user_id=b);
+END
+$proof$;
+ROLLBACK;
+
+
 -- 9. PHONE FIRST, and DEPOSIT REQUESTS to two hosts.
 DO $$
 DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');
@@ -541,11 +703,20 @@ BEGIN
  ASSERT r->>'needs_phone'='false' AND r->>'contact_phone'='+13125550111' AND (r->>'winnings_play_through')::numeric=2 AND (r->>'play_through')::numeric=4, r::text;
  -- The club's player asks the club, the agent's asks the agent. A double press is one ask.
  PERFORM t_as(a);
- ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":true}';
- ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":false}';
+ INSERT INTO messenger_blocked VALUES(o,a);
+ BEGIN PERFORM fn_club_promo_deposit_request(c,dep); RAISE EXCEPTION 'blocked DM succeeded';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT FROM smarter_private.promo_deposit_requests WHERE user_id=a);
+ DELETE FROM messenger_blocked;
+ ASSERT fn_club_promo_deposit_request(c,dep) @> '{"recorded":true,"messaged":true,"notified":true}';
+ ASSERT fn_club_promo_deposit_request(c,dep) @> '{"recorded":true,"messaged":true,"notified":false}';
  PERFORM t_as(b); ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true';
+ ASSERT (SELECT count(*) FROM social_messages WHERE sender_id IN (a,b))=2;
+ ASSERT (SELECT count(*) FROM social_messages m JOIN social_conversation_participants p USING(conversation_id)
+   WHERE (m.sender_id=a AND p.user_id=o OR m.sender_id=b AND p.user_id=ag)
+     AND m.content LIKE '%First Deposit Bonus%Demo%')=2;
  ASSERT t_told(o,'promo_deposit_request')=1 AND t_told(ag,'promo_deposit_request')=1;
- ASSERT (SELECT title FROM notifications WHERE user_id=ag)='Player Wants To Make A First Deposit';
+ ASSERT (SELECT title FROM notifications WHERE user_id=ag)='New Club Request', 'the lock screen must not identify the player or the bonus';
  ASSERT fn_club_promo_deposit_requests(c)->>'allowed'='false', 'a player read who asked';
  PERFORM t_as(o); e := fn_club_promo_deposit_requests(c);
  ASSERT e->>'scope'='club' AND jsonb_array_length(e->'requests')=1 AND (e->>'waiting')::int=1 AND e #>> '{requests,0,status}'='waiting'
@@ -583,7 +754,7 @@ BEGIN
  -- A notice that cannot be written keeps the request.
  b := t_player(c); PERFORM t_as(b);
  ALTER TABLE notifications ADD CONSTRAINT no_req CHECK (data->>'source' IS DISTINCT FROM 'promo_deposit_request') NOT VALID;
- ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":false}';
+ ASSERT fn_club_promo_deposit_request(c,dep) @> '{"recorded":true,"messaged":true,"notified":false}';
  ALTER TABLE notifications DROP CONSTRAINT no_req;
  ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true', 'a lost notice was never sent again';
 END $$;
@@ -672,7 +843,9 @@ BEGIN
  r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=20, r::text;
  -- One a week: another deposit this week waits for next week's.
  PERFORM t_deposit(c,a,500,interval '80 minutes');
- IF date_trunc('week',now()-interval '90 minutes','America/Chicago')=date_trunc('week',now()-interval '80 minutes','America/Chicago') THEN
+ -- 'claimed' is this week's answer. On a Monday before 1:20 AM both deposits are last week's and the new week is open.
+ IF date_trunc('week',now()-interval '90 minutes','America/Chicago')=date_trunc('week',now()-interval '80 minutes','America/Chicago')
+  AND date_trunc('week',now()-interval '80 minutes','America/Chicago')=date_trunc('week',now(),'America/Chicago') THEN
   ASSERT fn_club_promo_claim(c,rl)->>'state'='claimed';
  END IF;
  UPDATE smarter_private.promo_campaign_claims SET period='2000-W01', paid_at=now()-interval '20 days' WHERE campaign_id=rl;

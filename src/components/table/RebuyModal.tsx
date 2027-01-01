@@ -3,7 +3,7 @@ import { soundService } from '../../services/SoundService';
 // Whole-number tournament money (Dan 2026-08-20): "Sit and Go and any
 // tournament buy-ins must never be decimal buy-ins, whole numbers only."
 // This file used to define its own money() that FORCED two decimals.
-import { money } from '../../utils/buyIn';
+import { money, moneyExact } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
@@ -161,7 +161,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
                 <PurchaseText>
                   {balanceUnknown || !fundingUnit
                     ? '--'
-                    : `${money(walletBalance as number)} ${fundingUnit}`}
+                    : `${moneyExact(walletBalance as number)} ${fundingUnit}`}
                 </PurchaseText>
               </strong>
             </React.Fragment>,

@@ -36,7 +36,10 @@ describe('the CSS Beat runs on main daily', () => {
   it.each(['css-beats-e2e', 'css-beats-components', 'diamond-playfield-e2e'])(
     '%s is admitted on the daily run',
     (job) => {
-      expect(squash(ci.jobs[job].if)).toMatch(/^!cancelled\(\) && \(/);
+      // A scheduled run is never a draft and never a light run: `changes` does not run, so both answers are empty.
+      expect(squash(ci.jobs[job].if)).toMatch(
+        /^!cancelled\(\) && needs\.changes\.outputs\.draft != 'true' && needs\.changes\.outputs\.light != 'true' && \(/
+      );
       expect(squash(ci.jobs[job].if)).toContain(`(${DAILY} ||`);
     }
   );

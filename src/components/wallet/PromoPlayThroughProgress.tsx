@@ -1,10 +1,12 @@
+import { PromoStatusEntry } from './PromoStatusEntry';
 import { useEffect, useState } from 'react';
 import PromoPlayThroughHelp from './PromoPlayThroughHelp';
-import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/freerollPromoDisclosure';
+import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/promoGrantLabels';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';
 import { formatWalletChips } from '../../utils/format';
+import { dayOfMonth, promoRulesNow } from '../../services/PromoRulesService';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import {
   readPromoIntegrityReview,
@@ -119,6 +121,7 @@ function PromoFeeBar({
 
 /** The cashout page's two rules, each with its own bar. The wallet and roster keep the ring. */
 export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) {
+  const rules = promoRulesNow();
   if (!hasPromoRestrictionDetails(summary)) return null;
   const profit = hasActivePromoProfit(summary);
   const winnings = promoWinningsFees(summary);
@@ -132,7 +135,7 @@ export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) 
     >
       {principal && (
         <PromoFeeBar
-          label="4x Fees On Promo Chips"
+          label={`${rules.feeTimes}x Fees On Promo Chips`}
           paid={summary.fee_progress}
           target={summary.fee_target}
           left={summary.fee_remaining}
@@ -160,6 +163,7 @@ function PromoPlayThroughDetails({
   summary: PromoPlayThroughSummary;
   compact?: boolean;
 }) {
+  const rules = promoRulesNow();
   const active = hasActivePromoPlayThrough(summary);
   const winnings = promoWinningsFees(summary);
   return (
@@ -167,27 +171,35 @@ function PromoPlayThroughDetails({
       {!compact && (
         <>
           <p>
-            You Can Play With All Your Free Chips Right Away. To Cash Them Out, Pay 4x Their Amount
-            In Rake And Tournament Fees. Cashouts Open 14 Days After Signup. Players With Less Than
-            25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.
+            You Can Play With All Your Free Chips Right Away. To Cash Them Out, Pay{' '}
+            {`${rules.feeTimes}x`} Their Amount In Rake And Tournament Fees. Cashouts Open{' '}
+            {rules.accountAgeDays} Days After Signup. Promo Money, And Every Cashout With Less Than{' '}
+            {rules.depositorAt} Chips Deposited, Is Paid From The {dayOfMonth(rules.payoutDay)} Of
+            Every Month.
           </p>
           <p>
-            Your Own Chips Need No Fees And Are Used First. To Cash Out What You Win With Free
-            Chips, Pay The 4x And Then 2x Those Winnings In Fees.
+            Every Promo Credit Raises The Total. No Cashout Is Allowed Before You Meet It, Even
+            After A Deposit. To Cash Out What You Win With Free Chips, Pay The{' '}
+            {`${rules.feeTimes}x`} And Then 2x Those Winnings In Fees.
           </p>
         </>
       )}
       {active && (
         <>
-          <span className="sc-label sc-ink--blue">Your Free Chips (4x In Fees)</span>
+          <span className="sc-label sc-ink--blue">Your Free Chips ({rules.feeTimes}x In Fees)</span>
           <span>
             Paid {formatWalletChips(summary.fee_progress)} Of{' '}
             {formatWalletChips(summary.fee_target)} Chips In Fees
           </span>
           <span>
-            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your{' '}
-            {formatWalletChips(summary.locked)} Free Chips
+            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out
+            {summary.locked > 0 ? ` Your ${formatWalletChips(summary.locked)} Free Chips` : ''}
           </span>
+          {!summary.next_expiry_at && (
+            <span className="sc-label" data-promo-no-time-limit="true">
+              No Time Limit On Promo Chips
+            </span>
+          )}
         </>
       )}
       {hasActivePromoProfit(summary) && (
@@ -204,7 +216,7 @@ function PromoPlayThroughDetails({
         </>
       )}
       {!compact && hasPromoWithdrawalRestriction(summary) && (
-        <span>Withdrawable Balance: {formatWalletChips(summary.cashable)}</span>
+        <span>Withdrawable Balance: {formatWalletChips(active ? 0 : summary.cashable)}</span>
       )}
       {hasAgentPromoWithdrawalRestriction(summary) &&
         summary.agent_wallet != null &&
@@ -228,15 +240,6 @@ function PromoPlayThroughDetails({
         <span>
           {formatWalletChips(summary.integrity_total_held ?? 0)} Total Held For Source Review
         </span>
-      )}
-      {(summary.expired_locked ?? 0) > 0 && (
-        <span>
-          {formatWalletChips(summary.expired_locked ?? 0)} Expired Promo Awaiting Return To Its
-          Original Fund
-        </span>
-      )}
-      {active && summary.next_expiry_at && (
-        <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
       <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
       <PromoRulesInlineLink label="How Promo Chips Work" className="promo-progress__rules-link" />
@@ -375,9 +378,9 @@ function GiveUpPromo({
       <p>
         {locked > 0 && `${formatWalletChips(locked)} Free Chips`}
         {locked > 0 && winnings > 0 && ' And '}
-        {winnings > 0 && `${formatWalletChips(winnings)} Winnings From Them`} Go Back And The Fees
-        Are Forgotten. The {formatWalletChips(summary.cashable)} Chips You Can Cash Out Now Stay
-        Yours. This Cannot Be Undone.
+        {winnings > 0 && `${formatWalletChips(winnings)} Winnings From Them`} Go Back. The 4x
+        Requirement Stays. The Other {formatWalletChips(summary.cashable)} Chips Stay Yours. This
+        Cannot Be Undone.
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="arena-switch promo-progress__keys">
@@ -468,6 +471,7 @@ export function PromoPlayThroughProgress({
     return (
       <div>
         <PromoFeeBars summary={summary} />
+        <PromoStatusEntry clubId={clubId} userId={user.id} />
         {hasHold && <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />}
         <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
           <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
@@ -494,13 +498,20 @@ export function PromoPlayThroughProgress({
           {hasActivePromoPlayThrough(summary) && (
             <p className="promo-progress__next-line" data-testid="promo-cash-out-line">
               Pay <strong>{formatWalletChips(summary.fee_remaining)}</strong> More In Fees To Cash
-              Out Your <strong>{formatWalletChips(summary.locked)}</strong> Free Chips
+              Out
+              {summary.locked > 0 && (
+                <>
+                  {' '}
+                  Your <strong>{formatWalletChips(summary.locked)}</strong> Free Chips
+                </>
+              )}
             </p>
           )}
         </>
       ) : (
         <p role="status">No Current Promo Restrictions.</p>
       )}
+      <PromoStatusEntry clubId={clubId} userId={user.id} />
       {hasSourceReviewHold(summary) ? (
         <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
       ) : (

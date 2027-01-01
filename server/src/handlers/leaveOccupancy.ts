@@ -8,6 +8,7 @@ import {
   requestLightningRoomDeparture,
   legacyLightningLeaveRequiresReload,
   requestSeatDeparture,
+  tableBelongsToTournament,
 } from '../services/supabase/seats.js';
 import { evaluateCashSessions } from '../services/supabase/cashSessions.js';
 import { handsLeftLabel, hitRunHandsRemaining } from '../engine/ChipContinuity.js';
@@ -155,6 +156,31 @@ export async function handleLeaveOccupancy(
         error: 'Refresh the table before leaving so your current Lightning room can be verified.',
       });
     const engine = deps.gameServer.getTableEngine(tableId);
+    const stale = () =>
+      sendJSON(res, 409, {
+        ...envelope,
+        success: false,
+        immediate: false,
+        code: 'STALE_OCCUPANCY',
+        error: 'This Request Belongs To A Previous Seat.',
+      });
+    /** False when the exact stay is over; any other refusal throws. */
+    const recordDeparture = async (): Promise<boolean> => {
+      try {
+        await requestSeatDeparture(
+          auth.userId,
+          tableId as string,
+          seatNumber as number,
+          occupancyId as string,
+          'voluntary'
+        );
+        return true;
+      } catch (error) {
+        if (/CASHOUT_STALE_OCCUPANCY/.test(error instanceof Error ? error.message : ''))
+          return false;
+        throw error;
+      }
+    };
     /* A HELD TABLE STILL LETS ITS PLAYERS LEAVE (2026-12-25). While a refused
        hand holds a cash table there is no engine to run the leave, and this
        answered 503 for as long as the hold lasted. The request is recorded on
@@ -193,19 +219,7 @@ export async function handleLeaveOccupancy(
           hands_remaining: owed,
           error: handsLeftLabel(owed),
         });
-      try {
-        await requestSeatDeparture(auth.userId, tableId, seatNumber, occupancyId, 'voluntary');
-      } catch (error) {
-        if (/CASHOUT_STALE_OCCUPANCY/.test(error instanceof Error ? error.message : ''))
-          return sendJSON(res, 409, {
-            ...envelope,
-            success: false,
-            immediate: false,
-            code: 'STALE_OCCUPANCY',
-            error: 'This Request Belongs To A Previous Seat.',
-          });
-        throw error;
-      }
+      if (!(await recordDeparture())) return stale();
       return sendJSON(res, 200, {
         ...envelope,
         success: true,
@@ -214,7 +228,32 @@ export async function handleLeaveOccupancy(
         cashout: null,
       });
     }
-    if (!engine)
+    /* A TOURNAMENT TABLE THAT HAS NOT STARTED STILL LETS ITS PLAYERS LEAVE
+       (2026-12-31). QUICKSHOP POKER 2027 seated its field at 4:05 PM Chicago and
+       could not finish launching until 6:34 PM. Its table had no engine all that
+       time, and four leaves by two players were answered 503. Leaving a
+       tournament never needed the engine: the seat stays, marked sitting out,
+       which the database writes on the exact stay, and the engine that starts
+       the event reads that seat. Nothing is paid and nobody is unregistered. */
+    const unstartedTournamentTable =
+      !!engine &&
+      (engine as { engineLeaseScope?: unknown }).engineLeaseScope === 'tournament' &&
+      (engine as { tableInfo?: unknown }).tableInfo === null;
+    if (
+      !scopedLightning &&
+      !isMaintenanceFrozen() &&
+      (unstartedTournamentTable || (!engine && (await tableBelongsToTournament(tableId))))
+    ) {
+      if (!(await recordDeparture())) return stale();
+      return sendJSON(res, 200, {
+        ...envelope,
+        success: true,
+        immediate: true,
+        tournament: true,
+        cashout: null,
+      });
+    }
+    if (!engine || unstartedTournamentTable)
       return sendJSON(res, 503, {
         ...envelope,
         success: false,

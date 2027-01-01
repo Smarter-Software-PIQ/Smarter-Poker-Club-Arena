@@ -69,6 +69,7 @@ function client(role: (typeof roles)[number], satellite = false, terminal = true
     let isMounted=true,exitStarted=${terminal},championAnnouncementInFlight=false,terminalCelebrationStarted=false,terminalCompletionWitnessed=${terminal};
     let durableCompletionHandled=false,durableCompletionLookupInFlight=false,durableParticipantWitnessed=false;
     let durableCompletionFailureReported=false,durableCompletionRetryTimer=null,committedSatelliteQualification=null;
+    const tournamentCreatedAt=null;
     const tableId='finished', embeddedTableId='finished', durableTournamentId='event',durableTournamentName='Final';
     const userId=${JSON.stringify(role === 'guest' ? 'guest' : role)};
     const loadedSatelliteTarget=${satellite ? "'target'" : 'null'};
@@ -206,7 +207,7 @@ describe('Every persisted tournament format shares the terminal celebration', ()
       consumedInputs(process.cwd(), 'tests/unit/tournamentAllFormatsCloseout.law.test.ts').unknown
     ).toBe(true);
     expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain(
-      'name: Client Unit Tests (vitest)'
+      "|| 'Client Unit Tests (vitest)' }}"
     );
   });
   it('routes every committed terminal event through the same recovery, without a game or bounty exclusion', () => {

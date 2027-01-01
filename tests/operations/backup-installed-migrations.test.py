@@ -88,8 +88,13 @@ def _ensure_root_commit(sha, cmd_name):
         raise RuntimeError('git ' + cmd_name + ' failed')
     if _commit_present_locally(sha):
         return
+    # --depth cuts a complete clone, and every worktree that shares it, at this commit.
+    shallow = subprocess.run(
+        ['git', '-C', str(ROOT), 'rev-parse', '--is-shallow-repository'],
+        capture_output=True, text=True, timeout=15,
+    ).stdout.strip() == 'true'
     fetch = subprocess.run(
-        ['git', '-C', str(ROOT), 'fetch', '--quiet', '--depth=8', 'origin', sha],
+        ['git', '-C', str(ROOT), 'fetch', '--quiet', *(['--depth=8'] if shallow else []), 'origin', sha],
         capture_output=True,
         timeout=60,
         env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
@@ -969,7 +974,7 @@ class ForeignMigration(unittest.TestCase):
                          im.READY)
         # A Club Arena migration merged and installed after certification (in the
         # release host's newer control tree) still refuses; not yet installed, READY.
-        (self.repo / 'supabase/migrations/20261124020000_ca_later.sql').write_text('SELECT 4;\n')
+        (self.repo / 'supabase/migrations/20261124020000_ca_later.sql').write_text('ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS badge text;\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'merged after certification')
         newer = self.git('rev-parse', 'HEAD')
@@ -1041,7 +1046,7 @@ class EngineInertMigration(unittest.TestCase):
             source = next(real.glob(version + '_*.sql'))
             (mig / source.name).write_bytes(source.read_bytes())
             self.names[version] = source.stem.split('_', 1)[1]
-        (mig / f'{self.LATER}_ca_ordinary_later.sql').write_text('BEGIN;\nUPDATE public.clubs SET name = name;\nCOMMIT;\n')
+        (mig / f'{self.LATER}_ca_ordinary_later.sql').write_text('BEGIN;\nALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS note text;\nCOMMIT;\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'main: four register files and one ordinary file')
         self.control = self.git('rev-parse', 'HEAD')
@@ -1174,7 +1179,7 @@ class EngineInertMigration(unittest.TestCase):
         self.assertEqual(renamed.returncode, im.REFUSED, renamed.stdout)
         # An ordinary migration installed after certification still refuses.
         mig = self.repo / 'supabase' / 'migrations'
-        (mig / '20261126110000_ca_after.sql').write_text('SELECT 5;\n')
+        (mig / '20261126110000_ca_after.sql').write_text('ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS badge text;\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'ordinary migration after certification')
         newer = self.git('rev-parse', 'HEAD')
@@ -1306,6 +1311,19 @@ class EngineInertMigration(unittest.TestCase):
             'table-named function call':
                 'INSERT INTO public.ui_notes (note) VALUES (public.ui_notes(1));',
         }
+        # They change nothing the engine uses, so they stopped waiting on 2026-12-27
+        # (owner order): the copy holds no rows, and a reader changes no table.
+        outside = {
+            'double-quoted unqualified table in VIEW', 'double-quoted policy identifier',
+            'comma-join unqualified table', 'comma-join with AS alias', 'comma-join in UPDATE FROM',
+            'parenthesized FROM table', 'parenthesized FROM subquery', 'parenthesized JOIN',
+            'DELETE USING engine table', 'ALTER COLUMN USING expression', 'CREATE INDEX USING unknown access method',
+            'CREATE TABLE LIKE', 'CREATE TABLE PARTITION BY', 'set_config call in DEFAULT', 'table-named function call',
+        }
+        self.assertLessEqual(outside, set(attacks))
+        for label in outside:
+            with self.subTest(outside=label):
+                self.assertTrue(im.engine_inert(attacks.pop(label)), label)
         for label, sql in attacks.items():
             with self.subTest(attack=label):
                 self.assertFalse(im.engine_inert(sql), f'MUST fail closed for attack: {label}')

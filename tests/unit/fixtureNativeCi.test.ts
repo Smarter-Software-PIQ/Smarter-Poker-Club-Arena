@@ -1290,9 +1290,12 @@ describe('required CI owns native fixture verification', () => {
       "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
     for (const probeJob of ['typecheck_chip_journal', 'typecheck_fleet_throughput'] as const) {
-      expect(ci.jobs[probeJob].needs).toBeUndefined();
+      // 2026-12-27: they wait only to hear that the change is not simple (change-tier.mjs).
+      // 2026-12-30: and not on a draft (a-draft-is-tested-when-it-is-ready.law.test.ts).
+      // 2026-12-31: nor on a light pull request run (a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
+      expect(ci.jobs[probeJob].needs).toBe('changes');
       expect(ci.jobs[probeJob].if).toBe(
-        "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+        "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
       );
     }
     expect(ci.jobs.typecheck.steps[0].with.ref).toBe(
@@ -2313,7 +2316,7 @@ describe('restored provider accounting qualification', () => {
       shardsIf.replace(
         engineTerms,
         "(needs.changes.result != 'success' || " +
-          "(needs.changes.outputs.server == 'true' && " +
+          "(needs.changes.outputs.server == 'true' && needs.changes.outputs.accounting != 'false' && " +
           "(needs.changes.outputs.listed_client_only != 'true' || " +
           "needs.changes.outputs.engine != 'false')))"
       )
@@ -2612,9 +2615,12 @@ it('the actual replay condition executes for missing output and non-instruction 
     );
     expect(classifier.env.CI_HEAD_SHA).toBe('${{ github.sha }}');
     expect(classifier['continue-on-error']).toBeUndefined();
-    expect(ci.jobs[jobName].needs).toBeUndefined();
+    const probe = jobName !== 'typecheck_compile';
+    expect(ci.jobs[jobName].needs).toBe(probe ? 'changes' : undefined);
     expect(ci.jobs[jobName].if).toBe(
-      "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+      probe
+        ? "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
+        : "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
   }
   expect(ci.jobs.typecheck.needs).toContain('typecheck_compile');

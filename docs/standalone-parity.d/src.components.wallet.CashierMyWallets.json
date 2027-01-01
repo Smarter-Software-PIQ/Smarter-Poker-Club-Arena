@@ -1,0 +1,9 @@
+{
+  "path": "src/components/wallet/CashierMyWallets.tsx",
+  "why": "Rake treasury and Spins treasury are wallets a union holds for its clubs.",
+  "standaloneGets": "More: it holds and opens both itself.",
+  "asks": {
+    "standaloneRakeModal": 1,
+    "standaloneSpinsModal": 1
+  }
+}

@@ -1,0 +1,1105 @@
+{
+  "63549792": {
+    "version": 1,
+    "slug": "omaha-tournament-rules-left-the-hand-63549792",
+    "title": "two pair moves all in on the turn over a small bet, 7.9 big blinds left",
+    "complaint": "audit of one player's 816 heads-up PLO4 Sit & Go hands, 2026-12-27 (hand 63549792)",
+    "handId": "63549792-recorded",
+    "fmt": "tour",
+    "variant": "plo4",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": false
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "2",
+          "suit": "hearts"
+        },
+        {
+          "rank": "7",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "6",
+          "suit": "hearts"
+        },
+        {
+          "rank": "Q",
+          "suit": "clubs"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "ord": 1,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 50,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 2,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 25,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 3,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 150,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 4,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 100,
+        "origin": "player"
+      },
+      {
+        "ord": 5,
+        "seat": 1,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 6,
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy"
+      },
+      {
+        "ord": 7,
+        "seat": 1,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 50,
+        "origin": "player",
+        "isFullRaise": true
+      },
+      {
+        "ord": 8,
+        "seat": 2,
+        "stage": "turn",
+        "action": "all_in",
+        "amount": 393,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "publicNode": {
+          "pot": 350,
+          "ante": 0,
+          "mode": "tournament",
+          "asset": "chips",
+          "seats": [
+            [1, 1257, 50, 200, 0, 0, 0],
+            [2, 393, 0, 150, 0, 0, 0]
+          ],
+          "boards": ["Th4s7s6c"],
+          "status": "captured",
+          "street": "turn",
+          "toCall": 50,
+          "bombPot": false,
+          "variant": "plo4",
+          "version": 1,
+          "anteType": "per_player",
+          "bigBlind": 50,
+          "chipUnit": 1,
+          "actorSeat": 2,
+          "structure": "pot_limit",
+          "vpipFloor": 0,
+          "boardCount": 1,
+          "currentBet": 50,
+          "dealerSeat": 2,
+          "maxRaiseTo": 393,
+          "minRaiseTo": 100,
+          "smallBlind": 25,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call", "raise", "all_in"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "ageMs": 2627,
+            "isPko": false,
+            "rules": "tournament-stage-public-v1",
+            "format": "hu_sng",
+            "status": "captured",
+            "inMoney": false,
+            "onBreak": false,
+            "version": 1,
+            "entrants": 2,
+            "isBounty": false,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 1,
+            "finalTable": false,
+            "nearBubble": true,
+            "handForHand": false,
+            "playersLeft": 2,
+            "reentryOpen": false,
+            "currentLevel": 0,
+            "seatsPerTable": 2,
+            "satelliteSeats": 0,
+            "addOnPeriodOpen": false,
+            "isMysteryBounty": false,
+            "registrationOpen": false,
+            "mysteryBountyStage": "none",
+            "lateRegistrationOpen": false
+          }
+        }
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 8,
+    "recordedDrawSeed": 2998459506
+  },
+  "63570031": {
+    "version": 1,
+    "slug": "omaha-tournament-rules-left-the-hand-63570031",
+    "title": "one pair of aces moves all in on the turn, 6.4 big blinds left",
+    "complaint": "audit of one player's 816 heads-up PLO4 Sit & Go hands, 2026-12-27 (hand 63570031)",
+    "handId": "63570031-recorded",
+    "fmt": "tour",
+    "variant": "plo4",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": false
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "3",
+          "suit": "spades"
+        },
+        {
+          "rank": "3",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "A",
+          "suit": "hearts"
+        },
+        {
+          "rank": "4",
+          "suit": "hearts"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "ord": 1,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 50,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 2,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 25,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 3,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 150,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 4,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 100,
+        "origin": "player"
+      },
+      {
+        "ord": 5,
+        "seat": 1,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 6,
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy"
+      },
+      {
+        "ord": 7,
+        "seat": 1,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 150,
+        "origin": "player",
+        "isFullRaise": true
+      },
+      {
+        "ord": 8,
+        "seat": 2,
+        "stage": "turn",
+        "action": "all_in",
+        "amount": 321,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "publicNode": {
+          "pot": 450,
+          "ante": 0,
+          "mode": "tournament",
+          "asset": "chips",
+          "seats": [
+            [1, 1229, 150, 300, 0, 0, 0],
+            [2, 321, 0, 150, 0, 0, 0]
+          ],
+          "boards": ["6h7c2cAs"],
+          "status": "captured",
+          "street": "turn",
+          "toCall": 150,
+          "bombPot": false,
+          "variant": "plo4",
+          "version": 1,
+          "anteType": "per_player",
+          "bigBlind": 50,
+          "chipUnit": 1,
+          "actorSeat": 2,
+          "structure": "pot_limit",
+          "vpipFloor": 0,
+          "boardCount": 1,
+          "currentBet": 150,
+          "dealerSeat": 2,
+          "maxRaiseTo": 321,
+          "minRaiseTo": 300,
+          "smallBlind": 25,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call", "raise", "all_in"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "ageMs": 10880,
+            "isPko": false,
+            "rules": "tournament-stage-public-v1",
+            "format": "hu_sng",
+            "status": "captured",
+            "inMoney": false,
+            "onBreak": false,
+            "version": 1,
+            "entrants": 2,
+            "isBounty": false,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 1,
+            "finalTable": false,
+            "nearBubble": true,
+            "handForHand": false,
+            "playersLeft": 2,
+            "reentryOpen": false,
+            "currentLevel": 0,
+            "seatsPerTable": 2,
+            "satelliteSeats": 0,
+            "addOnPeriodOpen": false,
+            "isMysteryBounty": false,
+            "registrationOpen": false,
+            "mysteryBountyStage": "none",
+            "lateRegistrationOpen": false
+          }
+        }
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 8,
+    "recordedDrawSeed": 518845596
+  },
+  "63555341": {
+    "version": 1,
+    "slug": "omaha-tournament-rules-left-the-hand-63555341",
+    "title": "a flush draw check-raises all in on the flop out of position, 7.7 big blinds left",
+    "complaint": "audit of one player's 816 heads-up PLO4 Sit & Go hands, 2026-12-27 (hand 63555341)",
+    "handId": "63555341-recorded",
+    "fmt": "tour",
+    "variant": "plo4",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": false
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "Q",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "A",
+          "suit": "clubs"
+        },
+        {
+          "rank": "6",
+          "suit": "clubs"
+        },
+        {
+          "rank": "J",
+          "suit": "hearts"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "ord": 1,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 30,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 2,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 60,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 3,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 180,
+        "origin": "player",
+        "isFullRaise": true
+      },
+      {
+        "ord": 4,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 120,
+        "origin": "horse_policy"
+      },
+      {
+        "ord": 5,
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy"
+      },
+      {
+        "ord": 6,
+        "seat": 1,
+        "stage": "flop",
+        "action": "bet",
+        "amount": 120,
+        "origin": "player",
+        "isFullRaise": true
+      },
+      {
+        "ord": 7,
+        "seat": 2,
+        "stage": "flop",
+        "action": "all_in",
+        "amount": 463,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "publicNode": {
+          "pot": 480,
+          "ante": 0,
+          "mode": "tournament",
+          "asset": "chips",
+          "seats": [
+            [1, 1057, 120, 300, 0, 0, 0],
+            [2, 463, 0, 180, 0, 0, 0]
+          ],
+          "boards": ["3hKc4c"],
+          "status": "captured",
+          "street": "flop",
+          "toCall": 120,
+          "bombPot": false,
+          "variant": "plo4",
+          "version": 1,
+          "anteType": "per_player",
+          "bigBlind": 60,
+          "chipUnit": 1,
+          "actorSeat": 2,
+          "structure": "pot_limit",
+          "vpipFloor": 0,
+          "boardCount": 1,
+          "currentBet": 120,
+          "dealerSeat": 1,
+          "maxRaiseTo": 463,
+          "minRaiseTo": 240,
+          "smallBlind": 30,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call", "raise", "all_in"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "ageMs": 16976,
+            "isPko": false,
+            "rules": "tournament-stage-public-v1",
+            "format": "hu_sng",
+            "status": "captured",
+            "inMoney": false,
+            "onBreak": false,
+            "version": 1,
+            "entrants": 2,
+            "isBounty": false,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 1,
+            "finalTable": false,
+            "nearBubble": true,
+            "handForHand": false,
+            "playersLeft": 2,
+            "reentryOpen": false,
+            "currentLevel": 1,
+            "seatsPerTable": 2,
+            "satelliteSeats": 0,
+            "addOnPeriodOpen": false,
+            "isMysteryBounty": false,
+            "registrationOpen": false,
+            "mysteryBountyStage": "none",
+            "lateRegistrationOpen": false
+          }
+        }
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 7,
+    "recordedDrawSeed": 1052548693
+  },
+  "63551392": {
+    "version": 1,
+    "slug": "omaha-tournament-rules-left-the-hand-63551392",
+    "title": "a flush folds the river on a paired board at a 19% price with 62% of the stack in, 7.5 big blinds left",
+    "complaint": "audit of one player's 816 heads-up PLO4 Sit & Go hands, 2026-12-27 (hand 63551392)",
+    "handId": "63551392-recorded",
+    "fmt": "tour",
+    "variant": "plo4",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": false
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "K",
+          "suit": "hearts"
+        },
+        {
+          "rank": "A",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "9",
+          "suit": "spades"
+        },
+        {
+          "rank": "5",
+          "suit": "spades"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "ord": 1,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 50,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 2,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 25,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 3,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 150,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 4,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 100,
+        "origin": "player"
+      },
+      {
+        "ord": 5,
+        "seat": 1,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 6,
+        "seat": 2,
+        "stage": "flop",
+        "action": "bet",
+        "amount": 185,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 7,
+        "seat": 1,
+        "stage": "flop",
+        "action": "call",
+        "amount": 185,
+        "origin": "player"
+      },
+      {
+        "ord": 8,
+        "seat": 1,
+        "stage": "turn",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 9,
+        "seat": 2,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 289,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 10,
+        "seat": 1,
+        "stage": "turn",
+        "action": "call",
+        "amount": 289,
+        "origin": "player"
+      },
+      {
+        "ord": 11,
+        "seat": 1,
+        "stage": "river",
+        "action": "all_in",
+        "amount": 376,
+        "origin": "player",
+        "isFullRaise": true
+      },
+      {
+        "ord": 12,
+        "seat": 2,
+        "stage": "river",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "publicNode": {
+          "pot": 1624,
+          "ante": 0,
+          "mode": "tournament",
+          "asset": "chips",
+          "seats": [
+            [1, 0, 376, 1000, 0, 0, 2],
+            [2, 376, 0, 624, 0, 0, 0]
+          ],
+          "boards": ["AhTsQsQc6s"],
+          "status": "captured",
+          "street": "river",
+          "toCall": 376,
+          "bombPot": false,
+          "variant": "plo4",
+          "version": 1,
+          "anteType": "per_player",
+          "bigBlind": 50,
+          "chipUnit": 1,
+          "actorSeat": 2,
+          "structure": "pot_limit",
+          "vpipFloor": 0,
+          "boardCount": 1,
+          "currentBet": 376,
+          "dealerSeat": 2,
+          "maxRaiseTo": null,
+          "minRaiseTo": null,
+          "smallBlind": 25,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call", "all_in"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "ageMs": 4218,
+            "isPko": false,
+            "rules": "tournament-stage-public-v1",
+            "format": "hu_sng",
+            "status": "captured",
+            "inMoney": false,
+            "onBreak": false,
+            "version": 1,
+            "entrants": 2,
+            "isBounty": false,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 1,
+            "finalTable": false,
+            "nearBubble": true,
+            "handForHand": false,
+            "playersLeft": 2,
+            "reentryOpen": false,
+            "currentLevel": 0,
+            "seatsPerTable": 2,
+            "satelliteSeats": 0,
+            "addOnPeriodOpen": false,
+            "isMysteryBounty": false,
+            "registrationOpen": false,
+            "mysteryBountyStage": "none",
+            "lateRegistrationOpen": false
+          }
+        }
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 12,
+    "recordedDrawSeed": 747657996
+  },
+  "63551392t": {
+    "version": 1,
+    "slug": "omaha-tournament-rules-left-the-hand-63551392t",
+    "title": "a weak flush bets the turn on a paired board (the bet may not become an all-in)",
+    "complaint": "audit of one player's 816 heads-up PLO4 Sit & Go hands, 2026-12-27 (hand 63551392)",
+    "handId": "63551392-recorded",
+    "fmt": "tour",
+    "variant": "plo4",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": false
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "K",
+          "suit": "hearts"
+        },
+        {
+          "rank": "A",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "9",
+          "suit": "spades"
+        },
+        {
+          "rank": "5",
+          "suit": "spades"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "ord": 1,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 50,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 2,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 25,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 3,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 150,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 4,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 100,
+        "origin": "player"
+      },
+      {
+        "ord": 5,
+        "seat": 1,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 6,
+        "seat": 2,
+        "stage": "flop",
+        "action": "bet",
+        "amount": 185,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 7,
+        "seat": 1,
+        "stage": "flop",
+        "action": "call",
+        "amount": 185,
+        "origin": "player"
+      },
+      {
+        "ord": 8,
+        "seat": 1,
+        "stage": "turn",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 9,
+        "seat": 2,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 289,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "publicNode": {
+          "pot": 670,
+          "ante": 0,
+          "mode": "tournament",
+          "asset": "chips",
+          "seats": [
+            [1, 665, 0, 335, 0, 0, 0],
+            [2, 665, 0, 335, 0, 0, 0]
+          ],
+          "boards": ["AhTsQsQc"],
+          "status": "captured",
+          "street": "turn",
+          "toCall": 0,
+          "bombPot": false,
+          "variant": "plo4",
+          "version": 1,
+          "anteType": "per_player",
+          "bigBlind": 50,
+          "chipUnit": 1,
+          "actorSeat": 2,
+          "structure": "pot_limit",
+          "vpipFloor": 0,
+          "boardCount": 1,
+          "currentBet": 0,
+          "dealerSeat": 2,
+          "maxRaiseTo": 665,
+          "minRaiseTo": 50,
+          "smallBlind": 25,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "check", "bet", "all_in"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "ageMs": 10748,
+            "isPko": false,
+            "rules": "tournament-stage-public-v1",
+            "format": "hu_sng",
+            "status": "captured",
+            "inMoney": false,
+            "onBreak": false,
+            "version": 1,
+            "entrants": 2,
+            "isBounty": false,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 1,
+            "finalTable": false,
+            "nearBubble": true,
+            "handForHand": false,
+            "playersLeft": 2,
+            "reentryOpen": false,
+            "currentLevel": 0,
+            "seatsPerTable": 2,
+            "satelliteSeats": 0,
+            "addOnPeriodOpen": false,
+            "isMysteryBounty": false,
+            "registrationOpen": false,
+            "mysteryBountyStage": "none",
+            "lateRegistrationOpen": false
+          }
+        }
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 9,
+    "recordedDrawSeed": 3542846009
+  },
+  "63549501r": {
+    "version": 1,
+    "slug": "omaha-tournament-rules-left-the-hand-63549501r",
+    "title": "king-high first to act on the river of an A-A-A board, 3.7 big blinds left (no bet may be added)",
+    "complaint": "audit of one player's 816 heads-up PLO4 Sit & Go hands, 2026-12-27 (hand 63549501)",
+    "handId": "63549501-recorded",
+    "fmt": "tour",
+    "variant": "plo4",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": false
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "J",
+          "suit": "hearts"
+        },
+        {
+          "rank": "6",
+          "suit": "spades"
+        },
+        {
+          "rank": "7",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "K",
+          "suit": "clubs"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "ord": 1,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 50,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 2,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 25,
+        "origin": "forced",
+        "dead": false
+      },
+      {
+        "ord": 3,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 150,
+        "origin": "horse_policy",
+        "isFullRaise": true
+      },
+      {
+        "ord": 4,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 100,
+        "origin": "player"
+      },
+      {
+        "ord": 5,
+        "seat": 1,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 6,
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy"
+      },
+      {
+        "ord": 7,
+        "seat": 1,
+        "stage": "turn",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 8,
+        "seat": 2,
+        "stage": "turn",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy"
+      },
+      {
+        "ord": 9,
+        "seat": 1,
+        "stage": "river",
+        "action": "check",
+        "amount": 0,
+        "origin": "player"
+      },
+      {
+        "ord": 10,
+        "seat": 2,
+        "stage": "river",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "publicNode": {
+          "pot": 300,
+          "ante": 0,
+          "mode": "tournament",
+          "asset": "chips",
+          "seats": [
+            [1, 1514, 0, 150, 0, 0, 0],
+            [2, 186, 0, 150, 0, 0, 0]
+          ],
+          "boards": ["Ah3dAcAsTs"],
+          "status": "captured",
+          "street": "river",
+          "toCall": 0,
+          "bombPot": false,
+          "variant": "plo4",
+          "version": 1,
+          "anteType": "per_player",
+          "bigBlind": 50,
+          "chipUnit": 1,
+          "actorSeat": 2,
+          "structure": "pot_limit",
+          "vpipFloor": 0,
+          "boardCount": 1,
+          "currentBet": 0,
+          "dealerSeat": 2,
+          "maxRaiseTo": 186,
+          "minRaiseTo": 50,
+          "smallBlind": 25,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "check", "bet", "all_in"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "ageMs": 14639,
+            "isPko": false,
+            "rules": "tournament-stage-public-v1",
+            "format": "hu_sng",
+            "status": "captured",
+            "inMoney": false,
+            "onBreak": false,
+            "version": 1,
+            "entrants": 2,
+            "isBounty": false,
+            "rebuyOpen": false,
+            "satellite": false,
+            "spotsPaid": 1,
+            "finalTable": false,
+            "nearBubble": true,
+            "handForHand": false,
+            "playersLeft": 2,
+            "reentryOpen": false,
+            "currentLevel": 0,
+            "seatsPerTable": 2,
+            "satelliteSeats": 0,
+            "addOnPeriodOpen": false,
+            "isMysteryBounty": false,
+            "registrationOpen": false,
+            "mysteryBountyStage": "none",
+            "lateRegistrationOpen": false
+          }
+        }
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 10,
+    "recordedDrawSeed": 4164945869
+  }
+}

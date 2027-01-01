@@ -1125,6 +1125,109 @@
       "notProduced": 0,
       "onlyInRefit": 0
     },
+    "src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts": {
+      "fit": "holdem-tournament-cold-call-behind-by-event-kind",
+      "generator": "server/scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts",
+      "window": {
+        "from": "2026-12-24T06:30:00.000Z",
+        "to": "2026-12-27T06:00:00.000Z"
+      },
+      "windowHow": "declared before any rate was read (lane repair28/refit/REFIT-DECL.md). The stored table IS the repository generator's output on the pages of the public pull of that window (28,574 hands; pulled 2026-12-27 by the lane's cursor-paged form of public-first-in-all-in-export.sql and kept in the lane folder), and the generator run again on those pages with --check gives the stored file byte for byte (2026-12-27 4:23 PM Central). The repository pull kind's own paging (horse-measured-table-pull.mjs, 6-hour pages) was not run for this record",
+      "storedSha256": "044a7d800d82668869c991b0a1d55b9340de87feb117cc6d8cbed6fd024a9f08",
+      "status": "reproduced",
+      "cells": 504,
+      "equal": 504,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "bounty events: calls a called all in",
+          "cells": 136,
+          "equal": 136,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "bounty events: moves over a called all in",
+          "cells": 136,
+          "equal": 136,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "other events: calls a called all in",
+          "cells": 116,
+          "equal": 116,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "other events: moves over a called all in",
+          "cells": 116,
+          "equal": 116,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemSmallBetRaiseAnswer.json": {
+      "fit": "holdem-small-bet-raise-answer",
+      "generator": "server/scripts/holdem-small-bet-raise-answer-fit/fit.py",
+      "window": {
+        "from": "2026-09-20T06:00:00.000Z",
+        "to": "2026-12-17T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit (blockraise28, 2026-12-28)",
+      "storedSha256": "71c294afaf62c6c6f5ac6941c7cc6c497c133c7fe2142315800085a40e5a1278",
+      "status": "reproduced",
+      "cells": 2,
+      "equal": 2,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "fold share under and over a raise of .8 pot (people's answers, a person one unit)",
+          "cells": 2,
+          "equal": 2,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-28: every hand pulled a second time with pull.sql as committed and refitted: the whole output is identical (curve, error, pools and cells)"
+    },
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllInOwnLine.data.ts": {
+      "fit": "holdem-tournament-reraised-opener-all-in-own-line",
+      "generator": "server/scripts/holdem-tournament-reraised-opener-fit/refit8.py",
+      "window": {
+        "from": "2026-12-13T06:00:00.000Z",
+        "to": "2026-12-26T06:00:00.000Z"
+      },
+      "windowHow": "the stored table is this fit's own output on this window (ownline31, 2026-12-26; 3,979 non-all-in 4-bets by 969 Horse openers; hands with a person as opener or re-raiser dropped by nodes7.py); the window is the 13 whole Chicago days before the fit; the database promises Horse-only hands for 8 days only (hand_history_retention_policy), so an older window may stop being reproducible at any time",
+      "storedSha256": "96a55e6a9bfe86168326debe1dd399c2905243469764b3635cbb184b5d0dc57f",
+      "status": "reproduced",
+      "cells": 14,
+      "equal": 14,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "the value and the low (value - 2 SE) of each of the 7 measured cells",
+          "cells": 14,
+          "equal": 14,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseHoldemTournamentAllInAnswersPeople.data.ts": {
       "fit": "holdem-tournament-all-in-answers-people",
       "generator": "scripts/ops/holdem-tournament-all-in-two-populations-fit.mjs",

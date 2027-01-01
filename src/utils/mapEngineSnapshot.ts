@@ -252,6 +252,8 @@ export interface MappedTableStatePatch {
     bounty?: number;
     stack: number;
     status: 'active' | 'folded' | 'all_in' | 'sitting_out' | 'away' | 'disconnected';
+    /** True when the engine reports this seat disconnected (even if already folded). */
+    isDisconnected?: boolean;
     holeCards?: Array<{ rank: string; suit: string }>;
     showCards: boolean;
     isHero: boolean;
@@ -359,6 +361,13 @@ export interface MappedTableStatePatch {
    */
   pauseOwners?: string[];
   pausedMs?: number;
+  /**
+   * 2026-12-31: the engine's own verdict that the live hand is not advancing
+   * (`engine_no_progress_since_ms`): the server epoch millisecond the table
+   * last moved, or null while it is advancing. Undefined from an engine older
+   * than the field, which the felt reads as "no verdict", never as a stall.
+   */
+  engineNoProgressSinceMs?: number | null;
   /**
    * HIT AND RUN: the hero's hands still owed as the engine reports them; null
    * for none owed, undefined when the payload does not carry the field.
@@ -531,6 +540,7 @@ export function mapEngineSnapshot(
           : undefined,
       stack: p.stack,
       status: STATUS_FROM_PLAYER(p),
+      ...(p.is_disconnected ? { isDisconnected: true } : {}),
       holeCards: p.cards && p.cards.length > 0 ? canonicalCards(p.cards) : undefined,
       showCards: !!(p.cards && p.cards.length > 0 && p.user_id !== heroUserId),
       isHero: p.user_id === heroUserId,
@@ -764,7 +774,20 @@ export function mapEngineSnapshot(
       typeof (s as unknown as { paused_ms?: unknown }).paused_ms === 'number'
         ? (s as unknown as { paused_ms: number }).paused_ms
         : 0,
+    engineNoProgressSinceMs: mapEngineNoProgressSince(
+      (s as unknown as { engine_no_progress_since_ms?: unknown }).engine_no_progress_since_ms
+    ),
   };
+}
+
+/**
+ * The engine's "no progress since" as the felt may use it: a positive finite
+ * epoch millisecond, null when the engine says the hand is advancing, and
+ * undefined for anything else (an older engine, a malformed value).
+ */
+export function mapEngineNoProgressSince(raw: unknown): number | null | undefined {
+  if (raw === null) return null;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 }
 
 /** A chip sweep belongs to the player and hand that contributed the chips. */

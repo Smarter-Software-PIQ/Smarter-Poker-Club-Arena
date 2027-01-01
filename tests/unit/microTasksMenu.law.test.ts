@@ -127,7 +127,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     const storeLink =
       /<a\s+className="micro-task-modal__cta"\s+href=\{modal\.outcome\.storeUrl\}\s+target="_blank"\s+rel="noopener noreferrer"\s*>/;
     expect(menuSrc).toMatch(storeLink);
-    expect(menuSrc.replace(storeLink, '')).not.toMatch(
+    // The other link: a task World Hub says opens in its own tab, at its listed address.
+    const tabLink =
+      /<a\s+className="micro-task-modal__cta"\s+href=\{modal\.outcome\.tabUrl\}\s+target="_blank"\s+rel="noopener noreferrer"\s*>/;
+    expect(menuSrc).toMatch(tabLink);
+    expect(menuSrc.replace(storeLink, '').replace(tabLink, '')).not.toMatch(
       /<a\s|window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
     );
     // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.
@@ -158,7 +162,83 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
   it('has one row of keys and none of the controls it replaced', () => {
     const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
     expect(menuSrc).toContain('Sort By');
+    expect(menuSrc).toContain('Recommended');
+    expect(menuSrc).toContain('Highest Pay');
+    expect(menuSrc).toContain('Shortest Time');
+    expect(menuSrc).toContain('Easiest First');
+    expect(menuSrc).toContain('A To Z');
+    expect(menuSrc).toContain('MICRO_TASK_KEY_LABELS');
     expect(menuSrc).not.toMatch(/role="radio"|quickFilter|sortBy|viewMode/);
+  });
+
+  it('shows partner time as partner time, measured time as measured, and a server success label', () => {
+    const partner = buildOffer({
+      id: 'offery:partner-time',
+      provider: 'offery',
+      title: 'Partner Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 80,
+      estimatedMinutes: 12,
+      timeSource: 'partner',
+      timeLabel: 'Partner: 12 Min',
+      successSource: 'partner',
+      successLabel: 'Partner: 80%',
+    });
+    const measured = buildOffer({
+      id: 'offery:measured-time',
+      provider: 'offery',
+      title: 'Measured Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 90,
+      estimatedMinutes: 8,
+      timeSource: 'measured',
+      timeLabel: '8 Min',
+      successSource: 'measured',
+      successLabel: 'Measured: 42%',
+    });
+    const silent = buildOffer({
+      id: 'offery:silent-time',
+      provider: 'offery',
+      title: 'Silent Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 70,
+      estimatedMinutes: null,
+      timeSource: 'unknown',
+      timeLabel: '',
+    });
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [partner, measured, silent],
+            inProgressOffers: [],
+            completedOffers: [],
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    const partnerCard = screen
+      .getByText('Partner Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    const measuredCard = screen
+      .getByText('Measured Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    const silentCard = screen
+      .getByText('Silent Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    expect(partnerCard.textContent).toContain('Partner: 12 Min');
+    expect(partnerCard.textContent).toContain('Partner: 80%');
+    expect(measuredCard.textContent).toContain('8 Min');
+    expect(measuredCard.textContent).toContain('Measured: 42%');
+    expect(measuredCard.textContent).not.toMatch(/Partner:/);
+    expect(silentCard.textContent).not.toMatch(/\d+\s*Min/);
+    expect(silentCard.textContent).not.toMatch(/%/);
   });
 
   it('windows 120+ micro tasks at 48 per page, searches them all, opens the in-place Kings Club Offer Detail Modal', async () => {
@@ -256,6 +336,33 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
           }),
         };
       }
+      if (url.startsWith('/api/offerwall/earn-consent')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          }),
+        };
+      }
+      if (url.startsWith('/api/offerwall/missing-claim')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            duplicate: false,
+            status: 'open',
+            ticket: 'T-100',
+            ticketStatus: 'open',
+            ticketStatusWords: 'Waiting On Review',
+            routedTo: 'kings-club',
+          }),
+        };
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -312,11 +419,14 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close Task Drawer' }));
 
-    // Switch to In Progress tab and trigger 1-tap Report Missing Diamonds on 24h+ item
+    // Switch to In Progress tab and trigger the missing-credit claim on a 24h+ item
     fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
-    const reportBtn = await screen.findByRole('button', { name: 'Report Missing Diamonds' });
+    const reportBtn = await screen.findByRole('button', {
+      name: "I Finished It But Didn't Get Paid",
+    });
     fireEvent.click(reportBtn);
-    expect(await screen.findByText('Missing Diamonds Claim Submitted')).toBeTruthy();
+    expect(await screen.findByText(/Your Ticket Is T-100/)).toBeTruthy();
+    expect(screen.getByText(/Waiting On Review/)).toBeTruthy();
 
     // Switch to Completed tab
     fireEvent.click(screen.getByRole('tab', { name: /Completed/ }));
@@ -388,6 +498,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
               mode: 'frame',
               frameUrl: 'https://offery.io/click/web-survey',
               frameBlocked: false,
+            }),
+          };
+        }
+        if (url.startsWith('/api/offerwall/earn-consent')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
             }),
           };
         }
@@ -578,6 +700,22 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     // 2. Post-credit "Rate & Next Best Task" toast fires for newly completed offer
     const postToast = screen.getByRole('status', { name: 'Rate And Next Best Task' });
     expect(within(postToast).getByText(/Just Credited Survey/)).toBeTruthy();
+    expect(within(postToast).getByRole('button', { name: 'Thumbs Up' })).toBeTruthy();
+    expect(within(postToast).getByRole('button', { name: 'Thumbs Down' })).toBeTruthy();
+    fireEvent.click(within(postToast).getByRole('button', { name: 'Thumbs Up' }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/offerwall/rate',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            provider: 'offery',
+            offerId: 'offery:newly-paid',
+            thumb: 'up',
+          }),
+        })
+      )
+    );
     fireEvent.click(within(postToast).getByRole('button', { name: 'Rate Completed Task 5 Stars' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -867,6 +1005,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
             json: async () => ({ offers: [legit] }),
           };
         }
+        if (url.startsWith('/api/offerwall/earn-consent')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
+            }),
+          };
+        }
         return { ok: true, status: 200, json: async () => ({ ok: true }) };
       })
     );
@@ -923,6 +1073,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
           if (url.startsWith('/api/offerwall/launch')) {
             return { ok: true, status: 200, json: async () => ({ mode: 'store', storeUrl }) };
           }
+          if (url.startsWith('/api/offerwall/earn-consent')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              }),
+            };
+          }
           return { ok: true, status: 200, json: async () => ({ ok: true }) };
         })
       );
@@ -969,6 +1131,117 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       expect(screen.queryByRole('link')).toBeNull();
       cleanup();
     }
+  });
+
+  it('lists Holds from the feed payload and shows the empty Holds words', () => {
+    const offer = buildOffer({
+      id: 'offery:hold-task',
+      provider: 'offery',
+      title: 'Hold Task',
+      category: 'games',
+      payoutDiamonds: 80,
+      clickUrl: 'https://offery.io/click/hold-task',
+    });
+    const show = (holds: EarnFeedState['holds']) =>
+      render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(MicroTasksMenu, {
+            userId: 'player-42',
+            feed: {
+              status: 'ready',
+              offers: [offer],
+              inProgressOffers: [],
+              completedOffers: [],
+              holds,
+              error: '',
+            },
+            onRefresh: vi.fn(),
+          })
+        )
+      );
+    show([
+      {
+        id: 'hold-1',
+        provider: 'offery',
+        offerId: 'hold-task',
+        title: 'Hold Task',
+        diamonds: 80,
+        status: 'held',
+        releaseAt: '2026-12-30T12:00:00Z',
+        createdAt: '2026-12-27T12:00:00Z',
+        transactionId: 'tx-hold-1',
+      },
+      {
+        id: 'hold-2',
+        provider: 'offery',
+        offerId: 'pending-task',
+        title: 'Pending Task',
+        diamonds: 12,
+        status: 'pending',
+        releaseAt: '2026-12-31T12:00:00Z',
+        createdAt: '2026-12-27T12:00:00Z',
+        transactionId: 'tx-hold-2',
+      },
+      {
+        id: 'hold-3',
+        provider: 'offery',
+        offerId: 'reversed-task',
+        title: 'Reversed Task',
+        diamonds: 8,
+        status: 'reversed',
+        releaseAt: '',
+        createdAt: '2026-12-26T12:00:00Z',
+        transactionId: 'tx-hold-3',
+      },
+    ]);
+    fireEvent.click(screen.getByRole('tab', { name: /Holds/ }));
+    expect(screen.getByText('Hold Task')).toBeTruthy();
+    expect(screen.getByText('80 Diamonds')).toBeTruthy();
+    expect(screen.getByText('On Hold')).toBeTruthy();
+    expect(screen.getByText('Unlock Date: December 30')).toBeTruthy();
+    expect(screen.getByText('Pending')).toBeTruthy();
+    expect(screen.getByText('Reversed')).toBeTruthy();
+    cleanup();
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [offer],
+            inProgressOffers: [
+              {
+                id: 'offery:hold-task',
+                offerId: 'hold-task',
+                provider: 'offery',
+                title: 'Hold Task',
+                payoutDiamonds: 80,
+                estimatedMinutes: 4,
+                category: 'games',
+                categoryLabel: 'Games',
+                startedAt: new Date().toISOString(),
+                canClaimMissing: false,
+                claimSubmitted: false,
+                image: '',
+                clickUrl: 'https://offery.io/click/hold-task',
+                startUrl: 'https://offery.io/click/hold-task',
+                milestones: [],
+              },
+            ],
+            completedOffers: [],
+            holds: [],
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    fireEvent.click(screen.getByRole('tab', { name: /Holds/ }));
+    expect(screen.getByText('No Diamonds Are On Hold, Pending, Or Reversed.')).toBeTruthy();
   });
 
   it('v5 source laws: no Math.random, no iframes, focus trap present', () => {

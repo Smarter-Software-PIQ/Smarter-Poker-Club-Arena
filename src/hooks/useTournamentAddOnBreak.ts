@@ -1,6 +1,9 @@
-import { tournamentAddOnEntryBoundaryPassed } from '../utils/tournamentAddOnBoundary';
+import {
+  tournamentAddOnBreakIsNext,
+  tournamentAddOnEntryBoundaryPassed,
+} from '../utils/tournamentAddOnBoundary';
 import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../server/src/tournament/addOnBreakLength';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { subscribeTournamentStandings } from '../services/tournamentStandingsUpdates';
 import { reportError } from '../utils/errorReporter';
@@ -16,12 +19,24 @@ export interface TournamentAddOnBreak {
   chips: number;
 }
 
+export interface UpcomingAddOn {
+  tournamentId: string;
+  cost: number;
+  chips: number;
+}
+
 /** The public pause notice is independent of the viewer's purchase entitlement.
  * Free Buy's early offer is not a break: its owner replaces that window only
  * after every dealer parks. Read that durable closing minute, never infer it
  * from the early entitlement's approaching deadline.
  */
-export function useTournamentAddOnBreak(tournamentId: string | null | undefined) {
+export function useTournamentAddOnBreak(
+  tournamentId: string | null | undefined,
+  /** Told, from the same read, that the break follows this level. */
+  onBreakIsNext?: (offer: UpcomingAddOn) => void
+) {
+  const onBreakIsNextRef = useRef(onBreakIsNext);
+  onBreakIsNextRef.current = onBreakIsNext;
   const [shown, setShown] = useState<(TournamentAddOnBreak & { tournamentId: string }) | null>(
     null
   );
@@ -130,6 +145,8 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
            including on an event registered before the ruling, whose players
            keep the contract they entered under. */
         const chips = Number(row?.addon_chips || row?.starting_chips);
+        if (tournamentAddOnBreakIsNext(row) && cost > 0 && chips > 0)
+          onBreakIsNextRef.current?.({ tournamentId: currentTournamentId, cost, chips });
         const entryClosed = tournamentAddOnEntryBoundaryPassed(row, serverNow());
         const awaitingLastHand =
           entryClosed &&

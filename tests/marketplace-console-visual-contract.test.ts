@@ -475,3 +475,49 @@ describe('Marketplace Console Visual Contract', () => {
     expect(css).not.toMatch(/prefers-reduced-motion[\s\S]*animation:\s*none/i);
   });
 });
+
+describe('Arena storefront artwork coverage', () => {
+  it('pairs a vault scene with a sapphire, keeping Diamond Spins artwork out of the store', () => {
+    const tab = text('src/pages/marketplace/DiamondsTab.module.css');
+    expect(tab).not.toContain('diamond-showcase.webp');
+    for (const asset of [
+      'images/wallet/value-vault-hero-v1.webp',
+      'assets/diamond-spins/mines-cut-sapphire-v2.webp',
+    ]) {
+      expect(tab).toContain(asset);
+      expect(existsSync(resolve(root, 'public', asset))).toBe(true);
+    }
+  });
+
+  it('resolves a distinct illustration for every VIP perk and paid feature', () => {
+    const source = text('src/pages/VIPPage.tsx');
+    const perks = source.slice(
+      source.indexOf('const membershipPerks'),
+      source.indexOf('// VIP entrance animation')
+    );
+    const ids = [...perks.matchAll(/id: '([\w-]+)'/g)];
+    const art = [...perks.matchAll(/artworkSrc: ([^,]+),/g)].map((match) => match[1]);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(art).size).toBe(ids.length);
+    for (const [, path] of source.matchAll(/\$\{MEDIA_BASE\}([^\s`]+\.webp)`/g)) {
+      expect(existsSync(resolve(root, 'public', path)), path).toBe(true);
+    }
+    expect(source.match(/panoramaSrc=\{vipPanorama\}/g)).toHaveLength(2);
+    expect(source).toContain('chrome-arena-mtt-v1/deepstack-opt-v1.webp');
+    const inventory = source.slice(
+      source.indexOf('const FEATURE_ART:'),
+      source.indexOf('const formatFeatureName')
+    );
+    for (const feature of [
+      'rabbit_hunt',
+      'time_bank_seconds',
+      'throwable',
+      'emoji_pack',
+      'tag_pack',
+      'all_in_squeeze',
+    ]) {
+      expect(inventory).toContain(feature + ':');
+    }
+    expect(source).toContain('FEATURE_ART[feature as keyof typeof FEATURE_ART]');
+  });
+});

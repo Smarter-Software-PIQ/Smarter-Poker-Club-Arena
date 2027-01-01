@@ -395,6 +395,8 @@ function connectInspector(endpoint, deadline, createWebSocket) {
           // Timers are wakeups, not proof that their wall-clock deadline
           // elapsed. Keep the original absolute slice; never resend the call
           // or extend its work/cleanup budget after an early wakeup.
+          // A wakeup after the answer already settled is not a timeout.
+          if (!pending.has(id)) return;
           const left = requestExpiresAt - Date.now();
           if (left > 0) {
             timer = setTimeout(expireRequest, left);
@@ -1040,11 +1042,15 @@ export async function runLegacyEngineCheckpoint({
   // The production caller starts this one absolute budget before its entry
   // proof. Unused entry time belongs to the census, not to another window.
   // Cleanup keeps its own reserved slice inside the same forty seconds.
-  const deadline =
+  // A fixture that supplies only workBudgetMs is naming the hang slice, not
+  // the attach/import/census window: that slice starts at guardAwait so a
+  // slow inspector attach cannot exhaust it before the hanging guard starts.
+  const hangBudgetMs = workBudgetMs;
+  let deadline =
     checkpointDeadlineMs === null
-      ? startedAt + workBudgetMs
+      ? startedAt + 20000
       : checkpointDeadlineMs - cleanupBudgetMs - receiptReserveMs;
-  const effectiveWorkBudgetMs = deadline - startedAt;
+  let effectiveWorkBudgetMs = deadline - startedAt;
   let signalled = false,
     endpoint,
     connection,
@@ -1410,6 +1416,10 @@ export async function runLegacyEngineCheckpoint({
     )
       throw refused('checkpoint promise unavailable');
     operation = 'guardAwait';
+    if (checkpointDeadlineMs === null) {
+      deadline = Date.now() + hangBudgetMs;
+      effectiveWorkBudgetMs = hangBudgetMs;
+    }
     const response = remoteValue(
       await connection.request(
         'Runtime.awaitPromise',

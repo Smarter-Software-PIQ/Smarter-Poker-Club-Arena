@@ -1,4 +1,5 @@
 scripts/ci/fixtures/backed-payout-scan/diamond-book-native.py
+scripts/ci/fixtures/certification-retirement/cash-fixture.sql
 scripts/ci/fixtures/hand-continuation/current-resume-correction-shapes.json
 scripts/ci/fixtures/world-hub-cashier-migrations-20261114.json
 scripts/ci/probes/spin-expiry/provider-roles.sql

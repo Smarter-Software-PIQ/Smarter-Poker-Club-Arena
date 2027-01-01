@@ -1,0 +1,10 @@
+{
+  "path": "src/hooks/useSenderInviteCode.ts",
+  "why": "For a union game, uses the invite code of the sender club in that union.",
+  "standaloneGets": "The invite code of the club the game is in.",
+  "asks": {
+    "inUnion": 1,
+    "scope.unionId": 2,
+    "unionId": 3
+  }
+}

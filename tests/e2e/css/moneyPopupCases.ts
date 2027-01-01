@@ -62,7 +62,9 @@ const ACTIONS: Record<string, string[]> = {
   // One row per request, each with its own buttons: the rows scroll.
   'trade-cash-out-queue': ['Close'],
   'trade-send': ['Cancel', 'Send 25,000 Chips'],
-  'cashier-confirm-send': ['Cancel', 'Confirm Send'],
+  // 'cashier-confirm-send' left this list on 2026-12-31: the classic cashier's
+  // high-value Send confirm is removed (one tap, CLAUDE.md 10.91), held by
+  // tests/unit/cashier-classic-launch-audit.test.tsx (P-05).
 };
 
 /** On a page the action may start below the fold, but scrolling must reach it whole. */
@@ -148,7 +150,15 @@ export function registerMoneyPopupCases(): void {
           for (const name of [...actions, ...scrolledTo]) {
             const action = page.getByRole('button', { name, exact: true }).last();
             try {
-              if (scrolledTo.includes(name)) await action.scrollIntoViewIfNeeded({ timeout: 1500 });
+              // Only the rows on the cash-out page scroll. Use the browser's
+              // native scroll without WebKit's extra stability-frame wait.
+              if (scrolledTo.includes(name)) {
+                await action.evaluate(
+                  (el) => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }),
+                  undefined,
+                  { timeout: 1500 }
+                );
+              }
               await expect(action).toBeInViewport({ ratio: 0.99, timeout: 1500 });
               // What is under the button's middle and near its corners is the
               // button. Asked directly: a trial click also waits for frames, and

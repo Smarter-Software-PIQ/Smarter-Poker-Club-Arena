@@ -1,7 +1,9 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import type { Award, Pilot } from './memberRewards';
+import { skins } from './wornRewardState';
 
 const HANDS = [
   {
@@ -28,20 +30,6 @@ const noteLabels: Record<string, string> = {
   'arena-bookmark': 'Hand Reference And Street',
   'mission-worksheet': 'Board, Position, Range And Alternative Lines',
 };
-const skins: ReadonlySet<string> = new Set([
-  'arena-cobalt',
-  'arena-midnight',
-  'arena-blue',
-  'arena-ice',
-  'arena-carbon',
-  'arena-steel',
-  'arena-royal',
-  'arena-sapphire',
-  'arena-board',
-  'arena-layout',
-  'cosmetic-midnightdeck',
-  'cosmetic-bluesteeldeck',
-]);
 export function StudyTool({
   item,
   state,

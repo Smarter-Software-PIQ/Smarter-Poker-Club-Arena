@@ -1,3 +1,4 @@
+import { cutFixed } from '../utils/format';
 import { useCashRakePolicyVersion } from '../hooks/useCashRakePolicyVersion';
 import { writeClipboard } from '../lib/share';
 /**
@@ -24,6 +25,8 @@ import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
+import ClubAttentionAlertsSwitch from '../components/club/ClubAttentionAlertsSwitch';
+import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch';
 import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
 import {
@@ -38,6 +41,7 @@ import AuditLog from '../components/admin/AuditLog';
 import { StatsExport } from '../components/admin/StatsExport';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useIsMounted } from '../hooks/useIsMounted';
 import {
@@ -421,9 +425,7 @@ export default function ClubSettingsPage() {
     const uncappedLow = Math.round(settings.rake_cap * 2 * 100) / 100;
     const uncappedHigh = Math.round(settings.rake_cap * 10 * 100) / 100;
     const limited = uncappedLow > low || uncappedHigh > high;
-    return `Currently ${settings.rake_cap} BB - ${low.toFixed(2)} Chips per pot at 1/2 and ${high.toFixed(
-      2
-    )} Chips at 5/10${limited ? ', held down by the house cap for those stakes.' : '.'}`;
+    return `Currently ${settings.rake_cap} BB - ${cutFixed(low, 2)} Chips per pot at 1/2 and ${cutFixed(high, 2)} Chips at 5/10${limited ? ', held down by the house cap for those stakes.' : '.'}`;
   })();
   const [loadError, setLoadError] = useState(false);
   // A club id that resolves to no row (deleted club, bad code, or a club RLS
@@ -879,7 +881,7 @@ export default function ClubSettingsPage() {
           supabase
             .from('clubs')
             .select(
-              'id, owner_id, club_id, logo_url, avatar_url, name, description, tagline, lobby_message, is_public, requires_approval, default_rake_percent, rake_cap, spins_enabled, union_id, settings'
+              'id, owner_id, club_id, logo_url, avatar_url, name, description, tagline, is_public, requires_approval, default_rake_percent, rake_cap, spins_enabled, union_id'
             )
             .eq(clubCol, clubVal)
             .maybeSingle()
@@ -891,6 +893,11 @@ export default function ClubSettingsPage() {
       );
 
       if (!isCurrent()) return;
+      const details = data ? await readClubPrivateDetails(data.id) : null;
+      if (!isCurrent()) return;
+      // Saving writes the message back, so an owner never edits over an unread one.
+      if (data && !details && data.owner_id === user?.id)
+        throw new Error('Club Settings Could Not Be Read');
       if (data) {
         setResolvedClubIdentity({ route: clubId!, uuid: data.id });
         // One mapping, used for both the form and the diff baseline. These were
@@ -902,7 +909,7 @@ export default function ClubSettingsPage() {
           name: data.name || '',
           description: data.description || '',
           tagline: data.tagline || '',
-          lobby_message: data.lobby_message || '',
+          lobby_message: details?.lobby_message || '',
           is_public: data.is_public ?? true,
           requires_approval: data.requires_approval ?? false,
           default_rake_percent: data.default_rake_percent ?? RAKE_INHERIT,
@@ -920,9 +927,7 @@ export default function ClubSettingsPage() {
         setInUnion(Boolean(data.union_id));
         if (!savingActiveSourceRef.current) {
           setCardActiveSource(
-            storedCardActiveSource((data as { settings?: unknown }).settings) === 'club'
-              ? 'club'
-              : 'union'
+            storedCardActiveSource(details?.settings) === 'club' ? 'club' : 'union'
           );
         }
 
@@ -1352,8 +1357,37 @@ export default function ClubSettingsPage() {
       ) {
         throw new Error('The retirement check returned something unreadable.');
       }
+      /* A CLUB THAT HAS PLAYED CAN CLOSE (2026-12-31). The figures above count
+         the club's own bank, which an owner has no way to empty, so a played
+         club was told to settle it for good. The server says what is really in
+         the way: money or games that belong to somebody else. */
+      let played: ClubRetirementImpact['played'] = null;
+      if (!alreadyRetired && !unionAffiliated && !pristineWelcomeRetireAvailable) {
+        const { data: check, error: checkError } = await supabase.rpc(
+          'fn_played_club_closing_state',
+          { p_club_id: resolvedId }
+        );
+        if (checkError) throw checkError;
+        const answer = check as {
+          applies?: boolean;
+          ready?: boolean;
+          reason?: string | null;
+          club_chips?: number | null;
+        } | null;
+        if (
+          typeof answer?.applies !== 'boolean' ||
+          (answer.applies && typeof answer.ready !== 'boolean')
+        )
+          throw new Error('The closing check returned something unreadable.');
+        if (answer.applies)
+          played = {
+            reason: answer.ready ? null : answer.reason || 'This Club Cannot Close Yet.',
+            clubChips: answer.ready ? Number(answer.club_chips ?? 0) : null,
+          };
+      }
       setImpactError(null);
       setRetirementImpact({
+        played,
         members,
         runningTables,
         activeTournaments,
@@ -1391,7 +1425,8 @@ export default function ClubSettingsPage() {
 
     setIsRetiring(true);
     try {
-      await ClubsService.retire(clubId, confirmText.trim());
+      if (retirementImpact.played) await ClubsService.closePlayed(clubId, confirmText.trim());
+      else await ClubsService.retire(clubId, confirmText.trim());
       toast.success('Club Retired. Membership, Game, Financial, And Audit Records Were Retained.');
       setShowRetirementModal(false);
       navigate('/clubs');
@@ -1884,6 +1919,11 @@ export default function ClubSettingsPage() {
           </div>
         </section>
 
+        {/* Where members are (2026-12-31): the owner of record decides whether
+            Player Management and the Agent Desk show it. Saves on the tap. */}
+        {isOwner && clubUUID && <ClubShowLocationsSwitch clubId={clubUUID} />}
+        {isOwner && clubUUID && <ClubAttentionAlertsSwitch clubId={clubUUID} />}
+
         {/* Club card activity (Dan 2026-11-26). Only a union member club has a
             choice: union data by default, its own live club data on request. */}
         {inUnion && (
@@ -2342,6 +2382,12 @@ export default function ClubSettingsPage() {
                   <li>
                     Exact Unused Welcome Package Verified - Opening Games And 100,000-Chip Grant
                     Will Be Unwound Atomically
+                  </li>
+                )}
+                {retirementImpact.played?.clubChips != null && (
+                  <li>
+                    Its Own {retirementImpact.played.clubChips.toLocaleString()} Chips (Bank,
+                    Jackpot And Spins) Leave With It And Cannot Come Back
                   </li>
                 )}
                 <li>{retirementImpact.members.toLocaleString()} Membership Records Retained</li>

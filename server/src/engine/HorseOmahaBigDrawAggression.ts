@@ -95,6 +95,7 @@ import {
 } from './HorseEval.js';
 import {
   omahaCategoricalCashOnlyExcludes,
+  omahaRestrainingCategoricalCashOnlyExcludes,
   omahaIcmPremiumOf,
 } from './HorseOmahaTournamentScope.js';
 import {
@@ -343,7 +344,8 @@ export function omahaDrawRaiseBarOf(
       // HorseLogic.isTournamentMode: the engine's explicit mode wins;
       // omahaStrategyInTournaments opens its public tournament scope; the bar is a
       // categorical rule (omahaTournamentsExcludeCategoricalRules on: never in a tournament).
-      tournament: omahaCategoricalCashOnlyExcludes(player, gs),
+      // the restraining scope: the bar only ever turns a raise into a call
+      tournament: omahaRestrainingCategoricalCashOnlyExcludes(player, gs),
       allInOrFold: gs.allInOrFold === true,
     });
   } catch {

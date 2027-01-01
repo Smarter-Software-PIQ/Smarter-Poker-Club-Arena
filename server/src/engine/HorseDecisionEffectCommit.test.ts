@@ -1776,7 +1776,7 @@ describe.each([
         receipt,
         createHorseExecutionWitness(
           snapshot,
-          { action, amount, thinkTime: 1000 },
+          { action, amount, thinkTime: 2000 },
           {
             requestId: 81,
             lane,
@@ -1793,7 +1793,7 @@ describe.each([
       requestId: 81,
       generation: snapshot.generation,
       fence: snapshot.fence,
-      decision: { action, amount, thinkTime: 1000, [policyKey]: receipt },
+      decision: { action, amount, thinkTime: 2000, [policyKey]: receipt },
       rngBefore: 11,
       rngAfter: 22,
       computeMs: 2,
@@ -1843,7 +1843,7 @@ describe.each([
     await vi.advanceTimersByTimeAsync(100);
     expect(decisionWorker.worker.decideDeep).toHaveBeenCalledOnce();
     if (mode === 'after_think_time') {
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2000);
       expect(performAction).not.toHaveBeenCalled();
     }
     if (mode === 'hold_expired') {
@@ -1865,7 +1865,7 @@ describe.each([
     if (mode === 'generation') result.generation += 1;
     if (mode === 'fence') result.fence = 'retired';
     release({ ...result, type: 'DEEP_RESULT' });
-    await vi.advanceTimersByTimeAsync(1100);
+    await vi.advanceTimersByTimeAsync(2100);
     expect(fast.executionStatus).toBe(
       deepActs || mode === 'cancelled' ? 'not_executed' : 'intended'
     );
@@ -1904,7 +1904,7 @@ describe.each([
         response(s, receipt, 'bet')
       );
       engine.scheduleHorseAction(player, 1, enginePlayer, state);
-      await vi.advanceTimersByTimeAsync(1250);
+      await vi.advanceTimersByTimeAsync(2250);
       expect(receipt.executionStatus).toBe(mode === 'coerced' ? 'coerced' : 'not_executed');
       expect(receipt.executedAction).toBe(mode === 'coerced' ? 'all_in' : null);
     }
@@ -2293,7 +2293,7 @@ describe('Phase 8.3 acceptance-time authority recheck', () => {
     vi.spyOn(ServerTableEngineTurns, 'secondLookPlan').mockReturnValue({ ok: true, afterMs: 100 });
     decisionWorker.decideFast.mockImplementationOnce(async (s: any) => ({
       ...result(s, { candidateAction: 'call', candidateAmount: 20 }),
-      decision: { action: 'call', amount: 20, thinkTime: 1000 },
+      decision: { action: 'call', amount: 20, thinkTime: 2000 },
     }));
     const deepReceipt = ledger(
       worker,
@@ -2311,7 +2311,7 @@ describe('Phase 8.3 acceptance-time authority recheck', () => {
     expect(decisionWorker.worker.decideDeep).toHaveBeenCalledOnce();
     expect(deepReceipt.executionStatus).toBe('pending');
     liveHorsePhase8Authority.withdraw('withdrawn_during_think_time');
-    await vi.advanceTimersByTimeAsync(1200);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(performAction).toHaveBeenCalledOnce();
     expect(performAction.mock.calls[0].slice(1, 3)).toEqual(['call', 20]);
     expect(deepReceipt).toMatchObject({

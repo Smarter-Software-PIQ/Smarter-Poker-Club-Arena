@@ -1,7 +1,8 @@
 /* Dan October18: the registration control wears rendered chrome and blue glass.
    The page remains the approved industry-standard tournament layout. */
 .details-header__actions .tournament-register-button.tournament-register-button,
-.details-footer .tournament-register-button.tournament-register-button {
+.details-footer .tournament-register-button.tournament-register-button,
+.private-wait__keys .tournament-register-button.tournament-register-button {
   position: relative;
   flex: 0 1 144px;
   width: 144px;
@@ -16,7 +17,10 @@
   background-size: 100% 100% !important;
   background-position: center !important;
   background-repeat: no-repeat !important;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 3px 5px rgb(255 255 255 / 36%),
+    inset 0 -5px 8px #031329,
+    0 3px 6px #050607 !important;
   container-type: inline-size;
   color: #f4f7fb;
   touch-action: manipulation;
@@ -103,18 +107,21 @@
 }
 
 .details-header__actions .tournament-register-button:focus-visible,
-.details-footer .tournament-register-button:focus-visible {
+.details-footer .tournament-register-button:focus-visible,
+.private-wait__keys .tournament-register-button:focus-visible {
   outline: 2px solid #6fdcff;
   outline-offset: 2px;
 }
 
 .details-header__actions .tournament-register-button:active:not(:disabled),
-.details-footer .tournament-register-button:active:not(:disabled) {
+.details-footer .tournament-register-button:active:not(:disabled),
+.private-wait__keys .tournament-register-button:active:not(:disabled) {
   filter: brightness(1.12);
 }
 
 .details-header__actions .tournament-register-button:disabled,
-.details-footer .tournament-register-button:disabled {
+.details-footer .tournament-register-button:disabled,
+.private-wait__keys .tournament-register-button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

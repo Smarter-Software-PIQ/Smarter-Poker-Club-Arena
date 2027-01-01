@@ -41,9 +41,11 @@ import {
   categoriseNotification,
   CLUB_ARENA_BASE_PATH,
   formatNotificationDisplayText,
+  groupConsecutivePromoNotifications,
   isInAppClubArenaRoute,
   isOperationalTelemetryNotification,
   isSameSmarterPokerHost,
+  resolveNotificationDisplayTitle,
   resolveOperationalResolutionStatus,
   stripClubArenaBasePrefix,
 } from '../../lib/notificationDisplay';
@@ -57,6 +59,8 @@ interface Notification {
   operational_resolution?: { status?: string | null } | null;
   isRead: boolean;
   createdAt: string;
+  groupedIds?: string[];
+  groupedCount?: number;
   /**
    * Destination, already resolved by /api/notifications/feed using the one
    * canonical resolver (World Hub src/lib/notificationRoute.js). Null means
@@ -815,7 +819,13 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
 
   const handleNotificationClick = (notification: Notification) => {
     if (!notification.isRead) {
-      void markAsRead(notification.id);
+      const idsToRead =
+        notification.groupedIds && notification.groupedIds.length > 0
+          ? notification.groupedIds
+          : [notification.id];
+      for (const id of idsToRead) {
+        void markAsRead(id);
+      }
     }
 
     // `link` was resolved server-side by the one canonical resolver. This
@@ -874,6 +884,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const deliveredNotifications = notifications.filter(
     (n) => !isNotificationTypeTurnedOff(n, mutedTypeKeys)
   );
+  const groupedDeliveredNotifications = groupConsecutivePromoNotifications(deliveredNotifications);
   const shownUnreadCount = deliveredNotifications.filter((n) => !n.isRead).length;
 
   return (
@@ -986,10 +997,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           <div className={styles.list}>
             {loading ? (
               <div className={styles.loading}>Loading...</div>
-            ) : deliveredNotifications.length === 0 ? (
+            ) : groupedDeliveredNotifications.length === 0 ? (
               <div className={styles.empty}>No Notifications</div>
             ) : (
-              deliveredNotifications.map((n, i) => {
+              groupedDeliveredNotifications.map((n, i) => {
                 const muteTarget = resolveNotificationMuteTarget(n);
                 const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
                 const menuOpen = menuNotifId === n.id;
@@ -1073,7 +1084,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                       </span>
                       <div className={styles.content}>
                         <span className={styles.title}>
-                          {formatNotificationDisplayText(
+                          {resolveNotificationDisplayTitle(
                             n.title,
                             n.type,
                             n.data,
@@ -1125,7 +1136,11 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                               aria-label="Mark As Read"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                markAsRead(n.id);
+                                const idsToRead =
+                                  n.groupedIds && n.groupedIds.length > 0 ? n.groupedIds : [n.id];
+                                for (const id of idsToRead) {
+                                  void markAsRead(id);
+                                }
                               }}
                               title="Mark As Read"
                             >

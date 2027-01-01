@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { fixtureBundle } from '../support/fixtureBundle';
 
 /**
  * THE TOURNAMENT LOBBY'S TAB PANEL KEEPS ITS HEIGHT (2026-11-28)
@@ -59,6 +60,77 @@ const SPIN_HEADER_PX = 440;
 const NOTICE_PX = 70;
 
 export function registerTournamentLobbyTabPanelHeightCases() {
+  /* Dan, 2026-12-28: "ONE LINE, NEVER STACKED". The real component, drawn as the
+     details page draws it (pills) and as the lobby card does (plain words). The
+     sets are the longest rule sets production has held, and every label at once,
+     which no event has ever had. */
+  test('the tournament rule labels stay on one line at every width', async ({ page }) => {
+    const { script } = await fixtureBundle({
+      entry: 'tests/e2e/support/ruleLabelsFixture.tsx',
+      env: {},
+    });
+    const styles = [
+      'src/styles/tournament-lobby-3d.css',
+      'src/components/common/OneLineLabels.css',
+      'src/components/tournament/details/DetailOverviewTab.css',
+    ]
+      .map((file) => readFileSync(file, 'utf8'))
+      .join('\n');
+    await page.setContent(
+      `<style>body { margin: 5px auto; padding: 0 5px; box-sizing: border-box; max-width: 600px; } ${styles} .lobby-card-tags { --label-max: 12 }</style><div id="labels"></div>`
+    );
+    await page.addScriptTag({ content: script });
+    const common = ['Rebuy', 'Add-On', 'XMTT', 'BB Ante', 'No Chat'];
+    const sunday = [...common, 'Bubble Protection', 'Final Table Deal', 'You Are In'];
+    const mystery = [...common, 'Mystery Bounty', 'You Are In'];
+    const early = ['Freezeout', 'XMTT', 'BB Ante', 'Bubble Protection', 'Final Table Deal'];
+    const everything = [
+      ...sunday,
+      'Mystery Bounty',
+      'Multi-Day',
+      'VIP Only',
+      'All-In Or Fold',
+      'Accelerated',
+      'Early Bird +2K',
+    ];
+    for (const width of [320, 360, 375, 393, 430, 600, 768, 1280]) {
+      await page.setViewportSize({ width, height: 400 });
+      for (const pill of [true, false]) {
+        for (const labels of [common, sunday, mystery, [...early, 'Early Bird +2K'], everything]) {
+          await page.evaluate(([words, look]) => window.showRuleLabels(words, look), [
+            labels,
+            pill,
+          ] as [string[], boolean]);
+          const read = () =>
+            page.evaluate(() => {
+              const row = document.querySelector('.one-line-labels')!;
+              const labels = Array.from(row.children) as HTMLElement[];
+              const box = row.getBoundingClientRect();
+              return {
+                shown: labels.length,
+                lines: new Set(labels.map((l) => Math.round(l.getBoundingClientRect().top))).size,
+                over: Math.max(...labels.map((l) => l.getBoundingClientRect().right)) - box.right,
+                cut: labels.some((l) => l.scrollWidth > l.clientWidth + 1),
+                sideways: document.documentElement.scrollWidth - window.innerWidth,
+                px: parseFloat(getComputedStyle(row).fontSize),
+              };
+            });
+          const at = `${width}px ${pill ? 'details' : 'card'} ${labels.length} labels`;
+          await expect
+            .poll(async () => (await read()).over, { message: at })
+            .toBeLessThanOrEqual(1);
+          const row = await read();
+          expect(row, at).toMatchObject({ shown: labels.length, lines: 1, cut: false });
+          expect(row.sideways, at).toBeLessThanOrEqual(0);
+          // Readable for every set an event has really had, and the approved size for the common five.
+          if (labels !== everything) expect(row.px, at).toBeGreaterThanOrEqual(11);
+          if (labels === common && pill && width >= 375)
+            expect(row.px, at).toBeGreaterThanOrEqual(15);
+        }
+      }
+    }
+  });
+
   for (const [width, height, header, notice] of [
     [375, 667, HEADER_PX, 0],
     [393, 852, HEADER_PX, 0],

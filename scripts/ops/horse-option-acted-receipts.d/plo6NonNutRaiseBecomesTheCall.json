@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of plo6NonNutRaiseBecomesTheCall (do not edit by hand)",
+  "option": "plo6NonNutRaiseBecomesTheCall",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["plo6_non_nut_raise_called", "plo6_non_nut_raise_draw_seen"],
+    "prefixes": ["plo6_non_nut_raise_called"],
+    "unlessOn": []
+  }
+}

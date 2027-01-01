@@ -38,6 +38,8 @@ const buttonArt: Record<string, string> = {
   'arena-royal': 'royalbutton',
   'arena-sapphire': 'sapphirebutton',
 };
+/** A monthly set's card back, whose id names its own art: cosmetic-m2701-deck. */
+const monthlyDeck = (item: string) => /^cosmetic-(m\d{4})-deck$/.exec(item)?.[1];
 export function currentRewardAppearance(equipped: Equipment, time: number) {
   const out: Record<string, string> = {};
   const permanentSlots = new Set<string>();
@@ -45,11 +47,15 @@ export function currentRewardAppearance(equipped: Equipment, time: number) {
     if (row.expiresAt && !(Date.parse(row.expiresAt) > time)) continue;
     const permanent = row.item.startsWith('cosmetic-');
     if (permanentSlots.has(row.catalogSlot) && !permanent) continue;
-    if (permanent && renderIds[row.item]) permanentSlots.add(row.catalogSlot);
-    if (renderIds[row.item]) out[row.catalogSlot] = renderIds[row.item];
-    if (row.catalogSlot === 'deck' && cardArt[row.item]) {
-      out.deckImage = 'url("' + assetRoot + cardArt[row.item] + '.webp")';
-      const flatId = flatCardBackArt[row.item];
+    const month = monthlyDeck(row.item);
+    // classic_blue is the print beneath a monthly back, seen only while its art loads.
+    const renderId = month ? 'classic_blue' : renderIds[row.item];
+    if (permanent && renderId) permanentSlots.add(row.catalogSlot);
+    if (renderId) out[row.catalogSlot] = renderId;
+    const art = month ? month + 'deck' : cardArt[row.item];
+    if (row.catalogSlot === 'deck' && art) {
+      out.deckImage = 'url("' + assetRoot + art + '.webp")';
+      const flatId = month ? 'reward-' + month : flatCardBackArt[row.item];
       if (flatId) {
         out.deckBackUrl = `${MEDIA_BASE}cards/backs/table/${flatId}.webp`;
         out.deckCompactBackUrl = `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${flatId}.webp`;
@@ -60,6 +66,7 @@ export function currentRewardAppearance(equipped: Equipment, time: number) {
     if (row.catalogSlot === 'dealer' && buttonArt[row.item])
       out.dealerImage = 'url("' + assetRoot + buttonArt[row.item] + '.webp")';
     if (row.catalogSlot === 'layout') out.layout = row.item;
+    if (row.catalogSlot === 'cover') out.cover = row.item;
   }
   return out;
 }
@@ -80,7 +87,9 @@ async function fetchMemberEquipped(member: string, force = false): Promise<Equip
   const pending = rewardsRpc(member, 'arena')
     .then((state) => {
       const equipped = state.program === 'daily_v1' ? state.equipped || NONE : NONE;
-      appearanceCache.set(member, { equipped, fetchedAt: Date.now() });
+      if (appearanceInFlight.get(member) === pending) {
+        appearanceCache.set(member, { equipped, fetchedAt: Date.now() });
+      }
       return equipped;
     })
     .finally(() => {
@@ -90,6 +99,14 @@ async function fetchMemberEquipped(member: string, force = false): Promise<Equip
     });
   appearanceInFlight.set(member, pending);
   return pending;
+}
+
+// A player can equip a look with every table and history reader unmounted.
+// Invalidate before dispatch so a subsequent mount cannot reuse the old snapshot.
+export function notifyRewardAppearanceChanged(member: string): void {
+  appearanceCache.delete(member);
+  appearanceInFlight.delete(member);
+  window.dispatchEvent(new CustomEvent('daily-reward-appearance', { detail: member }));
 }
 
 export function __resetRewardAppearanceCacheForTests(): void {
@@ -134,7 +151,11 @@ export function useRewardAppearance(member: string | null) {
         if (active && id === seq) setSnapshot(null);
       }
     }
-    const onAppearanceChanged = () => {
+    const onAppearanceChanged = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail) {
+        if (event.detail === member) void read(false);
+        return;
+      }
       appearanceCache.delete(member);
       void read(true);
     };

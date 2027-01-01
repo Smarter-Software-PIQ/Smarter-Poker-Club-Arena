@@ -7,7 +7,7 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 const MIGRATION_PATH =
   'supabase/migrations/20261219204119_freeroll_winnings_are_promo_chips_with_play_through.sql';
-const WORKFLOW_PATH = '.github/workflows/promo-play-through.yml';
+const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 describe('freeroll winnings are tracked as promo chips with 2x profit / 4x principal play-through', () => {
   const sql = read(MIGRATION_PATH);

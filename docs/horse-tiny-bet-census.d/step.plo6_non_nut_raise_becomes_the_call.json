@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing raise only, which it turns into the call; a call, an all-in that is the call, a check and a fold are handed back",
+  "fn": "plo6NonNutRaiseRule",
+  "guard": "if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;"
+}

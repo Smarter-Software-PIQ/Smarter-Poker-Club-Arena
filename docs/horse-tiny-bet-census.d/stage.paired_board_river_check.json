@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "never runs facing a wager: it turns a bet into a check",
+  "file": "HorsePloPairedBoardFold.ts",
+  "fn": "ploPairedBoardRiverMustCheck",
+  "quote": "if (Number.isFinite(i.toCall) && (i.toCall as number) > 0.005) return false;"
+}

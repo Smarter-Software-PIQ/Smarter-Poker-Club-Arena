@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { allShards } from './helpers/ciShards';
 import { checkedOutOnce } from './support/checkoutTwice';
 import {
   FixtureGateNoVerdict,
@@ -171,8 +172,11 @@ describe('the PostgreSQL accounting qualification runs as ten shards of one job'
   it('is a ten-way matrix that lets every shard finish', () => {
     expect(job.strategy).toEqual({
       'fail-fast': false,
-      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+      // The shards a change can break since 2026-12-30, all ten without an answer:
+      // tests/an-accounting-proof-runs-when-the-change-can-break-it.law.test.ts.
+      matrix: { shard: expect.stringContaining('needs.changes.outputs.accounting_shards ||') },
     });
+    expect(allShards(job.strategy.matrix.shard)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(job.name).toBe('Accounting transactions (PostgreSQL 17) shard ${{ matrix.shard }}/10');
     expect(job['timeout-minutes']).toBe(100);
   });

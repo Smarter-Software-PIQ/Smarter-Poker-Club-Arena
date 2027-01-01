@@ -67,11 +67,12 @@ import { reportError } from '../../utils/errorReporter';
 
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { titleCase } from '../../utils/titleCase';
-import { optimizeClubLogo } from '../../utils/clubLogoImage';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { uuid } from '../../utils/uuid';
-import { completeDefaultClubOpening } from '../../services/ClubQuickStartService';
+import { copyToClipboard } from '../../lib/copyToClipboard';
+import type { CreateClubRescueDefaults, CreatedRescueClubReceipt } from '../../utils/rainoutRescue';
+import { CreateClubRescuePresetStrip, CreateClubRescueReceiptBody } from './CreateClubRescuePanels';
 import type { Club } from '../../types/club.types';
 
 const CREATE_DRAFT_KEY = 'club-arena:create-draft:v1';
@@ -165,19 +166,34 @@ interface CreateClubModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: (clubId: string) => void;
+  rescueDefaults?: CreateClubRescueDefaults | null;
+  onRescueClubCreated?: (receipt: CreatedRescueClubReceipt) => void;
 }
 
 // All new clubs start at Level 1 — server-side trigger will recompute
 // after the owner membership row is inserted into club_members.
 
-export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateClubModalProps) {
+export default function CreateClubModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  rescueDefaults = null,
+  onRescueClubCreated,
+}: CreateClubModalProps) {
   const isMounted = useIsMounted();
   const { user } = useAuthUser();
   const toast = useToast();
+  const isRescueActive = Boolean(rescueDefaults && rescueDefaults.active !== false);
 
-  const [clubName, setClubName] = useState('');
-  const [customizing, setCustomizing] = useState(false);
-  const [description, setDescription] = useState('');
+  const [clubName, setClubName] = useState(() =>
+    isOpen && isRescueActive && rescueDefaults ? rescueDefaults.defaultClubName.slice(0, 30) : ''
+  );
+  const [customizing, setCustomizing] = useState(() => Boolean(isOpen && isRescueActive));
+  const [description, setDescription] = useState(() =>
+    isOpen && isRescueActive && rescueDefaults
+      ? rescueDefaults.defaultDescription.slice(0, 180)
+      : ''
+  );
   const [isPublic, setIsPublic] = useState(true);
   const [requiresApproval, setRequiresApproval] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string>(defaultLogoUrl(DEFAULT_LOGO.file));
@@ -204,9 +220,15 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
   } | null>(null);
   const [receiptStatus, setReceiptStatus] = useState<'ready' | 'checking' | 'error'>('ready');
   const [receiptRetry, setReceiptRetry] = useState(0);
+  const [createdRescueReceipt, setCreatedRescueReceipt] = useState<CreatedRescueClubReceipt | null>(
+    null
+  );
+  const [rescueInviteAutoCopied, setRescueInviteAutoCopied] = useState(false);
   const trapRef = useFocusTrap(isOpen);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const manuallyEditedNameRef = useRef(false);
+  const manuallyEditedDescriptionRef = useRef(false);
   const creationRequestIdRef = useRef<string>(uuid());
   const creatingRef = useRef(false);
   const activeCreationRef = useRef<object | null>(null);
@@ -222,19 +244,35 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
   const logoSequenceRef = useRef(0);
   const formOwnerRef = useRef<string | null>(null);
   const hasTypedRef = useRef(false);
+  const isUntouchedRescueName = Boolean(
+    isRescueActive &&
+    rescueDefaults &&
+    !manuallyEditedNameRef.current &&
+    clubName === rescueDefaults.defaultClubName.slice(0, 30)
+  );
+  const isUntouchedRescueDescription = Boolean(
+    isRescueActive &&
+    rescueDefaults &&
+    !manuallyEditedDescriptionRef.current &&
+    description === rescueDefaults.defaultDescription.slice(0, 180)
+  );
+  const hasUserEditedName = Boolean(clubName.trim() && !isUntouchedRescueName);
+  const hasUserEditedDescription = Boolean(description.trim() && !isUntouchedRescueDescription);
   const hasDraft = Boolean(
-    clubName.trim() ||
-    description.trim() ||
-    !isPublic ||
-    requiresApproval ||
-    selectedPresetId !== DEFAULT_LOGO.id
+    !createdRescueReceipt &&
+    (hasUserEditedName ||
+      hasUserEditedDescription ||
+      !isPublic ||
+      requiresApproval ||
+      selectedPresetId !== DEFAULT_LOGO.id)
   );
   const hasPersistableDraft = Boolean(
-    clubName.trim() ||
-    description.trim() ||
-    !isPublic ||
-    requiresApproval ||
-    (selectedPresetId !== null && selectedPresetId !== DEFAULT_LOGO.id)
+    !createdRescueReceipt &&
+    (hasUserEditedName ||
+      hasUserEditedDescription ||
+      !isPublic ||
+      requiresApproval ||
+      (selectedPresetId !== null && selectedPresetId !== DEFAULT_LOGO.id))
   );
 
   // A revoked/signed-out account invalidates its UI operation even when the
@@ -261,7 +299,13 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
 
   // A guard left open when the page closed must not flash up on the next open.
   useEffect(() => {
-    if (!isOpen) setCloseConfirmOpen(false);
+    if (!isOpen) {
+      setCloseConfirmOpen(false);
+      setCreatedRescueReceipt(null);
+      setRescueInviteAutoCopied(false);
+      manuallyEditedNameRef.current = false;
+      manuallyEditedDescriptionRef.current = false;
+    }
   }, [isOpen]);
 
   useEffect(() => {
@@ -325,8 +369,12 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
           logoPresetId: typeof fields.logoPresetId === 'string' ? fields.logoPresetId : undefined,
           requestId: typeof fields.requestId === 'string' ? fields.requestId : undefined,
         };
-        setClubName(draft.name || '');
-        setDescription(draft.description || '');
+        if (!isRescueActive) {
+          setClubName(draft.name || '');
+          setDescription(draft.description || '');
+          if (draft.name) manuallyEditedNameRef.current = true;
+          if (draft.description) manuallyEditedDescriptionRef.current = true;
+        }
         setIsPublic(draft.isPublic ?? true);
         setRequiresApproval(draft.requiresApproval ?? false);
         const restoredLogo = DEFAULT_CLUB_LOGOS.find((logo) => logo.id === draft.logoPresetId);
@@ -335,6 +383,7 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
           setLogoPreview(defaultLogoUrl(restoredLogo.file));
         }
         if (
+          !isRescueActive &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
             draft.requestId || ''
           )
@@ -343,11 +392,12 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
           pendingRequestRef.current = true;
         }
         const restored = Boolean(
-          draft.name ||
-          draft.description ||
-          draft.isPublic === false ||
-          draft.requiresApproval === true ||
-          (draft.logoPresetId && draft.logoPresetId !== DEFAULT_LOGO.id)
+          !isRescueActive &&
+          (draft.name ||
+            draft.description ||
+            draft.isPublic === false ||
+            draft.requiresApproval === true ||
+            (draft.logoPresetId && draft.logoPresetId !== DEFAULT_LOGO.id))
         );
         setDraftRestored(restored);
         if (restored) {
@@ -358,7 +408,20 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
       reportError(error, 'CreateClubModal.RestoreDraft');
     }
     setDraftHydratedFor(userId);
-  }, [isOpen, user?.id]);
+  }, [isOpen, isRescueActive, user?.id]);
+
+  // Pre-populate club name and description when opened from Rainout Rescue
+  // if the user has not manually edited those fields yet.
+  useEffect(() => {
+    if (!isOpen || !isRescueActive || !rescueDefaults || createdRescueReceipt) return;
+    setCustomizing(true);
+    if (!manuallyEditedNameRef.current) {
+      setClubName(rescueDefaults.defaultClubName.slice(0, 30));
+    }
+    if (!manuallyEditedDescriptionRef.current) {
+      setDescription(rescueDefaults.defaultDescription.slice(0, 180));
+    }
+  }, [isOpen, isRescueActive, rescueDefaults, createdRescueReceipt, user?.id]);
 
   useEffect(() => {
     setRecoveredCreation(null);
@@ -429,6 +492,7 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     const checkedName = effectiveName;
     setNameStatus('checking');
     const timer = window.setTimeout(async () => {
+      if (sequence !== availabilitySequenceRef.current) return;
       try {
         const available = await ClubsService.checkNameAvailability(checkedName);
         if (isMounted.current && sequence === availabilitySequenceRef.current)
@@ -479,6 +543,7 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     setLogoError(null);
     setIsOptimizingLogo(true);
     try {
+      const { optimizeClubLogo } = await import('../../utils/clubLogoImage');
       const preview = await optimizeClubLogo(file);
       if (!isMounted.current || sequence !== logoSequenceRef.current) return;
       setLogoPreview(preview);
@@ -504,8 +569,12 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     toast.success(`${logo.name} Selected`);
   };
 
-  const handleCreate = async () => {
-    if (!hasAgreed) {
+  const handleCreate = async (options?: {
+    acceptTerms?: boolean;
+    resolvePreflightOnDemand?: boolean;
+  }) => {
+    const agreed = Boolean(options?.acceptTerms || hasAgreed);
+    if (!agreed) {
       toast.error('Please accept the terms to continue');
       return;
     }
@@ -517,6 +586,10 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     }
 
     if (isCreating || creatingRef.current) return;
+    if (receiptStatus === 'error') {
+      toast.error('Retry Club Creation Status Before Creating Another Club.');
+      return;
+    }
     const ownerId = user.id;
     const requestId = creationRequestIdRef.current;
     const generation = accountRef.current.generation;
@@ -529,15 +602,20 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     activeCreationRef.current = operation;
     creatingRef.current = true;
     setIsCreating(true);
+    setRescueInviteAutoCopied(false);
     const startedAt = performance.now();
     ClubEntryTrustService.track('create', 'submitted', { outcome: 'started' });
 
     try {
       // A committed request belongs to this account even when its name/last
       // membership slot is now occupied. An unreadable receipt is not absence.
+      const matchedRecovered =
+        recoveredCreation?.ownerId === ownerId && recoveredCreation?.requestId === requestId
+          ? recoveredCreation.club
+          : null;
       const existing = pendingRequestRef.current
-        ? await ClubsService.resolveCreationRequest(requestId, ownerId)
-        : null;
+        ? ((await ClubsService.resolveCreationRequest(requestId, ownerId)) ?? matchedRecovered)
+        : matchedRecovered;
       if (!isCurrent()) return;
       if (!existing) {
         if (effectiveName.length < 3) {
@@ -548,17 +626,60 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
           toast.error('Please Select Or Upload A Club Logo');
           return;
         }
-        if (nameStatus !== 'available') {
+        let resolvedNameStatus = nameStatus;
+        if (
+          resolvedNameStatus !== 'available' &&
+          resolvedNameStatus !== 'taken' &&
+          options?.resolvePreflightOnDemand
+        ) {
+          const seq = ++availabilitySequenceRef.current;
+          setNameStatus('checking');
+          try {
+            const available = await ClubsService.checkNameAvailability(effectiveName);
+            if (!isCurrent()) return;
+            resolvedNameStatus = available ? 'available' : 'taken';
+            if (seq === availabilitySequenceRef.current) {
+              setNameStatus(resolvedNameStatus);
+            }
+          } catch {
+            if (!isCurrent()) return;
+            resolvedNameStatus = 'error';
+            if (seq === availabilitySequenceRef.current) {
+              setNameStatus('error');
+            }
+          }
+        }
+        if (resolvedNameStatus !== 'available') {
           toast.error(
-            nameStatus === 'taken'
+            resolvedNameStatus === 'taken'
               ? 'That club name is already taken'
               : 'Wait for the name availability check'
           );
           return;
         }
-        if (!allowance?.canCreate) {
+        let resolvedAllowance = allowance;
+        if (!resolvedAllowance && options?.resolvePreflightOnDemand) {
+          const seq = ++eligibilitySequenceRef.current;
+          setAllowanceError(false);
+          try {
+            const fetchedAllowance = await ClubsService.getCreationEligibility();
+            if (!isCurrent()) return;
+            resolvedAllowance = fetchedAllowance;
+            if (seq === eligibilitySequenceRef.current) {
+              setAllowance(fetchedAllowance);
+            }
+          } catch (eligibilityErr) {
+            reportError(eligibilityErr, 'CreateClubModal.CreationEligibility');
+            if (!isCurrent()) return;
+            if (seq === eligibilitySequenceRef.current) {
+              setAllowance(null);
+              setAllowanceError(true);
+            }
+          }
+        }
+        if (!resolvedAllowance?.canCreate) {
           toast.error(
-            (allowance && allowanceLine(allowance).refusal) ||
+            (resolvedAllowance && allowanceLine(resolvedAllowance).refusal) ||
               'Your Club Allowance Is Not Verified Yet. Please Try Again.'
           );
           return;
@@ -602,6 +723,7 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
       // Creation has committed. A setup failure must never send this owner
       // back through Create and accidentally open another club.
       try {
+        const { completeDefaultClubOpening } = await import('../../services/ClubQuickStartService');
         await completeDefaultClubOpening(clubData.id, requestId);
       } catch (setupError) {
         reportError(setupError, 'CreateClubModal.DefaultOpening');
@@ -622,6 +744,27 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
         createdName ? `Club "${createdName}" created successfully!` : 'Club created successfully!'
       );
 
+      const rescueTableCode = isRescueActive ? (rescueDefaults?.tableCode ?? null) : null;
+      const rawNumericCode = String(clubData.club_id ?? '').trim();
+      const hasNumericClubCode = /^\d{5,6}$/.test(rawNumericCode);
+      const slugOrId = String(clubData.slug || clubData.id || '').trim();
+      const joinIdentifier = hasNumericClubCode ? rawNumericCode : slugOrId;
+      const inviteTarget = hasNumericClubCode
+        ? rawNumericCode
+        : `/hub/club-arena/invite/${encodeURIComponent(slugOrId)}`;
+      let inviteUrl: string | null = null;
+      let broadcastUrl: string | null = null;
+      if (isRescueActive && joinIdentifier) {
+        const { buildClubArenaInviteUrl, buildWorldHubRescueReturnUrl } =
+          await import('../../utils/rainoutRescue');
+        inviteUrl = buildClubArenaInviteUrl(inviteTarget);
+        broadcastUrl =
+          rescueTableCode && inviteUrl
+            ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
+            : null;
+      }
+      const finalClubName = createdName || effectiveName;
+
       setClubName('');
       setDescription('');
       setIsPublic(true);
@@ -630,6 +773,8 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
       setSelectedPresetId(DEFAULT_LOGO.id);
       setHasAgreed(false);
       setDraftRestored(false);
+      manuallyEditedNameRef.current = false;
+      manuallyEditedDescriptionRef.current = false;
       try {
         window.localStorage.removeItem(createDraftKeyFor(ownerId));
       } catch (storageError) {
@@ -643,8 +788,30 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
         durationMs: Math.round(performance.now() - startedAt),
       });
 
-      onClose();
-      onSuccess?.(clubData.id);
+      if (isRescueActive && inviteUrl) {
+        let autoCopied = false;
+        try {
+          autoCopied = await copyToClipboard(inviteUrl);
+        } catch {
+          autoCopied = false;
+        }
+        if (!isCurrent()) return;
+        const receipt: CreatedRescueClubReceipt = {
+          id: clubData.id,
+          clubCode: joinIdentifier,
+          name: finalClubName,
+          tableCode: rescueTableCode,
+          inviteUrl,
+          broadcastUrl,
+          ...(rescueDefaults?.mode === 'warmup' ? { mode: 'warmup' as const } : {}),
+        };
+        setRescueInviteAutoCopied(autoCopied);
+        setCreatedRescueReceipt(receipt);
+        onRescueClubCreated?.(receipt);
+      } else {
+        onClose();
+        onSuccess?.(clubData.id);
+      }
 
       // No CLUB_JOINED emit here: ClubsService.create() already emits it via
       // the owner auto-join inside joinClub(). This modal's second emit made
@@ -668,11 +835,35 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     }
   };
 
+  const handleInstantRescueLaunch = () => {
+    haptic.medium();
+    setHasAgreed(true);
+    void handleCreate({ acceptTerms: true, resolvePreflightOnDemand: true });
+  };
+
+  const handleCopyRescueInvite = useCallback(
+    async (inviteUrl: string) => {
+      const copied = await copyToClipboard(inviteUrl);
+      if (copied) {
+        toast.success('Club Invite Link Copied');
+      } else {
+        toast.info(inviteUrl);
+      }
+    },
+    [toast]
+  );
+
   // What the guard can promise: text and settings are filed per account once
   // that account is known; an uploaded logo is never part of the draft.
   const draftIsSaved = Boolean(user?.id && draftHydratedFor === user.id && hasPersistableDraft);
   const requestClose = useCallback(() => {
     if (isCreating) return;
+    if (createdRescueReceipt) {
+      setCreatedRescueReceipt(null);
+      setRescueInviteAutoCopied(false);
+      onClose();
+      return;
+    }
     if (hasDraft) {
       // Unsaved work asks first, on the kit's console, never a native dialog.
       setCloseConfirmOpen(true);
@@ -680,7 +871,7 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
     }
     ClubEntryTrustService.track('create', 'closed', { outcome: 'cancelled' });
     onClose();
-  }, [hasDraft, isCreating, onClose]);
+  }, [createdRescueReceipt, hasDraft, isCreating, onClose]);
   const dismissCloseConfirm = useCallback(() => setCloseConfirmOpen(false), []);
   const confirmClose = useCallback(() => {
     setCloseConfirmOpen(false);
@@ -714,6 +905,8 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
         nameStatus === 'available' &&
         allowance?.canCreate === true));
   const allowanceStatus = allowance ? allowanceLine(allowance) : null;
+  const arrivalMode = createdRescueReceipt?.mode ?? rescueDefaults?.mode ?? 'rescue';
+  const isWarmupPreset = arrivalMode === 'warmup';
 
   const closeGuardMessage = !draftIsSaved
     ? 'Nothing On This Page Has Been Saved As A Draft Yet.'
@@ -741,278 +934,334 @@ export default function CreateClubModal({ isOpen, onClose, onSuccess }: CreateCl
               onClose={isCreating ? undefined : requestClose}
               title="Create A Club"
               titleId="create-club-title"
-              pill={draftRestored ? 'Draft Restored' : 'New Club'}
-              pillInk={draftRestored ? 'gold' : 'blue'}
+              pill={
+                createdRescueReceipt ? 'Club Ready' : draftRestored ? 'Draft Restored' : 'New Club'
+              }
+              pillInk={createdRescueReceipt ? 'green' : draftRestored ? 'gold' : 'blue'}
               plates={{
-                secondary: {
-                  label: 'Close',
-                  // The in-flight guard, made visible: nothing closes mid-create.
-                  disabled: isCreating,
-                  onClick: () => {
-                    haptic.light();
-                    requestClose();
-                  },
-                },
-                primary: {
-                  label: isCreating ? 'Creating Club' : 'Create Club',
-                  ink: 'white',
-                  'aria-label': 'Create Club',
-                  disabled: !canCreate,
-                  onClick: () => {
-                    haptic.medium();
-                    handleCreate();
-                  },
-                },
+                secondary: createdRescueReceipt
+                  ? {
+                      label: 'Close',
+                      onClick: () => {
+                        haptic.light();
+                        setCreatedRescueReceipt(null);
+                        setRescueInviteAutoCopied(false);
+                        onClose();
+                      },
+                    }
+                  : {
+                      label: 'Close',
+                      // The in-flight guard, made visible: nothing closes mid-create.
+                      disabled: isCreating,
+                      onClick: () => {
+                        haptic.light();
+                        requestClose();
+                      },
+                    },
+                primary: createdRescueReceipt
+                  ? {
+                      label: 'Open Club',
+                      ink: 'white',
+                      'aria-label': 'Open Club',
+                      onClick: () => {
+                        haptic.medium();
+                        const createdId = createdRescueReceipt.id;
+                        setCreatedRescueReceipt(null);
+                        setRescueInviteAutoCopied(false);
+                        onClose();
+                        onSuccess?.(createdId);
+                      },
+                    }
+                  : {
+                      label: isCreating ? 'Creating Club' : 'Create Club',
+                      ink: 'white',
+                      'aria-label': 'Create Club',
+                      disabled: !canCreate,
+                      onClick: () => {
+                        haptic.medium();
+                        void handleCreate();
+                      },
+                    },
               }}
             >
               {/* The console's own body is the scroll region: the head above it
                 and the painted plates below it never move. */}
-              <div className={styles.scrollBody}>
-                <p className={`sc-copy sc-copy--center ${styles.copy}`}>
-                  Your Club Starts With Ready-Made Defaults. Create It, Send Your Link, And Invite
-                  Friends.
-                </p>
+              {createdRescueReceipt ? (
+                <CreateClubRescueReceiptBody
+                  styles={styles}
+                  receipt={createdRescueReceipt}
+                  isWarmupPreset={isWarmupPreset}
+                  rescueInviteAutoCopied={rescueInviteAutoCopied}
+                  onCopyInvite={(url) => {
+                    haptic.selection();
+                    void handleCopyRescueInvite(url);
+                  }}
+                />
+              ) : (
+                <div className={styles.scrollBody}>
+                  {isRescueActive && rescueDefaults && (
+                    <CreateClubRescuePresetStrip
+                      styles={styles}
+                      rescueDefaults={rescueDefaults}
+                      isWarmupPreset={isWarmupPreset}
+                      disabled={isCreating || isOptimizingLogo || receiptStatus === 'error'}
+                      isCreating={isCreating}
+                      onInstantLaunch={handleInstantRescueLaunch}
+                    />
+                  )}
 
-                <section
-                  className={styles.welcomeSummary}
-                  aria-labelledby="new-club-welcome-title"
-                  style={revealStyle(3)}
-                >
-                  <span
-                    id="new-club-welcome-title"
-                    className={`sc-label sc-ink--blue ${styles.sectionLabel}`}
-                  >
-                    First-Club Opening Package
-                  </span>
-                  <p className={`sc-copy ${styles.copy}`}>
-                    Eligible First-Time Owners Get Preloaded Cash Games, A Daily Tournament, A
-                    Funded Jackpot And Spin Boards. Diamond Spins Still Require The Owner To Read
-                    And Accept The Wallet Agreement.
+                  <p className={`sc-copy sc-copy--center ${styles.copy}`}>
+                    Your Club Starts With Ready-Made Defaults. Create It, Send Your Link, And Invite
+                    Friends.
                   </p>
-                </section>
 
-                <p id="new-club-default-name" className={`sc-copy ${styles.copy}`}>
-                  Your Default Name Is {titleCase(defaultName)}. Rename It Under Customize Club.
-                </p>
-                <button
-                  type="button"
-                  className={`${styles.word} sc-ink--blue`}
-                  aria-expanded={customizing}
-                  aria-controls="new-club-customization"
-                  onClick={() => setCustomizing((open) => !open)}
-                >
-                  {customizing ? 'Hide Customization' : 'Customize Club (Optional)'}
-                </button>
-                <div id="new-club-customization" hidden={!customizing}>
-                  {/* ── The name, in a groove cut into the glass ─────────────── */}
-                  <div className={styles.field} style={revealStyle(0)}>
-                    <label className="sc-label sc-ink--blue" htmlFor="new-club-name">
-                      Club Name
-                    </label>
-                    <input
-                      id="new-club-name"
-                      type="text"
-                      className={styles.input}
-                      placeholder="Name Your Club"
-                      aria-describedby="new-club-default-name"
-                      value={clubName}
-                      onChange={(e) => setClubName(e.target.value)}
-                      maxLength={30}
-                      autoComplete="off"
-                    />
-                  </div>
-
-                  <div className={styles.field} style={revealStyle(1)}>
-                    <label className="sc-label sc-ink--blue" htmlFor="new-club-description">
-                      Description (Optional)
-                    </label>
-                    <textarea
-                      id="new-club-description"
-                      className={styles.textarea}
-                      value={description}
-                      onChange={(event) => setDescription(event.target.value)}
-                      maxLength={180}
-                      placeholder="What Kind Of Room Are You Building?"
-                    />
-                  </div>
-
-                  {/* ── The crest vault: rows on the glass, never a grid of tiles ── */}
-                  <div className={styles.section} style={revealStyle(2)}>
-                    <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                      Club Crest Vault
+                  <section
+                    className={styles.welcomeSummary}
+                    aria-labelledby="new-club-welcome-title"
+                    style={revealStyle(3)}
+                  >
+                    <span
+                      id="new-club-welcome-title"
+                      className={`sc-label sc-ink--blue ${styles.sectionLabel}`}
+                    >
+                      First-Club Opening Package
                     </span>
                     <p className={`sc-copy ${styles.copy}`}>
-                      Select One Of Ten Club Arena Crests Now. The Club Owner Can Replace It With A
-                      Custom Logo At Any Time.
+                      Eligible First-Time Owners Get Preloaded Cash Games, A Daily Tournament, A
+                      Funded Jackpot And Spin Boards. Diamond Spins Still Require The Owner To Read
+                      And Accept The Wallet Agreement.
                     </p>
+                  </section>
 
-                    <div
-                      className={styles.crestList}
-                      role="radiogroup"
-                      aria-label="Default Club Logos"
-                    >
-                      {DEFAULT_CLUB_LOGOS.map((logo) => {
-                        const selected = selectedPresetId === logo.id;
-                        return (
-                          <button
-                            key={logo.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            aria-label={logo.name}
-                            className={styles.crestRow}
-                            onClick={() => handlePresetSelect(logo)}
-                          >
-                            <img
-                              src={defaultLogoUrl(logo.file)}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              className={styles.crestArt}
-                            />
-                            <span
-                              className={`${styles.crestName} ${
-                                selected ? 'sc-ink--silver' : 'sc-ink--muted'
-                              }`}
-                            >
-                              {logo.name}
-                            </span>
-                            <span
-                              className={`sc-label ${styles.crestState} ${
-                                selected ? 'sc-ink--green' : 'sc-ink--muted'
-                              }`}
-                            >
-                              {selected ? 'Selected' : 'Choose'}
-                            </span>
-                          </button>
-                        );
-                      })}
+                  <p id="new-club-default-name" className={`sc-copy ${styles.copy}`}>
+                    Your Default Name Is {titleCase(defaultName)}. Rename It Under Customize Club.
+                  </p>
+                  <button
+                    type="button"
+                    className={`${styles.word} sc-ink--blue`}
+                    aria-expanded={customizing}
+                    aria-controls="new-club-customization"
+                    onClick={() => setCustomizing((open) => !open)}
+                  >
+                    {customizing ? 'Hide Customization' : 'Customize Club (Optional)'}
+                  </button>
+                  <div id="new-club-customization" hidden={!customizing}>
+                    {/* ── The name, in a groove cut into the glass ─────────────── */}
+                    <div className={styles.field} style={revealStyle(0)}>
+                      <label className="sc-label sc-ink--blue" htmlFor="new-club-name">
+                        Club Name
+                      </label>
+                      <input
+                        id="new-club-name"
+                        type="text"
+                        className={styles.input}
+                        placeholder="Name Your Club"
+                        aria-describedby="new-club-default-name"
+                        value={clubName}
+                        onChange={(e) => {
+                          manuallyEditedNameRef.current = true;
+                          setClubName(e.target.value);
+                        }}
+                        maxLength={30}
+                        autoComplete="off"
+                      />
                     </div>
 
-                    {!selectedPresetId && (
-                      <img
-                        src={logoPreview}
-                        alt="Custom Club Logo Preview"
-                        className={styles.customLogoPreview}
+                    <div className={styles.field} style={revealStyle(1)}>
+                      <label className="sc-label sc-ink--blue" htmlFor="new-club-description">
+                        Description (Optional)
+                      </label>
+                      <textarea
+                        id="new-club-description"
+                        className={styles.textarea}
+                        value={description}
+                        onChange={(event) => {
+                          manuallyEditedDescriptionRef.current = true;
+                          setDescription(event.target.value);
+                        }}
+                        maxLength={180}
+                        placeholder="What Kind Of Room Are You Building?"
                       />
-                    )}
-                    {logoError && (
-                      <p role="alert" className={`sc-copy sc-ink--red ${styles.copy}`}>
-                        {titleCase(logoError)}
+                    </div>
+
+                    {/* ── The crest vault: rows on the glass, never a grid of tiles ── */}
+                    <div className={styles.section} style={revealStyle(2)}>
+                      <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
+                        Club Crest Vault
+                      </span>
+                      <p className={`sc-copy ${styles.copy}`}>
+                        Select One Of Ten Club Arena Crests Now. The Club Owner Can Replace It With
+                        A Custom Logo At Any Time.
                       </p>
-                    )}
-                    <button
-                      type="button"
-                      className={`${styles.word} ${isOptimizingLogo ? 'sc-ink--muted' : 'sc-ink--blue'}`}
-                      disabled={isOptimizingLogo}
-                      onClick={() => {
-                        haptic.medium();
-                        fileInputRef.current?.click();
-                      }}
-                    >
-                      {isOptimizingLogo ? 'Optimizing Logo' : 'Upload A Custom Logo'}
-                    </button>
-                    <span className={`sc-label sc-ink--muted ${styles.hint}`}>
-                      {selectedPresetId
-                        ? 'PNG, JPG Or WEBP, 5MB Maximum'
-                        : 'Custom Logo Selected, PNG, JPG Or WEBP, 5MB Maximum'}
-                    </span>
 
-                    {/* Hidden file input */}
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className={styles.hiddenInput}
-                      onChange={handleFileSelect}
-                    />
-                  </div>
+                      <div
+                        className={styles.crestList}
+                        role="radiogroup"
+                        aria-label="Default Club Logos"
+                      >
+                        {DEFAULT_CLUB_LOGOS.map((logo) => {
+                          const selected = selectedPresetId === logo.id;
+                          return (
+                            <button
+                              key={logo.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              aria-label={logo.name}
+                              className={styles.crestRow}
+                              onClick={() => handlePresetSelect(logo)}
+                            >
+                              <img
+                                src={defaultLogoUrl(logo.file)}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                className={styles.crestArt}
+                              />
+                              <span
+                                className={`${styles.crestName} ${
+                                  selected ? 'sc-ink--silver' : 'sc-ink--muted'
+                                }`}
+                              >
+                                {logo.name}
+                              </span>
+                              <span
+                                className={`sc-label ${styles.crestState} ${
+                                  selected ? 'sc-ink--green' : 'sc-ink--muted'
+                                }`}
+                              >
+                                {selected ? 'Selected' : 'Choose'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                  {/* ── Launch Settings: switches that read On or Off. The word is
+                      {!selectedPresetId && (
+                        <img
+                          src={logoPreview}
+                          alt="Custom Club Logo Preview"
+                          className={styles.customLogoPreview}
+                        />
+                      )}
+                      {logoError && (
+                        <p role="alert" className={`sc-copy sc-ink--red ${styles.copy}`}>
+                          {titleCase(logoError)}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        className={`${styles.word} ${isOptimizingLogo ? 'sc-ink--muted' : 'sc-ink--blue'}`}
+                        disabled={isOptimizingLogo}
+                        onClick={() => {
+                          haptic.medium();
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        {isOptimizingLogo ? 'Optimizing Logo' : 'Upload A Custom Logo'}
+                      </button>
+                      <span className={`sc-label sc-ink--muted ${styles.hint}`}>
+                        {selectedPresetId
+                          ? 'PNG, JPG Or WEBP, 5MB Maximum'
+                          : 'Custom Logo Selected, PNG, JPG Or WEBP, 5MB Maximum'}
+                      </span>
+
+                      {/* Hidden file input */}
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className={styles.hiddenInput}
+                        onChange={handleFileSelect}
+                      />
+                    </div>
+
+                    {/* ── Launch Settings: switches that read On or Off. The word is
                    what the eye reads; aria-checked is what a screen reader
                    announces, so the word is hidden from it. ─────────────── */}
-                  <div className={styles.section} style={revealStyle(3)}>
-                    <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                      Launch Settings
-                    </span>
-                    <div className={styles.toggleList}>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isPublic}
-                        aria-describedby="discoverable-help"
-                        className={styles.toggleRow}
-                        onClick={() => {
-                          haptic.selection();
-                          setIsPublic((on) => !on);
-                        }}
-                      >
-                        <span className={`${styles.toggleName} sc-ink--silver`}>
-                          Discoverable In Club Arena
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className={`sc-label ${styles.toggleState} ${
-                            isPublic ? 'sc-ink--green' : 'sc-ink--muted'
-                          }`}
+                    <div className={styles.section} style={revealStyle(3)}>
+                      <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
+                        Launch Settings
+                      </span>
+                      <div className={styles.toggleList}>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isPublic}
+                          aria-describedby="discoverable-help"
+                          className={styles.toggleRow}
+                          onClick={() => {
+                            haptic.selection();
+                            setIsPublic((on) => !on);
+                          }}
                         >
-                          {isPublic ? 'On' : 'Off'}
-                        </span>
-                      </button>
-                      <p id="discoverable-help" className={styles.toggleHelp}>
-                        On Lets Players Find The Club In Club Arena. Off Keeps Entry Invite-Only.
-                      </p>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={requiresApproval}
-                        aria-describedby="approval-help"
-                        className={styles.toggleRow}
-                        onClick={() => {
-                          haptic.selection();
-                          setRequiresApproval((on) => !on);
-                        }}
-                      >
-                        <span className={`${styles.toggleName} sc-ink--silver`}>
-                          Review Join Requests
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className={`sc-label ${styles.toggleState} ${
-                            requiresApproval ? 'sc-ink--green' : 'sc-ink--muted'
-                          }`}
+                          <span className={`${styles.toggleName} sc-ink--silver`}>
+                            Discoverable In Club Arena
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={`sc-label ${styles.toggleState} ${
+                              isPublic ? 'sc-ink--green' : 'sc-ink--muted'
+                            }`}
+                          >
+                            {isPublic ? 'On' : 'Off'}
+                          </span>
+                        </button>
+                        <p id="discoverable-help" className={styles.toggleHelp}>
+                          On Lets Players Find The Club In Club Arena. Off Keeps Entry Invite-Only.
+                        </p>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={requiresApproval}
+                          aria-describedby="approval-help"
+                          className={styles.toggleRow}
+                          onClick={() => {
+                            haptic.selection();
+                            setRequiresApproval((on) => !on);
+                          }}
                         >
-                          {requiresApproval ? 'On' : 'Off'}
-                        </span>
-                      </button>
-                      <p id="approval-help" className={styles.toggleHelp}>
-                        On Sends New Requests To The Owner For Review Before A Player Can Join.
-                      </p>
+                          <span className={`${styles.toggleName} sc-ink--silver`}>
+                            Review Join Requests
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={`sc-label ${styles.toggleState} ${
+                              requiresApproval ? 'sc-ink--green' : 'sc-ink--muted'
+                            }`}
+                          >
+                            {requiresApproval ? 'On' : 'Off'}
+                          </span>
+                        </button>
+                        <p id="approval-help" className={styles.toggleHelp}>
+                          On Sends New Requests To The Owner For Review Before A Player Can Join.
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* ── The terms: a checkbox to assistive technology AND to the eye.
+                  {/* ── The terms: a checkbox to assistive technology AND to the eye.
                    The master paints no tick box, so the kit cuts one into the
                    glass (sc-check, SpadeConsole.css). Dan 2026-09-15: "there
                    needs to be an area for the box check to the I Agree part." */}
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={hasAgreed}
-                  className={`${styles.terms} sc-check ${
-                    hasAgreed ? 'sc-check--on sc-ink--green' : 'sc-ink--muted'
-                  }`}
-                  style={revealStyle(4)}
-                  onClick={() => {
-                    haptic.selection();
-                    setHasAgreed((agreed) => !agreed);
-                  }}
-                >
-                  <span className="sc-check__box" aria-hidden="true" />
-                  <span>I Confirm I Can Manage This Club And Accept The Club Arena Terms.</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={hasAgreed}
+                    className={`${styles.terms} sc-check ${
+                      hasAgreed ? 'sc-check--on sc-ink--green' : 'sc-ink--muted'
+                    }`}
+                    style={revealStyle(4)}
+                    onClick={() => {
+                      haptic.selection();
+                      setHasAgreed((agreed) => !agreed);
+                    }}
+                  >
+                    <span className="sc-check__box" aria-hidden="true" />
+                    <span>I Confirm I Can Manage This Club And Accept The Club Arena Terms.</span>
+                  </button>
+                </div>
+              )}
             </SpadeConsole>
           </div>
 

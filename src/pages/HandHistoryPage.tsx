@@ -24,6 +24,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { APP_BASE_URL } from '../lib/appBase';
+import { ReplayCover } from '../components/member-rewards/WornRewards';
 import { useRewardAppearance } from '../components/member-rewards/useRewardAppearance';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -1492,6 +1493,7 @@ export default function HandHistoryPage() {
 
                   {expanded && (
                     <div className="hand-card__detail" data-reward-layout={rewardLook.layout}>
+                      <ReplayCover item={rewardLook.cover} />
                       {rewardLook.layout === 'arena-board' && (
                         <section className="hand-reward-board">
                           <h3>Board Reader</h3>

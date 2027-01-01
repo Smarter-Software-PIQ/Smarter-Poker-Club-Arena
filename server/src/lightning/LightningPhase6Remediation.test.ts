@@ -162,8 +162,16 @@ describe('1. a Lightning bad beat pays the jackpot exactly as a physical table',
     });
     expect(detectLightningJackpot(boat as any).verdict).not.toBe('main');
     expect(detectLightningJackpot(qualifyingHand({ bbjPercent: 0 }) as any).verdict).toBe('none');
+    expect(
+      detectLightningJackpot(qualifyingHand({ clubBbjRakeEnabled: false }) as any).verdict
+    ).toBe('none');
     const payMain = vi.fn();
     await settleLightningJackpot(qualifyingHand({ asset: 'diamonds' }) as any, {
+      emit: () => undefined,
+      logger: quiet,
+      payMain: payMain as any,
+    });
+    await settleLightningJackpot(qualifyingHand({ clubBbjRakeEnabled: false }) as any, {
       emit: () => undefined,
       logger: quiet,
       payMain: payMain as any,

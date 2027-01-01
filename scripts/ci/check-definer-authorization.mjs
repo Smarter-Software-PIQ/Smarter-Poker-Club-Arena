@@ -49,6 +49,12 @@
  *     SECURITY DEFINER  and  it writes  and  ANON can execute it
  *         -> FAIL, whatever the body consults, and with no allowlist
  *
+ *   RULE 6, the borrowed identity rule (2026-12-31, see borrowedIdentityReaders):
+ *     SECURITY DEFINER  and  a browser role can execute it
+ *     and  a parameter names WHO IS ASKING (p_actor, p_caller, p_viewer, ...)
+ *     and  the body never consults auth.uid() / auth.role() / auth.jwt()
+ *         -> FAIL, whether or not it writes, with no allowlist
+ *
  * Rule 2 exists because rule 1 only ever looked at WRITERS, and in one
  * afternoon three read-only SECURITY DEFINER functions arrived anon-executable
  * and it cleared every one of them. One returned the schema's table and index
@@ -639,6 +645,37 @@ export function anonExecutableWriters(sql, grantSql = sql, priorDeclared = new S
   return out;
 }
 
+/**
+ * --- THE SIXTH RULE: A READER THAT BELIEVES WHO YOU SAY YOU ARE (2026-12-31) --
+ *
+ * fn_notice_cashout_card(p_actor, p_cashout) answers with one cashout as p_actor may
+ * see it: the player, the amount, the notes, the promo record. Its callers are server
+ * functions that pass auth.uid(), and three migrations closed it to browsers. The
+ * fourth (20261230164000) replaced the body and granted it to `authenticated`, so
+ * anybody signed in could name an owner as the actor and read a cashout. It only
+ * reads, and not for anon, so none of the rules above judged it; the live check
+ * found it that evening and stayed red.
+ *
+ * On December 31 it was the only function in production of this shape, so there is
+ * no allowlist. A parameter may still name the person ASKED ABOUT (p_user_id,
+ * p_player): that is an ordinary question. This is about the person asking.
+ */
+export function borrowedIdentityReaders(sql, grantSql = sql) {
+  const clean = stripComments(sql);
+  const grants = grantSql === sql ? clean : stripComments(grantSql);
+  return declaredFunctions(clean)
+    .filter(
+      (fn) =>
+        /SECURITY\s+DEFINER/i.test(fn.header) &&
+        /[(,]\s*"?p_(?:actor|caller|viewer|requester|operator)(?:_user)?(?:_id)?"?\s+uuid\b/i.test(
+          fn.header
+        ) &&
+        !/auth\.(?:uid|role|jwt)\s*\(/i.test(fn.body) &&
+        browserReachable(grants, fn.name)
+    )
+    .map((fn) => fn.name);
+}
+
 /** Lower-cased names of every function a migration OUTSIDE `branchFiles`
  *  declares. A plain scan, comments included: a name that only appears in a
  *  comment is read as existing, the lenient direction, which the live audit
@@ -871,6 +908,7 @@ function main() {
   const cloneOffenders = [];
   const rosterOffenders = [];
   const anonWriterOffenders = [];
+  const borrowedOffenders = [];
   let inspected = 0;
 
   // Every migration this branch touches, concatenated, so a REVOKE in one file
@@ -896,6 +934,10 @@ function main() {
     // Rule 5 is judged on its own and reported first: no allowlist reaches it.
     for (const name of anonExecutableWriters(sql, branchSql, priorDeclared)) {
       anonWriterOffenders.push({ name, file });
+    }
+    // Rule 6 reaches a browser grant whatever else is true of the function.
+    for (const name of borrowedIdentityReaders(sql, branchSql)) {
+      borrowedOffenders.push({ name, file });
     }
     // A writer already reported above is not reported twice: the writer verdict
     // is the more specific one and its guidance is the one worth reading.
@@ -933,6 +975,7 @@ function main() {
   const droppedInBranch = droppedFunctions(branchSql);
   if (droppedInBranch.size > 0) {
     for (const arr of [
+      borrowedOffenders,
       anonWriterOffenders,
       offenders,
       anonOffenders,
@@ -984,6 +1027,34 @@ function main() {
     console.error(
       '  Worked example: supabase/migrations/20261126054024_a_shared_hand_link_reads_without_writing.sql'
     );
+    console.error('');
+    process.exit(1);
+  }
+
+  if (borrowedOffenders.length > 0) {
+    console.error('');
+    console.error(
+      '[check-definer-authorization] BLOCKED -- it believes who the caller says it is.'
+    );
+    console.error('');
+    for (const o of borrowedOffenders) {
+      console.error(`  ${o.name}`);
+      console.error(`    declared in ${o.file}`);
+      console.error(
+        '    SECURITY DEFINER, a browser role can execute it, a parameter names who is'
+      );
+      console.error('    asking, and the body never consults auth.uid(). Any account can pass');
+      console.error("    somebody else's id and be answered as them.");
+      console.error('');
+    }
+    console.error('  Server functions pass the caller along to it? Close it to browsers:');
+    console.error('');
+    console.error(
+      '       REVOKE ALL ON FUNCTION public.<name>(<types>) FROM PUBLIC, anon, authenticated;'
+    );
+    console.error('       GRANT EXECUTE ON FUNCTION public.<name>(<types>) TO service_role;');
+    console.error('');
+    console.error('  A browser calls it? Take the caller from auth.uid(), not from a parameter.');
     console.error('');
     process.exit(1);
   }

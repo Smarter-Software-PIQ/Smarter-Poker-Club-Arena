@@ -35,6 +35,7 @@
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby .details-header {
   --event-label-size: clamp(1rem, 3.6vw, 1.125rem);
   padding: 4px 6px 6px;
+  min-height: 52px;
   border-bottom: 1px solid #253e57;
 }
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
@@ -73,6 +74,8 @@
     sans-serif;
 }
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby > .details-close {
+  top: 4px;
+  right: 6px;
   box-sizing: border-box;
   min-height: 44px;
   min-width: 44px;
@@ -657,8 +660,14 @@
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby .details-footer {
   margin: 0;
   padding: 6px;
-  gap: 4px;
-  border-top: 1px solid #253e57;
+  gap: 6px;
+  min-height: 0;
+  align-items: center;
+  border: 0;
+  border-image: none;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
 }
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-footer
@@ -927,4 +936,46 @@
   tr {
   /* The row carries the ledger glass so it reads as one record, not four cells. */
   background: linear-gradient(108deg, #13253a, #060e18 72%);
+}
+
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  > .details-header
+  > .tournament-name {
+  box-sizing: border-box;
+  max-width: calc(100% - 50px);
+  margin-right: 50px;
+  align-self: flex-start;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby .rk-stats .tl-stat {
+  container-type: inline-size;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-stats
+  .tl-stat__value {
+  font-size: clamp(14px, 26cqi, 28px);
+  white-space: nowrap;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-footer
+  > .btn-share,
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-footer
+  > [aria-label='Export Tournament Graphic'] {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 4px;
+  border: 2px solid #a3b2be;
+  border-radius: 0;
+  background: var(--arena-tile);
+  color: white;
+}
+
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  > .tl-panel {
+  border: 0;
+  outline: none;
+  background: none;
 }

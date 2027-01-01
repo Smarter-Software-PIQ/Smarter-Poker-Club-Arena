@@ -19,6 +19,10 @@
 // was never ordered by the owner and is removed. The body section above is the
 // whole check. tests/agents-merge-their-own-work.law.test.ts keeps it that way.
 //
+// A FILE FIVE REPOSITORIES SHARE (2026-12-31) is asked about here too, because this is
+// where a pull request's list of paths is already judged, early and in the required job:
+// shared-files-match.mjs. Its answer is separate from the review's and both are printed.
+//
 // Exit codes (CLAUDE.md 10.86): 0 pass or not applicable, 1 review missing,
 // 2 could not tell (no CODEOWNERS, no diff, no body).
 //
@@ -38,6 +42,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkSharedFiles } from './shared-files-match.mjs';
 
 export const MIN_REVIEW_CHARS = 40;
 
@@ -111,7 +116,10 @@ const PLACEHOLDER =
 
 export function reviewIsFilled(text) {
   if (text == null)
-    return { ok: false, why: 'the pull request body has no "Security review:" section' };
+    return {
+      ok: false,
+      why: 'neither the pull request body nor a commit has a "Security review:" section',
+    };
   const compact = text.replace(/[\s*_`>-]+/g, ' ').trim();
   if (!compact || PLACEHOLDER.test(compact)) {
     return { ok: false, why: 'the "Security review:" section is empty or a placeholder' };
@@ -126,12 +134,21 @@ export function reviewIsFilled(text) {
   return { ok: true };
 }
 
-export function evaluate({ files, body, codeowners }) {
+/**
+ * The review may stand in the pull request's body or in any of its commits
+ * (2026-12-26). A pull request the machine opens takes its body from the first
+ * commits; a later commit that carried its own review was still refused, 16 of
+ * 36 failures of this job in two days, for words that were already written.
+ */
+export function evaluate({ files, body, commits = [], codeowners }) {
   const patterns = parseCodeowners(codeowners);
   if (!patterns.length) return { verdict: 'unknown', why: 'CODEOWNERS lists no sensitive paths' };
   const hits = sensitiveTouches(files, patterns);
   if (!hits.length) return { verdict: 'pass', hits, why: 'no sensitive path touched' };
-  const r = reviewIsFilled(securityReviewText(body));
+  const inBody = reviewIsFilled(securityReviewText(body));
+  const r = commits.some((text) => reviewIsFilled(securityReviewText(text)).ok)
+    ? { ok: true }
+    : inBody;
   return r.ok
     ? { verdict: 'pass', hits, why: 'security review present' }
     : { verdict: 'fail', hits, why: r.why };
@@ -206,6 +223,14 @@ function changedFiles(base, head) {
   return [...files];
 }
 
+/** The messages of the commits the pull request adds. */
+function commitMessages(base, head) {
+  return execFileSync('git', ['log', '--no-merges', '--format=%B%x00', `${base}..${head}`], {
+    encoding: 'utf8',
+    maxBuffer: 1 << 26,
+  }).split('\0');
+}
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const args = process.argv.slice(2);
@@ -228,6 +253,7 @@ if (isMain) {
   }
   let files;
   let body;
+  let commits = [];
   try {
     if (local) {
       files = readFileSync(opt('--files'), 'utf8')
@@ -235,6 +261,7 @@ if (isMain) {
         .map((s) => s.trim())
         .filter(Boolean);
       body = opt('--body') ? readFileSync(opt('--body'), 'utf8') : '';
+      if (opt('--commits')) commits = [readFileSync(opt('--commits'), 'utf8')];
     } else {
       const ctx = pullRequestContext();
       const { base: PR_BASE_SHA, head: PR_HEAD_SHA } = ctx;
@@ -245,6 +272,7 @@ if (isMain) {
         process.exit(2);
       }
       files = changedFiles(PR_BASE_SHA, PR_HEAD_SHA);
+      commits = commitMessages(PR_BASE_SHA, PR_HEAD_SHA);
       const b = await readBody(ctx);
       if (!b) {
         console.error('UNKNOWN: could not read the pull request body');
@@ -258,7 +286,7 @@ if (isMain) {
     process.exit(2);
   }
   const codeowners = readFileSync(codeownersPath, 'utf8');
-  const r = evaluate({ files, body, codeowners });
+  const r = evaluate({ files, body, commits, codeowners });
   if (r.verdict === 'unknown') {
     console.error(`UNKNOWN: ${r.why}`);
     process.exit(2);
@@ -270,13 +298,15 @@ if (isMain) {
   if (failures.includes('body')) {
     console.error(
       `::error::sensitive-paths-reviewed: ${r.why}.\n` +
-        'This pull request touches the sensitive paths listed above. Add to its body:\n\n' +
+        'This pull request touches the sensitive paths listed above. Add to its body, or to a commit message:\n\n' +
         '## Security review:\n' +
         'What you checked: who can call the changed code, what it can move or expose, which grants,\n' +
         'policies or guards apply, and which test proves the refusal.\n\n' +
         'Then re-run this job (editing the body is enough; it re-reads it).'
     );
   }
+  const shared = await checkSharedFiles(files);
   if (failures.length) process.exit(1);
   console.log(`sensitive-paths-reviewed: ${r.why} (${(r.hits || []).length} sensitive file(s))`);
+  process.exitCode = shared;
 }

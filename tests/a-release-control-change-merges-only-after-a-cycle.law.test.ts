@@ -160,10 +160,10 @@ describe('a release-control change merges only after a cycle', () => {
     const mig = {
       path: 'supabase/migrations/20261126000000_x.sql',
       changeType: 'ADDED',
-      sql: 'BEGIN;\nCOMMIT;\n',
+      sql: 'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n',
     };
     expect(verdict('2026-11-26T18:40:00Z', [file(STAGE), mig]).description).toMatch(
-      /^Migrations merge/
+      /^Engine DB change \(table_seats\) merges/
     );
   });
 });
@@ -173,7 +173,12 @@ describe('which files are release controls has one source', () => {
     for (const name of CONTROL_LIST_NAMES) expect(Array.isArray(LISTS[name]), name).toBe(true);
     expect(LISTS.CONTROL_INPUTS).toContain(STAGE);
     expect(LISTS.CONTROL_INPUTS).toContain('server/scripts');
-    expect(LISTS.NON_RELEASE_SERVER_SCRIPT_PREFIXES).toContain('server/scripts/oop-reraise-range/');
+    expect(LISTS.RELEASE_SERVER_SCRIPTS).toContain('server/scripts/engine-release-transaction.sh');
+    expect(LISTS.RELEASE_SERVER_SCRIPTS).not.toContain('server/scripts/plo6-equity-scale.ts');
+    // An unreached script is not a control: editing it never holds a pull request.
+    expect(isReleaseControlPath('server/scripts/plo6-equity-scale.ts', LISTS)).toBe(false);
+    expect(isReleaseControlPath('server/scripts/brand-new-unknown-script.ts', LISTS)).toBe(false);
+    expect(isReleaseControlPath('server/scripts/engine-release-seal.py', LISTS)).toBe(true);
     expect(controlLists()).toEqual(LISTS);
     const source = read('scripts/ci/release-control-paths.mjs');
     // The module names no projected script or exclusion of its own beyond the fallback.
@@ -194,7 +199,7 @@ describe('which files are release controls has one source', () => {
 import json, runpy, sys
 m = runpy.run_path('scripts/ci/read-engine-prequalification.py')
 inputs = m['CONTROL_INPUTS']
-pure, non = m['_is_pure_test_control_path'], m['_is_non_release_server_script_path']
+pure, non = m['_is_pure_test_control_path'], m['_is_server_script_outside_release']
 out = []
 for path in sys.stdin.read().split('\\0'):
     if not path:
@@ -221,6 +226,13 @@ print(json.dumps(sorted(out)))
     expect(() => parseControlLists('CONTROL_INPUTS = [\n    "a",\n]\n')).toThrow(/not found/);
     const broken = PYTHON.replace('"server/scripts",', 'os.path.join("server", "scripts"),');
     expect(() => parseControlLists(broken)).toThrow(/plain strings/);
+    // An empty allow-list would declassify all of server/scripts: refused, so the fallback holds.
+    const emptied = PYTHON.replace(
+      /^RELEASE_SERVER_SCRIPTS = \(\n[\s\S]*?\n\)$/m,
+      'RELEASE_SERVER_SCRIPTS = (\n    # none\n)'
+    );
+    expect(emptied).not.toEqual(PYTHON);
+    expect(() => parseControlLists(emptied)).toThrow(/RELEASE_SERVER_SCRIPTS is empty/);
     const fallback = controlLists(() => {
       throw new Error('unreadable');
     });

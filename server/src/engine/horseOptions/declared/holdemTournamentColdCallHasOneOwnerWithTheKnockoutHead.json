@@ -1,0 +1,134 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-26 PLO lead-27 worker coldcall30: successor of holdemTournamentColdCallPricesThePlayersBehind (#14025, graded NOT MET 2026-12-24 on B11, a reading fault, and 2026-12-26 on B8 determinism, 9 decisions: real). Cause: the first call of a lone first-in all in had two priced owners chosen by the first-caller table's seeded draw: the chip price with the players behind was asked only where the table drew the call, and holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (ON since 2026-12-24) turned the table's drawn fold into a call nobody priced with the players behind. Measured on seen hands of Dec 23 and Dec 25 before any code (lane coldcall29, rule hashed before any value): where both prices apply (838 decisions, 696 hands) the knockout call loses 1.272 +/- 0.537 bb with heads counted (n 181), so the chip price owns. Default off (read === true). Where on: the predecessor's price, table, constants and three conditions unchanged, asked of the first call whoever made it, the first-caller table or a bounty-head chart price (holdemExactHeadChartCall and its three predecessors' chart calls, one hand-off coldCallOwnsTheHeadChartCall); where the call loses, the fold. One answer per state, whatever the table drew. It adds no call and no wager, reads no identity and draws nothing; the hand-off to the prize price (owned) is unchanged. Not graded yet (bars lane coldcall29/BARS.md, hashed before this code).",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_cold_call_one_owner_priced_seen",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead)",
+        "note": "default-off holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead: a first call of a lone first-in all in with somebody still to act (the first-caller table's, or the call a bounty-head chart price made of that table's fold) was priced with the players behind; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_cold_call_one_owner_unpriced_seen",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead)",
+        "note": "the call was on the node but the head there to win could not be read: the call stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_cold_call_one_owner_fold",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead)",
+        "note": "the call the first-caller table made lost to folding by more than the error of what was read, and still did with the answers behind a quarter rarer: it became the fold; every decision changed at the table's call carries it",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_cold_call_one_owner_head_call_fold",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead)",
+        "note": "the hand-off: the call a bounty-head chart price would have made of the table's fold lost with the players behind by the same three conditions: the table's fold stood; every decision changed at the head price's call carries it",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_cold_call_one_owner_fold",
+      "holdem_tournament_cold_call_one_owner_head_call_fold"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentColdCallHasOneOwnerWithTheKnockoutHead.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_cold_call_has_one_owner_with_the_knockout_head_9bb",
+      "seats": 6,
+      "stackBB": 9,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 120,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead": true
+      },
+      "b": {}
+    }
+  ]
+}

@@ -157,6 +157,7 @@ const CASHOUT_DEFINITIVE_23514: Readonly<Record<string, string>> = {
   cashier_max_cashout_exceeded: 'Amount Exceeds This Club Maximum Cash Out Per Request.',
   cashier_daily_cashout_cap_exceeded: 'Amount Exceeds This Club 24-Hour Cash Out Limit.',
   cashier_promo_account_age_min: 'Promo Players Can Cash Out 14 Days After Signup.',
+  cashier_promo_rake_unpaid: 'Pay The Fees On Your Free Chips Before You Cash Out.',
   cashier_promo_only_max_cap: `Amount Exceeds The ${PROMO_CASHOUT_LIMIT_TIMES}x Promo Limit.`,
   cashier_wallet_balance_unverified: 'Not Enough Chips For That Cashout.',
   cashier_pending_request_exists: 'You Already Have A Pending Cashout.',
@@ -239,6 +240,18 @@ function definitiveCashoutRefusal(
       day
         ? `Promo Players Can Cash Out 14 Days After Signup. You Can Request From ${day}.`
         : CASHOUT_DEFINITIVE_23514.cashier_promo_account_age_min,
+      code,
+      token,
+      context
+    );
+  }
+  if (code === '23514' && token === 'cashier_promo_rake_unpaid') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const fees = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
+    return new CashoutRefusedError(
+      fees
+        ? `Pay ${formatWalletChips(fees)} More In Fees On Your Free Chips Before You Cash Out.`
+        : CASHOUT_DEFINITIVE_23514.cashier_promo_rake_unpaid,
       code,
       token,
       context
@@ -769,6 +782,24 @@ export type CashoutStatus =
   | 'rejected'
   | 'expired';
 
+export interface CashoutPromoStateSnapshot {
+  captured_at?: string;
+  requested_amount?: number;
+  wallet_balance?: number;
+  cashable_now?: number;
+  own_cashable_now?: number;
+  promo_locked?: number;
+  open_promo_chips?: number;
+  restricted_promo_profits?: number;
+  net_deposits?: number;
+  fees_required?: number;
+  fees_paid?: number;
+  fees_remaining?: number;
+  recent_unrestricted_diamond_spin_wins?: number;
+  is_promo_only?: boolean;
+  routes_to?: 'agent_immediate' | 'owner_15th';
+}
+
 export interface CashoutRequest {
   id: string;
   clubId: string;
@@ -787,6 +818,7 @@ export interface CashoutRequest {
   /** Promo-funded request: the owner decides it, on the promo payout date. */
   isPromoOnly?: boolean;
   payoutOpensAt?: string | null;
+  promoStateSnapshot?: CashoutPromoStateSnapshot | null;
   noticeId?: string;
   approvalDestination?: 'club_bank' | 'agent_wallet';
   createdAt: string;
@@ -863,6 +895,9 @@ function readCashoutRow(value: unknown): CashoutRequest {
     canEscalate: value.can_escalate === true,
     isPromoOnly: value.is_promo_only === true,
     payoutOpensAt: parsePayoutOpensAt(value.payout_opens_at),
+    promoStateSnapshot: objectValue(value.promo_state_snapshot)
+      ? (value.promo_state_snapshot as CashoutPromoStateSnapshot)
+      : null,
     noticeId: typeof value.notice_id === 'string' ? value.notice_id : undefined,
     approvalDestination: value.approval_destination === 'club_bank' ? 'club_bank' : 'agent_wallet',
     playerName:

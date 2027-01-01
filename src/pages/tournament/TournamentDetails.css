@@ -99,6 +99,13 @@
   height: calc(var(--details-h, 100dvh) - var(--ca-bottom-chrome-h, 0px));
 }
 
+/* Before the measured panel mounts, let the route size its status to
+   content. A full viewport below the header creates an empty scroll range. */
+#main-content > .tournament-details:is(.loading, .error) {
+  height: auto;
+  max-height: none;
+}
+
 .tournament-details.loading,
 .tournament-details.error {
   justify-content: center;

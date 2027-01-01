@@ -91,17 +91,26 @@ if (scenario === 'receipt_publication') {
 }
 // A real timer may wake before its requested wall-clock deadline. Exercise
 // that boundary deterministically while retaining the actual inspector/target.
+// The first wakeup of each request timer is forced onto the next turn so the
+// slice is still unspent even when the runner is late. Rechecks keep the
+// remaining wall-clock delay: shortening those by 10ms raced a loaded
+// scheduler, and a 10ms early window was itself smaller than that delay
+// (publish of #14694, shard 13, 2026-12-27: progress missing / recheck unseen).
 const originalSetTimeout = globalThis.setTimeout;
 let earlyRequestTimerCallbacks = 0;
 if (scenario === 'early_timeout') {
+  const firstWake = new WeakSet();
   globalThis.setTimeout = (callback, ms, ...args) => {
     if (typeof callback === 'function' && callback.toString().includes('request_timeout')) {
+      const first = !firstWake.has(callback);
+      if (first) firstWake.add(callback);
       return originalSetTimeout(
         () => {
           earlyRequestTimerCallbacks++;
           callback(...args);
         },
-        Math.max(1, ms - 10)
+        first ? 1 : ms,
+        ...args
       );
     }
     return originalSetTimeout(callback, ms, ...args);
@@ -142,7 +151,7 @@ const bounded = (promise, ms = 2500, stage = 'fixture') => {
 try {
   const mode = scenario.startsWith('census_counts')
     ? 'census_refusal'
-    : ['timeout', 'early_timeout', 'disconnect', 'promise_gc', 'receipt_deadline'].includes(
+    : ['timeout', 'early_timeout', 'attach_delay_timeout', 'disconnect', 'promise_gc', 'receipt_deadline'].includes(
           scenario
         )
       ? 'hang'
@@ -201,6 +210,7 @@ try {
       "const lightningWorkerInstances=process.argv[3]==='census_counts_zero'?[]:[new LightningClusterWorker('registered'),new LightningClusterWorker('detached')];",
       "const lightningHostInstances=process.argv[3]==='census_counts_zero'?[]:[new LightningHandHost('registered'),new LightningHandHost('detached')];",
       "const inspector=process.getBuiltinModule('node:inspector');",
+      "if(process.argv[3]==='attach_delay_timeout')process.on('SIGUSR1',()=>{setTimeout(()=>inspector.open(Number(process.argv[4]),'127.0.0.1',false),600);});",
       "const lines=createInterface({input:process.stdin});const send=x=>process.stdout.write(JSON.stringify(x)+'\\n');",
       "lines.on('line',line=>{const {type}=JSON.parse(line);",
       " if(type==='state')send({type:'state',pid:process.pid,calls:instances.reduce((n,x)=>n+x.calls,0),inspectorOpen:!!inspector.url(),...(['promise_gc','promise_gc_settle'].includes(process.argv[3])?{gcCalls:nativeGcCalls,...(process.argv[3]==='promise_gc_settle'?{resolvedAfterGc}:{})}:{}),...(['engine_census','shared_deadline','shared_deadline_exhausted','census_counts','census_counts_unknown'].includes(process.argv[3])?{engineCount:engineInstances.length,managerCount:managerInstances.length,lightningWorkerCount:lightningWorkerInstances.length,lightningHostCount:lightningHostInstances.length}:{})});",
@@ -222,13 +232,14 @@ try {
   child = spawn(
     process.execPath,
     [
-      '--inspect-port=127.0.0.1:' + port,
+      ...(scenario === 'attach_delay_timeout' ? [] : ['--inspect-port=127.0.0.1:' + port]),
       '--expose-gc',
       scenario === 'memory_refusal' ? '--max-old-space-size=32' : '--max-old-space-size=64',
       ...(scenario === 'memory_refusal' ? ['--max-semi-space-size=1'] : []),
       join(directory, 'target.mjs'),
       mode,
       scenario,
+      String(port),
     ],
     {
       cwd: directory,
@@ -630,7 +641,9 @@ try {
   } else {
     result = await runLegacyEngineCheckpoint({
       ...options,
-      ...(['timeout', 'early_timeout'].includes(scenario) ? { workBudgetMs: 500 } : {}),
+      ...(['timeout', 'early_timeout', 'attach_delay_timeout'].includes(scenario)
+        ? { workBudgetMs: 500 }
+        : {}),
       ...(scenario === 'receipt_deadline'
         ? { checkpointDeadlineMs: receiptDeadline, createWebSocket: observedWebSocket }
         : {}),
@@ -768,7 +781,7 @@ try {
       );
       assert.ok(!JSON.stringify(result).includes('unreturnable'));
     }
-    if (['timeout', 'early_timeout'].includes(scenario)) {
+    if (['timeout', 'early_timeout', 'attach_delay_timeout'].includes(scenario)) {
       assert.equal(result.reason, 'inspector operation outcome unknown');
       // An unknown outcome says how far the guard got (2026-09-24): the
       // record it left on the target's global object, held to its shape, and
@@ -796,17 +809,31 @@ try {
       );
       const allowanceMs = Number(/allowanceMs=(\d+)/.exec(result.transportDetail)[1]);
       const waitedMs = Number(/waitedMs=(\d+)/.exec(result.transportDetail)[1]);
-      // The operation was given what was LEFT of the 500ms work budget, not
-      // the whole of it, and it waited that out. This is the number that says
-      // whether the fix is a bigger budget or a cheaper operation, and until
-      // today it was never written down.
-      assert.ok(allowanceMs > 0 && allowanceMs < 500, 'allowance is the remaining slice');
+      // The hang slice starts at guardAwait, so attach cannot consume it.
+      // The operation is given that slice and waits it out.
+      assert.ok(allowanceMs > 0 && allowanceMs <= 500, 'allowance is the hang slice');
       assert.ok(
         waitedMs >= allowanceMs,
         `the operation waited out its whole slice: waited=${waitedMs}, allowance=${allowanceMs}`
       );
       if (scenario === 'early_timeout')
         assert.ok(earlyRequestTimerCallbacks > 1, 'early wake rechecks the same deadline');
+      if (scenario === 'attach_delay_timeout') {
+        assert.ok(
+          lifecycle.some((entry) => entry.stage === 'received_guard_started'),
+          'attach delay past 500ms must still reach the hanging guard'
+        );
+        const attached = lifecycle.find((entry) => entry.stage === 'debugger_attached');
+        assert.ok(
+          attached && attached.elapsedMs >= 500,
+          `attach must be delayed past the hang budget: ${attached?.elapsedMs}`
+        );
+        // The attach did not eat the slice: the call is given 500 less the moment
+        // between opening the slice and the call (499 on the hosted run of #14820,
+        // 2026-12-28). 50 ms is room for a slow runner; the attach takes over 500.
+        // That the call waits its allowance out is asserted above.
+        assert.ok(allowanceMs >= 450, `attach consumed the hang slice: allowance=${allowanceMs}`);
+      }
       assert.equal(result.retryAllowed, false);
       assert.equal(result.checkpointInvoked, true);
       assert.equal(JSON.stringify(result).includes('synthetic-secret'), false);

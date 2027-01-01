@@ -1,0 +1,82 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "opponentReadIsNotWithheldOnAHandCount",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO/NLH lane worker gate28, on the owner's complaint of Dec 27 (heads-up Sit & Go 63482f63, hands 63565454-73: he moved all in every hand and the Horse never adjusted). The Hold'em maniac sample gate (holdemManiacSampleGate, on) asks 15 decayed hands AND that his raises per hand are credibly (0.90) above the size's regular line; its own 0.90 test was met before hand 9 of the match and the 15-hand floor held the read to hand 16 of 20. Default off (read === true). Where the sample gate is on, its two floors (15 decayed hands, 8 decayed re-raise chances) are not asked: the gate's own test on the same line, start and weight decides the raise route, and the same kind of test on the maniac re-raise line (0.25) decides the re-raise route (HorseOpponentExploit.withManiacCredibilityGate). Omaha: the presumption's 0.90 disproof is asked from his first hand instead of from 15 decayed hands, and heads-up PLO4/PLO5/PLO6 raises per hand engage over the lower of the cell's own edge and one half of all hands (headsUpOmahaRaiseEnvelope). No fitted number, no identity, no card of his, no random draw. Declaration with Amendment 3 hashed and countersigned before any window hand (lane record shm28/shm-read/DECL-USE-ii.md, sha256 592e3b5245a8). Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "opponent_read_not_withheld_seen",
+        "consumer": "HorseMind.opponentRead (opponentReadIsNotWithheldOnAHandCount)",
+        "note": "default-off: the option acted on a read: the sample gate's own 0.90 tests gave a preflop maniac width that its hand or opportunity floor would have withheld; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "opponent_read_presumption_disproved_early_seen",
+        "consumer": "HorseMind.opponentRead (opponentReadIsNotWithheldOnAHandCount)",
+        "note": "default-off: the option acted on a read: the Omaha presumption was disproved by its own 0.90 test under 15 decayed hands; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "opponent_read_heads_up_raise_line_seen",
+        "consumer": "HorseMind.opponentRead (opponentReadIsNotWithheldOnAHandCount)",
+        "note": "default-off: the option acted on a read: a heads-up PLO4/PLO5/PLO6 opponent's raises per hand engaged over one half where the cell's own edge had not; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "costLaw": "engine/aCredibleOpponentReadIsNotWithheldOnAHandCountIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament", "nlh_cash"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "mtt6_opponent_read_is_not_withheld_on_a_hand_count_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemManiacSampleGate": true,
+        "opponentReadIsNotWithheldOnAHandCount": true
+      },
+      "b": {
+        "holdemManiacSampleGate": true
+      }
+    }
+  ],
+  "handReceipts": {
+    "ruleReceipts": ["opponent_read_not_withheld_decided"]
+  }
+}

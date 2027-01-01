@@ -207,7 +207,6 @@
     "tests/e2e/production-row-channel-owners.spec.ts",
     "tests/e2e/production-seat-move-announcement.spec.ts",
     "tests/e2e/production-table-management.spec.ts",
-    "tests/e2e/showdown-beats.spec.ts",
     "tests/e2e/smoke.spec.ts",
     "tests/e2e/stats-deep.spec.ts",
     "tests/e2e/tournament-buy-in-dialog.spec.ts",

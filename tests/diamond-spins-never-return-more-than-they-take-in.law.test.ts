@@ -350,10 +350,46 @@ describe('a later change to any payout input must re-prove this law', () => {
     expect(changesAnInput('DROP FUNCTION public.fn_choice_prizes_v8(text);')).toBe(true);
   });
 
+  /**
+   * A later migration that updates a spin/payout caller (e.g. promo vs
+   * unrestricted chip tagging) without redefining any payout input, weight,
+   * prize table, floor, or release contract. It may declare NO payout input
+   * and write NO payout table or release row, and must preserve Contract 7's
+   * proven wheel draw call.
+   */
+  const REVIEWED_NON_ECONOMIC_CALLERS = [
+    '20261230201000_purchased_diamond_spins_pay_unrestricted_chips.sql',
+  ];
+  it('a reviewed non-economic caller changes no payout input, table, or release contract', () => {
+    for (const file of REVIEWED_NON_ECONOMIC_CALLERS) {
+      const statements = readFileSync(join(MIGRATIONS, file), 'utf8').replace(/--[^\n]*/g, '');
+      const declared = [
+        ...statements.matchAll(/\bFUNCTION\s+(?:public\.)?(\w+)\s*\([^;]*?\bAS\b/gi),
+      ]
+        .map((m) => m[1])
+        .filter((name) => INPUTS.some((re) => re.test(name)));
+      expect(declared, `${file} must not redefine any payout input`).toEqual([]);
+      expect(
+        statements,
+        `${file} must not mutate plinko_tables, diamond_sealed_tiers, or diamond_wheel_release`
+      ).not.toMatch(
+        /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:public\.)?(?:plinko_tables|diamond_sealed_tiers|diamond_wheel_release)\b/i
+      );
+      expect(statements).toContain(
+        'v_weights:=public.fn_wheel_v6_weights(v_prev_ord,v_prev_super_game);'
+      );
+    }
+  });
+
   it(`no migration after ${PROVEN_THROUGH} touches a payout input`, () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > PROVEN_THROUGH)
-      .filter((f) => !(f in REVIEWED_DROPS) && !REVIEWED_CHECKS.includes(f))
+      .filter(
+        (f) =>
+          !(f in REVIEWED_DROPS) &&
+          !REVIEWED_CHECKS.includes(f) &&
+          !REVIEWED_NON_ECONOMIC_CALLERS.includes(f)
+      )
       // Contract 7's own proof, at every pool full, is the last block of this law.
       .filter((f) => !f.endsWith(CONTRACT_SEVEN))
       // Its switch deals that proved contract; the last block holds it to the one row change.

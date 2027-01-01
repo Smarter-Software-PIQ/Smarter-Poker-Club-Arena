@@ -11,13 +11,15 @@ describe('qualification service isolation and provider wiring', () => {
       /^\s+(schedule|push|pull_request|workflow_run|repository_dispatch):/m
     );
     expect(workflow).not.toMatch(/^\s+[a-z-]+:\s*write\s*$/m);
-    expect(workflow.match(/if: github\.ref == 'refs\/heads\/main'/g)).toHaveLength(6);
+    expect(workflow.match(/if: github\.ref == 'refs\/heads\/main'/g)).toHaveLength(4);
     const inputs = workflow.slice(
       workflow.indexOf('    inputs:'),
       workflow.indexOf('permissions:')
     );
     expect(inputs).not.toContain('source_sha:');
     expect(inputs).toContain('plan_commit:');
+    // The private V56 replay was dispatched once (2026-11-06), refused, and never asked for again: retired 2026-12-28.
+    expect(workflow.toLowerCase()).not.toContain('v56');
   });
   it('derives exact source and Node runtime from authenticated context and separates producer from key service', () => {
     const producer = workflow.slice(workflow.indexOf('  producer:'), workflow.indexOf('  issuer:'));
@@ -46,7 +48,6 @@ describe('qualification service isolation and provider wiring', () => {
     expect(paths).toEqual([
       '${{ env.P14_PRIVATE }}/producer.json',
       '${{ env.P14_PRIVATE }}/qualification.json',
-      '${{ env.P14_PRIVATE }}/sanitized.json',
       '${{ env.P14_PRIVATE }}/identity.json',
     ]);
     expect(workflow).not.toContain(
@@ -54,23 +55,5 @@ describe('qualification service isolation and provider wiring', () => {
     );
     expect(workflow).not.toContain('workflow run');
     expect(workflow).not.toContain('deploy-club-arena-engine');
-  });
-});
-
-describe('private V56 existing-workflow mode', () => {
-  it('separates replay from every signing credential and source raw artifact', () => {
-    const jobs = workflow.slice(
-      workflow.indexOf('  v56-context:'),
-      workflow.indexOf('  signer-identity:')
-    );
-    expect(jobs).not.toContain('HORSE_PHASE14_QUALIFICATION_SIGNING_KEY');
-    expect(jobs).not.toContain('HorseCorrectiveQualification');
-    expect(jobs).not.toContain('DATABASE_URL');
-    expect(jobs).not.toContain('horseCorrectiveKernelIssue.ts');
-    expect(jobs).toContain('architecture: x64');
-    expect(jobs).toContain('needs.v56-context.outputs.source_sha');
-    expect(jobs).toContain('test ! -e "$P14_PRIVATE/identity"');
-    expect(jobs).toContain('horseV56PrivateReplay.ts finalize');
-    expect(jobs).not.toMatch(/path:.*(pending|request|input|records|identity)/);
   });
 });

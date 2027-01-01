@@ -6,6 +6,7 @@ import {
   NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
   PHONE_AVATAR_MIN_HEIGHT_PX,
+  SIX_SEAT_PHONE_HERO_RATIO,
   SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
 } from '../../../src/components/table/mobileAvatarSize';
 import { expect, type Page, type TestInfo } from '@playwright/test';
@@ -62,13 +63,10 @@ export async function waitForMobileAvatarGrowth(page: Page) {
               for (const avatar of painted) {
                 const image = avatar.querySelector<HTMLElement>('.seat__avatar-img');
                 if (!image) continue;
-                const hero = Boolean(avatar.closest('.seat--hero'));
                 const floor = nine
-                  ? hero
-                    ? floors.nineSeatHero
-                    : nineHeightBound
-                      ? floors.nineSeatOpponentHeightBound
-                      : floors.nineSeatOpponent
+                  ? nineHeightBound
+                    ? floors.nineSeatOpponentHeightBound
+                    : floors.nineSeatOpponent
                   : watching
                     ? floors.sixSeatSpectator
                     : floors.sixSeat;
@@ -80,7 +78,13 @@ export async function waitForMobileAvatarGrowth(page: Page) {
                     .closest<HTMLElement>('.seat-wrapper')
                     ?.style.getPropertyValue('--sp-seat-rail-bust') ?? ''
                 );
-                const allowance = nine && ownRail > 0 ? ownRail / floors.nineSeatRailBust : 1;
+                const allowance = nine
+                  ? ownRail > 0
+                    ? ownRail / floors.nineSeatRailBust
+                    : 1
+                  : avatar.closest('.seat-wrapper--hero')
+                    ? floors.sixSeatHeroRatio
+                    : 1;
                 const height = image.getBoundingClientRect().height / ratio;
                 if (height + 0.5 < floor * allowance)
                   short.push(
@@ -92,6 +96,7 @@ export async function waitForMobileAvatarGrowth(page: Page) {
             {
               ...PHONE_AVATAR_MIN_HEIGHT_PX,
               nineSeatRailBust: NINE_SEAT_PHONE_RAIL_BUST,
+              sixSeatHeroRatio: SIX_SEAT_PHONE_HERO_RATIO,
               nineSeatMinLayoutHeight: NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
               spectatorMinLayoutHeight: SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
             }
@@ -167,15 +172,23 @@ export async function certifyMobileLiveTableLayout(
         );
       });
       if (options.requireAvatarGrowth) await waitForMobileAvatarGrowth(page);
-      const read = () => readLiveMobileTableLayout(page);
+      // Record the checked frame. A second read can capture an entirely
+      // different hand, including cards in flight from the dealer.
+      let measured!: Awaited<ReturnType<typeof readLiveMobileTableLayout>>;
       await expect
-        .poll(async () => (await read()).violations, {
-          timeout: 10_000,
-          message: `${width}px live mobile table containment`,
-        })
+        .poll(
+          async () => {
+            measured = await readLiveMobileTableLayout(page);
+            return measured.violations;
+          },
+          {
+            timeout: 10_000,
+            message: `${width}px live mobile table containment`,
+          }
+        )
         .toEqual([])
         .catch(async (error) => {
-          const failed = await read();
+          const failed = measured ?? (await readLiveMobileTableLayout(page));
           console.log(`MOBILE_LIVE_TABLE_LAYOUT_FAILED ${JSON.stringify(failed)}`);
           await attachMobileProof(
             testInfo,
@@ -185,7 +198,6 @@ export async function certifyMobileLiveTableLayout(
           );
           throw error;
         });
-      const measured = await read();
       expect(measured.occupied, TOO_FEW_SEATED).toBeGreaterThanOrEqual(2);
       console.log(`MOBILE_LIVE_TABLE_LAYOUT ${JSON.stringify(measured)}`);
       await attachMobileProof(
@@ -256,12 +268,7 @@ export async function certifyMobileLiveTableLayout(
       'image/png'
     );
     /* And a row that opens something closes the menu and opens it. */
-    await page.getByRole('menuitem', { name: 'Game Rules', exact: true }).click();
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    const closeRules = page.getByRole('button', { name: 'Close Table Rules', exact: true });
-    await expect(closeRules).toBeVisible();
-    await closeRules.click();
-    await expect(closeRules).toHaveCount(0);
+    await verifyTableRulesFromMenu(page);
     await page.keyboard.press('Escape');
   } catch (error) {
     proofFailure = { error };
@@ -764,7 +771,7 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
   // layout and retain their existing containment/board/card checks.
   if (
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches &&
-    ['6', '9'].includes(table.dataset.seats || '')
+    ['2', '6', '9'].includes(table.dataset.seats || '')
   ) {
     for (const action of table.querySelectorAll('.seat > .seat__action')) {
       if (!visible(action)) continue;
@@ -1038,7 +1045,13 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
         right = width,
         bottom = height;
       if (style.clipPath && style.clipPath !== 'none') {
-        const inset = /^inset\(([^)]*)\)$/.exec(style.clipPath);
+        // WebKit retains max(0%, N%) for the shoulder inset. Resolve only
+        // that same-unit clamp. Unknown functions still fail closed below.
+        const resolvedClip = style.clipPath.replace(
+          /max\(0%,\s*(-?\d+(?:\.\d+)?)%\)/g,
+          (_, percent: string) => Math.max(0, Number(percent)) + '%'
+        );
+        const inset = /^inset\(([^)]*)\)$/.exec(resolvedClip);
         if (!inset || inset[1].includes('round')) return true;
         const values = inset[1].trim().split(/\s+/);
         const expanded =
@@ -1285,4 +1298,18 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
     topGap,
     boards: table.querySelectorAll('.community-cards__card').length,
   };
+}
+
+// The menu disappears before the lazy GameRulesModal chunk has mounted.
+// Its dialog, not menu dismissal, is the readiness signal (52755921225).
+export async function verifyTableRulesFromMenu(page: Page) {
+  await page.getByRole('menuitem', { name: 'Game Rules', exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  const rules = page.getByRole('dialog', { name: / Rules$/ });
+  await expect(rules).toBeVisible({ timeout: 15_000 });
+  const closeRules = rules.getByRole('button', { name: 'Close Table Rules', exact: true });
+  await expect(closeRules).toBeVisible();
+  await closeRules.click();
+  await expect(rules).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close Table Rules', exact: true })).toHaveCount(0);
 }

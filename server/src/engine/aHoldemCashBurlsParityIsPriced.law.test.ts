@@ -1303,14 +1303,14 @@ describe('Option 2: holdemCashAdaptationParityIsPriced', () => {
       )
     ).toEqual({});
 
-    // SHADOW on holdemCashAdaptationParityIsPriced: attaches NLH heads-up flop/turn/river
+    // SHADOW on holdemCashAdaptationParityIsPriced (isolated from tournament consumer omahaOpponentLifetimeHud): attaches NLH heads-up cash flop/turn/river only
     armOpponentHudFromSwitch({
       status: 'ok',
       config: {
         version: 2,
         style: { version: 1, options: {} },
         options: {
-          omahaOpponentLifetimeHud: 'on',
+          omahaOpponentLifetimeHud: 'off',
           holdemCashAdaptationParityIsPriced: 'shadow',
         },
       },
@@ -1324,7 +1324,7 @@ describe('Option 2: holdemCashAdaptationParityIsPriced', () => {
         ).opponentHud?.family
       ).toBe('nlh');
     }
-    // Never attaches on tournaments
+    // holdemCashAdaptationParityIsPriced alone never attaches on tournaments
     expect(
       opponentHudSnapshotField(
         { gameVariant: 'nlh', gameMode: 'tournament', stage: 'flop', players: two, bigBlind: 2 },

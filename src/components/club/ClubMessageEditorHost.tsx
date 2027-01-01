@@ -19,7 +19,7 @@ import { useToast } from '../common/Toast';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { useClubMessageStore } from '../../stores/useClubMessageStore';
+import { resolvedDownline, useClubMessageStore } from '../../stores/useClubMessageStore';
 import { reportError } from '../../utils/errorReporter';
 import { titleCase } from '../../utils/titleCase';
 import { CLUB_ENTRY_MESSAGE_MAX } from './ClubEntryMessage';
@@ -33,6 +33,7 @@ export function ClubMessageEditorHost() {
   const { user } = useAuthUser();
   const toast = useToast();
   const viewerId = user?.id ?? null;
+  const downlineViewer = target?.downlineViewer;
   const clubId = target?.clubId ?? null;
   const [draft, setDraft] = useState('');
   const [ready, setReady] = useState(false);
@@ -41,8 +42,8 @@ export function ClubMessageEditorHost() {
 
   // An editor asked for before sign-out never stays open for the next account.
   useEffect(() => {
-    if (!viewerId && target) closeEditor();
-  }, [viewerId, target, closeEditor]);
+    if (target && (!viewerId || (downlineViewer && viewerId !== downlineViewer))) closeEditor();
+  }, [viewerId, downlineViewer, target, closeEditor]);
 
   useEffect(() => {
     const mine = ++epoch.current;
@@ -52,20 +53,27 @@ export function ClubMessageEditorHost() {
     if (!clubId || !viewerId) return;
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc('fn_get_club_entry_message', {
-          p_club_id: clubId,
-        });
+        if (downlineViewer && viewerId !== downlineViewer) return;
+        const { data, error } = downlineViewer
+          ? await supabase.rpc('fn_get_downline_lobby_message', { p_club_id: clubId })
+          : await supabase.rpc('fn_get_club_entry_message', {
+              p_club_id: clubId,
+            });
         if (error) throw error;
         if (epoch.current !== mine) return;
         const result = (data || {}) as {
           ok?: boolean;
           message?: string | null;
           can_manage?: boolean;
+          can_edit?: boolean;
+          viewer?: string;
         };
-        const canManage = Boolean(result.ok && result.can_manage);
-        recordAccess(viewerId, clubId, canManage);
+        const canManage = downlineViewer
+          ? Boolean(result.ok && result.can_edit && result.viewer === viewerId)
+          : Boolean(result.ok && result.can_manage);
+        if (!downlineViewer) recordAccess(viewerId, clubId, canManage);
         if (!canManage) {
-          toast.error('Only Club Staff Can Write The Club Message');
+          toast.error('You Cannot Edit This Message');
           closeEditor();
           return;
         }
@@ -78,7 +86,7 @@ export function ClubMessageEditorHost() {
         closeEditor();
       }
     })();
-  }, [clubId, viewerId, recordAccess, closeEditor, toast]);
+  }, [clubId, downlineViewer, viewerId, recordAccess, closeEditor, toast]);
 
   const save = async () => {
     if (saving || !ready || !clubId || !viewerId) return;
@@ -86,10 +94,15 @@ export function ClubMessageEditorHost() {
     const next = draft.replace(/\s+/g, ' ').trim().slice(0, CLUB_ENTRY_MESSAGE_MAX);
     setSaving(true);
     try {
-      const { data, error } = await supabase.rpc('fn_set_club_lobby_message', {
-        p_club_id: clubId,
-        p_message: next,
-      });
+      const { data, error } = downlineViewer
+        ? await supabase.rpc('fn_set_downline_lobby_message', {
+            p_club_id: clubId,
+            p_message: next,
+          })
+        : await supabase.rpc('fn_set_club_lobby_message', {
+            p_club_id: clubId,
+            p_message: next,
+          });
       if (error) throw error;
       const result = (data || {}) as {
         ok?: boolean;
@@ -100,7 +113,7 @@ export function ClubMessageEditorHost() {
         if (epoch.current === mine) {
           toast.error(
             result.reason === 'not_authorized'
-              ? 'Only Club Staff Can Write The Club Message'
+              ? 'You Cannot Edit This Message'
               : 'Could Not Save The Club Message'
           );
         }
@@ -108,7 +121,11 @@ export function ClubMessageEditorHost() {
       }
       // The save landed whatever happens to this dialog next, so the lobby
       // row is told even if the editor was closed while it was in flight.
-      recordSaved(clubId, result.lobby_message?.trim() || null);
+      if (downlineViewer) {
+        useClubMessageStore
+          .getState()
+          .recordDownline(clubId, resolvedDownline(data, downlineViewer));
+      } else recordSaved(clubId, result.lobby_message?.trim() || null);
       if (epoch.current !== mine) return;
       toast.success('Club Message Updated');
       closeEditor();
@@ -120,7 +137,7 @@ export function ClubMessageEditorHost() {
     }
   };
 
-  if (!target || !viewerId) return null;
+  if (!target || !viewerId || (downlineViewer && viewerId !== downlineViewer)) return null;
   const clubName = target.clubName?.trim() || 'Your Club';
 
   return (
@@ -144,7 +161,9 @@ export function ClubMessageEditorHost() {
         <div className="club-entry-message__body">
           <div className="club-entry-message__editor">
             <label htmlFor="club-message-editor-input">
-              The Message Every Player Sees When They Enter The Club
+              {downlineViewer
+                ? 'Your Downline Only. Include Your Phone Number For Texts. Clear And Save To Restore The Inherited Message.'
+                : 'The Message Every Player Sees When They Enter The Club'}
             </label>
             <textarea
               id="club-message-editor-input"

@@ -44,6 +44,9 @@ const GRANDFATHERED_UNINDEXED_FKS = new Set<string>([
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_reports.group_id',
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_reports.resolved_by',
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_trust_events.actor',
+  // Same shape for the World Hub invite direct apply of 2026-12-27, indexed by
+  // 20261228081032_index_the_invite_hold_referrer_the_direct_apply_left_unindex.sql
+  '20261227183614_growth_referral_attribution_and_city.sql::public.growth_referral_holds.referrer_id',
 ]);
 
 /**
@@ -542,7 +545,7 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
       .filter((f) => f.endsWith('.sql') && /^\d{14}_/.test(f))
       .sort();
     for (const key of GRANDFATHERED_UNINDEXED_FKS) {
-      if (!key.startsWith('2026121')) continue;
+      if (key.startsWith('20261206045003_')) continue;
       const [file, qualified] = key.split('::');
       const [schema, table, column] = qualified.split('.');
       const pattern = new RegExp(
@@ -570,7 +573,9 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
       // post-check refused to commit while a client role (PUBLIC reaches both) held EXECUTE.
       const inBootstrap =
         new RegExp(`CREATE FUNCTION public\\.${name}\\(`).test(snapshot) &&
-        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(snapshot);
+        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(
+          snapshot
+        );
       const postCheckRefusesClientExecute = ['anon', 'authenticated'].every((role) =>
         new RegExp(
           `\\$post\\$[\\s\\S]*has_function_privilege\\('${role}',\\s*'public\\.${name}\\([^)]*\\)',\\s*'EXECUTE'\\)[\\s\\S]*RAISE EXCEPTION[\\s\\S]*\\$post\\$`
@@ -581,7 +586,9 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
         `${key}: the kept ACL must revoke PUBLIC in the bootstrap, or the recording's post-check must refuse anon and authenticated EXECUTE`
       ).toBe(true);
       expect(
-        new RegExp(`GRANT [^;]*ON FUNCTION public\\.${name}\\([^)]*\\) TO (?:anon|authenticated|PUBLIC)\\b`).test(snapshot + sql),
+        new RegExp(
+          `GRANT [^;]*ON FUNCTION public\\.${name}\\([^)]*\\) TO (?:anon|authenticated|PUBLIC)\\b`
+        ).test(snapshot + sql),
         `${key}: no client role may hold EXECUTE`
       ).toBe(false);
     }

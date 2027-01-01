@@ -163,3 +163,24 @@ it('ignores a status read that was sent before the acceptance and answers after 
   await settle();
   expect(screen.queryByText('Accept Current Terms')).toBeNull();
 });
+
+it.each([
+  ['the same Terms with older promo rules', '2027-01-01-f0c8d82ff7328c13', false],
+  ['older Terms', '2026-11-16-87a8e57589a09136', true],
+])('a player who accepted %s (%s): asked again is %s', async (_what, revision, asked) => {
+  server.row = {
+    id: PLAYER,
+    club_arena_tos_accepted_at: '2026-12-28T18:00:00Z',
+    club_arena_tos_revision: revision,
+  };
+  mount();
+  // 'checking' already shows the page, so wait for the gate to decide.
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-tos-gate-status]')).toHaveProperty(
+      'dataset.tosGateStatus',
+      asked ? 'not_accepted' : 'accepted'
+    )
+  );
+  await settle();
+  expect(Boolean(screen.queryByText('Accept Current Terms'))).toBe(asked);
+});

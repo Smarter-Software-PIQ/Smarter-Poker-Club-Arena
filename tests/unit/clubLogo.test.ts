@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   RETIRED_ANIMAL_CLUB_LOGO_FILES,
@@ -74,5 +75,18 @@ describe('clubLogoProblem tells the owner why the club shows its initial', () =>
   it('says nothing with no saved logo or a new upload waiting', () => {
     expect(clubLogoProblem(null, null, false)).toBeNull();
     expect(clubLogoProblem('/club-logos/preset-09.webp', null, true)).toBeNull();
+  });
+});
+
+describe('the Kings Club logo a screen draws', () => {
+  it('is the light copy of the saved original, wherever the original is served from', () => {
+    for (const base of ['/hub/club-arena', 'https://ca-static.smarter.poker', ''])
+      expect(resolveClubLogoUrl(`${base}/images/kings-club-logo.png`)).toBe(
+        `${base}/images/kings-club-logo-800.webp`
+      );
+    expect(statSync('public/images/kings-club-logo-800.webp').size).toBeLessThan(200_000);
+    expect(resolveClubLogoUrl('https://x.co/my-kings-club-logo.png')).toBe(
+      'https://x.co/my-kings-club-logo.png'
+    );
   });
 });

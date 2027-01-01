@@ -21,9 +21,10 @@ const state = vi.hoisted(() => ({
   subscriptions: vi.fn<(events: string[], callback: (payload: unknown) => void) => void>(),
   user: { id: 'viewer' },
 }));
+vi.mock('../../src/services/PromoStatusService', () => ({ readPromoStatus: state.readMember }));
 vi.mock('../../src/services/PromoPlayThroughService', () => ({
   readMyPromoPlayThrough: state.read,
-  readMemberPromoPlayThrough: state.readMember,
+  readMemberPromoPlayThrough: vi.fn(),
 }));
 vi.mock('../../src/lib/clubMinCashout', () => ({
   readClubMinCashoutSetting: state.readMinimum,
@@ -210,9 +211,31 @@ it.each(['source_review_released', 'profit_unlocked', 'support_override'])(
   }
 );
 
+const status = (id: string, locked: number) => ({
+  ...figure(locked),
+  computed_at: '2026-12-29T10:00:00Z',
+  account_created_at: '2026-10-01T10:00:00Z',
+  account_age_eligible_at: '2026-10-31T10:00:00Z',
+  payout_opens_at: null,
+  cooldown_next_eligible_at: null,
+  verified: true,
+  fee_times: 4,
+  qualifying_fees: 0,
+  principal_fee_credit: 0,
+  cashier_available: true,
+  min_cashout: 60,
+  used_24h: 0,
+  pending_count: 0,
+  clubId: 'club-a',
+  userId: id,
+  promo_received: locked,
+  total_fees_remaining: figure(locked).fee_remaining,
+  available_now: null,
+});
 it('member detail reads the selected member only after a click and ignores roster revisions', async () => {
   state.readMember.mockResolvedValue({
-    member: { ...figure(25), integrity_review_available: true },
+    ...status('member', 25),
+    integrity_review_available: true,
   });
   state.readReview.mockResolvedValue({ cases: [] });
   const member = (revision: number) => (
@@ -224,9 +247,10 @@ it('member detail reads the selected member only after a click and ignores roste
   expect(state.readMember).not.toHaveBeenCalled();
   expect(state.readReview).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Check Promo Progress' }));
-  expect(await screen.findByRole('progressbar')).toBeTruthy();
+  expect(await screen.findByRole('progressbar', { name: 'Promo Fees' })).toBeTruthy();
+  expect(screen.getByRole('progressbar', { name: 'Account Age' })).toBeTruthy();
   await waitFor(() => expect(state.readReview).toHaveBeenCalledTimes(1));
-  expect(state.readMember).toHaveBeenCalledWith('club-a', ['member'], expect.any(AbortSignal));
+  expect(state.readMember).toHaveBeenCalledWith('club-a', 'member', expect.any(AbortSignal));
   view.rerender(member(3));
   act(() => passiveEvents());
   expect(state.readMember).toHaveBeenCalledTimes(1);
@@ -253,14 +277,14 @@ it('discards a late roster read after the authorized member list or viewer chang
   expect(hook.result.current.requestedIds).toEqual(['first']);
   hook.rerender({ ids: ['second'] });
   await act(async () => {
-    older({ first: figure(25) });
+    older(status('first', 25));
   });
   expect(hook.result.current).toMatchObject({
     requested: false,
     requestedIds: [],
     members: undefined,
   });
-  state.readMember.mockResolvedValueOnce({ second: figure(50) });
+  state.readMember.mockResolvedValueOnce(status('second', 50));
   await act(async () => {
     await hook.result.current.checkMember('second');
   });
@@ -275,21 +299,27 @@ it('discards a late roster read after the authorized member list or viewer chang
 });
 
 it('loads the configured minimum only on an owner check and clears it when owner scope ends', async () => {
-  state.readMember.mockResolvedValue({ member: figure(25) });
-  state.readMinimum.mockResolvedValueOnce({ minCashout: 60 }).mockResolvedValueOnce(null);
+  state.readMember
+    .mockResolvedValue(status('member', 25))
+    .mockResolvedValueOnce(status('member', 25))
+    .mockRejectedValueOnce(new Error('Unavailable'));
+
   const hook = renderHook(({ owner }) => useMemberPromoPlayThrough('club-a', ['member'], owner), {
     initialProps: { owner: true },
   });
   expect(state.readMinimum).not.toHaveBeenCalled();
   await act(() => hook.result.current.reload());
-  expect(state.readMinimum).toHaveBeenCalledWith('club-a', expect.any(AbortSignal));
+  expect(state.readMember).toHaveBeenCalledWith('club-a', 'member', expect.any(AbortSignal));
   expect(hook.result.current.minCashout).toBe(60);
   await act(() => hook.result.current.reload());
   expect(hook.result.current.minCashout).toBeNull();
-  expect(hook.result.current.members?.member?.cashable).toBe(55);
+  expect(hook.result.current.error).toBe(true);
+  expect(hook.result.current.members).toBeUndefined();
 
   hook.rerender({ owner: false });
   expect(hook.result.current.requested).toBe(false);
   await act(() => hook.result.current.reload());
-  expect(state.readMinimum).toHaveBeenCalledTimes(2);
+  expect(hook.result.current.minCashout).toBeNull();
+  expect(hook.result.current.members?.member?.cashable).toBe(55);
+  expect(state.readMinimum).not.toHaveBeenCalled();
 });

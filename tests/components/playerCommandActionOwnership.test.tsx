@@ -150,10 +150,16 @@ import { lastDaysRange } from '../../src/lib/clubDataDay';
 // tests/player-record-automatic-refreshes-wait-for-the-floor.law.test.tsx.
 const FLOOR = { ...playerRecordRefreshPolicy };
 beforeEach(() => {
+  // A real Chicago midnight during the focus case caused a second read
+  // (publisher 52460415058). Freeze Date only, leaving interaction timers real.
+  vi.setSystemTime(new Date('2026-12-28T18:00:00Z'));
   playerRecordRefreshPolicy.minIntervalMs = 0;
   playerRecordRefreshPolicy.settleMs = 0;
 });
-afterEach(() => Object.assign(playerRecordRefreshPolicy, FLOOR));
+afterEach(() => {
+  vi.useRealTimers();
+  Object.assign(playerRecordRefreshPolicy, FLOOR);
+});
 
 const memberDetail = {
   identity: {
@@ -868,9 +874,36 @@ it("withdraws note and role authority on the viewer's own membership change with
   expect(screen.getByText('River Shark')).toBeInTheDocument();
 });
 
+it('refreshes Today exactly once at Chicago midnight even when focus returns', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-29T05:59:59Z'));
+  await act(async () => {
+    render(<MemberManagementPage />);
+  });
+  expect(state.getMemberDetail).toHaveBeenCalledTimes(1);
+  expect(state.getMemberDetail.mock.calls[0][2]).toEqual({
+    from: '2026-12-28',
+    to: '2026-12-28',
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(999);
+  });
+  expect(state.getMemberDetail).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(state.getMemberDetail).toHaveBeenCalledTimes(2);
+  expect(state.getMemberDetail.mock.calls[1][2]).toEqual({
+    from: '2026-12-29',
+    to: '2026-12-29',
+  });
+});
+
 it('keeps the chosen ledger dates fixed across a day boundary until an explicit choice', async () => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-10-29T23:59:59Z'));
+  vi.setSystemTime(new Date('2026-12-29T05:59:59Z'));
   try {
     await act(async () => {
       render(<MemberManagementPage />);

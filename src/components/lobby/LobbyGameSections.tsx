@@ -20,6 +20,7 @@ function SectionButton({
     <button
       type="button"
       className="lobby-game-sections__button"
+      data-section={section}
       aria-expanded={expanded}
       aria-controls="lobby-game-section-controls"
       onClick={() => {
@@ -43,15 +44,15 @@ export default function LobbyGameSections({
   return (
     <div className="lobby-game-sections" aria-label="Choose Your Games">
       <SectionButton
-        section="cash"
-        label={GAME_SECTION_LABELS.cash}
-        expanded={selected === 'cash'}
-        onToggle={onToggle}
-      />
-      <SectionButton
         section="tournaments"
         label={GAME_SECTION_LABELS.tournaments}
         expanded={selected === 'tournaments'}
+        onToggle={onToggle}
+      />
+      <SectionButton
+        section="cash"
+        label={GAME_SECTION_LABELS.cash}
+        expanded={selected === 'cash'}
         onToggle={onToggle}
       />
     </div>

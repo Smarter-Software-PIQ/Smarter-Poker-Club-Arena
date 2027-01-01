@@ -121,7 +121,7 @@
     monospace;
 }
 .studio-game-preview--final .studio-game-preview__plate b {
-  color: #efc772;
+  color: #86daff;
 }
 .studio-game-preview__seat--1 {
   left: 13%;
@@ -159,9 +159,9 @@
   top: 35%;
   transform: translateX(-50%);
   padding: 4px 8px;
-  border: 1px solid rgba(215, 173, 88, 0.34);
+  border: 1px solid rgba(134, 218, 255, 0.34);
   border-radius: 2px;
-  color: #efbd5d;
+  color: #86daff;
   background: rgba(3, 6, 10, 0.88);
   font:
     800 6px/1 'JetBrains Mono',
@@ -277,10 +277,10 @@
   transform: translateX(-50%);
   white-space: nowrap;
   padding: 4px 8px;
-  border: 1px solid rgba(215, 173, 88, 0.58);
-  border-left: 3px solid #d7ad58;
+  border: 1px solid rgba(134, 218, 255, 0.58);
+  border-left: 3px solid #86daff;
   border-radius: 2px;
-  color: #d7ad58;
+  color: #86daff;
   background: rgba(4, 8, 15, 0.91);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48);
   font:

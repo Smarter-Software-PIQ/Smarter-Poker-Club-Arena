@@ -28,8 +28,8 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
     line: 'Your 25 Chips Are Added To Your Club Wallet The Moment You Qualify, And Your Challenge Starts There.',
   },
   {
-    title: 'Starts From Your 25 Alone',
-    line: 'Your Challenge Starts From Your 25 Signup Chips Only. If Chips Were Added To Your Account Before Your 25 Signup Chips, From Anyone, The Challenge Does Not Apply.',
+    title: 'First-Time Entry',
+    line: 'If You Have Never Entered, Start With Your Current Balance From 0.01 To 24.99 Chips. At Zero, Deposit Exactly 25 Chips Once And Activate Before Playing. If You Give Up Your Chips To Start From Zero, They Go Permanently To The Midway Union Promo Wallet.',
   },
   {
     title: 'Turn 25 Into 1,000',
@@ -41,7 +41,7 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: '45-Day Time Limit',
-    line: 'The Challenge Is Capped At 45 Days From When Your 25 Signup Chips Are Paid. If You Do Not Reach 1,000 Chips Within 45 Days, Your Challenge Ends And You Are Not Eligible For The 2,500 Chip Bonus.',
+    line: 'The Challenge Is Capped At 45 Days From Activation. If You Do Not Reach 1,000 Chips Within 45 Days, Your Challenge Ends And You Are Not Eligible For The 2,500 Chip Bonus.',
   },
   {
     title: 'No Chip Dumping',
@@ -53,7 +53,7 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: 'No Transfers Or Deposits',
-    line: `Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge, Except The One-Time 25 Chips From Accepting The ${vipUsd(1)} First Month Of VIP.`,
+    line: `After Activation, Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge, Except The One-Time 25 Chips From Accepting The ${vipUsd(1)} First Month Of VIP.`,
   },
   {
     title: 'No Diamond Purchases Or Gifts',

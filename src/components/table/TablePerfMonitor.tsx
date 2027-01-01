@@ -107,7 +107,7 @@ export function TablePerfMonitor({ enabled = false }: TablePerfMonitorProps) {
 
   if (!isVisible) return null;
 
-  const fpsColor = metrics.fps >= 55 ? '#3fb950' : metrics.fps >= 30 ? '#f0c000' : '#f85149';
+  const fpsColor = metrics.fps >= 55 ? '#3fb950' : metrics.fps >= 30 ? '#86daff' : '#f85149';
 
   return (
     <div className="perf-monitor" aria-label="Performance Monitor">

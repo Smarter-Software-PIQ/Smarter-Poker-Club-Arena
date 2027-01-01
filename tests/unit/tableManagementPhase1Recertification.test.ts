@@ -15,8 +15,9 @@ if (seatExitCandidates.length !== 1) throw new Error('Stage-B contraction migrat
 const SEAT_EXIT = seatExitCandidates[0];
 // 20260909192240 composed the close helper; 20261024230029 restates it as
 // production runs it (with the 20260910035435 lane rewrite) and adds the one
-// lifecycle assignment, so it is now the latest literal definition.
-const COMPOSED_CLOSE = '20261024230029_closing_a_table_closes_its_lifecycle.sql';
+// lifecycle assignment; 20261231193155 adds the game's last table, so it is now
+// the latest literal definition.
+const COMPOSED_CLOSE = '20261231193155_closing_a_games_last_table_closes_the_game.sql';
 const recertification = readFileSync(resolve(MIGRATIONS, RECERTIFICATION), 'utf8');
 const cancellation = readFileSync(resolve(MIGRATIONS, CANCELLATION), 'utf8');
 const seatExit = readFileSync(resolve(MIGRATIONS, SEAT_EXIT), 'utf8');
