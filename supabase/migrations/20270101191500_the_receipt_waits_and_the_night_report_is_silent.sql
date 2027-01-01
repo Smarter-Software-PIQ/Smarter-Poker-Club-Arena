@@ -25,6 +25,9 @@
 -- The receipt is his bell, once a week. The week of December 21 to 27 is marked as closed
 -- before it, so no late receipt is sent for it.
 --
+-- The receipt goes to the union's owner, as before.
+-- @notification-audience: accounting_summary=club
+--
 -- @replaces-md5: public.fn_ca_daily_attestation()=124ba38b7f5e42164770d543c4a5fb8b
 -- @replaces-md5: public.fn_weekly_accounting_owner_summary_tick()=a8eb9e590a1f03048f01b8fbab271b3b
 -- @replaces-md5: smarter_private.weekly_close_tick(timestamptz,boolean,boolean,uuid)=89181b47a7f543fca7e17bd67462e7b5

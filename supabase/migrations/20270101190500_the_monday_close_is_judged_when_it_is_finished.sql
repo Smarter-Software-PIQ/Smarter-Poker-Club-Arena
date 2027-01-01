@@ -81,7 +81,8 @@ END $h$;
 
 ALTER TABLE smarter_private.weekly_close_checks DROP CONSTRAINT weekly_close_checks_part_check;
 ALTER TABLE smarter_private.weekly_close_checks ADD CONSTRAINT weekly_close_checks_part_check
-  CHECK (part = ANY (ARRAY['payouts'::text, 'square_ups'::text, 'square_up_delivery'::text, 'agent_statements'::text, 'close'::text]));
+  CHECK (part = ANY (ARRAY['payouts'::text, 'square_ups'::text, 'square_up_delivery'::text, 'agent_statements'::text, 'close'::text])) NOT VALID;
+ALTER TABLE smarter_private.weekly_close_checks VALIDATE CONSTRAINT weekly_close_checks_part_check;
 COMMENT ON COLUMN smarter_private.weekly_close_checks.messaged_at IS
   'Written until 2027-01-01, when this check posted to the owner itself. Since then smarter_private.ca_money_second_readings says who was told.';
 
