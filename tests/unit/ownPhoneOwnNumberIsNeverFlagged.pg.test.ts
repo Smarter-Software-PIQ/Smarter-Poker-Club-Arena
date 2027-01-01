@@ -15,6 +15,7 @@ const ROOT = resolve(__dirname, '../..');
 const MIGRATIONS = [
   '20270101074500_own_phone_and_number_is_never_flagged.sql',
   '20270101081500_own_phone_rule_reaches_every_promo_door.sql',
+  '20270101081600_own_phone_rule_reaches_the_free_drops.sql',
 ];
 const PG_BIN = postgresBin();
 const maybeDescribe = PG_BIN ? describe : describe.skip;
