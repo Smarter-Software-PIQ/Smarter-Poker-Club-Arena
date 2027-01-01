@@ -139,4 +139,18 @@ BEGIN
 END
 $waiting$;
 
+-- @probe-for: smarter_private.waiting_spin_pool_comes_home
+-- @probe-for: public.fn_spin_waiting_pool_goes_home
+-- A club that is not there has no pool, so nothing moves. The law ends real Spins and watches the pool.
+DO $probe$
+BEGIN
+  IF smarter_private.waiting_spin_pool_comes_home(gen_random_uuid()) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'WAITING_POOL_PROBE_MOVED_SOMETHING';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;
