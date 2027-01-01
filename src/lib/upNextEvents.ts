@@ -17,6 +17,7 @@
  * Law: tests/a-prompt-offers-and-never-moves-the-player.law.test.ts.
  */
 import { totalBuyIn } from '../utils/buyIn';
+import { compareTournamentStartOrder } from './tournamentStartOrder';
 import {
   tournamentEntryWindowOpen,
   tournamentInPlay,
@@ -51,6 +52,8 @@ export interface UpNextOffer {
   startsAtMs: number | null;
   /** Running, with late registration still open. */
   lateRegistration: boolean;
+  /** Epoch ms of the booked start, kept for a running event too; it orders the list. */
+  bookedStartMs: number | null;
 }
 
 /** How far ahead an event is still "next". Past this the lobby is the answer. */
@@ -74,7 +77,15 @@ function offerFor(row: UpNextRow, now: number): UpNextOffer | null {
   if (tournamentInPlay(status)) {
     // A running event is offered only while its own entry window says open.
     if (!tournamentEntryWindowOpen(row, now)) return null;
-    return { id: row.id, name, price, startsAtMs: null, lateRegistration: true };
+    const booked = Date.parse(String(row.start_time ?? ''));
+    return {
+      id: row.id,
+      name,
+      price,
+      startsAtMs: null,
+      lateRegistration: true,
+      bookedStartMs: Number.isFinite(booked) ? booked : null,
+    };
   }
   if (status !== 'REGISTERING') return null;
   const startsAtMs = Date.parse(String(row.start_time ?? ''));
@@ -82,13 +93,31 @@ function offerFor(row: UpNextRow, now: number): UpNextOffer | null {
   // A start already passed with the row still REGISTERING is mid-launch: the
   // details page may refuse it, so it is not offered until it reads running.
   if (startsAtMs <= now || startsAtMs - now > UP_NEXT_HORIZON_MS) return null;
-  return { id: row.id, name, price, startsAtMs, lateRegistration: false };
+  return {
+    id: row.id,
+    name,
+    price,
+    startsAtMs,
+    lateRegistration: false,
+    bookedStartMs: startsAtMs,
+  };
 }
 
-/** Enterable this instant first (late registration), then by booked start. */
+/**
+ * Enterable this instant first (late registration), then by booked start: the
+ * shared start order (owner 2027-01-01, src/lib/tournamentStartOrder.ts). Two
+ * events in late registration used to compare by price and then by the
+ * browser's locale order of their ids; they now order by their own start,
+ * then name, then id, like every other tournament list.
+ */
 function soonestFirst(a: UpNextOffer, b: UpNextOffer): number {
-  const at = (o: UpNextOffer) => (o.startsAtMs === null ? 0 : o.startsAtMs);
-  return at(a) - at(b) || a.price - b.price || a.id.localeCompare(b.id);
+  const key = (o: UpNextOffer) => ({
+    lateRegOpen: o.lateRegistration,
+    startMs: o.bookedStartMs ?? NaN,
+    name: o.name,
+    id: o.id,
+  });
+  return compareTournamentStartOrder(key(a), key(b));
 }
 
 export interface PickUpNextInput {

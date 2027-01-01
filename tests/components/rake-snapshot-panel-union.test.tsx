@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * THE PANEL ON A UNION, WITH NO CLUB UNDERNEATH IT.
@@ -128,7 +128,10 @@ beforeEach(() => {
   rpcMock.mockReset();
   sessionStorage.clear();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the rake snapshot on a union', () => {
   it('shows original BBJ totals and pending billing from the same invoice snapshot', async () => {
@@ -264,14 +267,11 @@ describe('the rake snapshot on a union', () => {
     expect(screen.queryByText(/Rollup Written Hourly/)).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['December', '2026-12-15T18:00:00Z', true],
-    ['January', '2027-01-15T18:00:00Z', false],
-  ])('follows carried Data dates and keeps its own ranges, in %s', async (_, now, yearIsShut) => {
-    // In December the year reaches back past the oldest day Data keeps; until April
-    // it does not, and Year is rightly open. Both are asked for by date.
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
-    onTestFinished(() => void vi.useRealTimers());
+  it('follows carried Data dates and retains other financial pages separate ranges', async () => {
+    // Year is offered only while January 1 is inside the page's rolling window of
+    // days. Read from the real clock, this failed on January 1, 2027.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-20T20:00:00Z'));
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -301,9 +301,23 @@ describe('the rake snapshot on a union', () => {
       'aria-pressed',
       'true'
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Year' }).disabled).toBe(
-      yearIsShut
+    expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
+  });
+  it('offers Year while January 1 is inside the rolling window of days', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2027-01-05T20:00:00Z'));
+    rpcMock.mockResolvedValue({ data: null, error: null });
+    render(
+      <RakeSnapshotPanel
+        clubId={null}
+        unionId={UNION_ID}
+        userId={USER_ID}
+        scopes={['union']}
+        reportBasis="pacific"
+        reportRange={{ start: '2026-12-28', end: '2027-01-03' }}
+      />
     );
+    expect(await screen.findByRole('button', { name: 'Year', exact: true })).toBeEnabled();
   });
   it('names its headline as the caller says, "Rake / Fee" by default', async () => {
     const report = payload('club', [clubRow(CLUB_A, 'SHARK CLUB')]);

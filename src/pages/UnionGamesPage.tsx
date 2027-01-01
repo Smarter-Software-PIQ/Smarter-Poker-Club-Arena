@@ -1,3 +1,7 @@
+import {
+  sortFinishedTournamentsNewestFirst,
+  sortTournamentsByStart,
+} from '../lib/tournamentStartOrder';
 import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
@@ -319,15 +323,21 @@ export default function UnionGamesPage() {
           completed: 3,
           cancelled: 4,
         };
-        const sorted = (tournData || []).sort((a: any, b: any) => {
-          const aOrd = statusOrder[a.status?.toLowerCase()] ?? 5;
-          const bOrd = statusOrder[b.status?.toLowerCase()] ?? 5;
-          if (aOrd !== bOrd) return aOrd - bOrd;
-          return (
-            (aOrd < 3 ? 1 : -1) *
-            (new Date(a.start_time || 0).getTime() - new Date(b.start_time || 0).getTime())
-          );
-        });
+        /* The shared start order (owner 2027-01-01,
+           src/lib/tournamentStartOrder.ts): late registration open on top,
+           then strictly by start time, name, id; closed running events below;
+           finished ones last, newest first. This list used to rank by raw
+           status, which put a RUNNING event with late registration open under
+           every REGISTERING one, and left equal starts in fetch order. */
+        const orderNow = Date.now();
+        const active: any[] = [];
+        const finished: any[] = [];
+        for (const row of tournData || [])
+          ((statusOrder[row.status?.toLowerCase()] ?? 5) < 3 ? active : finished).push(row);
+        const sorted = [
+          ...sortTournamentsByStart(active, orderNow, tournamentStartsWhenFull),
+          ...sortFinishedTournamentsNewestFirst(finished),
+        ];
 
         setTournaments(sorted);
         setTables(tableData || []);
