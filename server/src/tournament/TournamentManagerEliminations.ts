@@ -1902,9 +1902,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           // keep their exact 5-read bust-stage footprint.
           const batchPrefetch =
             bustedOrdered.length > 1
-              ? this.prefetchBustBatch(
-                  bustedOrdered.map((p) => p.user_id),
-                  latestPendingCandidateIdByUser
+              ? runWithEventDbPriority('high', () =>
+                  this.prefetchBustBatch(
+                    bustedOrdered.map((p) => p.user_id),
+                    latestPendingCandidateIdByUser
+                  )
                 ).catch(() => undefined)
               : Promise.resolve();
           const [takenRead, unplacedRead] = await Promise.all([
@@ -2068,7 +2070,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               // This bust's evidence was started with the previous bust; the
               // next bust's starts now, read-only, while this one is paid.
               const prefetched = this.bustEvidencePrefetch.get(bustedOrdered[i].user_id);
-              this.prefetchBustEvidence(bustedOrdered[i + 1]?.user_id);
+              void runWithEventDbPriority('high', async () => {
+                this.prefetchBustEvidence(bustedOrdered[i + 1]?.user_id);
+              });
               this.nextBustUserId = bustedOrdered[i + 1]?.user_id;
               // Evidence read before the previous bust committed may be stale
               // by the time its door runs. A refusal on it is not yet a
@@ -2077,7 +2081,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               // same place, before the pass treats it as one.
               let recorded = false;
               for (let attempt = 0; attempt < 2; attempt++) {
-                const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);
+                const eliminated = await runWithEventDbPriority('high', () =>
+                  this.eliminatePlayer(bustedOrdered[i].user_id, place)
+                );
                 if (sweepStopped()) return;
                 recorded = eliminated;
                 if (eliminated || prefetched?.used !== true) break;
@@ -4760,27 +4766,25 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
   /** The replay guard and the pricing row: two independent reads, one trip. */
   protected readBustGuard(userId: string) {
-    return runWithEventDbPriority('high', () =>
-      Promise.all([
-        // Guard: check if already eliminated (prevents double-processing)
-        supabase
-          .from('tournament_players')
-          .select('status')
-          .eq('tournament_id', this.tournamentId)
-          .eq('user_id', userId)
-          .maybeSingle(),
-        supabase
-          .from('tournaments')
-          .select(
-            // spin_multiplier + tournament_type: a Spin's payout split is a pure
-            // function of its multiplier, so the spec can rebuild the structure
-            // when the stored column is unreadable. See payoutStructure.ts.
-            'format_contract, payout_structure, prize_pool, bubble_protection, buy_in_amount, is_bounty, is_pko, is_mystery_bounty, bounty_amount, mystery_bounty_min, mystery_bounty_max, variant, tournament_type, satellite_target_id, satellite_target, spin_multiplier'
-          )
-          .eq('id', this.tournamentId)
-          .maybeSingle(), // FIX 168: Bible safety rule — use maybeSingle over single
-      ])
-    );
+    return Promise.all([
+      // Guard: check if already eliminated (prevents double-processing)
+      supabase
+        .from('tournament_players')
+        .select('status')
+        .eq('tournament_id', this.tournamentId)
+        .eq('user_id', userId)
+        .maybeSingle(),
+      supabase
+        .from('tournaments')
+        .select(
+          // spin_multiplier + tournament_type: a Spin's payout split is a pure
+          // function of its multiplier, so the spec can rebuild the structure
+          // when the stored column is unreadable. See payoutStructure.ts.
+          'format_contract, payout_structure, prize_pool, bubble_protection, buy_in_amount, is_bounty, is_pko, is_mystery_bounty, bounty_amount, mystery_bounty_min, mystery_bounty_max, variant, tournament_type, satellite_target_id, satellite_target, spin_multiplier'
+        )
+        .eq('id', this.tournamentId)
+        .maybeSingle(), // FIX 168: Bible safety rule — use maybeSingle over single
+    ]);
   }
 
   private bustGuardPrefetchMap?: Map<

@@ -665,16 +665,14 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_f06_mixed_custody_intent',
   'fn_f06_complete_mixed_manager_custody',
   'fn_f06_abort_abandoned_generation',
-  // Tournament elimination, bounty settlement & F06 table-break / movement doors
-  'fn_eliminate_tournament_player_atomic',
-  'fn_claim_tournament_bounty_elimination',
-  'fn_collect_bounty_obligation',
-  'fn_collect_bounty',
+  // Non-change-lane tournament bounty-marker, final-two & F06 table-break / movement doors
+  // (change-lane doors fn_eliminate_tournament_player_atomic / fn_claim_tournament_bounty_elimination
+  // / fn_collect_bounty* stay 'normal' outside an active bust sweep and elevate via
+  // runWithEventDbPriority('high', ...); background fn_f06_discover_breaks stays 'normal')
   'fn_bounty_obligation_has_complete_marker',
   'fn_ca_bounty_only_pko_final_two',
   'fn_f06_admit_parked_movement',
   'fn_close_empty_tournament_table',
-  'fn_f06_discover_breaks',
   'fn_f06_break_state',
   'fn_f06_close_break',
   'fn_f06_claim_custody',

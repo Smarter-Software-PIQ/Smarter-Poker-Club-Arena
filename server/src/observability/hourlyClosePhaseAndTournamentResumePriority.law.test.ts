@@ -35,6 +35,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyEventDbPriority,
   EVENT_DB_HIGH_PRIORITY_RPCS,
+  eventDbAdmissionPriority,
 } from '../services/supabase/eventDatabaseBulkhead.js';
 import { TournamentFreezeSignals } from './tournamentFreezeSignals.js';
 
@@ -130,7 +131,7 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
     expect(server).toContain('m.hasCommittedCancellation?.() !== true');
   });
 
-  it('5. elevates all F06 20-second custody admission, elimination, bounty, and table-break RPCs to high EventDatabaseBulkhead priority', () => {
+  it('5. elevates F06 20-second custody admission and non-discovery table-break RPCs to high priority while elevating change-lane bust/bounty doors via runEliminationSweep high scope', () => {
     const requiredHighRpcs = [
       'fn_f06_assert_drained_manager_custody',
       'fn_f06_prepare_mixed_manager_custody',
@@ -140,15 +141,10 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
       'fn_f06_mixed_custody_intent',
       'fn_f06_complete_mixed_manager_custody',
       'fn_f06_abort_abandoned_generation',
-      'fn_eliminate_tournament_player_atomic',
-      'fn_claim_tournament_bounty_elimination',
-      'fn_collect_bounty_obligation',
-      'fn_collect_bounty',
       'fn_bounty_obligation_has_complete_marker',
       'fn_ca_bounty_only_pko_final_two',
       'fn_f06_admit_parked_movement',
       'fn_close_empty_tournament_table',
-      'fn_f06_discover_breaks',
       'fn_f06_break_state',
       'fn_f06_close_break',
       'fn_f06_claim_custody',
@@ -166,6 +162,22 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
       );
     }
 
+    // Background break discovery stays normal by default; change-lane bust/bounty doors
+    // stay normal outside a table-wait scope and elevate to high under active bust recording.
+    expect(
+      classifyEventDbPriority('https://example.supabase.co/rest/v1/rpc/fn_f06_discover_breaks')
+    ).toBe('normal');
+    for (const laneRpc of [
+      'fn_eliminate_tournament_player_atomic',
+      'fn_claim_tournament_bounty_elimination',
+      'fn_collect_bounty',
+      'fn_collect_bounty_obligation',
+    ]) {
+      const url = `https://example.supabase.co/rest/v1/rpc/${laneRpc}`;
+      expect(eventDbAdmissionPriority(url, undefined), `${laneRpc} default`).toBe('normal');
+      expect(eventDbAdmissionPriority(url, 'high'), `${laneRpc} high scope`).toBe('high');
+    }
+
     const drained = readRepo('server/src/tournament/drainedF06Custody.ts');
     const mixed = readRepo('server/src/tournament/mixedF06Custody.ts');
     const breakRpc = readRepo('server/src/tournament/tournamentTableBreakRpc.ts');
@@ -176,11 +188,11 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
     );
     expect(mixed).toContain("supabase.rpc('fn_f06_admit_mixed_manager_custody'");
     expect(mixed).toContain("runWithEventDbPriority('high'");
-    expect(breakRpc).toContain("runWithEventDbPriority('high'");
-    expect(breakRpc).toContain('async () => await supabase.rpc(name, parameters)');
-    expect(eliminations).toMatch(
-      /protected readBustGuard[\s\S]{0,160}?runWithEventDbPriority\('high'/
+    expect(breakRpc).toContain(
+      "name === 'fn_f06_discover_breaks' ? call() : runWithEventDbPriority('high', call)"
     );
+    expect(breakRpc).toContain('async () => await supabase.rpc(name, parameters)');
+    expect(eliminations).toContain("const eliminated = await runWithEventDbPriority('high', () =>");
   });
 
   it('6. prevents post-break bust progress from rewinding wait.since backward and clears freeze clocks on satellite, deal, and cancellation endings', () => {
