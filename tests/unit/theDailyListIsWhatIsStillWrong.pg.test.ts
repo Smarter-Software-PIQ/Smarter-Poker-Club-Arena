@@ -114,7 +114,6 @@ const MORNINGS: { day: string; alerts: Alert[]; before: number; now: string[] }[
     ],
     before: 0,
     now: [
-      `A tournament running in a Club Commander room has a problem. Noon Turbo NLH at Club JAQK: 539400 chips counted but only 211400 were ever issued. First seen Dec 23 1:13 AM. ${open}`,
       `Merch Store orders cannot reach the printer, because our Printful login stopped working. First seen Dec 25 12:33 PM. ${open}`,
       `Facebook cannot tell us when a player removes our app or asks for their data to be deleted. Signing in with Facebook still works. First seen Dec 26 7:23 AM. ${open}`,
     ],
@@ -157,7 +156,6 @@ const MORNINGS: { day: string; alerts: Alert[]; before: number; now: string[] }[
     before: 19,
     now: [
       `Something is in the way of Monday's close. If it is not repaired by then, the week's square-ups and payouts will wait. First seen Dec 26 10:00 PM. ${open}`,
-      `A finished Club Commander tournament does not balance. 2PM Afternoon Deepstack at Club JAQK: cash out is short by 14,170. First seen Dec 27 3:29 AM. ${open}`,
     ],
   },
   {
@@ -311,8 +309,8 @@ beforeAll(() => {
     ALTER TABLE smarter_private.reliability_owner_money_summaries ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(), ALTER COLUMN notification_ids SET NOT NULL, ALTER COLUMN incident_ids SET NOT NULL, ALTER COLUMN body SET NOT NULL;
     CREATE TABLE smarter_private.reliability_incident_claims (incident_id uuid, pull_request text, claimed_at timestamptz, expires_at timestamptz);
     CREATE TABLE IF NOT EXISTS public.cron_execution_log (job_name text, status text, started_at timestamptz, result jsonb);
-    CREATE TABLE IF NOT EXISTS public.poker_venues (id integer, name text);
-    INSERT INTO public.poker_venues VALUES (1996, 'Club JAQK');
+    CREATE TABLE IF NOT EXISTS public.poker_venues (id integer, name text, is_active boolean, commander_enabled boolean);
+    INSERT INTO public.poker_venues VALUES (1996, 'Club JAQK', false, false), (7, 'Riverside Card Room', true, true);
     INSERT INTO public.cron_execution_log (job_name, status, started_at, result) VALUES
       ('/commander/internal/tournament-watch/live', 'error', '2026-12-26 07:13-06', '{"ok":false,"problems":[{"code":"CHIPS_OVER_ISSUED","name":"Noon Turbo NLH","detail":"539400 Chips Counted But Only 211400 Were Ever Issued","venue_id":1996},{"code":"stuck_paused_clock","name":"Noon Turbo NLH","detail":"paused for 5056m (no reason recorded)","venue_id":1996}]}'),
       ('/commander/internal/tournament-watch/money', 'error', '2026-12-27 03:29-06', '{"ok":false,"problems":[{"code":"CASH_OUT_VARIANCE","name":"2PM Afternoon Deepstack","detail":"Cash Out Is Short By 14,170.","venue_id":1996}]}');
@@ -447,6 +445,54 @@ describe('with the migration', () => {
       raise(job('/api/cron/table-socket-probe', '2026-12-31 09:48', 'failed 3x in a row')),
       raise(job('/api/internal/a-new-job', '2026-12-31 09:48', 'failed 1x in a row')),
     ]).toEqual(['f', 't', 't', 't', 't']);
+  });
+
+  it('a room that is closed is for the agents, and a real room is told before it', () => {
+    const watch = '/api/internal/commander-tournament-watch-money';
+    const at = '2026-12-27 03:29';
+    const found =
+      'failed 1x in a row. Last: HTTP 500 {"ok":false,"problems":[{"tournament_id":"57a2';
+    const rooms = (...venues: (number | null)[]) =>
+      db.sql(
+        `UPDATE public.cron_execution_log SET result = ${lit(
+          JSON.stringify({
+            problems: venues.map((venue_id) => ({ name: 'Noon', detail: 'Short By 5', venue_id })),
+          })
+        )} WHERE job_name LIKE '%/money'`
+      );
+    const a = job(watch, at, found);
+    const i = alert(a.name, a.cls, a.state, [], 'critical', a);
+    const line = () => db.one(`SELECT smarter_private.owner_issue_line('${id(i)}', now())`);
+    const before = db.one(
+      `SELECT result FROM public.cron_execution_log WHERE job_name LIKE '%/money'`
+    );
+    rooms(1996);
+    expect(hears(i)).toBe('f');
+    // The closed one comes first in the run; he gets the real one.
+    rooms(1996, 7);
+    expect(hears(i)).toBe('t');
+    expect(line()).toContain('Noon at Riverside Card Room: short by 5');
+    // A room that cannot be read, a problem without a room and a run that is gone are told.
+    for (const venue of [99, null]) {
+      rooms(venue);
+      expect(hears(i), String(venue)).toBe('t');
+    }
+    for (const [active, on] of [
+      [false, true],
+      [true, false],
+    ]) {
+      db.sql(
+        `UPDATE public.poker_venues SET is_active = ${active}, commander_enabled = ${on} WHERE id = 1996`
+      );
+      rooms(1996);
+      expect(hears(i), `active ${active}, on ${on}`).toBe('t');
+    }
+    db.sql(`UPDATE public.poker_venues SET is_active = false, commander_enabled = false WHERE id = 1996;
+      UPDATE public.cron_execution_log SET status = 'gone' WHERE job_name LIKE '%/money';`);
+    expect(hears(i)).toBe('t');
+    db.sql(
+      `UPDATE public.cron_execution_log SET status = 'error', result = ${lit(before)} WHERE job_name LIKE '%/money'`
+    );
   });
 
   it('a job no player or room notices stays with the agents for a week', () => {

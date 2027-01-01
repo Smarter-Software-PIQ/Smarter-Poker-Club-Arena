@@ -1,4 +1,9 @@
 {
   "_owner": "agent/a-critical-issue-that-is-still-open-reaches-him. Migration a_critical_issue_that_is_still_open_reaches_his_messenger, in smarter_private.",
-  "functions": ["ca_money_finding_is_held", "owner_issue_line", "owner_plain_issue"]
+  "functions": [
+    "ca_money_finding_is_held",
+    "ca_owner_page_name",
+    "owner_issue_line",
+    "owner_plain_issue"
+  ]
 }

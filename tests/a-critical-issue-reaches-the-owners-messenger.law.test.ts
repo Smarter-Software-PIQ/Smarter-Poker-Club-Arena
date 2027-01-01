@@ -125,6 +125,11 @@ describe("a critical issue reaches the owner's Messenger", () => {
       "WHEN NOT w.theirs THEN i.last_firing_at >= i.opened_at + interval '7 days'"
     );
     expect(plain()).toMatch(/EXCEPTION WHEN OTHERS THEN[\s\S]*RETURN NULL;/);
+    // A closed room is known by its own row, never by its name or number.
+    expect(plain()).toContain(
+      'COALESCE(NOT v.is_active AND NOT v.commander_enabled, false) AS closed'
+    );
+    expect(plain()).not.toMatch(/1996|JAQK/);
     expect(summary()).toMatch(/i\.opened_at >= c_untold_from[\s\S]*m\.created_at >= i\.opened_at/);
   });
 

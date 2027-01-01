@@ -21,6 +21,8 @@
 --   Not a daily check that failed once without finding anything (it could not run); it is
 --     told when it fails again. Not a job whose failure no player or room can notice, until
 --     it has failed for a week. Both stay critical alerts for the agents.
+--   Not a problem in a Club Commander room that is not active and has Club Commander switched
+--     off. A room that cannot be read is a real room.
 --   One that was not told and is still a problem is told later, without a new alert.
 -- One problem is one line: Facebook sign-in, or one Monday close, however many alerts.
 -- Every line says what stopped working, in words, and since when. No job address, no
@@ -129,10 +131,13 @@ BEGIN
 
   IF v_name = 'MetaOAuthCanaryFailed' OR v_job = '/api/cron/meta-oauth-canary' THEN
     v_key := 'facebook-sign-in';
-    v_what := CASE WHEN jsonb_typeof(v_payload -> 'failures') = 'array' AND jsonb_array_length(v_payload -> 'failures') > 0
-        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_payload -> 'failures') x WHERE x !~ '_callback_')
-      THEN 'Facebook cannot tell us when a player removes our app or asks for their data to be deleted. Signing in with Facebook still works'
-      ELSE 'Signing in with Facebook may not be working' END;
+    SELECT CASE WHEN count(*) = 0 OR bool_or(x ~ '^(auth_authorize_|wrong_meta_app_id|missing_expected_scopes|meta_)')
+                  THEN 'Signing in with Facebook may not be working'
+                WHEN bool_or(x ~ '_callback_')
+                  THEN 'Facebook cannot tell us when a player removes our app or asks for their data to be deleted. Signing in with Facebook still works'
+                ELSE 'Something Facebook reads on our site is missing or wrong. Signing in with Facebook still works' END
+      INTO v_what
+      FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_payload -> 'failures') = 'array' THEN v_payload -> 'failures' ELSE '[]'::jsonb END) x;
 
   ELSIF v_name IN ('MondayCloseBlockerFoundEarly', 'WeeklyPayoutNotReadyHalfHourBefore', 'weekly_club_accounting', 'union_accounting_scheduler', 'weekly-close:not_running')
      OR (v_name = 'fn_union_treasury_selftest' AND EXISTS (SELECT 1 FROM public.financial_alerts a
@@ -192,17 +197,29 @@ BEGIN
         ELSE true END;
       IF v_found AND v_job = '/api/internal/commander-cage-reconciliation' THEN
         v_what := 'Two Club Commander screens disagree about the money in a cash drawer';
-      ELSIF v_found AND v_job LIKE '/api/internal/commander-tournament-watch-%' THEN
-        SELECT p.value ->> 'name' AS event, p.value ->> 'detail' AS detail, v.name AS room INTO f
+      END IF;
+      -- A room that is not active and has Club Commander switched off has no players: what
+      -- is wrong there is for the agents. Read from the room itself. One that cannot be read
+      -- is a real room, and a real room is named before any other.
+      IF v_found THEN
+        SELECT p.value ->> 'name' AS event, p.value ->> 'detail' AS detail, v.name AS room,
+               COALESCE(NOT v.is_active AND NOT v.commander_enabled, false) AS closed INTO f
           FROM (SELECT c.result FROM public.cron_execution_log c
-                 WHERE c.job_name = '/commander/internal/tournament-watch/' || substring(v_job FROM '[a-z]+$')
+                 WHERE c.job_name = CASE WHEN v_job LIKE '/api/internal/commander-tournament-watch-%'
+                                         THEN '/commander/internal/tournament-watch/' || substring(v_job FROM '[a-z]+$')
+                                         WHEN v_job = '/api/internal/commander-cage-reconciliation' THEN '/commander/internal/cage-reconciliation' END
                    AND c.status = 'error' AND c.started_at BETWEEN i.opened_at - interval '6 hours' AND coalesce(p_now, clock_timestamp())
                  ORDER BY c.started_at DESC LIMIT 1) run
-          CROSS JOIN LATERAL jsonb_array_elements(run.result -> 'problems') WITH ORDINALITY AS p(value, n)
+          CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(run.result -> 'problems') = 'array' THEN run.result -> 'problems' ELSE '[]'::jsonb END
+                                               || CASE WHEN jsonb_typeof(run.result -> 'findings') = 'array' THEN run.result -> 'findings' ELSE '[]'::jsonb END)
+                     WITH ORDINALITY AS p(value, n)
           LEFT JOIN public.poker_venues v ON v.id::text = p.value ->> 'venue_id'
-         ORDER BY p.n LIMIT 1;
-        IF f.event IS NOT NULL THEN
+         ORDER BY COALESCE(NOT v.is_active AND NOT v.commander_enabled, false), p.n LIMIT 1;
+        v_tell := v_tell AND NOT COALESCE(f.closed, false);
+        IF f.event IS NOT NULL AND f.detail IS NOT NULL THEN
           v_what := format('%s. %s at %s: %s', v_what, f.event, coalesce(f.room, 'a room'), lower(rtrim(f.detail, '. ')));
+        ELSIF f.room IS NOT NULL THEN
+          v_what := v_what || ' at ' || f.room;
         END IF;
       END IF;
     END IF;

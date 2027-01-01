@@ -83,7 +83,9 @@ BASE = f"""
 SET session_replication_role = replica;
 INSERT INTO public.ca_chip_store_coverage(store,treatment) VALUES('prize_liability','counted'),('union_wallet','counted') ON CONFLICT DO NOTHING;
 INSERT INTO auth.users(id) SELECT unnest(ARRAY['{P1}','{P2}','{P3}','{AGENT}','2d1cd6c3-5700-4af9-a271-d4863fdab20d']::uuid[]) ON CONFLICT DO NOTHING;
-INSERT INTO public.clubs(id,name,is_union,union_id) VALUES('{HOUSE}','House',true,'{U}'),('{A}','A',false,'{U}'),('{B}','B',false,'{U}') ON CONFLICT DO NOTHING;
+-- Numbered here: the default is a random five digit number, and two clubs that drew the same one lost
+-- the second club without an error (2027-01-01).
+INSERT INTO public.clubs(id,club_id,name,is_union,union_id) VALUES('{HOUSE}',10001,'House',true,'{U}'),('{A}',10002,'A',false,'{U}'),('{B}',10003,'B',false,'{U}') ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.unions(id,name,owner_id,slug) VALUES('{U}','U','{AGENT}','week-it-starts');
 INSERT INTO public.union_wallets(union_id,rake_wallet) VALUES('{U}',0);
 INSERT INTO public.club_wallets(club_id) VALUES('{HOUSE}') ON CONFLICT DO NOTHING;
