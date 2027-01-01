@@ -532,9 +532,13 @@ test.describe('Production Kings Club Players', () => {
         timeout: 20_000,
       })
       .toBe(true);
+    // An idle member's small label reads "Idle 4m"; a member watching a
+    // named table reads "Watching <Table>" (2026-12-31).
     for (const strip of await page.locator('[data-player-card] .member-location').all()) {
-      await expect(strip.locator('small')).toHaveText('Currently Viewing');
-      await expect(strip.locator('strong')).toHaveText(/\S+ \u00b7 \S+/);
+      await expect(strip.locator('small')).toHaveText(
+        /^(Currently Viewing|Idle \d+m|Idle [\d,]+h \d{2}m)$/
+      );
+      await expect(strip.locator('strong')).toHaveText(/^Watching \S|\S+ \u00b7 \S+/);
     }
 
     // The one live answer must have been read, successfully, before judging.

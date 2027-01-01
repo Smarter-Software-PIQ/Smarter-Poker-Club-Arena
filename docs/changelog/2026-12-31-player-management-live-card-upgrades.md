@@ -1,0 +1,43 @@
+# Player Management: live card upgrades, live keys and the session sort (2026-12-31)
+
+Client only. Built on the one live answer (`ca_club_roster_live`, PR #15562);
+no migration, no engine change, nothing sent or scheduled.
+
+## What a card now says
+
+- **Watching a table.** A member whose report is `Watching A Table` with a
+  table the database named prints "Watching <Table> <Stakes>" and the strip is
+  a button that opens that table to watch. The same door decides
+  (`fn_get_table_watch_access`), asked about the table alone: a watcher is not
+  seated there, and naming them as the seated member answers "not found".
+- **Detail.** Area, page and detail ("World Hub · Trivia · 1v1 Match").
+- **Idle.** From 180 seconds without input the lamp goes steel and the small
+  label reads "Idle 4m".
+- **Offline.** A stored last page rides the Seen line ("Seen 5 Mins Ago ·
+  Cashier"). A club that hides locations shows none of this anywhere.
+- **Cash strip.** The four cells stay; a second compact row adds Hands and
+  the result in big blinds, and a Sitting Out tag sits beside the table name.
+  Unknown prints "-" (a diamond cash table has no In For).
+- **Several tables.** Every table a member sits at gets its own strip (the
+  card used to print only the first). Two or more cash tables that all carry
+  their figures get one roll-up line above them.
+- **Needs Attention tags** (on the page only): Stuck (100 big blinds down or
+  more), Just Sat (first two minutes), At Cashier, Empty Wallet. Thresholds:
+  `src/lib/rosterAttention.ts`.
+
+## Live keys and sort
+
+Four chrome keys with counts under the player views: At Cash, In Tournaments,
+Browsing, Needs Attention. They filter the loaded rows; a second tap clears.
+The roster's Sort Players control gains Biggest Loss and Biggest Win, which
+re-order the loaded rows by open cash session and leave the roster's own sort
+and cursor untouched.
+
+## Tests that pinned the old behaviour, changed here
+
+- `tests/unit/playerManagementActiveNowLive.test.tsx`: a member on two tables
+  now has two Watch At Table strips (was one).
+- `tests/unit/playerDirectoryAndAuditFiltersPassAxe.test.ts`: the directory
+  has six list-item states (a live key that kept nobody is the sixth).
+- `tests/e2e/production-club-members.spec.ts`: the location strip's small
+  label may read "Idle 4m" and its line may read "Watching <Table>".
