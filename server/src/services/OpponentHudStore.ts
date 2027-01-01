@@ -3298,6 +3298,7 @@ export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   'opponentWagerFrequencyPricesTheCall',
   'opponentSampleGatesStartFromHisSharedRecord',
   'opponentPreflopReadsStartFromHisSharedRecord',
+  'opponentRecordSoftTendencyPriorShiftsRareSpots',
 ];
 /**
  * OMAHA TOURNAMENT consumers of the one opponent record (2026-12-31, W9E): while `omahaOpponentLifetimeHud` or any

@@ -43,4 +43,18 @@ describe('a provider account change reaches Production Alerts', () => {
       'bash tests/sql/provider-account-watch-2026-12-11/run.sh'
     );
   });
+
+  it('only a stricter rule made by our own account is recorded instead of told', () => {
+    const ours = read(
+      'supabase/migrations/20270101194500_a_rule_our_own_account_made_stricter_is_recorded.sql'
+    );
+    // One account, and only for a ruleset that changed. Widening either is a decision about what he is not told.
+    expect(ours.match(/'(User|Bot|Integration|Organization):\d+'/g)).toEqual(["'User:254329056'"]);
+    expect(ours).toContain("v_kind = 'ruleset' AND r.change = 'changed'");
+    expect(ours).toContain("THEN 'warning' ELSE r.severity END");
+    expect(ours).not.toContain('ProviderAccountEvent');
+    expect(read('tests/sql/provider-account-watch-2026-12-11/run.sh')).toContain(
+      'our-own-ruleset.sql'
+    );
+  });
 });
