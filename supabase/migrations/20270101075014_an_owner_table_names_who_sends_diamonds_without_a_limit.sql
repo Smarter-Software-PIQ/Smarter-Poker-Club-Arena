@@ -82,6 +82,9 @@ BEGIN
   IF answer->>'code' IS DISTINCT FROM 'burst_cap' THEN
     RAISE EXCEPTION 'send limit probe: the minute limit for everyone else changed: %', answer;
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
 
