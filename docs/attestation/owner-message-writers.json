@@ -1,0 +1,310 @@
+{
+  "$comment": [
+    "Every database function that can put a message in front of an owner, and why it may (2027-01-01).",
+    "tests/a-money-finding-takes-the-one-door.law.test.ts fails when a migration adds one that is not here. A new one that says money is wrong or missing files it with fn_ca_raise_drift_incident and sends nothing itself.",
+    "money_past_the_door may only shrink: those were found on 2027-01-01 and still write to an owner themselves. Read from production and from the migrations; a function no migration here writes is named too."
+  ],
+  "money_past_the_door_at_most": 15,
+  "writers": {
+    "public.commander_home_announce": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_approve_cashout_atomic": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_bankroll_challenge_disqualify_chip_dumping": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_a_real_alert_reaches_the_owner": {
+      "kind": "door",
+      "why": "The one door: a finding is read twice before it goes out."
+    },
+    "public.fn_ca_break_scorecard_push": {
+      "kind": "game",
+      "why": "About the engine or a game, not about money."
+    },
+    "public.fn_ca_burnin_gate_tick": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "public.fn_ca_chip_dump_alert_send": {
+      "kind": "money_past_the_door",
+      "why": "A possible chip dump is waiting for review, once per case."
+    },
+    "public.fn_ca_chip_dump_notify_confirmed_players": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_club_attention_evaluate": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_daily_attestation": {
+      "kind": "money_past_the_door",
+      "why": "Daily count of open incidents. Not in a migration here."
+    },
+    "public.fn_ca_incident_notify": {
+      "kind": "door",
+      "why": "The one door: a finding is read twice before it goes out."
+    },
+    "public.fn_ca_promo_only_heater_scan": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_promo_send_follow_up_notices": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_promo_send_rule_notices": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_promo_send_weekly_reports": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "public.fn_ca_remind_unenrolled_club_staff_two_factor": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_ca_signup_bonus": {
+      "kind": "money_past_the_door",
+      "why": "A signup bonus was refused. A refused payment, not a reading."
+    },
+    "public.fn_ca_weekly_revenue_digest": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "public.fn_cancel_cashout_atomic": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_cashout_request": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_club_notice_board": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_deliver_accounting_invoice": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_diamond_spin_settle_day": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "public.fn_mirror_notification_to_push_outbox": {
+      "kind": "carries",
+      "why": "Carries what another function wrote. It decides nothing about money."
+    },
+    "public.fn_notification_delivery_guard": {
+      "kind": "carries",
+      "why": "Carries what another function wrote. It decides nothing about money."
+    },
+    "public.fn_notify_dispute": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_notify_guarantee_bank_short": {
+      "kind": "money_past_the_door",
+      "why": "A bank is short of its guarantees, said when a game was refused for it."
+    },
+    "public.fn_notify_overdue_cashouts": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_offer_open_seat": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_request_chips_core_20261004": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_request_club_agent_from_referrals": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_review_club_referral_agent_request": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_route_bug_report_to_owner": {
+      "kind": "support",
+      "why": "A help ticket, report, review or photo is waiting for staff."
+    },
+    "public.fn_set_club_referral_downline_rakeback": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_sp_announce": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_sp_grant_promo_signup_chips": {
+      "kind": "money_past_the_door",
+      "why": "A signup credit was refused. A refused payment, not a reading."
+    },
+    "public.fn_tell_owner_review_waiting": {
+      "kind": "support",
+      "why": "A help ticket, report, review or photo is waiting for staff."
+    },
+    "public.fn_tell_owner_venue_review_waiting": {
+      "kind": "support",
+      "why": "A help ticket, report, review or photo is waiting for staff."
+    },
+    "public.fn_tell_owners_about_owed_signup_chips": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_tell_staff_about_report": {
+      "kind": "support",
+      "why": "A help ticket, report, review or photo is waiting for staff."
+    },
+    "public.fn_undo_referral_agent": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_union_dispute_invoice": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_union_send_club_message": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.fn_weekly_accounting_owner_summary_tick": {
+      "kind": "money_past_the_door",
+      "why": "Monday summary with open alerts and promo leaks."
+    },
+    "public.fn_weekly_accounting_preflight_tick": {
+      "kind": "money_past_the_door",
+      "why": "Sunday preview. It can say Check First and a number of promo leaks."
+    },
+    "public.fn_weekly_close_check_ran": {
+      "kind": "money_past_the_door",
+      "why": "Says the Monday close check has not run. Two hours of silence, not one reading."
+    },
+    "public.fn_wheel_finance_prize": {
+      "kind": "money_past_the_door",
+      "why": "The Diamond Spins owner wallet ran short during a spin. A refused payment, not a reading."
+    },
+    "public.hg_finish_saved_search_alert": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.pnm_venue_photo_tells_staff": {
+      "kind": "support",
+      "why": "A help ticket, report, review or photo is waiting for staff."
+    },
+    "public.start_home_group_roster_dm": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "public.transfer_club_ownership": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.close_abandoned_clubs_tick": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.deliver_arena_message": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.deliver_monthly_club_pnl": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "smarter_private.deposit_host_message": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.fn_ca_money_freeze_notices": {
+      "kind": "money_past_the_door",
+      "why": "A money freeze began, ended, or the alarm tripped in one. A fact, not a reading."
+    },
+    "smarter_private.fn_ca_money_owner_notice": {
+      "kind": "carries",
+      "why": "Carries what another function wrote. It decides nothing about money."
+    },
+    "smarter_private.fn_ca_reclaim_post_award_multi_account": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.notify_owner_on_referral_milestone": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.notify_owner_referral_rewards_held": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.notify_upline_verification_status": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.promo_budget_tell": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.reliability_owner_attention_notices": {
+      "kind": "money_past_the_door",
+      "why": "Alerts that name a player, after they have stood for their hold time."
+    },
+    "smarter_private.reliability_owner_money_summary": {
+      "kind": "money_past_the_door",
+      "why": "One summary a day of what is still open."
+    },
+    "smarter_private.send_agent_weekly_statement": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "smarter_private.send_kings_phone_offer": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.settle_club_referral_rake_monday": {
+      "kind": "money_past_the_door",
+      "why": "A club bank could not pay its Monday referral rakeback. A refused payment, not a reading."
+    },
+    "smarter_private.settle_one_club_referrer_rake": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.tell_invoice_party": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.waiting_spin_pool_comes_home": {
+      "kind": "business",
+      "why": "Tells a club or union owner, agent or player about one request, member, seat, invoice or promo."
+    },
+    "smarter_private.weekly_agent_statements_due": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "smarter_private.weekly_close_record": {
+      "kind": "money_past_the_door",
+      "why": "Says payouts or statements do not add up on one reading, and again when they do. On December 28 it said 0.00 against 262,248.51 at 4:37 AM while the documents were still being sent, and matched at 5:07 AM."
+    },
+    "smarter_private.weekly_close_tick": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "smarter_private.weekly_payout_finalize": {
+      "kind": "report",
+      "why": "A scheduled report or statement. It claims no fault."
+    },
+    "smarter_private.weekly_payout_owner_notify_tick": {
+      "kind": "money_past_the_door",
+      "why": "Monday milestones, one of them that invoices differ from club data."
+    }
+  }
+}
