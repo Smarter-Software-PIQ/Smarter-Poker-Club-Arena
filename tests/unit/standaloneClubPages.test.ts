@@ -80,6 +80,7 @@ describe('the club certificate opens every page of a club', () => {
         goto: async (to: string) => void (url = to.replace('/the-id', `/${nameFor(visits++)}`)),
         waitForTimeout: async () => {},
         locator: () => locator,
+        getByRole: () => ({ isVisible: async () => false }),
         url: () => url,
       },
       origin: 'https://x',
