@@ -629,7 +629,7 @@ BEGIN
      AND status = 'waiting';
   SELECT (state->>'position')::integer, (state->>'waiting')::integer
     INTO v_position, v_count
-    FROM (SELECT public.fn_cash_game_waitlist_position(g.id) AS state) effective_queue;
+    FROM (SELECT public.fn_cash_game_waitlist_position(g.id) AS state OFFSET 0) effective_queue;
   RETURN jsonb_build_object('ok', true, 'action', 'waitlisted', 'position', v_position, 'waiting', v_count,
                             'opening_hold_since', g.opening_hold_since,
                             'tables', (SELECT count(*) FROM public.tables tb WHERE tb.cluster_id = g.id AND tb.lifecycle <> 'closed'
@@ -2164,6 +2164,10 @@ BEGIN
 END;
 $function$;
 
+-- It asks who is calling now, so somebody signed out has nothing to ask.
+REVOKE ALL ON FUNCTION public.fn_ca_tournament_prize_funding(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_tournament_prize_funding(uuid) TO authenticated, service_role;
+
 -- Which club an account plays in is the server's question. No page asks it.
 REVOKE ALL ON FUNCTION public.fn_player_home_club(uuid,uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ensure_club_wallet(uuid,uuid) FROM PUBLIC, anon, authenticated;
@@ -2177,7 +2181,7 @@ BEGIN
     ('public.fn_seat_club_for_user(uuid,uuid,uuid)', 'e09b408c743388e17ee9d757e92f6c0d'),
     ('public.fn_ca_entry_scope_ok(uuid,uuid)', '4a40c1f2c2c784e08788615808329cad'),
     ('public.fn_table_waitlist_join(uuid)', 'bd46a5ade63b9eed005d39fcfcdb44a4'),
-    ('public.fn_cash_game_join(uuid)', 'e5ca7636dc6ef58cf5b4a2ea48ca4d37'),
+    ('public.fn_cash_game_join(uuid)', '9561680619c22a4955be822d589fdd49'),
     ('public.fn_cash_game_lobby(uuid)', 'bb9fd69de9baf3709e0065682c40c576'),
     ('public.fn_diamond_game_floor(uuid,integer)', '44902bfb6fdfd99a6708983c767ac58b'),
     ('public.fn_wheel_state(uuid)', '4b6485916dc139a86c4bbba86e15e4b6'),
