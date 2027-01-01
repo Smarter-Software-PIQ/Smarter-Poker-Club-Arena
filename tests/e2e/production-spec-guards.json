@@ -127,6 +127,23 @@
         }
       ]
     },
+    "tests/e2e/production-cashier.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "Send Out opens on a wallet that holds chips, worked out from the figures the form prints, and its batch verdict is owed by that wallet",
+          "sources": [
+            "src/pages/CashierTradePage.tsx",
+            "src/utils/cashierSendWallets.ts",
+            "tests/e2e/support/cashierFundingVerdict.ts"
+          ],
+          "guards": [
+            "tests/unit/cashierFundingVerdict.test.ts",
+            "tests/unit/cashierSendWallets.preferredSendSource.test.ts",
+            "tests/unit/cashier-trade-launch-audit.test.tsx"
+          ]
+        }
+      ]
+    },
     "tests/e2e/production-club-members.spec.ts": {
       "contracts": [
         {
@@ -188,7 +205,6 @@
     "tests/e2e/mobile-tap-targets.spec.ts",
     "tests/e2e/production-bounty-guarantee.spec.ts",
     "tests/e2e/production-cashier-statements.spec.ts",
-    "tests/e2e/production-cashier.spec.ts",
     "tests/e2e/production-club-channel-lifecycle.spec.ts",
     "tests/e2e/production-csp-violations.spec.ts",
     "tests/e2e/production-customization-commerce.spec.ts",

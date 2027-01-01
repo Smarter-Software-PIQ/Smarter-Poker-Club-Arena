@@ -22,6 +22,12 @@
 //
 // No Playwright import: tests/unit/cashierFundingVerdict.test.ts pins this.
 
+import {
+  preferredSendSource,
+  type SendSource,
+  type SendSourceBalances,
+} from '../../../src/utils/cashierSendWallets';
+
 export type FundingCoverage = 'covers' | 'short' | 'unreadable' | 'unknown';
 
 const UNITS: Record<string, number> = { '': 1, K: 1_000, M: 1_000_000, B: 1_000_000_000 };
@@ -76,4 +82,27 @@ export function batchVerdictFor(coverage: FundingCoverage): string | null {
     default:
       return null;
   }
+}
+
+export type PrintedSendWallet = { source: string; figure: string };
+
+/**
+ * The wallet Send Out owes its viewer on opening (CLAUDE.md 10.91), worked out
+ * from the wallets and figures the form itself prints, in the order it prints
+ * them. Before December 31, 2026 that was always the Agent Wallet; the live
+ * check kept expecting it and held every client publication for a form that
+ * had correctly opened on the funded Main Bank (alert 466841).
+ */
+export function sendWalletOwed(printed: readonly PrintedSendWallet[]): SendSource | null {
+  if (printed.length === 0) return null;
+  const balances: SendSourceBalances = {};
+  for (const { source, figure } of printed) {
+    const exact = /^-?(?:0|[1-9]\d{0,2}(?:,\d{3})*)(?:\.\d{1,2})?$/.test(figure.trim());
+    balances[source as SendSource] = exact ? Number(figure.trim().replace(/,/g, '')) : null;
+  }
+  return preferredSendSource(
+    balances,
+    'agent_wallet',
+    printed.map(({ source }) => source as SendSource)
+  );
 }

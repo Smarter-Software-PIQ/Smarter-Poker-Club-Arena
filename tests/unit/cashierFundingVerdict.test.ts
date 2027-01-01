@@ -6,6 +6,7 @@ import {
   batchVerdictFor,
   fundingCoverage,
   printedFundingFigure,
+  sendWalletOwed,
 } from '../e2e/support/cashierFundingVerdict';
 
 describe('the production cashier canary derives the batch verdict from the printed funding wallet', () => {
@@ -103,5 +104,59 @@ describe('the production cashier canary derives the batch verdict from the print
     );
     expect(balance.match(/<strong/g)?.length).toBe(1);
     expect(row).toContain("balance === null ? '-' : formatWalletChips(balance)");
+  });
+});
+
+/* Alert 466841, 2027-01-01. Send Out learned to open on the funded wallet; the
+   live check still expected the Agent Wallet and held every client publication. */
+describe('the live cashier check expects Send Out on the wallet that holds chips', () => {
+  const wallets = (agent: string, bank: string, player: string) => [
+    { source: 'agent_wallet', figure: agent },
+    { source: 'club_bank', figure: bank },
+    { source: 'promo_wallet', figure: '5,000.00' },
+    { source: 'club_promo_wallet', figure: '9,000.00' },
+    { source: 'player_wallet', figure: player },
+  ];
+
+  it.each([
+    [
+      'an empty Agent Wallet beside a funded Main Bank',
+      '0.00',
+      '1,234,567.89',
+      '0.00',
+      'club_bank',
+    ],
+    [
+      'a funded Agent Wallet, however much the bank holds',
+      '12.50',
+      '1,000.00',
+      '0.00',
+      'agent_wallet',
+    ],
+    ['only the Player Wallet funded', '0.00', '0.00', '3.00', 'player_wallet'],
+    ['nothing funded but promo wallets', '0.00', '0.00', '0.00', 'agent_wallet'],
+    ['an Agent Wallet that could not be read', 'Unavailable', '1,000.00', '0.00', 'agent_wallet'],
+  ] as const)('%s', (_case, agent, bank, player, owed) => {
+    expect(sendWalletOwed(wallets(agent, bank, player))).toBe(owed);
+  });
+
+  it('a form that prints no wallets is no answer', () => {
+    expect(sendWalletOwed([])).toBeNull();
+  });
+
+  it('never names an opening wallet by hand, and clears a saved filter before it searches', () => {
+    const spec = readFileSync(resolve(__dirname, '../e2e/production-cashier.spec.ts'), 'utf8');
+    const trade = spec.slice(
+      spec.indexOf("'serves the redesigned Trade surface"),
+      spec.indexOf("'shows the persistent request note field")
+    );
+    expect(trade.length).toBeGreaterThan(1000);
+    expect(trade.match(/expectSendOutFollowsTheChips\(transferDialog\)/g)).toHaveLength(2);
+    expect(trade).not.toMatch(
+      /transferDialog\s*\.getByRole\('region', \{ name: 'From Your Agent Wallet'/
+    );
+    const reset = trade.indexOf("roleFilter.selectOption('all')");
+    expect(reset).toBeGreaterThan(0);
+    expect(reset).toBeLessThan(trade.indexOf("rosterSearch.fill('cashier-no-member"));
   });
 });

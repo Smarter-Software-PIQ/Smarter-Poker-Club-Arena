@@ -7,6 +7,7 @@ import {
   batchVerdictFor,
   fundingCoverage,
   printedFundingFigure,
+  sendWalletOwed,
 } from './support/cashierFundingVerdict';
 import {
   attachCashierScreenshot,
@@ -18,14 +19,14 @@ import {
 const DEFAULT_E2E_CLUB_ID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const CASHIER_ROLES = ['Owner', 'Co Owner', 'Admin', 'Super Agent', 'Agent', 'Sub Agent'] as const;
 // The batch preview's status line is owed by the wallet that FUNDS the action:
-// Send Out spends the agent wallet, Send Ticket the caller's own chips. The
+// Send Out spends the wallet it opened on, Send Ticket the caller's own chips. The
 // maintained read-only identity holds neither (it is never funded), so the
 // verdict is read from the figure the dialog prints, never assumed. Both
 // directions still fail: an empty validation status over a short wallet, or
 // "Insufficient" over a covering one. See support/cashierFundingVerdict.ts.
 async function expectBatchVerdictFromFunding(
   dialog: Locator,
-  fundingLabel: 'From Your Agent Wallet' | 'From Your Player Wallet',
+  fundingLabel: string,
   total: number,
   testInfo: TestInfo,
   name: string
@@ -63,6 +64,35 @@ async function expectBatchVerdictFromFunding(
       dialog.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
     ).toBeEnabled();
   }
+}
+
+/**
+ * Send Out opens on a wallet that holds chips, never on an empty one while
+ * another is funded, and never on a promo wallet by itself. Returns the name of
+ * the region it opened on.
+ */
+async function expectSendOutFollowsTheChips(dialog: Locator): Promise<string> {
+  const choices = dialog.getByRole('group', { name: 'Send From' }).locator('button[value]');
+  await expect
+    .poll(async () => {
+      const printed = await choices.evaluateAll((buttons) =>
+        buttons.map((button) => ({
+          source: (button as HTMLButtonElement).value,
+          figure: button.querySelector('strong')?.textContent ?? '',
+          pressed: button.getAttribute('aria-pressed') === 'true',
+        }))
+      );
+      const opened = printed.filter((choice) => choice.pressed).map((choice) => choice.source);
+      const owed = sendWalletOwed(printed);
+      return owed !== null && opened.length === 1 && opened[0] === owed
+        ? 'opened on the wallet it owes'
+        : { opened, owed, printed };
+    })
+    .toBe('opened on the wallet it owes');
+  const region = dialog.getByRole('group', { name: 'Send From' }).getByRole('region');
+  await expect(region).toHaveCount(1);
+  await expect(region).toBeVisible();
+  return (await region.getAttribute('aria-label')) ?? '';
 }
 
 async function expectCashierActionDesign(dialog: Locator): Promise<void> {
@@ -438,13 +468,18 @@ test.describe('Production Cashier Certification', () => {
     expect(await selection.isChecked()).toBe(before);
     const rosterSearch = page.getByRole('searchbox', { name: /^Search \d+ Members?$/ });
     await expect(rosterSearch).toBeVisible();
+    // The role filter is saved on this account. A run that stops before it
+    // clears the filter leaves it on, and every later run then read "No Members
+    // Match These Filters." here and hid the failure that came first.
+    const roleFilter = page.getByRole('combobox', { name: 'Filter Roster By Role' });
+    await roleFilter.selectOption('all');
+    await expect(roleFilter).toHaveValue('all');
     await rosterSearch.fill('cashier-no-member-9284176');
     await expect(page.getByText('No Members Match That Search.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Clear Search', exact: true }).click();
     await expect(rosterSearch).toHaveValue('');
     await expect(rosterSearch).toBeFocused();
     await expect(page.getByText('No Members Match That Search.', { exact: true })).toHaveCount(0);
-    const roleFilter = page.getByRole('combobox', { name: 'Filter Roster By Role' });
     await roleFilter.selectOption('player');
     await expect(roleFilter).toHaveValue('player');
     // Dan 2026-10-15: one tap anywhere on a row checks it; Send Out opens the
@@ -520,9 +555,7 @@ test.describe('Production Cashier Certification', () => {
     await expect(recipientWallet.getByRole('option', { selected: true })).toHaveText(
       /^Player Wallet: /
     );
-    await expect(
-      transferDialog.getByRole('region', { name: 'From Your Agent Wallet' })
-    ).toBeVisible();
+    await expectSendOutFollowsTheChips(transferDialog);
     // Exercise the actual control, without submitting a transfer.
     const choices = transferDialog.getByRole('group', { name: 'Send From' });
     const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
@@ -563,6 +596,7 @@ test.describe('Production Cashier Certification', () => {
       .getByRole('dialog', { name: 'Cashier Actions' })
       .getByRole('button', { name: 'Send Out', exact: true })
       .click();
+    const openedOn = await expectSendOutFollowsTheChips(transferDialog);
     await transferDialog.getByRole('textbox', { name: 'Amount', exact: true }).fill('10');
     const individualAmounts = transferDialog.getByRole('textbox', { name: /^Amount For / });
     await expect(individualAmounts).toHaveCount(2);
@@ -571,7 +605,7 @@ test.describe('Production Cashier Certification', () => {
     await expect(transferDialog).toContainText('2 Players ·');
     await expectBatchVerdictFromFunding(
       transferDialog,
-      'From Your Agent Wallet',
+      openedOn,
       10.2,
       testInfo,
       'cashier-batch-send-out'
