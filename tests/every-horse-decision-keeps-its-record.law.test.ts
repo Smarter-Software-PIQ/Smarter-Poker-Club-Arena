@@ -108,6 +108,9 @@ describe('every Horse decision keeps its record: the table', () => {
       'scripts/ops/horse-decision-latency-by-hour.mjs',
       // the live read-back (2026-12-20, harden24): READ ONLY, one SELECT of counts through the read-only session
       'scripts/ops/horse-decision-record-readback.mjs',
+      // the first-decision read of the shared memory (2026-12-27, shm-verify): READ ONLY, one SELECT a slice through the
+      // read-only session; rows keyed by a salted hash, counts only
+      'scripts/ops/horse-first-decision-knowledge.mjs',
       // the daily opponent-memory read per game (2026-12-23, memory27): READ ONLY, one SELECT of counts through the read-only session
       'scripts/ops/horse-opponent-memory-by-game.mjs',
       // the daily opponent-memory read (2026-12-22, membug25): READ ONLY, one SELECT of counts through the read-only session
@@ -130,6 +133,7 @@ describe('every Horse decision keeps its record: the table', () => {
       'scripts/ops/horse-decision-latency-by-hour.mjs',
       'scripts/ops/horse-opponent-memory-continuity.mjs',
       'scripts/ops/horse-opponent-memory-by-game.mjs',
+      'scripts/ops/horse-first-decision-knowledge.mjs',
     ]) {
       const readback = readFileSync(resolve(ROOT, reader), 'utf8');
       expect(readback).toContain('queryReadOnly');

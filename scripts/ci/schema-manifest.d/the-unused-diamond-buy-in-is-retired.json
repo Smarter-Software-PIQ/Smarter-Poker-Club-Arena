@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/the-unused-diamond-buy-in-is-retired (migration 20270101090559)",
+  "removedFunctions": ["fn_atomic_buyin"]
+}

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -223,6 +224,10 @@ describe('GlobalHeader Component', () => {
     const vipBtn = screen.getByRole('button', { name: 'VIP Membership Active' });
     expect(vipBtn).toHaveAttribute('data-vip-active', 'true');
     expect(vipBtn.textContent).toBe('');
+    // Drawn for members only, so it opens their membership, never the page that sells it.
+    const source = readFileSync('src/components/navigation/GlobalHeader.tsx', 'utf8');
+    expect(source).toContain("navigateToHub('/hub/vip-membership/manage')");
+    expect(source).not.toContain("navigateToHub('/hub/vip-membership')");
   });
 
   it('switches cleanly between 4-action standard and 5-action VIP presentations', () => {

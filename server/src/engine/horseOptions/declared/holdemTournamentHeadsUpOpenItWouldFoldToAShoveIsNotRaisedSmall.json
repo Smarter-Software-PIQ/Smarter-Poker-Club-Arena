@@ -1,0 +1,95 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO/NLH lane worker huopen28, on the owner's complaint of Dec 27 (heads-up Sit & Go 63482f63: the Horse 'STILL MIN CLICKED IT AND FOLDED'). Cause: the push/fold line (V27 CASE A) asks the Horse's own stack, never the stack in play, so a Horse that covers a 9 to 13 big blind opponent opens to 2.1 big blinds as if 30 deep and folds to the shove; the tournament value step valued the all-in above that raise and kept the raise inside its uncertainty band (docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md). Default off (read === true). Where on: the last two players of a no-limit hold'em tournament (never a satellite, never All-In-Or-Fold), the Horse first in, the stack in play (the smaller whole stack of the two) 15 big blinds or less, the standing answer a small raise that the Horse's own two cards fold to a shove over at the engine's base all-in price. There the value comparison uses the values of the decision's own evaluation (the stored tournament_utility entries): in place of 'the all-in must clear every other candidate by both uncertainty bands, else the raise is kept', the all-in's point value must be at least the raise's point value; then the answer is the highest-valued of all-in, limp and fold. It replaces a small raise only: a fold, a limp or an all-in is never touched, so a fold never becomes an all-in. It reads no opponent record, no identity and no card but the Horse's own. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_hu_open_not_raised_small_seen",
+        "consumer": "HorseLogic.decide tournament_utility node (holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall)",
+        "note": "default-off: a first-in small raise of the last two players, 15 big blinds or less in play, that the Horse's own cards fold to a shove over, was handed to the value step with the instruction that it gives way to an all-in valued at least as high; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_open_not_raised_small_all_in",
+        "consumer": "HorseLogic.decide tournament_utility node (holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall)",
+        "note": "per-hand rule receipt: the small raise became the all-in (before: the raise, after: the all-in), the all-in valued at least as high as the raise and highest of all-in, limp and fold",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_open_not_raised_small_limp",
+        "consumer": "HorseLogic.decide tournament_utility node (holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall)",
+        "note": "per-hand rule receipt: the small raise became the limp (the all-in valued at least as high as the raise, the limp valued highest of all-in, limp and fold)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_open_not_raised_small_fold",
+        "consumer": "HorseLogic.decide tournament_utility node (holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall)",
+        "note": "per-hand rule receipt: the small raise became the fold (the all-in valued at least as high as the raise, the fold valued highest of all-in, limp and fold)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_hu_open_not_raised_small_all_in",
+      "holdem_tournament_hu_open_not_raised_small_limp",
+      "holdem_tournament_hu_open_not_raised_small_fold"
+    ]
+  },
+  "costLaw": "engine/aHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmallIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "hu_sng_open_it_would_fold_to_a_shove_is_not_raised_small_20bb",
+      "seats": 2,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "hu_sng",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 2,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 2,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [40, 40],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall": true
+      },
+      "b": {}
+    }
+  ]
+}

@@ -255,7 +255,7 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
     cost: 0,
     costWithoutVip: 10,
     usageType: 'per_session',
-    description: 'Squeeze Each Run Out Card Open When You Are All In',
+    description: 'Peel The River During An All In Runout',
   },
   time_bank_seconds: {
     cost: 5,

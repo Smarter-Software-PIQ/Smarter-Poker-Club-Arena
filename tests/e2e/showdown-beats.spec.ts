@@ -54,18 +54,25 @@ test.describe('showdown beats match the measured reference with the CSS producti
       const low = document.createElement('div');
       low.className = 'community-cards__low-winner';
       low.textContent = 'Low: 5-4-3-2-1';
-      name.appendChild(nameText);
-      name.appendChild(desc);
-      name.appendChild(low);
+      const rank = document.createElement('div');
+      rank.className = 'community-cards__rank';
+      rank.appendChild(nameText);
+      const details = document.createElement('div');
+      details.className = 'community-cards__result';
+      details.append(desc, low);
+      name.append(rank, details);
       board.appendChild(name);
 
       // A highlighted board card and a dimmed one, as CardFace renders them.
       const winCard = document.createElement('div');
       winCard.className = 'community-cards__card community-cards__card--highlighted';
-      board.appendChild(winCard);
+      const cards = document.createElement('div');
+      cards.className = 'community-cards__container';
+      cards.appendChild(winCard);
+      board.prepend(cards);
       const dimCard = document.createElement('div');
       dimCard.className = 'community-cards__card community-cards__card--dimmed';
-      board.appendChild(dimCard);
+      cards.appendChild(dimCard);
 
       // A mucked seat label, as SeatSlot renders it.
       const seat = document.createElement('div');
@@ -89,7 +96,13 @@ test.describe('showdown beats match the measured reference with the CSS producti
       const dimStyle = getComputedStyle(dimCard);
       const textStyle = getComputedStyle(nameText);
       return {
-        nameAnimations: animsOf(name, true),
+        nameAnimations: animsOf(board, true),
+        noDividers: ['::before', '::after'].every(
+          (side) => getComputedStyle(rank, side).content === 'none'
+        ),
+        rankAbove: rank.getBoundingClientRect().bottom < cards.getBoundingClientRect().top,
+        resultBelow: details.getBoundingClientRect().top > cards.getBoundingClientRect().bottom,
+        uppercase: getComputedStyle(rank).textTransform === 'uppercase',
         muckedAnimations: animsOf(mucked),
         // Reference-measured: the highlight is STEADY — a winning card must
         // run NO animation of its own (the entrance is the banner's cut).
@@ -99,13 +112,18 @@ test.describe('showdown beats match the measured reference with the CSS producti
         nameClip:
           (textStyle as CSSStyleDeclaration & { webkitBackgroundClip?: string })
             .webkitBackgroundClip ?? textStyle.backgroundClip,
-        lowRendered: lowStyle.display !== 'none' && lowStyle.textTransform === 'uppercase',
+        lowRendered: lowStyle.display !== 'none' && lowStyle.textTransform === 'none',
         descRendered: descStyle.display !== 'none' && descStyle.fontWeight !== '',
       };
     });
 
     // The banner enters with its hard cut; the MUCKED label animates in.
     expect(result.nameAnimations.join(',')).toContain('ccBannerCut');
+    expect(result.nameAnimations).not.toContain('ccGoldShimmer');
+    expect(result.noDividers).toBe(true);
+    expect(result.rankAbove).toBe(true);
+    expect(result.resultBelow).toBe(true);
+    expect(result.uppercase).toBe(true);
     expect(result.muckedAnimations.join(',')).toContain('handNameAppear');
     // The winning card is steady (no animation) behind its warm-gold ring.
     expect(result.winCardAnimations.length).toBe(0);

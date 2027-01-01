@@ -217,7 +217,6 @@ describe("a replay reads the player's own choice for that kind of hand", () => {
     fireEvent.pointerDown(stack, at);
     fireEvent.pointerUp(stack, at);
     fireEvent.click(stack, { detail: 1, clientX: 30, clientY: 10 });
-    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
   };
 
   it('signed in, cash in BB and tournaments in chips', async () => {

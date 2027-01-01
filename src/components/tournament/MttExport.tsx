@@ -1,8 +1,9 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { MttFileDownload } from './MttFileDownload';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
-import { moneyAdjectiveAtUnit } from '../../utils/format';
+import { moneyAdjectiveAtUnit, cutNumberFormat } from '../../utils/format';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { mttTitle, resolveMttTheme, artworkImage } from './MttArtwork';
@@ -27,7 +28,7 @@ export function promoLines(t: Event) {
   const guarantee = Number(t.guaranteed_prize ?? t.guaranteedPrize);
   const pool = Number(t.prize_pool),
     amount = t.buy_in_amount ?? t.buy_in;
-  const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+  const number = cutNumberFormat('en-US', { maximumFractionDigits: 2 });
   const fee = Number(t.buy_in_fee);
   const cost =
     amount != null &&
@@ -40,7 +41,7 @@ export function promoLines(t: Event) {
     mttTitle(t),
     completed
       ? pool > 0 && t.prize_pool_finalized === true
-        ? number.format(pool) + ' Prize Pool'
+        ? number.format(wholePrizePool(pool)) + ' Prize Pool'
         : 'Final Results'
       : guarantee > 0 && Number.isFinite(guarantee)
         ? number.format(guarantee) + ' Guaranteed'
@@ -184,7 +185,7 @@ export async function renderPromo(t: Event, format: Format, winnerName?: string)
   }
   const [name, prize, game, time] = promoLines(t);
   draw(name.toUpperCase(), 0.55, 0.094, '#f4f9ff');
-  draw(prize, 0.665, 0.066, '#ffcf67');
+  draw(prize, 0.665, 0.066, '#86daff');
   draw(results && winnerName ? 'CHAMPION · ' + winnerName : game, 0.775, 0.044, '#fff');
   draw(time, 0.889, 0.041, '#bfeaff');
   return canvas.toDataURL('image/png');
@@ -417,7 +418,7 @@ export async function renderSchedule(rows: Event[], span: 1 | 7, page: number) {
     const [name, prize, game, time] = promoLines(row);
     for (const [line, txt] of [name, [prize, game].filter(Boolean).join(' · '), time].entries()) {
       ctx.font = line === 0 ? 'italic 900 34px Arial' : '700 24px Arial';
-      ctx.fillStyle = ['#ffffff', '#ffda89', '#c4e7ff'][line];
+      ctx.fillStyle = ['#ffffff', '#86daff', '#c4e7ff'][line];
       ctx.fillText(txt, x + w * 0.32, y + h * (0.29 + 0.24 * line), w * 0.65);
     }
     ctx.restore();

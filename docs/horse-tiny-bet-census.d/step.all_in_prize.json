@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call before the flop",
+  "why": "Hold'em tournaments before the flop: a prize price may fold a call or an all-in",
+  "reads": ["HorseLogic.ts#holdemTournamentAllInPrizeDecision"],
+  "read": "f42a68044b60",
+  "option": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved"
+}

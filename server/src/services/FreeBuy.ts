@@ -306,10 +306,11 @@ export function rebuysOpen(nowMs: number, startMs: number, cfg: FreeBuyConfig): 
  * is supposed to take the add on, only 80% of them are...  in the 100 chip
  * mystery bounty 100% of the horses in the field took the add on. CHANGE IT SO
  * ONLY 80% OF THE HORSES AT RANDOM TAKE THE ADD ON." This supersedes his
- * October 25 rule that every seated, funded Horse adds on. Each Horse is drawn
- * by a hash of (horse, event): a fresh random 80% in every event, and the same
- * answer on every repeat offer and after an engine restart, so a Horse that
- * passed is never asked again until it says yes. The canonical purchase RPC
+ * October 25 rule that every seated, funded Horse adds on. The field is ranked by
+ * a hash of (horse, event) and its first 80% may buy (horsesTakingAddOn): a fresh
+ * random 80% in every event, and the same answer on every repeat offer and after
+ * an engine restart, so a Horse that passed is never asked again until it says
+ * yes. The canonical purchase RPC
  * (fn_ca_process_tournament_chip_purchase_money_v1) still refuses a Horse with
  * no live seat or without the chips. */
 export const HORSE_ADDON_PARTICIPATION_RATE = 0.8;
@@ -332,14 +333,41 @@ export function horseAddOnRateFor(row: Record<string, unknown> | null | undefine
     : MIDWAY_FREE_BUY_HORSE_ADDON_RATE;
 }
 
-/** The one place a horse's add-on is decided. The manager asks it once per
- * offer pass and sends nobody it declines (onlyEightyPercentOfHorsesAddOn). */
-export function horseTakesAddOn(
-  horseId: string,
+/** The one place the horses' add-ons are decided. The whole field of horses is
+ * ranked by its random draw for this event and the first 80% may buy, rounded
+ * down, so no field of any size sends more ("ONLY 80%") and none sends everyone.
+ * Until 2026-12-27 each horse was drawn alone: 80% on average, but 18 of 18 in
+ * one satellite and 9 of 14 in another.
+ *
+ * `field` is every horse still in the event, buyers included, so a repeat offer
+ * or a restarted engine ranks the same field and reaches the same answer.
+ * `alreadyTook` caps the total if that field changed between two passes. */
+export function horsesTakingAddOn(
+  field: readonly string[],
   eventId: string,
-  rate: number = HORSE_ADDON_PARTICIPATION_RATE
-): boolean {
-  return shHash(horseId, eventId, 'addon-participation') % 1000 < rate * 1000;
+  rate: number = HORSE_ADDON_PARTICIPATION_RATE,
+  alreadyTook: ReadonlySet<string> = new Set(),
+  /** The most Horse add-ons this event takes in all, buyers included
+   * (horsesPassOnceTheGuaranteeIsCovered.ts). Null or absent is no limit: the
+   * rate alone decides. It only ever lowers the rate's own count, and the
+   * Horses it keeps are the first of the same random order. */
+  mostInAll: number | null = null
+): string[] {
+  const ranked = [...new Set(field)]
+    .map((id) => ({ id, draw: shHash(id, eventId, 'addon-participation') }))
+    .sort((a, b) => a.draw - b.draw || (a.id < b.id ? -1 : 1))
+    .map((horse) => horse.id);
+  // The epsilon keeps 0.8 x n whole where floating point lands just under it.
+  const byRate = Math.floor(ranked.length * rate + 1e-9);
+  const quota =
+    mostInAll !== null && Number.isSafeInteger(mostInAll) && mostInAll >= 0
+      ? Math.min(byRate, mostInAll)
+      : byRate;
+  const left = Math.max(0, quota - ranked.filter((id) => alreadyTook.has(id)).length);
+  return ranked
+    .slice(0, quota)
+    .filter((id) => !alreadyTook.has(id))
+    .slice(0, left);
 }
 
 /** Dan: "HORSES REBUY BACK INTO THE EVENT RANDOMLY 0-5 TIMES." Deterministic
@@ -354,8 +382,11 @@ export const HORSE_MAX_REBUYS = 5;
 export function horseRebuyAllowance(
   horseId: string,
   eventId: string,
-  tournament?: Record<string, unknown> | null
+  tournament?: Record<string, unknown> | null,
+  // A field near its paid places lifts it too (owner 2026-12-27).
+  thinField = false
 ): number {
+  if (thinField) return HORSE_MAX_REBUYS;
   if (tournament && isMidwayFreeBuy(tournament)) return HORSE_MAX_REBUYS;
   // A short guarantee lifts the hashed allowance to its upper bound (owner 2026-11-13).
   if (guaranteeShortNow(eventId)) return HORSE_MAX_REBUYS;

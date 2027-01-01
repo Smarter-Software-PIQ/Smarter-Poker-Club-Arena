@@ -1,10 +1,6 @@
 ---
 group: Hold'em
-options:
-  [
-    holdemTournamentReraisedOpenerAllInIsRobustlyPriced,
-    holdemTournamentReraisedOpenerIsPricedByHandClass,
-  ]
+options: [holdemTournamentReraisedOpenerAllInIsRobustlyPriced]
 guards:
   [
     aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts,

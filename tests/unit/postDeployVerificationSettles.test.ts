@@ -244,6 +244,17 @@ describe('an engine cutover is not a cashier page error', () => {
 });
 
 it.each([
+  ['clubs/uuid/diamond-costs', '/clubs/9f0ca498-3acd-485c-9006-8faeb473e3e2/diamond-costs', false],
+  ['clubs/uuid/diamond-costs', '/clubs/crest-cert-template-29a23517-90347/diamond-costs', true],
+  ['clubs/uuid', '/clubs/9f0ca498-3acd-485c-9006-8faeb473e3e2', false],
+  ['clubs/uuid/data/advanced', '/clubs/9f0ca498-3acd-485c-9006-8faeb473e3e2/data/advanced', false],
+  ['clubs/create', '/clubs/create', true],
+  ['cashier', '/cashier', false],
+  ['cashier', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/cashier', false],
+  ['cashier', '/clubs/kings-club/cashier', true],
+  ['cashier', '/clubs/kings-club/statements', false],
+  ['invite', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4', false],
+  ['clubs/uuid/cashier-classic', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/cashier', false],
   ['invite', '/invite', false],
   ['invite', '/invite/club-id', false],
   ['invite', '/clubs/kings-club', true],

@@ -1,0 +1,5 @@
+{
+  "_owner": "feat/the-owner-sees-live-tournament-health. Migration 20261231054819_the_owner_reads_live_tournament_health (its own pull request, #15354): installed after merge through apply-merged-migration.",
+  "tables": [],
+  "functions": ["fn_ca_tournament_live_health"]
+}

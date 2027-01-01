@@ -42,6 +42,10 @@ export interface MyPlayer {
   /** Finishing position once out or the recorded winner's place; else null. */
   position: number | null;
   chips: number;
+  /** Total buy-ins: 1 initial entry plus any rebuys/re-entries. */
+  buyIns: number;
+  /** True when the player took the tournament add-on. */
+  addOn: boolean;
   /** Seat while live; null otherwise. */
   tableId: string | null;
   tableName: string | null;
@@ -127,6 +131,9 @@ export function deriveMyPlayers(
     const out = isPlayerOut(e);
     const stack = Number(e.chips) || 0;
     const position = Number(e.position) > 0 ? Math.floor(Number(e.position)) : null;
+    const rebuys = Math.max(0, Math.floor(Number(e.rebuys) || 0));
+    const buyIns = 1 + rebuys;
+    const addOn = (Number(e.add_ons) || 0) > 0;
 
     let state: MyPlayerState;
     if (qualified) state = 'qualified';
@@ -159,6 +166,8 @@ export function deriveMyPlayers(
       rank,
       position,
       chips: stack,
+      buyIns,
+      addOn,
       tableId,
       tableName: tableId ? (tableNames.get(tableId) ?? null) : null,
     });
@@ -216,6 +225,16 @@ export function myPlayerStatusText(
       return parts.join(' - ');
     }
   }
+}
+
+/**
+ * Total buy-ins (initial entry plus rebuys/re-entries) and whether the player
+ * took the add-on. Title Case, no abbreviations, no em dash.
+ */
+export function myPlayerBuyInText(p: Pick<MyPlayer, 'buyIns' | 'addOn'>): string {
+  const count = Math.max(1, Math.floor(Number(p.buyIns) || 1));
+  const base = `${count.toLocaleString()} ${count === 1 ? 'Buy-In' : 'Buy-Ins'}`;
+  return p.addOn ? `${base} + Add-On` : base;
 }
 
 /**

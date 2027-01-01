@@ -401,7 +401,8 @@ if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else B
 pid=$!
 # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
 while kill -0 $pid 2>/dev/null; do
-  n=$(sed -n 's/^done \([0-9]*\) nodes.*/\1/p' $log)
+  # the log may not exist yet at the first look: a missing file must not end the run (set -e), it means "not done"
+  n=$(sed -n 's/^done \([0-9]*\) nodes.*/\1/p' $log 2>/dev/null || true)
   if [ -n "$n" ] && [ "$(wc -l < $outl.tmp)" -ge $((n+1)) ]; then sleep 2; kill $pid 2>/dev/null || true; break; fi
   sleep 5
 done

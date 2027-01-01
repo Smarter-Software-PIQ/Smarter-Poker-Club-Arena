@@ -1,0 +1,182 @@
+dialog.av-create {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(440px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(
+    100dvh - 36px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px)
+  );
+  background: linear-gradient(155deg, #152633, #080f16 50%);
+  color: #edf5fb;
+  border: 1px solid #69869d;
+  border-radius: 18px;
+  box-shadow: 0 16px 70px #000b;
+  font:
+    500 15px/1.4 Inter,
+    system-ui,
+    sans-serif;
+  overflow: hidden;
+  color-scheme: dark;
+}
+dialog.av-create[open] {
+  display: flex;
+  flex-direction: column;
+}
+.av-create::backdrop {
+  background: rgba(0, 5, 10, 0.83);
+  backdrop-filter: blur(6px);
+}
+.av-create * {
+  box-sizing: border-box;
+}
+.av-create header,
+.av-create__row,
+.av-create__ideas {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.av-create header {
+  justify-content: space-between;
+  border-bottom: 1px solid #304554;
+  padding: 16px 18px;
+  background: linear-gradient(115deg, #122636, #0a131c);
+}
+.av-create h2 {
+  margin: 2px 0 0;
+  color: #f6f9ff;
+  font:
+    700 clamp(20px, 5.8vw, 26px)/1.2 Rajdhani,
+    system-ui,
+    sans-serif;
+}
+.av-create small {
+  font: 600 10px/1.3 monospace;
+  color: #78d7ff;
+  letter-spacing: 0.14em;
+}
+.av-create__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+}
+/* The shared Go VIP panel keeps its own look: these rules stop at its edge. */
+.av-create p:where(:not(.member-lock *)) {
+  margin: 0;
+  color: #bed1df;
+  font-size: 13px;
+}
+.av-create label {
+  color: #86daff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.av-create button:where(:not(.member-lock *)),
+.av-create textarea,
+.av-create input {
+  color: #edf6ff;
+  font: inherit;
+  min-width: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #455e72;
+  background: #060d13;
+  min-height: 44px;
+}
+.av-create button:where(:not(.member-lock *)) {
+  background: linear-gradient(#223748, #12202d);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.av-create button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.av-create header button {
+  font-size: 24px;
+  line-height: 1;
+  width: 44px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.av-create button.av-create__primary {
+  background: linear-gradient(#ffe8ab, #d7a750);
+  color: #17130d;
+  border-color: #ffe0a1;
+  min-height: 48px;
+  font-size: 16px;
+}
+.av-create :focus-visible {
+  outline: 2px solid #59ccff;
+  outline-offset: 2px;
+}
+.av-create textarea,
+.av-create input {
+  font-size: 16px;
+  resize: vertical;
+}
+.av-create summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: #b4dff7;
+}
+.av-create details p {
+  margin: 0 0 8px;
+}
+.av-create__ideas button {
+  padding: 6px;
+  font-size: 13px;
+}
+.av-create__ideas button[aria-pressed='true'] {
+  border-color: #f5d28b;
+  background: linear-gradient(#365269, #15283a);
+}
+.av-create__ideas img {
+  display: block;
+  width: 100%;
+  height: clamp(60px, 11dvh, 96px);
+  object-fit: contain;
+  margin: 0 auto 4px;
+}
+.av-create__portrait {
+  display: block;
+  object-fit: contain;
+  width: 100%;
+  height: clamp(130px, 29dvh, 276px);
+  filter: drop-shadow(0 6px 12px #0006);
+}
+.av-create__status {
+  padding: 12px 18px;
+  color: #8fdfff;
+  border-top: 1px solid #334a5b;
+  overflow: auto;
+  max-height: 26dvh;
+}
+.av-create [role='alert'] {
+  color: #ffc6ae;
+  background: #321d18;
+}
+.av-create__versions {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.av-create__versions button {
+  padding: 2px;
+}
+.av-create__versions button[aria-pressed='true'] {
+  border-color: #f5d28b;
+}
+.av-create__versions img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}

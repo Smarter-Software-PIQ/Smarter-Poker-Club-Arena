@@ -1,10 +1,18 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { sliceStatement } from '../helpers/sourceWindow';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import TournamentRankingHost from '../../src/components/tournament/TournamentRankingHost';
+import { isUnrankedTournamentCancellation } from '../../src/services/tournamentCancellationExit';
 import { reportRemovedTournamentSeats } from '../../src/services/tournamentSeatExitReport';
-import { clearSessionSummary, peekSessionSummary } from '../../src/services/pendingSessionSummary';
+import {
+  clearSessionSummary,
+  peekSessionSummary,
+  publishSessionSummary,
+} from '../../src/services/pendingSessionSummary';
 
 beforeAll(async () => {
   await import('../../src/components/tournament/TournamentRankingCard');
@@ -45,7 +53,13 @@ const result = {
 };
 function Navigation() {
   const navigate = useNavigate();
-  return <button onClick={() => navigate('/clubs/club/lobby')}>Land In Lobby</button>;
+  const location = useLocation();
+  return (
+    <>
+      <span>{location.pathname}</span>
+      <button onClick={() => navigate('/clubs/club/lobby')}>Land In Lobby</button>
+    </>
+  );
 }
 afterEach(() => {
   act(() => {
@@ -58,8 +72,16 @@ describe('closed tournament seats deliver their reports before prune', () => {
   it.each(['mtt', 'spin', 'sng'])(
     'delivers a durable %s finish through the real host and lobby navigation',
     async (format) => {
-      mocks.rows = [row];
-      mocks.read.mockResolvedValue({ ...result, isSpin: format === 'spin' });
+      const tournamentId = 'finished-' + format;
+      mocks.rows = [{ ...row, tournament_id: tournamentId }];
+      mocks.read.mockResolvedValue({
+        ...result,
+        tournamentId,
+        userId: 'hero',
+        formatKind: format,
+        isSpin: format === 'spin',
+        ...(format === 'sng' ? { finishPlace: 3, entrants: 6, prize: 0 } : {}),
+      });
       render(
         <MemoryRouter initialEntries={['/tables']}>
           <Navigation />
@@ -79,13 +101,93 @@ describe('closed tournament seats deliver their reports before prune', () => {
       });
       expect(Number.isFinite(published?.handStatsTarget?.asOf)).toBe(true);
       const card = await screen.findByRole('dialog', { name: /tournament ranking/i });
-      expect(card.textContent).toContain('353');
+      expect(card.textContent).toContain(format === 'sng' ? '3rd' : '353');
       expect(card.textContent).toContain('Buy-In35');
       expect(card.textContent).toContain('Rebuys1');
       expect(card.textContent).toContain('Add Ons1');
       // /tables was an intermediate route. Landing must not acknowledge the card.
       fireEvent.click(screen.getByText('Land In Lobby'));
       expect(screen.getByRole('dialog', { name: /tournament ranking/i })).toBeTruthy();
+      if (format === 'sng') {
+        fireEvent.click(screen.getByRole('button', { name: /play again/i }));
+        expect(await screen.findByText('/tournaments')).toBeTruthy();
+        expect(peekSessionSummary()).toBeNull();
+      }
+    }
+  );
+  // A Spin loss was left out of this until December 30: its card died with the tab.
+  it.each([
+    ['sng', undefined],
+    ['sng', { ...result, formatKind: 'unknown' }],
+    ['spin', undefined],
+    ['spin', { ...result, formatKind: 'unknown' }],
+  ])(
+    'keeps the confirmed %s card when the tab closes during the exit delay, without late navigation (%#)',
+    async (kind, partial) => {
+      const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
+      const exit = ts.transpileModule(sliceStatement(page, 'const goToLobbyWithResult ='), {
+        compilerOptions: { target: ts.ScriptTarget.ES2022 },
+      }).outputText;
+      const navigate = vi.fn();
+      const finish = new Function(
+        'publishSessionSummary',
+        'navigate',
+        'isUnrankedTournamentCancellation',
+        'owner',
+        'enrichment',
+        'place',
+        'kind',
+        `
+      let isMounted=true, exitStarted=false, cancellationExitStarted=false, flushReplayableLoss=null;
+      const terminalCompletionWitnessed=true, terminalCelebrationStarted=true;
+      const table={tournament_id:'manual-sng'}, tableId='closed', userId='hero';
+      const readLocalSession=()=>({userId:owner}), loadedReplayKind=kind, loadedFinishedReportReady=false;
+      const loadedTournamentStatus='RUNNING', durableCancellationResult=null, committedSatelliteQualification=null;
+      const noop=()=>{}, setTournamentAutoRebuy=noop, setTournamentAutoAddOn=noop, setRebuyData=noop, setAddOnPeriod=noop;
+      const fetchTournamentResult=()=>undefined, awaitTournamentResultEnrichment=async()=>enrichment;
+      const tournamentExitTimerRef={current:null};
+      const flushWinnerExitRef={current:null};
+      const tableState={arenaAsset:'chips'},tableStateRef={current:{tableName:'Six Seat SNG'}};
+      const zero={current:0}, sessionStartRef=zero,handsPlayedRef=zero,handsWonRef=zero,totalRebuysRef=zero,
+        biggestPotRef=zero,peakStackRef=zero,totalBuyInRef=zero,heroSeatRef=zero;
+      const setTableState=navigate,masterBus={emit:navigate},playerStatusService={clearPlayingAt:navigate},embeddedTableId='closed';
+      ${exit}
+      goToLobbyWithResult(place,0,2500);
+      isMounted=false;
+      clearTimeout(tournamentExitTimerRef.current);
+      flushReplayableLoss?.();
+    `
+      );
+      render(
+        <MemoryRouter>
+          <TournamentRankingHost />
+        </MemoryRouter>
+      );
+      const publish = vi.fn(publishSessionSummary);
+      const close = (owner: string, enrichment?: unknown, place = 3) =>
+        act(async () =>
+          finish(
+            publish,
+            navigate,
+            isUnrankedTournamentCancellation,
+            owner,
+            enrichment,
+            place,
+            kind
+          )
+        );
+      await close('another-user');
+      await close('hero', { tournamentStatus: 'CANCELLED', finishPlace: null });
+      await close('hero', undefined, 0);
+      expect(publish).not.toHaveBeenCalled();
+      await close('hero', partial);
+      expect(publish).toHaveBeenCalledOnce();
+      expect(peekSessionSummary()?.tournament?.finishPlace).toBe(3);
+      expect(peekSessionSummary()?.tournament?.formatKind).toBe(kind);
+      expect(await screen.findByText('Would You Like To Play Again?')).toBeVisible();
+      expect(await screen.findByRole('button', { name: /play again/i })).toBeTruthy();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page).toMatch(/isMounted = false;\s*flushReplayableLoss\?\.\(\);/);
     }
   );
   it('releases an administratively cancelled null-rank seat without inventing a report', async () => {

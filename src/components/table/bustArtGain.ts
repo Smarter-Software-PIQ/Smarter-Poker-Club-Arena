@@ -6,7 +6,7 @@
  *
  * Every asset is a 125x170 canvas but the character inside it is not drawn to
  * a common scale - measured across the shipped library the subject occupies
- * anywhere from 69% to 89% of canvas height. `object-fit: contain` fits
+ * anywhere from 64% to 89% of canvas height. `object-fit: contain` fits
  * the CANVAS, so an artist's headroom renders as empty pixels and the character
  * reads small through no fault of the CSS.
  *
@@ -43,6 +43,31 @@ export const BUST_ART_GAIN: Readonly<Record<string, number>> = {
   business_cat: 1.0,
   casino_dealer: 1.0,
   chef: 1.0,
+  club25_amethyst: 1.3467,
+  club25_astronomer: 1.3004,
+  club25_aviator: 1.3004,
+  club25_axolotl: 1.3407,
+  club25_bison: 1.2894,
+  club25_butterfly: 1.2521,
+  club25_chess: 1.2894,
+  club25_diver: 1.306,
+  club25_falconer: 1.2678,
+  club25_flamingo: 1.2839,
+  club25_goldsmith: 1.3117,
+  club25_harlequin: 1.2839,
+  club25_jade: 1.2839,
+  club25_logger: 1.2785,
+  club25_mantis: 1.2418,
+  club25_marshal: 1.2625,
+  club25_morel: 1.2839,
+  club25_octopus: 1.2894,
+  club25_pangolin: 1.3963,
+  club25_porcelain: 1.3587,
+  club25_rhino: 1.2785,
+  club25_sabre: 1.212,
+  club25_smokejumper: 1.306,
+  club25_tide: 1.2894,
+  club25_vintner: 1.2894,
   country: 1.2625,
   cowboy: 1.0,
   cyber_assassin: 1.0,

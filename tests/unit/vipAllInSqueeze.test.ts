@@ -25,6 +25,7 @@ import { CardPresentationEngine } from '../../src/presentation/cardPresentation/
 import { CARD_PRESENTATION_PROFILES } from '../../src/presentation/cardPresentation/profiles';
 import { resolveCardAnimationProfile } from '../../src/presentation/cardPresentation/resolveProfile';
 import {
+  drawingDeadBeforeRiver,
   heroInTabledRunout,
   viewerMaySqueeze,
   boardMaySqueeze,
@@ -40,7 +41,7 @@ import { effectiveSettingValue } from '../../src/components/table/TableSettingsP
 import {
   squeezeDragProgress,
   SQUEEZE_RELEASE_THRESHOLD,
-} from '../../src/components/table/CommunityCards';
+} from '../../src/components/table/riverGesture';
 import { formatPopupText } from '../../src/utils/popupStyle';
 import { useHeldValue } from '../../src/hooks/useHeldValue';
 import type {
@@ -132,15 +133,11 @@ describe('the run-out looks NORMAL to everyone who is not squeezing (R7)', () =>
 });
 
 describe('the ceiling is derived from the server pacing, and the pacing is pinned', () => {
-  it('ceiling = reveal gate + the shorter following pause - the snap reserve', () => {
-    const H = HAND_COMPLETION;
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(
-      H.ALL_IN_STREET_REVEAL_MS +
-        Math.min(H.ALL_IN_STREET_PAUSE_MS, H.ALL_IN_PRE_SHOWDOWN_PAUSE_MS) -
-        H.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
+  it('leaves three seconds before the snap, even without an insurance showdown pause', () => {
+    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(3000);
+    expect(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS).toBe(
+      ALL_IN_SQUEEZE_CEILING_MS + HAND_COMPLETION.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
     );
-    // 1750 + min(1000, 600) - 400 since the 2026-11-06 run-out pause halving.
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(1950);
   });
   it('the spec copies of the two engine pauses equal the engine literals', () => {
     const runout = read('server/src/engine/ServerTableEngineRunout.ts');
@@ -149,6 +146,23 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
     expect(street).toBe(HAND_COMPLETION.ALL_IN_STREET_PAUSE_MS);
     expect(pre).toBe(HAND_COMPLETION.ALL_IN_PRE_SHOWDOWN_PAUSE_MS);
   });
+  it('covers every live turn before equity and reuses the prior two-street budget', () => {
+    const h = HAND_COMPLETION;
+    for (const profile of [
+      P.mobile,
+      P.cashDesktop,
+      P.tournamentDesktop,
+      P.lightningDesktop,
+      P.spectatorDesktop,
+      P.background,
+      P.reduced,
+    ]) {
+      expect(profile.durationMs).toBeLessThan(h.ALL_IN_TURN_REVEAL_MS);
+    }
+    expect(h.ALL_IN_TURN_REVEAL_MS + h.ALL_IN_RIVER_REVEAL_MS).toBe(
+      2 * h.ALL_IN_STREET_REVEAL_MS + h.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
+    );
+  });
   it('the snap reserve is exactly what the all-in profile needs after the hold', () => {
     const p = P.allIn;
     expect(p.prepareMs + p.squeezeMs + p.revealMs + p.settleMs).toBe(
@@ -156,12 +170,9 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
     );
     expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
   });
-  it('the ceiling leaves the card face up before the next street or the pot can land', () => {
-    const H = HAND_COMPLETION;
-    expect(P.allIn.durationMs).toBeLessThan(H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_STREET_PAUSE_MS);
-    expect(P.allIn.durationMs).toBeLessThan(
-      H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
-    );
+  it('the ceiling leaves the card face up before the earliest settlement', () => {
+    expect(P.allIn.durationMs).toBeLessThan(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS);
+    expect(P.allInReduced.durationMs).toBeLessThan(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS);
   });
   it('the engine mirror of the spec is byte-identical', () => {
     expect(read('server/src/config/handCompletionSpec.ts')).toBe(
@@ -273,10 +284,10 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     };
     advance(300);
     expect(views[0].engine.releaseHold(views[0].key)).toBe(true);
-    advance(1600);
+    advance(2600);
     expect(views[1].engine.releaseHold(views[1].key)).toBe(true);
     expect(views[2].engine.phaseAt(views[2].key)).toBe('hold');
-    advance(50);
+    advance(100);
     expect(views[2].engine.phaseAt(views[2].key)).toBe('squeeze');
     advance(400);
     for (const { engine, key } of views) {
@@ -330,11 +341,12 @@ describe('the markup carries the hold, and the pixels follow the hand', () => {
     expect(squeezeHostProps(P.mobile, 0, true, 'drag')['data-rs-hold']).toBeUndefined();
     expect(squeezeHostProps(P.allIn, 0, true)['data-rs-hold']).toBeUndefined();
   });
-  it('drag progress is a fraction of the card width, clamped, in any direction', () => {
+  it('drag progress is a fraction of the card width, clamped to rightward movement', () => {
     expect(squeezeDragProgress(0, 0, 100)).toBe(0);
     expect(squeezeDragProgress(45, 0, 100)).toBeCloseTo(0.5, 5);
-    expect(squeezeDragProgress(-45, 0, 100)).toBeCloseTo(0.5, 5);
-    expect(squeezeDragProgress(0, 45, 100)).toBeCloseTo(0.5, 5);
+    expect(squeezeDragProgress(-45, 0, 100)).toBe(0);
+    expect(squeezeDragProgress(0, 45, 100)).toBe(0);
+    expect(squeezeDragProgress(45, 80, 100)).toBeCloseTo(0.5, 5);
     expect(squeezeDragProgress(500, 500, 100)).toBe(1);
     expect(SQUEEZE_RELEASE_THRESHOLD).toBeGreaterThan(0.5);
     expect(SQUEEZE_RELEASE_THRESHOLD).toBeLessThan(1);
@@ -358,7 +370,9 @@ describe('the markup carries the hold, and the pixels follow the hand', () => {
   });
   it('the board hands the engine both halves of the rule and releases through it', () => {
     const tsx = read('src/components/table/CommunityCards.tsx');
-    expect(tsx).toContain('squeeze: boardMaySqueeze(squeezeEligible, runs, boardIndex)');
+    expect(tsx).toMatch(
+      /squeeze:\s*street === 'river' &&\s*isFocused &&\s*boardMaySqueeze\(squeezeEligible, runs, boardIndex\)/
+    );
     expect(tsx).toContain('cardPresentationEngine.releaseHold(key)');
     expect(tsx).toContain("if (phase === 'squeeze' && key === activeSqueezeRef.current)");
     // The memo must not swallow the inputs.
@@ -376,16 +390,23 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     // right (the bomb pot's boards 2 and 3 are handed nothing), and the page
     // refuses the whole hand when it is a bomb pot.
     expect(page.match(/squeezeEligible=\{heroSqueezeEligible\}/g), 'board 1 only').toHaveLength(1);
-    expect(page).toContain('bombPot: bombPotActive || tableState.communityCards2.length > 0,');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      'bombPot: bombPotActive || tableState.communityCards2.length > 0 || tableState.communityCards3.length > 0,'
+    );
     expect(page).not.toContain('onSqueezeHoldBoard');
     // AUDIT 2026-09-05: "all in" is run-out PARTICIPATION. The engine's
     // ALL_IN_RUNOUT carries getActivePlayers(), which includes the player who
     // called the shove with chips behind; status alone would have denied the
     // perk to the covering player in every heads-up all-in.
-    expect(page).toMatch(
-      /heroInRunout =[\s\S]*status === 'all_in' \|\|[\s\S]*allInEquities\.some\(/
+    expect(page).toContain('const heroInRunout = tabledRunout || !!priorShare;');
+    expect(page).toContain('liveRunoutViewer(tableState.players[tableState.heroSeat - 1], userId)');
+    expect(page).toContain(
+      'preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)'
     );
-    expect(page).toContain('heroAllIn: heroInRunout,');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      'heroAllIn: heroInRunout && !breakActive && riverControl?.enabled === true && !!riverFrame && (riverDeadline === undefined || riverDeadline > serverNow()),'
+    );
+    expect(page).toContain('riverDeadlineMs={riverDeadline}');
     // The two render sites of the per-seat equity read the held value...
     expect(page).toContain('displayedEquities.find((e) => e.userId === player.id)');
     // (the `seat-wrapper--equity` lift is gone with the in-wrapper badge:
@@ -502,4 +523,55 @@ it('admits the tabled caller and shover before async equity, never a live side p
   const page = read('src/pages/TablePage.tsx');
   expect(page).toContain('slowReveal={tabledRunout || allInEquities.length > 0}');
   expect(page).toMatch(/heroInRunout =\s*tabledRunout \|\|/);
+});
+
+describe('a dead player gets a normal river independently of the caller', () => {
+  const board = ['Ah', 'Kd', 'Qc', 'Js', 'Ts'].map((code) => ({ rank: code[0], suit: code[1] }));
+  const dead = {
+    handNumber: 7,
+    userId: 'short',
+    exact: true,
+    equity: 0,
+    boardKey: 'Ahearts,Kdiamonds,Qclubs,Jspades',
+  };
+  const live = { ...dead, userId: 'caller', equity: 0.001 };
+  const allowed = {
+    heroAllIn: true,
+    isVip: true,
+    settingOn: true,
+    runItMultiple: false,
+    bombPot: false,
+  };
+  it('only skips the exact zero, even if a tiny positive share displays as zero', () => {
+    const entries = [dead, live];
+    expect(
+      viewerMaySqueeze({
+        ...allowed,
+        drawingDead: drawingDeadBeforeRiver(board, 7, 'short', entries),
+      })
+    ).toBe(false);
+    expect(
+      viewerMaySqueeze({
+        ...allowed,
+        drawingDead: drawingDeadBeforeRiver(board, 7, 'caller', entries),
+      })
+    ).toBe(true);
+    expect(
+      drawingDeadBeforeRiver(board, 7, 'short', [{ ...dead, boardKey: 'Ahearts,Kdiamonds,Qclubs' }])
+    ).toBe(true);
+  });
+  it('never uses the final winner, another hand, another board, unknown equity or a turn reveal', () => {
+    for (const change of [
+      { exact: false },
+      { handNumber: 6 },
+      { boardKey: dead.boardKey + ',Tspades' },
+      { boardKey: dead.boardKey + '|2hearts' },
+      { userId: 'other' },
+      { boardKey: 'Ahearts,Kdiamonds,Qclubs,2clubs' },
+    ]) {
+      expect(drawingDeadBeforeRiver(board, 7, 'short', [{ ...dead, ...change }])).toBe(false);
+    }
+    expect(drawingDeadBeforeRiver(board, 7, 'short', [])).toBe(false);
+    expect(drawingDeadBeforeRiver(board.slice(0, 4), 7, 'short', [dead])).toBe(false);
+  });
 });

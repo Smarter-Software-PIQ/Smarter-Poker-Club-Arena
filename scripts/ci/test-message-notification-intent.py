@@ -61,7 +61,11 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               # 20261222002612 sets metadata-only fillfactor = 80 on public.push_outbox for HOT updates.
               "20261222002612_cpu_wave3_push_outbox_fillfactor.sql",
               # 20261224042900 adds idx_push_outbox_pending_delivery and idx_push_outbox_terminal_prune.
-              "20261224042900_primetime_phase7_push_outbox_indexes.sql"]
+              "20261224042900_primetime_phase7_push_outbox_indexes.sql",
+              "20261229130724_first_deposit_request_delivery_and_owner_tools.sql",
+              # 20270101041530 keeps a club's or a game's notice inside its club. A message
+              # is the recipient's own, so every send, claim and replay here is unchanged.
+              "20270101041530_a_club_notification_stays_inside_its_club.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -237,7 +241,16 @@ def protected_change(sql):
     owned_signature = re.compile(r"'" + schema + r'"?(?:' + names + r')"?\s*\(', re.I)
     dynamic = re.search(r"\bEXECUTE\b", dynamic_source, re.I) and re.search(
         r"pg_get_functiondef|regprocedure|to_regproc", dynamic_source, re.I) and owned_signature.search(dynamic_source)
-    event = re.search(r"""['"](?:message_receipt|new_message)['"]""", source, re.I)
+    # The Alert Settings map names every notification type, new_message included,
+    # and writes nothing. Written out whole with the installed new_message rows
+    # it is not a producer (2026-12-31, 20261231084438); a map that moves
+    # new_message to another switch changes delivery and is still refused.
+    alert_map = re.compile(r"\bCREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_notification_type_pref_key\(p_type\s+text\)"
+                           r"[\s\S]*?(\$\w*\$)([\s\S]*?)\1", re.I)
+    installed_rows = ["dm", "message", "messenger_message", "new_message"]
+    produced = alert_map.sub(lambda m: "" if sorted(re.findall(r"\(\s*'(\w+)'\s*,\s*'new_message'\s*\)", m.group(2))) == installed_rows
+                             and len(re.findall(r"'new_message'", m.group(2))) == 5 else m.group(0), source)
+    event = re.search(r"""['"](?:message_receipt|new_message)['"]""", produced, re.I)
     retention = re.search(r'\b(?:DELETE\s+FROM|TRUNCATE\s+(?:TABLE\s+)?)\s*' + schema + r'"?messenger_send_requests\b', source, re.I)
     acl = any(
         re.search(r'\b(?:FUNCTION|TABLE)\b', statement, re.I) and (
@@ -288,6 +301,14 @@ def writer_coverage():
     check("future-writer guard refuses a DO edit that reads an owned writer's definition",
           protected_change("DO $patch$ DECLARE v text := pg_get_functiondef('public.fn_send_message_once(uuid,uuid,uuid,text,text,jsonb)'::regprocedure); BEGIN\n"
                                "EXECUTE replace(v, 'a', 'b'); END $patch$;"))
+    alert_map = ("CREATE OR REPLACE FUNCTION public.fn_notification_type_pref_key(p_type text) RETURNS text LANGUAGE sql AS $f$SELECT v FROM (VALUES "
+                 "('new_message', '%s'), ('message', 'new_message'), ('dm', 'new_message'), ('messenger_message', 'new_message')) m(k, v)$f$;")
+    check("future-writer guard leaves the alert switch map alone when messages keep their switch",
+          not protected_change(alert_map % "new_message"))
+    check("future-writer guard refuses an alert switch map that moves messages to another switch",
+          protected_change(alert_map % "club_announcement"))
+    check("future-writer guard refuses a producer beside an unchanged alert switch map",
+          protected_change(alert_map % "new_message" + "\nINSERT INTO notifications(type) VALUES('new_message');"))
     check("future-writer guard does not mistake a line comment for a writer",
           not protected_change("-- CREATE FUNCTION public.fn_claim_message_push()\nSELECT 1;"))
 
@@ -430,8 +451,29 @@ try:
     q(setter[setter_start:setter.index("$fn$;", setter_start) + len("$fn$;")])
     q("CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);")
     for successor in SUCCESSORS:
+        if successor.startswith("20261229130724_"):
+            q((FIX / "deposit.sql").read_text())
+        if successor.startswith("20270101041530_"):
+            q((FIX / "club-notice.sql").read_text())
+            # Later migrations taught the guard about notices and club joins, which this
+            # chain does not install: put production's own body in front of its successor.
+            q((ROOT / "tests/unit/fixtures/notification-guard-installed-20261231.sql").read_text())
         q((MIG / successor).read_text())
     writer_coverage()
+    check("a first deposit alert reaches the real mirror once with a private preview and a personal thread",
+          q(f"""BEGIN;
+            INSERT INTO clubs(id,owner_id) VALUES('{SOLO}','{B}');
+            INSERT INTO push_subscriptions VALUES('{B}',true);
+            INSERT INTO smarter_private.promo_deposit_requests(id,club_id,scope,host_id,user_id,dm_message_id,terms)
+              SELECT '{GROUP}','{SOLO}','club','{SOLO}','{A}',id,'{{}}' FROM social_messages
+              WHERE conversation_id='{DIRECT}' AND sender_id='{A}' LIMIT 1;
+            DO $$ BEGIN PERFORM smarter_private.deposit_notice('{GROUP}','{B}','request'); END $$;
+            SELECT count(*)=1 AND bool_and(o.recipient_user_id='{B}' AND o.event='new_message'
+              AND o.title='New Club Request' AND o.body='Open Your Inbox To Review A Club Request.'
+              AND o.url LIKE '/hub/messenger?conversation={DIRECT}&message=%')
+              FROM notifications n JOIN push_outbox o ON o.related_entity_id=n.id
+              WHERE n.data->>'request_id'='{GROUP}';
+            ROLLBACK;""") == "t")
     check("money DDL guard remained enabled with all 25 protected column names",
           q("SELECT (SELECT evtenabled<>'D' FROM pg_event_trigger WHERE evtname='ab_ca_money_rpc_registered') AND cardinality(fn_ca_money_rpc_balance_columns())=25;") == "t")
     check("old send body is unchanged after installation",

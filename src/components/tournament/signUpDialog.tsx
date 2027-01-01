@@ -76,7 +76,7 @@
  *      the real gate.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import './signUpDialog.css';
 import { WalletService } from '../../services/WalletService';
@@ -175,19 +175,43 @@ let enqueue: ((req: SignUpRequest) => void) | null = null;
 let counter = 0;
 
 /**
+ * THE HOST LOADS AFTER THE FIRST SCREEN (2026-12-31). Every register button is on a page that loads
+ * this file too, so the host is there within a commit of the page. A tap that beats it waits for it,
+ * briefly; one that never gets a host is answered false and says so, never left hanging (R3).
+ */
+export const HOST_WAIT_MS = 10_000;
+const waiting = new Map<SignUpRequest, ReturnType<typeof setTimeout>>();
+
+function waitForHost(req: SignUpRequest) {
+  waiting.set(
+    req,
+    setTimeout(() => {
+      waiting.delete(req);
+      console.warn('[signUpDialog] SignUpHost not mounted - resolving false');
+      req.resolve(false);
+      if (req.opts.signal?.aborted) return;
+      void import('../../core/MasterBus').then(({ masterBus }) =>
+        masterBus.emit('SHOW_TOAST', {
+          severity: 'warning',
+          message: 'The Sign Up Window Did Not Open. Nothing Was Charged. Please Try Again.',
+          source: 'signUpDialog',
+        })
+      );
+    }, HOST_WAIT_MS)
+  );
+}
+
+/**
  * Ask the player to confirm a tournament buy-in. Resolves true on confirm.
  *
- * Resolves FALSE when the host is not mounted. Never falls back to registering
+ * Resolves FALSE when no host arrives. Never falls back to registering
  * unconfirmed: a missing dialog must cost a player nothing.
  */
 export function signUpDialog(opts: SignUpDialogOptions): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!enqueue) {
-      console.warn('[signUpDialog] SignUpHost not mounted - resolving false');
-      resolve(false);
-      return;
-    }
-    enqueue({ id: ++counter, opts, resolve });
+    const req = { id: ++counter, opts, resolve };
+    if (enqueue) enqueue(req);
+    else waitForHost(req);
   });
 }
 
@@ -320,6 +344,11 @@ export function SignUpHost() {
       setQueue(queueRef.current);
     };
     enqueue = mine;
+    for (const [req, timer] of waiting) {
+      clearTimeout(timer);
+      waiting.delete(req);
+      mine(req);
+    }
     return () => {
       // R4: only stand down if this host is still the live one.
       if (enqueue === mine) enqueue = null;
@@ -384,8 +413,8 @@ export function SignUpHost() {
     };
   }, [current, userId, clubId, tournamentId, usesTournamentTicket, pricedInChips]);
 
-  // Escape cancels, like every other dialog in the app.
-  useEffect(() => {
+  // Bind before paint so the first visible frame already accepts Escape and Tab.
+  useLayoutEffect(() => {
     if (!current) return;
     const id = current.id;
     const onKey = (e: KeyboardEvent) => {

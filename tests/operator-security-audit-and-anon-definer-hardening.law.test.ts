@@ -104,7 +104,12 @@ describe('operator security audit log and anon definer hardening (wave 3)', () =
         `${removed} should no longer be in anon-executable-definers.json`
       ).toBe(false);
     }
-    expect(manifest.allowed.length).toBe(33);
+    // Keep the 33 prior entries and allow exactly one new public reader,
+    // the coarse map cell for an active, public Home Games group.
+    const area = manifest.allowed.filter((entry) => entry.fn === 'hg_general_area(p_group uuid)');
+    expect(area).toHaveLength(1);
+    expect(manifest.allowed.length - area.length).toBe(33);
+    expect(new Set(manifest.allowed.map((entry) => entry.fn)).size).toBe(34);
   });
 
   it('has a native PostgreSQL proof covering concurrency races and account-closure PII sweep', () => {

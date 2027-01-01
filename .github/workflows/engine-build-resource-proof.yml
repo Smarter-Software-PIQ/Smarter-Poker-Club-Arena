@@ -1,4 +1,12 @@
 name: Engine Build Resource Containment
+# RUNS FOR THE IMAGE, NOT FOR EVERY ENGINE CHANGE (2026-12-28). It ran on server/src/**: 128 runs and
+# about 3,200 machine minutes in one day, one 25 minute machine beside every engine pull request, on a day
+# when 350 jobs waited for a machine. No merge waits for it. What an ordinary engine change can break here is
+# asked inside required checks: ci.yml server_dockerfile_smoke builds this image and measures the compile's
+# memory; tests/the-engine-emit-is-batched.law.test.ts proves each file compiles alone, so the image holds what
+# the full build does; aRuntimeSourceImportsOnlyEmittedJson.law.test.ts names a JSON table left out of it.
+# Left here: the engine folders this job itself reads or runs.
+# Law: tests/the-image-proof-runs-for-the-image.law.test.ts
 on:
   pull_request:
     paths:
@@ -9,7 +17,8 @@ on:
       - server/tsconfig.emit.json
       - server/package.json
       - server/package-lock.json
-      - server/src/**
+      - server/src/engine/equity/**
+      - server/src/maintenance/**
       - server/scripts/build-engine-image.sh
       - server/scripts/emit-engine.mjs
       - server/scripts/qualify-equity-memory.mjs

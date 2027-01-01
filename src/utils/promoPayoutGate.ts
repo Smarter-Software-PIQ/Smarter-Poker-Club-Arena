@@ -3,6 +3,8 @@
  * who decides it and when it can be paid. The server owns both rules; these
  * words only repeat them, so nobody meets them as a refusal.
  */
+import type { PlayerCashoutTimeline } from '../services/PromoPlayThroughService';
+import { formatWalletChips } from './format';
 export interface PromoPayoutFacts {
   isPromoOnly?: boolean;
   canDecide?: boolean;
@@ -58,4 +60,18 @@ export function promoPayoutGate(
   if (opens && Date.parse(opens) > now)
     return { state: 'waiting', title: 'Approval Is Not Open Yet', payout };
   return { state: 'open' };
+}
+
+/** Why he may not request anything yet, in one sentence; null when his promo does not stop him. */
+export function promoFeesFirstLine(
+  timeline: Pick<PlayerCashoutTimeline, 'promoFeesFirst' | 'promoReceived'> | null
+): string | null {
+  const fees = timeline?.promoFeesFirst ?? 0;
+  if (fees <= 0) return null;
+  const received = timeline?.promoReceived ?? 0;
+  return `Pay ${formatWalletChips(fees)} More In Fees On Your Free Chips Before You Can Cash Out${
+    received > 0
+      ? `. Your Target Is 4 Times All ${formatWalletChips(received)} Promo Chips Received. Deposits Do Not Reduce It`
+      : ''
+  }.`;
 }

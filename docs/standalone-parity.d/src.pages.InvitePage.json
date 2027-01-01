@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/InvitePage.tsx",
+  "why": "Kings Club has its own member total and picture.",
+  "standaloneGets": "The same invite page, with its own logo and real member count.",
+  "asks": {
+    "Number(clubData.club_id) === SHARK_CLUB_ID": 1,
+    "club.id === KINGS_CLUB_UUID": 1
+  }
+}

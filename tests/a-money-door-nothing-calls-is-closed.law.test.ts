@@ -166,16 +166,22 @@ describe('F9: the two dead doors are closed, not dropped, and the live ones are 
     expect((b.match(/proname := r\.pn; RETURN NEXT;/g) || []).length).toBe(2);
   });
 
+  // Read the same cold source tree once during collection. Retain every
+  // file containing either name for both independent quoted-call checks.
+  const callerFiles = [
+    ...walk(resolve(ROOT, 'src')),
+    ...walk(resolve(ROOT, 'server/src')),
+    ...walk(resolve(ROOT, 'supabase/functions')),
+  ];
+  const callerSources = callerFiles.flatMap((f) => {
+    const text = readFileSync(f, 'utf8');
+    return CLOSED.some((name) => text.includes(name)) ? [{ f, text }] : [];
+  });
+
   it.each(CLOSED)('%s has no quoted caller in src/, server/src/ or supabase/functions/', (fn) => {
-    const files = [
-      ...walk(resolve(ROOT, 'src')),
-      ...walk(resolve(ROOT, 'server/src')),
-      ...walk(resolve(ROOT, 'supabase/functions')),
-    ];
     const quoted = new RegExp(`['"\`]${fn}['"\`]`);
     const hits: string[] = [];
-    for (const f of files) {
-      const text = readFileSync(f, 'utf8');
+    for (const { f, text } of callerSources) {
       if (!text.includes(fn)) continue;
       text.split('\n').forEach((line, i) => {
         if (quoted.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`);

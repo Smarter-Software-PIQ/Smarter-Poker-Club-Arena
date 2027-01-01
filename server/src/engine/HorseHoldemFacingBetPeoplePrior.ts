@@ -45,6 +45,15 @@
 import type { Card } from '../types.js';
 import { holdemCardId, packHoldemBoardBits, scoreHoldemPlus2Ids } from './HorseEval.js';
 import tables from './HorseHoldemFacingBetPeoplePriorTables.json' with { type: 'json' };
+import {
+  HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP,
+  type HoldemSharedOpponentKnowledge,
+  type HoldemTableSizeBucket,
+  holdemSharedAggressorBluffMultiplier,
+  holdemSharedAggressorExpansionOf,
+  holdemTableSizeBucketOf,
+  readHoldemSharedOpponentKnowledge,
+} from './HorseHoldemSharedAggressorWidth.js';
 
 /** Shares or wins by region, strongest first: nut, strong, good, upper middle, lower middle, bottom. */
 export type HoldemFacingBetRegions = readonly number[];
@@ -157,6 +166,118 @@ function posterior(c: readonly number[], prior: readonly number[], k: number): n
   return p;
 }
 /**
+ * Bidirectional shared-memory style modulation of people's 6-region river/turn bet shares.
+ * Returns `share` untouched (exact reference) whenever `expansion` is `1.0` (`tier === 'prior'`).
+ * When `opts?.street === 'river'` and `opts.corroboratedPostflopAggression === false`, caps
+ * `expansion <= HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP` (`1.065`, `bluffMult <= 1.05`).
+ */
+export function holdemFacingBetAdjustSharesForAggressor(
+  share: HoldemFacingBetRegions,
+  expansion: number | null | undefined,
+  opts?: {
+    readonly street?: 'turn' | 'river';
+    readonly corroboratedPostflopAggression?: boolean;
+  } | null
+): HoldemFacingBetRegions {
+  if (!fin(expansion) || expansion <= 0 || Math.abs(expansion - 1) <= 1e-9) {
+    return share;
+  }
+  const effExpansion =
+    expansion > 1.0 && opts?.street === 'river' && opts.corroboratedPostflopAggression === false
+      ? Math.min(HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP, expansion)
+      : expansion;
+  if (Math.abs(effExpansion - 1) <= 1e-9) {
+    return share;
+  }
+  const bluffMult = holdemSharedAggressorBluffMultiplier(effExpansion);
+  const topConcentrate = effExpansion < 1 ? 1 + 0.25 * (1 - effExpansion) : 1;
+  const upperMidMult = Math.max(0.65, Math.min(1.5, 1 + 0.55 * (effExpansion - 1)));
+  const lowerMidMult = Math.max(0.6, Math.min(1.55, 1 + 0.75 * (bluffMult - 1)));
+  const raw = zeros();
+  let sum = 0;
+  for (let i = 0; i < R; i++) {
+    const base = Math.max(0, fin(share[i]) ? (share[i] as number) : 0);
+    const mult =
+      i === 0 || i === 1
+        ? topConcentrate
+        : i === 2
+          ? 1
+          : i === 3
+            ? upperMidMult
+            : i === 4
+              ? lowerMidMult
+              : bluffMult;
+    raw[i] = base * mult;
+    sum += raw[i]!;
+  }
+  if (!(sum > 0)) return share;
+  for (let i = 0; i < R; i++) raw[i] = raw[i]! / sum;
+  return raw;
+}
+
+export interface HoldemFacingBetSharedStyleOpts {
+  readonly opponentUserId?: string | null;
+  readonly atMs?: number;
+  readonly isTournament?: boolean;
+  readonly tableSize?: HoldemTableSizeBucket;
+  readonly dealtSeats?: number | null;
+  readonly board?: readonly Card[] | null;
+  readonly isCompletedDrawBoard?: boolean;
+  readonly priorStreetCheckedThrough?: boolean;
+  readonly sharedKnowledge?: HoldemSharedOpponentKnowledge | null;
+  readonly aggressorExpansion?: number | null;
+}
+
+function resolveFacingBetExpansion(
+  opts: HoldemFacingBetSharedStyleOpts | null | undefined,
+  spot: {
+    readonly street: 'turn' | 'river';
+    readonly betToPot: number;
+    readonly isMultiBarrel: boolean;
+    readonly priorStreetCheckedThrough?: boolean;
+  }
+): number {
+  if (!opts) return 1.0;
+  if (fin(opts.aggressorExpansion) && opts.aggressorExpansion > 0) {
+    return opts.aggressorExpansion;
+  }
+  const requestedTableSize =
+    opts.tableSize ?? (fin(opts.dealtSeats) ? holdemTableSizeBucketOf(opts.dealtSeats) : undefined);
+  const kn =
+    opts.sharedKnowledge !== undefined
+      ? opts.sharedKnowledge
+      : opts.opponentUserId
+        ? readHoldemSharedOpponentKnowledge(
+            opts.opponentUserId,
+            opts.atMs ?? 0,
+            opts.isTournament === true,
+            requestedTableSize
+          )
+        : null;
+  if (!kn || kn.tier === 'prior') return 1.0;
+  // Require real preflop profile observations when reading from an installed HUD packet so
+  // synthetic postflop-only fixtures without preflop counts keep exact baseline shares.
+  if (
+    opts.sharedKnowledge === undefined &&
+    !(kn.vpip.n > 0) &&
+    !(kn.preflopRaise.n > 0) &&
+    !(kn.threeBet.n > 0)
+  ) {
+    return 1.0;
+  }
+  return holdemSharedAggressorExpansionOf(kn, 0, kn.isTournament, {
+    street: spot.street,
+    betToPot: spot.betToPot,
+    isMultiBarrel: spot.isMultiBarrel,
+    priorStreetCheckedThrough: spot.priorStreetCheckedThrough ?? opts.priorStreetCheckedThrough,
+    board: opts.board,
+    isCompletedDrawBoard: opts.isCompletedDrawBoard,
+    tableSize: requestedTableSize,
+    dealtSeats: opts.dealtSeats,
+  });
+}
+
+/**
  * The shares of a heads-up river first bet of `ratio` pots by THIS bettor: his own shown river bets in this cell (this
  * line, this size; counts by region), then people's: his counts against K_own pseudo-bets of people's cell. No record:
  * people's cell, with the margin of a bettor about whom nothing is known (K_own pseudo-bets, discounted by the
@@ -166,15 +287,26 @@ export function holdemFacingBetOwnShares(
   ratio: number,
   line: HoldemFacingBetLine,
   pot: HoldemFacingBetPot | null,
-  record: readonly number[] | null | undefined
+  record: readonly number[] | null | undefined,
+  sharedStyle?: HoldemFacingBetSharedStyleOpts | null
 ): HoldemFacingBetShares & { shown: number } {
   const people = holdemFacingBetPeopleShares(ratio, line, pot);
+  const expansion = resolveFacingBetExpansion(sharedStyle, {
+    street: 'river',
+    betToPot: ratio,
+    isMultiBarrel: line === 'b',
+    priorStreetCheckedThrough: line === 'x',
+  });
+  const priorShare =
+    Math.abs(expansion - 1) <= 1e-9
+      ? people.share
+      : holdemFacingBetAdjustSharesForAggressor(people.share, expansion, { street: 'river' });
   const k = HOLDEM_FACING_BET_OWN_PRIOR_BETS;
   // the prior's pseudo-bets cannot stand for more than people's own cell knows: 1 / (1 / k + 1 / n)
   const kEff = (k * people.n) / (k + people.n);
   const n = record ? total(record) : 0;
-  if (!record || !(n > 0)) return { share: people.share, n: kEff, shown: 0 };
-  return { share: posterior(record, people.share, k), n: kEff + n, shown: n };
+  if (!record || !(n > 0)) return { share: priorShare, n: kEff, shown: 0 };
+  return { share: posterior(record, priorShare, k), n: kEff + n, shown: n };
 }
 
 /**
@@ -370,14 +502,24 @@ export function holdemTurnFacingBetPeopleShares(
 export function holdemTurnFacingBetOwnShares(
   ratio: number,
   pot: HoldemFacingBetPot | null,
-  record: readonly number[] | null | undefined
+  record: readonly number[] | null | undefined,
+  sharedStyle?: HoldemFacingBetSharedStyleOpts | null
 ): HoldemFacingBetShares & { shown: number } {
   const people = holdemTurnFacingBetPeopleShares(ratio, pot);
+  const expansion = resolveFacingBetExpansion(sharedStyle, {
+    street: 'turn',
+    betToPot: ratio,
+    isMultiBarrel: false,
+  });
+  const priorShare =
+    Math.abs(expansion - 1) <= 1e-9
+      ? people.share
+      : holdemFacingBetAdjustSharesForAggressor(people.share, expansion, { street: 'turn' });
   const k = HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS;
   const kEff = (k * people.n) / (k + people.n);
   const n = record ? total(record) : 0;
-  if (!record || !(n > 0)) return { share: people.share, n: kEff, shown: 0 };
-  return { share: posterior(record, people.share, k), n: kEff + n, shown: n };
+  if (!record || !(n > 0)) return { share: priorShare, n: kEff, shown: 0 };
+  return { share: posterior(record, priorShare, k), n: kEff + n, shown: n };
 }
 
 /**

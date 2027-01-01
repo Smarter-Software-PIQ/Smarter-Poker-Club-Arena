@@ -1,111 +1,115 @@
-/* ═══════════════════════════════════════════════════════════════════════════
-   TRIVIA LIVE & COUNTDOWN LOBBY BANNER + CLUB PROMOTIONS PILL (#ClubArenaConsole)
-
-   Printed on the console's glass:
-   engraved rule above and below, canonical Smarter.Poker inks only,
-   >= 44px touch targets, tabular countdown numerals, zero pointer-hover selectors.
-   ═══════════════════════════════════════════════════════════════════════════ */
-
+/* Studio banner. The artwork never carries the clock or event text. */
 .trivia-live-banner {
-  margin: 8px 10px;
-  padding: 8px 4px 6px;
-  border-top: 1px solid #000;
-  border-bottom: 1px solid #000;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 8%),
-    0 1px 0 rgb(255 255 255 / 8%);
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+  grid-column: 1/-1;
+  margin: 6px;
+  border: 2px solid #a6c8de;
+  border-radius: 9px;
+  background: #041328 url('./console-art/trivia-studio.webp') left center / auto 100% no-repeat;
+  box-shadow: inset 0 1px 4px #5598ce88;
+  font:
+    italic 800 clamp(14px, 3.7vw, 22px)/1.15 'Roboto Condensed',
+    sans-serif;
+  text-shadow: 0 1px 2px #000;
 }
-
-.trivia-live-banner__eyebrow {
+.trivia-live-banner__row,
+.trivia-live-banner__link {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1.35;
+  min-width: 0;
 }
-
-.trivia-live-banner__dot {
-  flex: 0 0 auto;
-  font-size: 18px;
-  line-height: 1;
-  animation: triviaLiveBannerPulse 1.6s ease-in-out infinite;
-}
-
-.trivia-live-banner__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  border-top: 1px solid rgb(255 255 255 / 6%);
-}
-
 .trivia-live-banner__link {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 6px 2px;
-  color: inherit;
+  flex: 1;
+  gap: 4px;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 4px 0 4px min(23%, 112px);
   text-decoration: none;
-  font-variant-numeric: tabular-nums;
+  color: white;
+  background: linear-gradient(90deg, transparent min(12%, 58px), #041328 min(24%, 115px), #041328);
 }
-
+.trivia-live-banner__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.trivia-live-banner__headline {
+  text-transform: uppercase;
+  color: white;
+}
+.trivia-live-banner__headline strong {
+  color: #9fe5ff;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.trivia-live-banner__detail {
+  color: #b6ebff;
+  font-size: max(13px, 0.82em);
+}
+.trivia-live-banner__benefit {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.trivia-live-banner__cta {
+  background: linear-gradient(#2176ff, #0031b5 55%, #062673);
+  border: 1px solid #b0ddff;
+  box-shadow: inset 0 1px 4px #90d7ff;
+  padding: 6px clamp(6px, 2vw, 18px);
+  border-radius: 6px;
+  color: white;
+  text-transform: uppercase;
+  text-align: center;
+  font-size: max(13px, 0.8em);
+}
+.trivia-live-banner__dismiss {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #cbe6ff;
+  cursor: pointer;
+}
+.trivia-live-banner__restore {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  margin: 4px 0;
+  border: 1px solid #789cb9;
+  border-radius: 8px;
+  background: linear-gradient(#173859, #06182d);
+  color: #f4faff;
+  font:
+    700 16px/1.2 'Roboto Condensed',
+    sans-serif;
+  cursor: pointer;
+}
+.trivia-live-banner__restore svg {
+  color: #9fe5ff;
+}
+.trivia-live-banner__restore:active,
 .trivia-live-banner__link:active,
 .trivia-live-banner__dismiss:active,
 .lobby-club-promotions-pill:active {
   opacity: 0.72;
 }
 
+.trivia-live-banner__restore:focus-visible,
 .trivia-live-banner__link:focus-visible,
 .trivia-live-banner__dismiss:focus-visible,
 .lobby-club-promotions-pill:focus-visible {
   outline: 2px solid #45adff;
   outline-offset: 2px;
-}
-
-.trivia-live-banner__copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.trivia-live-banner__headline {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-}
-
-.trivia-live-banner__detail {
-  font-size: 12px;
-  line-height: 1.3;
-}
-
-.trivia-live-banner__cta {
-  font-size: 13.5px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-
-.trivia-live-banner__dismiss {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 4px 8px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  cursor: pointer;
 }
 
 .lobby-club-promotions-pill {
@@ -162,21 +166,4 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   white-space: nowrap;
-}
-
-@keyframes triviaLiveBannerPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .trivia-live-banner__dot {
-    animation: none;
-  }
 }

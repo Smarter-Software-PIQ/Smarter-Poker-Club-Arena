@@ -1,11 +1,12 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   status: 'accepted' as 'accepted' | 'not_accepted' | 'unknown',
   getTOSStatus: vi.fn(),
+  refused: vi.fn(),
 }));
 
 vi.mock('../../src/hooks/useAuthUser', () => ({
@@ -17,11 +18,17 @@ vi.mock('../../src/services/ProfileService', () => ({
 }));
 
 vi.mock('../../src/components/legal/TOSAcceptanceModal', () => ({
-  default: () => <div data-testid="terms-modal">Terms Must Be Accepted</div>,
+  default: ({ onAccept }: { onAccept: () => Promise<void> }) => (
+    <button data-testid="terms-modal" onClick={() => void onAccept().catch(mocks.refused)}>
+      Terms Must Be Accepted
+    </button>
+  ),
 }));
 
 vi.mock('../../src/lib/supabase', () => ({
-  supabase: { auth: { getSession: vi.fn() } },
+  supabase: {
+    auth: { getSession: async () => ({ data: { session: { access_token: 't' } }, error: null }) },
+  },
 }));
 
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
@@ -77,5 +84,25 @@ describe('Terms gate readiness is published by the gate that owns it', () => {
     );
     expect(screen.getByTestId('protected-app')).toBeTruthy();
     expect(document.querySelector('[data-tos-gate-status="accepted"]')).toBeNull();
+  });
+
+  it('an older tab lets in a player who accepted newer Terms elsewhere, and nobody else', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response('{"error":"current_terms_revision_required"}', { status: 400 })
+      )
+    );
+    mocks.refused.mockReset();
+    mocks.status = 'not_accepted';
+    renderGuard();
+    fireEvent.click(await screen.findByTestId('terms-modal'));
+    await waitFor(() => expect(mocks.refused).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('protected-app')).toBeNull();
+
+    mocks.status = 'accepted';
+    fireEvent.click(screen.getByTestId('terms-modal'));
+    expect(await screen.findByTestId('protected-app')).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });

@@ -280,6 +280,24 @@ export async function loadTableFile(file, scratchDir) {
 }
 
 // --------------------------------------------------- the short-stack re-shove table (fitfix24, 2026-12-21)
+/** HorseHoldemSmallBetRaiseAnswer.json: people's fold share under and over a raise of .8 pot, a person one unit. */
+export function smallBetRaiseAnswerCells(m) {
+  return Object.fromEntries(
+    Object.entries(m.cells).map(([size, c]) => [
+      `fold|${size}`,
+      {
+        value: c.fold,
+        n: c.n,
+        players: c.players,
+        se: c.se,
+        unit: 'person',
+        topShare: c.topShare,
+        dominated: c.topShare > ONE_PLAYER_SHARE_MAX,
+      },
+    ])
+  );
+}
+
 /** HorseHoldemClosingRaiseRange.json: the density of each region, its error with a player as one observation. */
 export function closingRaiseCells(m) {
   const { players, topPlayerShare, raises } = m.fit;
@@ -348,6 +366,36 @@ export function reraisedAllInCells(m) {
   out['beta:0'] = { value: m.RERAISED_OPENER_ALL_IN_BETA, n: 1 };
   out['people:0'] = { value: m.RERAISED_OPENER_ALL_IN_PEOPLE_FOLD, n: 1 };
   return out;
+}
+
+/** The own Horse-only 4-bet line (ownline31): each measured cell's value and its low (value - 2 SE), by its events. */
+export function reraisedOwnLineCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_OWN_LINE_CELLS ?? {})) {
+    if (c.own !== true) continue;
+    out[`value:${k}`] = { value: c.value, n: c.events };
+    out[`low:${k}`] = { value: c.low, n: c.events };
+  }
+  return out;
+}
+
+/** Each refitted line cell's error: its own opener-bootstrap SE (line8.json). */
+export function reraisedOwnLineRecent(cells, fit) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const cell = fit.cells[k.split(':')[1]];
+      return [
+        k,
+        {
+          n: c.n,
+          players: cell?.players ?? 0,
+          value: c.value,
+          se: cell?.se ?? null,
+          unit: 'person',
+        },
+      ];
+    })
+  );
 }
 
 /** Each refitted cell's error: the realisation's own (a bootstrap over openers, fit7.json); a class weight and a table-wide
@@ -450,6 +498,38 @@ export const allInAnswerRecent = (cells, m) =>
           players: Number(t?.players) || 0,
           value: c.value,
           se: t ? Number(t.se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
+// -------------------------------- the first call's players behind, by the kind of event (lead-28 item 13, 2026-12-27)
+/** HorseHoldemTournamentColdCallBehindByEventKind.data.ts as one number per cell: each kind's call and shove rates. */
+export function coldCallBehindByEventKindCells(m) {
+  const out = {};
+  for (const [kind, table] of Object.entries(m.COLD_CALL_ANSWERS_BY_EVENT_KIND ?? {}))
+    for (const [k, c] of Object.entries(table)) {
+      out[`${kind}:call:${k}`] = { value: Number(c[0]), n: Number(c[7]) };
+      out[`${kind}:shove:${k}`] = { value: Number(c[2]), n: Number(c[7]) };
+    }
+  return out;
+}
+/** Each cell's own error: the table holds it (over players, each once). */
+export const coldCallBehindByEventKindRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([id, c]) => {
+      const [kind, part, ...rest] = id.split(':');
+      const t = m.COLD_CALL_ANSWERS_BY_EVENT_KIND?.[kind]?.[rest.join(':')];
+      return [
+        id,
+        {
+          n: c.n,
+          players: Number(t?.[6]) || 0,
+          value: c.value,
+          se: t ? Number(part === 'call' ? t[1] : t[3]) : null,
           topShare: null,
           dominated: false,
           unit: 'person',
@@ -1650,6 +1730,31 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
   },
+  'holdem-small-bet-raise-answer': {
+    table: 'src/engine/HorseHoldemSmallBetRaiseAnswer.json',
+    kind: 'nlh-small-bet-raise',
+    unit: "person (people's answers to an in-position raise of their small first bet)",
+    generator: 'server/scripts/holdem-small-bet-raise-answer-fit/fit.py',
+    originalWindow: {
+      from: '2026-09-20T06:00:00Z',
+      to: '2026-12-17T06:00:00Z',
+      how: 'declared by the fit (blockraise28, 2026-12-28)',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-small-bet-raise-answer-fit/fit.py',
+          ctx.pages,
+          join(ctx.work, 'out.json'),
+        ],
+      },
+    ],
+    output: 'out.json',
+    cells: (m) => smallBetRaiseAnswerCells(m),
+    recent: (ctx, refit) => smallBetRaiseAnswerCells(refit),
+  },
   'holdem-closing-raise': {
     table: 'src/engine/HorseHoldemClosingRaiseRange.json',
     kind: 'nlh-closing-raise',
@@ -1709,6 +1814,44 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     recent: (ctx, refit, cells) =>
       reraisedAllInRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit7.json'), 'utf8'))),
   },
+  // ownline31 (2026-12-26): the engine's own non-all-in 4-bet line at the re-raised opener's node, HORSES ONLY, read as
+  // a hurdle by the default-off holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables. The same pull kind and the
+  // same Horse-only nodes as the all-in table above. Its window is the 13 whole Chicago days before the fit: the
+  // database promises Horse-only hands for 8 days only (hand_history_retention_policy), so an older window may go.
+  'holdem-tournament-reraised-opener-all-in-own-line': {
+    table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllInOwnLine.data.ts',
+    kind: 'nlh-tournament-reraise',
+    unit: 'person (each Horse opener counted once in a cell; no opener above 30% of a cell)',
+    generator: 'server/scripts/holdem-tournament-reraised-opener-fit/refit8.py',
+    originalWindow: {
+      from: '2026-12-13T06:00:00Z',
+      to: '2026-12-26T06:00:00Z',
+      how: 'the stored table is the output of this fit on this window (Dec 13 .. Dec 26 00:00 Chicago; its header records the window); declared in the lane record ownline31/BARS-AMEND-1.md before the fit',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-reraised-opener-fit/refit8.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => reraisedOwnLineCells(m),
+    recent: (ctx, refit, cells) =>
+      reraisedOwnLineRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'line8.json'), 'utf8'))),
+  },
   'holdem-tournament-all-in-answers': {
     table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
     kind: 'nlh-tournament-all-in-answers',
@@ -1762,6 +1905,36 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'behind.data.ts',
     cells: (m) => coldCallBehindCells(m),
     recent: (ctx, refit, cells) => coldCallBehindRecent(cells, refit),
+  },
+  // lead-28 item 13 (2026-12-27): COLD_CALL_ANSWERS fitted on each kind of event alone (bounty event or not), read by
+  // the default-off holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent. The window opens when the knockout-head
+  // option went on (2026-12-24 06:24 UTC): the play before it is the v1 table's.
+  'holdem-tournament-cold-call-behind-by-event-kind': {
+    table: 'src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts',
+    kind: 'nlh-tournament-first-in-all-in-public',
+    unit: 'person (each player once; no cell with one player above 30% of it)',
+    generator: 'server/scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts',
+    originalWindow: {
+      from: '2026-12-24T06:30:00Z',
+      to: '2026-12-27T06:00:00Z',
+      how: "declared before any rate was read (lane record repair28/refit/REFIT-DECL.md, hashed 2026-12-27 2:59 PM Central): from six minutes after holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole went on to the start of the one-owner option's grade window; its generated header records both ends",
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'by-event-kind.data.ts'),
+        '--from',
+        new Date(ctx.from).toISOString().replace('T', ' ').slice(0, 19),
+        '--to',
+        new Date(ctx.to).toISOString().replace('T', ' ').slice(0, 19),
+      ]),
+    ],
+    output: 'by-event-kind.data.ts',
+    cells: (m) => coldCallBehindByEventKindCells(m),
+    recent: (ctx, refit, cells) => coldCallBehindByEventKindRecent(cells, refit),
   },
   // omahabluff25 (2026-12-22): what a Horse's heads-up Omaha cash river opening bet returned when answered, how often
   // it was folded to and what a check returned, by the hand's band, size and position (every opponent, no label), read

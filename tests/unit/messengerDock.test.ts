@@ -9,14 +9,24 @@ import {
   SMARTER_POKER_SUPPORT_ID,
   dockAccount,
   dockProfilePath,
+  clearReliabilityIncidentClientCache,
+  classifyOfficialThreadMessage,
+  formatBatchOfficialHandoff,
   formatBugReportHandoff,
+  groupOfficialAlertStorms,
   isOfficialBroadcastAccount,
   isOfficialMessengerAccount,
+  normalizeOfficialBugBurstPage,
   officialBugReportControls,
   officialConversationPreview,
   parseOfficialBugReport,
+  publishReliabilityIncidentTriage,
+  readReliabilityIncidentOnce,
   reliabilityIncidentBadge,
   reliabilityIncidentControls,
+  resolveBugReportCodeTargets,
+  shouldElevateOfficialConversation,
+  subscribeReliabilityIncidentUpdates,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -358,4 +368,123 @@ it('separates Smarter.Poker Official read-only broadcaster from Support, parses 
   expect(cssSource).toMatch(
     /\.dock-official-message\s+\.dock-message-bubble[\s\S]*?user-select:\s*text;/
   );
+});
+
+it('Phase 3: coalesces N->1 incident status probes, folds same-page bug bursts, elevates unread CRITICAL alerts, maps route code targets, and wires full dock triage parity', async () => {
+  expect(
+    shouldElevateOfficialConversation({
+      id: id(101),
+      otherUser: { id: SMARTER_POKER_OFFICIAL_ID, username: 'smarterpoker' },
+      unreadCount: 1,
+      lastMessage: 'AI AGENT NEEDED\nSeverity: critical\nTitle: Engine Health Lag',
+    })
+  ).toBe(true);
+  expect(
+    shouldElevateOfficialConversation({
+      id: id(101),
+      otherUser: { id: SMARTER_POKER_OFFICIAL_ID, username: 'smarterpoker' },
+      unreadCount: 0,
+      lastMessage: 'AI AGENT NEEDED\nSeverity: critical\nTitle: Engine Health Lag',
+    })
+  ).toBe(false);
+
+  clearReliabilityIncidentClientCache();
+  let rpcCount = 0;
+  const nonOwnerClient = {
+    rpc: async () => {
+      rpcCount += 1;
+      return { data: null, error: { code: '42501', message: 'not_authorized' } };
+    },
+  };
+  const results = await Promise.all(
+    [1, 2, 3, 4, 5].map((n) => readReliabilityIncidentOnce(nonOwnerClient, id(200 + n)))
+  );
+  expect(rpcCount).toBe(1);
+  expect(results.every((r) => r.state === 'not_authorized')).toBe(true);
+
+  const triagedId = id(301);
+  const events: Array<[string, string]> = [];
+  const off = subscribeReliabilityIncidentUpdates(
+    (evt: { incidentId: string; triageState: string }) => {
+      events.push([evt.incidentId, evt.triageState]);
+    }
+  );
+  publishReliabilityIncidentTriage(triagedId, 'claimed');
+  off();
+  expect(events).toEqual([[triagedId, 'claimed']]);
+  expect(
+    reliabilityIncidentBadge({ state: 'ready', incident: { id: triagedId, status: 'open' } }, null)
+  ).toEqual({
+    state: 'claimed',
+    label: 'Claimed',
+    resolvedAt: null,
+  });
+  expect(
+    reliabilityIncidentBadge(
+      { state: 'not_authorized', incident: null },
+      { owner_triage_status: 'resolved', owner_triaged_at: '2026-12-27T02:00:00Z' }
+    )
+  ).toEqual({
+    state: 'resolved',
+    label: 'Resolved',
+    resolvedAt: '2026-12-27T02:00:00Z',
+  });
+  clearReliabilityIncidentClientCache();
+
+  expect(normalizeOfficialBugBurstPage('/hub/club-arena/table/42?seat=5')).toBe(
+    '/hub/club-arena/table/:id'
+  );
+  const makeBug = (n: number, tableId: number) => ({
+    id: id(400 + n),
+    sender_id: SMARTER_POKER_OFFICIAL_ID,
+    content: [
+      'Bug Report [HIGH]',
+      `Subject: Action Buttons Frozen #${n}`,
+      `Reference: CA-0000000${n}`,
+      'Priority: High',
+      `Page: /table/${tableId}`,
+      '',
+      `Freeze #${n}.`,
+      '',
+      `Route: /hub/club-arena/table/${tableId}`,
+      'Build: b77b0ae69465',
+      'Viewport: 390x844 @3x',
+      'Breadcrumbs: 02:10:00 WS_RECONNECTING | 02:10:03 ERROR TablePage Timeout',
+      '',
+      `Record: user_feedback ${id(500 + n)}`,
+    ].join('\n'),
+  });
+  const bugA = makeBug(1, 10);
+  const bugB = makeBug(2, 20);
+  expect(classifyOfficialThreadMessage(bugA)).toBe('bug_report');
+  const bursts = groupOfficialAlertStorms([bugA, bugB]);
+  expect(bursts).toHaveLength(1);
+  expect(bursts[0].groupKind).toBe('bug_burst');
+  expect(bursts[0].latest.id).toBe(bugB.id);
+  expect(bursts[0].earlier.map((m: { id: string }) => m.id)).toEqual([bugA.id]);
+
+  expect(parseOfficialBugReport(bugB)?.breadcrumbs).toBe(
+    '02:10:00 WS_RECONNECTING | 02:10:03 ERROR TablePage Timeout'
+  );
+  expect(resolveBugReportCodeTargets('/hub/club-arena/table/20', true).files).toContain(
+    'src/pages/TablePage.tsx'
+  );
+  const swarmBrief = formatBatchOfficialHandoff([bugB]);
+  expect(swarmBrief).toContain('SMARTER.POKER MULTI-ISSUE AI SWARM BRIEF\nOpen Items: 1');
+  expect(swarmBrief).toContain('Action Buttons Frozen #2');
+  expect(swarmBrief).not.toContain('\u2014');
+
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  const chatSource = read('src/components/messenger/dock/MessengerChat.jsx');
+  const dockSource = read('src/components/messenger/dock/MessengerDock.jsx');
+  const cssSource = read('src/components/messenger/dock/MessengerDock.css');
+
+  expect(chatSource).toContain('data-testid="dock-official-triage-bar"');
+  expect(chatSource).toContain('Resolve & Notify');
+  expect(chatSource).toContain('Copy Open');
+  expect(chatSource).toContain('reconcileMessengerMessage');
+  expect(chatSource).toContain('renderDockBodyWithLinks');
+  expect(dockSource).toContain('shouldElevateOfficialConversation');
+  expect(cssSource).toContain('.dock-message-link');
+  expect(cssSource).not.toMatch(/:hover\b/);
 });

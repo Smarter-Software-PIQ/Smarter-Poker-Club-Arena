@@ -146,6 +146,7 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
   ): Promise<void> {
     switch (event.type) {
       case 'HAND_START':
+        this.horseSimulatedPresence?.onHandStarted(this.handCount);
         this.resetOwnReservedResolveProgress();
         // Watchdog liveness: a dealt hand is proof the table is alive.
         this.markProgress();
@@ -756,6 +757,31 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
             event.record,
             this.currentHandActions[this.currentHandActions.length - 1]!
           );
+
+          // Authentic cash & tournament horse presence: occasionally disconnect for 10–15s
+          // ONLY after an AI horse has folded (never while dealt in / live, and never
+          // when the fold ends the hand with <= 1 active player remaining).
+          if (event.action === 'fold' && this.horseSimulatedPresence && actorId) {
+            const seatedActor = this.seatedPlayers?.find((p) => p.user_id === actorId);
+            const controlledByClient =
+              typeof this.isOwnClientControlling === 'function' &&
+              this.isOwnClientControlling(actorId);
+            if (seatedActor?.is_horse === true && !controlledByClient) {
+              const foldedHandNumber = this.handCount;
+              const liveNow = this.handController?.getState();
+              const activeNonFolded = liveNow?.players.filter((p) => !p.is_folded).length ?? 0;
+              this.horseSimulatedPresence.onHorseFolded(
+                actorId,
+                foldedHandNumber,
+                () => {
+                  const liveState = this.handController?.getState();
+                  const livePlayer = liveState?.players.find((p) => p.user_id === actorId);
+                  return livePlayer?.is_folded === true;
+                },
+                activeNonFolded
+              );
+            }
+          }
 
           // RaiseLadderAlarm.ts (measurement only): the 4th consecutive minimum raise of a street fires one
           // raise_ladder_<variant>_<horse_only|mixed>_seen receipt. It reads the stamp HandController retained against

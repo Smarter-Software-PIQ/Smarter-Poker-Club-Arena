@@ -24,7 +24,6 @@ export default function HealthCheckPage() {
           fontFamily: 'monospace',
           color: '#aaa',
           background: '#111',
-          minHeight: '100vh',
         }}
       >
         <pre>{'{ "Status": "Checking..." }'}</pre>
@@ -33,7 +32,7 @@ export default function HealthCheckPage() {
   }
 
   const color =
-    health.status === 'ok' ? '#31A24C' : health.status === 'degraded' ? '#F5A623' : '#FA383E';
+    health.status === 'ok' ? '#31A24C' : health.status === 'degraded' ? '#86daff' : '#FA383E';
 
   return (
     <div
@@ -42,7 +41,6 @@ export default function HealthCheckPage() {
         fontFamily: 'monospace',
         color: '#ccc',
         background: '#111',
-        minHeight: '100vh',
       }}
     >
       <h1 style={{ color, fontSize: '1.2rem', marginBottom: 16 }}>

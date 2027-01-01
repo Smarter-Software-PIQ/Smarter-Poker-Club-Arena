@@ -1,7 +1,12 @@
 ---
 group: Over-Folding In PLO
 options: [omahaPairedBoardFoldPricesTheCallTheHorseCanMake]
-guards: [aPairedBoardFoldPricesTheCallTheHorseCanMake.law.test.ts]
+guards:
+  [
+    aPairedBoardFoldPricesTheCallTheHorseCanMake.law.test.ts,
+    aPairedBoardFoldLeavesATinyPriceToTheBrain.law.test.ts,
+    everyFoldOfACallKnowsTheTinyBetLine.law.test.ts,
+  ]
 ---
 
 ### The paired-board fold priced a call the Horse could not make (hupair31, 2026-12-25)
@@ -17,3 +22,8 @@ Owner rulings: a 20 bb+ stack calls an all-in under 3 bb; a cheap all-in call is
 - Gap (open): the three look-ahead reads that ask "would a later call be folded" (`omahaStreetPlan`'s call veto, the own-bet rules' environment, `HorseOmahaOopChecks`) and `HorsePlo6FacingBetPricedV2` still ask the fold with the whole-bet price. In each the hypothetical bet is built no larger than the Horse's stack, so the two prices agree there; none was changed.
 - Gap (open): preflop (cheapfold21 cell B, 8 folds in 7 days, +46.3 bb, SE 20.7) is another rule (`t6:variant_price`, `guard:preflop_priced_refusal`) and too thin to name a cause.
 - Gap (open): the evidence is tournament chips and the engine's prize utility, not prize money won.
+- Plain repair (2026-12-28, hetiny3 for lead-28): live again the same night, hand 63638953 (PLO6 cash, flop): 11.7 big blinds left, a price of 6.1%, an estimate of 39%, the bar cleared, folded by this rule. `ploPairedBoardMustFold` now reads its own 15% line on the call the Horse can make, through the one token line (`tokenCallIsATokenOfPotAndStack`), for every game and format it covers. It can only keep a call the Horse had chosen. The option is retired: on or off, every node decides the same.
+- How far it had already shrunk: `omahaPairedBoardFoldRespectsPrice` leaves most of these calls alone in PLO4 and PLO5 (cash, and tournaments below 14 big blinds since repair 1a, 2026-12-27). It does not cover PLO6.
+- What was measured before the merge (20 Horse-only PLO6 hands of Dec 20 to 22 that still folded, exact cards, rule written and hashed before the read): calling is worth +13.5 bb a hand, SE 11.1; without the best hand +3.6, SE 5.2. It does not prove that the calls win: no mean is two standard errors above zero, one hand is three quarters of the total and 11 of 20 calls lose. By street, looked at afterwards: flop and turn 15 hands +335 bb, river 5 of 5 lost, -65 bb; with opponent memory on the Horse's own bar folds three of those five rivers.
+- Lesson: a repair that makes one fold stand aside must be replayed to the final action. Hand 63630269 (PLO5 cash, river, a flush, price 14.0%) is still folded after this repair: the next rule, the facing-bet value rule, folds it. That is `the-value-rule-has-no-size-bucket-for-a-tiny-bet` and has its own repair.
+- Gap (open): a standing count follows the calls this repair makes, by street and game. The lead takes the PLO6 river out if 20 calls show a mean more than one standard error below zero.

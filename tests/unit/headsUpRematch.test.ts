@@ -13,9 +13,9 @@ import {
   parseRematchAnswer,
   rematchFellThrough,
   rematchIsLive,
-  rematchView,
   type RematchCardStatus,
 } from '../../src/services/headsUpRematch';
+import { rematchView } from '../../src/services/headsUpRematchView';
 import {
   rematchRefusalReasonIsKnown,
   rematchRefusalText,
@@ -42,9 +42,17 @@ describe('reading the server', () => {
       secondsLeft: 42,
     });
     expect(
-      parseRematchAnswer({ status: 'matched', table_id: 't-1', seat_number: 2, cost: 20, asset: 'chips' })
+      parseRematchAnswer({
+        status: 'matched',
+        table_id: 't-1',
+        seat_number: 2,
+        cost: 20,
+        asset: 'chips',
+      })
     ).toEqual({ status: 'matched', tableId: 't-1', seatNumber: 2, cost: 20, asset: 'chips' });
-    expect(parseRematchAnswer({ status: 'buy_in_refused', reason: 'insufficient_balance' })).toEqual({
+    expect(
+      parseRematchAnswer({ status: 'buy_in_refused', reason: 'insufficient_balance' })
+    ).toEqual({
       status: 'buy_in_refused',
       reason: 'insufficient_balance',
     });
@@ -77,7 +85,12 @@ describe('reading the server', () => {
 describe('the card state machine', () => {
   it('polls only while an answer can still change', () => {
     const live = ALL.filter((s) => rematchIsLive(s));
-    expect(live.sort()).toEqual(['finding_table', 'none', 'waiting_for_opponent', 'waiting_for_you']);
+    expect(live.sort()).toEqual([
+      'finding_table',
+      'none',
+      'waiting_for_opponent',
+      'waiting_for_you',
+    ]);
   });
 
   it('every final state other than a match falls back to the ordinary Play Again', () => {
@@ -86,7 +99,10 @@ describe('the card state machine', () => {
         expect(rematchFellThrough(s), s).toBe(false);
       } else {
         expect(rematchFellThrough(s), s).toBe(true);
-        expect(rematchView(s, null, false).primaryLabel).toBe('Find A New Game');
+        // Closed entries have no game to find: that one goes to the lobby.
+        expect(rematchView(s, null, false).primaryLabel).toBe(
+          s === 'entries_closed' ? 'Game Lobby' : 'Find A New Game'
+        );
       }
     }
   });
@@ -103,7 +119,9 @@ describe('the card state machine', () => {
     const v = rematchView('waiting_for_opponent', 12, false);
     expect(v.line).toBe('Waiting For Your Opponent 12s');
     expect(v.primaryBusy).toBe(true);
-    expect(v.secondaryLabel).toBeNull();
+    // A Yes nobody has answered can still be taken back.
+    expect(v.secondaryLabel).toBe('Cancel');
+    expect(rematchView('finding_table', 12, false).secondaryLabel).toBeNull();
     expect(rematchView('waiting_for_opponent', 0, false).line).toBe('Waiting For Your Opponent');
   });
 
@@ -111,6 +129,19 @@ describe('the card state machine', () => {
     expect(rematchView('opponent_declined', null, false).line).toBe('Your Opponent Left');
     expect(rematchView('buy_in_refused', null, false).line).toBe('Your Rematch Could Not Start');
     expect(rematchView('expired', null, false).line).toBe('The Rematch Offer Has Ended');
+    const short = rematchView('buy_in_refused', null, false, 'insufficient_balance');
+    expect([short.line, short.primaryLabel, short.exit]).toEqual([
+      'Not Enough Chips For This Buy In',
+      'Cashier',
+      'cashier',
+    ]);
+    // Diamonds are not the club cashier's to sell.
+    expect(
+      rematchView('buy_in_refused', null, false, 'insufficient_diamonds').exit
+    ).toBeUndefined();
+    expect(rematchView('entries_closed', null, false, 'platform_frozen').line).toBe(
+      'Games Are Paused, Please Try Again Soon'
+    );
   });
 
   it('joining wins over whatever the last poll said', () => {
@@ -136,7 +167,10 @@ describe('the card state machine', () => {
           if (!text) continue;
           expect(text).not.toContain('—');
           expect(text).not.toMatch(/horse|bot|house|computer|\bai\b/i);
-          for (const word of text.replace(/\d+s\b/g, '').split(/\s+/).filter(Boolean)) {
+          for (const word of text
+            .replace(/\d+s\b/g, '')
+            .split(/\s+/)
+            .filter(Boolean)) {
             expect(word[0], `${s}: "${text}"`).toBe(word[0].toUpperCase());
           }
         }
@@ -151,7 +185,9 @@ describe('a refused buy-back-in is said in words', () => {
     expect(rematchRefusalText('table_limit_reached')).toBe(
       'You Are Already In Four Games, Leave One To Join Another'
     );
-    expect(rematchRefusalText('rematch_unavailable')).toBe('The Rematch Is Not Available Right Now');
+    expect(rematchRefusalText('rematch_unavailable')).toBe(
+      'The Rematch Is Not Available Right Now'
+    );
     expect(rematchRefusalReasonIsKnown('rematch_unavailable')).toBe(true);
     expect(rematchRefusalReasonIsKnown('insufficient_balance')).toBe(true);
   });

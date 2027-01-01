@@ -5,6 +5,7 @@ import {
   invalidateTournamentTimeBankUser,
 } from './tournamentLevelRegistry.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 /**
  * TournamentManager, layer 2/3 — eliminations, bounties, payouts.
  *
@@ -150,9 +151,12 @@ import {
   SatelliteSettlementRefusedError,
 } from './satelliteSettlementRpc.js';
 import { horseRebuyAllowance } from '../services/FreeBuy.js';
+import { noteHorseOptionalBuys } from '../services/horsesPassOnceTheGuaranteeIsCovered.js';
 import {
   horseChoosesTournamentRebuy,
+  horseRebuyStanceFor,
   horseTournamentRebuyShareFor,
+  rebuyFieldIsThin,
 } from './horseTournamentRebuyChoice.js';
 import {
   reportHorseRebuyDecision,
@@ -414,7 +418,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * in the same tick the close armed it.
    */
   protected override bountyOnlyFinalTwoOwnsPause(): boolean {
-    return this.bountyOnlyFinalTwo.parked === true && this.bountyOnlyFinalTwo.refused !== true;
+    return (
+      (this.bountyOnlyFinalTwo.parked === true && this.bountyOnlyFinalTwo.refused !== true) ||
+      (this.bountyOnlyFinalTwo.closed !== true &&
+        this.bountyOnlyFinalTwo.refused !== true &&
+        Date.now() < this.bountyOnlyFinalTwoPreCloseHoldUntilMs)
+    );
   }
 
   /**
@@ -1186,6 +1195,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         let lastBustProgressAt = 0;
         const recordBustProgress = (): void => {
           const now = Date.now();
+          this.lastBustRecordedAtMs = now;
           if (pendingBustIds.size > 0) {
             lastBustProgressAt = now;
             this.bustAwaitingSinceMs = now;
@@ -1495,7 +1505,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           if (sweepStopped()) return;
 
           this.noteEliminationSweepStep('tryTournamentRebuys');
-          const { rebought, deferredUntil } = await this.tryTournamentRebuys(
+          const { rebought, deferredUntil, queued } = await this.tryTournamentRebuys(
             busted.map((b) => b.user_id),
             bustHandNumbers,
             bustOfferTimings
@@ -1698,6 +1708,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 );
               });
             }
+            // The same for a yes that is only waiting for a purchase slot: those
+            // ahead of it settle and wake the next pass (2026-12-27).
+            if (queued && queued.size > 0) {
+              busted = busted.filter((b) => !queued.has(b.user_id));
+            }
             const nextDeadline = [...openUntilMs.values()].filter((ms) => ms > nowMs);
             if (nextDeadline.length > 0) {
               this.requestUrgentEliminationSweepAfter(
@@ -1889,9 +1904,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           // keep their exact 5-read bust-stage footprint.
           const batchPrefetch =
             bustedOrdered.length > 1
-              ? this.prefetchBustBatch(
-                  bustedOrdered.map((p) => p.user_id),
-                  latestPendingCandidateIdByUser
+              ? runWithEventDbPriority('high', () =>
+                  this.prefetchBustBatch(
+                    bustedOrdered.map((p) => p.user_id),
+                    latestPendingCandidateIdByUser
+                  )
                 ).catch(() => undefined)
               : Promise.resolve();
           const [takenRead, unplacedRead] = await Promise.all([
@@ -1992,42 +2009,43 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               'Tournament.bust_batch_recorded_past_budget'
             );
           }
-          this.openEliminationMutationBatch();
-          this.openBustPresentation();
-          try {
-            for (let i = 0; i < bustedOrdered.length; i++) {
-              if (!this.running || signal.aborted) return;
-              // A source that parked while the previous bust was recorded is
-              // moved now. On a 60-table field this batch is up to 20 busts at
-              // ~1.4 s each, and the parked table used to sit through all of
-              // them (incident 5dce66d5, 2026-12-01).
-              if (i > 0) {
-                await this.serveParkedBoundaryBalanceWithinSweep();
-                if (sweepStopped()) return;
-              }
-
-              // Place 1 belongs to the winner and is never handed out here.
-              let place = nextPosition;
-              while (place >= 2 && takenPositions.has(place)) place--;
-
-              if (place < 2) {
-                // The ladder is already corrupt - every place from the seed down
-                // to 2 is spoken for. Do NOT abandon the player: that is the
-                // deadlock. Take the lowest place above the seed that is free.
-                let up = nextPosition + 1;
-                const ceiling = nextPosition + takenPositions.size + 2;
-                while (up <= ceiling && takenPositions.has(up)) up++;
-                if (up > ceiling) {
-                  reportError(
-                    new Error(
-                      `[Tournament:${this.tournamentId.slice(0, 8)}] CRITICAL: no finishing place free in [2, ${ceiling}] for ${bustedOrdered[i].user_id.slice(0, 8)} - cannot eliminate, tournament will not finish without intervention`
-                    ),
-                    'TournamentManager.no_free_finishing_place'
-                  );
-                  break;
+          const bustBatchOutcome = await runWithEventDbPriority('high', async () => {
+            this.openEliminationMutationBatch();
+            this.openBustPresentation();
+            try {
+              for (let i = 0; i < bustedOrdered.length; i++) {
+                if (!this.running || signal.aborted) return;
+                // A source that parked while the previous bust was recorded is
+                // moved now. On a 60-table field this batch is up to 20 busts at
+                // ~1.4 s each, and the parked table used to sit through all of
+                // them (incident 5dce66d5, 2026-12-01).
+                if (i > 0) {
+                  await this.serveParkedBoundaryBalanceWithinSweep();
+                  if (sweepStopped()) return;
                 }
-                place = up;
-                /* A LADDER THAT RUNS OUT DOWNWARD IS A FIELD THAT GREW
+
+                // Place 1 belongs to the winner and is never handed out here.
+                let place = nextPosition;
+                while (place >= 2 && takenPositions.has(place)) place--;
+
+                if (place < 2) {
+                  // The ladder is already corrupt - every place from the seed down
+                  // to 2 is spoken for. Do NOT abandon the player: that is the
+                  // deadlock. Take the lowest place above the seed that is free.
+                  let up = nextPosition + 1;
+                  const ceiling = nextPosition + takenPositions.size + 2;
+                  while (up <= ceiling && takenPositions.has(up)) up++;
+                  if (up > ceiling) {
+                    reportError(
+                      new Error(
+                        `[Tournament:${this.tournamentId.slice(0, 8)}] CRITICAL: no finishing place free in [2, ${ceiling}] for ${bustedOrdered[i].user_id.slice(0, 8)} - cannot eliminate, tournament will not finish without intervention`
+                      ),
+                      'TournamentManager.no_free_finishing_place'
+                    );
+                    break;
+                  }
+                  place = up;
+                  /* A LADDER THAT RUNS OUT DOWNWARD IS A FIELD THAT GREW
                    (2026-10-11). Places are unique, and the seed is the count of
                    players who hold none, so every place from the seed down to 2
                    can only be taken when places were handed out while the field
@@ -2046,83 +2064,83 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                    distinct places in bust order and its 18 prizes paid at the
                    finish. So this is a line in the log, not an error report; a
                    ladder with no free place at all is still critical above. */
-                console.log(
-                  `[Tournament:${this.tournamentId.slice(0, 8)}] [TournamentManager.finishing_ladder_exhausted] provisional place ${place} for ${bustedOrdered[i].user_id.slice(0, 8)} (seed ${nextPosition}): places handed out while late registration grew the field fill the ladder below the seed; the finish ranks every bust again by when it happened`
-                );
-              }
+                  console.log(
+                    `[Tournament:${this.tournamentId.slice(0, 8)}] [TournamentManager.finishing_ladder_exhausted] provisional place ${place} for ${bustedOrdered[i].user_id.slice(0, 8)} (seed ${nextPosition}): places handed out while late registration grew the field fill the ladder below the seed; the finish ranks every bust again by when it happened`
+                  );
+                }
 
-              this.noteEliminationSweepStep('eliminatePlayer');
-              // This bust's evidence was started with the previous bust; the
-              // next bust's starts now, read-only, while this one is paid.
-              const prefetched = this.bustEvidencePrefetch.get(bustedOrdered[i].user_id);
-              this.prefetchBustEvidence(bustedOrdered[i + 1]?.user_id);
-              this.nextBustUserId = bustedOrdered[i + 1]?.user_id;
-              // Evidence read before the previous bust committed may be stale
-              // by the time its door runs. A refusal on it is not yet a
-              // refusal: the second attempt reads the evidence again (the
-              // prefetch was consumed) and asks the door once more, in the
-              // same place, before the pass treats it as one.
-              let recorded = false;
-              for (let attempt = 0; attempt < 2; attempt++) {
-                const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);
-                if (sweepStopped()) return;
-                recorded = eliminated;
-                if (eliminated || prefetched?.used !== true) break;
-              }
-              // False includes both a deliberate evidence defer and a CAS miss
-              // because another generation/process got there first. In either
-              // case takenPositions is now stale. Abort the assignment pass;
-              // the already-armed unresolved-bust retry rebuilds the ladder
-              // from persisted positions before it writes anybody else.
-              if (!recorded) {
-                // Remember WHO refused only as the last tiebreak for the same
-                // hand and same starting stack. Hand order must never be skipped:
-                // doing so would advance a PKO watermark past unpaid money.
-                const refusedId = bustedOrdered[i].user_id;
-                const streak = (this.bustRefusalStreak.get(refusedId) ?? 0) + 1;
-                this.bustRefusalStreak.set(refusedId, streak);
+                this.noteEliminationSweepStep('eliminatePlayer');
+                // This bust's evidence was started with the previous bust; the
+                // next bust's starts now, read-only, while this one is paid.
+                const prefetched = this.bustEvidencePrefetch.get(bustedOrdered[i].user_id);
+                this.prefetchBustEvidence(bustedOrdered[i + 1]?.user_id);
+                this.nextBustUserId = bustedOrdered[i + 1]?.user_id;
+                // Evidence read before the previous bust committed may be stale
+                // by the time its door runs. A refusal on it is not yet a
+                // refusal: the second attempt reads the evidence again (the
+                // prefetch was consumed) and asks the door once more, in the
+                // same place, before the pass treats it as one.
+                let recorded = false;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                  const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);
+                  if (sweepStopped()) return;
+                  recorded = eliminated;
+                  if (eliminated || prefetched?.used !== true) break;
+                }
+                // False includes both a deliberate evidence defer and a CAS miss
+                // because another generation/process got there first. In either
+                // case takenPositions is now stale. Abort the assignment pass;
+                // the already-armed unresolved-bust retry rebuilds the ladder
+                // from persisted positions before it writes anybody else.
+                if (!recorded) {
+                  // Remember WHO refused only as the last tiebreak for the same
+                  // hand and same starting stack. Hand order must never be skipped:
+                  // doing so would advance a PKO watermark past unpaid money.
+                  const refusedId = bustedOrdered[i].user_id;
+                  const streak = (this.bustRefusalStreak.get(refusedId) ?? 0) + 1;
+                  this.bustRefusalStreak.set(refusedId, streak);
 
-                /**
-                 * ONE PLAYER THE DOOR CANNOT ACCEPT IS NOT A REASON TO STOP THE
-                 * WHOLE EVENT (2026-09-10).
-                 *
-                 * Aborting the pass is right for a TRANSIENT refusal - a CAS miss
-                 * or an evidence defer clears itself in seconds, and retrying in
-                 * hand order costs nothing. It is wrong for a PERMANENT one. The
-                 * door refuses deterministically for several real reasons
-                 * (`unresolved_knockout_generation_chain`,
-                 * `pko_order_already_advanced`,
-                 * `knockout_generation_has_new_live_seat`), and every one of them
-                 * used to freeze the event: no other bust could be recorded, the
-                 * field never shrank, the event never finished, and its escrow
-                 * was never paid to anybody. Measured today: seven events stuck
-                 * that way for up to eighteen hours, one refusing the same player
-                 * every fifteen seconds since 2026-09-08, together holding
-                 * thousands of chips no player could be given.
-                 *
-                 * So the abort stands for the first two refusals of the same
-                 * player, and after that this pass records the rest of the field
-                 * and says out loud who it could not record. Skipping is the
-                 * lesser harm and it is bounded: hand order is preserved for
-                 * everyone the door accepts, the blocked player is stamped with
-                 * the commit time of the hand that busted them when they are
-                 * finally recorded, and fn_settle_tournament_places - the
-                 * engine's terminal cash authority - ranks every bust by that
-                 * hand's commit time before it pays, not by when it was recorded
-                 * (20260911062048). A skipped player recorded late therefore
-                 * finishes where they busted - in a cash ladder; a satellite or
-                 * a final-table deal still pays the recording order
-                 * (bustOrder.ts). For the two refusals that can never clear by
-                 * themselves - `unresolved_knockout_generation_chain`, and
-                 * `knockout_bust_time_unproven` for a generation the player
-                 * played on from - the door also writes one critical
-                 * financial_alerts row per player
-                 * (`knockout_door.payout_blocked_by_unrecordable_bust`), so the
-                 * stuck event reaches the money board and not only this log
-                 * line.
-                 */
-                if (streak < TournamentManagerBase.BUST_REFUSAL_SKIP_AFTER) {
-                  /* A REFUSAL ENDS THE ASSIGNMENT PASS, NEVER THE SWEEP
+                  /**
+                   * ONE PLAYER THE DOOR CANNOT ACCEPT IS NOT A REASON TO STOP THE
+                   * WHOLE EVENT (2026-09-10).
+                   *
+                   * Aborting the pass is right for a TRANSIENT refusal - a CAS miss
+                   * or an evidence defer clears itself in seconds, and retrying in
+                   * hand order costs nothing. It is wrong for a PERMANENT one. The
+                   * door refuses deterministically for several real reasons
+                   * (`unresolved_knockout_generation_chain`,
+                   * `pko_order_already_advanced`,
+                   * `knockout_generation_has_new_live_seat`), and every one of them
+                   * used to freeze the event: no other bust could be recorded, the
+                   * field never shrank, the event never finished, and its escrow
+                   * was never paid to anybody. Measured today: seven events stuck
+                   * that way for up to eighteen hours, one refusing the same player
+                   * every fifteen seconds since 2026-09-08, together holding
+                   * thousands of chips no player could be given.
+                   *
+                   * So the abort stands for the first two refusals of the same
+                   * player, and after that this pass records the rest of the field
+                   * and says out loud who it could not record. Skipping is the
+                   * lesser harm and it is bounded: hand order is preserved for
+                   * everyone the door accepts, the blocked player is stamped with
+                   * the commit time of the hand that busted them when they are
+                   * finally recorded, and fn_settle_tournament_places - the
+                   * engine's terminal cash authority - ranks every bust by that
+                   * hand's commit time before it pays, not by when it was recorded
+                   * (20260911062048). A skipped player recorded late therefore
+                   * finishes where they busted - in a cash ladder; a satellite or
+                   * a final-table deal still pays the recording order
+                   * (bustOrder.ts). For the two refusals that can never clear by
+                   * themselves - `unresolved_knockout_generation_chain`, and
+                   * `knockout_bust_time_unproven` for a generation the player
+                   * played on from - the door also writes one critical
+                   * financial_alerts row per player
+                   * (`knockout_door.payout_blocked_by_unrecordable_bust`), so the
+                   * stuck event reaches the money board and not only this log
+                   * line.
+                   */
+                  if (streak < TournamentManagerBase.BUST_REFUSAL_SKIP_AFTER) {
+                    /* A REFUSAL ENDS THE ASSIGNMENT PASS, NEVER THE SWEEP
                      (2026-09-12, drift incident 7ab0dcbe). The abort itself is
                      deliberate and stays: takenPositions is stale the moment the
                      door refuses, so no further place may be handed out from this
@@ -2136,37 +2154,40 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                      busts. The already-armed unresolved-bust retry rebuilds the
                      ladder from persisted positions before it writes anybody
                      else. */
-                  bustBatchHasMore = true;
+                    bustBatchHasMore = true;
+                    this.requestUrgentEliminationSweepAfter(
+                      TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
+                    );
+                    break;
+                  }
+                  reportError(
+                    new Error(
+                      `[Tournament:${this.tournamentId.slice(0, 8)}] the knockout door has refused ${refusedId.slice(0, 8)} ${streak} times running; recording the rest of the field and leaving that bust for the door to accept. The event no longer waits on one player it cannot record.`
+                    ),
+                    'Tournament.bust_blocked_player_skipped'
+                  );
                   this.requestUrgentEliminationSweepAfter(
                     TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
                   );
-                  break;
+                  continue;
                 }
-                reportError(
-                  new Error(
-                    `[Tournament:${this.tournamentId.slice(0, 8)}] the knockout door has refused ${refusedId.slice(0, 8)} ${streak} times running; recording the rest of the field and leaving that bust for the door to accept. The event no longer waits on one player it cannot record.`
-                  ),
-                  'Tournament.bust_blocked_player_skipped'
-                );
-                this.requestUrgentEliminationSweepAfter(
-                  TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
-                );
-                continue;
+                this.bustRefusalStreak.delete(bustedOrdered[i].user_id);
+                pendingBustIds.delete(bustedOrdered[i].user_id);
+                recordBustProgress();
+                committedThisPass++;
+                takenPositions.add(place);
+                nextPosition = Math.min(nextPosition, place) - 1;
               }
-              this.bustRefusalStreak.delete(bustedOrdered[i].user_id);
-              pendingBustIds.delete(bustedOrdered[i].user_id);
-              recordBustProgress();
-              committedThisPass++;
-              takenPositions.add(place);
-              nextPosition = Math.min(nextPosition, place) - 1;
+            } finally {
+              this.closeEliminationMutationBatch();
+              this.bustEvidencePrefetch.clear();
+              this.bustGuardPrefetch.clear();
+              this.nextBustUserId = undefined;
+              await this.drainBustPresentation();
             }
-          } finally {
-            this.closeEliminationMutationBatch();
-            this.bustEvidencePrefetch.clear();
-            this.bustGuardPrefetch.clear();
-            this.nextBustUserId = undefined;
-            await this.drainBustPresentation();
-          }
+            return 'completed' as const;
+          });
+          if (bustBatchOutcome !== 'completed') return;
           // The bust that decided the field - one player left, or TWO in a
           // bounty only PKO, which ends there (Dan 2026-11-05). The finish
           // stage, and with it the close at two, is reached in this admission
@@ -2262,6 +2283,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             rpc: (fn, args) => supabase.rpc(fn, args),
             recheckAfter: (delayMs) => this.requestUrgentEliminationSweepAfter(delayMs),
             release: () => {
+              this.bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
               // A break or a successor drain owns its own pause.
               if (this.isOnBreak() || this.successorDrainRequested) return;
               for (const engine of this.tableEngines.values()) engine.resumeDealing();
@@ -2279,6 +2301,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (error) throw new Error(error.message);
             },
           });
+          if (finalTwo === 'closed' || finalTwo === 'refused') {
+            this.bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
+          }
           if (sweepStopped()) return;
           if (finalTwo === 'closed') remainingCount = 1;
           else if (finalTwo !== 'refused') return;
@@ -2908,7 +2933,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
                   this.stopHandForHandSync();
                   this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
-                  if (!this.isOnBreak() && !this.successorDrainRequested) {
+                  if (
+                    !this.isOnBreak() &&
+                    !this.successorDrainRequested &&
+                    !(
+                      typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                      this.bountyOnlyFinalTwoOwnsPause()
+                    )
+                  ) {
                     for (const engine of this.tableEngines.values()) {
                       engine.setTournamentRuleHoldKind?.(null);
                     }
@@ -2920,7 +2952,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                           canStillResume: () =>
                             !this.isOnBreak() &&
                             !this.successorDrainRequested &&
-                            !this.handForHandActive,
+                            !this.handForHandActive &&
+                            !(
+                              typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                              this.bountyOnlyFinalTwoOwnsPause()
+                            ),
                         }
                       );
                     } else {
@@ -3254,6 +3290,26 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   /** Short-lived dedupe cache of settled (userId, bustHandNumber) purchase outcomes so concurrent sweeps or 2s retries never fire duplicate process_tournament_rebuy RPCs. */
   private horseRebuyResolved?: Map<string, { outcome: 'purchased' | 'declined'; atMs: number }>;
   private horseRebuyDiagnosticSeen?: Set<string>;
+  /** Busts answered yes because the field was thin when they were asked. */
+  private horseRebuyThinFieldYes?: Set<string>;
+
+  /** Is this field near its paid places? Null when it could not be read. */
+  private async readRebuyFieldIsThin(): Promise<boolean | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_ca_rebuy_field_depth', {
+        p_tournament_id: this.tournamentId,
+      });
+      if (error) throw error;
+      const thin = rebuyFieldIsThin(data);
+      if (thin === null) throw new Error('rebuy field depth is malformed');
+      return thin;
+    } catch (error) {
+      reportError(error, 'Tournament.rebuy_field_depth_unread', {
+        tournamentId: this.tournamentId,
+      });
+      return null;
+    }
+  }
   private horseRebuyInputAgain = false;
   private horseRebuyInputTimer: ReturnType<typeof setTimeout> | null = null;
   private horseRebuyInputTimerAtMs = Number.POSITIVE_INFINITY;
@@ -3429,14 +3485,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       for (const due of deferredUntil.values()) {
         if (nextDueAtMs === null || due < nextDueAtMs) nextDueAtMs = due;
       }
-      // A human's click is their own; only a horse that chose to rebuy, is
-      // due, and was not answered yet is worth asking again.
-      // Midway Free Buys draw at 90% (2026-11-04); every other event at 70%.
-      const rebuyShare = horseTournamentRebuyShareFor(this.tournamentCache);
+      // A human's click is their own. A horse that said no is answered, and
+      // one that is not due is deferred; any other is worth asking again.
       for (const userId of batch) {
-        if (!horses.has(userId) || answered.has(userId) || deferredUntil.has(userId)) continue;
-        const hand = handNumbers.get(userId);
-        if (horseChoosesTournamentRebuy(this.tournamentId, userId, hand, rebuyShare)) {
+        if (horses.has(userId) && !answered.has(userId) && !deferredUntil.has(userId)) {
           stillOpen = true;
         }
       }
@@ -3551,6 +3603,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     answered: Set<string>;
     horses: Set<string>;
     deferredUntil: Map<string, number>;
+    /** Willing horses whose purchase waits only for a free purchase slot. */
+    queued?: Set<string>;
     identificationUnproven?: boolean;
   }> {
     const rebought = new Set<string>();
@@ -3565,6 +3619,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     const answered = new Set<string>();
     /** The ids in this batch the profile read identified as horses. */
     const horses = new Set<string>();
+    const queued = new Set<string>();
     // The database maintenance trigger intentionally exempts service_role.
     // This manager uses that role, so the application boundary must freeze
     // before even identifying horses to charge. The durable decision deadline
@@ -3668,6 +3723,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // must not spend a different player's decision window. Bound in-flight
       // requests; the unchanged database transaction serializes money/seat locks.
       let nextHorse = 0;
+      // One read of the field for the whole batch, and only if a draw says no.
+      let fieldRead: Promise<boolean | null> | null = null;
+      const fieldIsThin = (): Promise<boolean | null> =>
+        (fieldRead ??= this.readRebuyFieldIsThin());
       const answer = async (h: { id: string }): Promise<void> => {
         if (!mayMutate()) return;
         const bustHandNumber = bustHandNumbers.get(h.id);
@@ -3678,13 +3737,50 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           return;
         }
         // Midway Free Buys draw at 90% (2026-11-04); every other event at 70%.
-        const choiceShare = horseTournamentRebuyShareFor(t);
-        const choice = horseChoosesTournamentRebuy(
+        let choiceShare = horseTournamentRebuyShareFor(t);
+        let choice = horseChoosesTournamentRebuy(
           this.tournamentId,
           h.id,
           bustHandNumber,
           choiceShare
         );
+        // A NO IS FINAL ONLY IN A DEEP FIELD (2026-12-27). Near the paid
+        // places every eligible bust buys back in. An unread field is not a
+        // deep one: the offer stays open and the field is read again.
+        const bustKey = JSON.stringify([h.id, bustHandNumber]);
+        const thinYes = (this.horseRebuyThinFieldYes ??= new Set());
+        // ONCE THE GUARANTEE IS COVERED A HORSE PASSES (2027-01-01,
+        // horsesPassOnceTheGuaranteeIsCovered.ts). Covered: the draw above
+        // already answered no and only a thin field buys back. At the event's
+        // published ceiling the thin field passes too. A yes already given
+        // for this bust stands. Not known is 'ordinary': nothing changes.
+        const stance = horseRebuyStanceFor({ ...t, id: this.tournamentId });
+        if (stance !== 'ordinary') {
+          choice = false;
+          choiceShare = 0;
+        }
+        if (!choice && (stance !== 'pass' || thinYes.has(bustKey))) {
+          const thin = thinYes.has(bustKey) || (await fieldIsThin());
+          if (!mayMutate()) return;
+          if (thin === null) {
+            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
+            return;
+          }
+          if (thin) {
+            // Kept for this bust, so its own rebuy count cannot flip it back.
+            if (thinYes.size >= TournamentManagerEliminations.HORSE_REBUY_RESOLVED_MAX_ENTRIES) {
+              const oldest = thinYes.values().next().value;
+              if (oldest !== undefined) thinYes.delete(oldest);
+            }
+            // Counted at once, so the Horses answering before the next
+            // reading do not all spend the same room under the ceiling.
+            if (!thinYes.has(bustKey) && stance !== 'ordinary')
+              noteHorseOptionalBuys(this.tournamentId, 1);
+            thinYes.add(bustKey);
+            choice = true;
+            choiceShare = 1;
+          }
+        }
         const timing = offerTimings.get(h.id);
         let dueAtMs: number | null = null;
         const diagnosticSeen = (this.horseRebuyDiagnosticSeen ??= new Set());
@@ -3724,7 +3820,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           // whole decision; the hashed 0..5 allowance would silently cut it
           // (an allowance-0 horse would never rebuy). Keep only the 5 upper
           // bound there when the event sets no max_rebuys, to bound drain.
-          if (used >= horseRebuyAllowance(h.id, this.tournamentId, t)) {
+          if (
+            used >= horseRebuyAllowance(h.id, this.tournamentId, t) &&
+            used >= horseRebuyAllowance(h.id, this.tournamentId, t, (await fieldIsThin()) !== false)
+          ) {
             await this.declineHorseRebuyOffer(h.id, mayMutate);
             answered.add(h.id);
             return;
@@ -3754,14 +3853,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           deferredUntil.set(h.id, dueAtMs);
           return;
         }
-        if (
-          timing?.promptUntilMs !== null &&
-          timing?.promptUntilMs !== undefined &&
-          Date.now() >= timing.promptUntilMs
-        ) {
-          diagnostic('expired');
-          return;
-        }
+        // THE CLOCK DOES NOT ANSWER FOR A WILLING HORSE (2026-12-27). A busy
+        // server used to reach this horse after its 30 seconds and send
+        // nothing, so a yes was recorded as a knockout. The purchase door takes
+        // an unrecorded bust while the event still sells rebuys, for everyone.
         const pending = (this.horseRebuyPending ??= new Map());
         const resolved = (this.horseRebuyResolved ??= new Map());
         const key = JSON.stringify([h.id, bustHandNumber]);
@@ -3806,6 +3901,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         }
         if (pending.size >= TournamentManagerEliminations.HORSE_REBUY_INPUT_CONCURRENCY) {
           diagnostic('capacity_deferred');
+          queued.add(h.id);
           return;
         }
         let startedAtMs: number | undefined;
@@ -3826,14 +3922,6 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // State can change between reservation and this queued callback.
                 // service_role is not protected by the ordinary database freeze trigger.
                 if (!mayMutate() || isMaintenanceFrozen()) return;
-                if (
-                  timing?.promptUntilMs !== null &&
-                  timing?.promptUntilMs !== undefined &&
-                  Date.now() >= timing.promptUntilMs
-                ) {
-                  diagnostic('expired');
-                  return;
-                }
                 startedAtMs = Date.now();
                 diagnostic('purchase_started', undefined, startedAtMs);
                 const request = {
@@ -3859,8 +3947,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // 500 ms lock bound (or whose player keys were busy) is refused
                 // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
                 // written. It is the same idempotent request, so it is sent again
-                // in place, bounded, and only while the freeze gate, the
-                // mutation gate and the decision window still allow a purchase.
+                // in place, bounded, and only while the freeze gate and the
+                // mutation gate still allow a purchase.
                 if (isTournamentPurchasePlayerBusy(error)) {
                   ({ data, error } = await resendBusyTournamentPurchase(
                     { data, error },
@@ -3870,14 +3958,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                             supabase.rpc('process_tournament_rebuy', request)
                           )
                         : supabase.rpc('process_tournament_rebuy', request),
-                    () =>
-                      mayMutate() &&
-                      !isMaintenanceFrozen() &&
-                      !(
-                        timing?.promptUntilMs !== null &&
-                        timing?.promptUntilMs !== undefined &&
-                        Date.now() >= timing.promptUntilMs
-                      ),
+                    () => mayMutate() && !isMaintenanceFrozen(),
                     TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
                   ));
                 }
@@ -3991,7 +4072,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     } catch (err) {
       reportError(err, 'Tournament.tournament_rebuy_threw');
     }
-    return { rebought, answered, horses, deferredUntil };
+    return { rebought, answered, horses, deferredUntil, queued };
   }
 
   /**
@@ -6826,6 +6907,21 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   private committedFinalTableDealCleanupPending = false;
   private committedFinalTableDealReceipt: VerifiedTournamentCompletionReceipt | null = null;
   private committedFinishReceipt: VerifiedTournamentCompletionReceipt | null = null;
+  /**
+   * The finish is committed: the event is COMPLETED and every place is paid.
+   * Set once and never cleared (committedFinishReceipt is released after
+   * cleanup, so it cannot answer this). The finish records the last bust, so
+   * from here no bust is waiting for its stage: three finished heads-up
+   * Sit & Gos kept a bust clock running and paged as frozen (2026-12-31).
+   */
+  private finishCommitted = false;
+  hasCommittedFinish(): boolean {
+    return this.finishCommitted;
+  }
+  private noteFinishCommitted(): void {
+    this.finishCommitted = true;
+    this.bustAwaitingSinceMs = 0;
+  }
   private committedSatelliteReceipt: VerifiedSatelliteSettlementReceipt | null = null;
   private committedSatelliteQualifierReceipt: VerifiedSatelliteQualifierReceipt | null = null;
   /** A terminal result is important, but it may never hold seats/tables open. */
@@ -7177,6 +7273,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   ): Promise<boolean> {
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
+    this.noteFinishCommitted();
     this.committedFinishReceipt = receipt;
 
     const winnerPrize = receipt.winnerAmount;
@@ -7221,6 +7318,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.observeCommittedSatelliteReceipt(receipt);
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
+    this.noteFinishCommitted();
     this.committedSatelliteReceipt = receipt;
     await this.broadcastCommittedOutcome('tournament_winner', {
       userId: receipt.winnerId,
@@ -7249,6 +7347,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.observeCommittedSatelliteReceipt(receipt);
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
+    this.noteFinishCommitted();
     this.committedSatelliteQualifierReceipt = receipt;
     /*
      * "ALL SEATS AWARDED" (Dan 2026-12-08). The finish is the moment every
@@ -7479,10 +7578,17 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // subtracted again even if the answer already excludes it (runs low).
       bustsAtRead = this.satelliteBustsReported;
       const answer = await readSatelliteQualifierState(this.tournamentId);
+      const answerProvesFarFromTickets =
+        (answer.state === 'continuing' || answer.state === 'unresolved') &&
+        answer.qualifierIds.length >
+          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN;
       if (
         !this.prizePoolFinalized &&
         this.tournamentCache?.prize_pool_finalized === false &&
-        answer.state !== 'entry_open'
+        answer.state !== 'entry_open' &&
+        answer.state !== 'completed' &&
+        answer.state !== 'completed_single_winner' &&
+        !answerProvesFarFromTickets
       ) {
         const genBeforeMark = this.satelliteQualifierBoundaryGeneration;
         this.markPrizePoolFinalized();
@@ -7497,17 +7603,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // Any answer at/inside the margin, 'qualifying', or completed withdraws
       // it so every bust holds immediately. 'entry_open' needs none: an open
       // pool is proven by the manager itself (prizePoolIsProvablyOpen).
-      this.satelliteFieldWatermark =
-        (answer.state === 'continuing' || answer.state === 'unresolved') &&
-        answer.qualifierIds.length >
-          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN
-          ? {
-              liveField: answer.qualifierIds.length,
-              tickets: answer.fullTicketCount,
-              readAt,
-              bustsAtRead,
-            }
-          : null;
+      this.satelliteFieldWatermark = answerProvesFarFromTickets
+        ? {
+            liveField: answer.qualifierIds.length,
+            tickets: answer.fullTicketCount,
+            readAt,
+            bustsAtRead,
+          }
+        : null;
       return answer;
     };
     try {
@@ -8681,6 +8784,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
     this.finalTableDealHandled = true;
+    this.noteFinishCommitted();
     this.committedFinalTableDealReceipt = receipt;
     this.committedFinalTableDealCleanupPending = true;
 
@@ -8966,6 +9070,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       return;
     }
 
+    this.noteFinishCommitted();
     this.committedFinishReceipt = receipt;
     this.clearFinishRefusalStreak();
     if (receipt.winnerId.toLowerCase() !== winnerId.toLowerCase()) {

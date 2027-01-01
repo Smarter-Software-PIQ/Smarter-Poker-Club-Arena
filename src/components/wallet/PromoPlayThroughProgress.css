@@ -179,3 +179,32 @@
     inset 0 -4px 5px rgb(0 20 60 / 60%),
     0 0 10px rgb(69 173 255 / 55%);
 }
+
+/* What he can cash out and when, under the promo ring. */
+.promo-cashout-answer {
+  padding: 12px 0;
+  color: #e4e7ec;
+  font-family: Inter, sans-serif;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.promo-cashout-answer h3 {
+  margin: 0 0 4px;
+  color: #e4e7ec;
+  font-size: 13px;
+}
+.promo-cashout-answer p {
+  margin: 0 0 6px;
+  color: #e4e7ec;
+  opacity: 1;
+}
+.promo-cashout-answer > p strong {
+  font-size: 18px;
+}
+.promo-cashout-answer ul {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}

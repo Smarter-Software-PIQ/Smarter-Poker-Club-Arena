@@ -23,9 +23,19 @@
  * A read that waits here is the same read a moment later.
  */
 
+/**
+ * What owns the keyboard while it is open. A surface that has stepped aside for
+ * the viewer's turn (`data-yields-to-turn`) is no longer modal, so its action
+ * buttons can be pressed, but it may still hold a half-typed note: a letter
+ * meant for the note must never fold the hand. Every table hotkey asks this.
+ */
+export const KEYBOARD_OWNER_SELECTOR = '[aria-modal="true"], dialog[open], [data-yields-to-turn]';
+
 /** Tables whose viewer currently owns the decision. Keyed so two tables cannot clear each other. */
 const ownTurns = new Set<string>();
 let waiters: Array<() => void> = [];
+/** Surfaces that step aside for the decision (useOwnTurnActive). */
+const listeners = new Set<() => void>();
 
 /**
  * The longest a background read is held. Longer than a standard 15 second
@@ -38,8 +48,10 @@ export const ACTION_LANE_MAX_HOLD_MS = 20_000;
 /** Called by a table whenever whether the viewer owns its decision changes. */
 export function setOwnTurnActive(tableKey: string, active: boolean): void {
   if (!tableKey) return;
+  const was = ownTurns.size > 0;
   if (active) ownTurns.add(tableKey);
   else ownTurns.delete(tableKey);
+  if (was !== ownTurns.size > 0) for (const listener of [...listeners]) listener();
   if (ownTurns.size === 0 && waiters.length > 0) {
     const ready = waiters;
     waiters = [];
@@ -50,6 +62,14 @@ export function setOwnTurnActive(tableKey: string, active: boolean): void {
 /** True while some open table has the viewer's own decision up. */
 export function ownTurnActive(): boolean {
   return ownTurns.size > 0;
+}
+
+/** Calls back whenever `ownTurnActive()` changes. Returns the unsubscribe. */
+export function subscribeOwnTurn(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /**
@@ -75,6 +95,7 @@ export function whenActionLaneClear(maxHoldMs: number = ACTION_LANE_MAX_HOLD_MS)
 /** Test-only reset. */
 export function __resetActionLaneForTests(): void {
   ownTurns.clear();
+  for (const listener of [...listeners]) listener();
   const ready = waiters;
   waiters = [];
   for (const resolve of ready) resolve();

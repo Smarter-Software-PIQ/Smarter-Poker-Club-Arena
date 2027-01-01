@@ -1,0 +1,3 @@
+# tests/git-itself-keeps-the-shared-clone-on-main.law.test.ts
+
+`~/Documents/club-arena` stays on `main` whatever typed the command. Git starts `core.fsmonitor` before it rewrites a file, so `operations/ops-mac/ca-shared-clone-guard`, set only in that clone's `config.worktree`, ends a `switch`, `checkout <branch>`, `reset --hard`, `stash`, `stash pop` or `stash apply` there with the tree, index and HEAD unchanged. A branch made on the current commit is refused by `.husky/reference-transaction`. Fast-forward updates, `git switch main`, file checkouts and linked worktrees pass. The 2026-12-30 guard read the text of Claude Code's Bash tool only, so an explicit `cd` through the Mac's terminal went round it.

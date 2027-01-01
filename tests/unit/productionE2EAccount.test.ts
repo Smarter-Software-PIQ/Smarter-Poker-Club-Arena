@@ -2784,6 +2784,7 @@ describe('stale certification residue drains', () => {
       if (url.endsWith('/rest/v1/rpc/fn_ca_stale_certification_accounts_after')) {
         return Response.json(readerPage([...live.values()], init));
       }
+      if (url.includes('/rest/v1/club_welcome_reset_receipts?')) return Response.json([]);
       if (url.includes('/rest/v1/clubs?')) {
         const owner = kept.find((row) => url.includes(row.id));
         return Response.json(
@@ -3043,6 +3044,7 @@ describe('the stale sweep recognizes a rabbit-hunt club (2026-11-07, #9830)', ()
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = decodeURIComponent(String(input));
       if (url.includes('/rpc/fn_ca_stale_certification_accounts')) return Response.json([owner]);
+      if (url.includes('/rest/v1/club_welcome_reset_receipts?')) return Response.json([]);
       if (url.includes('/rest/v1/clubs?')) return Response.json([{ ...club }]);
       if (url.includes('/rest/v1/rpc/')) {
         doors.push(url);
@@ -3075,6 +3077,28 @@ describe('the stale sweep recognizes a rabbit-hunt club (2026-11-07, #9830)', ()
     expect(log.mock.calls.flat().join('\n')).toContain(
       `kept stale identity ${owner.id} as the owner of record of retired fixture(s) ${RH}`
     );
+  });
+
+  it('a settled cash drop releases the historical owner for account cleanup even after interruption', async () => {
+    const world = build('retired');
+    const retainedRetiredClubs: string[] = [];
+    await retireProductionCreateClubFixtures({
+      environment: environment(mkdtempSync(join(tmpdir(), 'production-e2e-cash-'))),
+      record: owner,
+      retainedRetiredClubs,
+      fetchImpl: async (input: string | URL | Request) => {
+        if (String(input).includes('/club_welcome_reset_receipts?'))
+          return Response.json([
+            {
+              club_id: RH,
+              actor_id: owner.id,
+              result: { ok: true, certification_cash_drop: 0.06 },
+            },
+          ]);
+        return world.fetchImpl(input);
+      },
+    });
+    expect(retainedRetiredClubs).toEqual([]);
   });
 
   it("an active Cert RH club in a stale sweep is settled from its record through the run's own cleanup, then kept as retained history (2026-11-08)", async () => {

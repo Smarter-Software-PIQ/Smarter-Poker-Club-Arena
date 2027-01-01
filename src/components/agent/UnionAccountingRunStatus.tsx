@@ -43,6 +43,12 @@ export function AccountingRunStatus({
   }
   const { observation, loading, refresh } = useAccountingRunObservation(input);
   const state = observation?.state;
+  /* A CLUB WEEK WITHOUT A RUN OF ITS OWN IS NOT A FAILURE (2026-12-31). A week
+     nobody played has none, and a union's week is closed by the union. The
+     server cannot tell which it was, so it answers `unavailable` with no record
+     found, and the page told a new club's owner that its accounting could not be
+     established. */
+  const noClubRun = scopeKind === 'club' && observation?.record_found === false;
   const message = loading
     ? 'Checking Automatic Weekly Accounting…'
     : state === 'posted'
@@ -53,12 +59,15 @@ export function AccountingRunStatus({
           ? 'Weekly Accounting Recorded As Running'
           : state === 'no_recorded_run'
             ? `No Accounting Run Recorded For This ${scopeKind === 'club' ? 'Club' : 'Union'} Week`
-            : 'Automatic Accounting Status Unavailable';
+            : noClubRun
+              ? 'No Accounting Run Recorded For This Club Week'
+              : 'Automatic Accounting Status Unavailable';
   return (
     <section
       aria-label="Automatic Weekly Accounting"
       role={
-        !loading && (!observation || state === 'incomplete' || state === 'unavailable')
+        !loading &&
+        (!observation || state === 'incomplete' || (state === 'unavailable' && !noClubRun))
           ? 'alert'
           : 'status'
       }
@@ -78,10 +87,10 @@ export function AccountingRunStatus({
       {state === 'incomplete' && (
         <p>Accounting Review Is Required Before This Week Can Be Treated As Complete.</p>
       )}
-      {scopeKind === 'club' && observation?.record_found === false && (
+      {noClubRun && (
         <p>
-          A Standalone Club Run Could Not Be Established For This Week. Check The Club Weekly
-          Statements Below.
+          A Week With No Play Has No Run, And A Union Closes The Weeks Of Its Own Clubs. Any
+          Statements For This Week Are Below.
         </p>
       )}
       <p>

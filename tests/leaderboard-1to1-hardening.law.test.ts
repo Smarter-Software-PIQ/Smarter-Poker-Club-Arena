@@ -39,6 +39,12 @@ describe('leaderboard 1:1 visual, UX, and mobile hardening', () => {
     expect(page).toMatch(/const showStickyPrizeBar =[\s\S]*!searchFocused/);
   });
 
+  it('clears the sticky mobile prize dock when scrolling or focusing scope buttons, tabs, and metric pills', () => {
+    expect(css).toMatch(
+      /\.leaderboard-page\.has-sticky-prize-bar\s*:is\(\.scope-toggle button,\s*\[role='tab'\],\s*\.lb-metric-pills button\)\s*\{\s*scroll-margin-bottom:\s*calc\(var\(--bottom-nav-stack-base,\s*72px\)\s*\+\s*64px\)/
+    );
+  });
+
   it('supports rank (#14) search on both tabs, accurate match count, and full URL deep-link round-trip', () => {
     expect(page.match(/normalizedSearch\.replace\(\/\^#\/, ''\)/g)?.length).toBeGreaterThanOrEqual(
       2
@@ -93,10 +99,20 @@ describe('leaderboard 1:1 visual, UX, and mobile hardening', () => {
     expect(page).toMatch(/canManagePrizes && settings[\s\S]*?Manage/);
   });
 
-  it('preserves brushed-chrome title, chamfered HUD frame, sculpted wings, interactive sparkline, and sticky desktop sidebar', () => {
-    expect(css).toContain('background-clip: text');
+  it('preserves the VIP mast and steel standing card, sculpted wings, interactive sparkline, and sticky desktop sidebar', () => {
+    const finish = read('src/styles/vipRewards.css');
+    expect(page).toContain("import '../styles/vipRewards.css'");
+    expect(page).toContain('leaderboard-page arena-workspace vip-rewards');
+    expect(page).toMatch(
+      /<ArenaWorkspaceHeader[\s\S]*?id="leaderboard-title"[\s\S]*?panoramaSrc=\{skyline\}/
+    );
+    expect(finish).toMatch(/\.arena-workspace-mast h1[^{]*\{[^}]*color: #f7fbff/);
     expect(css).toContain('.lb-standing-frame');
-    expect(css).toContain('clip-path: polygon(');
+    expect(page).toContain('lb-standing-card lb-metallic-panel vip-panel');
+    expect(css).toContain('.lb-standing-card.vip-panel');
+    expect(finish).toMatch(
+      /\.vip-panel,[^{]*\{[^}]*var\(--vip-rim\) border-box[^}]*border-radius: 14px/
+    );
     expect(css).toContain('contain: layout style');
     expect(css).toMatch(/\.lb-sidebar-standing\s*\{[^}]*position:\s*sticky/);
     expect(icons).toContain('selectedDate');

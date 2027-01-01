@@ -1,5 +1,5 @@
 /**
- * The VIP card at the end of the free week, over a lobby (Dan, 2026-12-23: "push the $1 VIP when it
+ * The VIP card at the end of the free week, or of a free month from before it, over a lobby (Dan, 2026-12-23: "push the $1 VIP when it
  * expires"). Loaded by the two lobby pages after they are on screen, so it costs the first load
  * nothing. The server decides whether, which and at what price, and has recorded the showing by the
  * time it answers: this only picks a quiet moment to ask, and a quiet moment to open.
@@ -13,6 +13,7 @@ import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { usePromptTurn } from '../../lib/promptLane';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
+  VIP_WEEK_OFFER_SHOWS,
   isVipWeekOfferLobby,
   lobbyIsQuiet,
   parseVipWeekOffer,
@@ -50,7 +51,11 @@ async function ask(): Promise<void> {
   const response = await fetch('/api/store/vip-week-offer', {
     method: 'POST',
     cache: 'no-store',
-    headers: { Authorization: `Bearer ${current.access_token}` },
+    headers: {
+      Authorization: `Bearer ${current.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ shows: VIP_WEEK_OFFER_SHOWS }),
   });
   const offer = parseVipWeekOffer(response.ok, await response.json().catch(() => null));
   if (offer && held.userId === userId) held.offer = offer;

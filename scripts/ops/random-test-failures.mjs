@@ -6,8 +6,10 @@
  *   node scripts/ops/random-test-failures.mjs [--days 3]
  *
  * Reads only, and only when asked; it starts and changes nothing. Exit 3: could not tell.
+ * The hourly audit asks the same question by itself: scripts/ci/pipeline-watch.mjs.
  */
 import { execFileSync } from 'node:child_process';
+import { ghApiText } from '../ci/lib/gh-text.mjs';
 import { pathToFileURL } from 'node:url';
 
 const REPO = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
@@ -18,10 +20,17 @@ const REPEATS =
 /** Jobs that failed in one attempt and passed in the next. */
 export function byChance(first, second) {
   const later = new Map(second.map((job) => [job.name, job.conclusion]));
+  // Without shards that job is the tests of a simple change, and repeats nobody.
+  const repeats = (name) =>
+    REPEATS.test(name) &&
+    !(
+      name === 'Client Unit Tests (vitest)' &&
+      !first.some((job) => /^Client Unit Tests shard \d/.test(job.name))
+    );
   return first.filter(
     (job) =>
       ['failure', 'timed_out'].includes(job.conclusion) &&
-      !REPEATS.test(job.name) &&
+      !repeats(job.name) &&
       later.get(job.name) === 'success'
   );
 }
@@ -40,12 +49,8 @@ export function whatFailed(log) {
   return [...new Set(tests.length ? tests : errors)].slice(0, 3).map((line) => line.slice(0, 200));
 }
 
-const ask = (path) =>
-  execFileSync('gh', ['api', `${REPO}/${path}`], {
-    encoding: 'utf8',
-    maxBuffer: 1 << 29,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+// The shared reader: a job log is not JSON, and the hosted gh refuses its colour codes.
+const ask = (path) => ghApiText(`${REPO}/${path}`, execFileSync, { maxBuffer: 1 << 29 });
 /** One read among hundreds that GitHub answers with a 5xx does not lose the list. */
 const gh = (path) => {
   try {
@@ -76,7 +81,7 @@ function main(argv) {
         for (const job of byChance(jobs(run.id, attempt), jobs(run.id, attempt + 1))) {
           let said;
           try {
-            said = whatFailed(gh(`actions/jobs/${job.id}/logs`));
+            said = whatFailed(ghApiText(`${REPO}/actions/jobs/${job.id}/logs`));
           } catch {
             unread += 1;
           }

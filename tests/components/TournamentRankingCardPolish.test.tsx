@@ -25,14 +25,19 @@ import { paintRankingShareImage } from '../../src/components/tournament/rankingS
 
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
-    from: () => ({
-      select: () => ({
+    // As production answers: the listed view has no player_number, and one
+    // unknown column refuses the whole read.
+    from: (table: string) => ({
+      select: (columns: string) => ({
         eq: () => ({
           maybeSingle: () =>
-            Promise.resolve({
-              data: { username: 'KingFish', player_number: '7', avatar_url: null },
-              error: null,
-            }),
+            Promise.resolve(
+              table === 'ca_listed_profiles'
+                ? columns.includes('player_number')
+                  ? { data: null, error: { code: '42703' } }
+                  : { data: { username: 'KingFish', avatar_url: null }, error: null }
+                : { data: { player_number: '7' }, error: null }
+            ),
         }),
       }),
     }),
@@ -137,14 +142,14 @@ describe('the result card, finished', () => {
     renderCard(result({ prize: 4200 }));
     const value = document.querySelector('.trc2__reward-value')!;
     // The real figure is in the DOM from the first frame...
-    expect(value.querySelector('.trc2__reward-final')!.textContent).toBe('4,200');
+    expect(value.querySelector('.trc2__reward-final')!.textContent).toBe('4,200.00');
     // ...and the count, while it runs, is printed by the stylesheet only.
     const count = value.querySelector('.trc2__reward-count');
     if (count) {
       expect(count.textContent).toBe('');
       expect(count.getAttribute('aria-hidden')).toBe('true');
     }
-    expect(value.textContent).toBe('4,200');
+    expect(value.textContent).toBe('4,200.00');
   });
 
   it.each([

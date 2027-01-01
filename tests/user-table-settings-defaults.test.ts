@@ -89,10 +89,12 @@ const DB_COLUMN_DEFAULTS = {
   show_avatars: true,
   show_badges: false,
   show_stack_in_bb: false,
-  // 2026-12-25: NOT NULL DEFAULT false / true
+  // 2026-12-25: NOT NULL DEFAULT false
   // (20261225162931_tournaments_keep_their_own_bb_choice_and_the_switch_asks_fir).
+  // confirm_bb_switch was born true there; false since 2026-12-31
+  // (20261231163545_the_chips_bb_switch_no_longer_asks_first).
   show_stack_in_bb_tournament: false,
-  confirm_bb_switch: true,
+  confirm_bb_switch: false,
   skip_animations: false,
   text_message: true,
   use_alias: false,

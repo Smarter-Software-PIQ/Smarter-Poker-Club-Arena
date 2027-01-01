@@ -199,6 +199,29 @@ export function bindTournamentDataAuthority<This, Args extends unknown[], Result
   };
 }
 
+const boundMethodWrapper = Symbol.for('smarter.poker.dataActorBoundMethodWrapper');
+
+/**
+ * True ONLY when a test harness has replaced `target[methodName]` with its own
+ * spy, stub, or instance override (either a `vi.spyOn` / `vi.fn` mock carrying
+ * `.mock !== undefined`, or an own property that was NOT installed by
+ * `wrapPrototypeMethods`). Never false-positives on production dealers or
+ * managers bound via `bindTournamentDataAuthorityMethods` or
+ * `bindCashCriticalDbScopeMethods`.
+ */
+export function hasTestMethodOverride(target: object, methodName: PropertyKey): boolean {
+  const fn = (target as Record<PropertyKey, unknown>)[methodName];
+  if ((fn as { mock?: unknown } | null | undefined)?.mock !== undefined) {
+    return true;
+  }
+  if (!Object.prototype.hasOwnProperty.call(target, methodName)) {
+    return false;
+  }
+  return (
+    (fn as { [boundMethodWrapper]?: boolean } | null | undefined)?.[boundMethodWrapper] !== true
+  );
+}
+
 /**
  * Bind every current instance/prototype method at the object-owner boundary.
  * This is intended for a newly constructed TournamentManager or tournament
@@ -229,11 +252,23 @@ function wrapPrototypeMethods<ObjectType extends object>(
     owner = Object.getPrototypeOf(owner);
   }
   for (const [key, descriptor] of methods) {
+    const isPriorInstanceOverride =
+      Object.prototype.hasOwnProperty.call(target, key) &&
+      (descriptor.value as { [boundMethodWrapper]?: boolean })?.[boundMethodWrapper] !== true;
+    const wrapped = wrap(descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown);
+    if (!isPriorInstanceOverride && typeof wrapped === 'function') {
+      Object.defineProperty(wrapped, boundMethodWrapper, {
+        configurable: false,
+        enumerable: false,
+        writable: false,
+        value: true,
+      });
+    }
     Object.defineProperty(target, key, {
       configurable: true,
       enumerable: descriptor.enumerable ?? false,
       writable: true,
-      value: wrap(descriptor.value as (this: ObjectType, ...args: unknown[]) => unknown),
+      value: wrapped,
     });
   }
   Object.defineProperty(target, markSymbol, {

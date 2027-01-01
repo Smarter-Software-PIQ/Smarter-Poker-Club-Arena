@@ -354,6 +354,14 @@ describe('AgentService', () => {
       ]);
     });
 
+    it('omits an agent when the live directory no longer lists its profile', async () => {
+      vi.mocked(supabase.from)
+        .mockReturnValueOnce(resolvedChain({ data: [validAgentRow()], error: null }))
+        .mockReturnValueOnce(resolvedChain({ data: [], error: null }));
+      await expect(AgentService.getAgents(CLUB_ID)).resolves.toEqual([]);
+      expect(supabase.from).toHaveBeenLastCalledWith('ca_listed_profiles');
+    });
+
     it('leaves an owner routing wallet out of the roster: it is a wallet, not an agent', async () => {
       const ownerWallet = validAgentRow({
         id: '77777777-7777-4777-8777-777777777777',

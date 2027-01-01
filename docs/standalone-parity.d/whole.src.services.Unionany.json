@@ -1,0 +1,5 @@
+{
+  "path": "src/services/Union*",
+  "why": "Database calls about a union.",
+  "standaloneGets": "The club services. Who calls these is judged by the surfaces entry."
+}

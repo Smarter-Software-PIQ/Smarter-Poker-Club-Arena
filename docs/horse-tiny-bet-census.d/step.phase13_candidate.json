@@ -1,0 +1,9 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "it hands back the standing answer unless its mode is candidate; which mode production admits was not checked, so it is taken to be able to fold",
+  "reads": [
+    "HorseLogic.ts#if (jointPolicy.receipt.utilityOwner !== 'phase7_evaluated') proposal = beforePhase13; ... namedStep('phase13_candidate'"
+  ],
+  "read": "1d82df83c729"
+}

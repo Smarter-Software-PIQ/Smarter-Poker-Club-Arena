@@ -13,8 +13,8 @@
  * 3. The `ALL` tab 10-MTT cap (`ALL_TAB_MTT_CAP`) never slices off an active
  *    pinned, Late Reg, or Starting Soon tournament.
  * 4. The live production E2E filter audit (`production-lobby-filter-audit.spec.ts`)
- *    enforces the same `late_reg (0) -> starting_soon (1) -> registering (2) -> running (3)`
- *    rank contract so future drift fails production audits too.
+ *    enforces the same `late_reg (0) -> scheduled by start (1) -> no start time (2) ->
+ *    running (3)` rank contract so future drift fails production audits too.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -189,12 +189,17 @@ describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order',
     expect(tourneyPage).toContain('isClosedRunningTournamentRow');
     expect(tourneyPage).toContain("{ label: 'Running', order: 999 }");
 
+    const clubTourneyPage = readFileSync('src/pages/TournamentPage.tsx', 'utf8');
+    expect(clubTourneyPage).toContain('compareTournamentLobbyRow');
+
     const clubHome = readFileSync('src/pages/ClubHomePage.tsx', 'utf8');
     expect(clubHome).toContain('const liveStatusKey = tournamentStatus(row, scheduleNow).key;');
     const allBranch = sliceBlockAfter(clubHome, "if (gameType === 'ALL') {");
     expect(allBranch).toContain('Math.max(ALL_TAB_MTT_CAP, urgentCount)');
 
     const e2eAudit = readFileSync('tests/e2e/production-lobby-filter-audit.spec.ts', 'utf8');
-    expect(e2eAudit).toContain('const startingSoonRank = lateOpen(row)');
+    // 2027-01-01: the audit's Recommended and Starting Time expectation is the
+    // shared start order (src/lib/tournamentStartOrder.ts), one rank for both.
+    expect(e2eAudit).toContain('const startOrderRank = lateOpen(row)');
   });
 });

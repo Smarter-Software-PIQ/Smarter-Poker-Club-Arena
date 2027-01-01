@@ -1,0 +1,179 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lead-28 workers item13b28 (bars, design) and item13v2-28 (build): the next version of holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (fix-list item 13). Cause: that option's table of what a player still to act does once an all in has been called has no key for the kind of event; since holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole went on (2026-12-24) Horses still to act come in 1.48 times as often as the table says in bounty events and 0.97 times in other events (held-out day 2026-12-26: 1.481 +/- 0.021 on 8,952 answers, 0.968 +/- 0.016 on 6,453; lane repair28/refit/out/forms.txt; docs/horse-root-causes.d/the-cold-call-table-has-no-key-for-the-kind-of-event.md). Default off (read === true). Where on: the same price, the same three conditions, the same one hand-off to the four bounty-head chart-call prices and the same hand-off to the prize price as holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead, with ONE change: the answers of the players behind are read from the table of the event's kind, bounty event (isPko, isBounty or isMysteryBounty of the public stage) or not, a new data file fitted on each kind alone on 2026-12-24 06:30 UTC to 2026-12-27 06:00 UTC by a rule declared before any rate was read (lane repair28/refit/REFIT-DECL.md; one table for all events failed its held-out day, the two tables passed: 0.980 +/- 0.013 and 1.017 +/- 0.017). It reads whatever holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead, its scope holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents and the predecessor say (one note, its own receipts) and acts in both kinds of event. It only ever turns a call into the fold. Bars hashed before any code (lane item13b28/v2/BARS.md, d9eedfe86aa9); not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_cold_call_keyed_priced_seen",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent)",
+        "note": "default-off holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent: a first call of a lone first-in all in with somebody still to act (the first-caller table's, or the call a bounty-head chart price made of that table's fold) was priced with the players behind, their answers read from the table of the event's kind; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_cold_call_keyed_unpriced_seen",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent)",
+        "note": "the call was on the node but the head there to win could not be read: the call stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_cold_call_keyed_fold",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent)",
+        "note": "the call the first-caller table made lost to folding by more than the error of what was read, and still did with the answers behind a quarter rarer, by the table of the event's kind: it became the fold; every decision changed at the table's call carries it",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_cold_call_keyed_head_call_fold",
+        "consumer": "HorseLogic.coldCallGivesWay (holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent)",
+        "note": "the hand-off: the call a bounty-head chart price would have made of the table's fold lost with the players behind by the same three conditions, by the table of the event's kind: the table's fold stood; every decision changed at the head price's call carries it",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_cold_call_keyed_fold",
+      "holdem_tournament_cold_call_keyed_head_call_fold"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentColdCallAnswersAreKeyedByTheKindOfEvent.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_cold_call_answers_keyed_by_event_kind_9bb",
+      "seats": 6,
+      "stackBB": 9,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 120,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts": "the generated answer tables of the cold-call price by the kind of event (server/scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts), read only by the default-off holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts": {
+      "options": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"],
+      "whose": "pooled",
+      "measures": "no-limit hold'em tournament hands (no satellite, no All-In-Or-Fold, 3 or more dealt) whose preflop public action is folds, a first-in all in and an act after it: what each player still to act does once the all in has been called (call, move over it, fold) by callers so far, role, chips to add and stack share, fitted on bounty events (isPko, isBounty or isMysteryBounty) and on other events each alone; public actions, stacks and the event's flags only, no card; Horses and people in the same cells, each player counted once, no cell above a 0.30 one-player share. The two band numbers of a cell are not fitted: they are the cell of the same key of HorseHoldemTournamentColdCallBehind.data.ts",
+      "fitWindow": {
+        "from": "2026-12-24",
+        "to": "2026-12-27",
+        "recorded": "its generated header: 2026-12-24 06:30:00 to 2026-12-27 06:00:00 UTC (28,574 hands: 12,601 in bounty events, 15,973 in others)"
+      },
+      "horseShare": 0.992,
+      "horseShareRecorded": "counted on the fit's own pages, forced acts left out: 50,058 of 50,442 answers by Horses (997 Horses, 50 people); lane item13v2-28/evidence/pop-strata.txt",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
+      "fit": "holdem-tournament-cold-call-behind-by-event-kind",
+      "pools": [
+        {
+          "what": "the kind of event: bounty events (progressive, plain or mystery) and other events",
+          "unit": "times a Horse still to act came in per the rate of ONE table for every event (the v1 table) at his key, held-out day 2026-12-26, forced acts left out, error by player",
+          "groups": [
+            {
+              "name": "bounty events",
+              "n": 8952,
+              "players": 571,
+              "mean": 1.481,
+              "se": 0.021
+            },
+            {
+              "name": "other events",
+              "n": 6453,
+              "players": 813,
+              "mean": 0.968,
+              "se": 0.016
+            }
+          ],
+          "chi2": 377.57,
+          "df": 1,
+          "p": 0.0,
+          "pooled": false
+        }
+      ]
+    }
+  }
+}

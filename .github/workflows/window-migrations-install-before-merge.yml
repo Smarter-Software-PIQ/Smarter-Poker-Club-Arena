@@ -51,9 +51,22 @@
 # ref gets no secret at all); the branch's added or changed migrations, and an
 # optional verify query, are DATA fetched by name at the branch's commit and
 # sent only to the throwaway copy, which is schema-only and holds no rows.
+#
+# A MERGE GROUP IS REHEARSED THE SAME WAY (2026-12-31). A merge queue merges the
+# commit it built, so the three required checks must answer on that commit. A
+# merge_group run would execute the queued commit's own copy of this file, and
+# ci-main admits main alone, so the group does not start this workflow: the
+# start of the run that holds nothing (money-trigger-merge-group-request.yml)
+# does, as workflow_run, and GitHub then runs MAIN's copy of this file. Only
+# GitHub's own workflow_run fields are trusted (a merge_group run of this
+# repository on main's queue branch, and its head commit). The same jobs run;
+# the group's migrations are DATA read at that commit. A workflow_run run
+# belongs to main's commit, so the last job writes the three required names on
+# the queued commit itself (scripts/ci/merge-group-migration-checks.mjs).
+# Nothing of this runs until a merge queue exists.
 # ─────────────────────────────────────────────────────────────────────────────
 name: Window Migrations Install Before Merge
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('Draft rehearsal {0}', inputs.ref) || github.event.pull_request.title }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Draft rehearsal {0}', inputs.ref) || github.event_name == 'workflow_run' && format('Merge group {0}', github.event.workflow_run.head_sha) || github.event.pull_request.title }}
 
 on:
   pull_request_target:
@@ -70,13 +83,23 @@ on:
         required: false
         default: ''
         type: string
+  # MERGE QUEUE (2026-12-31): the start of the secretless run on a queued merge
+  # group. workflow_run always runs main's copy of this file.
+  workflow_run:
+    workflows: [Money Trigger Merge Group Request]
+    types: [requested]
+    # Only main's queue (2027-01-01). GitHub runs a workflow_run listener on the
+    # default branch whichever branch's queue made the request; this filter is on
+    # the REQUEST's branch, so a queue that is not main's starts no run here at
+    # all. The job conditions below refuse such a request as well.
+    branches: ['gh-readonly-queue/main/**']
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: window-rehearsal-${{ github.event.pull_request.number || format('dispatch-{0}', inputs.ref) }}
+  group: window-rehearsal-${{ github.event.pull_request.number || github.event_name == 'workflow_run' && format('group-{0}', github.event.workflow_run.head_sha) || format('dispatch-{0}', inputs.ref) }}
   cancel-in-progress: true
 
 # A fetch that goes silent is dropped after two minutes and asked for again, as
@@ -88,7 +111,7 @@ env:
 jobs:
   scope:
     name: Which migrations this pull request changes
-    if: (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    if: (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' && github.event.workflow_run.path == '.github/workflows/money-trigger-merge-group-request.yml' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 13
     outputs:
@@ -97,10 +120,11 @@ jobs:
       verify: ${{ steps.files.outputs.verify }}
     steps:
       # The manual door's input checks run the default branch's code, never the
-      # dispatched branch's.
+      # dispatched branch's. A merge group's list is read by the default
+      # branch's code too, never the queued commit's.
       - name: Checkout the default branch (dispatch input checks only)
         id: source
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run'
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -109,10 +133,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/dev/draft-migration-rehearsal.mjs
+            scripts/ci/merge-group.mjs
+            scripts/ci/merge-group-migration-checks.mjs
           sparse-checkout-cone-mode: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
-        if: (github.event_name == 'workflow_dispatch') && steps.source.outcome != 'success'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run') && steps.source.outcome != 'success'
         timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -120,6 +146,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/dev/draft-migration-rehearsal.mjs
+            scripts/ci/merge-group.mjs
+            scripts/ci/merge-group-migration-checks.mjs
           sparse-checkout-cone-mode: false
       - name: List the migration files this pull request adds or modifies
         id: files
@@ -132,6 +160,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           DRAFT_REF: ${{ inputs.ref }}
           VERIFY: ${{ inputs.verify_sql_path }}
+          GROUP_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GROUP_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
           # A LIST THAT COULD NOT BE READ IS NOT A LIST WITHOUT MIGRATIONS (2026-12-24).
@@ -167,6 +197,11 @@ jobs:
               echo "verify=$VERIFY"
             } >> "$GITHUB_OUTPUT"
             echo "Draft $DRAFT_REF at $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$EVENT" = workflow_run ]; then
+            # A queued merge group (2026-12-31). Main's script reads the queued
+            # commit's trees, writes changed.txt and the outputs, and fails when
+            # anything could not be read: an unread list is not an empty one.
+            node scripts/ci/merge-group-migration-checks.mjs scope
           else
             gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | select(.status != "removed") | .filename' > files.txt
             [ -s files.txt ] || [ "$(gh api "repos/$REPO/pulls/$PR/files" --jq length)" -gt 0 ] || { echo "::error::GitHub listed no file for pull request $PR; that is not an answer."; exit 1; }
@@ -184,7 +219,10 @@ jobs:
   capture:
     name: Capture production's schema (read-only)
     needs: scope
-    if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    # Both refusals of the job token (2026-12-31): the first is the one this job has always had and still decides
+    # every event; the second is the form the law asks of a workflow that workflow_run can also start, and the
+    # first already implies it.
+    if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 25
@@ -208,6 +246,7 @@ jobs:
             scripts/verification-harness/leaderboard-native-function-batch.mjs
             scripts/ci/rehearsal-reference-rows.json
             scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/column-shape.sql
             scripts/ci/sql/lightning-prime-time-rows.sql
           sparse-checkout-cone-mode: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
@@ -229,6 +268,7 @@ jobs:
             scripts/verification-harness/leaderboard-native-function-batch.mjs
             scripts/ci/rehearsal-reference-rows.json
             scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/column-shape.sql
             scripts/ci/sql/lightning-prime-time-rows.sql
           sparse-checkout-cone-mode: false
       - name: Build the Backup engine's batched read-only export client
@@ -313,7 +353,10 @@ jobs:
   capture-guards:
     name: Capture what production's DDL guards read (read-only)
     needs: scope
-    if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    # Both refusals of the job token (2026-12-31): the first is the one this job has always had and still decides
+    # every event; the second is the form the law asks of a workflow that workflow_run can also start, and the
+    # first already implies it.
+    if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 18
@@ -365,9 +408,15 @@ jobs:
   rehearse:
     name: Window migrations install against production's schema
     needs: [scope, capture]
-    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
-    # that failed or never ran must turn this red (its first step).
-    if: always()
+    # A required check that is SKIPPED counts as satisfied, so it is skipped for one
+    # answer only: the list was read and holds no migration (2026-12-27; it took a machine
+    # on every pull request to say so). A list that failed or never ran turns this red
+    # (its first step).
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -538,9 +587,15 @@ jobs:
   ordinary:
     name: Ordinary migrations apply, probe and prove on production's schema
     needs: [scope, capture, full-ledger]
-    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
-    # that failed or never ran must turn this red (its first step).
-    if: always()
+    # A required check that is SKIPPED counts as satisfied, so it is skipped for one
+    # answer only: the list was read and holds no migration (2026-12-27; it took a machine
+    # on every pull request to say so). A list that failed or never ran turns this red
+    # (its first step).
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -798,9 +853,15 @@ jobs:
   guards:
     name: Production's DDL guards pass before merge
     needs: [scope, capture, capture-guards]
-    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
-    # that failed or never ran must turn this red (its first step).
-    if: always()
+    # A required check that is SKIPPED counts as satisfied, so it is skipped for one
+    # answer only: the list was read and holds no migration (2026-12-27; it took a machine
+    # on every pull request to say so). A list that failed or never ran turns this red
+    # (its first step).
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -906,3 +967,54 @@ jobs:
           path: ${{ runner.temp }}/guard-evidence
           if-no-files-found: ignore
           retention-days: 7
+
+  # THE ANSWER GOES ON THE QUEUED COMMIT (2026-12-31). On a merge group this
+  # run belongs to main's commit, so the three jobs above put their checks
+  # there. The ruleset asks for the three names on the commit the queue built,
+  # from GitHub Actions itself, and this job writes them: success only for a
+  # group still in the queue whose list was read and whose job passed (or was
+  # skipped because the list holds no migration); failure for everything else.
+  # It holds the only checks:write token in this workflow and runs only the
+  # default branch's script. It never starts for a pull request or a dispatch.
+  report-merge-group:
+    name: Write the three migration checks on the queued merge group
+    needs: [scope, capture, capture-guards, rehearse, ordinary, guards]
+    if: always() && (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' && github.event.workflow_run.path == '.github/workflows/money-trigger-merge-group-request.yml' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: write
+    steps:
+      - name: Checkout the default branch (reporting code only)
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/merge-group.mjs
+            scripts/ci/merge-group-migration-checks.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/merge-group.mjs
+            scripts/ci/merge-group-migration-checks.mjs
+          sparse-checkout-cone-mode: false
+      - name: Write the three required checks on the queued commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          GROUP_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GROUP_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: node scripts/ci/merge-group-migration-checks.mjs report

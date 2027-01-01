@@ -55,6 +55,27 @@ export function gitIsAncestor(cwd = process.cwd()) {
   };
 }
 
+/**
+ * History of the last four days of main, which covers every candidate; blobless on
+ * a runner. A complete clone gets neither flag: --shallow-since would make the whole
+ * clone, every worktree of it, shallow, and --filter would make it a partial clone,
+ * which git records in its shared config (2026-12-31).
+ */
+export function fetchMainHistory(target, cwd = process.cwd()) {
+  const options = { cwd, timeout: 60_000 };
+  const shallow =
+    execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+      ...options,
+      encoding: 'utf8',
+    }).trim() === 'true';
+  const since = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  const cut = shallow ? ['--filter=blob:none', `--shallow-since=${since}`] : [];
+  execFileSync('git', ['fetch', '--no-tags', '--quiet', ...cut, 'origin', 'main', target], {
+    ...options,
+    stdio: 'ignore',
+  });
+}
+
 function note(message) {
   console.log(`::notice title=Release containment::${message}`);
 }
@@ -86,25 +107,7 @@ async function main() {
     const candidates = rows.map((row) => row.target_sha);
     if (!candidates.length) return note('no unshipped attempt in the last 48 h');
     try {
-      // Blobless history of the last four days of main covers every candidate.
-      const since = new Date(Date.now() - 4 * 86_400_000).toISOString();
-      execFileSync(
-        'git',
-        [
-          'fetch',
-          '--no-tags',
-          '--quiet',
-          '--filter=blob:none',
-          `--shallow-since=${since}`,
-          'origin',
-          'main',
-          target,
-        ],
-        {
-          stdio: 'ignore',
-          timeout: 60_000,
-        }
-      );
+      fetchMainHistory(target);
     } catch {
       note('history fetch failed; proving against the history already present');
     }

@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaCommitZoneReraisePrice.ts",
+  "rules": {
+    "OMAHA_COMMIT_ZONE_FOLD_SHARE_PRICED": "a tolerance, not a rate about players: the fold share under which the range a re-raiser continues with is not sampled a second time, because it narrows the range by less than the sampling error of the 400-sample equity. The fold share itself is read from HorseOmahaPreflopReraiseDefenceRule, where it is on record",
+    "OMAHA_COMMIT_ZONE_OUT_OF_POSITION_MARGIN": "a margin set by design on the owner's ruling of 2026-11-15 (out of position needs a much stronger range): the share of the pot the priced answer must clear out of position. Chosen, not fitted to any hands: one tenth is the smallest round margin above twice the sampling error of the equity (0.05 of the pot). Its test is bar B5 of the option's declared grade, not a measurement typed here"
+  }
+}

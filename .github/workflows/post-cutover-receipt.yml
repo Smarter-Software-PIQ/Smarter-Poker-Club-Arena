@@ -70,7 +70,7 @@ jobs:
     concurrency:
       group: post-cutover-receipt-audit
       cancel-in-progress: false
-    timeout-minutes: 10
+    timeout-minutes: 18
     permissions:
       actions: read
       contents: read

@@ -222,9 +222,9 @@ describe('no projected payouts: the worked example', () => {
       </MemoryRouter>
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Payouts' }));
-    await waitFor(() => expect(screen.getByText('598')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('598.00')).toBeTruthy());
     expect(screen.getByRole('columnheader', { name: 'Prize' })).toBeTruthy();
-    expect(screen.getByText('598').closest('tr')?.textContent).toContain('50%');
+    expect(screen.getByText('598.00').closest('tr')?.textContent).toContain('50%');
     expectNoFloor(container.textContent ?? '');
     // The lobby panel never reads the house's pending share at all.
     expect(state.rpcCalls).toEqual([]);
@@ -247,7 +247,7 @@ describe('no projected payouts: the worked example', () => {
     } as unknown as TournamentTabProps;
     const { container } = render(<RewardsTab {...props} />);
     await waitFor(() => expect(container.textContent).toContain('844 Overlay'));
-    expect(container.querySelector('.rw-prize')?.textContent).toBe('598');
+    expect(container.querySelector('.rw-prize')?.textContent).toBe('598.00');
     expectNoFloor(container.textContent ?? '');
   });
 });

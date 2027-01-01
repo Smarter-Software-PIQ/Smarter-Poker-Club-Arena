@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { allShards } from './helpers/ciShards';
 
 const ROOT = resolve(__dirname, '..');
 const SCRIPT_PATH = join(ROOT, 'scripts/ci/retire-superseded-prequalification.mjs');
@@ -98,14 +99,16 @@ describe('the shard counts of prequalification, PR CI, and reader', () => {
   it('runs ci.yml server_shards on fourteen shards, all at once', () => {
     const ci = parse(read('.github/workflows/ci.yml'));
     const shards = ci.jobs.server_shards;
-    expect(shards.name).toBe('Server Engine shard ${{ matrix.shard }}/14');
+    expect(shards.name).toBe('Server Engine shard ${{ matrix.shard }}/${{ strategy.job-total }}');
     expect(shards.strategy['max-parallel']).toBe(14);
-    expect(shards.strategy.matrix.shard).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(allShards(shards.strategy.matrix.shard)).toEqual(
+      Array.from({ length: 14 }, (_, i) => i + 1)
+    );
     const full = shards.steps.find((s: { name?: string }) => s.name === 'Full server test suite');
     expect(full).toBeTruthy();
     expect(full.run).toContain('[[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]');
     expect(full.run).toContain(
-      'npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14"'
+      'npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS"'
     );
   });
 

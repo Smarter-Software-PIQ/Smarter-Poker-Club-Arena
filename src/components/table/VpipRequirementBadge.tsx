@@ -61,11 +61,13 @@ import './VpipRequirementBadge.css';
 
 /**
  * The sanctioned game rules (spec §1), plus 40 (Dan 2026-10-24: "40% VPIP AND BB ANTE")
- * and Lightning's 25 (Dan 2026-11-19: "LOWER THE VPIP IN LIGHTNING GAMES TO 25%").
+ * and Lightning's 25 (Dan 2026-11-19: "LOWER THE VPIP IN LIGHTNING GAMES TO 25%"),
+ * and the Classic floors of ca_classic_vpip_floors (Dan 2026-11-10): 15 for
+ * Fixed Limit Hold'em, 20 for No Limit Hold'em and Short Deck.
  */
-export type VpipRequirement = 25 | 30 | 40 | 50;
+export type VpipRequirement = 15 | 20 | 25 | 30 | 40 | 50;
 
-export const ALLOWED_VPIP_REQUIREMENTS: readonly number[] = [25, 30, 40, 50];
+export const ALLOWED_VPIP_REQUIREMENTS: readonly number[] = [15, 20, 25, 30, 40, 50];
 
 export interface VpipRequirementBadgeProps {
   /** The game's rule. Fixed for the life of the table (spec §2). */

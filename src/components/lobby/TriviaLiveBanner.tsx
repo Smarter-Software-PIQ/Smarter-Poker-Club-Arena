@@ -3,22 +3,20 @@
  *
  * - Surfaces "Trivia Round X Is Open Now - Tap To Play" for signed-in entrants
  *   registered in an active tournament with an open unplayed round (1..8).
- * - Surfaces the 20-minute pre-start (and 2-minute late-open) countdown before
- *   the 1:00 PM CT and 8:00 PM CT Trivia tournaments with live MM:SS countdown
+ * - Surfaces the next confirmed start (and 2-minute late-open window) for
+ *   the 1:00 PM CT and 8:00 PM CT Trivia tournaments with a live countdown
  *   and per-instance dismissal (`dismissed:<date>:<slot>`).
  * - Bounded, error-safe, zero pointer-hover selectors, zero dollar signs, zero em-dashes.
  */
 import React, { useEffect, useState } from 'react';
 import {
-  TRIVIA_ACTIVE_ROUND_POLL_MS,
-  TRIVIA_IDLE_POLL_MS,
   dismissTriviaRoundBanner,
   dismissTriviaUpcoming,
   evaluateTriviaLiveBanner,
-  fetchTriviaLiveBannerSnapshot,
-  markTriviaRoundAlerted,
+  restoreTriviaBanner,
   type TriviaBannerSnapshot,
 } from '../../trivia/triviaLiveBannerModel';
+import { useTriviaSnapshot } from '../../trivia/useTriviaSnapshot';
 import '../console/SpadeConsole.css';
 import './TriviaLiveBanner.css';
 
@@ -34,48 +32,25 @@ const EMPTY_SNAPSHOT: TriviaBannerSnapshot = {
 };
 
 export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLiveBannerProps) {
-  const [snapshot, setSnapshot] = useState<TriviaBannerSnapshot>(EMPTY_SNAPSHOT);
+  const snapshot = useTriviaSnapshot(signedIn, userId) ?? EMPTY_SNAPSHOT;
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [, setDismissTick] = useState(0);
+  const [visibility, setVisibility] = useState<{ key: string; hidden: boolean } | null>(null);
 
   useEffect(() => {
-    let active = true;
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const load = async () => {
-      const next = await fetchTriviaLiveBannerSnapshot({ signedIn });
-      if (!active) return;
-      setSnapshot(next);
-      setNowMs(Date.now() + next.serverOffsetMs);
-      const isLiveEntered =
-        signedIn &&
-        String(next.event?.state || '').toLowerCase() === 'live' &&
-        next.event?.viewer?.entered === true;
-      const delay = isLiveEntered ? TRIVIA_ACTIVE_ROUND_POLL_MS : TRIVIA_IDLE_POLL_MS;
-      pollTimer = setTimeout(() => {
-        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
-          void load();
-        } else if (active) {
-          pollTimer = setTimeout(() => void load(), TRIVIA_IDLE_POLL_MS);
-        }
-      }, delay);
-    };
-
-    void load();
-    return () => {
-      active = false;
-      if (pollTimer) clearTimeout(pollTimer);
-    };
-  }, [signedIn, userId]);
+    setNowMs(Date.now() + snapshot.serverOffsetMs);
+  }, [snapshot]);
 
   const model = evaluateTriviaLiveBanner({
     nowMs,
     signedIn,
     event: snapshot.event,
     myRun: snapshot.myRun,
+    includeDismissed: true,
   });
 
-  const shouldTickClock = Boolean(model);
+  const key = model?.kind === 'round_open' ? model.dedupeKey : model?.dismissKey;
+  const hidden = visibility && visibility.key === key ? visibility.hidden : model?.dismissed;
+  const shouldTickClock = Boolean(model) && !hidden;
   useEffect(() => {
     if (!shouldTickClock) return undefined;
     const interval = setInterval(() => {
@@ -84,31 +59,36 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
     return () => clearInterval(interval);
   }, [shouldTickClock, snapshot.serverOffsetMs]);
 
-  useEffect(() => {
-    if (!model || model.kind !== 'round_open' || !model.shouldFireTransition) return;
-    markTriviaRoundAlerted(model.dedupeKey);
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.Notification === 'function' &&
-      window.Notification.permission === 'granted'
-    ) {
-      try {
-        const note = new window.Notification(`Trivia Round ${model.roundNumber} Is Open Now`, {
-          body: model.detail,
-          tag: `ca-trivia-round-open-${model.dedupeKey}`,
-        });
-        note.onclick = () => {
-          window.focus?.();
-          window.location.assign(model.href);
-          note.close?.();
-        };
-      } catch {
-        // Mobile/PWA contexts without direct Notification constructor stay quiet.
-      }
-    }
-  }, [model]);
+  if (!model || !key) return null;
 
-  if (!model) return null;
+  if (hidden) {
+    return (
+      <button
+        type="button"
+        className="trivia-live-banner__restore"
+        data-testid="trivia-live-banner-restore"
+        onClick={() => {
+          restoreTriviaBanner(model);
+          setNowMs(Date.now() + snapshot.serverOffsetMs);
+          setVisibility({ key, hidden: false });
+        }}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="19"
+          height="19"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        Show Trivia Live
+      </button>
+    );
+  }
 
   const handleDismiss = () => {
     if (model.kind === 'round_open') {
@@ -116,7 +96,7 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
     } else {
       dismissTriviaUpcoming(model.dismissKey);
     }
-    setDismissTick((n) => n + 1);
+    setVisibility({ key, hidden: true });
   };
 
   return (
@@ -128,12 +108,6 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
       data-testid="trivia-live-banner"
       data-banner-kind={model.kind}
     >
-      <p className="trivia-live-banner__eyebrow sc-ink--blue">
-        <span className="trivia-live-banner__dot" aria-hidden="true">
-          &bull;
-        </span>
-        {model.eyebrow}
-      </p>
       <div className="trivia-live-banner__row">
         <a
           href={model.href}
@@ -141,21 +115,45 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
           data-testid="trivia-live-banner-cta"
         >
           <span className="trivia-live-banner__copy">
-            <span className="trivia-live-banner__headline sc-ink--silver">{model.headline}</span>
-            {model.kind === 'round_open' ? (
-              <span className="trivia-live-banner__detail sc-ink--muted">{model.detail}</span>
-            ) : null}
+            <span className="trivia-live-banner__headline">
+              Trivia Live{' '}
+              <strong>
+                {model.kind === 'round_open'
+                  ? `Round ${model.roundNumber}`
+                  : model.isLateOpen
+                    ? 'Now'
+                    : model.clockText}
+              </strong>
+            </span>
+            <span className="trivia-live-banner__detail">
+              {model.kind === 'round_open' ? 'Round Open · Tap To Play' : model.eyebrow}
+            </span>
+            {model.kind === 'upcoming' && model.valueBadge && (
+              <span className="trivia-live-banner__benefit">{model.valueBadge}</span>
+            )}
           </span>
-          <span className="trivia-live-banner__cta sc-ink--white">{model.ctaLabel}</span>
+          <span className="trivia-live-banner__cta">{model.ctaLabel}</span>
         </a>
         <button
           type="button"
-          className="trivia-live-banner__dismiss sc-ink--muted"
+          className="trivia-live-banner__dismiss"
           aria-label="Dismiss Trivia Banner"
           data-testid="trivia-live-banner-dismiss"
           onClick={handleDismiss}
         >
-          Hide
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M3 21 21 3M3 15l-2-3Q7 3 15 6M21 9l2 3Q17 21 9 18" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
         </button>
       </div>
     </section>

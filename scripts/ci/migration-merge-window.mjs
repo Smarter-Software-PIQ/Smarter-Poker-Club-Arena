@@ -37,8 +37,9 @@
  *
  * A RELEASE-CONTROL CHANGE MERGES IN THE SAME WINDOW (2026-11-26, release
  * custody). A merge that changes one file of the release-control projection
- * (scripts/ci/read-engine-prequalification.py CONTROL_INPUTS, minus its
- * exclusions) makes every existing Backup certificate unselectable, exactly as
+ * (scripts/ci/read-engine-prequalification.py CONTROL_INPUTS, minus pure tests
+ * and the server/scripts files RELEASE_SERVER_SCRIPTS does not list;
+ * see that file) makes every existing Backup certificate unselectable, exactly as
  * an installed migration does, and a new certificate takes about an hour. That
  * cost two cycles in two days (O27 merged 22:50 Chicago on 11-25; the O31
  * batch at 12:40 on 11-26), each time against a written rule nothing enforced. A pull request that changes a projected
@@ -56,7 +57,7 @@ import {
   RELEASE_FREEZE_OVERRIDE_MIN_LENGTH,
 } from './release-freeze-admission.mjs';
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
-import { isNonEngineMigration } from './non-engine-migration.mjs';
+import { engineObjectsChanged, isNonEngineMigration } from './non-engine-migration.mjs';
 import { controlLists, releaseControlChanges } from './release-control-paths.mjs';
 import { releasesAutoMerge, waitForRelease, waitForTurn } from './one-merge-at-a-time.mjs';
 import { bodyReader, functionsOf, unseenBodyHold } from './unseen-function-bodies.mjs';
@@ -220,6 +221,13 @@ export function nonEngineMigrations(files) {
     .map((f) => f.path);
 }
 
+/** "Engine DB change (tournaments) merges", so a held author sees the one thing that waits. */
+function heldByEngine(files, ordinary) {
+  const sql = (files ?? []).find((f) => ordinary.includes(f.path))?.sql;
+  const name = typeof sql === 'string' ? engineObjectsChanged(sql).find((n) => n !== '?') : null;
+  return `Engine DB change${name && name.length <= 28 ? ` (${name})` : ''} merges`;
+}
+
 /** The status for one pull request at nowMs: { state: 'success'|'failure', description } (description <= 140 chars). */
 export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, body, isDraft = false, updatedAt = null, lists = controlLists() }) {
   if (!Number.isFinite(nowMs)) throw new Error('nowMs must be a finite epoch millisecond');
@@ -257,13 +265,15 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
   const next = nextMergeWindow(nowMs, cadence);
   // A control-only pull request says so; with a migration the migration text
   // stands (merge-window-watch.mjs reads these openings).
-  const held = ordinary.length === 0 ? 'Release controls merge' : 'Migrations merge';
+  // The held text names what is the engine's (2026-12-28): "Migrations merge ..." alone
+  // read as "everything waits", and agents held client and Hub work until the next cycle.
+  const held = ordinary.length === 0 ? 'Release controls merge' : heldByEngine(files, ordinary);
   return {
     state: 'failure',
     description: cut(
       `${held} 10-27 min after a cycle or 4:15-4:27 AM` +
         (next === null ? '' : `; next ${chicagoTime(next)}`) +
-        `. Open: gh workflow run migration-merge-window.yml -f mode=keep`
+        `. Everything else publishes now`
     ),
   };
 }
@@ -1036,14 +1046,32 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
   }
 }
 
-/** Whether the push changed a migration; a push that cannot be read counts as one that did. */
+// A new rule answers the pull requests already waiting under the old one (2026-12-28: #14936
+// freed two of them at 11:33 AM and their red marks would have stood until 1:10 PM).
+const RULE_PATH = /^scripts\/ci\/(?:non-engine-migration\.mjs|engine-database-surface\.json|migration-merge-window\.mjs)$/;
+
+/** Whether the push changed a migration or the rule that judges them; a push that cannot be read counts as one that did. */
 export function pushBringsMigration(repo, before, after) {
   if (!/^[0-9a-f]{40}$/.test(before ?? '') || !/^[0-9a-f]{40}$/.test(after ?? '')) return true;
   try {
     const files = JSON.parse(gh(['api', `repos/${repo}/compare/${before}...${after}`])).files;
-    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename));
+    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename) || RULE_PATH.test(f.filename));
   } catch {
     return true;
+  }
+}
+
+/**
+ * The commit of the last push this workflow finished answering, or null. One run waits behind the
+ * keeper and a newer push replaces it, so a run compares from here: what a replaced run was started
+ * by is still news (2026-12-28: the answer to #14936 was cancelled by the next merge).
+ */
+export function lastAnsweredPush(repo) {
+  try {
+    const path = `repos/${repo}/actions/workflows/migration-merge-window.yml/runs?branch=main&event=push&status=success&per_page=1`;
+    return JSON.parse(gh(['api', path])).workflow_runs[0]?.head_sha ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -1068,7 +1096,8 @@ async function main(argv) {
     // on-cycle (2026-12-08): Stage completed after a cutover. Same decision as
     // a push: hold a window that is open or near, sweep one that just closed,
     // otherwise exit cleanly.
-    const brings = mode === 'on-push' && pushBringsMigration(repo, process.env.PUSH_BEFORE, process.env.PUSH_AFTER);
+    const before = mode === 'on-push' ? lastAnsweredPush(repo) ?? process.env.PUSH_BEFORE : null;
+    const brings = mode === 'on-push' && pushBringsMigration(repo, before, process.env.PUSH_AFTER);
     const action = pushAction(Date.now(), declaredCutoverCadence(), brings);
     console.log(`${mode === 'on-cycle' ? 'cycle' : 'push'}: ${action}`);
     if (action === 'none') return;

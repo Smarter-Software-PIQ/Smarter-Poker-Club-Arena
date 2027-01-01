@@ -559,7 +559,7 @@ describe('a timed-out install is reported; a cancel that sent nothing is not', (
     display_title: `Apply Merged Migration ${FILE} 7470f535023bca7ceba4abba32990485`,
     html_url: 'https://github.com/o/r/actions/runs/46054847104',
     created_at: '2026-11-27T19:10:48Z',
-    updated_at: '2026-11-27T19:46:00Z',
+    updated_at: '2026-11-27T20:01:00Z',
     ...over,
   });
   const step = (name: string, conclusion: string | null) => ({
@@ -573,7 +573,7 @@ describe('a timed-out install is reported; a cancel that sent nothing is not', (
     status: 'completed',
     conclusion: 'cancelled',
     started_at: '2026-11-27T19:10:50Z',
-    completed_at: '2026-11-27T19:45:51Z',
+    completed_at: '2026-11-27T20:00:51Z',
     runner_name: 'GitHub Actions 1000181368',
     steps,
     ...over,
@@ -607,7 +607,7 @@ describe('a timed-out install is reported; a cancel that sent nothing is not', (
     `2026-11-27T19:11:31Z [apply] ${FILE}`,
     '2026-11-27T19:11:31Z [apply]   version 20261127172908, slug cron_watchers_materialize_and_prune_without_deadlock, 26814 bytes',
     '2026-11-27T19:11:31Z [apply]   not present in schema_migrations; applying the migration as ONE transaction',
-    '2026-11-27T19:45:51Z ##[error]The operation was canceled.',
+    '2026-11-27T20:00:51Z ##[error]The operation was canceled.',
   ].join('\n');
 
   function makeDeps(jobs: any[], over: Record<string, any> = {}) {
@@ -670,7 +670,7 @@ describe('a timed-out install is reported; a cancel that sent nothing is not', (
   });
 
   it('calls a job that ran its full timeout TIMED OUT, and a shorter one CANCELLED', () => {
-    expect(APPLY_JOB_MIN_TIMEOUT_MINUTES).toBe(35);
+    expect(APPLY_JOB_MIN_TIMEOUT_MINUTES).toBe(50);
     expect(cancelledCause(job(appliedSteps))).toBe('TIMED OUT');
     // 42692313645 ran 8 minutes before a person cancelled it.
     expect(
@@ -695,7 +695,7 @@ describe('a timed-out install is reported; a cancel that sent nothing is not', (
     expect(logReads).toEqual([140694717988]);
     expect(posted.map((p) => String(p.issue))).toEqual(['12217', LOG_ISSUE]);
     for (const p of posted) {
-      expect(p.body).toContain('TIMED OUT / UNKNOWN after 35 min');
+      expect(p.body).toContain('TIMED OUT / UNKNOWN after 50 min');
       expect(p.body).toContain('UNREAD');
       expect(p.body).toContain(
         "SELECT version, name FROM supabase_migrations.schema_migrations WHERE version = '20261127172908'"

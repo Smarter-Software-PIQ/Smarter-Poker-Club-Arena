@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import DynamicWallet from './DynamicWallet';
 import WalletCashierModal from './WalletCashierModal';
@@ -24,17 +24,27 @@ export default function CashierMyWallets({
   role,
   variant = 'club',
   consoleLayout = false,
+  expanded,
+  onExpandedChange,
+  onDirectoryCount,
 }: {
   userId: string;
   clubId: string;
   role: string;
   variant?: 'club' | 'union';
   consoleLayout?: boolean;
+  expanded?: boolean;
+  onExpandedChange?: (value: boolean) => void;
+  onDirectoryCount?: (count: number) => void;
 }) {
   const navigate = useNavigate();
   const walletListId = useId();
-  const [walletsExpanded, setWalletsExpanded] = useState(consoleLayout);
+  const [localExpanded, setWalletsExpanded] = useState(consoleLayout);
+  const walletsExpanded = expanded ?? localExpanded;
   const [visibleWalletCount, setVisibleWalletCount] = useState(0);
+  useLayoutEffect(() => {
+    onDirectoryCount?.(visibleWalletCount);
+  }, [onDirectoryCount, visibleWalletCount]);
   const [activeCashier, setActiveCashier] = useState<
     'club_bank' | 'promo_wallet' | 'agent_wallet' | null
   >(null);
@@ -62,21 +72,24 @@ export default function CashierMyWallets({
     <section
       className={consoleLayout ? 'cashier-my-wallets arena-case' : 'cashier-my-wallets'}
       aria-label="My Wallets"
+      data-vault-directory={onDirectoryCount ? (walletsExpanded ? 'open' : 'closed') : undefined}
     >
-      <button
-        type="button"
-        className="lobby-wallets-trigger"
-        aria-expanded={walletsExpanded}
-        aria-controls={walletListId}
-        onClick={() => {
-          haptic.selection();
-          setWalletsExpanded((expanded) => !expanded);
-        }}
-      >
-        <span className="lobby-wallets-trigger__icon" aria-hidden="true" />
-        <span className="lobby-wallets-trigger__copy">
-          <strong>{consoleLayout ? 'Wallet Balances' : 'My Wallets'}</strong>
-          {/* THE COUNT, OR NOTHING AT ALL (Dan 2026-09-09): it
+      {!onDirectoryCount && (
+        <button
+          type="button"
+          className="lobby-wallets-trigger"
+          aria-expanded={walletsExpanded}
+          aria-controls={walletListId}
+          onClick={() => {
+            haptic.selection();
+            if (onExpandedChange) onExpandedChange(!walletsExpanded);
+            else setWalletsExpanded((expanded) => !expanded);
+          }}
+        >
+          <span className="lobby-wallets-trigger__icon" aria-hidden="true" />
+          <span className="lobby-wallets-trigger__copy">
+            <strong>{consoleLayout ? 'Wallet Balances' : 'My Wallets'}</strong>
+            {/* THE COUNT, OR NOTHING AT ALL (Dan 2026-09-09): it
                       "shouldn't say LOADING BALANC. It should just have 5
                       BALANCES or how ever many wallets that user has only."
 
@@ -87,17 +100,18 @@ export default function CashierMyWallets({
                       first painted frame. The empty string is only the frame
                       before that: an empty bay, never a word that has to be
                       taken back a moment later. */}
-          <small>
-            {visibleWalletCount > 0
-              ? `${visibleWalletCount} ${visibleWalletCount === 1 ? 'Balance' : 'Balances'}`
-              : ''}
-          </small>
-        </span>
-        <span
-          className={`lobby-wallets-trigger__chevron ${walletsExpanded ? 'is-expanded' : ''}`}
-          aria-hidden="true"
-        />
-      </button>
+            <small>
+              {visibleWalletCount > 0
+                ? `${visibleWalletCount} ${visibleWalletCount === 1 ? 'Balance' : 'Balances'}`
+                : ''}
+            </small>
+          </span>
+          <span
+            className={`lobby-wallets-trigger__chevron ${walletsExpanded ? 'is-expanded' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+      )}
       <div
         id={walletListId}
         className="lobby-wallets-content"

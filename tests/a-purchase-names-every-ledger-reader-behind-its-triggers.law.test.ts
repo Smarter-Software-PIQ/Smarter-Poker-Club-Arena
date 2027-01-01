@@ -47,6 +47,7 @@ const READERS: Record<string, string[]> = {
     'fn_settle_tournament_obligation_before_atomic_batch_gate',
   ],
   fn_ca_promo_custody_on_ledger: [
+    'agent_transferable',
     'fn_ca_net_deposits',
     'fn_ca_promo_capture_entry_funding',
     'fn_ca_promo_consume_entry_fee',
@@ -62,6 +63,8 @@ const READERS: Record<string, string[]> = {
     'fn_ca_promo_record_event_charge',
     'fn_ca_promo_record_freeroll_winnings_grant',
     'fn_ca_promo_record_leaderboard_winnings_grant',
+    'fn_ca_promo_record_rakeback_grant',
+    'fn_ca_promo_record_referral_rakeback_grant',
     'fn_ca_unplayed_cashouts',
   ],
   fn_ca_promo_grant_notice: [
@@ -92,7 +95,12 @@ const READERS: Record<string, string[]> = {
     'promo_side_door_guard',
     'promo_side_moved',
   ],
-  fn_ca_promo_play_through_on_ledger: ['fn_ca_promo_add_daily_prize'],
+  // Ruling 27 moved the body of the first into the second, for a part of a prize. Both read the one
+  // ledger row that fired the trigger, by its primary key.
+  fn_ca_promo_play_through_on_ledger: [
+    'fn_ca_promo_add_daily_prize',
+    'fn_ca_promo_add_daily_prize_part',
+  ],
   fn_ca_promo_seed_custody: ['fn_ca_promo_seed_custody'],
   fn_ca_rakeback_payout_leg_is_documented: [
     'rakeback_wallet_payout_complete',

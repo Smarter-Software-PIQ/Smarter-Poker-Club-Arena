@@ -9,6 +9,41 @@ export function publisherJobKey(name) {
   return null;
 }
 
+/** publish-club-arena-transaction.yml: refuses unrelated work while production's entry checks fail. */
+export const HOLD_STEP = 'Hold unrelated work while a live entry check is failing';
+const ORIGIN_STEPS = [
+  'Install the origin key and pin the host key',
+  'Publish through the host-owned immutable transaction',
+];
+
+/**
+ * A PUBLISHER HELD BEFORE IT HAD A KEY (2026-12-28). Run 52230453991 was held at
+ * HOLD_STEP, so it never touched the origin, and its certificate failed as if it
+ * had. The proof is the held step with both origin steps skipped; a job that got
+ * any further, or anything else that failed, is still a fault.
+ */
+export function heldBeforeOrigin(jobs, conclusion) {
+  const origin = jobs.filter((job) => publisherJobKey(job.name) === 'publish-to-origin');
+  const ended = (name) =>
+    (origin[0]?.steps ?? [])
+      .filter((step) => step.name === name)
+      .map((step) => `${step.status} ${step.conclusion}`)
+      .join();
+  return (
+    conclusion === 'failure' &&
+    new Set(jobs.map((job) => job.name)).size === jobs.length &&
+    origin.length === 1 &&
+    origin[0].conclusion === 'failure' &&
+    ended(HOLD_STEP) === 'completed failure' &&
+    ORIGIN_STEPS.every((name) => ended(name) === 'completed skipped') &&
+    jobs.every(
+      (job) =>
+        job.status === 'completed' &&
+        (job === origin[0] || ['success', 'skipped'].includes(job.conclusion))
+    )
+  );
+}
+
 /** publish-superseded-by-newer.mjs: the step that proves a stand-down for a newer publication. */
 export const STAND_DOWN_STEP = 'End early because a newer proven publication carries this commit';
 

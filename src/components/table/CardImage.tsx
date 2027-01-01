@@ -885,3 +885,61 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
 }
 
 export default CardImage;
+
+// The private face must be identical for every rank in a group, even at
+// full drag. Only release mounts the original deck artwork.
+const sidePips = {
+  A: 0,
+  '2': 0,
+  '3': 0,
+  '4': 2,
+  '5': 2,
+  '6': 3,
+  '7': 3,
+  '8': 3,
+  '9': 4,
+  T: 4,
+  J: 0,
+  Q: 0,
+  K: 0,
+} as const;
+
+export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
+  const preferred = useDeckStyle();
+  const finish = useTableFaceDeck();
+  const deck = deckStyle ?? preferred;
+  const { suit, rank } = card;
+  const color =
+    deck === 'colorblind'
+      ? COLORBLIND_SUIT_COLOR[suit]
+      : deck === '2color'
+        ? SUIT_COLOR[suit === 'h' || suit === 'd' ? 'h' : 's']
+        : SUIT_COLOR[suit];
+  const symbol = deck === 'colorblind' ? COLORBLIND_SUIT_BADGE[suit] : SUIT_CHAR[suit];
+  const court = rank === 'J' || rank === 'Q' || rank === 'K';
+  const count = sidePips[rank];
+  return (
+    <div
+      className="river-peel__face notranslate"
+      translate="no"
+      data-face-deck={finish}
+      style={{ color }}
+    >
+      {(['left', 'right'] as const).map((side) =>
+        court ? (
+          <span key={side} className="river-peel__index" data-side={side}>
+            {symbol}
+          </span>
+        ) : count > 0 ? (
+          <span key={side} className="river-peel__column" data-side={side}>
+            {Array.from({ length: count }, (_, i) => (
+              <span className="river-peel__pip" key={i}>
+                {symbol}
+              </span>
+            ))}
+          </span>
+        ) : null
+      )}
+    </div>
+  );
+}

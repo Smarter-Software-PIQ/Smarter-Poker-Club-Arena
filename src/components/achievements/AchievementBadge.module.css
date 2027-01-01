@@ -275,3 +275,66 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 12px;
 }
+
+:global(.vip-rewards) .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 8px;
+}
+:global(.vip-rewards) .badge:is(.locked, .unlocked) {
+  border: 0;
+  background: transparent;
+  padding: 14px 10px;
+  box-shadow: none;
+  opacity: 1;
+  animation-duration: 0s;
+  animation-iteration-count: 1;
+}
+:global(.vip-rewards) .badge .iconWrapper {
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+}
+:global(.vip-rewards) .icon img {
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+}
+:global(.vip-rewards) .rarityBadge {
+  font-size: 12px;
+  text-transform: none;
+  background: #b2d9ff;
+  color: #041322;
+}
+:global(.vip-rewards) .badge :is(.unlockedDate, .lockedHint, .progressText, .description, .reward) {
+  font-size: 14px;
+  color: #c4d9ef;
+}
+:global(.vip-rewards) .progressFillBar {
+  background: #59c7ff;
+}
+:global(.vip-rewards) .progressFill {
+  stroke: #59c7ff;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.vip-rewards) .badge {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:global(.vip-rewards) .badge .checkmark {
+  bottom: 0;
+  right: 0;
+  background: #78d8ff;
+  border-color: #0a2551;
+}
+:global(.vip-rewards) .badge .checkmark::before {
+  content: '';
+  width: 6px;
+  height: 10px;
+  border: solid #061935;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+:global(.vip-rewards) .badge .lockedHint {
+  display: block;
+}

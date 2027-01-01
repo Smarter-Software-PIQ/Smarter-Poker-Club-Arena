@@ -35,7 +35,11 @@ import { parsePayoutStructure } from '../../../lib/payoutStructure';
 import { isRecordedSatelliteQualifier } from '../../../utils/satelliteQualification';
 
 export { parsePayoutStructure } from '../../../lib/payoutStructure';
-export { isBountyOnlyPko, resolvePayoutStructure } from '../../../lib/payoutStructure';
+export {
+  isBountyOnlyPko,
+  payoutsAwaitTheField,
+  resolvePayoutStructure,
+} from '../../../lib/payoutStructure';
 export type { PayoutPlace, PayoutSubject } from '../../../lib/payoutStructure';
 
 /**
@@ -130,6 +134,8 @@ export function normaliseTabId(raw: string | null | undefined): TabId {
 
 /** One registered player, as the lobby understands them. */
 export interface TournamentEntry {
+  /** Keep prize and field arithmetic, suppress all player listings. */
+  unlisted?: boolean;
   id: string;
   user_id: string;
   username: string;

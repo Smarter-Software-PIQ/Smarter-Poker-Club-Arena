@@ -25,6 +25,8 @@ import './DiamondWalletModal.css';
 import { reportError } from '../../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { formatPopupText } from '../../utils/popupStyle';
+import DiamondWheelService from '../../services/DiamondWheelService';
+import type { DiamondSpinFundingPreview } from '../../utils/diamondSpinFunding';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -226,6 +228,7 @@ export default function DiamondWalletModal({
   const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = usePlayerPreference('diamondWallet.filter', 'all', 'global');
   const [balanceRevision, setBalanceRevision] = useState(0);
+  const [spinFunding, setSpinFunding] = useState<DiamondSpinFundingPreview | null>(null);
   const [historyOwnerId, setHistoryOwnerId] = useState<string | null>(null);
   /* THE HISTORY PAGES (2026-10-17). It read the newest 50 and stopped, so a
      716-row ledger showed "50 Entries" with no way to see the rest. It pages
@@ -238,6 +241,30 @@ export default function DiamondWalletModal({
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
+  useEffect(() => {
+    if (!isOpen || !user?.id) {
+      setSpinFunding(null);
+      return;
+    }
+    let active = true;
+    try {
+      const reader = DiamondWheelService.readMyDiamondSpinFundingPreview;
+      if (typeof reader !== 'function') return;
+      void reader(0)
+        .then((res) => {
+          if (active) setSpinFunding(res);
+        })
+        .catch(() => {
+          if (active) setSpinFunding(null);
+        });
+    } catch {
+      // Safe fallback in mocked unit tests
+    }
+    return () => {
+      active = false;
+    };
+  }, [isOpen, user?.id, balanceRevision]);
+
   const dialogRef = useRef<HTMLDivElement>(null);
   /** The desk itself: the focus fallback (the trap wrapper is display: contents). */
   const deskRef = useRef<HTMLDivElement>(null);
@@ -628,6 +655,15 @@ export default function DiamondWalletModal({
           {/* Balances: available and in play are two figures, never a total. */}
           <div className="diamond-wallet-modal__custody-balances">
             <DiamondCustodyBalance key={balanceRevision} />
+            {spinFunding && (
+              <p
+                className="sc-copy sc-copy--center sc-ink--muted"
+                data-testid="diamond-wallet-purchased-free-split"
+              >
+                Purchased: {spinFunding.purchasedAvailable.toLocaleString()} (Regular Chips On
+                Spins) · Bonus: {spinFunding.freeAvailable.toLocaleString()} (Promo Chips On Spins)
+              </p>
+            )}
           </div>
 
           {/* Filters: lit words in a row; the chosen one burns white. */}

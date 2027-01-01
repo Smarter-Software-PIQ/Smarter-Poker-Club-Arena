@@ -21,7 +21,6 @@ const RETIRED = /unlock|\bquarter|\d+% at a time|little at a time|every \S+ in f
 /** Whole files a player never reads as an offer or a balance, or that move with another record. */
 const ALLOWED_FILES: Record<string, string> = {
   'src/components/club/MemberPromoPlayThrough.tsx': 'operator: the owner override',
-  'src/components/promo/OperatorPromoHealthCard.tsx': 'operator: the club promo report',
 };
 /** Exact words about something other than promo chips, or an operator-only refusal. */
 const ALLOWED_WORDS: Record<string, string[]> = {
@@ -71,7 +70,7 @@ describe('promo screens say play now and cash out', () => {
         'src/components/wallet/CashoutRequestModal.tsx',
         'src/components/wallet/PromoPlayThroughProgress.tsx',
         'src/components/legal/PromoChipRulesLink.tsx',
-        'src/components/promo/PromoExpiryBanner.tsx',
+        'src/components/wallet/PromoCashoutLimit.tsx',
         'src/lib/promoCampaigns.ts',
         'src/lib/freerollPromoDisclosure.ts',
         'src/pages/legal/PromoChipRulesPage.tsx',

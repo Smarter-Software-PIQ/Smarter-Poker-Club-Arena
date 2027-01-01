@@ -537,7 +537,13 @@
   outline-offset: -2px;
   padding: 6px 8px;
   min-width: 0;
-  background: linear-gradient(155deg, #103a68, #051935 70%);
+  background:
+    linear-gradient(#03132c70, #03132ce0),
+    #051935 url('/assets/diamond-spins/flight-horizon-hd.webp') center 72% / cover;
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
 }
 .crashHistory .strip {
   box-sizing: border-box;

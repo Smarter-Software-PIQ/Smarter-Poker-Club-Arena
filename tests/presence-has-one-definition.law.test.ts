@@ -265,7 +265,8 @@ describe('LAW: every surface that shows a person online asks the door', () => {
 
   it('the friends cache never restores an "online" (2026-10-05 audit)', () => {
     const page = blankNonCode(read('src/pages/FriendsPage.tsx'));
-    expect(page).toMatch(/source_online: false,\s*is_online: false,/);
+    expect(page).not.toMatch(/sessionStorage|localStorage|getCachedFriends/);
+    expect(page).toContain('readPresence(listedIds)');
   });
 });
 

@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
  * close is deliberately absent: it waits on an owner decision.
  */
 const ROOT = join(__dirname, '..');
-const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/promo-play-through.yml'), 'utf8');
+const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 const REQUIRED_JOB = 'Promo play-through lock ledger and fee meter';
 
 type Flow = { flow: string; script: string; proves: string[] };
@@ -75,6 +75,27 @@ const FLOWS: Flow[] = [
     flow: 'tournament add-on hand',
     script: 'scripts/ci/test-promo-tournament-earning-generation.py',
     proves: ['later addon belongs to current generation'],
+  },
+  {
+    // 2026-12-31: runs the newest text of each function, so a later migration that rewrites one is what it tests.
+    flow: 'tournament add-on batches sell side by side',
+    script: 'scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py',
+    proves: [
+      'the second batch waited for the first',
+      'a batch outlived its event',
+      'the batch did not give way whole within a second',
+      'holds the event for share inside a batch',
+      'from newest_function_text import newest_all',
+    ],
+  },
+  {
+    flow: 'a purchase proves its promo balance once',
+    script: 'scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py',
+    proves: [
+      'fresh signed 1, moved 5, proof [], saved copy still true: f',
+      'due signed 2, moved 4, proof [], saved copy still true: f',
+      'from newest_function_text import newest_all',
+    ],
   },
   {
     flow: 'unregister / cancellation refund',

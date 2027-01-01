@@ -180,7 +180,7 @@ describe('a migration cannot force the installer claim check', () => {
     expect(costAt).toBeGreaterThan(0);
     expect(claimAt).toBeGreaterThan(costAt);
     const block = applier.slice(claimAt, applier.indexOf('}', claimAt));
-    expect(block).toContain('if (forced.length) refused(');
+    expect(block).toContain('if (forced.length) refuseText(');
     expect(applier.slice(applier.lastIndexOf('if (', claimAt), claimAt)).toContain(
       'isClaimChecked(file)'
     );
@@ -221,6 +221,38 @@ describe('a migration cannot force the installer claim check', () => {
       expect(ok.status).not.toBe(0);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses premature transaction-control statements on the install path (20261227002853)', () => {
+    const refusedCases: Record<string, string> = {
+      'two BEGIN/COMMIT blocks': 'BEGIN;\nSELECT 1;\nCOMMIT;\nBEGIN;\nSELECT 2;\nCOMMIT;\n',
+      'COMMIT WORK inside body': 'BEGIN;\nSELECT 1;\nCOMMIT WORK;\nBEGIN;\nSELECT 2;\nCOMMIT;\n',
+      'COMMIT TRANSACTION on same line': 'BEGIN;\nSELECT 1; COMMIT TRANSACTION;\nBEGIN;\nCOMMIT;\n',
+      'top-level END synonym for COMMIT': 'BEGIN;\nSELECT 1;\nEND;\nBEGIN;\nSELECT 2;\nCOMMIT;\n',
+      'top-level END TRANSACTION': 'BEGIN;\nSELECT 1;\nEND TRANSACTION;\nBEGIN;\nCOMMIT;\n',
+      'COMMIT inside a DO block': 'BEGIN;\nDO $$ BEGIN PERFORM 1; COMMIT; END $$;\nCOMMIT;\n',
+      'COMMIT as first statement of DO block': 'BEGIN;\nDO $$ BEGIN COMMIT; END $$;\nCOMMIT;\n',
+      'ROLLBACK at top level': 'BEGIN;\nSELECT 1;\nROLLBACK;\nBEGIN;\nCOMMIT;\n',
+      'ABORT at top level': 'BEGIN;\nSELECT 1;\nABORT;\nBEGIN;\nCOMMIT;\n',
+      'ROLLBACK inside a DO block': 'BEGIN;\nDO $$ BEGIN ROLLBACK; END $$;\nCOMMIT;\n',
+    };
+    for (const [label, sql] of Object.entries(refusedCases)) {
+      const reasons = installerClaimRisks('20261227999999_multi_tx.sql', sql);
+      expect(reasons.length, label).toBeGreaterThan(0);
+    }
+
+    const acceptedCases: Record<string, string> = {
+      'single transaction with DO block END': 'BEGIN;\nDO $x$ BEGIN PERFORM 1; END $x$;\nCOMMIT;\n',
+      'single transaction with CASE ... END expression':
+        'BEGIN;\nSELECT CASE WHEN true THEN 1 ELSE 0 END;\nCOMMIT;\n',
+      'COMMIT inside CREATE PROCEDURE body':
+        'BEGIN;\nCREATE PROCEDURE public.p_test() LANGUAGE plpgsql AS $p$ BEGIN COMMIT; END $p$;\nCOMMIT;\n',
+      'COMMIT inside comments and string literals':
+        "BEGIN;\n-- COMMIT;\n/* ROLLBACK; END; */\nSELECT 'COMMIT; ROLLBACK;';\nCOMMIT;\n",
+    };
+    for (const [label, sql] of Object.entries(acceptedCases)) {
+      expect(installerClaimRisks('20261227999998_single_tx.sql', sql), label).toEqual([]);
     }
   });
 });

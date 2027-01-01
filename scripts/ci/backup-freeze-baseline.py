@@ -179,16 +179,18 @@ BACKUP_RUN_WORST_MINUTES = 70
 
 
 def parse_control_spec(prequal_text):
-    """Parse CONTROL_INPUTS and O4/O9 exclusion constants from
-    scripts/ci/read-engine-prequalification.py via AST (zero code execution)."""
+    """Parse CONTROL_INPUTS, the O4 pure-test exclusion and the
+    RELEASE_SERVER_SCRIPTS allow-list from
+    scripts/ci/read-engine-prequalification.py via AST (zero code execution).
+    A missing or empty allow-list is a ValueError, never "no server script is
+    a control" (CLAUDE.md 10.86)."""
     tree = ast.parse(prequal_text)
     found = {}
     wanted = {
         'CONTROL_INPUTS',
         'CONTROL_INPUT_TEST_EXCLUDED_DIRS',
         'PURE_TEST_FILE_SUFFIXES',
-        'NON_RELEASE_SERVER_SCRIPT_PREFIXES',
-        'NON_RELEASE_SERVER_SCRIPT_EXACT',
+        'RELEASE_SERVER_SCRIPTS',
     }
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -200,13 +202,13 @@ def parse_control_spec(prequal_text):
         raise ValueError('CONTROL_INPUTS not found or invalid')
     excluded_dirs = found.get('CONTROL_INPUT_TEST_EXCLUDED_DIRS', ())
     suffixes = found.get('PURE_TEST_FILE_SUFFIXES', ())
-    non_release_prefixes = found.get('NON_RELEASE_SERVER_SCRIPT_PREFIXES', ())
-    non_release_exact = found.get('NON_RELEASE_SERVER_SCRIPT_EXACT', ())
+    release_scripts = found.get('RELEASE_SERVER_SCRIPTS')
+    if (not isinstance(release_scripts, (list, tuple)) or not release_scripts
+            or not all(isinstance(x, str) and x.startswith('server/scripts/') for x in release_scripts)):
+        raise ValueError('RELEASE_SERVER_SCRIPTS not found or invalid')
     for name, val in (
         ('CONTROL_INPUT_TEST_EXCLUDED_DIRS', excluded_dirs),
         ('PURE_TEST_FILE_SUFFIXES', suffixes),
-        ('NON_RELEASE_SERVER_SCRIPT_PREFIXES', non_release_prefixes),
-        ('NON_RELEASE_SERVER_SCRIPT_EXACT', non_release_exact),
     ):
         if not isinstance(val, (list, tuple)) or not all(isinstance(x, str) for x in val):
             raise ValueError(f'{name} invalid')
@@ -214,8 +216,7 @@ def parse_control_spec(prequal_text):
         'inputs': tuple(inputs),
         'excluded_dirs': tuple(excluded_dirs),
         'suffixes': tuple(suffixes),
-        'non_release_prefixes': tuple(non_release_prefixes),
-        'non_release_exact': frozenset(non_release_exact),
+        'release_scripts': frozenset(release_scripts),
     }
 
 
@@ -231,11 +232,14 @@ def _is_pure_test_control_path(path, control_spec):
     return False
 
 
-def _is_non_release_server_script_path(path, control_spec):
-    if path in control_spec.get('non_release_exact', ()):
-        return True
-    prefixes = control_spec.get('non_release_prefixes', ())
-    return bool(prefixes and path.startswith(prefixes))
+def _is_server_script_outside_release(path, control_spec):
+    """Mirrors read-engine-prequalification.py: a server/scripts/ path is a
+    control only when RELEASE_SERVER_SCRIPTS lists it. A spec without the
+    allow-list excludes nothing."""
+    release_scripts = control_spec.get('release_scripts')
+    if not release_scripts:
+        return False
+    return path.startswith('server/scripts/') and path not in release_scripts
 
 
 def is_non_test_control_path(path, control_spec):
@@ -249,7 +253,7 @@ def is_non_test_control_path(path, control_spec):
         return False
     if _is_pure_test_control_path(path, control_spec):
         return False
-    if _is_non_release_server_script_path(path, control_spec):
+    if _is_server_script_outside_release(path, control_spec):
         return False
     return True
 

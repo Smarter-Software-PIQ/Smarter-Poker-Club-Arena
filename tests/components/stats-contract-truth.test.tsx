@@ -19,8 +19,7 @@
 import { Suspense, type ReactNode } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { migrationCorpus } from '../helpers/migrationCorpus';
 
 // ── Panels the tabs lazy-load. Stubbed: these tests are about the grids. ──
 vi.mock('../../src/components/stats/NemesisPanel', () => ({ default: () => null }));
@@ -200,7 +199,7 @@ async function mounted(ui: ReactNode): Promise<HTMLElement> {
 
 // ── The SQL, read from the migration that defines it ───────────────────────
 
-const MIGRATIONS = resolve(__dirname, '../../supabase/migrations');
+// Both definitions come from one complete, version-ordered read of the same SQL.
 const CREATES_FULL = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.ca_player_stats_full\s*\(/i;
 
 /* The newest migration that CARRIES the body. A later migration may edit the
@@ -209,10 +208,7 @@ const CREATES_FULL = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.ca_player_
    20260920065728 added p_asset that way); the scanner must skip it. */
 function latestStatsFullSql(): { file: string; body: string } {
   let latest: { file: string; body: string } | null = null;
-  for (const file of readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()) {
-    const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
+  for (const { name: file, sql } of migrationCorpus()) {
     const at = sql.search(CREATES_FULL);
     if (at >= 0 && sql.includes('totals AS (', at)) latest = { file, body: sql.slice(at) };
   }
@@ -312,10 +308,7 @@ const LATEST_SEPARATED = (() => {
   const CREATES =
     /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.ca_player_stats_overview_separated_by_club\s*\(/i;
   let latest: string | null = null;
-  for (const file of readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()) {
-    const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
+  for (const { sql } of migrationCorpus()) {
     const at = sql.search(CREATES);
     if (at >= 0) latest = sql.slice(at);
   }
@@ -407,14 +400,16 @@ describe('a rate over an empty sample says so (defect 3)', () => {
         full={null}
       />
     );
-    expect(row(freerolls, 'ITM %').value).toBe('36.4%');
+    // 0.3636 reads 36.3%: cut, never rounded (2026-11-27); this pinned 36.4%.
+    expect(row(freerolls, 'ITM %').value).toBe('36.3%');
     expect(row(freerolls, 'ROI').value).toBe(NOT_YET_MEASURED);
     cleanup();
 
     const { container: real } = render(
       <TournamentsTab tourn={TOURN} overall={OVERALL} full={null} />
     );
-    expect(row(real, 'ROI').value).toBe('109.1%');
+    // 1.0909 reads 109.0%: cut, never rounded (2026-11-27); this pinned 109.1%.
+    expect(row(real, 'ROI').value).toBe('109.0%');
   });
 });
 

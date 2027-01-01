@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemSmallBetAndStationDiscipline.ts": "2-card NLH cash <=38% pot small-bet raise/check-raise trap protection and postflop pure-air stab and bluff-raise restraint against verified shared-memory calling stations via decisionOpponentKnowledge (2026-12-30)"
+  }
+}

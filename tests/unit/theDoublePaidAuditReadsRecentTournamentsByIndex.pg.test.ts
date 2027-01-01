@@ -16,10 +16,11 @@
  *      where the old body, as installed on production, read whole tables.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '../..');
 const MIG = join(
@@ -31,22 +32,17 @@ const OLD = join(
   'supabase/migrations/20260909090022_a_payout_row_is_not_a_payment_and_the_detector_counts_chips.sql'
 );
 
-const bin = [
-  process.env.PG_BIN,
-  process.env.PG17_BINDIR,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-  '/usr/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
+const bin = postgresBin();
 
 const scratchParent = process.env.PG_SCRATCH_PARENT || process.env.RUNNER_TEMP || tmpdir();
 // initdb refuses root; a root container runs the server as nobody.
 const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 const server = (cmd: string, args: string[]) =>
   asRoot
-    ? execFileSync('runuser', ['-u', 'nobody', '--', `${bin}/${cmd}`, ...args], { env, stdio: 'pipe' })
+    ? execFileSync('runuser', ['-u', 'nobody', '--', `${bin}/${cmd}`, ...args], {
+        env,
+        stdio: 'pipe',
+      })
     : execFileSync(`${bin}/${cmd}`, args, { env, stdio: 'pipe' });
 let scratch = '';
 let started = false;
@@ -56,11 +52,28 @@ for (const k of Object.keys(env)) if (k.startsWith('PG')) delete env[k];
 function psql(sql: string, extra: string[] = []) {
   const r = spawnSync(
     `${bin}/psql`,
-    ['-h', join(scratch, 's'), '-p', '5432', '-U', 'postgres', '-d', 'postgres', '-X', '-q',
-      '-v', 'ON_ERROR_STOP=1', ...extra],
+    [
+      '-h',
+      join(scratch, 's'),
+      '-p',
+      '5432',
+      '-U',
+      'postgres',
+      '-d',
+      'postgres',
+      '-X',
+      '-q',
+      '-v',
+      'ON_ERROR_STOP=1',
+      ...extra,
+    ],
     { input: sql, encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024 }
   );
-  return { status: r.status ?? 1, out: (r.stdout ?? '') + (r.stderr ?? ''), stdout: (r.stdout ?? '').trim() };
+  return {
+    status: r.status ?? 1,
+    out: (r.stdout ?? '') + (r.stderr ?? ''),
+    stdout: (r.stdout ?? '').trim(),
+  };
 }
 const ok = (sql: string) => {
   const r = psql(sql, ['-A', '-t']);
@@ -71,7 +84,9 @@ const ok = (sql: string) => {
 /** The old sql body exactly as 20260909090022 installed it. */
 function oldFunctionSql(): string {
   const text = readFileSync(OLD, 'utf8');
-  const start = text.indexOf('CREATE OR REPLACE FUNCTION public.fn_tournament_double_paid_obligations(');
+  const start = text.indexOf(
+    'CREATE OR REPLACE FUNCTION public.fn_tournament_double_paid_obligations('
+  );
   const end = text.indexOf('$function$;', start) + '$function$;'.length;
   expect(start).toBeGreaterThan(-1);
   return text.slice(start, end);
@@ -162,84 +177,109 @@ function seqScans(): Record<string, number> {
   return JSON.parse(out.split('\n').pop() as string);
 }
 
-describe.skipIf(!bin)('the double-paid audit reads recent tournaments by index (native PostgreSQL)', () => {
-  const baseline: Record<string, string> = {};
+describe.skipIf(!bin)(
+  'the double-paid audit reads recent tournaments by index (native PostgreSQL)',
+  () => {
+    const baseline: Record<string, string> = {};
 
-  beforeAll(() => {
-    scratch = mkdtempSync(join(scratchParent, 'doublepaid-'));
-    const data = join(scratch, 'd');
-    const sock = join(scratch, 's');
-    mkdirSync(sock, { recursive: true });
-    if (asRoot) {
-      chmodSync(scratch, 0o777);
-      chmodSync(sock, 0o777);
-    }
-    server('initdb', ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync', '-E', 'UTF8']);
-    server('pg_ctl', ['-D', data, '-l', join(scratch, 'pg.log'), '-o',
-      `-k ${sock} -h '' -p 5432 -c fsync=off -c synchronous_commit=off`, '-w', 'start']);
-    started = true;
-    ok(SEED);
-    ok(oldFunctionSql());
-    // A frozen copy of the old body, to compare against after the migration.
-    ok(oldFunctionSql().replace(
-      'public.fn_tournament_double_paid_obligations(',
-      'public.old_double_paid_obligations('));
-  }, 180_000);
+    beforeAll(() => {
+      scratch = mkdtempSync(join(scratchParent, 'doublepaid-'));
+      const data = join(scratch, 'd');
+      const sock = join(scratch, 's');
+      mkdirSync(sock, { recursive: true });
+      if (asRoot) {
+        chmodSync(scratch, 0o777);
+        chmodSync(sock, 0o777);
+      }
+      server('initdb', ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync', '-E', 'UTF8']);
+      server('pg_ctl', [
+        '-D',
+        data,
+        '-l',
+        join(scratch, 'pg.log'),
+        '-o',
+        `-k ${sock} -h '' -p 5432 -c fsync=off -c synchronous_commit=off`,
+        '-w',
+        'start',
+      ]);
+      started = true;
+      ok(SEED);
+      ok(oldFunctionSql());
+      // A frozen copy of the old body, to compare against after the migration.
+      ok(
+        oldFunctionSql().replace(
+          'public.fn_tournament_double_paid_obligations(',
+          'public.old_double_paid_obligations('
+        )
+      );
+    }, 180_000);
 
-  afterAll(() => {
-    if (started) {
-      try {
-        server('pg_ctl', ['-D', join(scratch, 'd'), '-m', 'immediate', 'stop']);
-      } catch { /* already stopped */ }
-    }
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
-  });
+    afterAll(() => {
+      if (started) {
+        try {
+          server('pg_ctl', ['-D', join(scratch, 'd'), '-m', 'immediate', 'stop']);
+        } catch {
+          /* already stopped */
+        }
+      }
+      if (scratch) rmSync(scratch, { recursive: true, force: true });
+    });
 
-  it('replaces exactly the body measured on production', () => {
-    expect(ok(`SELECT md5(prosrc) FROM pg_proc
-                WHERE oid = 'public.fn_tournament_double_paid_obligations(integer)'::regprocedure`))
-      .toBe('b4ac29d18cf384d6a6094c8c3bdda09a');
-    // As production runs it today (no ended_at index): whole tables are read.
-    const a = seqScans();
-    for (const h of HOURS) baseline[h] = answer('fn_tournament_double_paid_obligations', h);
-    for (let i = 0; i < 8; i++) answer('fn_tournament_double_paid_obligations', '24');
-    const b = seqScans();
-    const full = ['tournaments', 'tournament_payouts', 'wallet_credit_idempotency']
-      .reduce((n, t) => n + (b[t] - a[t]), 0);
-    expect(full, 'the old body read whole tables').toBeGreaterThan(0);
-    // The seed really contains double payments inside and outside 24 hours.
-    expect(JSON.parse(baseline['24']).length).toBeGreaterThan(5);
-    expect(JSON.parse(baseline['100000']).length).toBeGreaterThan(JSON.parse(baseline['72']).length);
-  });
+    it('replaces exactly the body measured on production', () => {
+      expect(
+        ok(`SELECT md5(prosrc) FROM pg_proc
+                WHERE oid = 'public.fn_tournament_double_paid_obligations(integer)'::regprocedure`)
+      ).toBe('b4ac29d18cf384d6a6094c8c3bdda09a');
+      // As production runs it today (no ended_at index): whole tables are read.
+      const a = seqScans();
+      for (const h of HOURS) baseline[h] = answer('fn_tournament_double_paid_obligations', h);
+      for (let i = 0; i < 8; i++) answer('fn_tournament_double_paid_obligations', '24');
+      const b = seqScans();
+      const full = ['tournaments', 'tournament_payouts', 'wallet_credit_idempotency'].reduce(
+        (n, t) => n + (b[t] - a[t]),
+        0
+      );
+      expect(full, 'the old body read whole tables').toBeGreaterThan(0);
+      // The seed really contains double payments inside and outside 24 hours.
+      expect(JSON.parse(baseline['24']).length).toBeGreaterThan(5);
+      expect(JSON.parse(baseline['100000']).length).toBeGreaterThan(
+        JSON.parse(baseline['72']).length
+      );
+    });
 
-  it('installs, and a rerun is a no-op', () => {
-    for (let i = 0; i < 2; i++) {
-      const r = psql(readFileSync(MIG, 'utf8'), ['-A', '-t']);
-      expect(r.status, r.out.slice(-3000)).toBe(0);
-    }
-    expect(ok(`SELECT l.lanname || ' ' || array_to_string(p.proconfig, ',') || ' ' || p.prosecdef
+    it('installs, and a rerun is a no-op', () => {
+      for (let i = 0; i < 2; i++) {
+        const r = psql(readFileSync(MIG, 'utf8'), ['-A', '-t']);
+        expect(r.status, r.out.slice(-3000)).toBe(0);
+      }
+      expect(
+        ok(`SELECT l.lanname || ' ' || array_to_string(p.proconfig, ',') || ' ' || p.prosecdef
                  FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
-                WHERE p.oid = 'public.fn_tournament_double_paid_obligations(integer)'::regprocedure`))
-      .toBe('plpgsql search_path=public, pg_temp,plan_cache_mode=force_custom_plan true');
-    expect(ok(`SELECT has_function_privilege('authenticated', 'public.fn_tournament_double_paid_obligations(integer)', 'EXECUTE')
-                   || ' ' || has_function_privilege('service_role', 'public.fn_tournament_double_paid_obligations(integer)', 'EXECUTE')`))
-      .toBe('false true');
-  });
+                WHERE p.oid = 'public.fn_tournament_double_paid_obligations(integer)'::regprocedure`)
+      ).toBe('plpgsql search_path=public, pg_temp,plan_cache_mode=force_custom_plan true');
+      expect(
+        ok(`SELECT has_function_privilege('authenticated', 'public.fn_tournament_double_paid_obligations(integer)', 'EXECUTE')
+                   || ' ' || has_function_privilege('service_role', 'public.fn_tournament_double_paid_obligations(integer)', 'EXECUTE')`)
+      ).toBe('false true');
+    });
 
-  it('returns the same rows, values and order as the old body for every window', () => {
-    for (const h of HOURS) {
-      expect(answer('fn_tournament_double_paid_obligations', h), `p_hours=${h}`).toBe(baseline[h]);
-      expect(answer('old_double_paid_obligations', h), `p_hours=${h} (frozen copy)`).toBe(baseline[h]);
-    }
-  });
+    it('returns the same rows, values and order as the old body for every window', () => {
+      for (const h of HOURS) {
+        const now = answer('fn_tournament_double_paid_obligations', h);
+        const frozenCopy = answer('old_double_paid_obligations', h);
+        expect(now, `p_hours=${h}`).toBe(baseline[h]);
+        expect(frozenCopy, `p_hours=${h} (frozen copy)`).toBe(baseline[h]);
+      }
+    });
 
-  it('reads the three tables by index only', () => {
-    // More than five calls, so a cached plan would have gone generic.
-    const a = seqScans();
-    for (let i = 0; i < 8; i++) answer('fn_tournament_double_paid_obligations', '24');
-    const b = seqScans();
-    for (const t of ['tournaments', 'tournament_payouts', 'wallet_credit_idempotency']) {
-      expect(b[t] - a[t], `${t} sequential scans by the new body`).toBe(0);
-    }
-  });
-});
+    it('reads the three tables by index only', () => {
+      // More than five calls, so a cached plan would have gone generic.
+      const a = seqScans();
+      for (let i = 0; i < 8; i++) answer('fn_tournament_double_paid_obligations', '24');
+      const b = seqScans();
+      for (const t of ['tournaments', 'tournament_payouts', 'wallet_credit_idempotency']) {
+        expect(b[t] - a[t], `${t} sequential scans by the new body`).toBe(0);
+      }
+    });
+  }
+);

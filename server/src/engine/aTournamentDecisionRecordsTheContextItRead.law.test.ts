@@ -51,6 +51,9 @@ import {
   HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS,
   HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
   HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_LIST_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_MAP_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_SHAPED_TOURNAMENT_FIELDS,
 } from './horseDecision/protocol.js';
 import {
   horseDecisionRecordEntry,
@@ -422,6 +425,58 @@ function unlistedDrawKeyFields(tournament: object | undefined): string[] {
   return Object.keys(tournament ?? {}).filter((k) => !listed.has(k));
 }
 
+const oneValue = (v: unknown) => v === null || ['number', 'string', 'boolean'].includes(typeof v);
+/** The nested key paths of a value, `*` for every element of a list. */
+function nestedPaths(value: unknown, prefix = ''): string[] {
+  if (Array.isArray(value)) {
+    const inner = value.flatMap((v) => (oneValue(v) ? [] : nestedPaths(v, `${prefix}*.`)));
+    return [...new Set([`${prefix}*`, ...inner])];
+  }
+  if (value && typeof value === 'object')
+    return Object.entries(value).flatMap(([k, v]) =>
+      oneValue(v) ? [`${prefix}${k}`] : [`${prefix}${k}`, ...nestedPaths(v, `${prefix}${k}.`)]
+    );
+  return [];
+}
+/**
+ * What is INSIDE the delivered projection's fields and no declaration names (horseDecision/protocol.ts): a nested
+ * key of a shaped field, an element of a list that is not one value, a map entry whose id the context the engine read
+ * does not hold, or a field that is not one value and has no declaration at all (n08, review31 c). Fields left out of
+ * the draw are not read: nothing inside them reaches it.
+ */
+function undeclaredNestedDrawKeyFields(
+  tournament: object | undefined,
+  source: tournamentContext.TournamentBrainContext | null | undefined
+): string[] {
+  const problems: string[] = [];
+  const excluded: readonly string[] = HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS;
+  const lists: readonly string[] = HORSE_DRAW_KEY_LIST_TOURNAMENT_FIELDS;
+  const maps: readonly string[] = HORSE_DRAW_KEY_MAP_TOURNAMENT_FIELDS;
+  const from = (source ?? {}) as unknown as Record<string, Record<string, number> | undefined>;
+  for (const [field, value] of Object.entries(tournament ?? {})) {
+    if (excluded.includes(field) || oneValue(value) || value === undefined) continue;
+    if (lists.includes(field)) {
+      if (!Array.isArray(value) || !value.every(oneValue))
+        problems.push(`${field}: not a list of values`);
+    } else if (maps.includes(field)) {
+      const known = new Set([
+        ...Object.keys(from[field] ?? {}),
+        ...(field === 'bountyByUserAfterKnockouts' ? Object.keys(from.bountyByUser ?? {}) : []),
+      ]);
+      for (const [id, v] of Object.entries(value as object)) {
+        if (typeof v !== 'number') problems.push(`${field}.${id}: not a number`);
+        if (!known.has(id))
+          problems.push(`${field}.${id}: not an id of the context the engine read`);
+      }
+    } else if (Object.hasOwn(HORSE_DRAW_KEY_SHAPED_TOURNAMENT_FIELDS, field)) {
+      const declared = HORSE_DRAW_KEY_SHAPED_TOURNAMENT_FIELDS[field];
+      for (const path of nestedPaths(value))
+        if (!declared.includes(path)) problems.push(`${field}.${path}: not in the declared shape`);
+    } else problems.push(`${field}: holds more than one value and has no declared shape`);
+  }
+  return problems;
+}
+
 /** The request the real engine hands the decision worker for the seat to act. */
 async function captured(cached: tournamentContext.TournamentBrainContextSnapshot) {
   const { engine, seats, deal } = fixture();
@@ -441,6 +496,8 @@ async function captured(cached: tournamentContext.TournamentBrainContextSnapshot
   const request = decideFast.mock.calls[0]![0] as LiveHorseDecisionSnapshot;
   // every capture of this file: no field of the delivered projection is outside the draw-key lists
   expect(unlistedDrawKeyFields(request.gameState.tournament)).toEqual([]);
+  // and nothing INSIDE a field of the draw is outside its declared shape
+  expect(undeclaredNestedDrawKeyFields(request.gameState.tournament, cached.context)).toEqual([]);
   return request;
 }
 

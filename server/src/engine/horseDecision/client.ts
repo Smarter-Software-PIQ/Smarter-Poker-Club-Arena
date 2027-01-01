@@ -65,7 +65,8 @@ import {
   horsePlanIssuedBatchDigest,
   type HorsePlanAcceptance,
 } from '../HorsePlanEffectReceipt.js';
-import { horsePhase6AttributionMismatch } from '../HorsePhase6Attribution.js';
+import { reportError } from '../../services/errorReporter.js';
+import { horsePhase6AttributionMismatch, strayOptionRoute } from '../HorsePhase6Attribution.js';
 import { horseDecisionRefusalError } from './refusalContext.js';
 import { Worker } from 'node:worker_threads';
 import { HorseCommittedDecisionTracker } from '../HorseCommittedDecisionTracker.js';
@@ -164,6 +165,11 @@ import {
   horseSamplingStateIsValid,
   horsePhase7EvidenceMismatch,
 } from './responseValidation.js';
+import {
+  decisionBeforeLateAnswers,
+  lateAnswerOptionGate,
+  phaseReceiptsFollowLateAnswer,
+} from './lateAnswer.js';
 
 export interface WorkerLike {
   postMessage(
@@ -2516,12 +2522,32 @@ export class LiveHorseDecisionWorkerClient {
       // is admitted the same way, only under the priced-raise options the
       // worker may have run (omahaPricedRaiseGateCandidates).
       const previous = deliveredSwitchConfigsPrevious(this.deliveredSwitchConfigs, Date.now());
+      // An option that answered after the graph was sealed says so (HorseLateAnswer.ts): its rows are checked, and the
+      // decision as it stood before them goes through the same receipt checks as every other decision.
+      const beforeLate = decisionBeforeLateAnswers(message.decision, {
+        player: active.request.player,
+        gameState: active.request.gameState,
+        optionMayBeOn: lateAnswerOptionGate(
+          active.request.opts as Readonly<Record<string, unknown>> | undefined,
+          this.deliveredSwitchConfigs.current,
+          previous
+        ),
+      });
+      if (beforeLate.refusal !== null) {
+        this.refuseDecision(
+          active,
+          message,
+          horseDecisionRefusalError(beforeLate.refusal, active.request, message.decision, false)
+        );
+        return;
+      }
       const receiptRefusal = horseDecisionReceiptRefusalForGates(
-        message.decision,
+        beforeLate.decision,
         active.request.gameState.gameVariant,
         {
           player: active.request.player,
           gameState: active.request.gameState,
+          decisionRoute: message.decisionRecord?.rt,
           omahaMathCore: omahaMathCoreGate(
             active.request.opts as Readonly<Record<string, unknown>> | undefined,
             this.deliveredSwitchConfigs.current,
@@ -2613,6 +2639,17 @@ export class LiveHorseDecisionWorkerClient {
           horseDecisionRefusalError(phase6Mismatch, active.request, message.decision, true)
         );
         return;
+      }
+      // The gate admits a route an option COULD have produced (the switch reaches the worker after this request was
+      // built). A route admitted only through an option the decision's own receipts do not name is a stray route: the
+      // decision stands, and it is counted and reported, never passed unseen. Any value above 0 is a fault.
+      const stray = strayOptionRoute(message.decision, active.request, message.optionReceipts);
+      if (stray !== null) {
+        noteFire('phase6_route_admitted_by_an_unnamed_option_seen');
+        reportError(
+          new Error(`route ${stray.route} admitted only through ${stray.option}`),
+          'HorseDecisionClient.phase6_route_admitted_by_an_unnamed_option'
+        );
       }
       // The Phase 7 receipt's sampler and opponents are bound to this request
       // the same way, before the execution witness commits to its evidence.
@@ -2801,6 +2838,7 @@ export class LiveHorseDecisionWorkerClient {
         correctiveReceipt.authority = liveHorsePhase14Authorities[correctiveReceipt.domain].stamp(
           correctiveReceipt.authority
         );
+      phaseReceiptsFollowLateAnswer(message.decision);
       const witness = createHorseExecutionWitness(active.request, message.decision, {
         requestId: message.requestId,
         lane: message.type === 'FAST_RESULT' ? 'fast' : 'deep',

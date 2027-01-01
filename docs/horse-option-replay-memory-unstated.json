@@ -23,7 +23,6 @@
     "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer": 2,
     "holdemTournamentPrizePressureIsPricedPerDecision": 2,
     "holdemTournamentRejamCallReadsPrecomputedRange": 3,
-    "holdemTournamentReraisedOpenerIsPricedBySize": 2,
     "holdemTournamentShortHandedBlindsReadTheOpener": 2,
     "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer": 2,
     "holdemTurnBluffIsPricedOnPeople": 3,

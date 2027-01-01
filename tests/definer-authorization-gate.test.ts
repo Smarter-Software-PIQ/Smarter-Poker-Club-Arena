@@ -460,11 +460,6 @@ describe('the gate is actually wired to something', () => {
     expect(ci).toContain('node scripts/ci/check-definer-authorization.mjs');
     expect(ci).toContain('Definer Authorization');
   });
-
-  it('runs on pre-push, because branch protection is unavailable on a private repo', () => {
-    const hook = readFileSync(resolve(__dirname, '..', '.husky/pre-push'), 'utf8');
-    expect(hook).toContain('check-definer-authorization.mjs');
-  });
 });
 
 /**

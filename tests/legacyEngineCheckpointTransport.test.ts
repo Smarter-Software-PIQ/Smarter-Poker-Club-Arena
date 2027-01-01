@@ -39,6 +39,10 @@ describe('actual isolated legacy checkpoint transport', () => {
       'pending guard and blocked native close retain an UNKNOWN receipt before the outer kill',
     ],
     ['early_timeout', 'an early native timer cannot report an unspent request slice as exhausted'],
+    [
+      'attach_delay_timeout',
+      'an attach delay past 500ms still reaches the hang and times out on the hang slice',
+    ],
     ['disconnect', 'unknown outcome and cleanup-only reconnect after in-flight disconnect'],
     ['zero', 'zero instances refuse checkpoint invocation'],
     ['two', 'multiple instances refuse checkpoint invocation'],

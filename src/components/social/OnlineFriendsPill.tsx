@@ -73,7 +73,10 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
         .limit(20);
 
       if (friendshipsError) throw friendshipsError;
-      if (!friendships || friendships.length === 0) return;
+      if (!friendships || friendships.length === 0) {
+        if (isMounted.current) setFriends([]);
+        return;
+      }
 
       const friendIds = friendships.map((f) => (f.user_id === userId ? f.friend_id : f.user_id));
 
@@ -82,14 +85,14 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
       // door, which applies the same five-minute heartbeat rule server-side.
       const [{ data: profiles, error: profilesError }, presence] = await Promise.all([
         supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url`)
           .in('id', friendIds),
         readPresence(friendIds),
       ]);
 
       if (profilesError) throw profilesError;
-      if (!profiles) return;
+      if (!profiles) throw new Error('Friend profiles unavailable');
 
       const online = profiles
         .filter((p) => presence.get(p.id) === true)
@@ -101,6 +104,7 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
 
       if (isMounted.current) setFriends(online);
     } catch (err) {
+      if (isMounted.current) setFriends([]);
       reportError(err, 'OnlineFriendsPill.error');
     }
   };

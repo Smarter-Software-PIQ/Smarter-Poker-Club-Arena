@@ -39,6 +39,7 @@
  * Signed out is the one honest skip: globalSetup can fail to get a session.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { observeCashierFailure } from './support/cashierFailureDiagnostics';
 
 /** The standalone reserved club: its own games, so its own board. */
@@ -99,10 +100,21 @@ async function open(page: Page, path: string): Promise<Outcome> {
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: ROUTE_NAVIGATION_TIMEOUT_MS });
   test.skip(/\/auth(?:\/|$|\?)/.test(page.url()), 'signed out: Table Management is behind a login');
 
+  // A publication can replace the terms between phone navigations. Use
+  // the reserved account's normal acceptance and verify its exact receipt.
+  let termsChecked = false;
   const deadline = Date.now() + ROUTE_OUTCOME_TIMEOUT_MS;
   for (;;) {
     if ((await strip(page).count()) > 0) return 'board';
     if ((await returnPlate(page).count()) > 0) return 'refused';
+    if (await page.locator('[data-tos-gate-status="not_accepted"]').count()) {
+      if (process.env.E2E_REQUIRE_AUTH !== '1') {
+        throw new Error('Terms Of Service require the authenticated certification account');
+      }
+      if (termsChecked) throw new Error('Terms Of Service reopened during Table Management');
+      termsChecked = true;
+      await ensureAcceptedTerms(page);
+    }
     if (Date.now() > deadline) {
       throw new Error(
         `${path} never resolved to the board or to the refusal within 45s ` +

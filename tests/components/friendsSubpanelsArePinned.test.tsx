@@ -275,7 +275,7 @@ describe('FriendChallengesPanel is pinned before opt-in arena dress', () => {
       ],
       error: null,
     };
-    mocks.tables.profiles = {
+    mocks.tables.ca_listed_profiles = {
       data: [
         { id: 'friend-1', username: 'RiverRat' },
         { id: 'friend-2', username: 'ButtonMasher' },

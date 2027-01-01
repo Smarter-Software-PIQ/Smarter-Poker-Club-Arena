@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import FirstDepositRequest from '../lobby/FirstDepositRequest';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useDiamondGamesEntry } from '../../hooks/useDiamondGamesEntry';
 import { useFirstDepositOffer } from '../../hooks/useFirstDepositOffer';
 import { phoneWords, promoChips } from '../../lib/promoCampaigns';
-import { recordDepositRequest } from '../../lib/clubPromoReady';
 import { titleCase } from '../../utils/titleCase';
 import { useAutomaticArenaMembership } from '../arena/arenaAccess';
 import { Modal } from '../common/Modal';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { SpadeConsole, type PlateButtonProps } from '../console/SpadeConsole';
 import EasyTaskOffer from '../lobby/EasyTaskOffer';
 import LowChipTextsChoice from '../wallet/LowChipTextsChoice';
 import './DiamondBustPrompt.css';
@@ -92,12 +92,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
   const playSpins = { label: 'Play Diamond Spins', onClick: () => goTo(`/clubs/${clubId}/wheel`) };
   if (offer) {
     const { campaign, textHref } = offer;
-    // The host sees who asked, as from the Promotions page.
-    const text = () => {
-      if (clubId) recordDepositRequest(clubId, campaign.id);
-      close();
-    };
-    return (
+    const popup = (primary: PlateButtonProps, request?: ReactNode, showOffer = true) => (
       <Modal
         isOpen={isOpen}
         onClose={close}
@@ -115,18 +110,22 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
           pillInk="green"
           plates={{
             secondary: spins ? playSpins : { label: 'Not Now', onClick: close },
-            primary: { label: 'Text To Deposit', ink: 'white', href: textHref, onClick: text },
+            primary,
           }}
         >
-          <p className="sc-copy">
-            Deposit Now And Get {promoChips(campaign.matchPercent)}% More Chips
-            {campaign.maxBonus > 0 ? `, Up To ${promoChips(campaign.maxBonus)} Bonus Chips` : ''}.
-          </p>
-          {campaign.contactPhone && (
+          {showOffer && (
             <p className="sc-copy">
-              Your Text To {phoneWords(campaign.contactPhone)} Is Already Written. Just Press Send.
+              Deposit Now And Get {promoChips(campaign.matchPercent)}% More Chips
+              {campaign.maxBonus > 0 ? `, Up To ${promoChips(campaign.maxBonus)} Bonus Chips` : ''}.
             </p>
           )}
+          {request ??
+            (campaign.contactPhone && (
+              <p className="sc-copy">
+                Your Text To {phoneWords(campaign.contactPhone)} Is Already Written. Just Press
+                Send.
+              </p>
+            ))}
           {user?.id && (entry?.diamonds ?? 0) < 25 && (
             <EasyTaskOffer userId={user.id} clubId={clubId} onOpen={goTo} />
           )}
@@ -134,6 +133,18 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         <LowChipTextsChoice place="popup" />
       </Modal>
     );
+    if (clubId && campaign.kind === 'deposit_match') {
+      return (
+        <FirstDepositRequest
+          key={key + campaign.id}
+          clubId={clubId}
+          campaign={campaign}
+          textHref={textHref}
+          popup={popup}
+        />
+      );
+    }
+    return popup({ label: 'Text To Deposit', ink: 'white', href: textHref });
   }
   return (
     <Modal

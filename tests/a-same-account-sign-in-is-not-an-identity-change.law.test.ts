@@ -71,6 +71,9 @@ const identityAnnouncements = () =>
   bus.emit.mock.calls.filter(([type]) => type === 'AUTH_STATE_CHANGED');
 const fire = async (event: string, id: string) => {
   await auth.listener?.(event, session(id));
+  // The login is recorded by a file fetched after sign-in; let it arrive, so "not called" means it.
+  await import('../src/services/AchievementTriggerService');
+  for (let turn = 0; turn < 3; turn++) await new Promise((done) => setTimeout(done, 0));
 };
 
 beforeEach(async () => {
@@ -87,6 +90,12 @@ beforeEach(async () => {
 afterEach(() => identityDNA.cleanup());
 
 describe('a same-account sign-in is not an identity change', () => {
+  it('nobody downloads the trophy services before the first screen', () => {
+    const source = readFileSync(join(process.cwd(), 'src/core/IdentityDNA.ts'), 'utf8');
+    expect(source).not.toMatch(/^import .*Achievement/m);
+    expect(source).toContain("import('../services/AchievementTriggerService')");
+  });
+
   it('the first sign-in is announced, records a login and starts the account channel', async () => {
     await fire('SIGNED_IN', 'kingfish');
     expect(identityAnnouncements()).toEqual([
@@ -134,6 +143,30 @@ describe('a same-account sign-in is not an identity change', () => {
       expect(identityAnnouncements()).toEqual([]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('a login whose file never arrived is still owed, and the next event records it', async () => {
+    identityDNA.cleanup();
+    vi.resetModules();
+    vi.doMock('../src/services/AchievementTriggerService', () => {
+      throw new Error('Failed to fetch dynamically imported module');
+    });
+    const { identityDNA: fresh } = await import('../src/core/IdentityDNA');
+    try {
+      await fresh.init();
+      await auth.listener?.('SIGNED_IN', session('kingfish'));
+      await vi.waitFor(() =>
+        expect((fresh as unknown as Record<string, unknown>).loginRecordedForDay).toBeNull()
+      );
+      expect(login.onLogin).not.toHaveBeenCalled();
+      vi.doMock('../src/services/AchievementTriggerService', () => ({
+        achievementTriggerService: login,
+      }));
+      await auth.listener?.('SIGNED_IN', session('kingfish'));
+      await vi.waitFor(() => expect(login.onLogin).toHaveBeenCalledTimes(1));
+    } finally {
+      fresh.cleanup();
     }
   });
 

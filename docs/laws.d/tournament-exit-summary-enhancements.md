@@ -1,0 +1,3 @@
+# tests/tournament-exit-summary-enhancements.law.test.ts
+
+Suppresses per-transaction `"Promo Chips Received"` notices for event-custodied `promo_ticket_redeem` / `union_promo_ticket_redeem` grants (`public.fn_ca_promo_grant_notice()`), upgrades tournament exit summaries (`smarter_private.notify_tournament_exit_bounty_summary` and `public.trg_ca_notify_tournament_cash`) to lead with combined total winnings, aggregate across re-entries, defer until no active entry remains in the tournament, highlight top Mystery Bounty pulls, and deep-link to `?tab=results`, adds the read-only `smarter_private.fn_ca_tournament_notif_spam_canary` check, and clears historical pre-2026-12-28 unread freeroll/free-buy spam bell rows.

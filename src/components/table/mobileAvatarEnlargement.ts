@@ -643,6 +643,18 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
             scale: ratio,
             side,
             inward: false,
+            frameInset: page.classList.contains('table-page--tournament')
+              ? Math.max(
+                  12,
+                  (rect.width / ratio -
+                    (seat.querySelector<HTMLElement>('.seat__info')?.offsetWidth ?? 0)) /
+                    2 +
+                    10
+                )
+              : 8,
+            bountySpace: seat.querySelector(':scope > .seat__bounty')
+              ? parseFloat(style.getPropertyValue('--sp-bounty-space')) || 22
+              : parseFloat(style.getPropertyValue('--sp-fan-lift')) || 0,
             count,
             discard,
           }))
@@ -1305,7 +1317,13 @@ export function enlargeMobileFrames(
   // Tournament plates share the hero's fixed dimensions. Per-seat discretionary
   // frame growth would make equal DOM boxes paint at different sizes again.
   // Clear any residual frame paint if a mount transitions into tournament mode.
-  if (page.classList.contains('table-page--tournament')) {
+  // Six chairs carry the approved reference plate in cash too: growing
+  // whichever chair had room drew 120px and 137px boxes on one table and took
+  // the lower chairs' wager space inside the red line.
+  if (
+    page.classList.contains('table-page--tournament') ||
+    (page.dataset.seats === '6' && !page.classList.contains('shared-table-stage'))
+  ) {
     state?.frames.clear();
     for (const info of scaler.querySelectorAll<HTMLElement>('.seat__info')) {
       if (info.style.getPropertyValue('--sp-frame-w')) {
@@ -1342,7 +1360,9 @@ export function enlargeMobileFrames(
       for (const box of parts) obstacles.push({ box, ownLayer: false });
     let choice = rebaseChoice(state?.frames.get(info), [rect.left + rect.width / 2, rect.bottom]);
     if (!choice)
-      for (const scale of [1.1, 1.05, 1.02]) {
+      for (const scale of page.dataset.seats === '9'
+        ? [1.14, 1.1, 1.05, 1.02]
+        : [1.1, 1.05, 1.02]) {
         choice = chooseMobileAvatarPaint(
           [rect],
           [rect.left + rect.width / 2, rect.bottom],

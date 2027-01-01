@@ -1,0 +1,101 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO/NLH lane worker maniacjam28, on the owner's complaint of Dec 27 (heads-up Sit & Go 63482f63, hands 63565454-73: the person moved all in on 9 of 9 buttons and re-raised 6 of the Horse's 6 raises, 5 all in; the Horse raised small and folded 5 times). The owner's order of 2026-10-22 (recognise a player who moves all in every hand, call lighter, never raise with the intention of folding) is built on a raise width that the sample gate (holdemManiacSampleGate, on) withholds under 15 decayed hands, and where that width exists the all-in call price reprices his re-jam at one fixed width: replayed on the match with the live switches, 26 of 26 preflop decisions reproduce, and with the gate off 3 of 3 priced calls of his re-jam are folded again by the all-in call price. Nothing counted how often THIS player moves all in when he can. The deciding Horse's own memory now keeps that (HorseMind.jamRecordOf: per opponent, first voluntary preflop action of each hand: chances and raises first in and facing a raise, by size band, and calls of an all-in; public actions only). Default off (read === true): no-limit hold'em tournaments, preflop, 25 big blinds effective or less, one opponent left, and only where a raise of his counts at this depth (its band starts at half the depth or more): rate = (counted raises + 6 x the engine's own width) / (chances + 6). (a) The fold facing his lone all-in is priced against the top `rate` of hands by the engine's own all-in call price and becomes the call where that says call. (b) First in, the small raise the Horse would fold to his re-jam becomes the fold (the check when nothing is owed) where that raise loses even at its best case, (1 - rate) x pot - rate x (raise - posted); a hand that calls his re-jam keeps its raise. It only widens; no hand floor; a limp and the open jam are not priced here and never chosen. Cash games, Omaha, All-In-Or-Fold tables and satellites: untouched. No identity, no random draw. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_opponent_jam_rate_seen",
+        "consumer": "HorseLogic.holdemOpponentJamRateReference (holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate)",
+        "note": "default-off: a preflop decision against one opponent was priced on his own all-in rate (his record held a counted jam); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_opponent_jam_rate_call",
+        "consumer": "HorseLogic.holdemOpponentJamRateReference (holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate)",
+        "note": "per-hand rule receipt: his own all-in rate turned the standing fold facing his lone all-in into the call (before: fold, after: the call)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_opponent_jam_rate_open_fold",
+        "consumer": "HorseLogic.holdemOpponentJamRateReference (holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate)",
+        "note": "per-hand rule receipt: first in against him alone, the small raise the Horse would fold to his re-jam became the fold (the check when nothing is owed): its best case loses on his own re-jam rate and the jam does not win",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_opponent_jam_rate_call",
+      "holdem_tournament_opponent_jam_rate_open_fold"
+    ]
+  },
+  "costLaw": "engine/aFrequentJammerIsPricedOnHisOwnJamRateIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_a_frequent_jammer_is_priced_on_his_own_jam_rate_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentOpponentJamRate.ts": "the default-off price of a preflop decision against one opponent on his own all-in rate (PLO/NLH lane maniacjam28, 2026-12-27, holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate): the call of his lone all-in priced by the engine's all-in call price against the top rate of hands, and the first-in small raise valued at its best case",
+    "src/engine/HorseOpponentJamRate.ts": "the shared, game-neutral record and read of how often one opponent moves all in or raises before the flop (PLO/NLH lane maniacjam28, 2026-12-27; read by the default-off holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate): the per-hand increments from public actions, and rate = (counted + K x the caller's prior) / (chances + K)"
+  },
+  "secondLookIsNotLive": {
+    "outside": {
+      "holdemOpponentJamRateReference(stepIn, player, gs, vi, opts, tele, phase6Reference)": [
+        1,
+        "holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate: the step is handed the telemetry flag only so it can note its receipts; its price and its answer never read the flag"
+      ],
+      "tele: boolean,": [
+        1,
+        "holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate: the telemetry flag parameter of holdemOpponentJamRateReference, read only to gate receipts"
+      ]
+    }
+  }
+}

@@ -16,6 +16,11 @@ export interface PayoutSubject {
   buy_in_amount?: number | string | null;
   guaranteed_prize?: number | string | null;
   prize_pool?: number | string | null;
+  prize_pool_finalized?: boolean | null;
+  payout_depth_percent?: number | string | null;
+  satellite_target_id?: string | null;
+  current_players?: number | string | null;
+  status?: string | null;
 }
 
 /**
@@ -40,6 +45,27 @@ export function isBountyOnlyPko(t: PayoutSubject | null | undefined): boolean {
     return Number.isFinite(x) ? x : 0;
   };
   return n(t.buy_in_amount) <= 0 && n(t.guaranteed_prize) <= 0 && n(t.prize_pool) <= 0;
+}
+
+/**
+ * AN MTT WITH NOBODY REGISTERED HAS NO LADDER YET (2026-12-26). It pays a share
+ * of its field, so the database writes its places at the first registration.
+ * Until then the row carries the schedule's nine-place preset, and an empty
+ * Nightly 35K advertised 30% to first when that event pays about 11%. A row
+ * that does not carry these columns is shown as stored.
+ */
+export function payoutsAwaitTheField(t: PayoutSubject | null | undefined): boolean {
+  return (
+    !!t &&
+    String(t.tournament_type ?? '').toUpperCase() === 'MTT' &&
+    !['spin', 'sng', 'satellite'].includes(String(t.variant ?? '').toLowerCase()) &&
+    !t.satellite_target_id &&
+    Number(t.payout_depth_percent) > 0 &&
+    t.prize_pool_finalized !== true &&
+    ['ANNOUNCED', 'REGISTERING', 'SCHEDULED'].includes(String(t.status ?? '').toUpperCase()) &&
+    t.current_players != null &&
+    Number(t.current_players) === 0
+  );
 }
 
 function numericJsonScalar(value: unknown): number {
@@ -73,6 +99,7 @@ export function parsePayoutStructure(raw: unknown): PayoutPlace[] | null {
     const place = numericJsonScalar(row.place);
     const percentage = numericJsonScalar(row.percentage);
     const basisPoints = Math.round(percentage * 100);
+    // server-limit-ok: the largest whole number the database column can hold.
     if (!Number.isInteger(place) || place < 1 || place > 2_147_483_647) return null;
     if (
       !Number.isFinite(percentage) ||
@@ -127,5 +154,6 @@ export function resolvePayoutStructure(
   }
   // Zero places are paid in a bounty-only PKO: the ladder is not a payout.
   if (isBountyOnlyPko(tournament)) return [];
+  if (payoutsAwaitTheField(tournament)) return null;
   return parsePayoutStructure(tournament?.payout_structure);
 }

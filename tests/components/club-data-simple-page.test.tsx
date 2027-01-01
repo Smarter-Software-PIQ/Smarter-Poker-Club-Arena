@@ -35,6 +35,9 @@ vi.mock('../../src/services/ClubRosterService', () => ({
 vi.mock('../../src/pages/club/ClubDataPage', () => ({
   default: () => <div>Full Report Content</div>,
 }));
+// Where Sessions End makes its own read (tests/unit/clubDropoffCase.test.tsx);
+// these cases read the page's own last request.
+vi.mock('../../src/components/club/ClubDropoffCase', () => ({ default: () => null }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => authState.current }));
 vi.mock('react-router-dom', async () => {
   const { useState } = await import('react');
@@ -196,10 +199,13 @@ describe('ClubDataSimplePage', () => {
     rpcMock.mockResolvedValue({ data: { ...live, rows }, error: null });
     render(<ClubDataSimplePage />);
     const list = await screen.findByRole('list', { name: 'Games' });
+    // The list is on the page before its first cards are.
     for (const game of games) {
-      expect(
-        list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
-      ).toHaveTextContent('Spin ' + game);
+      await waitFor(() =>
+        expect(
+          list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
+        ).toHaveTextContent('Spin ' + game)
+      );
     }
     fireEvent.click(screen.getByRole('button', { name: 'Game Ledger' }));
     expect(list).toHaveAttribute('data-view', 'ledger');
@@ -878,6 +884,13 @@ it('retains a pinned historical day after remount and returns to a rolling day f
    invoice's 02:00 Chicago accounting day and say so; the screen counts,
    selects and labels the window by that answer. */
 describe('the union invoice basis', () => {
+  // The page takes the past 90 days, and these weeks are fixed: without a date of
+  // their own the first of them failed every pull request from December 30, 2026.
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-16T18:00:00Z'));
+  });
+
   const unionLive = {
     ...live,
     range: { start: '2026-11-02', end: '2026-11-08', days: 7 },

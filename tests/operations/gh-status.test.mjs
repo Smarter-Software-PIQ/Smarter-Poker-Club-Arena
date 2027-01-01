@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import {
   classifyAndSortRedChecks,
   describe as describePr,
+  readFailures,
   readRollup,
   run,
+  sharedFailures,
   store,
 } from '../../scripts/gh-status.mjs';
 
@@ -128,4 +130,84 @@ test('run --failing prints root-cause FAILED job on line 1 before CANCELLED casc
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('one test failing on three pull requests is named as shared, to its authors and to everybody', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gh-status-shared-'));
+  try {
+    const nodes = [1, 2, 3, 4].map((n) => ({
+      ...makeNode(n, n === 4 ? { SUCCESS: 9 } : { FAILURE: 2, SUCCESS: 7 }),
+      headRefOid: String(n).repeat(40),
+    }));
+    const asked = [];
+    const clock = 'tests/components/club-data-rake-refresh.test.tsx';
+    const api = {
+      openPrs: async () => ({
+        rateLimit: { cost: 1, remaining: 4000 },
+        repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes } },
+      }),
+      lastRun: async () => null,
+      live: async () => 'f'.repeat(40),
+      failedTests: (sha) => {
+        asked.push(sha[0]);
+        const tests = ['.github', clock, sha[0] === '1' ? 'tests/only-mine.test.ts' : '.github'];
+        return { at: Date.parse('2026-12-27T00:10:00Z'), tests };
+      },
+    };
+    let time = Date.parse('2026-12-27T00:30:00Z');
+    const say = [];
+    const ask = (argv) =>
+      run(argv, { cache: store(dir), api, now: () => time, say: (line) => say.push(line) });
+    assert.equal(await ask([]), 0);
+    assert.match(say.join('\n'), /SHARED FAILURE: tests\/components\/club-data-rake-refresh\.test\.tsx failed on 3 pull requests \(#1, #2, #3\)/);
+    say.length = 0;
+    assert.equal(await ask(['pr', '1']), 1);
+    assert.equal(say.filter((line) => line.includes('SHARED FAILURE')).length, 1);
+    assert.doesNotMatch(say.join('\n'), /only-mine/);
+    say.length = 0;
+    assert.equal(await ask(['pr', '4']), 0);
+    assert.doesNotMatch(say.join('\n'), /SHARED FAILURE/);
+    // The next refresh reads no head again.
+    time += 200_000;
+    await ask([]);
+    assert.deepEqual(asked.sort(), ['1', '2', '3']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('two pull requests, an old failure or a check with no test are not a shared failure', () => {
+  const now = () => 10 * 3_600_000;
+  const at = now() - 1000;
+  const seen = (pr, tests, when = at) => ({ pr, at: when, tests });
+  assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(2, ['t']) }, now), []);
+  assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(1, ['t']), c: seen(1, ['t']) }, now), []);
+  assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(2, ['t']), c: seen(3, ['t'], 0) }, now), []);
+  const touched = new Date(now() - 5000).toISOString();
+  const prs = { 7: { number: 7, failed: 1, head: 'x', updated: touched } };
+  const read = { failedTests: () => ({ at, tests: ['.github', undefined] }) };
+  assert.deepEqual(readFailures(prs, {}, read, now).x, { pr: 7, at, tests: [] });
+  // A failure keeps its own time, and a pull request left alone since is not read.
+  const stale = { 8: { ...prs[7], number: 8, head: 'y', updated: new Date(0).toISOString() } };
+  assert.deepEqual(readFailures(stale, {}, read, now), {});
+  // One that cannot be read is left for the next refresh.
+  const broken = { failedTests: () => { throw new Error('rate limited'); } };
+  assert.deepEqual(readFailures(prs, {}, broken, now), {});
+});
+
+test('classifyAndSortRedChecks hides superseded cancelled Laws jobs once the Laws verdict is SUCCESS', () => {
+  const nodes = [
+    { name: 'Say the laws check has started', conclusion: 'CANCELLED', completedAt: '2026-12-27T08:00:01Z', detailsUrl: 'u1' },
+    { name: 'Run the laws on the merge', conclusion: 'CANCELLED', completedAt: '2026-12-27T08:00:02Z', detailsUrl: 'u2' },
+    { name: 'Post the laws verdict', conclusion: 'CANCELLED', completedAt: '2026-12-27T08:00:03Z', detailsUrl: 'u3' },
+    { context: 'Migration merge window', state: 'FAILURE', targetUrl: 'u-win' },
+    { context: 'Laws pass on the merge with current main', state: 'SUCCESS', targetUrl: 'u-ok' },
+  ];
+  assert.deepEqual(
+    classifyAndSortRedChecks(nodes).map((c) => [c.kind, c.name]),
+    [['FAILED', 'Migration merge window']]
+  );
+  // Without a passing Laws verdict, those cancelled jobs remain visible.
+  const withoutSuccess = nodes.slice(0, -1);
+  assert.equal(classifyAndSortRedChecks(withoutSuccess).length, 4);
 });

@@ -375,7 +375,15 @@ describe('agents reclaim from their own wallets at any time', () => {
       fx.rpc.mockImplementation(async (name, args) =>
         name === 'fn_cashier_recipient_wallet_balances'
           ? {
-              data: [{ user_id: USER, player_wallet: 250, agent_wallet: 500, promo_wallet: 20 }],
+              data: [
+                {
+                  user_id: USER,
+                  player_wallet: 250,
+                  agent_transferable: 225.13,
+                  agent_wallet: 500,
+                  promo_wallet: 20,
+                },
+              ],
               error: null,
             }
           : name === 'fn_agent_wallet_reversible'
@@ -388,13 +396,22 @@ describe('agents reclaim from their own wallets at any time', () => {
       await waitFor(() =>
         expect(screen.getByRole('region', { name: 'Selected Player' })).toHaveTextContent('250.00')
       );
+      expect(screen.getByText(/225.13 chips can be moved/)).toBeVisible();
+      fireEvent.change(screen.getByLabelText('Chips To Claim Back'), {
+        target: { value: '225.14' },
+      });
+      expect(
+        screen.getByText(/24.87 are promo chips that can't be moved to another wallet/)
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Claim Chips', exact: true })).toBeDisabled();
       const returns = screen.getByRole('combobox', { name: 'Claim Into' });
       expect(returns).toHaveValue('agent_wallet');
       expect(within(returns).getByRole('option', { name: 'My Promo Wallet' })).toBeTruthy();
       expect(within(returns).queryByRole('option', { name: 'My Player Wallet' })).toBeNull();
       fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '50' } });
+      // One tap (Dan 2026-12-31): the claim is sent without a second question.
       fireEvent.click(screen.getByRole('button', { name: 'Claim Chips', exact: true }));
-      fireEvent.click(screen.getByRole('button', { name: 'Yes, Claim It', exact: true }));
+      expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
       await waitFor(() =>
         expect(fx.rpc).toHaveBeenCalledWith(
           'fn_club_wallet_claim_back',
@@ -439,11 +456,11 @@ it.each(
   fireEvent.change(input, { target: { value: amount } });
   const submit = screen.getByRole('button', { name: 'Claim Chips', exact: true });
   expect(submit).toBeEnabled();
+  // One tap (Dan 2026-12-31): no confirm box, no "Yes, Claim It".
   fireEvent.click(submit);
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    `Claim ${amount} Chips From My Account Into My Agent Wallet?`
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Yes, Claim It', exact: true }));
+  expect(screen.queryByText(/Chips From My Account Into My Agent Wallet\?/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Yes, Claim It' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Go Back' })).toBeNull();
   await waitFor(() =>
     expect(fx.rpc).toHaveBeenCalledWith(
       'fn_club_wallet_claim_back',
@@ -513,9 +530,9 @@ describe('D-04: the holder figure follows the wallet after a claim', () => {
 
     fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '500' } });
     await settle();
+    // One tap (Dan 2026-12-31): Confirm sends the claim.
     fireEvent.click(screen.getByText('Confirm', { selector: '.sc-plate__text' }));
-    await settle();
-    fireEvent.click(screen.getByText('Yes, Claim It', { selector: '.sc-plate__text' }));
+    expect(screen.queryByText('Yes, Claim It')).toBeNull();
     await waitFor(() => expect(claimed).toBe(true));
     await waitFor(() =>
       expect(

@@ -84,6 +84,8 @@
   /* An EDGE, not an outline. The cyan hairline read as a border drawn on a
      web page; gunmetal reads as the milled rim of a panel. */
   border: 2px solid var(--realism-gunmetal, #27313c);
+  border-radius: 9px;
+  background-clip: padding-box;
   border-image: url('../lobby/console-art/chrome-readout.webp') 21 / 5px stretch;
   /* The three light effects, plus the club's own accent as the glow beneath.
      Composed here rather than inline so the material cannot be overwritten by
@@ -147,11 +149,12 @@
   content: '';
   position: absolute;
   inset: 0 0 auto;
-  height: 52%;
+  height: 46%;
+  border-radius: inherit;
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.3) 0%,
+    rgba(255, 255, 255, 0.13) 0%,
     rgba(255, 255, 255, 0.06) 60%,
     rgba(255, 255, 255, 0) 100%
   );
@@ -165,30 +168,47 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 1px solid #9bb6c8;
-  color: #e2f5ff;
-  background: radial-gradient(circle at 35% 25%, #39566e, #091929 65%);
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  color: #f5fcff;
+  background:
+    radial-gradient(circle at 50% 85%, #127ce0, #04275c 52%, #010915 86%) padding-box,
+    conic-gradient(from 30deg, #ffffff, #577393, #ccefff, #405c7a, #eefbff, #799ec1, #fff)
+      border-box;
   box-shadow:
-    inset 0 1px 1px #c4e8ff77,
-    0 1px 3px #02091199;
+    inset 0 1px 2px #000,
+    0 0 5px #4cbcff99,
+    0 2px 3px #000;
 }
 .mtt-ticker__dial {
   position: relative;
-  width: 13px;
-  height: 13px;
-  box-sizing: border-box;
-  border: 1.5px solid currentColor;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
+  background:
+    radial-gradient(circle, white 9%, transparent 12%),
+    radial-gradient(circle, transparent 54%, #032048 56% 58%, transparent 61%),
+    repeating-conic-gradient(from -4deg, #b9edff 0deg 8deg, transparent 8deg 30deg);
 }
 .mtt-ticker__dial::before {
   content: '';
   position: absolute;
-  left: 5px;
-  top: 2px;
-  width: 3px;
-  height: 4px;
+  inset: 11% 12%;
+  border-radius: 50%;
+  background: linear-gradient(#2972b7, #031b47 52%, #0461b5);
+}
+.mtt-ticker__dial::after {
+  content: '';
+  position: absolute;
+  left: 45%;
+  bottom: 45%;
+  width: 20%;
+  height: 27%;
   border-left: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
+  transform: rotate(30deg);
+  transform-origin: bottom left;
+  filter: drop-shadow(0 0 1px #7cdaff);
 }
 .mtt-ticker__flag {
   position: relative;
@@ -197,11 +217,11 @@
   align-items: center;
   gap: 7px;
   margin: 3px 0 3px 3px;
-  border-radius: 4px;
-  padding: 0 12px 0 5px;
-  font-size: 0.66rem;
+  border-radius: 6px;
+  padding: 0 10px 0 4px;
+  font-size: 0.76rem;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.08em;
   background: var(--ticker-flag-bg, linear-gradient(180deg, #00d4ff 0%, #0aa6cc 100%));
   color: var(--ticker-flag-ink, #04121f);
   white-space: nowrap;
@@ -213,13 +233,11 @@
     system-ui,
     sans-serif
   );
-  /* Seated in the rail rather than laid on it: a lit top edge, a cavity under
-     it, and a gunmetal rim on the side that meets the message. */
-  border-right: 1px solid var(--realism-gunmetal, #27313c);
+  border: 1px solid #79baff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.32),
-    1px 0 0 rgba(0, 0, 0, 0.5);
+    inset 0 1px 2px #bdedff99,
+    inset 0 -2px 4px #00163980,
+    0 2px 4px #0009;
 }
 
 /* ── THE SCROLLING REGION ──────────────────────────────────────────────────
@@ -379,18 +397,22 @@
 
 .mtt-ticker__field-sep {
   color: var(--realism-muted, #7f8c9b);
-  padding: 0 2px;
+  padding: 0 3px;
 }
 
 /* The digits, and only the digits, carry the urgency. */
 .mtt-ticker__clock {
   display: inline-block;
   vertical-align: baseline;
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid #456782;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid #679dd0;
   color: #d3efff;
-  background: linear-gradient(180deg, #233b50, #081727);
+  background: linear-gradient(#020813, #06244a);
+  box-shadow:
+    inset 0 2px 3px #000,
+    0 1px 0 #beefff66;
+  text-shadow: 0 0 5px #239fff;
   font-variant-numeric: tabular-nums;
 }
 .mtt-ticker__clock--urgent {
@@ -413,15 +435,20 @@
   align-items: center;
   margin-inline: 4px;
   padding: 4px 14px;
-  min-height: 22px;
   box-sizing: border-box;
   font: 750 0.75rem/1 var(--realism-font-label, 'Roboto Condensed', system-ui, sans-serif);
   letter-spacing: 0.07em;
   white-space: nowrap;
   color: #f2f8ff;
-  background: linear-gradient(180deg, #267de1 0%, #1256ac 30%, #082c5e 77%, #114885);
-  border: 3px solid transparent;
-  border-image: url('../lobby/console-art/chrome-active.webp') 14 / 4px stretch;
+  border: 1px solid #72baff;
+  border-radius: 7px;
+  min-height: 30px;
+  background: linear-gradient(#1456d4, #042eaa 48%, #001361);
+  box-shadow:
+    inset 0 1px 2px #a8e2ff,
+    inset 0 -1px 3px #075aff,
+    0 2px 5px #000;
+  text-shadow: 0 1px 2px #00153b;
   pointer-events: none;
 }
 
@@ -431,13 +458,13 @@
   border: none;
   margin: 3px 3px 3px 0;
   border-radius: 4px;
-  background: linear-gradient(160deg, #32495e, #101d2a 55%, #07121c);
+  background: linear-gradient(#163653, #06152a);
   color: var(--realism-chrome-hot, #e6edf3);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
   /* A left rim so the control reads as its own cell in the strip. */
-  border-left: 1px solid rgba(0, 0, 0, 0.45);
+  border-left: 1px solid #658cb3;
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.05);
 }
 .mtt-ticker__close:active {
@@ -536,6 +563,7 @@
   .mtt-ticker--leaving {
     animation: none;
   }
+  .mtt-ticker[data-static='true'] .mtt-ticker__scroll,
   .mtt-ticker__scroll {
     animation: none;
     /* The scroller is `inline-flex` and sized by its content, so without these
@@ -592,7 +620,7 @@
   /* On a phone the whole strip is the tap target and 375px of width is worth
      more than a label. */
   .mtt-ticker__cta {
-    min-height: 20px;
+    min-height: 24px;
     padding: 1px 6px;
     margin-inline: 2px;
     font-size: 0.64rem;
@@ -603,6 +631,7 @@
   }
   .mtt-ticker__flag {
     gap: 4px;
+    font-size: 0.68rem;
   }
 }
 
@@ -617,7 +646,7 @@
 
 @media (max-width: 420px) {
   .mtt-ticker__flag {
-    font-size: 0.58rem;
+    font-size: 0.65rem;
     padding: 0 5px;
     letter-spacing: 0.12em;
   }

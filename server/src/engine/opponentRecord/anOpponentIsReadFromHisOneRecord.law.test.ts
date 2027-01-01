@@ -43,9 +43,10 @@ describe('LAW: an opponent is read from his one record, keyed by the player alon
   });
   it('no record key or read is filed by table, seat, shard, worker or decision fence', () => {
     for (const [name, text] of DECISION_PATH) expect(CONTEXT_KEY.test(text), name).toBe(false);
-    // the store's record cache key is the player, his families' watermarks and the decision context only
+    // the store's one record cache is keyed by the player and the decision context only; the families' watermarks are
+    // compared with the held record's own, so an older record is replaced instead of kept beside the new one
     const k =
-      /const k = `rec\|\$\{u\}\|\$\{marks\}\|\$\{ctx\.family\}\|\$\{ctx\.mode\}\|\$\{ctx\.size\}\|\$\{ctx\.speed\}\|\$\{constants\.version\}`;/;
+      /const partKey =\s*`\$\{u\}\|\$\{ctx\.family\}\|\$\{ctx\.mode\}\|\$\{ctx\.size\}\|\$\{ctx\.speed\}`;/;
     expect(k.test(store)).toBe(true);
   });
   it('MUTATION: the scanner flags an awaited read and a table-keyed record in the real source', () => {

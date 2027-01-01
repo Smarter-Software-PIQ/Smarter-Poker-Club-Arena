@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 // the promo workflow only ran on migrations named after promo. This law keeps
 // the workflow required-shaped (reports on every pull request, any migration
 // is relevant) and keeps every promo native proof actually invoked by it.
-const path = '.github/workflows/promo-play-through.yml';
+const path = '.github/workflows/ci.yml';
 const text = readFileSync(path, 'utf8');
 const workflow = parse(text);
 const job = workflow.jobs['promo-play-through'];

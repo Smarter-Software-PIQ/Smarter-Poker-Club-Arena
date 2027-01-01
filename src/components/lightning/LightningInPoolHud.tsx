@@ -11,6 +11,7 @@
  * pace, other-pool offer or pool alert prompt is ever shown to a player.
  * tests/lightning/lightning-pools-are-never-shown-to-players.law.test.tsx
  */
+import { cutFixed } from '../../utils/format';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import {
@@ -150,9 +151,9 @@ export function LightningInPoolHud({
                   <span>
                     {h.net !== null && h.net !== undefined
                       ? h.net > 0
-                        ? `+${h.net.toFixed(2)} Chips`
+                        ? `+${cutFixed(h.net, 2)} Chips`
                         : h.net < 0
-                          ? `${h.net.toFixed(2)} Chips`
+                          ? `${cutFixed(h.net, 2)} Chips`
                           : '0.00 Chips'
                       : 'Settled'}
                   </span>

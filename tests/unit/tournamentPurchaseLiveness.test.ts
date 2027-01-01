@@ -323,3 +323,261 @@ describe('idempotency and refusal-stop contract across all tournament money RPCs
     expect(rpc.mock.calls[1][1]).toEqual(rpc.mock.calls[0][1]);
   });
 });
+
+describe('promo-funded tournament refusals', () => {
+  const message =
+    'Promo Chips Can Enter Events Up To 50 Chips Until Their Fees Are Paid. Your Own Chips Do Not Cover This Entry.';
+  it.each(['addon', 'rebuy', 'reentry', 'registration'])(
+    'distinguishes a refused %s from a lost reply',
+    async (kind) => {
+      const id = 'capped-' + kind;
+      vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+        ...(tournament(kind, id) as object),
+        club_id: 'club-1',
+        status: 'REGISTERING',
+        buy_in_amount: 100,
+        buy_in_fee: 0,
+        addon_cost: 100,
+        rebuy_cost: 100,
+      } as never);
+      rpc.mockResolvedValue({
+        data: null,
+        error: { code: 'P0001', hint: 'promo_only_entry_cap', message },
+      });
+      await expect(
+        kind === 'registration'
+          ? tournamentService.registerPlayer(id, 'player', 'Hero')
+          : call(kind, id)
+      ).rejects.toMatchObject({
+        name: 'TournamentPromoRefusal',
+        message: expect.stringContaining('No Chips Were Charged'),
+      });
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
+      expect(reportError).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringMatching(/unconfirmed/),
+        expect.anything()
+      );
+      if (kind !== 'registration') {
+        expect(localStorage.length).toBe(0);
+        expect(sessionStorage.length).toBe(0);
+      }
+    }
+  );
+  it('does not describe a finalized add-on as still to come after the clock is cleared', async () => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      add_on_available: true,
+      prize_pool_finalized: true,
+      status: 'RUNNING',
+    } as never);
+    expect(await tournamentService.canAddOn('closed')).toEqual({
+      allowed: false,
+      reason: 'Add-On Period Has Ended',
+    });
+  });
+});
+
+describe('an add-on the database refuses says why (2026-12-27)', () => {
+  const offer = (id: string) =>
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      ...(tournament('addon', id) as object),
+      addon_cost: 100,
+    } as never);
+  const refused = (message: string, code = 'P0001') => ({ data: null, error: { code, message } });
+
+  it.each([
+    ['Insufficient club chips: need 1100.00, have 25.50', /Costs 1,100 Chips And You Have 25\.5\./],
+    ['Add-on already taken', /^You Already Have The Add-On/],
+    ['No Live Seat For This addon - Aborting So No Charge Is Made', /^You Need A Seat/],
+    ['Add-on requires exactly one locked live tournament seat', /^You Need A Seat/],
+    ['Add-On Period Is Closed Or The Prize Pool Is Already Finalized', /Period Has Ended/],
+  ])('%s', async (raw, shown) => {
+    offer('plain-refusal');
+    rpc.mockResolvedValue(refused(raw));
+    await expect(call('addon', 'plain-refusal')).rejects.toMatchObject({
+      name: 'TournamentPromoRefusal',
+      message: expect.stringMatching(shown),
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
+    // Nothing is left to retry: the next tap asks at the current price.
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+  });
+
+  it.each([
+    ['55P03', 'TOURNAMENT_PURCHASE_PLAYER_BUSY: retry this same purchase request'],
+    ['57014', 'canceling statement due to statement timeout'],
+    ['P0404', 'atomic add-on seat/roster proof is not exact'],
+  ])('%s proves nothing and stays unconfirmed', async (code, raw) => {
+    offer('no-proof');
+    rpc.mockResolvedValue(refused(raw, code));
+    await expect(call('addon', 'no-proof')).rejects.not.toMatchObject({
+      name: 'TournamentPromoRefusal',
+    });
+    expect(localStorage.length).toBe(1);
+  });
+
+  it('still counts a person who asked in time and was told the period had closed', async () => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      ...(tournament('addon', 'late-line') as object),
+      addon_period_ends_at: new Date(Date.now() + 5_000).toISOString(),
+    } as never);
+    rpc.mockResolvedValue(
+      refused('Add-On Period Is Closed Or The Prize Pool Is Already Finalized')
+    );
+    await expect(call('addon', 'late-line')).rejects.toThrow(/Period Has Ended/);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      'TournamentService.Addon_RPC_outcome_unconfirmed',
+      expect.objectContaining({ code: 'ADDON_NOT_SERVED' })
+    );
+  });
+
+  it('never says "No Chips Were Charged" while an earlier request is unanswered', async () => {
+    offer('unanswered');
+    rpc
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockResolvedValue(refused('Insufficient club chips: need 100, have 0'));
+    // The same tap asks again, then the player taps again: the first may still commit.
+    for (let tap = 0; tap < 2; tap++) {
+      await expect(call('addon', 'unanswered')).rejects.not.toMatchObject({
+        name: 'TournamentPromoRefusal',
+      });
+      expect(localStorage.length).toBe(1);
+    }
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('a rebuy or re-entry the database refuses says why (2026-12-27)', () => {
+  const refused = (message: string, code = '55000') => ({ data: null, error: { code, message } });
+  const offer = (kind: string, id: string) =>
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue(tournament(kind, id));
+
+  it.each([
+    ['Rebuy or re-entry decision window has closed', /^Your Time To Buy Back In Has Run Out/],
+    ['Rebuy period is closed: late_registration_closed', /No Longer Taking Rebuys/],
+    ['Tournament is not accepting rebuys or re-entries', /No Longer Taking Rebuys/],
+    ['Rebuy limit reached (5 of 5)', /^You Have Used Every Rebuy/],
+    ['Re-entry limit reached (2 of 2)', /^You Have Used Every Rebuy/],
+    ['Rebuys are not offered in this tournament', /Does Not Offer Rebuys/],
+    ['Stack too high for a rebuy', /After Your Chips Are Gone/],
+    ['Only the exact unpaid zero-stack entry may rebuy', /After Your Chips Are Gone/],
+    [
+      'Finishing Place Already Paid - A Rebuy Cannot Resurrect A Settled Result',
+      /Already Been Paid/,
+    ],
+    [
+      'Insufficient club chips: need 35, have 6.18',
+      /^This Buy-Back Costs 35 Chips And You Have 6\.18/,
+    ],
+  ])('%s', async (raw, shown) => {
+    for (const kind of ['rebuy', 'reentry']) {
+      rpc.mockReset();
+      offer(kind, 'plain-' + kind);
+      rpc.mockResolvedValue(refused(raw));
+      await expect(call(kind, 'plain-' + kind)).rejects.toMatchObject({
+        name: 'TournamentPromoRefusal',
+        message: expect.stringMatching(shown),
+      });
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(localStorage.length + sessionStorage.length).toBe(0);
+    }
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'TOURNAMENT_PURCHASE_PLAYER_BUSY: retry this same purchase request',
+    'Bounty Settlement Pending - Rebuy Or Re-Entry Cannot Replace This Entry Generation Yet',
+    'exact knockout generation did not close with its purchase',
+  ])('%s proves nothing and stays unconfirmed', async (raw) => {
+    offer('rebuy', 'no-proof');
+    rpc.mockResolvedValue(refused(raw));
+    await expect(call('rebuy', 'no-proof')).rejects.not.toMatchObject({
+      name: 'TournamentPromoRefusal',
+    });
+    expect(localStorage.length).toBe(1);
+    expect(reportError).toHaveBeenCalled();
+  });
+
+  it('never says "No Chips Were Charged" while an earlier request is unanswered', async () => {
+    offer('rebuy', 'unanswered-rebuy');
+    rpc
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockResolvedValue(refused('Rebuy or re-entry decision window has closed'));
+    for (let tap = 0; tap < 2; tap++)
+      await expect(call('rebuy', 'unanswered-rebuy')).rejects.not.toMatchObject({
+        name: 'TournamentPromoRefusal',
+      });
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+});
+
+/* The words are matched against sentences that live in SQL. If somebody rewords
+   one there, the player is back to "Not Confirmed" and nothing else notices. */
+describe('every refusal a player can meet is still worded the way the page reads it', () => {
+  it('finds each one in the newest definition of the purchase functions', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tournamentPurchaseRefusal } =
+      await import('../../src/services/TournamentPurchaseIntent');
+    const folder = join(__dirname, '../../supabase/migrations');
+    const files = readdirSync(folder)
+      .filter((file) => file.endsWith('.sql'))
+      .sort()
+      .reverse();
+    const newest = (name: string) => {
+      const start = new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\s*\\(`, 'i');
+      for (const file of files) {
+        const sql = readFileSync(join(folder, file), 'utf8');
+        const at = sql.search(start);
+        if (at >= 0) return sql.slice(at);
+      }
+      throw new Error(`no definition of ${name}`);
+    };
+    const sql =
+      newest('process_tournament_rebuy') +
+      newest('fn_ca_process_tournament_chip_purchase_money_v1');
+    const raised = [...sql.matchAll(/RAISE EXCEPTION\s+'((?:[^']|'')*)'/g)].map((match) =>
+      match[1].replace(/''/g, "'")
+    );
+    const spoken = (kind: 'rebuy' | 'addon', said: string) => {
+      const line = raised.find((text) => text.startsWith(said));
+      expect(line, `the database no longer says "${said}"`).toBeDefined();
+      let n = 0;
+      const filled = line!
+        .replace('No Live Seat For This %', `No Live Seat For This ${kind}`)
+        .replace(/%/g, () => String(++n));
+      expect(
+        tournamentPurchaseRefusal({ code: '55000', message: filled }, kind),
+        said
+      ).not.toBeNull();
+    };
+    for (const said of [
+      'Add-on already taken',
+      'Add-On Period Is Closed',
+      'Only one live positive tournament entry',
+      'Add-on requires exactly one locked live',
+      'No Live Seat For This',
+      'Add-ons are not offered',
+      'Insufficient club chips',
+    ])
+      spoken('addon', said);
+    for (const said of [
+      'Rebuy or re-entry decision window has closed',
+      'Rebuy period is closed',
+      'Tournament is not accepting rebuys',
+      'Rebuy limit reached',
+      'Re-entry limit reached',
+      'Rebuys are not offered',
+      'Re-entries are not offered',
+      'Stack too high for a rebuy',
+      'Only the exact unpaid zero-stack entry',
+      'Finishing Place Already Paid',
+      'Bubble Protection Already Paid',
+      'Insufficient club chips',
+    ])
+      spoken('rebuy', said);
+  });
+});

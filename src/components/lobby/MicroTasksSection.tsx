@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EarnFeedState } from '../../lib/earnDiamondsFeed';
 import MicroTasksMenu, { type MicroTasksMenuProps } from './MicroTasksMenu';
+import MicroTasksConsent from './MicroTasksConsent';
 import { HowItWorks } from './MicroTasksGuide';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -49,7 +50,10 @@ export default function MicroTasksSection({
   }, [pending]);
   const [howOpen, setHowOpen] = useState(false);
   const listed =
-    feed.offers.length > 0 || feed.inProgressOffers.length > 0 || feed.completedOffers.length > 0;
+    feed.offers.length > 0 ||
+    feed.inProgressOffers.length > 0 ||
+    feed.completedOffers.length > 0 ||
+    (feed.holds?.length ?? 0) > 0;
   const read = feed.status === 'ready' || feed.status === 'empty';
   const unread =
     feed.status === 'error'
@@ -87,14 +91,36 @@ export default function MicroTasksSection({
               {feed.streak.activeToday && (
                 <span className="micro-tasks-streak-pill__today">Active</span>
               )}
+              {(feed.streak.nextDailyDiamonds ?? 0) > 0 && (
+                <small>
+                  +{(feed.streak.nextDailyDiamonds ?? 0).toLocaleString('en-US')} Diamonds Each
+                  Further Day
+                </small>
+              )}
+              {(feed.streak.nextBonusDiamonds ?? 0) > 0 &&
+                (feed.streak.nextMilestoneDays ?? 0) > 0 && (
+                  <small>
+                    +{(feed.streak.nextBonusDiamonds ?? 0).toLocaleString('en-US')} Diamonds At{' '}
+                    {feed.streak.nextMilestoneDays} Days
+                  </small>
+                )}
             </span>
           )}
         </h2>
-        <button type="button" aria-expanded={howOpen} onClick={() => setHowOpen(!howOpen)}>
-          How It Works
+        <button
+          type="button"
+          style={{ minWidth: 44 }}
+          aria-label="How It Works And Survey Settings"
+          aria-expanded={howOpen}
+          onClick={() => setHowOpen(!howOpen)}
+        >
+          ?
         </button>
       </div>
       {howOpen && <HowItWorks />}
+      {howOpen && feed.status !== 'signed_out' && feed.status !== 'loading' && (
+        <MicroTasksConsent />
+      )}
       {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
       {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
       {unread && (

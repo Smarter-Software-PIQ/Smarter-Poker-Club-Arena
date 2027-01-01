@@ -68,8 +68,9 @@ export const formatStackChips = (n: number | null | undefined): string => {
   const v = Number(n ?? 0);
   if (!Number.isFinite(v)) return '0';
   const abs = Math.abs(v);
-  if (abs < PENNY_PRECISION_BELOW) return `${v < 0 ? '-' : ''}${abs.toFixed(2)}`;
-  return formatTableChips(Math.round(v));
+  if (abs < PENNY_PRECISION_BELOW) return cutFixed(v, 2);
+  // Whole chips from 100 up: the sub-chip remainder is CUT, never rounded up.
+  return formatTableChips(Math.trunc(faithful(v)));
 };
 
 /**
@@ -81,7 +82,7 @@ export const formatStackChips = (n: number | null | undefined): string => {
  *   - 100 BB and deeper: whole, grouped ("1,250 BB");
  *   - a whole number of big blinds: no decimal ("50 BB");
  *   - otherwise one decimal ("37.5 BB"), never a third digit of noise.
- *   - chips too few to round to a tenth: "<0.1 BB". A live stack or a posted
+ *   - chips too few to make a tenth: "<0.1 BB". A live stack or a posted
  *     ante never reads "0 BB", which is what a busted player's reads.
  * Returns null when there is no big blind to divide by, so the caller prints
  * the chip figure instead of a "0 BB" that is not true.
@@ -93,10 +94,26 @@ export const formatBigBlinds = (
   const bb = Number(bigBlind);
   if (!Number.isFinite(bb) || bb <= 0) return null;
   const n = Number(amount || 0) / bb;
-  if (Math.abs(n) >= 100) return `${Math.round(n).toLocaleString('en-US')} BB`;
-  const tenths = Math.round(n * 10) / 10;
+  if (Math.abs(n) >= 100)
+    return `${cutNumberFormat('en-US', { maximumFractionDigits: 0 }).format(n)} BB`;
+  const tenths = cutTo(n, 1);
   if (tenths === 0 && n !== 0) return `${n < 0 ? '-' : ''}<0.1 BB`;
-  return Number.isInteger(tenths) ? `${tenths} BB` : `${tenths.toFixed(1)} BB`;
+  return Number.isInteger(tenths) ? `${tenths} BB` : `${cutFixed(tenths, 1)} BB`;
+};
+
+/**
+ * A wager being SIZED, in big blinds, to the hundredth ("6.25 BB"). The felt's
+ * one decimal is for reading a table; a bet box that says 6.2 while it holds 6.25
+ * is telling the player the wrong bet. Cut, never rounded up, like every figure.
+ * Null without a big blind, so the caller prints chips.
+ */
+export const formatExactBigBlinds = (
+  amount: number,
+  bigBlind: number | null | undefined
+): string | null => {
+  const bb = Number(bigBlind);
+  if (!Number.isFinite(bb) || bb <= 0) return null;
+  return `${cutNumberFormat('en-US', { maximumFractionDigits: 2 }).format(amount / bb)} BB`;
 };
 
 export const formatTableChips = (n: number | null | undefined): string => {
@@ -105,8 +122,8 @@ export const formatTableChips = (n: number | null | undefined): string => {
   if (v === 0) return '0';
   const sign = v < 0 ? '-' : '';
   const abs = Math.abs(v);
-  if (abs < 1) return `${sign}${abs.toFixed(2)}`;
-  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  if (abs < 1) return cutFixed(v, 2) === '0.00' ? '0.00' : `${sign}${cutFixed(abs, 2)}`;
+  return `${sign}${cutNumberFormat('en-US', { maximumFractionDigits: 2 }).format(abs)}`;
 };
 
 /**
@@ -138,7 +155,15 @@ export const formatTableChips = (n: number | null | undefined): string => {
  * by inspection: a unit of 1 takes the first branch and nothing else in this
  * function runs.
  *
- * @example formatPrizeAtUnit(17.5,  1)   -> "17.50"   (chips keep their cents)
+ * OWNER DIRECTION (2026-12-27): Chip payouts ALWAYS display two decimal
+ * places (`830.30`, `111.90`, `94.00`, `0.00`) so trailing zeros are never
+ * dropped and every row in a payout ladder aligns to the cent. Diamond prizes
+ * (`unit > 1`) remain whole indivisible integers with no decimal point.
+ *
+ * @example formatPrizeAtUnit(830.3, 1)   -> "830.30"
+ * @example formatPrizeAtUnit(111.9, 1)   -> "111.90"
+ * @example formatPrizeAtUnit(94,    1)   -> "94.00"
+ * @example formatPrizeAtUnit(17.5,  1)   -> "17.50"
  * @example formatPrizeAtUnit(0.5,   1)   -> "0.50"
  * @example formatPrizeAtUnit(17,    100) -> "17"      (whole Diamonds)
  * @example formatPrizeAtUnit(1250,  100) -> "1,250"
@@ -146,8 +171,16 @@ export const formatTableChips = (n: number | null | undefined): string => {
  */
 export const formatPrizeAtUnit = (amount: number | null | undefined, unitCents: number): string => {
   const unit = Number.isSafeInteger(unitCents) && unitCents >= 1 ? unitCents : 1;
-  if (unit === 1) return formatTableChips(amount);
   const v = Number(amount ?? 0);
+  if (unit === 1) {
+    if (!Number.isFinite(v)) return '0.00';
+    const c = Math.round(Math.abs(v) * 100 + 1e-7);
+    const sign = v < 0 && c > 0 ? '-' : '';
+    return `${sign}${(c / 100).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
   if (!Number.isFinite(v)) return '0';
   const whole = Math.round(v);
   if (whole === 0) return '0';
@@ -167,17 +200,16 @@ export const formatPrizeAtUnit = (amount: number | null | undefined, unitCents: 
  * the smallest chip a chest can hold. So the chest half of the estate needs
  * the same rule expressed over cents, and it must be ONE rule rather than a
  * second reading of it: this is `formatPrizeAtUnit` with the `/ 100` moved
- * inside, and the chip path is `MysteryBountyService.formatCents`' old body
- * character for character.
+ * inside.
  *
  * At a Diamond unit a chest is a whole number of Diamonds by construction -
  * `mysteryPoolCents` floors the pool to the unit and the seed sites draw tiers
  * on that grid - so this only chooses how to SAY the number, exactly as
  * `formatPrizeAtUnit` does. It is not a second rounding.
  *
- * @example formatPrizeCentsAtUnit(500000, 1)   -> "5,000"   (whole chips)
- * @example formatPrizeCentsAtUnit(750,    1)   -> "7.50"    (a chest with cents)
- * @example formatPrizeCentsAtUnit(500000, 100) -> "5,000"   (whole Diamonds)
+ * @example formatPrizeCentsAtUnit(500000, 1)   -> "5,000.00" (chip payouts always show 2 decimals)
+ * @example formatPrizeCentsAtUnit(750,    1)   -> "7.50"     (a chest with cents)
+ * @example formatPrizeCentsAtUnit(500000, 100) -> "5,000"    (whole Diamonds)
  * @example formatPrizeCentsAtUnit(0,      100) -> "0"
  */
 export const formatPrizeCentsAtUnit = (
@@ -188,12 +220,11 @@ export const formatPrizeCentsAtUnit = (
   const raw = Number(cents ?? 0);
   const c = Math.round(Number.isFinite(raw) ? raw : 0);
   if (unit === 1) {
-    const rem = Math.abs(c % 100);
-    if (rem === 0) return Math.trunc(c / 100).toLocaleString('en-US');
-    return (c / 100).toLocaleString('en-US', {
+    const sign = c < 0 ? '-' : '';
+    return `${sign}${(Math.abs(c) / 100).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    });
+    })}`;
   }
   return formatPrizeAtUnit(c / 100, unit);
 };
@@ -365,7 +396,7 @@ export const formatDateTime = (ts: string | null | undefined): string => {
  * @example pct(0.253) → "25.3%"
  */
 export const pct = (n: number | null | undefined): string =>
-  `${((Number(n) || 0) * 100).toFixed(1)}%`;
+  `${cutFixed((Number(n) || 0) * 100, 1)}%`;
 
 /* ── Player identity surfaces (added 2026-09-04) ────────────────────────────
    Every stat the profile renders arrives as a raw ratio or float from
@@ -635,6 +666,30 @@ export const feeFigure = (value: FigureInput): string =>
   value == null ? 'Restricted' : chipFigure(value, 2, 'unsigned', '-');
 
 /**
+ * Exact decimal sum of two figures without IEEE-754 float drift or rounding.
+ * Returns undefined when either input is missing or not a valid figure.
+ */
+export function addFigures(a: FigureInput, b: FigureInput): string | undefined {
+  const da = figureDigits(a);
+  const db = figureDigits(b);
+  if (!da || !db) return undefined;
+  const scale = Math.max(da.fraction.length, db.fraction.length);
+  const toScaled = (d: { negative: boolean; whole: string; fraction: string }) => {
+    const raw = BigInt(`${d.whole}${d.fraction.padEnd(scale, '0')}`);
+    return d.negative ? -raw : raw;
+  };
+  const sum = toScaled(da) + toScaled(db);
+  if (sum === 0n) return '0';
+  const sign = sum < 0n ? '-' : '';
+  const abs = (sum < 0n ? -sum : sum).toString();
+  if (scale === 0) return `${sign}${abs}`;
+  const padded = abs.padStart(scale + 1, '0');
+  const whole = padded.slice(0, -scale);
+  const frac = padded.slice(-scale).replace(/0+$/, '');
+  return frac ? `${sign}${whole}.${frac}` : `${sign}${whole}`;
+}
+
+/**
  * PLAYER MANAGEMENT FIGURES: one formatter per kind, on the Players list, the
  * Player Record and Player Statistics alike, so one number never reads two
  * ways between screens. The latest dated ruling for each kind wins:
@@ -668,3 +723,104 @@ export const formatWalletDiamonds = (amount: number | null | undefined): string 
  * carries three places (cut, not rounded).
  */
 export const winLossChips = (n: FigureInput): string => chipFigure(n, 2, 'signed', '0.00', '0.00');
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  A FIXED-PLACE FIGURE IS CUT, NEVER ROUNDED (Dan 2026-11-27, 2026-09-04)
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * `Number#toFixed`, `Math.round(x * 10) / 10` and `Intl.NumberFormat` with a
+ * fraction limit all ROUND: 0.999 printed "1.00", a 25.67% VPIP printed
+ * "25.7%". Dan: "NUMERS AFTER A DECIMAL NEED TO STOP AFTER 2 DIGITS ANY WHERE
+ * AND EVERYWHERE" and "ABSOLUTELY ZERO ROUNDING ANYWHERE EVER". These three
+ * helpers are what an on-screen figure uses instead. Digits are copied and
+ * cut, as displayFraction does, and never more than DISPLAY_PLACES are shown.
+ *
+ * Arithmetic noise is not a digit. 0.29 * 100 is 28.999999999999996 in binary
+ * floating point and a bare cut would print a 29% stat as "28.9%". Each value
+ * is first read at fifteen significant digits (the precision a double carries
+ * faithfully), which turns that noise back into 29 and leaves every real
+ * figure, 0.999 included, exactly as it was. That is the binary representation
+ * being read honestly, not a rounding of the figure at its display places.
+ *
+ * Values sent to the server, CSV exports, geometry and CSS keep `toFixed`:
+ * those are payloads and measurements, not figures a player reads.
+ */
+const faithful = (value: number): number => Number(value.toPrecision(15));
+
+const displayPlaces = (places: number): number =>
+  Math.min(DISPLAY_PLACES, Math.max(0, Math.trunc(Number(places) || 0)));
+
+/**
+ * `value.toFixed(places)` with the extra digits CUT. Same shape (no grouping,
+ * exactly `places` decimals, at most two), never "-0.00".
+ * @example cutFixed(0.999, 2)  -> "0.99"
+ * @example cutFixed(1.005, 2)  -> "1.00"
+ * @example cutFixed(25.67, 1)  -> "25.6"
+ * @example cutFixed(-0.004, 2) -> "0.00"
+ */
+export function cutFixed(value: number, places: number): string {
+  const p = displayPlaces(places);
+  const v = Number(value);
+  const d = Number.isFinite(v) ? figureDigits(faithful(v)) : null;
+  if (!d) return (0).toFixed(p);
+  const fraction = d.fraction.slice(0, p).padEnd(p, '0');
+  const negative = d.negative && /[1-9]/.test(d.whole + fraction);
+  return `${negative ? '-' : ''}${d.whole}${p > 0 ? `.${fraction}` : ''}`;
+}
+
+/**
+ * The number a display shows at `places`, CUT: what `Math.round(x * 10) / 10`
+ * was used for when the result is interpolated as text ("33.3%", "2.5 Min").
+ * @example cutTo(33.36, 1) -> 33.3
+ * @example cutTo(-0.04, 1) -> 0
+ */
+export function cutTo(value: number, places: number): number {
+  const cut = Number(cutFixed(value, places));
+  return Object.is(cut, -0) ? 0 : cut;
+}
+
+type CutNumberFormatOptions = Intl.NumberFormatOptions & { roundingMode?: 'trunc' };
+
+/**
+ * `new Intl.NumberFormat(locales, options)` for a figure on screen: the same
+ * separators, currency and minimum places, at most two decimals, and the
+ * digits past the last place CUT (roundingMode 'trunc', and the value is cut
+ * by its digits first so an engine without roundingMode cuts too). Never
+ * prints "-0".
+ * @example cutNumberFormat('en-US', { maximumFractionDigits: 2 }).format(0.999) -> "0.99"
+ */
+export function cutNumberFormat(
+  locales?: string | string[],
+  options: Intl.NumberFormatOptions = {}
+): { format: (value: number | bigint) => string } {
+  const compact = options.notation === 'compact' || options.notation === 'scientific';
+  const significant =
+    options.maximumSignificantDigits != null || options.minimumSignificantDigits != null;
+  const percent = options.style === 'percent';
+  // Intl's own default places: none for a percent, otherwise capped at two.
+  const max = displayPlaces(options.maximumFractionDigits ?? (percent ? 0 : DISPLAY_PLACES));
+  const min = Math.min(displayPlaces(options.minimumFractionDigits ?? 0), max);
+  const shaped: CutNumberFormatOptions =
+    compact || significant
+      ? { ...options, roundingMode: 'trunc' }
+      : {
+          ...options,
+          minimumFractionDigits: min,
+          maximumFractionDigits: max,
+          roundingMode: 'trunc',
+        };
+  const nf = new Intl.NumberFormat(locales, shaped as Intl.NumberFormatOptions);
+  return {
+    format: (value: number | bigint) => {
+      if (typeof value === 'bigint') return nf.format(value);
+      const v = Number(value);
+      if (!Number.isFinite(v)) return nf.format(v);
+      // Cut by digits before formatting; a percent is cut at its shown places.
+      const shown =
+        compact || significant ? faithful(v) : percent ? cutTo(v * 100, max) / 100 : cutTo(v, max);
+      const text = nf.format(shown);
+      return /^-[^1-9]*$/.test(text) ? text.slice(1) : text;
+    },
+  };
+}

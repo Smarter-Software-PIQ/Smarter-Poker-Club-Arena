@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.smarterpoker.save-agent-work</string>
+<!-- No installer loads this. docs/ops/agent-saves.md has the cost measurements to read first and the commands. -->
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>__HOME__/Documents/club-arena/scripts/ops/save-agent-work.sh</string></array>
+<key>StartInterval</key><integer>300</integer>
+<key>RunAtLoad</key><false/>
+<key>ProcessType</key><string>Background</string>
+<key>LowPriorityIO</key><true/>
+<key>Nice</key><integer>19</integer>
+<key>StandardOutPath</key><string>__HOME__/Library/Logs/save-agent-work.log</string>
+<key>StandardErrorPath</key><string>__HOME__/Library/Logs/save-agent-work.log</string>
+</dict></plist>

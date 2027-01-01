@@ -5,7 +5,7 @@
  * fleet and nobody needs every one of them. Failures and drops are NOT
  * sampled - a cancelled or duplicate animation is the signal.
  *
- * Never carries the card. The key names the hand and slot, never the rank.
+ * The key and cancellation reason can name a table or hand. Keep both out of river events.
  */
 
 import { capture } from '../../lib/analytics';
@@ -25,7 +25,7 @@ export function createAnalyticsTelemetrySink(random: () => number = Math.random)
   return (t) => {
     if (!ALWAYS.has(t.event) && random() >= TELEMETRY_SAMPLE_RATE) return;
     capture(`card_presentation_${t.event}`, {
-      key: t.key,
+      ...(t.street === 'river' ? {} : { key: t.key, reason: t.reason }),
       street: t.street,
       board_index: t.boardIndex,
       profile: t.profile,
@@ -33,7 +33,6 @@ export function createAnalyticsTelemetrySink(random: () => number = Math.random)
       mode: t.mode,
       duration_expected_ms: t.durationExpected,
       duration_actual_ms: t.durationActual,
-      reason: t.reason,
     });
   };
 }

@@ -1,19 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClubTriviaFreerollHref,
   buildTriviaUpcomingDismissKey,
   chicagoTriviaSlotEpochMs,
   dismissTriviaUpcoming,
+  dismissTriviaRoundBanner,
+  markTriviaRoundAlerted,
+  restoreTriviaBanner,
   evaluateTriviaLiveBanner,
   fetchTriviaLiveBannerSnapshot,
   formatTriviaCountdownMmSs,
   resolveTriviaValueBadge,
   type StorageLike,
 } from '../src/trivia/triviaLiveBannerModel';
+import TriviaSeatReminder from '../src/components/lobby/TriviaSeatReminder';
 import { TriviaLiveBanner } from '../src/components/lobby/TriviaLiveBanner';
 
 // This fixture owns the schedule and clock. Keep a cold SDK import and its
@@ -119,9 +123,10 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     expect(
       resolveTriviaValueBadge({ viewer: { firstNightlyFree: false, seatTicket: false } }, true)
-    ).toBe('23,040+ Diamond Prize Pool');
+    ).toBe('');
+    expect(resolveTriviaValueBadge(null, true)).toBe('');
 
-    const roundOpen = evaluateTriviaLiveBanner({
+    const roundInput = {
       nowMs: Date.parse('2026-12-20T02:06:00Z'),
       signedIn: true,
       origin: 'https://smarter.poker',
@@ -141,7 +146,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
           seat: { state: 'waiting' },
         },
       },
-    });
+    };
+    const roundOpen = evaluateTriviaLiveBanner(roundInput);
 
     expect(roundOpen).not.toBeNull();
     expect(roundOpen?.kind).toBe('round_open');
@@ -149,10 +155,50 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
       expect(roundOpen.headline).toBe('Trivia Round 2 Is Open Now - Tap To Play');
       expect(roundOpen.ctaLabel).toBe('Play Round 2');
       expect(roundOpen.shouldFireTransition).toBe(true);
+      markTriviaRoundAlerted(roundOpen.dedupeKey, storage);
+      dismissTriviaRoundBanner(roundOpen.dedupeKey, storage);
+      expect(evaluateTriviaLiveBanner({ ...roundInput, includeDismissed: true })).toMatchObject({
+        dismissed: true,
+        shouldFireTransition: false,
+      });
+      expect(restoreTriviaBanner(roundOpen, storage)).toBe(true);
+      expect(evaluateTriviaLiveBanner(roundInput)).toMatchObject({
+        dismissed: false,
+        shouldFireTransition: false,
+      });
       expect(roundOpen.href).toBe(
         'https://smarter.poker/hub/trivia/tournaments?tournamentId=11111111-1111-4111-8111-111111111111'
       );
     }
+  });
+
+  it('keeps the next confirmed game visible overnight after a previous game closes', async () => {
+    const nowMs = Date.parse('2026-12-28T03:25:00Z');
+    const upcoming = {
+      scheduleKind: 'public_nightly',
+      state: 'scheduled',
+      startsAt: '2026-12-28T19:00:00Z',
+    };
+    const { event } = await fetchTriviaLiveBannerSnapshot({
+      signedIn: false,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            serverTime: new Date(nowMs).toISOString(),
+            instances: [{ ...upcoming, state: 'live', startsAt: '2026-12-28T02:00:00Z' }, upcoming],
+          })
+        ),
+    });
+    expect(event).toEqual(upcoming);
+    expect(evaluateTriviaLiveBanner({ event, nowMs })).toMatchObject({
+      kind: 'upcoming',
+      clockText: '15:35:00',
+      isLateOpen: false,
+    });
+    expect(
+      evaluateTriviaLiveBanner({ event, nowMs: Date.parse('2026-12-28T18:00:01Z') })
+    ).toMatchObject({ clockText: '59:59' });
   });
 
   it('handles network failures cleanly in fetchTriviaLiveBannerSnapshot and renders TriviaLiveBanner with 1-tap dismiss', async () => {
@@ -205,6 +251,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     const banner = screen.getByTestId('trivia-live-banner');
     expect(banner.textContent).toContain('12:00');
+    expect(banner.textContent).toContain('Matinee At 1:00 PM CT');
+    expect(banner.textContent).not.toMatch(/diamond|prize pool/i);
     const cta = screen.getByTestId('trivia-live-banner-cta');
     expect(cta.getAttribute('href')).toContain(
       '/hub/trivia/tournaments?tournamentId=22222222-2222-4222-8222-222222222222'
@@ -212,6 +260,23 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
 
     fireEvent.click(screen.getByTestId('trivia-live-banner-dismiss'));
     expect(screen.queryByTestId('trivia-live-banner')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show Trivia Live' })).toBeTruthy();
+    cleanup();
+    render(<TriviaLiveBanner signedIn={true} userId="u-1" />);
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show Trivia Live' })).toBeTruthy()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show Trivia Live' }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('trivia-live-banner-cta').getAttribute('href')).toBe(
+        cta.getAttribute('href')
+      )
+    );
+    expect(screen.queryByTestId('trivia-live-banner-restore')).toBeNull();
+    expect(window.sessionStorage.getItem('dismissed:2026-12-19:matinee')).toBeNull();
+    expect(
+      window.sessionStorage.getItem('ca.trivia.upcoming-banner:dismissed:2026-12-19:matinee')
+    ).toBeNull();
   });
 
   it('retains live Trivia and validated deep links while the lobby opens its own club promotions', () => {
@@ -255,5 +320,118 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
         /\b(?:is_horse|isHorse|match_kind|participant_kind|horse)\b/i
       );
     }
+  });
+});
+
+describe('Trivia Live seat across Arena', () => {
+  const now = Date.parse('2026-12-29T19:00:00Z');
+  const tournamentId = '22222222-2222-4222-8222-222222222222';
+
+  function fixture() {
+    vi.useFakeTimers({ now });
+    const event = {
+      tournamentId,
+      scheduleKind: 'public_nightly',
+      state: 'live',
+      viewer: { entered: true },
+      startsAt: new Date(now).toISOString(),
+    };
+    const current = {
+      roundNumber: 1,
+      matchupId: 'm1',
+      phase: 'playing',
+      seat: { state: 'waiting' },
+      opensAt: new Date(now + 3000).toISOString(),
+      deadlineAt: new Date(now + 90000).toISOString(),
+    };
+    const run = { entered: true, entrant: { status: 'active' }, current };
+    const fetch = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({
+        success: true,
+        ...(url.includes('/my-run?')
+          ? structuredClone(run)
+          : { instances: [structuredClone(event)], serverTime: new Date().toISOString() }),
+      }),
+    }));
+    vi.stubGlobal('fetch', fetch);
+    return { event, run, current, fetch };
+  }
+
+  const seat = () => screen.queryByRole('link', { name: /Take Your Seat/ });
+  async function advance(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it('shares the schedule with the lobby, wakes at countdown and opens the exact seat without replacing poker', async () => {
+    const { current, fetch } = fixture();
+    current.phase = 'countdown';
+    render(
+      <>
+        <TriviaSeatReminder userId="u1" />
+        <TriviaLiveBanner signedIn userId="u1" />
+      </>
+    );
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(seat()).toBeNull();
+    current.phase = 'playing';
+    await advance(3400);
+    expect(seat()?.getAttribute('href')).toBe(
+      location.origin + '/hub/trivia/tournaments?tournamentId=' + tournamentId
+    );
+    expect(seat()?.getAttribute('target')).toBe('_blank');
+    expect(seat()?.getAttribute('rel')).toContain('noopener');
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(read('src/App.tsx')).toContain(
+      '<TriviaSeatReminder key={triviaPlayerId} userId={triviaPlayerId} />'
+    );
+  });
+
+  it('finds an entry on focus outside the lobby, scopes dismissal to the round and user, and expires on time', async () => {
+    const { event, current } = fixture();
+    event.viewer.entered = false;
+    const view = render(<TriviaSeatReminder userId="u1" />);
+    await advance();
+    expect(seat()).toBeNull();
+    event.viewer.entered = true;
+    window.dispatchEvent(new Event('focus'));
+    await advance();
+    expect(seat()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss This Trivia Round' }));
+    await advance(20000);
+    expect(seat()).toBeNull();
+    view.rerender(<TriviaSeatReminder userId="u2" />);
+    await advance();
+    expect(seat()).toBeTruthy();
+    view.rerender(<TriviaSeatReminder userId="u1" />);
+    await advance();
+    expect(seat()).toBeNull();
+    current.roundNumber = 2;
+    await advance(20000);
+    expect(seat()?.textContent).toContain('Round 2');
+    await advance(50000);
+    expect(seat()).toBeNull();
+  });
+
+  it.each([
+    'finished',
+    'no_show',
+    'bye',
+    'eliminated',
+    'champion',
+    'missing matchup',
+    'missing entry',
+  ])('does not prompt for %s', async (reason) => {
+    const { current, run } = fixture();
+    if (reason === 'missing matchup') current.matchupId = '';
+    else if (reason === 'missing entry') run.entered = false;
+    else if (reason === 'eliminated' || reason === 'champion') run.entrant.status = reason;
+    else current.seat.state = reason;
+    render(<TriviaSeatReminder userId="u1" />);
+    await advance();
+    expect(seat()).toBeNull();
   });
 });

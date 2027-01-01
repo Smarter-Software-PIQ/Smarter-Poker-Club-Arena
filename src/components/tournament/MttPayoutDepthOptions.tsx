@@ -3,7 +3,7 @@ import {
   mttPayoutDepthForChoice,
 } from '../../../server/src/tournament/mttPayoutDepth';
 
-/** Owner October 29: every new MTT pays the top 15% of its final field. */
+/** Owner December 27: every MTT pays the top 10% of its final field. */
 function mttPayoutDepthChoicesFor() {
   return MTT_PAYOUT_DEPTH_CHOICES;
 }

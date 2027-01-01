@@ -40,6 +40,8 @@ import { createHash } from 'node:crypto';
  */
 export const HORSE_REBUY_DECISION_MIN_MS = 3_500;
 export const HORSE_REBUY_DECISION_MAX_MS = 16_000;
+/** The longest a rebuy offer runs, as the database writes it. */
+export const REBUY_OFFER_MS = 30_000;
 /** The answer is due no later than this long before rebuy_prompt_until. */
 export const HORSE_REBUY_WINDOW_SAFETY_MARGIN_MS = 8_000;
 
@@ -78,11 +80,15 @@ export function horseRebuyAnswerDueAtMs(
   promptUntilMs: number | null | undefined
 ): number | null {
   if (typeof bustAtMs !== 'number' || !Number.isFinite(bustAtMs)) return null;
-  const due = bustAtMs + horseRebuyDecisionDelayMs(tournamentId, userId, bustHandNumber);
-  if (typeof promptUntilMs !== 'number' || !Number.isFinite(promptUntilMs)) return due;
-  const windowMs = Math.max(0, promptUntilMs - bustAtMs);
+  const delayMs = horseRebuyDecisionDelayMs(tournamentId, userId, bustHandNumber);
+  if (typeof promptUntilMs !== 'number' || !Number.isFinite(promptUntilMs))
+    return bustAtMs + delayMs;
+  // An offer held over an engine break is asked again when play resumes
+  // (2026-12-27): the think time runs from there, not from the old bust.
+  const offeredAtMs = Math.max(bustAtMs, promptUntilMs - REBUY_OFFER_MS);
+  const windowMs = Math.max(0, promptUntilMs - offeredAtMs);
   const margin = Math.min(HORSE_REBUY_WINDOW_SAFETY_MARGIN_MS, windowMs / 2);
-  return Math.max(bustAtMs, Math.min(due, promptUntilMs - margin));
+  return Math.max(offeredAtMs, Math.min(offeredAtMs + delayMs, promptUntilMs - margin));
 }
 
 /** The bust moment and offer deadline of one knockout generation. */

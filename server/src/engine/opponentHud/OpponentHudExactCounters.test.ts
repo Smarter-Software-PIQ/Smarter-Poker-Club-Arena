@@ -760,10 +760,11 @@ describe('exact counters are ADDITIVE', () => {
       const b = buildHudPacket('plo5', [before], {}, T0 + 1e7, street);
       const { xc, ...rest } = a.opp[U(1)];
       expect(rest).toEqual(b.opp[U(1)]);
-      // every street carries its own exact counters (preflop: the pf.* counters, since the 8:16 AM item 5 head)
+      // every street carries its own exact counters plus preflop pf.* counters on postflop packets
       expect(xc).toBeDefined();
       const prefix = street === 'preflop' ? 'pf.' : `${street[0]}.`;
-      for (const k of Object.keys(xc ?? {})) expect(k.startsWith(prefix)).toBe(true);
+      for (const k of Object.keys(xc ?? {}))
+        expect(k.startsWith(prefix) || k.startsWith('pf.')).toBe(true);
       installDecisionHud(a);
       const ra = [
         hudStat(U(1), 'plo5', 'f.fBet'),

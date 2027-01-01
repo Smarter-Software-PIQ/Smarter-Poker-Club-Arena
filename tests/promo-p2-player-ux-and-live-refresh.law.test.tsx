@@ -94,8 +94,6 @@ import {
 } from '../src/services/PromoPlayThroughService';
 import { PromoPlayThroughProgress } from '../src/components/wallet/PromoPlayThroughProgress';
 import CashoutRequestModal from '../src/components/wallet/CashoutRequestModal';
-import { PromoExpiryBanner } from '../src/components/promo/PromoExpiryBanner';
-import { PROMO_RULES_PATH } from '../src/lib/freerollPromoDisclosure';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
@@ -195,19 +193,8 @@ afterEach(() => {
 });
 
 describe('PromoPlayThroughService live refresh, timeline, and post-session throttle', () => {
-  it('calls fn_ca_my_promo_play_through_refresh with explicit header and parses expiring_soon_48h', async () => {
-    const earliest = new Date(Date.now() + 18 * 3_600_000).toISOString();
-    const q = makeRpcQuery(
-      makePromoPayload({
-        expiring_soon_48h: {
-          has_expiring: true,
-          amount: 45,
-          earliest_expires_at: earliest,
-          hours_remaining: 18,
-          grant_count: 2,
-        },
-      })
-    );
+  it('calls fn_ca_my_promo_play_through_refresh with explicit header', async () => {
+    const q = makeRpcQuery(makePromoPayload());
     mocks.rpc.mockReturnValueOnce(q);
 
     const result = await refreshMyPromoPlayThrough(CLUB_ID);
@@ -216,13 +203,6 @@ describe('PromoPlayThroughService live refresh, timeline, and post-session throt
     });
     expect(q.setHeader).toHaveBeenCalledWith('x-ca-promo-request', 'explicit');
     expect(result.refreshed_live).toBe(true);
-    expect(result.expiring_soon_48h).toEqual({
-      hasExpiring: true,
-      amount: 45,
-      earliestExpiresAt: earliest,
-      hoursRemaining: 18,
-      grantCount: 2,
-    });
   });
 
   it('falls back cleanly to fn_ca_my_promo_play_through when refresh RPC fails', async () => {
@@ -622,157 +602,8 @@ describe('CashoutRequestModal Track C UX', () => {
   });
 });
 
-describe('PromoExpiryBanner 48-hour warning, Smarter.Poker palette, and permanent dismissal', () => {
-  it('uses Smarter.Poker colors (no yellow/brown/uppercase) in PromoExpiryBanner.css', () => {
-    const css = read('src/components/promo/PromoExpiryBanner.css');
-    expect(css).not.toMatch(/#d49635|#17120a|#f3e5c7|#f6b94c|#100c05|246\s*185\s*76/i);
-    expect(css).not.toMatch(/text-transform\s*:\s*uppercase/i);
-    expect(css).toContain('--sd-ice');
-    expect(css).toContain('--sd-cobalt-top');
-    expect(css).toContain('--sd-white');
-    expect(css).toContain('--sd-silver');
-  });
-
-  it('renders when expiring_soon_48h.has_expiring is true, navigates on Play Now, and hides that warning for good after Dismiss', async () => {
-    let expiresAt = new Date(Date.now() + 20 * 3_600_000).toISOString();
-    mocks.rpc.mockImplementation(() =>
-      makeRpcQuery(
-        makePromoPayload({
-          fee_remaining: 140,
-          expiring_soon_48h: {
-            has_expiring: true,
-            amount: 55,
-            earliest_expires_at: expiresAt,
-            hours_remaining: 20,
-            grant_count: 1,
-          },
-        })
-      )
-    );
-
-    const view = render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
-      </MemoryRouter>
-    );
-
-    const banner = await screen.findByTestId('promo-expiry-banner');
-    expect(banner.textContent).toContain('Promo Expiring In 20h');
-    expect(banner.textContent).toContain('55.00 Promo Chips');
-    expect(banner.textContent).toContain('Pay 140.00 More In Fees To Cash Them Out.');
-    const rulesLink = screen.getByRole('link', { name: 'Promo Rules' });
-    expect(rulesLink).toHaveAttribute('href', PROMO_RULES_PATH);
-
-    fireEvent.click(screen.getByTestId('promo-expiry-play-now'));
-    expect(mocks.navigate).toHaveBeenCalledWith(`/clubs/${CLUB_ID}`);
-
-    fireEvent.click(screen.getByTestId('promo-expiry-dismiss'));
-    expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
-
-    // A new browser session: the same warning never comes back.
-    sessionStorage.clear();
-    view.unmount();
-    const again = render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
-      </MemoryRouter>
-    );
-    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));
-    await act(async () => {});
-    expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
-    again.unmount();
-
-    // Another club, or a later promo here, is another warning.
-    const other = render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId="33333333-3333-4333-8333-333333333333" />
-      </MemoryRouter>
-    );
-    expect(await screen.findByTestId('promo-expiry-banner')).toBeInTheDocument();
-    other.unmount();
-    expiresAt = new Date(Date.now() + 20 * 3_600_000 + 7 * 86_400_000).toISOString();
-    render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
-      </MemoryRouter>
-    );
-    expect(await screen.findByTestId('promo-expiry-banner')).toBeInTheDocument();
-  });
-
-  it('with several promos it names no figure and links to the wallet', async () => {
-    mocks.rpc.mockImplementation(() =>
-      makeRpcQuery(
-        makePromoPayload({
-          open_grants: 2,
-          fee_remaining: 140,
-          expiring_soon_48h: {
-            has_expiring: true,
-            amount: 5,
-            earliest_expires_at: new Date(Date.now() + 20 * 3_600_000).toISOString(),
-            hours_remaining: 20,
-            grant_count: 1,
-          },
-        })
-      )
-    );
-    render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
-      </MemoryRouter>
-    );
-    const banner = await screen.findByTestId('promo-expiry-banner');
-    expect(banner.textContent).toContain('5.00 Promo Chips Expire Soon.');
-    expect(banner.textContent).not.toMatch(/140|Fees/);
-    expect(screen.getByRole('link', { name: 'See What Is Left In Your Wallet' })).toHaveAttribute(
-      'href',
-      `/wallet?club=${CLUB_ID}`
-    );
-  });
-
-  it('stays hidden when no promo chips expire within 48 hours', async () => {
-    mocks.rpc.mockImplementation(() => makeRpcQuery(makePromoPayload()));
-    render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
-      </MemoryRouter>
-    );
-    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1));
-    expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
-  });
-
-  it('hides immediately when another tab dismisses the same expiry warning via storage event', async () => {
-    const expiresAt = new Date(Date.now() + 18 * 3_600_000).toISOString();
-    mocks.rpc.mockImplementation(() =>
-      makeRpcQuery(
-        makePromoPayload({
-          open_grants: 1,
-          fee_remaining: 40,
-          expiring_soon_48h: {
-            has_expiring: true,
-            amount: 10,
-            earliest_expires_at: expiresAt,
-            hours_remaining: 18,
-            grant_count: 1,
-          },
-        })
-      )
-    );
-    render(
-      <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
-      </MemoryRouter>
-    );
-    await screen.findByTestId('promo-expiry-banner');
-    const key = `ca:promo-expiry-dismissed:11111111-1111-4111-8111-111111111111:${CLUB_ID}:${expiresAt.slice(0, 10)}`;
-    window.dispatchEvent(new StorageEvent('storage', { key, newValue: '1' }));
-    await waitFor(() => expect(screen.queryByTestId('promo-expiry-banner')).toBeNull());
-  });
-});
-
 describe('Track C wiring and schema manifest integrity', () => {
-  it('wires PromoExpiryBanner lazily into CashierPage and ClubHomePage, post-session refresh in TablePage, and registers RPCs in schema-manifest.d', () => {
-    expect(read('src/pages/CashierPage.tsx')).toContain('LazyPromoExpiryBanner');
-    expect(read('src/pages/ClubHomePage.tsx')).toContain('LazyPromoExpiryBanner');
+  it('wires post-session refresh in TablePage, and registers RPCs in schema-manifest.d', () => {
     expect(read('src/pages/TablePage.tsx')).toContain('triggerPostSessionPromoRefresh');
 
     const manifest = JSON.parse(read('scripts/ci/schema-manifest.d/promo-p2-player-ux.json'));

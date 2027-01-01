@@ -52,7 +52,10 @@ export default defineConfig({
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
-    command: `npx vite preview --outDir "${DIST}" --port ${PORT} --strictPort --host 127.0.0.1`,
+    command:
+      process.env.LIVE_TURN_DEV === '1'
+        ? `npx vite --host 127.0.0.1 --port ${PORT} --strictPort`
+        : `npx vite preview --outDir "${DIST}" --port ${PORT} --strictPort --host 127.0.0.1`,
     url: `http://127.0.0.1:${PORT}/hub/club-arena/`,
     reuseExistingServer: false,
     timeout: 60_000,

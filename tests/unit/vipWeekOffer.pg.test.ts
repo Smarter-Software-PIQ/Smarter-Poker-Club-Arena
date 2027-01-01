@@ -23,6 +23,7 @@ const MIGRATIONS = resolve(ROOT, 'supabase/migrations');
 const named = (slug: string) =>
   resolve(MIGRATIONS, readdirSync(MIGRATIONS).find((f) => f.endsWith(`_${slug}.sql`))!);
 const OFFER = named('the_free_week_ends_with_one_offer_shown_when_due');
+const MONTH = named('a_free_month_that_ends_shows_the_one_dollar_card_once');
 
 /**
  * Owner, December 23, 2026: put the $1 card in front of a player when the free week expires, in the
@@ -295,11 +296,112 @@ it('shows the card when the week runs out, once each time, and to nobody else', 
       recap: { rabbitHunts: 34, timeBanks: 21, throwables: 1 },
     });
 
+    // THE FREE MONTH FROM BEFORE THE WEEK. Everything above ran on the first body; now the second.
+    sql(`ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS vip_lifetime_card_purchase_id uuid;
+      CREATE TABLE public.vip_diamond_purchase_requests (user_id uuid);
+      CREATE TABLE public.diamond_transactions (user_id uuid, transaction_type text, type text)`);
+    expect(
+      sql(
+        `SELECT md5(pg_get_functiondef('public.fn_vip_week_offer_due(uuid,timestamptz)'::regprocedure))`
+      ),
+      'the body it replaces is the one it names'
+    ).toBe(/@replaces-md5: .*=([0-9a-f]{32})/.exec(readFileSync(MONTH, 'utf8'))![1]);
+    file(MONTH);
+    for (const [, proof] of readFileSync(MONTH, 'utf8').matchAll(/^-- @live-proof: (.+)$/gm))
+      expect(sql(`SELECT ${proof}`), proof).toBe('t');
+    const LAUNCH = '2026-12-24 00:00 America/Chicago';
+    /** Asked at a moment after launch: this proof must not depend on the day it runs. */
+    const dueAt = (id: string, at = '2027-01-10 12:00+00') =>
+      sql(
+        `SELECT COALESCE(moment, '-') || ' ' || reason FROM public.fn_vip_week_offer_due('${id}', '${at}')`
+      );
+    const month = (tier = 'NULL') => player(`false, ${tier}, '2027-01-05 18:00+00'`);
+
+    const free = month();
+    expect(dueAt(free, '2027-01-05 17:59+00'), 'while it runs').not.toMatch(/due$/);
+    expect(dueAt(free, '2027-01-05 18:00+00'), 'the minute it ends').toBe('month_ended due');
+    expect(dueAt(month(`'monthly'`))).toBe('month_ended due');
+    // is_vip is swept a little later than the date passes; the date decides.
+    expect(dueAt(player(`true, NULL, '2027-01-05 18:00+00'`))).toBe('month_ended due');
+    expect(dueAt(player(`true, NULL, '2027-01-05 18:00+00'`), '2027-01-05 17:59+00')).toBe(
+      '- has_vip'
+    );
+    // From launch day on, and not before it.
+    expect(dueAt(player(`false, NULL, '${LAUNCH}'`))).toBe('month_ended due');
+    expect(dueAt(player(`false, NULL, '${LAUNCH}'::timestamptz - interval '1 second'`))).toBe(
+      '- no_week'
+    );
+
+    // Anybody who ever paid is never shown it.
+    for (const paid of [
+      `INSERT INTO public.vip_subscriptions (user_id, status) VALUES ('ID', 'canceled')`,
+      `INSERT INTO public.vip_subscriptions (user_id, status) VALUES ('ID', 'active')`,
+      `INSERT INTO public.vip_signup_promo_awards (user_id) VALUES ('ID')`,
+      `INSERT INTO public.vip_paid_invoice_terms (stripe_invoice_id, user_id) VALUES ('in_1', 'ID')`,
+      `INSERT INTO public.vip_lifetime_purchases (user_id, entitlement_acquired_at) VALUES ('ID', now())`,
+      `INSERT INTO public.vip_gifts (recipient_id, redeemed_at) VALUES ('ID', now())`,
+      `INSERT INTO public.vip_diamond_purchase_requests (user_id) VALUES ('ID')`,
+      `INSERT INTO public.diamond_transactions (user_id, transaction_type) VALUES ('ID', 'vip_membership')`,
+      `INSERT INTO public.diamond_transactions (user_id, type) VALUES ('ID', 'vip_membership')`,
+      `UPDATE public.profiles SET lifetime_vip_since = now() WHERE id = 'ID'`,
+      `UPDATE public.profiles SET vip_gift_id = gen_random_uuid() WHERE id = 'ID'`,
+      `UPDATE public.profiles SET vip_lifetime_card_purchase_id = gen_random_uuid() WHERE id = 'ID'`,
+      `UPDATE public.profiles SET is_vip = true, vip_tier = 'lifetime' WHERE id = 'ID'`,
+    ]) {
+      const id = month();
+      sql(paid.replace('ID', id));
+      expect(dueAt(id), paid).not.toMatch(/due$/);
+    }
+    // Paying after the pop-up, or between it falling due and the visit, ends it too.
+    const joined = month();
+    sql(
+      `INSERT INTO public.vip_subscriptions (user_id, status) VALUES ('${joined}', 'incomplete')`
+    );
+    expect(dueAt(joined), 'a card is open').not.toMatch(/due$/);
+
+    // Not now, and not used up.
+    const seated = month();
+    sql(
+      `INSERT INTO public.table_seats (table_id, user_id) VALUES (gen_random_uuid(), '${seated}')`
+    );
+    expect(dueAt(seated)).toBe('- seated');
+    sql(`UPDATE public.table_seats SET left_at = now() WHERE user_id = '${seated}'`);
+    expect(dueAt(seated)).toBe('month_ended due');
+    const passed = month();
+    sql(`INSERT INTO public.premium_feature_access (user_id, feature_key, expires_at, diamonds_spent)
+      VALUES ('${passed}', 'daily_unlock_all', '2027-01-11 00:00+00', 150)`);
+    expect(dueAt(passed)).toBe('- has_pass');
+    expect(dueAt(passed, '2027-01-11 00:01+00')).toBe('month_ended due');
+
+    // Shown once, whatever they pressed, and nothing after it: no reminder, on any day.
+    // The one writer reads the clock, so the showing is recorded here the way it records it.
+    sql(
+      `INSERT INTO public.vip_week_offers (user_id, moment, price) VALUES ('${free}', 'month_ended', 'intro')`
+    );
+    for (const at of ['2027-01-05 18:01+00', '2027-01-06', '2027-01-19', '2027-06-01'])
+      expect(dueAt(free, at), at).toBe('- nothing_due');
+    expect(() =>
+      sql(
+        `INSERT INTO public.vip_week_offers (user_id, moment, price) VALUES ('${free}', 'month_ended', 'intro')`
+      )
+    ).toThrow(/duplicate key/);
+
+    // The month does not wait on the free week's switch; the week still does.
+    sql(`UPDATE public.vip_trial_program SET opened_at = NULL`);
+    expect(dueAt(month())).toBe('month_ended due');
+    expect(dueAt(late)).toBe('- week_off');
+    sql(`UPDATE public.vip_trial_program SET opened_at = now() - interval '60 days'`);
+    // And the week is what it was.
+    const week = player();
+    since(week, '169 hours');
+    expect(show(week, 'ended')).toBe('ended');
+
     // The rows are the server's: no player can read, write or run any of it.
     for (const statement of [
       'SELECT * FROM public.vip_week_offers',
       `SELECT public.fn_vip_week_offer_show('${used}', 'day_14', 'intro')`,
       `SELECT * FROM public.fn_vip_week_offer_due('${used}')`,
+      `SELECT public.fn_vip_free_month_end('${used}')`,
     ])
       expect(() => sql(`SET ROLE authenticated; ${statement}`)).toThrow(/permission denied/);
     expect(() => sql(`SET ROLE service_role; DELETE FROM public.vip_week_offers`)).toThrow(

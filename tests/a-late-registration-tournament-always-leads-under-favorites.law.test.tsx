@@ -405,10 +405,16 @@ describe('late registration tournaments always lead the game lobby under favorit
     const table = readFileSync('src/components/lobby/LobbyTable.tsx', 'utf8');
     const order = readFileSync('src/components/lobby/tournamentFavoriteOrder.ts', 'utf8');
 
-    const openFirstBody = sliceBlockAfter(page, 'function tournamentOpenFirst(');
-    expect(openFirstBody).toContain('tournamentStatus(');
-    expect(openFirstBody).toContain("if (key === 'late_reg') return 0;");
-    expect(openFirstBody).toContain("if (key === 'starting_soon') return 1;");
+    // The page's own phase comparator (`tournamentOpenFirst`) was replaced on
+    // 2027-01-01 by the shared start order, which judges late registration
+    // from the entry window, never from the raw status string.
+    expect(page).not.toContain('function tournamentOpenFirst(');
+    expect(page).toContain('tournamentStartOrderKey(');
+    const shared = readFileSync('src/lib/tournamentStartOrder.ts', 'utf8');
+    expect(shared).toContain(
+      'const lateRegOpen = underWay && tournamentEntryWindowOpen(row, now);'
+    );
+    expect(sliceBlockAfter(shared, 'function tier(')).toContain('if (key.lateRegOpen) return 0;');
     expect(page).toContain(
       "const tournSortKey =\n      gameType === 'ALL' && viewPrefs.sortByTab.ALL == null ? 'recommended' : sortKey;"
     );

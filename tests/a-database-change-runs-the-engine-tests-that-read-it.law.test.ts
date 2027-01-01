@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { allShards } from './helpers/ciShards';
 import { classifyChangedPaths, engineSuiteChanged } from '../scripts/ci/classify-ci-changes.mjs';
 import {
   READER_MARK,
@@ -295,7 +296,7 @@ describe('the workflow', () => {
 
   it('runs every part of the reader set, and each fixed step on exactly one of them', () => {
     const step = readersJob.steps.at(-1);
-    const shards: number[] = readersJob.strategy.matrix.shard;
+    const shards: number[] = allShards(readersJob.strategy.matrix.shard);
     expect(step.env.SERVER_TEST_SCOPE).toBe('repository-readers');
     // Consecutive from 1, and the divisor is their number: a wrong pair leaves
     // some files on no machine at all, and every check stays green.
@@ -303,10 +304,11 @@ describe('the workflow', () => {
     // Two took 22 and 15 minutes on 2026-12-26, the longest wait of a database change.
     expect(shards.length).toBeGreaterThanOrEqual(5);
     expect(readersJob.name).toBe(
-      'Engine tests that read the repository ${{ matrix.shard }}/' + shards.length
+      'Engine tests that read the repository ${{ matrix.shard }}/${{ strategy.job-total }}'
     );
     expect(step.run).toContain(`[[ "$SERVER_TEST_SHARD" =~ ^[1-${shards.length}]$ ]]`);
-    const share = '--shard="$SERVER_TEST_SHARD/' + shards.length + '"';
+    const share = '--shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS"';
+    expect(step.env.SERVER_TEST_SHARDS).toBe('${{ strategy.job-total }}');
     const run = step.run.split('\n').filter((line: string) => /^(export|npm)/.test(line));
     expect(run[0]).toBe('export SERVER_TIMING_LAWS=alone');
     expect(run[1]).toBe(`npm test -- ${share} --passWithNoTests`);

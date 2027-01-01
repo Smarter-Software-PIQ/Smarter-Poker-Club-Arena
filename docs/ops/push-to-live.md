@@ -22,13 +22,14 @@ Each publication's own figures are also on the summary page of its `Push To Live
 
 ## The Columns (Minutes)
 
-| Column       | From                                                                                  | Until                                            | Budget          |
-| ------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------- |
-| CI           | the push of the commit that merged                                                    | the last required check run ended on that commit | 12              |
-| wait         | that moment                                                                           | the merge on main                                | none            |
-| publish      | the merge on main                                                                     | the origin served the bundle                     | 6               |
-| total        | the push of the commit that merged                                                    | the origin served the bundle                     | 30, client-only |
-| CI runs(att) | how many CI workflow runs the pull request took, and how many attempts of them in all |
+| Column       | From                                                                                                      | Until                                            | Budget          |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------- |
+| CI           | the push of the commit that merged                                                                        | the last required check run ended on that commit | 12              |
+| wait         | that moment                                                                                               | the merge on main                                | none            |
+| publish      | the merge on main                                                                                         | the origin served the bundle                     | 6               |
+| total        | the push of the commit that merged                                                                        | the origin served the bundle                     | 30, client-only |
+| first try    | in the summary lines and with `--by-day`: changes that went in on one CI run that was never started again |
+| CI runs(att) | how many CI workflow runs the pull request took, and how many attempts of them in all                     |
 
 - **Live** is the end of the publisher's step `Verify the origin serves this bundle`: the bundle was read back
   from the origin.
@@ -85,6 +86,13 @@ turn, and how long the push and its hook then took. The command above prints the
 runs on, and says so when a wait or a refusal is over the 3 minute budget. The lines are in
 `agent-push-times.jsonl` in the clone's shared Git folder: no branch name, path or commit. Pinned by
 `tests/the-wait-on-the-mac-is-measured.law.test.ts`.
+
+## Day By Day
+
+The hourly production integrity audit writes one line for each finished Chicago day into the issue labelled
+`pipeline-speed`: opened to merged, a passing run, merge to live, runs cancelled, and the World Hub's opened to
+merged. A week clearly slower than the one before it pages the production alerts once (`PipelineIsSlower`).
+`scripts/ci/speed-line.mjs` says what each figure is.
 
 ## What It Does Not Measure
 

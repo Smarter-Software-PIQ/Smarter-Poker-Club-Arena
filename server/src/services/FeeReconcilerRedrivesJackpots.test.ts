@@ -30,6 +30,7 @@ vi.mock('./financialAlerts.js', () => ({
 
 import { reconcilePendingFees } from './FeeReconciler.js';
 import { reportError } from './errorReporter.js';
+import { raiseFinancialAlert } from './financialAlerts.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 const PARAMS = {
@@ -70,16 +71,20 @@ function table(
   onUpdate?: (patch: unknown) => void
 ) {
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'is', 'lt', 'order', 'limit', 'insert']) chain[m] = () => chain;
+  for (const m of ['select', 'eq', 'in', 'is', 'lt', 'order', 'limit', 'insert'])
+    chain[m] = () => chain;
   chain.update = (patch: unknown) => {
     onUpdate?.(patch);
     return chain;
   };
+  chain.or = () => chain;
   chain.maybeSingle = () => Promise.resolve(result);
   chain.then = (res: (v: unknown) => void) =>
     res({ ...result, count: 'count' in result ? result.count : 1 });
   return chain;
 }
+
+afterEach(() => vi.useRealTimers());
 
 let patches: unknown[];
 let bbjPayoutRows: unknown[];
@@ -289,6 +294,44 @@ describe('the drain never re-drives a fee the hand already owes', () => {
   );
 });
 
+/**
+ * December 28, 2026, hand 63629027: a 700 chip mini jackpot was refused 25
+ * times and then never tried again, so it could not be paid even once the
+ * reason for the refusal was gone.
+ */
+it('reports a claim at 25 attempts, once, and still tries it every hour until it is paid', async () => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 15), toFake: ['Date'] });
+  const original = from.getMockImplementation()!;
+  const asked: string[] = [];
+  const claim = (attempts: number) =>
+    from.mockImplementation((name: string) => {
+      if (name !== 'pending_fee_distributions') return original(name);
+      const chain = table({ data: [{ ...QUEUED_ROW, attempts }], error: null }, (p) =>
+        patches.push(p)
+      );
+      chain.or = (filter: string) => {
+        asked.push(filter);
+        return chain;
+      };
+      return chain;
+    });
+  processBBJPayout.mockResolvedValue({ status: 'queued', lastError: 'fetch failed' });
+  claim(24);
+  expect(await reconcilePendingFees()).toMatchObject({ exhausted: 1 });
+  expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
+  const [open, again] = asked[0].split(',');
+  expect(open).toBe('attempts.lt.25');
+  expect(again).toBe('last_attempt_at.lt.2026-12-28T14:00:00.000Z'); // an hour before
+
+  claim(25);
+  expect(await reconcilePendingFees()).toMatchObject({ exhausted: 0, stillFailing: 1 });
+  expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
+
+  processBBJPayout.mockResolvedValue({ status: 'already_paid' });
+  claim(40);
+  expect(await reconcilePendingFees()).toMatchObject({ resolved: 1 });
+});
+
 it.each([
   { count: 0, error: null },
   { count: null, error: null },
@@ -379,5 +422,84 @@ describe('a queued jackpot is not re-driven through a maintenance break', () => 
     expect(summary.resolved).toBe(0);
     expect(summary.stillFailing).toBe(0);
     expect(processBBJPayout).not.toHaveBeenCalled();
+  });
+});
+
+describe('Lightning anchor seats are never promoted to on-felt seatedUserIds (2026-12-28)', () => {
+  it('preserves seatedUserIds: [] for a queued Lightning jackpot even when anchor rows exist in table_seats', async () => {
+    const original = from.getMockImplementation()!;
+    from.mockImplementation((name: string) => {
+      if (name === 'pending_fee_distributions') {
+        return table(
+          {
+            data: [{ ...QUEUED_ROW, contributions: { ...PARAMS, seatedUserIds: [] } }],
+            error: null,
+          },
+          (p) => patches.push(p)
+        );
+      }
+      if (name === 'table_seats') {
+        return table({
+          data: [
+            { id: 'anchor-1', user_id: 'bb' },
+            { id: 'anchor-2', user_id: 'hw' },
+          ],
+          error: null,
+        });
+      }
+      return original(name);
+    });
+    processBBJPayout.mockResolvedValue({
+      status: 'paid',
+      result: {
+        totalPayout: 100,
+        loserShare: 50,
+        winnerShare: 25,
+        tableShare: 25,
+        perPlayerShare: 12.5,
+        poolId: 'pool',
+      },
+    });
+    const summary = await reconcilePendingFees();
+    expect(summary).toMatchObject({ scanned: 1, resolved: 1, stillFailing: 0, exhausted: 0 });
+    expect(processBBJPayout).toHaveBeenCalledTimes(1);
+    expect(processBBJPayout.mock.calls[0][0].seatedUserIds).toEqual([]);
+  });
+
+  it('excludes any table_seats row that anchors an open lightning_pool_session even when originally seated', async () => {
+    const original = from.getMockImplementation()!;
+    from.mockImplementation((name: string) => {
+      if (name === 'table_seats') {
+        return table({
+          data: [
+            { id: 'seat-lightning-anchor', user_id: 'bb' },
+            { id: 'seat-regular', user_id: 'hw' },
+          ],
+          error: null,
+        });
+      }
+      if (name === 'lightning_pool_session') {
+        return table({
+          data: [{ anchor_seat_id: 'seat-lightning-anchor' }],
+          error: null,
+        });
+      }
+      return original(name);
+    });
+    processBBJPayout.mockResolvedValue({
+      status: 'paid',
+      result: {
+        totalPayout: 100,
+        loserShare: 50,
+        winnerShare: 25,
+        tableShare: 25,
+        perPlayerShare: 12.5,
+        poolId: 'pool',
+      },
+    });
+    const summary = await reconcilePendingFees();
+    expect(summary).toMatchObject({ scanned: 1, resolved: 1, stillFailing: 0, exhausted: 0 });
+    expect(processBBJPayout).toHaveBeenCalledTimes(1);
+    expect(processBBJPayout.mock.calls[0][0].seatedUserIds).toEqual(['hw']);
   });
 });

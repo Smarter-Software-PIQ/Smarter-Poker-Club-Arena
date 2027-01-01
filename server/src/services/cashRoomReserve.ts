@@ -61,11 +61,50 @@ export function resetHorseReserveTotalsForTests(): void {
   totals.withheld_all = 0;
 }
 
+export type HorseRegisterEmptyReason =
+  | 'reserve_held'
+  | 'underrolled'
+  | 'at_capacity'
+  | 'backoff'
+  | 'lane_excluded'
+  | 'not_club_member';
+
+const emptyRegisterTotals: Record<HorseRegisterEmptyReason, number> = {
+  reserve_held: 0,
+  underrolled: 0,
+  at_capacity: 0,
+  backoff: 0,
+  lane_excluded: 0,
+  not_club_member: 0,
+};
+
+export function recordHorseRegisterEmpty(reason: HorseRegisterEmptyReason): void {
+  emptyRegisterTotals[reason]++;
+}
+
+export function horseRegisterEmptyTotals(): Readonly<Record<HorseRegisterEmptyReason, number>> {
+  return { ...emptyRegisterTotals };
+}
+
+export function resetHorseRegisterEmptyTotalsForTests(): void {
+  for (const key of Object.keys(emptyRegisterTotals) as HorseRegisterEmptyReason[]) {
+    emptyRegisterTotals[key] = 0;
+  }
+}
+
 export function horseReservePrometheusLines(): string[] {
   return [
     '# HELP poker_horse_reserve_asks_total Horse-only fill asks that had a free horse (label: outcome). offered = the cash-room reserve left at least one; withheld_all = it kept every one',
     '# TYPE poker_horse_reserve_asks_total counter',
     `poker_horse_reserve_asks_total{outcome="offered"} ${totals.offered}`,
     `poker_horse_reserve_asks_total{outcome="withheld_all"} ${totals.withheld_all}`,
+    '# HELP poker_horse_register_empty_total Tournament horse registration asks that found zero candidates, labeled by the dominant exclusion bucket',
+    '# TYPE poker_horse_register_empty_total counter',
+    `poker_horse_register_empty_total{reason="reserve_held"} ${emptyRegisterTotals.reserve_held}`,
+    `poker_horse_register_empty_total{reason="underrolled"} ${emptyRegisterTotals.underrolled}`,
+    `poker_horse_register_empty_total{reason="at_capacity"} ${emptyRegisterTotals.at_capacity}`,
+    `poker_horse_register_empty_total{reason="backoff"} ${emptyRegisterTotals.backoff}`,
+    `poker_horse_register_empty_total{reason="lane_excluded"} ${emptyRegisterTotals.lane_excluded}`,
+    `poker_horse_register_empty_total{reason="not_club_member"} ${emptyRegisterTotals.not_club_member}`,
   ];
 }

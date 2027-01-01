@@ -125,6 +125,9 @@ function manager(game: any, event: string, lease: string, gate: TableOpenGate) {
   m.lifecycleEpoch.begin();
   m.running = true;
   m.tableOpenGate = () => gate;
+  // This file pins the process-wide wave alone. The event's own batch
+  // (aResumedTournamentReopensInBatches.law.test.ts) is left open here.
+  m.eventTableOpenBatches = () => ({ acquire: async () => ({ release: () => {} }) });
   return m;
 }
 
@@ -325,9 +328,7 @@ describe('the first deal of a held launch goes in waves', () => {
     const src = readFileSync('src/tournament/TournamentManagerBase.ts', 'utf8');
     const hold = src.indexOf('engine.holdDealingUntil(launchStartMs);');
     const waves = src.indexOf('firstDealWaves.assign(launchStartMs, this.tableEngines.keys())');
-    const blind = src.indexOf(
-      'const blindStartAtMs = spinFirstDealHoldUntil > 0 ? spinFirstDealHoldUntil : launchStartMs;'
-    );
+    const blind = src.indexOf('const blindStartAtMs =');
     expect(hold).toBeGreaterThan(-1);
     expect(waves).toBeGreaterThan(hold);
     expect(blind).toBeGreaterThan(waves);

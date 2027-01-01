@@ -101,4 +101,4 @@ Before the grade only seen-data work (hands dealt up to 2026-12-21), recorded ab
 
 ## Off Status
 
-- Off status: booked 2026-12-26. Its first grade (coldcall24, 2026-12-24) was Evidence NOT MET on bar B11 alone, a fault of the grader's reading (#14224); one last grade of the unchanged build on unseen hands from 2026-12-25 (lead ruling of 2026-12-24).
+- Off status: dead. Graded twice on unseen hands (coldcall24 2026-12-24 NOT MET on B11; succ27/A 2026-12-26 NOT MET on B8 determinism beside holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole); must not be switched on as built, successor ordered.

@@ -14,6 +14,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  gradedCodeHash as libraryGradedCodeHash,
+  gradedCodeLineCount,
+  gradedItemPath,
+  normaliseGradedSource,
+  parseGradedCode,
+} from './horse-option-graded-code-lib.mjs';
 
 export const PASS = 'PASS';
 export const FAIL = 'FAIL';
@@ -562,37 +569,20 @@ export function checkAuthorityDoc(tree, option) {
 }
 
 // ── 6. Graded-Code line ────────────────────────────────────────────────────────────────────────────────────────
-// Same algorithm as scripts/ops/horse-option-graded-code-lib.mjs (kept here so a tree without that lib can be read).
+// ONE IMPLEMENTATION (n08, 2026-12-26). This file used to carry its own copy of the hash ("kept here so a tree without
+// that lib can be read"). The copy stayed on the rule of 2026-12-08 while the library was repaired three times in one
+// day, so the preflight would have called a grade "matches" that the law calls stale. The algorithm is this checkout's
+// library, applied to whatever tree is being read; a tree needs no library of its own for that.
 const GRADED_LINE =
   /^- Graded-Code: sha256 ([0-9a-f]{64}); files ([^;]+); graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b.*$/m;
-export function normaliseGradedSource(text) {
-  return String(text)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l !== '' && !/^(\/\/|\/\*|\*\/|\*)/.test(l))
-    .join('\n');
-}
-function gradedItemText(item, read) {
-  const [path, region] = item.split('#');
-  const text = read(path);
-  if (text === null) throw new Error(`${path} does not exist`);
-  if (region === undefined) return normaliseGradedSource(text);
-  const begin = `// graded-region:${region}:begin`;
-  const end = `// graded-region:${region}:end`;
-  const lines = text.split('\n');
-  const a = lines.findIndex((l) => l.trim() === begin);
-  const b = lines.findIndex((l) => l.trim() === end);
-  if (a < 0 || b < 0 || b <= a) throw new Error(`graded region "${region}" not found in ${path}`);
-  if (lines.filter((l) => l.trim() === begin).length !== 1 || lines.filter((l) => l.trim() === end).length !== 1)
-    throw new Error(`graded region "${region}" is marked more than once in ${path}`);
-  const body = normaliseGradedSource(lines.slice(a + 1, b).join('\n'));
-  if (body === '') throw new Error(`graded region "${region}" in ${path} holds no code`);
-  return body;
-}
+export { normaliseGradedSource };
+/** The library's hash over a reader that answers null for a missing file (a tree read). */
 export function gradedCodeHash(items, read) {
-  const h = createHash('sha256');
-  for (const item of items) h.update(`${item}\n${gradedItemText(item, read)}\n`);
-  return h.digest('hex');
+  return libraryGradedCodeHash(items, (p) => {
+    const text = read(p);
+    if (text === null || text === undefined) throw new Error(`${p} does not exist`);
+    return text;
+  });
 }
 
 /** Files that every option PR and main touch: pinning one whole stales the line on any main merge. */
@@ -616,9 +606,11 @@ export function checkGradedCode(tree, option, { commit = null } = {}) {
       return result('graded-code', T, FAIL, 'claims "Evidence MET" and names no graded source', 'Add the line printed by node scripts/ops/horse-option-graded-code.mjs <files> on the graded commit.', [file]);
     return result('graded-code', T, PASS, met ? 'on the closed unpinned list' : 'no line (not claimed: Evidence NOT MET)');
   }
-  const m = GRADED_LINE.exec(text);
-  if (!m) return result('graded-code', T, FAIL, 'the Graded-Code line is malformed', 'Replace it with the output of node scripts/ops/horse-option-graded-code.mjs.', [file]);
-  const items = m[2].split(',').map((s) => s.trim()).filter(Boolean);
+  if (gradedCodeLineCount(text) > 1)
+    return result('graded-code', T, FAIL, `the doc carries ${gradedCodeLineCount(text)} Graded-Code lines: one doc states one grade`, 'Keep the line of the grade the status paragraph claims and remove the others.', [file]);
+  const parsed = parseGradedCode(text);
+  if (!parsed) return result('graded-code', T, FAIL, 'the Graded-Code line is malformed', 'Replace it with the output of node scripts/ops/horse-option-graded-code.mjs.', [file]);
+  const items = parsed.items;
   let now = null;
   let why = null;
   try {
@@ -626,26 +618,29 @@ export function checkGradedCode(tree, option, { commit = null } = {}) {
   } catch (e) {
     why = String(e?.message ?? e);
   }
-  const whole = items.filter((i) => !i.includes('#') && SHARED_DECISION_FILES.includes(i));
+  const whole = items
+    .filter((i) => !i.includes('#'))
+    .map((i) => gradedItemPath(i))
+    .filter((p) => SHARED_DECISION_FILES.includes(p));
   const wholeNote = whole.length
-    ? ` It pins the whole shared file ${whole.join(', ')}: any merge of main that touches it stales the line; pin a graded region (// graded-region:<name>:begin/end around the option's call sites) instead.`
+    ? ` It pins the whole shared file ${whole.join(', ')}: any merge of main that touches it stales the line; pin a graded region or AST symbol (path/to/file.ts#symbolName or // graded-region:<name>:begin/end around the option's call sites) instead.`
     : '';
-  if (now === m[1]) {
+  if (why === null && (parsed.sha256 === null || now === parsed.sha256)) {
     if (whole.length)
-      return result('graded-code', T, WARN, `matches today (graded ${m[3]} on ${m[4]}).${wholeNote}`, 'Re-grade with a region item before the grade is claimed MET.', [file]);
-    return result('graded-code', T, PASS, `matches (graded ${m[3]} on ${m[4]})`);
+      return result('graded-code', T, WARN, `matches today (graded ${parsed.graded} on ${parsed.commit}).${wholeNote}`, 'Re-grade with a region or #symbol item before the grade is claimed MET.', [file]);
+    return result('graded-code', T, PASS, `matches (graded ${parsed.graded} on ${parsed.commit})`);
   }
   const fresh = now ? `- Graded-Code: sha256 ${now}; files ${items.join(', ')}; graded <date> on ${commit ?? '<commit>'}` : '';
   return result(
     'graded-code',
     T,
     FAIL,
-    `STALE: ${why ?? `recorded ${m[1].slice(0, 12)}, the tree recomputes ${now.slice(0, 12)}`} (graded ${m[3]} on ${m[4]}; ${items.length} item(s)).` +
+    `STALE: ${why ?? `recorded ${(parsed.sha256 ?? '').slice(0, 12)}, the tree recomputes ${(now ?? '').slice(0, 12)}`} (graded ${parsed.graded} on ${parsed.commit}; ${items.length} item(s)).` +
       (met
         ? ' The doc claims Evidence MET, so an-authority-doc-grade-is-not-older-than-its-code.law.test.ts fails.'
         : ' The doc says Evidence NOT MET, so the law does not fail today, but the line names code that is not in this tree and fails the build the moment the doc says MET.') +
       wholeNote,
-    `Re-grade on this code (bars hashed first, one grade) and write the line the tool prints${fresh ? ` (today it would print: ${fresh})` : ''}, or, if this tree's change to those files is not the option's, pin graded regions. Never edit the hash by hand without a grade.`,
+    `Re-grade on this code (bars hashed first, one grade) and write the line the tool prints${fresh ? ` (today it would print: ${fresh})` : ''}, or, if this tree's change to those files is not the option's, pin graded regions or #symbol pins. Never edit the hash by hand without a grade.`,
     [file]
   );
 }

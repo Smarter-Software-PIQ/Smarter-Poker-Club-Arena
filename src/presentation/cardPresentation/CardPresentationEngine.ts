@@ -36,6 +36,8 @@ import {
   type FrameSamplerStart,
 } from './frameSampler';
 import { FLOP_FAN_TOTAL_MS, MOUNT_WINDOW_MARGIN_MS } from './profiles';
+import { serverNow } from '../../utils/serverClock';
+import { reportRiverWindow, type RiverWindow } from './riverMonitoring';
 import { resolveCardAnimationProfile } from './resolveProfile';
 import type {
   CardAnimationProfile,
@@ -68,6 +70,7 @@ export interface CardPresentationEngineOptions {
 }
 
 interface ActivePresentation {
+  readonly river?: RiverWindow;
   readonly key: string;
   readonly event: CommunityCardDealPresentation;
   readonly profile: CardAnimationProfile;
@@ -163,7 +166,13 @@ export class CardPresentationEngine {
   private readonly listeners = new Set<PhaseListener>();
 
   constructor(opts: CardPresentationEngineOptions = {}) {
-    this.telemetry = opts.telemetry ?? (() => {});
+    this.telemetry = (event) => {
+      try {
+        opts.telemetry?.(event);
+      } catch {
+        // An unavailable analytics sink must never suppress a reveal notification.
+      }
+    };
     this.now = opts.now ?? monotonicNow;
     this.speed = opts.speed ?? (() => 1);
     this.maxProcessed = opts.maxProcessed ?? DEFAULT_MAX_PROCESSED;
@@ -180,9 +189,39 @@ export class CardPresentationEngine {
    *   duplicate  already presented - change nothing
    *   stale      an older hand than the table has moved on to - change nothing
    */
-  presentCard(event: CommunityCardDealPresentation, input: ResolveProfileInput): PresentResult {
+  presentCard(
+    event: CommunityCardDealPresentation,
+    input: ResolveProfileInput,
+    options: { holdMs?: number; deadlineMs?: number } = {}
+  ): PresentResult {
     const key = buildAnimationKey(event);
-    const profile = resolveCardAnimationProfile(input);
+    // A street may animate normally without acquiring a private hold.
+    const profile = resolveCardAnimationProfile(
+      event.street === 'river' &&
+        event.boardIndex === 0 &&
+        event.slotIndex === 4 &&
+        input.focus === 'focused'
+        ? input
+        : { ...input, squeeze: false }
+    );
+    const ceiling = profile.prepareMs + profile.holdMs;
+    const requested = options.holdMs ?? ceiling;
+    const localBudget = Number.isFinite(requested)
+      ? Math.max(0, Math.min(ceiling, requested))
+      : ceiling;
+    const deadline = options.deadlineMs;
+    const budgetMs =
+      deadline === undefined || !profile.interactive
+        ? localBudget
+        : Number.isSafeInteger(deadline)
+          ? Math.max(0, Math.min(localBudget, deadline - serverNow()))
+          : 0;
+    const expectedMs =
+      event.street === 'flop'
+        ? FLOP_FAN_TOTAL_MS
+        : profile.interactive
+          ? profile.durationMs - ceiling + budgetMs
+          : profile.durationMs;
     const base = {
       key,
       street: event.street,
@@ -190,10 +229,10 @@ export class CardPresentationEngine {
       profile: profile.id,
       platform: input.platform,
       mode: input.mode,
-      durationExpected: event.street === 'flop' ? FLOP_FAN_TOTAL_MS : profile.durationMs,
+      durationExpected: expectedMs,
     } as const;
 
-    if (this.processed.has(key)) {
+    if (this.active.has(key) || this.processed.has(key)) {
       this.telemetry({ ...base, event: 'animation_duplicate_ignored' });
       return { status: 'duplicate', key, profile, durationMs: 0 };
     }
@@ -206,7 +245,11 @@ export class CardPresentationEngine {
     }
     const lane = laneKey(event);
     const progress = this.laneProgress.get(lane);
-    if (progress && progress.handId === event.handId && event.sequence < progress.sequence) {
+    if (
+      progress &&
+      String(progress.handId) === String(event.handId) &&
+      event.sequence < progress.sequence
+    ) {
       this.remember(key);
       this.telemetry({ ...base, event: 'animation_skipped', reason: 'out-of-order' });
       return { status: 'stale', key, profile, durationMs: 0 };
@@ -233,7 +276,11 @@ export class CardPresentationEngine {
     const previous = this.lanes.get(lane);
     if (previous && previous !== key) this.cancel(previous, 'superseded');
 
-    if (profile.intensity === 'off' || profile.durationMs <= 0) {
+    if (
+      profile.intensity === 'off' ||
+      profile.durationMs <= 0 ||
+      (profile.interactive && budgetMs === 0)
+    ) {
       this.telemetry({ ...base, event: 'animation_skipped', reason: profile.id });
       return { status: 'instant', key, profile, durationMs: 0 };
     }
@@ -243,16 +290,12 @@ export class CardPresentationEngine {
     // client's speed. See serverPaced in types.ts.
     const s = profile.serverPaced ? Math.min(1, this.speed()) : this.speed();
     const startedAt = this.now();
-    // The flop runs its own fan, not the squeeze; the profile does not
-    // describe it (see FLOP_FAN_TOTAL_MS).
-    const expectedMs = event.street === 'flop' ? FLOP_FAN_TOTAL_MS : profile.durationMs;
-    const prepare = profile.prepareMs * s;
+    const prepare = profile.interactive
+      ? Math.min(profile.prepareMs * s, budgetMs)
+      : profile.prepareMs * s;
     // Animation speed controls movement. Keep the human input deadline
     // on the server clock even at 0.25x duration (formerly just 413ms).
-    const hold =
-      profile.interactive && event.street !== 'flop'
-        ? profile.prepareMs + profile.holdMs
-        : prepare + profile.holdMs * s;
+    const hold = profile.interactive ? budgetMs : prepare + profile.holdMs * s;
     const squeeze = hold + profile.squeezeMs * s;
     const reveal = squeeze + profile.revealMs * s;
     const settle = reveal + profile.settleMs * s;
@@ -266,6 +309,7 @@ export class CardPresentationEngine {
       startedAt,
       ends: { prepare, hold, squeeze, reveal, settle },
       speedUsed: s,
+      river: profile.interactive ? { budgetMs, wallStart: Date.now() } : undefined,
       timer: null,
       revealTimer: null,
       holdTimer: null,
@@ -286,9 +330,11 @@ export class CardPresentationEngine {
     if (profile.interactive) {
       entry.holdTimer = setTimeout(() => {
         const live = this.active.get(key);
-        if (!live) return;
+        if (live !== entry || !live.river || live.river.outcome) return;
         live.holdTimer = null;
-        this.notify(key, 'squeeze', this.now() - live.startedAt);
+        live.river.outcome = 'auto';
+        live.river.openedMs = this.riverElapsed(live);
+        this.notify(key, 'squeeze', live.river.openedMs);
       }, Math.ceil(hold));
     }
     /* AUDIT FIX 2026-09-05: REGISTER FIRST. A sampler that completes
@@ -299,7 +345,7 @@ export class CardPresentationEngine {
     this.active.set(key, entry);
     this.lanes.set(lane, key);
     if (this.random() < this.frameSampleRate) {
-      entry.stopSampling = this.frameSampler(settle, (sample) =>
+      entry.stopSampling = this.frameSampler(entry.river ? Math.min(hold, 750) : settle, (sample) =>
         this.reportFrameSample(key, sample)
       );
     }
@@ -327,16 +373,23 @@ export class CardPresentationEngine {
    * keyframes when it hears this.
    */
   releaseHold(key: string): boolean {
+    return this.openHold(key, 'manual');
+  }
+
+  private openHold(key: string, outcome: 'manual' | 'auto'): boolean {
     const entry = this.active.get(key);
-    if (!entry || !entry.profile.interactive) return false;
+    if (!entry?.river || entry.river.outcome) return false;
     const t = this.now() - entry.startedAt;
-    if (t >= entry.ends.hold) return false;
+    const elapsed = this.riverElapsed(entry);
+    if (outcome === 'manual' && elapsed >= entry.river.budgetMs) return false;
+    entry.river.outcome = outcome;
+    entry.river.openedMs = elapsed;
     const s = entry.speedUsed;
     const p = entry.profile;
     const squeeze = t + p.squeezeMs * s;
     const reveal = squeeze + p.revealMs * s;
     const settle = reveal + p.settleMs * s;
-    entry.ends = { ...entry.ends, hold: t, squeeze, reveal, settle };
+    entry.ends = { prepare: Math.min(t, entry.ends.prepare), hold: t, squeeze, reveal, settle };
     if (entry.holdTimer) clearTimeout(entry.holdTimer);
     entry.holdTimer = null;
     if (entry.timer) clearTimeout(entry.timer);
@@ -419,8 +472,47 @@ export class CardPresentationEngine {
    * card renders its authoritative final state instead of finishing a turn
    * against a board that has moved underneath it.
    */
-  cancelAll(reason: string): void {
-    for (const entry of Array.from(this.active.values())) this.cancel(entry.key, reason);
+  cancelAll(reason: string, preserveHolds = false): void {
+    for (const entry of Array.from(this.active.values())) {
+      if (preserveHolds && this.remainingHoldMs(entry.key) > 0) continue;
+      this.cancel(entry.key, reason);
+    }
+  }
+
+  private riverElapsed(entry: ActivePresentation): number {
+    // Mobile clocks can stop ticking during sleep. A clock adjustment must
+    // never extend the budget beyond either clock's original deadline.
+    return Math.max(
+      this.now() - entry.startedAt,
+      entry.river ? Date.now() - entry.river.wallStart : 0
+    );
+  }
+
+  remainingHoldMs(key: string): number {
+    const entry = this.active.get(key);
+    if (!entry?.river || entry.river.outcome) return 0;
+    return Math.max(0, Math.ceil(entry.river.budgetMs - this.riverElapsed(entry)));
+  }
+
+  /** A suspended tab may have missed every JS timer. Never start a fresh clock. */
+  resumeHolds(): void {
+    for (const entry of Array.from(this.active.values())) {
+      if (!entry.river || entry.river.outcome) continue;
+      const remaining = this.remainingHoldMs(entry.key);
+      if (!remaining) {
+        entry.river.outcome = 'auto';
+        entry.river.openedMs = this.riverElapsed(entry);
+        this.cancel(entry.key, 'river-expired');
+        continue;
+      }
+      // A sleeping device may resume with a pending timer measured from
+      // before sleep. Re-arm only the part that is still owed.
+      if (entry.holdTimer !== null) clearTimeout(entry.holdTimer);
+      entry.holdTimer = setTimeout(() => {
+        if (this.active.get(entry.key) !== entry || entry.river?.outcome) return;
+        this.openHold(entry.key, 'auto');
+      }, remaining);
+    }
   }
 
   isActive(key: string): boolean {
@@ -554,6 +646,7 @@ export class CardPresentationEngine {
     const entry = this.active.get(key);
     if (!entry) return;
     entry.stopSampling = null;
+    if (entry.river && sample.frames > 0) entry.river.sample = sample;
     if (sample.fps >= DEGRADED_FPS_THRESHOLD || sample.frames === 0) return;
     this.telemetry({
       event: 'animation_performance_degraded',
@@ -579,6 +672,7 @@ export class CardPresentationEngine {
     if (entry.stopSampling) entry.stopSampling();
     entry.stopSampling = null;
     this.active.delete(entry.key);
+    if (entry.river) reportRiverWindow(entry.river, entry.platform, this.riverElapsed(entry));
     const lane = laneKey(entry.event);
     if (this.lanes.get(lane) === entry.key) this.lanes.delete(lane);
   }

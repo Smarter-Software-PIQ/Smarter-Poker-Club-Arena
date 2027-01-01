@@ -14,6 +14,13 @@ import {
   sendChips,
 } from './messengerChipTransfer.mjs';
 import { isOfficialMessengerAccount } from './messengerDock.mjs';
+import {
+  DUPLICATE_CONFIRM_COOLDOWN_SECONDS,
+  findRecentDuplicateCashierSends,
+  formatDuplicateSendMessage,
+  recordFailSafeMetric,
+  recordRecentCashierSend,
+} from '../../../services/cashierDuplicateSendGuard';
 
 const blue = {
   minHeight: 44,
@@ -195,6 +202,29 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
   const [amount, setAmount] = useState('');
   const [phase, setPhase] = useState('loading');
   const [error, setError] = useState('');
+  const [duplicatePrompt, setDuplicatePrompt] = useState('');
+  const [duplicateCooldown, setDuplicateCooldown] = useState(0);
+  useEffect(() => {
+    setDuplicatePrompt('');
+    setDuplicateCooldown(0);
+  }, [amount, wallet, source, recipient, claim]);
+  useEffect(() => {
+    if (!duplicatePrompt) {
+      setDuplicateCooldown(0);
+      return undefined;
+    }
+    setDuplicateCooldown(DUPLICATE_CONFIRM_COOLDOWN_SECONDS);
+    const id = window.setInterval(() => {
+      setDuplicateCooldown((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [duplicatePrompt]);
   useEffect(() => {
     const el = dialog.current;
     el.showModal();
@@ -232,16 +262,62 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
   const dismiss = () => {
     if (!busy.current) close();
   };
-  async function confirm() {
+  async function confirm(skipDuplicateCheck = false) {
     if (busy.current || !allowed || done || phase === 'refused') return;
     busy.current = true;
     setPhase('sending');
     setError('');
     try {
       const current = () => dialog.current?.open;
-      if (claim)
+      if (!skipDuplicateCheck && phase !== 'uncertain') {
+        const direction = claim ? 'claim' : 'send';
+        const matches = await findRecentDuplicateCashierSends({
+          clubId: KINGS_CLUB_UUID,
+          senderId: viewer,
+          direction,
+          targets: [
+            {
+              recipientId: recipient,
+              recipientName: alias.replace(/^@/, '') || 'This Player',
+              amount: value,
+              targetWallet: wallet,
+              currentBalance: typeof cashier?.row?.[wallet] === 'number' ? cashier.row[wallet] : null,
+            },
+          ],
+        });
+        if (!current()) return;
+        if (matches.length > 0) {
+          recordFailSafeMetric(claim ? 'duplicate_claim_shown' : 'duplicate_send_shown');
+          setDuplicatePrompt(formatDuplicateSendMessage(matches, direction));
+          setPhase('ready');
+          return;
+        }
+      }
+      if (skipDuplicateCheck) {
+        recordFailSafeMetric(claim ? 'duplicate_claim_confirmed' : 'duplicate_send_confirmed');
+      }
+      setDuplicatePrompt('');
+      if (claim) {
         await claimChips(db, viewer, recipient, current, cashier, amount, wallet, claimInto);
-      else await sendChips(db, viewer, recipient, current, cashier, amount, wallet, source);
+        recordRecentCashierSend({
+          clubId: KINGS_CLUB_UUID,
+          senderId: viewer,
+          recipientId: recipient,
+          amount: value,
+          destination: wallet,
+          direction: 'claim',
+        });
+      } else {
+        await sendChips(db, viewer, recipient, current, cashier, amount, wallet, source);
+        recordRecentCashierSend({
+          clubId: KINGS_CLUB_UUID,
+          senderId: viewer,
+          recipientId: recipient,
+          amount: value,
+          destination: wallet,
+          direction: 'send',
+        });
+      }
       setPhase('done');
       try {
         masterBus.emit('BALANCE_UPDATED', {
@@ -426,12 +502,63 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
             {error}
           </div>
         )}
-        {cashier && !done && phase !== 'refused' && (
+        {duplicatePrompt && !done && (
+          <div
+            key="duplicate-warning"
+            role="alert"
+            style={{
+              padding: 12,
+              borderRadius: 10,
+              border: '1px solid #0866ff',
+              background: 'rgba(8, 102, 255, 0.14)',
+              color: '#dbeafe',
+              fontSize: 13,
+              lineHeight: 1.45,
+            }}
+          >
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>
+              {claim ? 'Duplicate Claim Check' : 'Duplicate Send Check'}
+            </div>
+            <div>{duplicatePrompt}</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                style={{ ...blue, ...secondary, flex: 1 }}
+                disabled={sending}
+                onClick={() => {
+                  recordFailSafeMetric(claim ? 'duplicate_claim_cancelled' : 'duplicate_send_cancelled');
+                  setDuplicatePrompt('');
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                style={{
+                  ...blue,
+                  flex: 1,
+                  background: 'linear-gradient(#c2410c, #9a3412)',
+                  borderColor: '#fb923c',
+                  opacity: sending || duplicateCooldown > 0 ? 0.6 : 1,
+                }}
+                disabled={sending || duplicateCooldown > 0}
+                onClick={() => confirm(true)}
+              >
+                {duplicateCooldown > 0
+                  ? `${claim ? 'Claim Anyway' : 'Send Anyway'} (${duplicateCooldown}s)`
+                  : claim
+                    ? 'Claim Anyway'
+                    : 'Send Anyway'}
+              </button>
+            </div>
+          </div>
+        )}
+        {cashier && !done && phase !== 'refused' && !duplicatePrompt && (
           <button
             type="button"
             style={{ ...blue, opacity: allowed && !sending ? 1 : 0.6 }}
             disabled={!allowed || sending}
-            onClick={confirm}
+            onClick={() => confirm(false)}
           >
             {sending
               ? claim

@@ -902,6 +902,41 @@ describe('HorseDecisionWorkerRuntime', () => {
     expect(h.messages.at(-1)).toMatchObject({ type: 'FAST_RESULT', requestId: 50 });
   });
 
+  it('the worker computes the strategy draw over the tournament fields it was handed: it adds none (n08, review31 b2)', async () => {
+    // The draw-key lists (protocol.ts) are held on the projection the TABLE ENGINE builds. The key
+    // itself is computed HERE, on the worker, from the request it received. A field the worker put on
+    // `request.gameState.tournament` before that would be in the draw's key and in no law's sight: the engine-side
+    // laws never run this side. So: at every point the worker seeds a draw, the tournament has exactly the keys
+    // (nested ones included) that were delivered.
+    const h = harness();
+    const request = phase6TournamentRequest(52);
+    const paths = (value: unknown, prefix = ''): string[] =>
+      value && typeof value === 'object'
+        ? Object.entries(value).flatMap(([k, v]) => [
+            `${prefix}${k}`,
+            ...paths(v, `${prefix}${k}.`),
+          ])
+        : [];
+    const delivered = paths(request.gameState.tournament).sort();
+    expect(delivered).toContain('playersLeft');
+    const atTheDraw: string[][] = [];
+    const seed = vi.spyOn(
+      h.runtime as unknown as {
+        requestRngSeed: (r: FastHorseDecisionRequest, op: string) => number;
+      },
+      'requestRngSeed'
+    );
+    h.runtime.receive(request);
+    await h.runtime.drain();
+    expect(h.messages.at(-1)).toMatchObject({ type: 'FAST_RESULT', requestId: 52 });
+    for (const [seeded] of seed.mock.calls)
+      atTheDraw.push(paths(seeded.gameState.tournament).sort());
+    expect(atTheDraw.length).toBeGreaterThan(0);
+    for (const keys of atTheDraw) expect(keys).toEqual(delivered);
+    // and still so when the decision is finished: nothing was added along the way either
+    expect(paths(request.gameState.tournament).sort()).toEqual(delivered);
+  });
+
   it('accepts an explicitly labeled warming context instead of mistaking it for cash', async () => {
     const request = phase6TournamentRequest(51);
     const tournament = request.gameState.tournament!;

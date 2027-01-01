@@ -11,7 +11,7 @@
 .confirm-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: 10100;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -60,6 +60,29 @@
   padding: 1cqw 1cqw 2cqw;
   font-size: 4cqw;
   color: #dbe2ea;
+}
+
+.confirm-modal__extra-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0 1cqw 2cqw;
+}
+
+.confirm-modal__extra-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid #38bdf8;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0c4a6e, #082f49);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirm-modal__extra-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 @media (prefers-reduced-motion: reduce) {

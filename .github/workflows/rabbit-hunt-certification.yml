@@ -38,6 +38,7 @@ jobs:
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
       - name: Install Chromium
+        id: chromium
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium

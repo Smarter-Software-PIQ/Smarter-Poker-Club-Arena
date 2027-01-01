@@ -1,0 +1,3 @@
+# server/src/engine/opponentRecord/theMergeBackfillEqualsOneWriter.law.test.ts
+
+A player's older hands merged into the sections of his stored row give exactly the sections one writer files from every hand; every other field of the row is written back as read, under the row revision it was read at; a row whose mark moved, with no revision, invalid or missing is skipped; a second run adds nothing. The preflop entry counters (`pf`) are a section of their own, counted by the one counting rule, that never changes RECORD_FIELDS: a profile stored before the section existed stays valid, a section of another version or other size bands is valid, never read and kept as found.

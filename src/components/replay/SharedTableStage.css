@@ -266,9 +266,9 @@
   transform: translateX(-50%);
   padding: 2px 8px;
   border-radius: 4px;
-  border: 1px solid rgba(214, 173, 82, 0.78);
+  border: 1px solid rgba(134, 218, 255, 0.78);
   background: rgba(6, 10, 16, 0.92);
-  color: #f6d57a;
+  color: #86daff;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -291,9 +291,9 @@
   max-width: 210px;
   padding: 3px 10px;
   border-radius: 4px;
-  border: 1px solid rgba(214, 173, 82, 0.65);
+  border: 1px solid rgba(134, 218, 255, 0.65);
   background: rgba(6, 10, 16, 0.92);
-  color: #f6d57a;
+  color: #86daff;
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
   font-size: 13px;
   font-weight: 700;
@@ -366,4 +366,44 @@
   .seat--cards-right > .seat__action {
     left: 100%;
   }
+}
+
+/* Replay uses a fitted surface. Keep the same crop and height on the rails,
+   with a small inset on the outside edge of each portrait and its highlight. */
+.table-page.shared-table-stage:is([data-seats='6'], [data-seats='9'])
+  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+  .seat__avatar--bust[style*='--portrait-width'] {
+  translate: -6% 0;
+}
+.table-page.shared-table-stage:is([data-seats='6'], [data-seats='9'])
+  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+  .seat--cards-left
+  .seat__avatar--bust[style*='--portrait-width'] {
+  translate: 6% 0;
+}
+
+/* The replay scales its recorded surface, so use the portrait slot as the
+   ruler. Place the badge toward the felt, above even a revealed five-card hand. */
+.table-page.shared-table-stage:is([data-seats='6'], [data-seats='9'])
+  .seat__avatar-wrap:has(> .seat__avatar--bust)
+  > .seat__position-badge {
+  top: auto;
+  bottom: 132%;
+  right: 115%;
+  left: auto;
+}
+.table-page.shared-table-stage:is([data-seats='6'], [data-seats='9'])
+  .seat--cards-left
+  .seat__avatar-wrap:has(> .seat__avatar--bust)
+  > .seat__position-badge {
+  right: auto;
+  left: 115%;
+}
+
+/* A nine-seat upper rail starts just below the two cap nameplates. */
+.table-page.shared-table-stage[data-seats='9']
+  .seat-wrapper:not(.seat-wrapper--cap)
+  .seat__avatar-wrap:has(> .seat__avatar--bust)
+  > .seat__position-badge {
+  bottom: 98%;
 }

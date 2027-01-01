@@ -20,6 +20,11 @@
  *   node scripts/gh-status.mjs pr 14269 --wait 10   until it settles, up to 10 minutes
  *   add --json for the data
  *
+ * SHARED FAILURE: one test that failed on three or more pull requests in six
+ * hours is named, with them. On December 26 a test that read the wrong day
+ * failed 14 pull requests in 52 minutes, and each author looked for the cause in
+ * their own change. It is almost always main, the hour, or something outside.
+ *
  * exit 0 answered; 1 a named pull request has a red check; 3 could not tell
  * (CLAUDE.md 10.86). An answer read before a failed refresh is still printed,
  * with its age and the words COULD NOT REFRESH.
@@ -67,6 +72,12 @@ const PR_QUERY = `query($owner:String!,$name:String!,$after:String){
 const ONE_QUERY = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){pullRequest(number:$number){${PR_FIELDS}}}}`;
 
+/** One test, this many pull requests, inside this time: not their changes. */
+export const SHARED_FROM = 3;
+export const SHARED_WITHIN_MS = 6 * 3_600_000;
+/** New failed heads read per refresh; the rest are read by the next one. */
+const FAILURES_PER_READ = 8;
+
 /** gh signs in as itself on the Mac; a cloud session only has the ambient token. */
 function ghEnv() {
   const own = { ...process.env };
@@ -107,6 +118,19 @@ function github() {
     live: async () =>
       (await (await fetch(LIVE, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })).json())
         .ca_sha,
+    /** The test files that failed on a commit, from the failed checks' own annotations. */
+    failedTests: (sha) => {
+      const runs = gh([
+        `repos/${OWNER}/${NAME}/commits/${sha}/check-runs?status=completed&per_page=100`,
+      ]).check_runs.filter((check) => check.conclusion === 'failure');
+      return {
+        at: Math.max(0, ...runs.map((check) => Date.parse(check.completed_at) || 0)),
+        tests: runs
+          .slice(0, 6)
+          .flatMap((check) => gh([`repos/${OWNER}/${NAME}/check-runs/${check.id}/annotations`]))
+          .map((note) => note.path),
+      };
+    },
     onePr: (number) =>
       graphql(ONE_QUERY, { owner: OWNER, name: NAME, number }).repository.pullRequest,
     checks: (number, after) =>
@@ -178,13 +202,58 @@ export function readRollup(node) {
     armed: Boolean(node.autoMergeRequest),
     branch: node.headRefName,
     head: node.headRefOid,
+    updated: node.updatedAt,
     ...count,
     total: rollup?.contexts?.totalCount ?? 0,
   };
 }
 
+const isTest = (path) => /\.(?:test|spec|pw)\.[cm]?tsx?$/.test(path ?? '');
+
+/**
+ * What failed on each failed head: `{ sha: { pr, at, tests } }`. A head is read
+ * once, whoever asks. One that cannot be read is tried again by the next refresh
+ * and never spoils the feed.
+ */
+export function readFailures(prs, known, api, now = Date.now) {
+  const kept = Object.fromEntries(
+    Object.entries(known ?? {}).filter(([, seen]) => now() - seen.at < SHARED_WITHIN_MS)
+  );
+  if (!api.failedTests) return kept;
+  // A pull request nobody has touched in that time has no failure from it.
+  const recent = (pr) => now() - Date.parse(pr.updated) < SHARED_WITHIN_MS;
+  const due = Object.values(prs)
+    .filter((pr) => pr.failed > 0 && pr.head && recent(pr) && !kept[pr.head])
+    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+  for (const pr of due.slice(0, FAILURES_PER_READ)) {
+    try {
+      const { at, tests } = api.failedTests(pr.head);
+      kept[pr.head] = { pr: pr.number, at, tests: [...new Set(tests.filter(isTest))].sort() };
+    } catch {
+      break;
+    }
+  }
+  return kept;
+}
+
+/** `[{ test, prs }]`, the most shared first. */
+export function sharedFailures(failures, now = Date.now) {
+  const by = new Map();
+  for (const seen of Object.values(failures ?? {})) {
+    if (now() - seen.at >= SHARED_WITHIN_MS) continue;
+    for (const test of seen.tests) by.set(test, (by.get(test) ?? new Set()).add(seen.pr));
+  }
+  return [...by]
+    .filter(([, prs]) => prs.size >= SHARED_FROM)
+    .map(([test, prs]) => ({ test, prs: [...prs].sort((a, b) => a - b) }))
+    .sort((a, b) => b.prs.length - a.prs.length || (a.test < b.test ? -1 : 1));
+}
+
+const tellShared = ({ test, prs }) =>
+  `SHARED FAILURE: ${test} failed on ${prs.length} pull requests (${prs.map((n) => `#${n}`).join(', ')}). Look at main, the hour and outside services before your own change; one repair on main frees them all.`;
+
 /** Reads GitHub once for everybody. Throws when any part cannot be read. */
-export async function refresh(api, now = Date.now) {
+export async function refresh(api, now = Date.now, known = {}) {
   const prs = {};
   let after = null;
   let allowance = null;
@@ -218,7 +287,8 @@ export async function refresh(api, now = Date.now) {
   } catch {
     live = null;
   }
-  return { readAt: now(), prs, main: latest, live, graphql: { ...allowance, cost } };
+  const failures = readFailures(prs, known, api, now);
+  return { readAt: now(), prs, main: latest, live, failures, graphql: { ...allowance, cost } };
 }
 
 export function store(dir) {
@@ -282,7 +352,7 @@ export async function feed(cache, api, { now = Date.now, pause = sleep, fresh = 
   try {
     held = current();
     if (held) return { feed: held };
-    const read = await refresh(api, now);
+    const read = await refresh(api, now, cache.read()?.failures);
     cache.write(read);
     return { feed: read };
   } catch (error) {
@@ -340,22 +410,40 @@ export const settled = (pr) =>
   pr.mergeable === 'CONFLICTING' ||
   (pr.total > 0 && pr.running === 0);
 
+const LAWS_STATUS_CONTEXT = 'Laws pass on the merge with current main';
+const LAWS_WORKFLOW_JOBS = new Set([
+  'Say the laws check has started',
+  'Run the laws on the merge',
+  'Post the laws verdict',
+  'Renew the verdicts main has outgrown',
+]);
+
 /**
  * Split true FAILED checks from CANCELLED cascade checks and sort true FAILED
  * checks first, ordered by earliest `completedAt` so the root-cause failing
  * shard is always line 1.
+ *
+ * When a newer `Laws pass on the merge with current main` commit status is
+ * already SUCCESS, cancelled jobs from an earlier superseded `Laws on current
+ * main` workflow run are omitted so they do not appear as false RED noise.
  */
 export function classifyAndSortRedChecks(nodes) {
+  const lawsPassed = (nodes || []).some(
+    (c) =>
+      c?.context === LAWS_STATUS_CONTEXT && String(c?.state ?? '').toUpperCase() === 'SUCCESS'
+  );
   const items = [];
   for (const c of nodes || []) {
     const rawState = String(c?.conclusion ?? c?.state ?? '').toUpperCase();
     if (!RED.has(rawState)) continue;
     const kind = CANCELLED_STATES.has(rawState) ? 'CANCELLED' : 'FAILED';
+    const name = c?.name ?? c?.context ?? '(unnamed)';
+    if (lawsPassed && kind === 'CANCELLED' && LAWS_WORKFLOW_JOBS.has(name)) continue;
     const completedMs = c?.completedAt ? Date.parse(c.completedAt) : Number.POSITIVE_INFINITY;
     items.push({
       kind,
       state: rawState,
-      name: c?.name ?? c?.context ?? '(unnamed)',
+      name,
       url: c?.detailsUrl ?? c?.targetUrl ?? '',
       completedAt: c?.completedAt ?? null,
       completedMs: Number.isFinite(completedMs) ? completedMs : Number.POSITIVE_INFINITY,
@@ -429,8 +517,12 @@ export async function run(argv, { cache, api, now = Date.now, pause = sleep, say
       );
     else {
       say(`Read ${age} s ago${problem ? `. COULD NOT REFRESH: ${problem}` : ''}`);
+      const shared = sharedFailures(held.failures, now);
+      if (!numbers.length) for (const one of shared) say(tellShared(one));
       for (const pr of prs) {
         say(describe(pr));
+        const own = held.failures?.[pr.head]?.tests ?? [];
+        for (const one of shared) if (own.includes(one.test)) say(`    ${tellShared(one)}`);
         if (pr.red && argv.includes('--failing'))
           for (const check of await redChecks(pr.number, api))
             say(`    ${check.kind.padEnd(9)}  ${check.name}  ${check.url}`);

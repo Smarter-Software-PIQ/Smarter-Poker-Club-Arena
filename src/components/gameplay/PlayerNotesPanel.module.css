@@ -471,6 +471,22 @@
   overscroll-behavior: contain;
 }
 
+/* The viewer is on the clock: the note stands in the top of the screen with
+   no backdrop, and the hand and the action buttons below it are free. Do not
+   give the overlay a background or pointer events here. */
+.overlayYield {
+  place-items: start center;
+  padding-top: max(12px, env(safe-area-inset-top));
+  background: transparent;
+  pointer-events: none;
+}
+
+.overlayYield > .dialog {
+  /* Clear of the board as well as the buttons. */
+  max-height: 34dvh;
+  pointer-events: auto;
+}
+
 /* ── #SmarterDesign (Dan 2026-12-03: "REMOVE THE LARGE BULK FRAME AND USE THE
    #SMARTERDESIGN") ────────────────────────────────────────────────────────
    The app wears the #SmarterDesign console skin (ConsoleSkinProvider in

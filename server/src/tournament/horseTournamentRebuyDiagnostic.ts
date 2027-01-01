@@ -14,7 +14,6 @@ export interface HorseRebuyDecisionDiagnostic {
   phase:
     | 'choice'
     | 'deferred'
-    | 'expired'
     | 'capacity_deferred'
     | 'purchase_pending'
     | 'purchase_started'
@@ -44,14 +43,13 @@ export function horseRebuyFailureClass(error: unknown): string {
 const DEDUPED_POLLING_PHASES: ReadonlySet<HorseRebuyDecisionDiagnostic['phase']> = new Set([
   'choice',
   'deferred',
-  'expired',
   'capacity_deferred',
   'purchase_pending',
 ]);
 
 /**
  * Deduplicate repetitive polling-phase diagnostics (`choice`, `deferred`,
- * `purchase_pending`, `capacity_deferred`, `expired`) per `(userId, handNumber,
+ * `purchase_pending`, `capacity_deferred`) per `(userId, handNumber,
  * phase)` across frequent elimination sweeps while always emitting active
  * purchase attempts and outcomes (`purchase_started`, `purchased`,
  * `purchase_unproven`). Bounded at `maxEntries` so memory never grows with

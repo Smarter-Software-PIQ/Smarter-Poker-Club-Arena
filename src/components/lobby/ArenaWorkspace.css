@@ -828,57 +828,6 @@
 .arena-workspace .stats-secondary {
   margin-top: 6px;
 }
-.arena-transfer-review .club-page-eyebrow,
-.arena-transfer-review .club-page-subtitle {
-  display: none;
-}
-.arena-transfer-review .club-page-heading {
-  padding: 0 3px 6px;
-  border-bottom: 1px solid #253e57;
-}
-.arena-transfer-amount {
-  margin: 8px 0;
-  padding: 12px 8px;
-  text-align: center;
-  border: 7px solid transparent;
-  border-image: var(--arena-readout) 21 / 11px stretch;
-  background: #071421;
-}
-.arena-transfer-amount small {
-  color: #9ad8fb;
-}
-.arena-transfer-amount strong {
-  display: block;
-  font-size: 38px;
-  line-height: 1.2;
-  color: #effaff;
-}
-.arena-transfer-lines {
-  margin: 0;
-}
-.arena-transfer-lines > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 2px;
-  border-bottom: 1px solid #22364b;
-}
-.arena-transfer-lines dd {
-  margin: 0;
-  font-weight: 700;
-}
-.arena-transfer-review .club-page-actions button {
-  flex: 1;
-  min-height: 44px;
-  border: 5px solid transparent;
-  border-image: var(--arena-stat) 11 / 6px stretch;
-  background: var(--arena-tile);
-}
-.arena-transfer-review .club-page-actions button:last-child {
-  border-image-source: var(--arena-active);
-  background: #084397;
-  color: white;
-}
 
 /* The page mast owns its help affordance. Keep the first screen for the directory and ledger. */
 .arena-workspace {
@@ -1363,5 +1312,64 @@
   }
   .arena-workspace.club-members-page .member-alias {
     font-size: 12px;
+  }
+}
+
+/* Matte Silver adds its outline separately from the border. Keep the rim
+   on the actual player, offer or readout inside these sections. */
+.arena-workspace.arena-workspace .members-console,
+.arena-workspace.arena-workspace .members-list,
+.arena-workspace.arena-workspace .members-live-now,
+.arena-workspace.arena-workspace .arena-case:has(> .arena-case),
+.arena-workspace.arena-workspace .arena-case:has(> .promo-grid),
+.arena-workspace.arena-workspace .arena-case:has(> .promo-card),
+.arena-workspace.arena-workspace .arena-case:has(> .arena-ledger-row),
+.arena-workspace.arena-workspace .arena-case:has(> .arena-meter-grid) {
+  border: 0;
+  border-image: none;
+  outline: none;
+  box-shadow: none;
+}
+.arena-workspace.arena-workspace .arena-case:focus-visible {
+  outline: 2px solid #86daff;
+  outline-offset: 2px;
+}
+
+/* The routed desks share the vault lighting, including the statement,
+   ticket, cash out and embedded wallet views. Keep semantic tone colors. */
+.arena-workspace.arena-cashier {
+  --vault-search: linear-gradient(#145db7, #093571 46%, #061c3e);
+  --vault-face:
+    radial-gradient(ellipse at 70% -30%, #377bc571, transparent 64%),
+    linear-gradient(170deg, #102c50, #071934 52%, #040e1c);
+  --vault-edge: inset 0 1px 1px #bddeff94, inset 0 -2px 3px #020914ba, 0 3px 6px #0008;
+  &
+    :is(
+      .arena-case:not(.cashier-my-wallets),
+      .arena-meter,
+      .arena-ledger-row,
+      .cashier-workspace__content
+    ) {
+    background-color: #061527;
+    background-image: var(--vault-face);
+    box-shadow: var(--vault-edge);
+  }
+  & .dw__rows .dw__row {
+    background-image: linear-gradient(170deg, #4b97f337, transparent 60%, #00091a6b);
+    box-shadow: var(--vault-edge);
+  }
+  & :is(.arena-switch, .cashier-workspace__content) button:enabled {
+    box-shadow: var(--vault-edge);
+  }
+  & .arena-switch > button:is([aria-selected='true'], [aria-pressed='true'], .active) {
+    background: linear-gradient(#298dff, #0950b7 42%, #06346f 86%, #10529c);
+    color: #fff;
+  }
+  & button:enabled:active {
+    filter: brightness(0.87);
+  }
+  & button:focus-visible {
+    outline: 2px solid #88e6ff;
+    outline-offset: 2px;
   }
 }

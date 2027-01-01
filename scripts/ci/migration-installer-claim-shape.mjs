@@ -67,11 +67,69 @@ const OPENS_AN_IF_BRANCH = /\bif\b[^;]*\bthen\s*$/i;
 /** The very next statement raises. */
 const THEN_RAISES = /^\s*;\s*raise\s+exception\b/i;
 
+const COMMIT_STMT =
+  /(?:^|;|\b(?:begin|then|else|loop)\b)\s*commit(?:\s+(?:work|transaction))?\s*;/gi;
+const ABORT_STMT =
+  /(?:^|;|\b(?:begin|then|else|loop)\b)\s*(?:rollback|abort)(?:\s+(?:work|transaction))?\s*;/gi;
+const TOP_LEVEL_END_STMT = /(?:^|;)\s*(?:commit|end)(?:\s+(?:work|transaction))?\s*;/gi;
+
+/** Strip comments, dollar-quoted blocks, and single-quoted strings for top-level SQL scan. */
+function stripToTopLevelSql(sql) {
+  return sql
+    .replace(/--[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(\$[A-Za-z0-9_]*\$)[\s\S]*?\1/g, ' ')
+    .replace(/'(?:''|[^'])*'/g, ' ');
+}
+
+/**
+ * Detect premature transaction-control statements on the install path
+ * (2026-12-27, incident 20261227002853). Shared by both
+ * migration-transaction-shape.mjs and installerClaimRisks so every caller
+ * enforces the same rule:
+ *   - > 1 transaction-ending statement (COMMIT [WORK|TRANSACTION] or top-level
+ *     END [WORK|TRANSACTION], including inside DO blocks or same-line after ;)
+ *   - any ROLLBACK / ABORT on the install path (top-level or inside a DO block)
+ *
+ * Comments, string literals, CREATE FUNCTION/PROCEDURE bodies, DO block ENDs,
+ * and CASE ... END expressions are preserved.
+ *
+ * @param {string} file the migration file name
+ * @param {string} sql  the whole file
+ * @returns {string[]}
+ */
+export function prematureTransactionControlRisks(file, sql) {
+  const text = installExecutedText(sql);
+  const reasons = [];
+  const executedCommits = (text.match(COMMIT_STMT) || []).length;
+  const topLevelTerminators = (stripToTopLevelSql(sql).match(TOP_LEVEL_END_STMT) || []).length;
+  const maxTerminators = Math.max(executedCommits, topLevelTerminators);
+  if (maxTerminators > 1) {
+    reasons.push(
+      `${file}: holds ${maxTerminators} COMMIT; statements (or top-level END; terminators) on the install path — ` +
+        'one migration is one transaction. The applier installs the file and its history row in one transaction; ' +
+        'an internal COMMIT/END fires ca_migration_applier_claim_is_recorded before the history row exists and ' +
+        'production refuses the install with migration_applier_claim_unrecorded (20261227002853, 2026-12-27 04:14 UTC). ' +
+        'Keep one BEGIN/COMMIT; flush a single named deferred trigger with SET CONSTRAINTS <schema>.<trigger> IMMEDIATE; ' +
+        'or move separate-transaction work to its own migration file (scripts/ci/migration-installer-claim-shape.mjs).'
+    );
+  }
+  const aborts = (text.match(ABORT_STMT) || []).length;
+  if (aborts > 0) {
+    reasons.push(
+      `${file}: the install path runs ROLLBACK/ABORT (${aborts} occurrence(s)), which terminates the ` +
+        'applier transaction before the history row can commit. Use a rolled-back DO block with RAISE EXCEPTION ' +
+        'for probes instead (scripts/ci/migration-installer-claim-shape.mjs).'
+    );
+  }
+  return reasons;
+}
+
 /**
  * @param {string} file the migration file name
  * @param {string} sql  the whole file
- * @returns {string[]} one reason per SET CONSTRAINTS ALL IMMEDIATE the install
- *   could execute outside the probe-only shape; empty means none
+ * @returns {string[]} one reason per premature claim-check or transaction-control
+ *   risk on the install path; empty means none
  */
 export function installerClaimRisks(file, sql) {
   const text = installExecutedText(sql);
@@ -94,6 +152,8 @@ export function installerClaimRisks(file, sql) {
         '(scripts/ci/migration-installer-claim-shape.mjs).'
     );
   }
+
+  reasons.push(...prematureTransactionControlRisks(file, sql));
   return reasons;
 }
 

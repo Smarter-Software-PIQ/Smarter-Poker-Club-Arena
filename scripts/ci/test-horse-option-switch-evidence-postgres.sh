@@ -507,10 +507,17 @@ if [ -z "${OPTION_SWITCH_MIGRATION:-}" ]; then
   # Two copies of this database, to install register migrations in both orders.
   "${psql[@]}" -c "CREATE DATABASE order_ab TEMPLATE postgres" -c "CREATE DATABASE order_ba TEMPLATE postgres"
   wl_in() { qd "$1" "SELECT md5(string_agg(option || '|' || kind || '|' || array_to_string(locked_by, ',') || '|' || shadow || '|' || registered_by, ';' ORDER BY option COLLATE \"C\")) FROM public.ca_horse_option_whitelist"; }
-  # the repository's own register migrations (every file that calls the register function, but the whitelist itself)
+  # the repository's own register migrations (every file that calls the register function, but the whitelist itself),
+  # plus later unlock / unregister / allow_shadow follow-ups that depend on prior registrations
   registers=()
+  followups=()
   while IFS= read -r f; do
-    [ "$f" = "$whitelist_migration" ] || registers+=("$f")
+    [ "$f" = "$whitelist_migration" ] && continue
+    if grep -qE '^SELECT public\.fn_ca_horse_option_register\(' "$f"; then
+      registers+=("$f")
+    else
+      followups+=("$f")
+    fi
   done < <(grep -rlE --include='*.sql' '^SELECT public\.fn_ca_horse_option_(register|unlock|unregister|allow_shadow)\(' "$repo/supabase/migrations" | sort)
   # two fixture register migrations, as server/scripts/gen-horse-option-switch-sql.ts --register writes them. A holds
   # v7 off-only and registers a shared name held; B is STALE: written before A, it still says v7 and the shared name
@@ -537,9 +544,11 @@ SELECT public.fn_ca_horse_option_register('v7', 'plain', false, 'shadow', '$reg_
 COMMIT;
 SQL
   for f in ${registers[@]+"${registers[@]}"}; do in_db order_ab -f "$f" >/dev/null; done
+  for f in ${followups[@]+"${followups[@]}"}; do in_db order_ab -f "$f" >/dev/null; done
   in_db order_ab -f "$work/$reg_a.sql" >/dev/null; in_db order_ab -f "$work/$reg_b.sql" >/dev/null
   in_db order_ba -f "$work/$reg_b.sql" >/dev/null; in_db order_ba -f "$work/$reg_a.sql" >/dev/null
   for ((i = ${#registers[@]} - 1; i >= 0; i--)); do in_db order_ba -f "${registers[$i]}" >/dev/null; done
+  for f in ${followups[@]+"${followups[@]}"}; do in_db order_ba -f "$f" >/dev/null; done
   check "two register migrations (and the repository's ${#registers[@]}) give the same whitelist in either install order" "$(wl_in order_ab)" "$(wl_in order_ba)"
   ab_once="$(wl_in order_ab)"
   in_db order_ab -f "$work/$reg_a.sql" >/dev/null; in_db order_ab -f "$work/$reg_b.sql" >/dev/null

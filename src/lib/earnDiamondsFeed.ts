@@ -7,16 +7,25 @@
  *
  * Only the screened feed may list a task. A cached, saved or locally started
  * row is shown or started only after the server still returns it. Embedded
- * tasks open in the restricted frame; validated App Store and Google Play
- * listing pages are the only external destinations. Refuse exits before
- * recording a start.
+ * tasks open in the restricted frame. A task whose page will not show inside
+ * ours is a link the player taps to the address it was listed with, and an app
+ * is a validated App Store or Google Play listing. Every other exit is refused
+ * before a start is recorded.
+ *
+ * Native Club Arena sends X-Smarter-Native-App: 1 on every /api/offerwall/*
+ * request. Query params never ask for the full feed. Store-safe mode hides
+ * game-install, CPI and app-install offers; surveys and first-party tasks stay.
+ * A missing-credit claim opens a ticket and never credits Diamonds. Holds,
+ * pending checks and reversals come from the feed's `holds` array. The client
+ * never invents a payment, a postback or a partner support destination.
  */
 
 import { supabase } from './supabase';
-import { IS_NATIVE_BUILD } from './appBase';
+import { IS_NATIVE_BUILD, isNativePlatform, publicOrigin } from './appBase';
 import { reportError } from '../utils/errorReporter';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { titleCase } from '../utils/titleCase';
+import { uuid } from '../utils/uuid';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
 export const OFFERWALL_LAUNCH_PATH = '/api/offerwall/launch';
@@ -26,17 +35,30 @@ export const OFFERWALL_RATE_PATH = '/api/offerwall/rate';
 export const OFFERWALL_SAVED_PATH = '/api/offerwall/saved';
 export const OFFERWALL_HELP_PATH = '/api/offerwall/help';
 export const OFFERWALL_ART_PATH = '/api/offerwall/art';
+export const OFFERWALL_EARN_CONSENT_PATH = '/api/offerwall/earn-consent';
 export const PLAYER_SURVEY_PATH = '/hub/player-survey';
+export const NATIVE_APP_HEADER = 'X-Smarter-Native-App';
+export const DIAMONDS_TERMS_PATH = '/diamonds-terms';
+export const TERMS_PATH = '/terms';
+export const PRIVACY_PATH = '/privacy';
+export const HUB_SETTINGS_PATH = '/hub/settings';
 export const MICRO_TASK_PAGE_SIZE = 48;
+export const STORE_SAFE_BLOCKED = 'This Task Is Not Available In The App. Choose Another Task.';
+export const DIAMONDS_TERMS_NEEDED = 'Accept The Diamonds Terms Before Starting A Partner Task.';
 
 const STORE_HTTPS_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com', 'play.google.com']);
 const APPLE_STORE_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com']);
 const INTERNAL_HOSTS = new Set(['smarter.poker', 'www.smarter.poker']);
 const FEATURED_SURVEY_TITLE = /smarter\.?poker\s+player\s+survey/i;
 const LOCAL_STARTED_STORAGE_PREFIX = 'smarter_kings_started_micro_tasks:';
+/** First-party Micro Tasks device id. World Hub reads it as X-Sp-Device. */
+export const MICRO_TASK_DEVICE_STORAGE_KEY = 'sp-mt-device';
+export const MICRO_TASK_FRAUD_BLOCKED = 'micro_task_fraud_blocked';
 const LOCAL_SAVED_STORAGE_PREFIX = 'sp_micro_tasks_saved_';
 const LOCAL_SAVED_PENDING_PREFIX = 'sp_micro_tasks_saved_pending_';
 const LOCAL_COMPLETED_SNAPSHOT_PREFIX = 'sp_micro_tasks_completed_snapshot_';
+/** Offer ids whose cards were already recorded as viewed in this browser session. */
+export const MICRO_TASK_VIEWED_SESSION_KEY = 'sp_micro_tasks_viewed';
 const MISSING_CLAIM_WAIT_MS = 24 * 60 * 60 * 1000;
 const FAST_CREDIT_MAX_MINUTES = 15;
 /** A server that says nothing for this long is treated as one that cannot be reached. */
@@ -62,7 +84,19 @@ export const MICRO_TASK_KEY_LABELS: Record<MicroTaskKey, string> = {
   saved: 'Saved',
 };
 
-export type MicroTaskStatusTab = 'available' | 'in_progress' | 'completed';
+export type MicroTaskStatusTab = 'available' | 'in_progress' | 'holds' | 'completed';
+
+/** The missing-credit button. Title Case, and the same words on the row and in the open task. */
+export const MISSING_CREDIT_BUTTON = "I Finished It But Didn't Get Paid";
+
+export const HOLD_EMPTY_WORDS = 'No Diamonds Are On Hold, Pending, Or Reversed.';
+
+export const HOLD_STATUS_WORDS = {
+  held: 'On Hold',
+  pending: 'Pending',
+  reversed: 'Reversed',
+} as const;
+export type EarnHoldStatus = keyof typeof HOLD_STATUS_WORDS;
 
 const CATEGORY_LABELS: Record<string, string> = {
   surveys: 'Surveys',
@@ -106,6 +140,11 @@ export const EFFORT_LABELS: Record<EarnEffort, string> = {
   long: 'Long Haul',
 };
 
+/** Who supplied a time or a success rate. Absent when the feed did not say. */
+export type EarnStatSource = 'measured' | 'partner' | 'unknown';
+
+const STAT_SOURCES: ReadonlySet<string> = new Set(['measured', 'partner', 'unknown']);
+
 /** The only cautions the server sends. Anything else is not shown. */
 const OFFER_WARNINGS: ReadonlySet<string> = new Set([
   'New Users Only',
@@ -143,10 +182,22 @@ export type EarnBecause = { title: string; offerIds: string[] };
 
 export type EarnRecentPayout = { name: string; diamonds: number; at: string };
 
+export type EarnOfferFunnel = {
+  viewed: number;
+  clicked: number;
+  started: number;
+  credited: number;
+};
+
+export type MicroTaskThumb = 'up' | 'down';
+
 export type EarnFeedStreak = {
   currentDays: number;
   bestDays: number;
   activeToday: boolean;
+  nextDailyDiamonds?: number;
+  nextBonusDiamonds?: number;
+  nextMilestoneDays?: number;
 };
 
 export type EarnFeedReferralProgress = {
@@ -177,6 +228,10 @@ export type EarnOffer = {
   buys?: string;
   /** Null when no partner said how long it takes. Never a guess. */
   estimatedMinutes: number | null;
+  /** Who supplied the time. Absent when the feed did not send timeSource. */
+  timeSource?: EarnStatSource;
+  /** The server's time words, such as "12 Min" or "Partner: 12 Min". Empty when unknown. */
+  timeLabel?: string;
   typicalCreditMinutes?: number | null;
   fastCredit?: boolean;
   devices: string[];
@@ -185,6 +240,20 @@ export type EarnOffer = {
   ratingCount: number;
   userRating?: number | null;
   conversion: number | null;
+  /** 0-1 when the feed sent a real successRate. Null when nobody supplied one. */
+  successRate?: number | null;
+  successSource?: EarnStatSource;
+  /** The server's success words, such as "Measured: 42%". Empty when unknown. */
+  successLabel?: string;
+  /** The server's value score. Stored when sent; Highest Pay still sorts by payout. */
+  valueScore?: number;
+  /** The server's quality score. Stored when sent; the default list keeps the server's order. */
+  qualityScore?: number;
+  /** Funnel counts the feed sent. Absent when the feed did not send them. */
+  funnel?: EarnOfferFunnel;
+  /** Real thumbs the feed counted. Absent when the feed did not send them. */
+  thumbsUp?: number;
+  thumbsDown?: number;
   recommended: boolean;
   /** Real partner-reported flags from /api/offerwall/feed; never invented client-side. */
   payoutBoosted?: boolean;
@@ -211,6 +280,7 @@ export type EarnOffer = {
   /** Days a reward this large waits for its check. */
   holdDays?: number;
   deviceMatch?: boolean;
+  phonePreview?: boolean;
   /** Real players have been paid for it. */
   paidBefore?: boolean;
   /** Its place in the server's easy-first order, when the server sent one. */
@@ -244,6 +314,8 @@ export type EarnInProgressOffer = EarnTaskStanding & {
   payoutDiamonds: number;
   /** Null when no partner said how long it takes. Never a guess. */
   estimatedMinutes: number | null;
+  timeSource?: EarnStatSource;
+  timeLabel?: string;
   typicalCreditMinutes?: number | null;
   category: MicroTaskOfferCategory;
   categoryLabel: string;
@@ -256,6 +328,36 @@ export type EarnInProgressOffer = EarnTaskStanding & {
   startUrl: string;
   milestones: EarnMilestone[];
   paidMilestones?: string[];
+  creditedDiamonds?: number;
+  timeLeftWords?: string;
+  deadlineListed?: boolean;
+  ticket?: string;
+  ticketStatus?: string;
+  ticketStatusWords?: string;
+};
+
+/** One Diamond amount the partner has not released, from the feed's holds list. */
+export type EarnHold = {
+  id: string;
+  provider: string;
+  offerId: string;
+  title: string;
+  diamonds: number;
+  status: EarnHoldStatus;
+  releaseAt: string;
+  createdAt: string;
+  transactionId: string;
+};
+
+export type MissingClaimAnswer = {
+  ok: boolean;
+  error: string;
+  duplicate?: boolean;
+  status?: string;
+  ticket?: string;
+  ticketStatus?: string;
+  ticketStatusWords?: string;
+  routedTo?: string;
 };
 
 export type EarnFeedStatus = 'loading' | 'ready' | 'empty' | 'signed_out' | 'error';
@@ -265,6 +367,8 @@ export type EarnFeedState = {
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
   completedOffers: EarnCompletedOffer[];
+  /** Held, pending and reversed Diamonds from the feed. Absent only before a read. */
+  holds?: EarnHold[];
   streak?: EarnFeedStreak | null;
   referralProgress?: EarnFeedReferralProgress | null;
   /** Up to three tasks for a first win. */
@@ -280,13 +384,24 @@ export type EarnFeedState = {
   historyUnread?: boolean;
   /** No task is listed because the partners could not be read. */
   tasksUnread?: boolean;
+  /** True when this answer is the native store-safe feed. */
+  storeSafe?: boolean;
   error: string;
+};
+
+export type EarnConsent = {
+  diamondsTermsAccepted: boolean;
+  surveyMatchOptIn: boolean;
+  privacyAccepted: boolean;
+  storeSafe: boolean;
 };
 
 export type PartnerLaunchOutcome =
   | { mode: 'store'; storeUrl: string; storeName: 'Apple App Store' | 'Google Play' }
   | { mode: 'internal'; path: string }
   | { mode: 'frame'; frameUrl: string }
+  /** The partner's page will not show inside ours: the player taps a link to it. */
+  | { mode: 'tab'; tabUrl: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
   /** `ended`: ended, or closed in the player's country, so it leaves the list. */
   | { mode: 'refused'; error: string; retry?: boolean; ended?: boolean };
@@ -303,6 +418,73 @@ function asList(value: unknown): unknown[] {
 
 function text(value: unknown): string {
   return String(value ?? '').trim();
+}
+
+/** True in the Capacitor app. The header is additive; it never unlocks more. */
+export function offerwallFromNativeApp(): boolean {
+  return IS_NATIVE_BUILD || isNativePlatform();
+}
+
+/** Headers for every /api/offerwall/* call. Native always names itself. */
+export function offerwallRequestHeaders(
+  token: string,
+  extra: Record<string, string> = {}
+): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...extra,
+    ...(offerwallFromNativeApp() ? { [NATIVE_APP_HEADER]: '1' } : {}),
+  };
+}
+
+/**
+ * The feed path with no query. A query must never ask for the full list:
+ * store-safe is decided by Origin, UA and the native header alone.
+ */
+export function earnDiamondsFeedUrl(): string {
+  return EARN_DIAMONDS_FEED_PATH;
+}
+
+export function hubLegalHref(path: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  return `${publicOrigin()}${clean}`;
+}
+
+const STORE_SAFE_INSTALL =
+  /\bcpi\b|app[- ]installs?|install (?:the |this )?app|download (?:the |this )?app/i;
+
+/** Game-install, CPI and app-install offers stay off the native store-safe list. */
+export function offerHiddenInStoreSafe(
+  offer: Pick<EarnOffer, 'category' | 'title' | 'provider' | 'featured' | 'description'>
+): boolean {
+  if (isFeaturedPlayerSurvey(offer)) return false;
+  const provider = text(offer.provider).toLowerCase();
+  if (provider === 'smarterpoker' || provider === 'smarter') return false;
+  if (offer.category === 'surveys') return false;
+  if (offer.category === 'games' || offer.category === 'app-installs') return true;
+  return STORE_SAFE_INSTALL.test(`${offer.category} ${offer.title} ${offer.description ?? ''}`);
+}
+
+export function applyStoreSafeOffers(
+  offers: readonly EarnOffer[],
+  storeSafe: boolean
+): EarnOffer[] {
+  return storeSafe ? offers.filter((offer) => !offerHiddenInStoreSafe(offer)) : [...offers];
+}
+
+/** Store-safe mode hides the same install offers after they have been started. */
+export function inProgressHiddenInStoreSafe(
+  item: Pick<EarnInProgressOffer, 'category' | 'title' | 'provider'>,
+  storeSafe: boolean
+): boolean {
+  if (!storeSafe) return false;
+  return offerHiddenInStoreSafe({
+    category: item.category,
+    title: item.title,
+    provider: item.provider,
+    featured: false,
+    description: '',
+  });
 }
 
 export function normalizeMicroTaskCategory(rawCategory: unknown): MicroTaskOfferCategory {
@@ -356,13 +538,48 @@ export function reportedMicroTaskMinutes(explicitMinutes?: unknown): number | nu
   return parsed !== null && parsed > 0 ? Math.max(1, Math.round(parsed)) : null;
 }
 
+function statedMinutesLabel(minutes: number | null | undefined): string {
+  return minutes === null || minutes === undefined ? '' : `${minutes.toLocaleString('en-US')} Min`;
+}
+
+/**
+ * The time words a player may see. A partner figure is named as the partner's.
+ * A measured figure is not called a partner estimate. Unknown or missing time
+ * is shown as nothing. Never invents minutes.
+ */
+export function microTaskShownTime(
+  offer: Pick<EarnOffer, 'estimatedMinutes' | 'timeSource' | 'timeLabel'>
+): string {
+  if (offer.timeSource === 'unknown') return '';
+  const label = text(offer.timeLabel);
+  const minutes = statedMinutesLabel(offer.estimatedMinutes);
+  if (offer.timeSource === 'partner') {
+    if (label) return /partner/i.test(label) ? label : `Partner: ${label}`;
+    return minutes ? `Partner: ${minutes}` : '';
+  }
+  if (offer.timeSource === 'measured') {
+    if (label) return label.replace(/^partner:\s*/i, '');
+    return minutes;
+  }
+  // New fields missing: today's behavior. A stated time only when minutes are real.
+  if (label) return label;
+  return minutes;
+}
+
 /** "Surveys · 12 Min", or just "Surveys" when nobody said how long it takes. */
 export function microTaskTimeLine(
-  offer: Pick<EarnOffer, 'categoryLabel' | 'estimatedMinutes'>
+  offer: Pick<EarnOffer, 'categoryLabel' | 'estimatedMinutes' | 'timeSource' | 'timeLabel'>
 ): string {
-  return offer.estimatedMinutes === null
-    ? offer.categoryLabel
-    : `${offer.categoryLabel} · ${offer.estimatedMinutes.toLocaleString('en-US')} Min`;
+  const time = microTaskShownTime(offer);
+  return time ? `${offer.categoryLabel} · ${time}` : offer.categoryLabel;
+}
+
+/** The server's success words, or nothing. Never a rate computed from payout. */
+export function microTaskSuccessLine(
+  offer: Pick<EarnOffer, 'successLabel' | 'successSource'>
+): string {
+  if (offer.successSource === 'unknown') return '';
+  return text(offer.successLabel);
 }
 
 /**
@@ -441,11 +658,24 @@ export function allowedStoreUrl(raw: string): string | null {
   return null;
 }
 
+/** The https page of a market:// or itms-apps:// listing. Partners' Android links answer market://. */
+function storePage(raw: string): string {
+  const safe = allowedStoreUrl(raw);
+  const url = safe ? new URL(safe) : null;
+  if (url?.protocol === 'market:' && url.hostname === 'details') {
+    return `https://play.google.com/store/apps/details${url.search}`;
+  }
+  if (url?.protocol === 'itms-apps:' && url.hostname) {
+    return `https://${url.hostname}${url.pathname}${url.search}`;
+  }
+  return raw;
+}
+
 // A recognized store host alone can also serve search, account and redirect
 // pages. Only the partner launch response may supply an app listing.
 function appListing(raw: unknown): Extract<PartnerLaunchOutcome, { mode: 'store' }> | null {
   if (typeof raw !== 'string' || raw.length > 2048) return null;
-  const safe = httpsUrl(raw);
+  const safe = httpsUrl(storePage(raw));
   if (!safe) return null;
   const url = new URL(safe);
   if (
@@ -559,6 +789,54 @@ function normalizeConversion(value: unknown): number | null {
   return null;
 }
 
+function normalizeStatSource(value: unknown): EarnStatSource | undefined {
+  const key = text(value).toLowerCase();
+  return STAT_SOURCES.has(key) ? (key as EarnStatSource) : undefined;
+}
+
+function normalizeSuccessRate(value: unknown): number | null {
+  return normalizeConversion(value);
+}
+
+function normalizeServerRank(value: unknown): number | undefined {
+  const rank = finiteNumber(value);
+  return rank === null ? undefined : Math.floor(rank);
+}
+
+function normalizeValueScore(value: unknown): number | undefined {
+  const score = finiteNumber(value);
+  return score === null ? undefined : score;
+}
+
+function normalizeCount(value: unknown): number | undefined {
+  const count = finiteNumber(value);
+  if (count === null || count < 0) return undefined;
+  return Math.floor(count);
+}
+
+function normalizeFunnel(value: unknown): EarnOfferFunnel | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const viewed = normalizeCount(raw.viewed);
+  const clicked = normalizeCount(raw.clicked);
+  const started = normalizeCount(raw.started);
+  const credited = normalizeCount(raw.credited);
+  if (
+    viewed === undefined &&
+    clicked === undefined &&
+    started === undefined &&
+    credited === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    viewed: viewed ?? 0,
+    clicked: clicked ?? 0,
+    started: started ?? 0,
+    credited: credited ?? 0,
+  };
+}
+
 function normalizeRating(value: unknown): number | null {
   const num = finiteNumber(value);
   if (num === null || num <= 0 || num > 5) return null;
@@ -607,6 +885,7 @@ function normalizeGuidance(raw: Record<string, unknown>): Partial<EarnOffer> {
     OFFER_WARNINGS.has(w)
   );
   const holdDays = Math.floor(finiteNumber(raw.holdDays) ?? 0);
+  const serverRank = normalizeServerRank(raw.serverRank ?? raw.server_rank);
   // Already in Title Case, with names such as iPhone spelled their own way.
   const toDo = asList(raw.toDo).map(text).filter(Boolean).slice(0, 3);
   return {
@@ -620,6 +899,7 @@ function normalizeGuidance(raw: Record<string, unknown>): Partial<EarnOffer> {
     ...(raw.paidBefore === true ? { paidBefore: true } : {}),
     ...(holdDays > 0 ? { holdDays } : {}),
     ...(typeof raw.deviceMatch === 'boolean' ? { deviceMatch: raw.deviceMatch } : {}),
+    ...(serverRank !== undefined ? { serverRank } : {}),
   };
 }
 
@@ -1074,9 +1354,23 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   const effectiveDiamonds = featured && payoutDiamonds <= 0 ? 1000 : payoutDiamonds;
   const rawCategory = text(raw.category) || (featured ? 'surveys' : 'other');
   const category = normalizeMicroTaskCategory(rawCategory);
-  const estimatedMinutes = reportedMicroTaskMinutes(
-    raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
-  );
+  const timeSource = normalizeStatSource(raw.timeSource ?? raw.time_source);
+  const timeLabel = text(raw.timeLabel ?? raw.time_label);
+  const estimatedMinutes =
+    timeSource === 'unknown'
+      ? null
+      : reportedMicroTaskMinutes(
+          raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
+        );
+  const successSource = normalizeStatSource(raw.successSource ?? raw.success_source);
+  const successLabel = text(raw.successLabel ?? raw.success_label);
+  const successRate =
+    successSource === 'unknown' ? null : normalizeSuccessRate(raw.successRate ?? raw.success_rate);
+  const valueScore = normalizeValueScore(raw.valueScore ?? raw.value_score);
+  const qualityScore = normalizeValueScore(raw.qualityScore ?? raw.quality_score);
+  const funnel = normalizeFunnel(raw.funnel);
+  const thumbsUp = normalizeCount(raw.thumbsUp ?? raw.thumbs_up);
+  const thumbsDown = normalizeCount(raw.thumbsDown ?? raw.thumbs_down);
   const milestones = normalizeMilestones(raw);
   const paidMilestones = normalizePaidMilestones(raw);
   const partnerImg = text(raw.partnerImage || raw.partner_image || raw.iconUrl || raw.icon_url);
@@ -1123,6 +1417,8 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     payoutDiamonds: effectiveDiamonds,
     ...(text(raw.buys) ? { buys: text(raw.buys) } : {}),
     estimatedMinutes,
+    ...(timeSource ? { timeSource } : {}),
+    ...(timeLabel ? { timeLabel } : {}),
     ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
     ...(fastCredit ? { fastCredit: true } : {}),
     devices: normalizeDevices(raw),
@@ -1130,6 +1426,16 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     ratingCount,
     ...(userRating !== null ? { userRating } : {}),
     conversion: normalizeConversion(raw.conversion ?? raw.cvr ?? raw.successRate ?? raw.likelihood),
+    ...(raw.successRate !== undefined || raw.success_rate !== undefined || successRate !== null
+      ? { successRate }
+      : {}),
+    ...(successSource ? { successSource } : {}),
+    ...(successLabel ? { successLabel } : {}),
+    ...(valueScore !== undefined ? { valueScore } : {}),
+    ...(qualityScore !== undefined ? { qualityScore } : {}),
+    ...(funnel ? { funnel } : {}),
+    ...(thumbsUp !== undefined ? { thumbsUp } : {}),
+    ...(thumbsDown !== undefined ? { thumbsDown } : {}),
     recommended: Boolean(raw.recommended || raw.matched || text(raw.matchReason)),
     ...(flag(raw.payoutBoosted ?? raw.payout_boosted ?? raw.boosted)
       ? { payoutBoosted: true }
@@ -1174,7 +1480,7 @@ function normalizeCompletedOffer(input: unknown): EarnCompletedOffer | null {
     title,
     payoutDiamonds: diamonds === null ? 0 : Math.max(0, Math.floor(diamonds)),
     completedAt: text(raw.completedAt || raw.completed_at || raw.createdAt || raw.created_at),
-    status: text(raw.status) || 'credited',
+    status: text(raw.status) || (id === 'smarterpoker:player-survey' ? 'unknown' : 'credited'),
     category,
     categoryLabel: categoryLabel(rawCategory),
     image: text(raw.image || raw.imageUrl || raw.image_url),
@@ -1259,6 +1565,20 @@ function normalizeInProgressOffer(
       ? Math.max(1, Math.round(typicalCreditRaw))
       : null;
   const paidMilestones = normalizePaidMilestones(raw);
+  const creditedRaw = finiteNumber(raw.creditedDiamonds ?? raw.credited_diamonds);
+  const timeLeft = text(raw.timeLeftWords ?? raw.time_left_words);
+  const deadlineListed = raw.deadlineListed ?? raw.deadline_listed;
+  const timeSource = normalizeStatSource(raw.timeSource ?? raw.time_source) ?? matched?.timeSource;
+  const timeLabel = text(raw.timeLabel ?? raw.time_label) || matched?.timeLabel || '';
+  const estimatedMinutes =
+    timeSource === 'unknown'
+      ? null
+      : reportedMicroTaskMinutes(
+          raw.estimatedMinutes ??
+            raw.claimedMinutes ??
+            raw.claimed_minutes ??
+            matched?.estimatedMinutes
+        );
   return {
     id: matched?.id || compositeId,
     offerId: rawOfferId,
@@ -1266,9 +1586,9 @@ function normalizeInProgressOffer(
     title: text(raw.title) || matched?.title || rawOfferId,
     payoutDiamonds:
       diamonds !== null && diamonds > 0 ? Math.floor(diamonds) : (matched?.payoutDiamonds ?? 0),
-    estimatedMinutes: reportedMicroTaskMinutes(
-      raw.estimatedMinutes ?? raw.claimedMinutes ?? raw.claimed_minutes ?? matched?.estimatedMinutes
-    ),
+    estimatedMinutes,
+    ...(timeSource ? { timeSource } : {}),
+    ...(timeLabel ? { timeLabel } : {}),
     ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
     category,
     categoryLabel: categoryLabel(rawCategory),
@@ -1287,8 +1607,72 @@ function normalizeInProgressOffer(
       : matched?.paidMilestones && matched.paidMilestones.length > 0
         ? { paidMilestones: matched.paidMilestones }
         : {}),
+    ...(creditedRaw !== null ? { creditedDiamonds: Math.max(0, Math.floor(creditedRaw)) } : {}),
+    ...(timeLeft ? { timeLeftWords: timeLeft } : {}),
+    ...(deadlineListed === true || deadlineListed === false
+      ? { deadlineListed }
+      : deadlineListed === 'true' || deadlineListed === 1
+        ? { deadlineListed: true }
+        : deadlineListed === 'false' || deadlineListed === 0
+          ? { deadlineListed: false }
+          : {}),
     ...normalizeStanding(raw),
+    ...normalizeTicket(raw),
   };
+}
+
+function normalizeTicket(raw: Record<string, unknown>): {
+  ticket?: string;
+  ticketStatus?: string;
+  ticketStatusWords?: string;
+} {
+  const ticket = text(raw.ticket);
+  const ticketStatus = text(raw.ticketStatus || raw.ticket_status);
+  const ticketStatusWords = text(raw.ticketStatusWords || raw.ticket_status_words);
+  return {
+    ...(ticket ? { ticket } : {}),
+    ...(ticketStatus ? { ticketStatus } : {}),
+    ...(ticketStatusWords ? { ticketStatusWords } : {}),
+  };
+}
+
+function normalizeHold(input: unknown): EarnHold | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const id = text(raw.id);
+  const title = text(raw.title);
+  const status = text(raw.status).toLowerCase() as EarnHoldStatus;
+  if (!id || !title || !(status in HOLD_STATUS_WORDS)) return null;
+  const diamonds = finiteNumber(raw.diamonds ?? raw.payoutDiamonds);
+  const releaseAt = text(raw.releaseAt || raw.release_at);
+  const createdAt = text(raw.createdAt || raw.created_at);
+  return {
+    id,
+    provider: text(raw.provider),
+    offerId: text(raw.offerId || raw.offer_id),
+    title,
+    diamonds: diamonds === null ? 0 : Math.max(0, Math.floor(diamonds)),
+    status,
+    releaseAt: Number.isFinite(Date.parse(releaseAt)) ? releaseAt : '',
+    createdAt: Number.isFinite(Date.parse(createdAt)) ? createdAt : '',
+    transactionId: text(raw.transactionId || raw.transaction_id),
+  };
+}
+
+/** Words after a missing-credit claim. A claim never credits Diamonds. */
+export function missingClaimFeedback(answer: MissingClaimAnswer): string {
+  const ticket = text(answer.ticket);
+  const words = text(answer.ticketStatusWords);
+  const ticketBit = ticket ? ` Your Ticket Is ${ticket}.` : '';
+  const wordsBit = words ? ` ${words}` : '';
+  if (answer.duplicate) {
+    return `You Already Have A Request Open For This Task.${ticketBit}${wordsBit}`.trim();
+  }
+  return `We Have Your Request.${ticketBit}${wordsBit}`.trim();
+}
+
+export function holdUnlockLine(hold: Pick<EarnHold, 'releaseAt'>): string | null {
+  return hold.releaseAt ? `Unlock Date: ${monthDay(hold.releaseAt)}` : null;
 }
 
 function localStartedStorageKey(userId?: string): string {
@@ -1326,6 +1710,8 @@ export function rememberStartedMicroTask(
     title: offer.title,
     payoutDiamonds: offer.payoutDiamonds,
     estimatedMinutes: offer.estimatedMinutes,
+    ...(offer.timeSource ? { timeSource: offer.timeSource } : {}),
+    ...(offer.timeLabel ? { timeLabel: offer.timeLabel } : {}),
     category: offer.category,
     categoryLabel: offer.categoryLabel,
     startedAt,
@@ -1466,16 +1852,25 @@ export function mergeSavedMicroTasks(userId: string, serverSaved: readonly strin
 }
 
 /**
- * Sends the queued saves one at a time, removals first so they make room. What could
- * not be sent stays queued. One the server refuses is undone here, and its words come back.
+ * Sends the queued saves one at a time, removals first so they make room. The
+ * queue is read again after every answer, so a Save or Unsave pressed while an
+ * earlier send is in flight is not left behind. What could not be sent stays
+ * queued. One the server refuses is undone here, and its words come back.
  */
 export async function sendPendingSaves(
   userId: string,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<string> {
   let refused = '';
-  const queued = Object.entries(readPendingSaves(userId) ?? {});
-  for (const [offerId, saved] of queued.sort((a, b) => Number(a[1]) - Number(b[1]))) {
+  const attempted = new Set<string>();
+  while (true) {
+    const queued = Object.entries(readPendingSaves(userId) ?? {}).sort(
+      (a, b) => Number(a[1]) - Number(b[1])
+    );
+    const next = queued.find(([offerId, saved]) => !attempted.has(`${offerId}:${saved}`));
+    if (!next) return refused;
+    const [offerId, saved] = next;
+    attempted.add(`${offerId}:${saved}`);
     const answer = await postOfferwall(OFFERWALL_SAVED_PATH, { offerId, saved }, opts.fetchImpl);
     const isRefused = answer.status === 400 || answer.status === 409;
     if (!answer.ok && !isRefused) return refused;
@@ -1484,15 +1879,57 @@ export async function sendPendingSaves(
     if (now[offerId] !== saved) continue;
     delete now[offerId];
     writePendingSaves(userId, now);
-    if (isRefused && saved) {
-      refused = answer.error || 'This Task Could Not Be Saved.';
+    if (!isRefused) continue;
+    refused =
+      answer.error || (saved ? 'This Task Could Not Be Saved.' : 'This Task Could Not Be Removed.');
+    if (Array.isArray(answer.payload.saved)) {
+      writeSavedMicroTaskIds(
+        userId,
+        answer.payload.saved.map((item) => text(item)).filter(Boolean)
+      );
+    } else if (saved) {
       writeSavedMicroTaskIds(
         userId,
         readSavedMicroTaskIds(userId).filter((id) => id !== offerId)
       );
+    } else {
+      const ids = readSavedMicroTaskIds(userId);
+      if (!ids.includes(offerId)) writeSavedMicroTaskIds(userId, [offerId, ...ids]);
     }
   }
-  return refused;
+}
+
+/** Held for this page when storage cannot keep the id. */
+let microTaskDeviceMemory = '';
+
+/** Create the first-party Micro Tasks device id once, then reuse it. */
+function microTaskDeviceId(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const held = text(window.localStorage.getItem(MICRO_TASK_DEVICE_STORAGE_KEY));
+      if (held) {
+        microTaskDeviceMemory = held;
+        return held;
+      }
+      const created = uuid();
+      window.localStorage.setItem(MICRO_TASK_DEVICE_STORAGE_KEY, created);
+      microTaskDeviceMemory = created;
+      return created;
+    }
+  } catch {
+    // Private mode can refuse storage; still send an id for this page.
+  }
+  if (!microTaskDeviceMemory) microTaskDeviceMemory = uuid();
+  return microTaskDeviceMemory;
+}
+
+/** Headers World Hub reads on Micro Tasks start and launch. */
+function microTaskFraudHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'X-Sp-Device': microTaskDeviceId() };
+  if (typeof navigator !== 'undefined' && navigator.webdriver === true) {
+    headers['X-Sp-Webdriver'] = '1';
+  }
+  return headers;
 }
 
 /** A request that is never waited on forever, so a slow network ends in Try Again. */
@@ -1524,11 +1961,16 @@ async function postOfferwall(
   payload: Record<string, unknown>;
   error: string;
 }> {
-  const failed = (error: string, status = 0, ended = false) => ({
+  const failed = (
+    error: string,
+    status = 0,
+    ended = false,
+    payload: Record<string, unknown> = {}
+  ) => ({
     ok: false,
     ended,
     status,
-    payload: {},
+    payload,
     error,
   });
   try {
@@ -1539,7 +1981,7 @@ async function postOfferwall(
     const response = await waitedFetch(fetchImpl, path, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: offerwallRequestHeaders(token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1551,7 +1993,8 @@ async function postOfferwall(
     return failed(
       said && !/^[A-Z0-9_]+$/i.test(said) ? titleCase(said) : '',
       response.status,
-      taskHasEnded(response, payload)
+      taskHasEnded(response, payload),
+      payload
     );
   } catch {
     return failed('');
@@ -1707,6 +2150,19 @@ const byServer = (a: EarnOffer, b: EarnOffer) =>
 /** The server weighs effort. An older one does not, and then no task is called easy. */
 export const effortIsKnown = (offers: readonly EarnOffer[]) => offers.some((offer) => offer.effort);
 
+/**
+ * Whether Easy holds a task besides our own survey that this player can do here. The
+ * list opens on Easy only then: opened on the survey alone it read as "no tasks" to a
+ * player with seventeen others (live check, 2026-12-27).
+ */
+export const easyHasTasks = (offers: readonly EarnOffer[]) =>
+  offers.some(
+    (offer) =>
+      offer.effort === 'easy' &&
+      !offer.featured &&
+      (offer.phonePreview === true || worksHere(offer))
+  );
+
 const KEY_SHOWS: Record<MicroTaskKey, (offer: EarnOffer, saved: ReadonlySet<string>) => boolean> = {
   easy: (offer) => offer.effort === 'easy' || offer.featured,
   top: () => true,
@@ -1733,7 +2189,9 @@ export function listMicroTasks(
   const wanted = offers.filter((offer) =>
     query ? matchesSearchQuery(offer, query) : KEY_SHOWS[options.key](offer, saved)
   );
-  const tasks = options.allDevices ? wanted : wanted.filter(worksHere);
+  const tasks = options.allDevices
+    ? wanted
+    : wanted.filter((offer) => offer.phonePreview || worksHere(offer));
   return {
     tasks: [...tasks].sort(options.key === 'top' && !query ? byReward : byServer),
     elsewhere: wanted.length - tasks.length,
@@ -1759,6 +2217,9 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
   if (currentDays === null && bestDays === null) return null;
   const earnedToday = finiteNumber(raw.earnedTodayCount ?? raw.earned_today_count);
   const explicitActive = raw.activeToday ?? raw.active_today;
+  const nextDailyDiamonds = finiteNumber(raw.nextDailyDiamonds ?? raw.next_daily_diamonds);
+  const nextBonusDiamonds = finiteNumber(raw.nextBonusDiamonds ?? raw.next_bonus_diamonds);
+  const nextMilestoneDays = finiteNumber(raw.nextMilestoneDays ?? raw.next_milestone_days);
   return {
     currentDays: Math.max(0, Math.floor(currentDays ?? 0)),
     bestDays: bestDays !== null ? Math.max(0, Math.floor(bestDays)) : 0,
@@ -1766,6 +2227,15 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
       explicitActive !== undefined && explicitActive !== null
         ? Boolean(explicitActive)
         : (earnedToday ?? 0) > 0,
+    ...(nextDailyDiamonds !== null
+      ? { nextDailyDiamonds: Math.max(0, Math.floor(nextDailyDiamonds)) }
+      : {}),
+    ...(nextBonusDiamonds !== null
+      ? { nextBonusDiamonds: Math.max(0, Math.floor(nextBonusDiamonds)) }
+      : {}),
+    ...(nextMilestoneDays !== null
+      ? { nextMilestoneDays: Math.max(0, Math.floor(nextMilestoneDays)) }
+      : {}),
   };
 }
 
@@ -1791,11 +2261,12 @@ function normalizeReferralProgress(input: unknown): EarnFeedReferralProgress | n
 
 export function readEarnFeedBundle(
   payload: unknown,
-  opts: { userId?: string } = {}
+  opts: { userId?: string; storeSafe?: boolean } = {}
 ): {
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
   completedOffers: EarnCompletedOffer[];
+  holds: EarnHold[];
   streak?: EarnFeedStreak | null;
   referralProgress?: EarnFeedReferralProgress | null;
   starters?: string[];
@@ -1806,17 +2277,30 @@ export function readEarnFeedBundle(
   surveysPending?: boolean;
   historyUnread?: boolean;
   tasksUnread?: boolean;
+  storeSafe?: boolean;
 } {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  const storeSafe =
+    opts.storeSafe === true || source.storeSafe === true || offerwallFromNativeApp();
   const done = completedIds(source);
   // The server lists a task again once its payment was taken back.
   const closed = completedIds(source, (status) => status !== 'reversed');
   const seen = new Set<string>();
   const rawOffers: EarnOffer[] = [];
+  // These are requirements, never a second set of launchable offers.
+  const previews: EarnOffer[] = [];
+  if (!storeSafe && detectCurrentDevice() === 'web') {
+    for (const raw of asList(source.phonePreviews)) {
+      const offer = normalizeEarnOffer(raw);
+      if (!offer || offer.featured || offer.deviceMatch !== false || !needsPhone(offer)) continue;
+      previews.push({ ...offer, phonePreview: true, clickUrl: '', startUrl: '' });
+    }
+  }
   const featuredRow = source.featured ? normalizeEarnOffer(source.featured) : null;
   const rows = [
     ...(featuredRow ? [featuredRow] : []),
     ...asList(source.offers).map(normalizeEarnOffer),
+    ...previews,
   ];
   for (const offer of rows) {
     if (!offer || seen.has(offer.id)) continue;
@@ -1824,12 +2308,18 @@ export function readEarnFeedBundle(
     seen.add(offer.id);
     rawOffers.push(offer);
   }
-  // Only a server that weighs effort sends its list easy first.
-  if (effortIsKnown(rawOffers)) {
+  // A server that sent ranks keeps them. An older server that weighs effort is
+  // listed easy first, so its place in that list is the rank.
+  const rankedByServer = rawOffers.some((offer) => offer.serverRank !== undefined);
+  if (rankedByServer) {
+    rawOffers.forEach((offer, index) => {
+      if (offer.serverRank === undefined) offer.serverRank = index;
+    });
+  } else if (effortIsKnown(rawOffers)) {
     rawOffers.forEach((offer, index) => (offer.serverRank = index));
   }
 
-  const offers = pinFeaturedSurvey([...rawOffers].sort(byReward));
+  const offers = pinFeaturedSurvey(applyStoreSafeOffers([...rawOffers].sort(byReward), storeSafe));
   const offerLookup = new Map<string, EarnOffer>();
   for (const offer of offers) {
     offerLookup.set(offer.id, offer);
@@ -1859,6 +2349,7 @@ export function readEarnFeedBundle(
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
     rememberInProgress(normalized);
+    if (inProgressHiddenInStoreSafe(normalized, storeSafe)) continue;
     inProgressOffers.push(normalized);
   }
   // A start remembered on this device is not a listing. Keep it only while the
@@ -1868,6 +2359,12 @@ export function readEarnFeedBundle(
     if (!normalized) continue;
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
+    if (
+      offerLookup.get(normalized.id)?.phonePreview ||
+      offerLookup.get(normalized.offerId)?.phonePreview
+    )
+      continue;
+    if (inProgressHiddenInStoreSafe(normalized, storeSafe)) continue;
     if (
       !offerLookup.has(normalized.id) &&
       !offerLookup.has(normalized.offerId) &&
@@ -1890,11 +2387,20 @@ export function readEarnFeedBundle(
   const goal = normalizeGoal(source.goal);
   const because = normalizeBecause(source.because);
   const recentPayouts = normalizeRecentPayouts(source.recentPayouts);
+  const holds: EarnHold[] = [];
+  const seenHolds = new Set<string>();
+  for (const entry of asList(source.holds)) {
+    const normalized = normalizeHold(entry);
+    if (!normalized || seenHolds.has(normalized.id)) continue;
+    seenHolds.add(normalized.id);
+    holds.push(normalized);
+  }
 
   return {
     offers,
     inProgressOffers,
     completedOffers,
+    holds,
     ...(streak ? { streak } : {}),
     ...(referralProgress ? { referralProgress } : {}),
     ...(starters.length > 0 ? { starters } : {}),
@@ -1908,6 +2414,7 @@ export function readEarnFeedBundle(
     ...(Array.isArray(source.saved) && source.savedKnown !== false
       ? { saved: source.saved.map(text).filter(Boolean) }
       : {}),
+    ...(storeSafe ? { storeSafe: true } : {}),
   };
 }
 
@@ -1953,10 +2460,10 @@ export async function readEarnDiamondsFeed(
   }
 
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const response = await waitedFetch(fetchImpl, EARN_DIAMONDS_FEED_PATH, {
+  const response = await waitedFetch(fetchImpl, earnDiamondsFeedUrl(), {
     method: 'GET',
     credentials: 'same-origin',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: offerwallRequestHeaders(token),
     signal: opts.signal,
   });
   if (response.status === 401) {
@@ -1986,9 +2493,17 @@ export async function readEarnDiamondsFeed(
   }
   const bundle = readEarnFeedBundle(payload, {
     userId: opts.expectedUserId ?? session?.user?.id,
+    storeSafe:
+      (payload &&
+        typeof payload === 'object' &&
+        (payload as { storeSafe?: unknown }).storeSafe === true) ||
+      offerwallFromNativeApp(),
   });
   const totalItems =
-    bundle.offers.length + bundle.inProgressOffers.length + bundle.completedOffers.length;
+    bundle.offers.length +
+    bundle.inProgressOffers.length +
+    bundle.completedOffers.length +
+    bundle.holds.length;
   if (totalItems === 0 && bundle.tasksUnread) {
     return { ...NO_TASKS, status: 'error', error: 'Micro Tasks Could Not Be Loaded' };
   }
@@ -2030,6 +2545,7 @@ export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFee
         ),
       ],
       completedOffers: held.completedOffers,
+      holds: held.holds,
       streak: held.streak,
       starters: held.starters,
       because: held.because,
@@ -2040,11 +2556,90 @@ export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFee
   return feed;
 }
 
-/** A player's tasks. The app stores do not allow paid tasks on other sites, so their
- *  builds never read them. */
+function consentFromPayload(payload: unknown): EarnConsent {
+  const raw = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  return {
+    diamondsTermsAccepted: raw.diamondsTermsAccepted === true,
+    surveyMatchOptIn: raw.surveyMatchOptIn === true,
+    privacyAccepted: raw.privacyAccepted === true,
+    storeSafe: raw.storeSafe === true || offerwallFromNativeApp(),
+  };
+}
+
+async function offerwallSessionToken(): Promise<string | undefined> {
+  try {
+    const auth = supabase?.auth;
+    if (!auth || typeof auth.getSession !== 'function') return undefined;
+    const { data, error } = await auth.getSession();
+    if (error) {
+      reportError(error, 'earnDiamondsFeed.consent_session');
+      return undefined;
+    }
+    return data?.session?.access_token;
+  } catch (error) {
+    reportError(error, 'earnDiamondsFeed.consent_session');
+    return undefined;
+  }
+}
+
+/** GET /api/offerwall/earn-consent. A missing field is not accepted. */
+export async function readEarnConsent(
+  opts: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}
+): Promise<EarnConsent | null> {
+  const token = await offerwallSessionToken();
+  if (!token) return null;
+  try {
+    const response = await waitedFetch(opts.fetchImpl ?? fetch, OFFERWALL_EARN_CONSENT_PATH, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: offerwallRequestHeaders(token),
+      signal: opts.signal,
+    });
+    if (!response.ok) return null;
+    return consentFromPayload(await response.json().catch(() => ({})));
+  } catch {
+    return null;
+  }
+}
+
+async function postEarnConsent(
+  body: Record<string, unknown>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<EarnConsent | null> {
+  const token = await offerwallSessionToken();
+  if (!token) return null;
+  try {
+    const response = await waitedFetch(opts.fetchImpl ?? fetch, OFFERWALL_EARN_CONSENT_PATH, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: offerwallRequestHeaders(token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) return null;
+    return consentFromPayload(await response.json().catch(() => ({})));
+  } catch {
+    return null;
+  }
+}
+
+/** POST { diamondsTerms: true } before the first partner offer. */
+export async function acceptDiamondsTerms(
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<EarnConsent | null> {
+  return postEarnConsent({ diamondsTerms: true }, opts);
+}
+
+/** Survey matching is a separate opt-in, default off. Never sends profile attributes. */
+export async function setSurveyMatchOptIn(
+  surveyMatchOptIn: boolean,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<EarnConsent | null> {
+  return postEarnConsent({ surveyMatchOptIn }, opts);
+}
+
+/** A player's tasks. Native builds read the store-safe feed, never a full-feed query. */
 export function readPlayerTasks(userId: string): Promise<EarnFeedState> {
-  if (!IS_NATIVE_BUILD) return readEarnDiamondsFeed({ expectedUserId: userId });
-  return Promise.resolve({ ...NO_TASKS, status: 'empty' });
+  return readEarnDiamondsFeed({ expectedUserId: userId });
 }
 
 export const NO_TASKS: EarnFeedState = {
@@ -2059,15 +2654,16 @@ export async function recordMicroTaskStart(
   offer: EarnOffer,
   token: string,
   fetchImpl: typeof fetch = fetch
-): Promise<{ ok: boolean; ended?: string }> {
+): Promise<{ ok: boolean; ended?: string; blocked?: string }> {
+  if (offer.phonePreview) return { ok: false, blocked: phoneLine(offer) };
   try {
     const response = await waitedFetch(fetchImpl, OFFERWALL_ACTIVITY_PATH, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {
-        Authorization: `Bearer ${token}`,
+      headers: offerwallRequestHeaders(token, {
         'Content-Type': 'application/json',
-      },
+        ...microTaskFraudHeaders(),
+      }),
       body: JSON.stringify({
         provider: offer.provider,
         offerId: offer.id,
@@ -2081,13 +2677,150 @@ export async function recordMicroTaskStart(
     });
     if (response.ok) return { ok: true };
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    return taskHasEnded(response, payload)
-      ? { ok: false, ended: text(payload.error) || TASK_ENDED }
-      : { ok: false };
+    if (response.status === 403 && payload.code === 'store_safe_blocked') {
+      return { ok: false, ended: STORE_SAFE_BLOCKED };
+    }
+    if (taskHasEnded(response, payload)) {
+      return { ok: false, ended: text(payload.error) || TASK_ENDED };
+    }
+    if (response.status === 403 && payload.code === MICRO_TASK_FRAUD_BLOCKED) {
+      const said = text(payload.error);
+      return {
+        ok: false,
+        blocked:
+          said && !/^[A-Z0-9_]+$/i.test(said)
+            ? said
+            : 'This Micro Task Is Unavailable For Your Account.',
+      };
+    }
+    return { ok: false };
   } catch {
     // Our own survey opens without it. A partner's task does not (launchPartnerMicroTask).
     return { ok: false };
   }
+}
+
+const viewedThisSession = new Set<string>();
+
+function viewedOfferKey(offer: Pick<EarnOffer, 'id' | 'provider'>): string {
+  return `${offer.provider}:${offer.id}`.toLowerCase();
+}
+
+function readViewedSession(): Set<string> {
+  const seen = new Set(viewedThisSession);
+  try {
+    const raw = sessionStorage.getItem(MICRO_TASK_VIEWED_SESSION_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        const key = text(item).toLowerCase();
+        if (key) seen.add(key);
+      }
+    }
+  } catch {
+    // Private mode can refuse storage; the in-memory set still holds this page.
+  }
+  return seen;
+}
+
+function rememberViewedOffer(key: string): void {
+  viewedThisSession.add(key);
+  try {
+    sessionStorage.setItem(MICRO_TASK_VIEWED_SESSION_KEY, JSON.stringify([...readViewedSession()]));
+  } catch {
+    // The in-memory set still stops a second view on this page.
+  }
+}
+
+function forgetViewedOffer(key: string): void {
+  viewedThisSession.delete(key);
+  try {
+    const next = [...readViewedSession()].filter((item) => item !== key);
+    sessionStorage.setItem(MICRO_TASK_VIEWED_SESSION_KEY, JSON.stringify(next));
+  } catch {
+    // A failed write leaves the next intersection free to try again.
+  }
+}
+
+/** Tests start each case with a clean session of recorded views. */
+export function resetMicroTaskViewsForTests(): void {
+  viewedThisSession.clear();
+  try {
+    sessionStorage.removeItem(MICRO_TASK_VIEWED_SESSION_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/**
+ * Record that a task card was shown. Once per offer per session. The featured
+ * Player Survey is not recorded here: that card is not tracked on the page today.
+ * A refused or unread answer is left unmarked so a later showing can try again.
+ */
+export async function recordMicroTaskView(
+  offer: Pick<EarnOffer, 'id' | 'provider' | 'title' | 'category' | 'listingProof'>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean }> {
+  if (isFeaturedPlayerSurvey(offer)) return { ok: false };
+  const key = viewedOfferKey(offer);
+  if (!offer.id || !offer.provider || readViewedSession().has(key)) return { ok: false };
+  rememberViewedOffer(key);
+  const token = await offerwallSessionToken();
+  if (!token) {
+    forgetViewedOffer(key);
+    return { ok: false };
+  }
+  try {
+    const response = await waitedFetch(opts.fetchImpl ?? fetch, OFFERWALL_ACTIVITY_PATH, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: offerwallRequestHeaders(token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        provider: offer.provider,
+        offerId: offer.id,
+        event: 'view',
+        title: offer.title,
+        category: offer.category,
+        ...(offer.listingProof ? { listingProof: offer.listingProof } : {}),
+      }),
+    });
+    if (response.ok) return { ok: true };
+    forgetViewedOffer(key);
+    return { ok: false };
+  } catch {
+    forgetViewedOffer(key);
+    return { ok: false };
+  }
+}
+
+/**
+ * Watch a task card and record one view when it is on screen. Without
+ * IntersectionObserver the card is treated as shown once it is mounted.
+ */
+export function watchMicroTaskCardView(
+  node: Element,
+  offer: Pick<EarnOffer, 'id' | 'provider' | 'title' | 'category' | 'listingProof'>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): () => void {
+  if (isFeaturedPlayerSurvey(offer)) return () => {};
+  const send = () => {
+    void recordMicroTaskView(offer, opts);
+  };
+  if (typeof IntersectionObserver === 'undefined') {
+    send();
+    return () => {};
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        send();
+        observer.disconnect();
+      }
+    },
+    { threshold: 0.4 }
+  );
+  observer.observe(node);
+  return () => observer.disconnect();
 }
 
 function httpsUrl(value: unknown): string | null {
@@ -2114,6 +2847,7 @@ export async function launchPartnerMicroTask(
     fetchImpl?: typeof fetch;
   } = {}
 ): Promise<PartnerLaunchOutcome> {
+  if (offer.phonePreview) return { mode: 'refused', error: phoneLine(offer) };
   const directPath = microTaskStartPath(offer);
   const {
     data: { session },
@@ -2140,6 +2874,7 @@ export async function launchPartnerMicroTask(
   const start = async (): Promise<PartnerLaunchOutcome | null> => {
     const answer = token ? await recordMicroTaskStart(offer, token, fetchImpl) : { ok: false };
     if ('ended' in answer && answer.ended) return ended(answer.ended);
+    if ('blocked' in answer && answer.blocked) return refused(answer.blocked, false);
     if (!answer.ok) return refused('');
     if (!offer.featured) rememberStartedMicroTask(offer, resolvedUserId);
     return null;
@@ -2150,6 +2885,12 @@ export async function launchPartnerMicroTask(
   if (directPath) {
     const stopped = await start();
     return stopped ?? { mode: 'internal', path: PLAYER_SURVEY_PATH };
+  }
+  if (!token) return refused('');
+  const consent = await readEarnConsent({ fetchImpl, signal: opts.signal });
+  if (!consent?.diamondsTermsAccepted) return refused(DIAMONDS_TERMS_NEEDED, false);
+  if ((consent.storeSafe || offerwallFromNativeApp()) && offerHiddenInStoreSafe(offer)) {
+    return ended(STORE_SAFE_BLOCKED);
   }
   const targetUrl = text(offer.clickUrl || offer.startUrl);
   if (
@@ -2166,7 +2907,6 @@ export async function launchPartnerMicroTask(
     };
   }
 
-  if (!token) return refused('');
   // Re-read the screened feed before a partner task can open. A cached, saved
   // or stale card the server no longer returns is not started.
   const screened = await readEarnDiamondsFeed({
@@ -2178,6 +2918,7 @@ export async function launchPartnerMicroTask(
   if (screened.status !== 'ready' && screened.status !== 'empty') return refused('');
   if (!offerListedOnFeed(screened, offer.id)) return ended(TASK_ENDED);
   const current = screened.offers.find((row) => row.id === offer.id);
+  if (current?.phonePreview) return refused(phoneLine(current), false);
   if (
     current?.moneyTask ||
     current?.warnings?.some((w) => OFFER_WARNINGS.has(w) && w !== 'New Users Only')
@@ -2187,12 +2928,27 @@ export async function launchPartnerMicroTask(
     const response = await waitedFetch(fetchImpl, buildOfferLaunchPath(offer), {
       method: 'GET',
       credentials: 'same-origin',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      headers: offerwallRequestHeaders(token, {
+        Accept: 'application/json',
+        ...microTaskFraudHeaders(),
+      }),
       signal: opts.signal,
     });
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (taskHasEnded(response, body)) return ended(text(body.error));
+    if (response.status === 403 && body.code === 'store_safe_blocked') {
+      return ended(STORE_SAFE_BLOCKED);
+    }
+    if (response.status === 403 && body.code === MICRO_TASK_FRAUD_BLOCKED) {
+      const said = text(body.error);
+      return refused(
+        said && !/^[A-Z0-9_]+$/i.test(said)
+          ? said
+          : 'This Micro Task Is Unavailable For Your Account.',
+        false
+      );
+    }
     if (response.status === 403) {
       return refused(text(body.error) || 'This Micro Task Is Unavailable For Your Account.', false);
     }
@@ -2205,6 +2961,14 @@ export async function launchPartnerMicroTask(
       return (await start()) ?? listing;
     }
     if (body.mode !== 'frame') return refused('');
+    // Read before frameBlocked: a page that refuses a frame still opens in a tab. From
+    // 2026-12-26 to 12-31 this was refused, and no Offerwall.GG task opened from here.
+    if (body.openIn === 'tab') {
+      const tabUrl = httpsUrl(body.tabUrl);
+      // Only the address this task was listed with, never one the answer brings.
+      if (!tabUrl || tabUrl !== httpsUrl(targetUrl)) return unavailable();
+      return (await start()) ?? { mode: 'tab', tabUrl };
+    }
     if (body.frameBlocked === true || (body.openIn && body.openIn !== 'frame'))
       return unavailable();
     const frameUrl = httpsUrl(body.frameUrl || targetUrl);
@@ -2225,13 +2989,31 @@ export async function launchPartnerMicroTask(
 export async function submitMissingDiamondsClaim(
   item: Pick<EarnInProgressOffer, 'id' | 'offerId' | 'provider' | 'title'>,
   opts: { fetchImpl?: typeof fetch } = {}
-): Promise<{ ok: boolean; error: string }> {
-  const { ok, error } = await postOfferwall(
+): Promise<MissingClaimAnswer> {
+  const answer = await postOfferwall(
     OFFERWALL_MISSING_CLAIM_PATH,
     { provider: item.provider, offerId: item.offerId || item.id, title: item.title },
     opts.fetchImpl
   );
-  return { ok, error: ok ? '' : error || 'Your Report Was Not Sent. Please Try Again.' };
+  if (!answer.ok) {
+    return { ok: false, error: answer.error || 'Your Report Was Not Sent. Please Try Again.' };
+  }
+  // A claim opens a ticket. It never credits Diamonds, and the client never invents a payment.
+  const ticket = text(answer.payload.ticket);
+  const ticketStatus = text(answer.payload.ticketStatus);
+  const ticketStatusWords = text(answer.payload.ticketStatusWords);
+  const status = text(answer.payload.status);
+  const routedTo = text(answer.payload.routedTo);
+  return {
+    ok: true,
+    error: '',
+    duplicate: answer.payload.duplicate === true,
+    ...(status ? { status } : {}),
+    ...(ticket ? { ticket } : {}),
+    ...(ticketStatus ? { ticketStatus } : {}),
+    ...(ticketStatusWords ? { ticketStatusWords } : {}),
+    ...(routedTo ? { routedTo } : {}),
+  };
 }
 
 export async function submitMicroTaskRating(
@@ -2239,9 +3021,26 @@ export async function submitMicroTaskRating(
   rating: number,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
+  return submitMicroTaskRateBody(offer, { rating }, opts);
+}
+
+/** Thumb up stores rating 5; thumb down stores rating 1. Stars still use submitMicroTaskRating. */
+export async function submitMicroTaskThumb(
+  offer: Pick<EarnOffer, 'id' | 'provider'>,
+  thumb: MicroTaskThumb,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
+  return submitMicroTaskRateBody(offer, { thumb }, opts);
+}
+
+async function submitMicroTaskRateBody(
+  offer: Pick<EarnOffer, 'id' | 'provider'>,
+  body: { rating: number } | { thumb: MicroTaskThumb },
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
   const answer = await postOfferwall(
     OFFERWALL_RATE_PATH,
-    { provider: offer.provider, offerId: offer.id, rating },
+    { provider: offer.provider, offerId: offer.id, ...body },
     opts.fetchImpl
   );
   if (!answer.ok) {
@@ -2253,4 +3052,9 @@ export async function submitMicroTaskRating(
     ...(next.rating !== null ? { rating: next.rating, ratingCount: next.ratingCount } : {}),
     error: '',
   };
+}
+
+/** A player may rate only a task they opened or finished. */
+export function playerMayRateMicroTask(opts: { opened: boolean; finished: boolean }): boolean {
+  return opts.opened || opts.finished;
 }

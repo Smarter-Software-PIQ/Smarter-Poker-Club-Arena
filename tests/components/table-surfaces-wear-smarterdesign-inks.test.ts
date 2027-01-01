@@ -190,23 +190,12 @@ describe('the table surfaces wear the #SmarterDesign inks', () => {
     }
   });
 
-  it('the table-only sheets reserve amber for the approved final-rebuy notice', () => {
+  it('the table-only sheets use no banned hue, the final-rebuy notice included', () => {
     const offenders: string[] = [];
     for (const file of NO_BANNED_HUE) {
       for (const rule of rules(read(file))) {
         for (const d of rule.decls) {
           if (!COLOUR_PROPS.test(d.prop)) continue;
-          // Dan's December 14, 2026 approved Cobalt Dashboard design puts an
-          // amber final-rebuy alert inside the existing action pill. This one
-          // text color is the exception; all other table ink keeps the ban.
-          if (
-            file === 'src/components/table/TableTabBar.css' &&
-            rule.selector === '.table-tab-bar__rebuy-notice' &&
-            d.prop === 'color' &&
-            d.value === '#ffe98a'
-          ) {
-            continue;
-          }
           const hit = bannedColour(d.value);
           if (hit) offenders.push(`${file}: ${rule.selector} { ${d.prop}: ${hit} }`);
         }

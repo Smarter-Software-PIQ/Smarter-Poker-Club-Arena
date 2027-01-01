@@ -1,0 +1,10 @@
+{
+  "tables": [],
+  "functions": [
+    "fn_weekly_accounting_owner_summary",
+    "fn_weekly_accounting_owner_summary_tick",
+    "fn_weekly_accounting_preflight_check",
+    "fn_weekly_accounting_preflight_tick",
+    "fn_accounting_overdue_invoice_reminder_tick"
+  ]
+}

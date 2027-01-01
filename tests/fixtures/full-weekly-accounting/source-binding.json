@@ -432,7 +432,7 @@
     "tests/fixtures/credit-request-authority/regression.sql": "cfddf809c701bdc9b43c71392ba1d130fe9275489670bffabef94ecb38e9e86a",
     "tests/credit-admin-data.test.ts": "47462de7312c7f45a6caabeff0ce425a594f80ed73ffba72e2de8e1f62eae43f",
     "tests/credit-admin-panel-scope.test.tsx": "a6919769f6399b1439d28ccf371955a0772761ba92b815205670bb9f11aca1ac",
-    "tests/credit-request-widget-scope.test.tsx": "6442b5280dcd6a2f726414fbbf26cc6eeee74ef93d9acd378c07539fc4df5330",
+    "tests/credit-request-widget-scope.test.tsx": "9da905c86b1c29f8325734640b839bd7a45dd17cc4074172939ce689dbda84c4",
     "tests/super-agent-credit-routing.test.tsx": "0741030aba402bac0adda0a47f95679981789d3fa873e0fc09f5c5f503261580",
     "tests/unit/CreditRequestAuthority.test.ts": "0dce14c178ef4f5bd8f8a2aa794cfc8f76fec4fe3207e0882add16e162abb821",
     "tests/unit/CreditRequestLegacyCaller.test.ts": "ef6f8458a54ce3b5e646d831c176f279456e8f59598616e20dbb3a9dbc7f2e7b",
@@ -448,7 +448,7 @@
     "tests/fixtures/cashier-document-authority/regression.sql": "77f954697140fd4cb0d04076da422a7a99ec70a47a20e938571bf4ceab565517",
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
-    "tests/components/agent-dashboard-durable-transfers.test.tsx": "35f382304dd09c6df83fedd8f70a9ba2f125a35253b408a69c0aae572270fe97",
+    "tests/components/agent-dashboard-durable-transfers.test.tsx": "441b8112dd09f4f528532836f928a5587d0b5ffb627440e822b4cd75e91910f6",
     "tests/unit/CashoutRequestModal.test.tsx": "c5bfeea247e6afc1a8fde42e77b212ac9b46689cb0b2fe6f805a241fd95793ec",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",
@@ -475,12 +475,12 @@
     "tests/unit/AccountingObservationService.test.ts": "6e571f657f66a05bd37b9aa35b867e12b54c99c75754e017034ec3bafed17ce9",
     "tests/unit/SettlementService.test.ts": "92390199785906650508d16eea99372e24a6451dd8cd9d108679381ed1ca936d",
     "tests/unit/useUnionStore.test.ts": "3b3f59aca73ce2c20fad59c82e23dfa9c4aaef4b22fdff9ab3295b379e593268",
-    "tests/unit/anApprovalCanBeRetried.test.ts": "e4364e4b911ccea5161b870eae3f61c62a0a47aace36a56ced56079d2dbd3506",
-    "tests/components/UnionAccountingRunStatus.test.tsx": "1d782fa78bc52918a2fdf48ec3c6d76e38f9d3a602c33c411b25e874344358b5",
+    "tests/unit/anApprovalCanBeRetried.test.ts": "8ec6775b5402531240e73c5a6ea89c1bc7745e4c986c1ab2df4ef59aa09b067a",
+    "tests/components/UnionAccountingRunStatus.test.tsx": "f06cb3aa83598d023cb80467e2461a5b3b6a1d044f59be5c08274cccb280bc44",
     "tests/components/WeeklyAccountingWorkspace.test.tsx": "ef30a660badbcb434bb9a07afa7517cf7b5ee83e823118d95b5d528f344e5c23",
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
-    "tests/components/cashier-cashout-generations.test.tsx": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
+    "tests/components/cashier-cashout-generations.test.tsx": "478ee2defe4e9878495c1e33ef4c571bad464d8c128ebadd30df1d2240d64649",
     "tests/components/cashout-own-event-acknowledgment.test.tsx": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
     "tests/unit/discardedErrorReadRatchet.test.ts": "d6b62da2db1582e52323f8c04b8a2f115667fdd39195c975d6441ee6846a8d61",
@@ -723,7 +723,7 @@
     "scripts/dev/qualify-legacy-fee-finality.py": "4e7c8260250be0485131467c7fbafcf1274c42be5bb2ce665ccdc70b1df27e7b",
     "scripts/ci/schema-manifest.d/union-legacy-fee-finality.json": "e31a30ded22079973baf940835159370d9a46e7ac314a6e46833549b2f7cd0e7",
     "supabase/migrations/20260918090848_legacy_player_results_preserve_unresolved_original_fee_custo.sql": "8c03be3cd3557be4e22735b0442d84ca936641c15d1384b772e0426343c5fbc7",
-    "tests/fixtures/legacy-fee-finality/source-binding.json": "4a5a76958901e77a9f56733ce80e5301ef8c53519cf806264c6d85a467315496",
+    "tests/fixtures/legacy-fee-finality/source-binding.json": "20d5cb9cdee207f4be1e663af446ebb8942f6f68d2e1f1f88bbc841e140a11b8",
     "tests/fixtures/sep8-spin-custody/build-candidate.py": "dc929d5df9801fbeb26c1b331fd3836b22069726e00d86c4f75401ab2b55fd4a",
     "tests/fixtures/sep8-spin-custody/resolution.sql": "2eca0534c0cd23223b3394397957e074847345160d3bf7e3ff4d083df55cb384",
     "tests/fixtures/sep8-spin-custody/player-finality.sql": "627be40d0634d483e2cdc421055e8eb72f9d95c22e36ab81e659b725a9db1b6e",
@@ -741,7 +741,7 @@
     "server/src/tournament/completionSettlementReceipt.ts": "894e0791ae65d3231082e898ece646b49969a99006a128898bc861935a16f018",
     "server/src/lib/uuidShape.ts": "e343f233386b551ad73d38b7202d1f28b233b070bed455b52839e3c0e148bbaf",
     "supabase/migrations/20260918095320_september_eight_original_spin_fee_custody_successor.sql": "858c125202405c4ceeabb0032689375c0efdf727c740f8056b7529c098b33804",
-    "tests/fixtures/sep8-spin-custody/source-binding.json": "2b4b5553e42086e8d0861f5c6a9cb2c32c2f635ef64c742940e797bc8ccef8bb",
+    "tests/fixtures/sep8-spin-custody/source-binding.json": "0366ab2f15fca414922e22b711412973d2584ca629aebc7f03eb721be5aba715",
     "tests/fixtures/sep8-spin-custody/terminal-negative.sql": "e3e4106954a1ebe51c16c69ede5156cb12dc964c63a679d2583c8622b5081bea",
     "tests/fixtures/sep8-spin-custody/resolution-late-fault.sql": "b9425e31803e60630e0ee741e0842ebcc8dc891028517ea87efe1049aff0b7d0",
     "tests/fixtures/sep8-spin-custody/breakfast-predecessor.sql": "37f8a6d6b07a74c923c8b8298561cabec91fccec6281ffab9bab455dbdb1e6f7",
@@ -781,7 +781,7 @@
     "tests/fixtures/earlybird-fee-custody/after.sql": "5c86539a1f6e4904d61c4f3c2ee79b98fbc29b976adbc89fc38f8a4be8c97e0b",
     "scripts/dev/qualify-earlybird-fee-custody.py": "fea2adbadd175341680d1988589be233c2a67a7a400743a2ccfaafdf9e6d0d62",
     "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql": "3b3fa10d81077d09fc997bb0549ee7dd73b12726406f92da17105d002d021ab8",
-    "tests/fixtures/earlybird-fee-custody/source-binding.json": "d70c5ac8e86d4165dfd8848a5243ac3ddf52765dd74fb0976be28ed52e80a149",
+    "tests/fixtures/earlybird-fee-custody/source-binding.json": "f36b9cf9036f70b35267d556cb8437314025a6fe7b79b97d073bfcdb034a41ca",
     "tests/fixtures/earlybird-fee-custody/paid-originals.json": "7b0137cce446c509e1b0cbd1e9361547fb700e409fceb373bb6c21909170faf0",
     "tests/fixtures/earlybird-fee-custody/credit-originals.json": "76b7a6152c538bd051754e0a17106a14e86458968132bea26f03c339ad77b439",
     "tests/fixtures/earlybird-fee-custody/README.md": "ae19f37a0179956d0d26c64f626fa401c10b4319f0d7d8453f8993d811e98536",
@@ -794,7 +794,7 @@
     "scripts/ci/test-commission-club-history-postgres.py": "599055bb43ca0137bdde9c9d60dca9a4e8c6f1cf729ff849190ca74ff90b8bf3",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c"
+    "scripts/qualification/ci-accounting-inputs.json": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -9554,6 +9554,349 @@
         "kind": "sha256",
         "previous": "60a0f43d8a6ad925e50a02d9586813fb5c3c7e3bffcf1a1c05b1a84ccca7ada2",
         "current": "2b4b5553e42086e8d0861f5c6a9cb2c32c2f635ef64c742940e797bc8ccef8bb"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "changeTier20261227": {
+    "reason": "Reviewed exact diff: the job What changed gains one step that runs scripts/ci/change-tier.mjs. The classifier, its flags and the accounting job are unchanged.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
+        "current": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "d70c5ac8e86d4165dfd8848a5243ac3ddf52765dd74fb0976be28ed52e80a149",
+        "current": "44c77fde69c4fb4b5a7cf3c20c71c7ed9d7458365a2552fcd0eff309077c0c58"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "4a5a76958901e77a9f56733ce80e5301ef8c53519cf806264c6d85a467315496",
+        "current": "5ca775501f8b080b50cbf92c460bb04ec795ee3e5eb45a6b359389ca4a35e852"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "2b4b5553e42086e8d0861f5c6a9cb2c32c2f635ef64c742940e797bc8ccef8bb",
+        "current": "72ad1e1a859a9d405e7be8a6af704875b1fe7b167969b16c9bab64bb24416497"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aChangeRunsTheTestsItCanBreak_20261228": {
+    "reason": "Reviewed exact diff: ci.yml starts as many client, engine and reader shards as the pull request's own tests fill (scripts/ci/affected-tests.mjs), all of them when no plan exists, and stands the accounting job down only for ordinary engine code no accounting proof reads. No accounting step, command, fixture or image changed.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
+        "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "44c77fde69c4fb4b5a7cf3c20c71c7ed9d7458365a2552fcd0eff309077c0c58",
+        "current": "cd8b6277a72349f898f1561e35496368ea66b69bc577a11eb9e8ecb8d7bd49e4"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "5ca775501f8b080b50cbf92c460bb04ec795ee3e5eb45a6b359389ca4a35e852",
+        "current": "201649eba1cd59e153e2e9715814672b15de00ba32f0f1e59eed5caf87c52787"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "72ad1e1a859a9d405e7be8a6af704875b1fe7b167969b16c9bab64bb24416497",
+        "current": "39578d13a61cdd1700a4076df5428d7fadbfbdb3e77a5743ff967902e56fd5bd"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "cashier_duplicate_lookup_rpc_mock": {
+    "reason": "Route read-only fn_duplicate_movement_guard_lookup beside fn_profile_presence in agent-dashboard-durable-transfers.test.tsx; durable transfer idempotency and retry assertions are unchanged.",
+    "changes": [
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "kind": "sha256",
+        "previous": "35f382304dd09c6df83fedd8f70a9ba2f125a35253b408a69c0aae572270fe97",
+        "current": "9e0bc79b91e9e135ee3af7506784d14d50c49f89c0c326aa1ea27eba2b7c4adc"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "listed_agent_directory": {
+    "reason": "Agent dashboard transfer fixture now reads ca_listed_profiles to match the current eligibility projection. Same eligible agent, amounts, and transfer assertions.",
+    "changes": [
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "kind": "sha256",
+        "previous": "9e0bc79b91e9e135ee3af7506784d14d50c49f89c0c326aa1ea27eba2b7c4adc",
+        "current": "441b8112dd09f4f528532836f928a5587d0b5ffb627440e822b4cd75e91910f6"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "draftPullRequestsRunTheQuickPart20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains changes.outputs.draft, a draft condition on the 14 heavy jobs, a notice step in five gates and the ready_for_review event. No command, probe, fixture or financial check changes; a ready pull request runs exactly what it ran.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "current": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "cd8b6277a72349f898f1561e35496368ea66b69bc577a11eb9e8ecb8d7bd49e4",
+        "current": "9f0c755d40419afdf0938480d4cf338c374fae005b2fc4802f11f0ef77b9da5b"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "201649eba1cd59e153e2e9715814672b15de00ba32f0f1e59eed5caf87c52787",
+        "current": "9d149c5d4c99463c1f25b905d0d876a509731a624bb5c7f125796fd4c5a1f469"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "39578d13a61cdd1700a4076df5428d7fadbfbdb3e77a5743ff967902e56fd5bd",
+        "current": "8cc56f6e525844aa5edb99f5a34cc1b3e10fe214690785f5200b50b79c1bbf40"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingProofsRunWhenDue20261230": {
+    "reason": "Reviewed exact diff on top of the draft rule: accounting_postgres takes its matrix from changes.outputs.accounting_shards (all ten without an answer), and its run steps start through scripts/ci/accounting-step.sh, which runs bash -e exactly as before unless accounting-suites.mjs left out that very step. No step, command, probe or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8",
+        "current": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "9f0c755d40419afdf0938480d4cf338c374fae005b2fc4802f11f0ef77b9da5b",
+        "current": "15b8515181f55b90eee2c09da245a9c6abb206aafd096dcfc63cb0f6eed6eb65"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "9d149c5d4c99463c1f25b905d0d876a509731a624bb5c7f125796fd4c5a1f469",
+        "current": "98654b9ec76a01a3798d364629b556fd95a0dac8e10be962bb68e131791efa3b"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "8cc56f6e525844aa5edb99f5a34cc1b3e10fe214690785f5200b50b79c1bbf40",
+        "current": "00cecfff2d7c3528b8451ba46e7681367caab90e33913c7177d8dbd51ef9e0d5"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "heavyShardsTakeTurnsInABurst20261230": {
+    "reason": "Reviewed exact diff: seven heavy matrices gain a job concurrency group with queue max, and changes gains one step and one output that name its slots. No step, command, probe or fixture of any proof changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545",
+        "current": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "15b8515181f55b90eee2c09da245a9c6abb206aafd096dcfc63cb0f6eed6eb65",
+        "current": "831c7c7d0a4e6bfaa1d95142df6964e622af6a61dffff015f1a9d1dca4542a5c"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "98654b9ec76a01a3798d364629b556fd95a0dac8e10be962bb68e131791efa3b",
+        "current": "fcfd0f6dd4c5d3bea249ba376dddccbe1cb6b5db69fe8214aa2ef62ee168e7aa"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "00cecfff2d7c3528b8451ba46e7681367caab90e33913c7177d8dbd51ef9e0d5",
+        "current": "f5c221ed30d6d2816be0436a9f40d2b05fd2767444fe8fc43c04c1f708970822"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftMarkedReadyEarlyIsTestedOnce20261230": {
+    "reason": "Reviewed exact diff: the draft answer of the job What changed stays draft on the first attempt of a draft run; a notice text. No proof, step or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617",
+        "current": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "831c7c7d0a4e6bfaa1d95142df6964e622af6a61dffff015f1a9d1dca4542a5c",
+        "current": "44cd79669aeabca6954b19e42d59cdec7a32b154ed5707097b3848e5a18c6c87"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "fcfd0f6dd4c5d3bea249ba376dddccbe1cb6b5db69fe8214aa2ef62ee168e7aa",
+        "current": "29f05728a556c8c0e96f4dbd4903450545c8cf792104056f6fe7440265eb6384"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "f5c221ed30d6d2816be0436a9f40d2b05fd2767444fe8fc43c04c1f708970822",
+        "current": "ca51111f9a73abf4728d08a0f28ae430043e45436cf771556e163c3c98292beb"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "pinnedImageKeepsPackages_20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains one actions/cache step and one env line before each of the two builds of the native qualification image. No proof, command, fixture or condition changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f",
+        "current": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "44cd79669aeabca6954b19e42d59cdec7a32b154ed5707097b3848e5a18c6c87",
+        "current": "b0bb4bde79463dd33174698dde3005f7ccddebe5775ecca694fb23664a249814"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "29f05728a556c8c0e96f4dbd4903450545c8cf792104056f6fe7440265eb6384",
+        "current": "58eba8ed6eb4a7843c4c6c983f661d7b56194beb60d80e84e2b3351d4985de35"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "ca51111f9a73abf4728d08a0f28ae430043e45436cf771556e163c3c98292beb",
+        "current": "38a49e235eebd25567d8e671728def919aec5ac76b055155538d7aa520361f8c"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fasterRuns_20261231": {
+    "reason": "Reviewed exact diff of the changes job of ci.yml: heavy-slots.mjs moves after the plan and reads the outputs of the classifier, tier and plan steps, and one step records when the job had its machine. No classification, output, admission condition, accounting step or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
+        "current": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "b0bb4bde79463dd33174698dde3005f7ccddebe5775ecca694fb23664a249814",
+        "current": "ef3c2f3ac0092e40ec530ca5f5ae33e30f60ace131402a748dc1ab5a84e463f8"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "58eba8ed6eb4a7843c4c6c983f661d7b56194beb60d80e84e2b3351d4985de35",
+        "current": "f2c07b2bd0d960f904c2a4486e24f2e041132e68f317112f4dffecc2a0fe57b5"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "38a49e235eebd25567d8e671728def919aec5ac76b055155538d7aa520361f8c",
+        "current": "9a0cd04176f15e8ac9c3a6a1b390f9ab8a4d3939bf0c7fca7ceacbaf00565e38"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "classicCashierOneTap_20261231": {
+    "reason": "Reviewed exact diff: owner ruling 2026-12-31 (CLAUDE.md 10.91, one tap) removed the classic cashier's 10,000+ Send confirm dialog and 10,000+ cash-out Escrow Verification step. tests/components/cashier-cashout-generations.test.tsx: the four cases that pressed Confirm Secure Cashout now assert one-tap submission, recovery and the balance refusal on the same captured start. tests/unit/anApprovalCanBeRetried.test.ts: the assertion on the removed dialog's Claim Back sentence now asserts the Send preview's Claim Back Window and the absence of This Action Cannot Be Undone. No accounting component, SQL, captured catalog fixture, limit or native assertion changed.",
+    "changes": [
+      {
+        "path": "tests/components/cashier-cashout-generations.test.tsx",
+        "kind": "sha256",
+        "previous": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
+        "current": "478ee2defe4e9878495c1e33ef4c571bad464d8c128ebadd30df1d2240d64649"
+      },
+      {
+        "path": "tests/unit/anApprovalCanBeRetried.test.ts",
+        "kind": "sha256",
+        "previous": "e4364e4b911ccea5161b870eae3f61c62a0a47aace36a56ced56079d2dbd3506",
+        "current": "8ec6775b5402531240e73c5a6ea89c1bc7745e4c986c1ab2df4ef59aa09b067a"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "quiet_week_and_club_owner_credit_wording_2026_12_31": {
+    "reason": "Two component tests follow wording only: a club week with no run of its own is no longer described as a failure, and a club's owner is told credit requests come to him. No figure, scope, authority or accounting assertion changed.",
+    "changes": [
+      {
+        "path": "tests/components/UnionAccountingRunStatus.test.tsx",
+        "kind": "sha256",
+        "previous": "1d782fa78bc52918a2fdf48ec3c6d76e38f9d3a602c33c411b25e874344358b5",
+        "current": "f06cb3aa83598d023cb80467e2461a5b3b6a1d044f59be5c08274cccb280bc44"
+      },
+      {
+        "path": "tests/credit-request-widget-scope.test.tsx",
+        "kind": "sha256",
+        "previous": "6442b5280dcd6a2f726414fbbf26cc6eeee74ef93d9acd378c07539fc4df5330",
+        "current": "9da905c86b1c29f8325734640b839bd7a45dd17cc4074172939ce689dbda84c4"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "lightPullRequestsHeavyMergeGroups20261231": {
+    "reason": "Reviewed exact diff of ci.yml: the changes job gains the output light and the step mode, which starts only for a pull request while the repository variable MAIN_MERGE_QUEUE is on; the light rule sits beside the draft rule in the 14 held-back job conditions, accounting_postgres among them; the gates and the report excuse a skipped suite on a light run through LIGHT_DEFERRED; fixture-native-gate.mjs takes the same answer for the two runtime probes. With the variable unset light is empty and every condition and gate evaluates as before. No accounting step, matrix or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "current": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "ef3c2f3ac0092e40ec530ca5f5ae33e30f60ace131402a748dc1ab5a84e463f8",
+        "current": "f36b9cf9036f70b35267d556cb8437314025a6fe7b79b97d073bfcdb034a41ca"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "f2c07b2bd0d960f904c2a4486e24f2e041132e68f317112f4dffecc2a0fe57b5",
+        "current": "20d5cb9cdee207f4be1e663af446ebb8942f6f68d2e1f1f88bbc841e140a11b8"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "9a0cd04176f15e8ac9c3a6a1b390f9ab8a4d3939bf0c7fca7ceacbaf00565e38",
+        "current": "0366ab2f15fca414922e22b711412973d2584ca629aebc7f03eb721be5aba715"
       }
     ],
     "financialRecertification": false,

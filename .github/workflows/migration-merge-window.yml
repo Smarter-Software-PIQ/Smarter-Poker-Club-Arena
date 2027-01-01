@@ -66,6 +66,7 @@ on:
         options: [sweep, keep]
 
 permissions:
+  actions: read # the last push this workflow answered
   checks: read # a pull request whose required check failed holds no turn
   contents: read
   pull-requests: read
@@ -228,6 +229,7 @@ jobs:
       contents: read
       pull-requests: read
       statuses: read
+    # A timed-out Git process must never share its index with the second checkout.
     steps:
       - name: Check out the default branch only
         id: source
@@ -236,11 +238,13 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
+          path: primary
           persist-credentials: false
           sparse-checkout: |
-            scripts/ci
-            server/src/maintenance/maintenanceSchedulePolicy.json
-            package-lock.json
+            /scripts/ci/*.mjs
+            /scripts/ci/*.json
+            /server/src/maintenance/maintenanceSchedulePolicy.json
+            /package-lock.json
           sparse-checkout-cone-mode: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
@@ -249,11 +253,13 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
+          path: fresh
           persist-credentials: false
           sparse-checkout: |
-            scripts/ci
-            server/src/maintenance/maintenanceSchedulePolicy.json
-            package-lock.json
+            /scripts/ci/*.mjs
+            /scripts/ci/*.json
+            /server/src/maintenance/maintenanceSchedulePolicy.json
+            /package-lock.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -262,9 +268,11 @@ jobs:
         id: verdict
         env:
           GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: node scripts/ci/merge-window-watch.mjs verdict
       - name: Install the pinned database client
         if: steps.verdict.outputs.needs_db == 'true'
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: |
           set -euo pipefail
           PG=$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
@@ -275,6 +283,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: node scripts/ci/merge-window-watch.mjs record
       - name: Record or resolve the pull requests GitHub dropped in that window
         if: steps.verdict.outputs.needs_db == 'true'
@@ -282,4 +291,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
+        working-directory: ${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}
         run: node scripts/ci/dropped-auto-merge.mjs record

@@ -225,7 +225,7 @@ if [ "$APPLY" = 1 ]; then
   say "-- prune-stale-worktrees.sh"
   if [ -f "$STALE_PRUNER" ] && [ -f "$SAFE_PRUNE" ]; then
     # cwd is $CLONE: the pruner works on the repository it is run in.
-    IDLE_HOURS=$(( IDLE_DAYS * 24 )) bash "$STALE_PRUNER" 2>&1 | grep -E "^(PRUNE|SQUASHED|Removed|removed|KEEP  \(guarded\)|KEEP  \(no guard\)|KEEP  \(marker\)|KEEP  \(refused\))" | sed 's/^/  /'
+    IDLE_HOURS=$(( IDLE_DAYS * 24 )) bash "$STALE_PRUNER" 2>&1 | grep -E "^(PRUNE|SQUASHED|Removed|removed|KEEP  \(guarded\)|KEEP  \(no guard\)|KEEP  \(marker\)|KEEP  \(refused\)|KEEP  \(unread\)|idle>|locked>)" | sed 's/^/  /'
   else
     say "  SKIPPED: $STALE_PRUNER or $SAFE_PRUNE is missing; no tree removed and nothing pruned (fail closed)"
   fi

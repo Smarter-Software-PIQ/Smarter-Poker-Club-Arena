@@ -14,9 +14,9 @@
     "docs/changelog/2026-10-28-cash-link-union-proof-index.md": "d85de7845b24f6dbecaa56a934001822336a5e2dc52cbd690f7fc1c2d008c6cf",
     ".github/workflows/unpaid-lightning-funding-contracts.yml": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9",
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
-    "scripts/ci/contract-index-recovery.test.mjs": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
-    "scripts/ci/apply-recorded-migration.mjs": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
-    ".github/workflows/apply-merged-migration.yml": "819fd5fcc9db220587edb0d4b31abeaff36e465dc60935aa2af73681a9bc7f38",
+    "scripts/ci/contract-index-recovery.test.mjs": "153f787edfcf5a926b80726b9429866fea0d4e8dc9f6772e91a9c36326ebd0d8",
+    "scripts/ci/apply-recorded-migration.mjs": "814f6b1500022872869364d7cf50c36523d16469dcf102a60c7f17a4cec6aabd",
+    ".github/workflows/apply-merged-migration.yml": "594cdb4c389bc51b528c1c65467bab9754ecf7d24c0f39dfa7073c181107e6e2",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
   },
@@ -362,6 +362,64 @@
         "kind": "sha256",
         "previous": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
         "current": "819fd5fcc9db220587edb0d4b31abeaff36e465dc60935aa2af73681a9bc7f38"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "anInstallWaitsOutTheBreak": {
+    "reason": "Reviewed exact diff: the queue loop holds its place through :50-:03 UTC and extends both deadlines by the time held; the job allowance goes from 35 to 50 minutes. The union proof index install path is unchanged.",
+    "changes": [
+      {
+        "path": ".github/workflows/apply-merged-migration.yml",
+        "kind": "sha256",
+        "previous": "819fd5fcc9db220587edb0d4b31abeaff36e465dc60935aa2af73681a9bc7f38",
+        "current": "ebef29260c463f3fc3edace1d0d67c998c0baec05cc4bbb324695ee8cc6b4c0a"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aRecordingIsNeverRefusedForItsText": {
+    "reason": "Reviewed exact diff: the install budget and claim refusals of a byte-exact recording wait for the history read, as its shape refusal already did. Any other file is refused on the spot as before; nothing new is ever sent.",
+    "changes": [
+      {
+        "path": "scripts/ci/apply-recorded-migration.mjs",
+        "kind": "sha256",
+        "previous": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
+        "current": "814f6b1500022872869364d7cf50c36523d16469dcf102a60c7f17a4cec6aabd"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "exactInstalledReceipt_20261229": {
+    "reason": "Reviewed apply-merged-migration.yml. Only an exact already installed ordinary request with matching name and statement digest can skip duplicate apply. Recovery, qualification, write admission and ordered drain remain in place.",
+    "changes": [
+      {
+        "path": ".github/workflows/apply-merged-migration.yml",
+        "kind": "sha256",
+        "previous": "ebef29260c463f3fc3edace1d0d67c998c0baec05cc4bbb324695ee8cc6b4c0a",
+        "current": "b4c9d28b5916cca191da9059a55eabf1759e42ca4c08df335aece0d07a3f8417"
+      },
+      {
+        "path": "scripts/ci/contract-index-recovery.test.mjs",
+        "kind": "sha256",
+        "previous": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
+        "current": "153f787edfcf5a926b80726b9429866fea0d4e8dc9f6772e91a9c36326ebd0d8"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "alreadyAppliedEntryAndDrainShortCircuit_20261229": {
+    "reason": "Reviewed apply-merged-migration.yml. Ordinary non-dry-run dispatches whose version/name and statement digest are already recorded in supabase_migrations.schema_migrations exit 0 at entry (and before 900s queue or 1500s Backup export timeout refusal) and skip --drain-newer when --target-receipt short-circuited an already-installed target. apply-recorded-migration.mjs, recovery routes, qualification and transaction bounds are byte-identical.",
+    "changes": [
+      {
+        "path": ".github/workflows/apply-merged-migration.yml",
+        "kind": "sha256",
+        "previous": "b4c9d28b5916cca191da9059a55eabf1759e42ca4c08df335aece0d07a3f8417",
+        "current": "594cdb4c389bc51b528c1c65467bab9754ecf7d24c0f39dfa7073c181107e6e2"
       }
     ],
     "financialRecertification": false,

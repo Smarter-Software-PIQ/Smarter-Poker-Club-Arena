@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { Cinema } from '../motion/Cinema';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
@@ -186,7 +187,7 @@ export const FinalTableOverlay: React.FC<FinalTableOverlayProps> = ({
                   is whole Diamonds, named, never "Chips" (2026-09-21). */}
               <span className="ft-overlay__prize">
                 {normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
-                  ? compactChips(safePrizePool)
+                  ? compactChips(wholePrizePool(safePrizePool))
                   : formatPrizeAtUnit(safePrizePool, unitCents)}{' '}
                 {moneyWordAtUnit(unitCents)}
               </span>

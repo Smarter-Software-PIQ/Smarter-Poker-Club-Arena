@@ -1187,6 +1187,7 @@ test('a single tap on the fighter launches Crash and opens cashout in the same c
       )
   );
   const cabinetPaint = await page.locator('[data-game-console]').evaluate((cabinet) => ({
+    scene: getComputedStyle(cabinet.querySelector('header')!).backgroundImage,
     title: getComputedStyle(cabinet.querySelector('h1')!).backgroundImage,
     edge: getComputedStyle(cabinet.querySelector('h1')!).outlineWidth,
     frame: getComputedStyle(cabinet.querySelector('h1')!).borderImageSource,
@@ -1196,6 +1197,7 @@ test('a single tap on the fighter launches Crash and opens cashout in the same c
       color: getComputedStyle(button).color,
     })),
   }));
+  expect(cabinetPaint.scene).toContain('result-crash.webp');
   expect(cabinetPaint.title).toContain('linear-gradient(155deg');
   expect(cabinetPaint.edge).toBe('2px');
   expect(cabinetPaint.frame).toBe('none');

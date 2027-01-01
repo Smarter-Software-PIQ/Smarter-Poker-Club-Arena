@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { tournamentLobbyAction } from './tournamentLobbyAction';
+import { findTournamentLobbyAction, tournamentLobbyAction } from './tournamentLobbyAction';
 
 function board(content: string) {
   return `<main data-arena-surface="lobby-board" data-lobby-view="cards">
@@ -77,10 +77,16 @@ export function registerTournamentLobbyActionCases() {
     page,
   }) => {
     await page.setContent(board('<p>No Tournaments Found</p>'));
-    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    expect(await findTournamentLobbyAction(page, 'watch')).toEqual({
+      button: null,
+      reason: 'empty',
+    });
     // Every live event is still in late registration: nothing to watch, nothing broken.
     await page.setContent(board(row('Late Register (5)') + row('Late Register (Free Buy)')));
-    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    expect(await findTournamentLobbyAction(page, 'watch')).toEqual({
+      button: null,
+      reason: 'alternate-actions',
+    });
     await page.setContent(board(row('Tournament Full') + row('Take A Seat (50)') + row('Watch')));
     expect(await tournamentLobbyAction(page, 'register')).toBeNull();
     await expect(page.locator('details[open]')).toHaveCount(0);

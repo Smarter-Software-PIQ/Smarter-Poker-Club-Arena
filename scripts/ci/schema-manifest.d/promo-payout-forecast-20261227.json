@@ -1,0 +1,5 @@
+{
+  "_owner": "20261227201943, January 15 and the last chip (Dan 2026-12-27). In the same pull request.",
+  "functions": ["fn_ca_promo_keep_last_chip", "fn_ca_promo_payout_forecast", "fn_ca_promo_rules"],
+  "tables": []
+}

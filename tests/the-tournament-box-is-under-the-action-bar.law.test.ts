@@ -83,6 +83,22 @@ describe('the box is not on the felt', () => {
     );
   });
 
+  it('reserves the final badge above the clock in the same scaled stage, away from top seats', () => {
+    const css = strip(read('src/pages/TablePage.css'));
+    const badge = rule(css, '.final-table-broadcast-hud {');
+    expect(PAGE.match(/className="final-table-broadcast-hud"/g)).toHaveLength(1);
+    const at = PAGE.indexOf('className="final-table-broadcast-hud"');
+    expect(at).toBeGreaterThan(PAGE.indexOf('const tablePageStage ='));
+    expect(at).toBeLessThan(PAGE.indexOf('<TournamentHUD'));
+    expect(rule(css, ".table-page[data-final-table='true'] {")).toContain(
+      '--sp-final-badge-h: 21px'
+    );
+    expect(badge).toContain('position: fixed');
+    expect(badge).toContain('height: var(--sp-final-badge-h)');
+    expect(badge).toContain('bottom: var(--sp-tdock-now)');
+    expect(badge).not.toMatch(/\btop:/);
+  });
+
   it('adds two rendered pixels to the inset above the dock through phone zoom and desktop scale', () => {
     const shared = rule(
       DOCK_CSS,
@@ -91,7 +107,9 @@ describe('the box is not on the felt', () => {
     expect(shared).toMatch(
       /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/
     );
-    expect(shared).toContain('--sp-tdock-clearance: var(--sp-tdock-gap)');
+    expect(shared).toContain(
+      '--sp-tdock-clearance: calc(var(--sp-tdock-gap) + var(--sp-final-badge-h, 0px))'
+    );
     const closedStage = rule(
       DOCK_CSS,
       ".table-page--tournament[data-tdock='closed'] > .table-page__stage {"
@@ -110,7 +128,7 @@ describe('the user collapse preference reclaims space without following hand sta
     );
     expect(read('src/lib/tournamentDockStore.ts')).toMatch(/localStorage\.setItem\(KEY/);
     expect(PAGE).toMatch(
-      /data-tdock=\{\s*tableState\.isTournament && tableState\.tournamentId\s*\? tournamentDockClosed\s*\? 'closed'\s*: tournamentDockCollapsed\s*\? 'collapsed'\s*: 'expanded'\s*: undefined\s*\}/
+      /data-tdock=\{\s*tableState\.isTournament && tableState\.tournamentId\s*\? tournamentDockClosed \|\| tournamentDockCollapsed\s*\? 'collapsed'\s*: 'expanded'\s*: undefined\s*\}/
     );
   });
 
@@ -132,6 +150,13 @@ describe('the user collapse preference reclaims space without following hand sta
     const closed = rule(DOCK_CSS, ".table-page--tournament[data-tdock='closed'] {");
     expect(closed).toContain('--sp-tdock-now: 0px');
     expect(closed).toContain('--sp-tdock-clearance: var(--sp-tdock-safe)');
+    expect(PAGE).toContain('onRestore={handleRestoreTournamentDock}');
+    expect(PAGE).toMatch(
+      /const handleRestoreTournamentDock = useCallback\(\(\) => \{\s*setTournamentDockCollapsedForTable\(false\);\s*setTournamentDockClosed\(false\);/
+    );
+    expect(rule(DOCK_CSS, '.tournament-dock-restore {')).toContain(
+      'height: var(--sp-tdock-collapsed, 44px)'
+    );
     expect(PAGE).toMatch(/tableState\.isTournament \? ' table-page--tournament' : ''/);
     expect(DOCK_CSS.match(/--sp-action-reserve:/g)).toHaveLength(1);
     expect(DOCK_CSS.match(/--sp-tdock-reserve:/g)).toHaveLength(1);
