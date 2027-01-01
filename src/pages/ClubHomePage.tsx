@@ -263,7 +263,7 @@ import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
-import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
+import SmarterPokerAd from '../components/lobby/SmarterPokerAd';
 import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
@@ -6537,6 +6537,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             )}
             {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
+            <SmarterPokerAd userId={currentUserId} />
             {isOwner && !isAutomaticArena && (
               <button
                 type="button"
@@ -6596,7 +6597,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             server names the running Lightning games and their live counts;
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
-          <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

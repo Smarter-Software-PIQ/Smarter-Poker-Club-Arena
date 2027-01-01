@@ -1,0 +1,107 @@
+import dailyTrivia from '../assets/smarter-poker-ads/daily-trivia.webp';
+import magazine from '../assets/smarter-poker-ads/magazine.webp';
+import pokerNearMe from '../assets/smarter-poker-ads/poker-near-me.webp';
+import trainingGames from '../assets/smarter-poker-ads/training-games.webp';
+import bankrollManager from '../assets/smarter-poker-ads/bankroll-manager.webp';
+import personalAssistant from '../assets/smarter-poker-ads/personal-assistant.webp';
+import breakingNews from '../assets/smarter-poker-ads/breaking-news.webp';
+import socialMedia from '../assets/smarter-poker-ads/social-media.webp';
+import videoLibrary from '../assets/smarter-poker-ads/video-library.webp';
+
+export interface SmarterPokerAdEntry {
+  id: string;
+  title: string;
+  line: string;
+  /** World Hub page, from the site root. */
+  path: string;
+  image: string;
+}
+
+/** In the order they are shown. The words are also in the picture: art-source/smarter-poker-ads. */
+export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
+  {
+    id: 'daily-trivia',
+    title: 'Daily Trivia',
+    line: 'Test Your Poker Knowledge',
+    path: '/hub/trivia/daily',
+    image: dailyTrivia,
+  },
+  {
+    // The picture shows this issue's cover, so the two change together.
+    id: 'magazine',
+    title: 'Poker Magazine',
+    line: 'Read The December Issue',
+    path: '/hub/magazine/2026-12',
+    image: magazine,
+  },
+  {
+    id: 'poker-near-me',
+    title: 'Poker Near Me',
+    line: 'Find Live Games And Events',
+    path: '/hub/poker-near-me/lobby',
+    image: pokerNearMe,
+  },
+  {
+    id: 'training-games',
+    title: 'Training Games',
+    line: 'Sharpen Every Part Of Your Game',
+    path: '/hub/training',
+    image: trainingGames,
+  },
+  {
+    id: 'bankroll-manager',
+    title: 'Bankroll Manager',
+    line: 'Track Every Session And Result',
+    path: '/hub/bankroll-manager',
+    image: bankrollManager,
+  },
+  {
+    id: 'personal-assistant',
+    title: 'Personal Assistant',
+    line: 'Your Own Poker Assistant',
+    path: '/hub/personal-assistant',
+    image: personalAssistant,
+  },
+  {
+    id: 'breaking-news',
+    title: 'Breaking News',
+    line: 'Follow The Poker World',
+    path: '/hub/news',
+    image: breakingNews,
+  },
+  {
+    id: 'social-media',
+    title: 'Social Media',
+    line: 'Connect With Poker Players',
+    path: '/hub/social-media',
+    image: socialMedia,
+  },
+  {
+    id: 'video-library',
+    title: 'Video Library',
+    line: 'Watch Strategy And Big Hands',
+    path: '/hub/video-library',
+    image: videoLibrary,
+  },
+];
+
+export const SMARTER_POKER_AD_KEY = 'ca.lobby.smarter-poker-ad';
+let shown: string | null = null;
+
+/** The ad after the last one this device showed, so each gets its turn. */
+export function nextSmarterPokerAd(): SmarterPokerAdEntry {
+  try {
+    shown = window.localStorage.getItem(SMARTER_POKER_AD_KEY) ?? shown;
+  } catch {
+    /* Storage is off: this page load keeps its own place. */
+  }
+  const at = SMARTER_POKER_ADS.findIndex((ad) => ad.id === shown);
+  const ad = SMARTER_POKER_ADS[(at + 1) % SMARTER_POKER_ADS.length];
+  shown = ad.id;
+  try {
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, ad.id);
+  } catch {
+    /* As above. */
+  }
+  return ad;
+}
