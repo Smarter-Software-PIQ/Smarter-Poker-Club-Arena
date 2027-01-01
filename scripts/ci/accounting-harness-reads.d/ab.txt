@@ -12,3 +12,4 @@ tests/fixtures/messenger-private-accounting/payee-document-privacy-preimage.sql
 tests/fixtures/throw-targets/bootstrap.sql
 tests/sql/diamond-games-funding-identity.sql
 tests/sql/diamond-mines-earned-progression.sql
+tests/unit/fixtures/notification-address-installed-20270101.sql
