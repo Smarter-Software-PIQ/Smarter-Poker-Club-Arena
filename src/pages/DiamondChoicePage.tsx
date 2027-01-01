@@ -1485,6 +1485,7 @@ function DiamondChoiceGame({
           mines={sceneRound?.proof?.mine_cells ?? null}
           roadEnd={sceneRound ? roadEnd : null}
           busy={busy || uncertain || (game === 'mines' && !open && (blocked || !ticket))}
+          notWon={!open && !earned.ready && !earned.loading && !earned.error}
           pendingMine={pendingMine}
           onPick={async (cell) => {
             if (game === 'mines' && phase !== 'open' && phase !== 'idle') return;

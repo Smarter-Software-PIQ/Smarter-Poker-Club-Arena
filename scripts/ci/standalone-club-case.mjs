@@ -263,9 +263,6 @@ export const OWNER_SCREENS = Object.freeze([
   ['Diamond Spins', '/diamond-games', 'Diamond Spins'],
 ]);
 
-/** False only for the first live run, which shows what a healthy club's pages really answer. */
-export const PAGES_ARE_JUDGED = false;
-
 export async function runStandaloneClubCase({
   tableId,
   clubId,
@@ -672,13 +669,9 @@ export async function runStandaloneClubCase({
         log: (name, seen) => console.log('[club-page]', name, JSON.stringify(seen)),
       });
       const wrong = pages.filter((opened) => opened.problems.length);
-      // Until the first live answers have been read, what it finds is reported
-      // on the run and does not fail it (PAGES_ARE_JUDGED).
-      if (wrong.length)
-        console.log(`::warning title=Club pages::${wrong.length} of ${pages.length} pages`);
       step(
-        `owner screens: all ${pages.length} pages of the club were opened`,
-        !PAGES_ARE_JUDGED || !wrong.length,
+        `owner screens: all ${pages.length} pages of the club opened without a fault`,
+        !wrong.length,
         wrong.map(({ name, problems }) => ({ name, problems }))
       );
     } finally {

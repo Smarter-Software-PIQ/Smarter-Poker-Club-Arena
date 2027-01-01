@@ -1152,6 +1152,24 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
   }
 
   /**
+   * No reads. Is everything in these committed rows on this table now? "No
+   * need to show" is also what a table answers while it cannot show anything
+   * (not started, not loaded) and for a player still in the hand whose larger
+   * stack waits for the hand to end. Neither has been shown, so neither may
+   * settle the wake that carried the change (committedSeatShow.ts).
+   */
+  public tournamentSeatsAreShown(
+    rows: Parameters<ServerTableEngine['tournamentSeatsNeedShowing']>[0]
+  ): boolean {
+    if (!this.tableInfo || !this.running || !this.isTournamentTable()) return false;
+    if (this.tournamentSeatsNeedShowing(rows)) return false;
+    const inHand = new Set(this.handUserIdsNow());
+    if (inHand.size === 0) return true;
+    const roster = new Map((this.seatedPlayers ?? []).map((p) => [p.user_id, p.stack]));
+    return !rows.some((r) => inHand.has(r.user_id) && r.stack > (roster.get(r.user_id) ?? r.stack));
+  }
+
+  /**
    * Read this table's committed seat rows and show every one the adopted
    * roster does not: a new occupant in their chair with their real stack, and
    * the chips of a seated player the roster still reads as broke. One read in

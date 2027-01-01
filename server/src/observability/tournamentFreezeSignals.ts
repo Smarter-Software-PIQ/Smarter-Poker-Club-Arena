@@ -143,8 +143,11 @@ export class TournamentFreezeSignals {
         return;
       }
       if (wait.reporter === manager) {
-        // The same manager's clock moves forward only when it recorded a bust.
-        if (reporterSince > wait.reporterSince + 1_000) wait.since = reporterSince;
+        // The same manager's clock moves forward only when it recorded a bust,
+        // and never rewinds backward over pause shifts accumulated during a break.
+        if (reporterSince > wait.reporterSince + 1_000) {
+          wait.since = Math.max(wait.since, reporterSince);
+        }
       } else {
         // A successor found busts waiting: the wait it inherited goes on.
         wait.reporter = manager;

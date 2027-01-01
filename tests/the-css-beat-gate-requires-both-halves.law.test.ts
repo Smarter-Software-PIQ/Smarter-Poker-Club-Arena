@@ -66,7 +66,10 @@ describe('the CSS Beat gate requires both halves', () => {
   };
   // A half also stays out of a draft; the gate does not, and reads its skip as
   // "did not run": tests/a-draft-is-tested-when-it-is-ready.law.test.ts.
-  const HALF = "!cancelled() && needs.changes.outputs.draft != 'true' && ";
+  // Nor does a half start on a light pull request run, while main has a merge queue:
+  // tests/a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts.
+  const HALF =
+    "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && ";
   it('is admitted whenever a half is; each half may stand down only on its own answer', () => {
     const own = admission(gate.if, 'always() && ');
     // change-tier.mjs, 2026-12-27; the verdict on a stood-down half is not-every-change-is-the-same.

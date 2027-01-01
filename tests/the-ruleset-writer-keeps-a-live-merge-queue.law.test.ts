@@ -17,18 +17,36 @@
  *     passes on a tree whose workflows and CI scripts are main's;
  *   - --merge-queue=off removes it;
  *   - every run prints the exact difference first, and --dry-run sends nothing;
- *   - the repository variable that tells CI the queue is on (an extension point
- *     until the design names it) changes with the rule or not at all.
+ *   - the repository variable that tells CI the queue is on changes with the
+ *     rule or not at all.
+ *
+ * THE RULE AND THE VARIABLE ARE ONE SWITCH (2026-12-31, later the same day).
+ * The writer and the reader of that variable (ci.yml, through
+ * scripts/ci/pull-request-run-mode.mjs) were built in parallel and met only at
+ * a name written in the design. The writer's side stayed null, so `on` wrote
+ * the rule alone and `off` removed it without looking at one pull request: a
+ * head that had gone green from a light run would then have merged on checks
+ * that never ran its tests. Added to the law:
+ *   - the writer's variable IS the reader's: the name and both values are
+ *     imported from the file ci.yml is held to, never copied;
+ *   - `on` proves the token can write variables before it touches the rule;
+ *   - `off` sets the variable off first and does not remove the rule while an
+ *     open pull request is green only from a light run, or cannot be told yet.
+ *     It names each one with the command that re-runs it, and no argument
+ *     skips that.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   MERGE_QUEUE_RULE,
   MERGE_QUEUE_VARIABLE,
+  PENDING_WAIT,
   REQUIRED_CHECKS,
+  applyQueueAndVariable,
   buildPayload,
   mergeGroupLawOnThisTree,
   parseArgs,
@@ -37,6 +55,18 @@ import {
   run,
   treeDiffersFromMain,
 } from '../scripts/ci/apply-main-ruleset.mjs';
+import {
+  DECIDING_CHECK,
+  lightHeads,
+  lightHeadsAsync,
+} from '../scripts/ci/light-pull-request-heads.mjs';
+import {
+  LIGHT_NOTICE_TITLE,
+  OFF,
+  ON,
+  SWITCH,
+  completeBeforeAsking,
+} from '../scripts/ci/pull-request-run-mode.mjs';
 
 const root = resolve(__dirname, '..');
 const SRC = readFileSync(resolve(root, 'scripts/ci/apply-main-ruleset.mjs'), 'utf8');
@@ -85,9 +115,23 @@ const liveRuleset = (extraRules: object[] = []) => {
 };
 
 type Call = { method: string; path: string; body?: any };
+/** One open pull request of the simulated GitHub, with the "What changed" check of its head. */
+type Pull = {
+  number: number;
+  sha?: string;
+  draft?: boolean;
+  /** Its newest run was a light run: the check carries the notice. */
+  light?: boolean;
+  /** The check's status; `completed` unless said. */
+  status?: string;
+};
+const shaOf = (pull: Pull) => pull.sha ?? pull.number.toString(16).padStart(40, '0');
 type Sim = {
   ruleset?: any | null;
   variable?: string | null;
+  pulls?: Pull[];
+  /** Called after each applied write, with the state, so a test can move the world between two calls. */
+  after?: (call: Call, state: { ruleset: any; variable: string | null; pulls: Pull[] }) => void;
   fail?: (call: Call) => number | undefined;
   broken?: (call: Call) => boolean;
 };
@@ -96,6 +140,7 @@ function github(sim: Sim = {}) {
   const state = {
     ruleset: sim.ruleset === undefined ? liveRuleset() : sim.ruleset,
     variable: sim.variable === undefined ? null : sim.variable,
+    pulls: (sim.pulls ?? []).map((pull) => ({ ...pull })),
   };
   const calls: Call[] = [];
   const answer = (status: number, body: unknown = {}) => ({ status, json: async () => body });
@@ -110,6 +155,48 @@ function github(sim: Sim = {}) {
     if (sim.broken?.(call)) throw new Error('socket hang up');
     const forced = sim.fail?.(call);
     if (forced) return answer(forced, { message: `simulated ${forced}` });
+    const answered = await route(call, path);
+    if (call.method !== 'GET' && answered.status < 300) sim.after?.(call, state);
+    return answered;
+  };
+  const route = async (call: Call, path: string) => {
+    // The open pull requests and the check of each head, as scripts/ci/light-pull-request-heads.mjs asks.
+    if (call.method === 'GET' && path.startsWith('/pulls?')) {
+      if (!path.includes('state=open') || !path.includes('base=main')) return answer(422);
+      return answer(
+        200,
+        path.endsWith('page=1')
+          ? state.pulls.map((pull) => ({
+              number: pull.number,
+              draft: pull.draft ?? false,
+              head: { sha: shaOf(pull) },
+            }))
+          : []
+      );
+    }
+    const checks = /^\/commits\/([0-9a-f]{40})\/check-runs\?/.exec(path);
+    if (call.method === 'GET' && checks) {
+      const pull = state.pulls.find((each) => shaOf(each) === checks[1]);
+      return answer(200, {
+        check_runs: pull
+          ? [
+              {
+                id: pull.number,
+                name: DECIDING_CHECK,
+                status: pull.status ?? 'completed',
+                started_at: '2027-01-01T00:00:00Z',
+                html_url: `https://github.com/o/r/actions/runs/${9000 + pull.number}/job/1`,
+                output: { annotations_count: pull.light ? 1 : 0 },
+              },
+            ]
+          : [],
+      });
+    }
+    const notes = /^\/check-runs\/(\d+)\/annotations\?/.exec(path);
+    if (call.method === 'GET' && notes) {
+      const pull = state.pulls.find((each) => each.number === Number(notes[1]));
+      return answer(200, pull?.light ? [{ title: LIGHT_NOTICE_TITLE }] : []);
+    }
     if (call.method === 'GET' && path === '/rulesets')
       return answer(200, state.ruleset ? [{ id: ID, name: state.ruleset.name }] : []);
     if (call.method === 'GET' && path === `/rulesets/${ID}`)
@@ -144,6 +231,7 @@ async function drive(args: string[], sim: Sim = {}, over: Record<string, unknown
   const hub = github(sim);
   const out: string[] = [];
   const errors: string[] = [];
+  const slept: number[] = [];
   const code = await run({
     args,
     token: 'simulated-token',
@@ -153,9 +241,13 @@ async function drive(args: string[], sim: Sim = {}, over: Record<string, unknown
     law: async () => [],
     differsFromMain: () => null,
     variable: null,
+    // No test waits for a real clock: each wait is recorded and returns at once.
+    sleep: async (ms: number) => {
+      slept.push(ms);
+    },
     ...over,
   });
-  return { code, out: out.join('\n'), errors: errors.join('\n'), ...hub };
+  return { code, out: out.join('\n'), errors: errors.join('\n'), slept, ...hub };
 }
 const queueOf = (ruleset: any) =>
   ruleset.rules.filter((r: { type: string }) => r.type === 'merge_queue');
@@ -633,6 +725,7 @@ describe('the rest of the writer is as it was', () => {
         fetchImpl: (async (url: string, init: { method?: string } = {}) => {
           const live = liveRuleset([LIVE_QUEUE]);
           if ((init.method ?? 'GET') === 'PUT') return { status: 200, json: async () => live };
+          if (url.includes('/pulls?')) return { status: 200, json: async () => [] };
           return {
             status: 200,
             json: async () => (url.endsWith('/rulesets') ? [{ id: ID, name: live.name }] : live),
@@ -648,39 +741,78 @@ describe('the rest of the writer is as it was', () => {
 describe('the variable that tells CI the queue is on changes with the rule, or not at all', () => {
   const names = (calls: Call[]) =>
     calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
+  const PATH = '/actions/variables/MERGE_QUEUE_STATE';
+  /** Fails the nth write to the variable (1 is the first), and lets every other call through. */
+  const failVariableWrite = (nth: number, status = 403) => {
+    let seen = 0;
+    return (c: Call) =>
+      c.method !== 'GET' && c.path.startsWith('/actions/variables') && ++seen === nth
+        ? status
+        : undefined;
+  };
 
-  it('is not named by the design yet, so the writer writes no variable (extension point)', async () => {
-    expect(MERGE_QUEUE_VARIABLE).toBeNull();
-    expect(SRC).toContain('export const MERGE_QUEUE_VARIABLE = null;');
-    const { code, calls, out } = await drive(
-      ['--stage=2', '--merge-queue=on'],
-      {},
-      { variable: MERGE_QUEUE_VARIABLE }
-    );
+  it('a run given no variable writes the rule alone, and says so', async () => {
+    const { code, calls, out } = await drive(['--stage=2', '--merge-queue=on']);
     expect(code).toBe(0);
     expect(calls.some((c) => c.path.startsWith('/actions/variables'))).toBe(false);
-    expect(out).toContain(
-      'No repository variable is tied to the queue yet (MERGE_QUEUE_VARIABLE is null)'
-    );
+    expect(out).toContain('No repository variable is tied to the queue in this run');
   });
 
-  it('on: the rule first, then the variable', async () => {
+  it('on: a write that changes nothing proves the token, then the rule, then the variable', async () => {
     const created = await drive(['--stage=2', '--merge-queue=on'], {}, { variable: VARIABLE });
     expect(created.code).toBe(0);
-    expect(names(created.calls)).toEqual([`PUT /rulesets/${ID}`, 'POST /actions/variables']);
+    expect(names(created.calls)).toEqual([
+      'POST /actions/variables',
+      `PUT /rulesets/${ID}`,
+      `PATCH ${PATH}`,
+    ]);
+    // Unset is read as off by ci.yml, so creating it as off changes nothing a run can see.
+    expect(created.writes()[0].body).toEqual({ name: 'MERGE_QUEUE_STATE', value: 'off' });
+    expect(created.writes()[2].body).toEqual({ name: 'MERGE_QUEUE_STATE', value: 'on' });
     expect(created.state.variable).toBe('on');
     const updated = await drive(
       ['--stage=2', '--merge-queue=on'],
       { variable: 'off' },
       { variable: VARIABLE }
     );
-    expect(names(updated.calls)).toEqual([
-      `PUT /rulesets/${ID}`,
-      'PATCH /actions/variables/MERGE_QUEUE_STATE',
-    ]);
+    expect(names(updated.calls)).toEqual([`PATCH ${PATH}`, `PUT /rulesets/${ID}`, `PATCH ${PATH}`]);
+    // The proof writes the value the variable already has.
+    expect(updated.writes()[0].body.value).toBe('off');
     expect(updated.state.variable).toBe('on');
     expect(queueOf(updated.state.ruleset)).toHaveLength(1);
   });
+
+  it.each([
+    ['the variable does not exist', null, 'POST /actions/variables'],
+    ['the variable is off', 'off', `PATCH ${PATH}`],
+    ['the variable holds something else', 'true', `PATCH ${PATH}`],
+  ] as [string, string | null, string][])(
+    'on, with a token that cannot write variables (%s): refused before the rule is touched',
+    async (_name, variable, proof) => {
+      const before = liveRuleset();
+      const { code, calls, state, errors } = await drive(
+        ['--stage=2', '--merge-queue=on'],
+        {
+          ruleset: before,
+          variable,
+          // GitHub's answer to a token without "Variables: Read and write".
+          fail: (c) =>
+            c.method !== 'GET' && c.path.startsWith('/actions/variables') ? 403 : undefined,
+        },
+        { variable: VARIABLE }
+      );
+      expect(code).toBe(1);
+      // One call was made and GitHub refused it: nothing was applied, and the ruleset was never sent.
+      expect(names(calls)).toEqual([proof]);
+      expect(state.ruleset).toEqual(before);
+      expect(state.variable).toBe(variable);
+      expect(errors).toContain(
+        'REFUSED: this token cannot write the repository variable MERGE_QUEUE_STATE'
+      );
+      expect(errors).toContain('"Variables: Read and write"');
+      expect(errors).toContain('The ruleset was not touched. Nothing is changed.');
+    }
+  );
 
   it('off: the variable first, then the rule', async () => {
     const { code, calls, state } = await drive(
@@ -689,35 +821,76 @@ describe('the variable that tells CI the queue is on changes with the rule, or n
       { variable: VARIABLE }
     );
     expect(code).toBe(0);
-    expect(names(calls)).toEqual([
-      'PATCH /actions/variables/MERGE_QUEUE_STATE',
-      `PUT /rulesets/${ID}`,
-    ]);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`, `PUT /rulesets/${ID}`]);
     expect(state.variable).toBe('off');
     expect(queueOf(state.ruleset)).toEqual([]);
   });
 
-  it('on, and the variable cannot be written: the ruleset is put back as it was read', async () => {
+  it('on, and the second half fails: the ruleset is put back as it was read', async () => {
     const before = liveRuleset();
     const { code, calls, state, errors } = await drive(
       ['--stage=2', '--merge-queue=on'],
-      {
-        ruleset: before,
-        variable: 'off',
-        fail: (c) => (c.method === 'PATCH' ? 403 : undefined),
-      },
+      { ruleset: before, variable: 'off', fail: failVariableWrite(2) },
       { variable: VARIABLE }
     );
     expect(code).toBe(1);
     expect(names(calls)).toEqual([
+      `PATCH ${PATH}`,
       `PUT /rulesets/${ID}`,
-      'PATCH /actions/variables/MERGE_QUEUE_STATE',
+      `PATCH ${PATH}`,
       `PUT /rulesets/${ID}`,
     ]);
     expect(queueOf(state.ruleset)).toEqual([]);
     expect(state.ruleset.rules).toEqual(before.rules);
     expect(state.variable).toBe('off');
     expect(errors).toContain('Nothing is changed');
+  });
+
+  it('on, and the second half fails for a variable that did not exist: it is removed again too', async () => {
+    const before = liveRuleset();
+    const { code, calls, state, errors } = await drive(
+      ['--stage=2', '--merge-queue=on'],
+      { ruleset: before, variable: null, fail: failVariableWrite(2, 500) },
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(1);
+    expect(names(calls)).toEqual([
+      'POST /actions/variables',
+      `PUT /rulesets/${ID}`,
+      `PATCH ${PATH}`,
+      `PUT /rulesets/${ID}`,
+      `DELETE ${PATH}`,
+    ]);
+    expect(state.ruleset.rules).toEqual(before.rules);
+    expect(state.variable).toBeNull();
+    expect(errors).toContain('Nothing is changed');
+  });
+
+  it('on, and the first half (the rule) fails: the variable made for the proof is removed again', async () => {
+    const before = liveRuleset();
+    const { code, calls, state, errors } = await drive(
+      ['--stage=2', '--merge-queue=on'],
+      { ruleset: before, variable: null, fail: (c) => (c.method === 'PUT' ? 500 : undefined) },
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(1);
+    expect(names(calls)).toEqual([
+      'POST /actions/variables',
+      `PUT /rulesets/${ID}`,
+      `DELETE ${PATH}`,
+    ]);
+    expect(state.ruleset).toEqual(before);
+    expect(state.variable).toBeNull();
+    expect(errors).toContain('Nothing is changed');
+    // A variable that existed was proven with its own value: there is nothing to put back.
+    const existed = await drive(
+      ['--stage=2', '--merge-queue=on'],
+      { ruleset: before, variable: 'off', fail: (c) => (c.method === 'PUT' ? 500 : undefined) },
+      { variable: VARIABLE }
+    );
+    expect(existed.code).toBe(1);
+    expect(names(existed.calls)).toEqual([`PATCH ${PATH}`, `PUT /rulesets/${ID}`]);
+    expect(existed.state.variable).toBe('off');
   });
 
   it('off, and the ruleset cannot be written: the variable is put back', async () => {
@@ -731,11 +904,7 @@ describe('the variable that tells CI the queue is on changes with the rule, or n
       { variable: VARIABLE }
     );
     expect(code).toBe(1);
-    expect(names(calls)).toEqual([
-      'PATCH /actions/variables/MERGE_QUEUE_STATE',
-      `PUT /rulesets/${ID}`,
-      'PATCH /actions/variables/MERGE_QUEUE_STATE',
-    ]);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`, `PUT /rulesets/${ID}`, `PATCH ${PATH}`]);
     expect(state.variable).toBe('on');
     expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
     expect(errors).toContain('Nothing is changed');
@@ -752,8 +921,9 @@ describe('the variable that tells CI the queue is on changes with the rule, or n
       { variable: VARIABLE }
     );
     expect(code).toBe(1);
-    expect(names(calls)).toEqual(['PATCH /actions/variables/MERGE_QUEUE_STATE']);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`]);
     expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+    expect(state.variable).toBe('on');
   });
 
   it('a variable that did not exist is removed again when the rule fails', async () => {
@@ -770,19 +940,19 @@ describe('the variable that tells CI the queue is on changes with the rule, or n
     expect(names(calls)).toEqual([
       'POST /actions/variables',
       `PUT /rulesets/${ID}`,
-      'DELETE /actions/variables/MERGE_QUEUE_STATE',
+      `DELETE ${PATH}`,
     ]);
     expect(state.variable).toBeNull();
   });
 
   it('a second failure says exactly what is live', async () => {
     let puts = 0;
+    const second = failVariableWrite(2);
     const { code, errors } = await drive(
       ['--stage=2', '--merge-queue=on'],
       {
         variable: 'off',
-        fail: (c) =>
-          c.method === 'PATCH' ? 403 : c.method === 'PUT' && ++puts === 2 ? 500 : undefined,
+        fail: (c) => second(c) ?? (c.method === 'PUT' && ++puts === 2 ? 500 : undefined),
       },
       { variable: VARIABLE }
     );
@@ -804,14 +974,19 @@ describe('the variable that tells CI the queue is on changes with the rule, or n
     expect(errors).toContain('repository variable MERGE_QUEUE_STATE could not be read');
   });
 
-  it('without --merge-queue the variable is neither read nor written', async () => {
+  it('without --merge-queue the variable is neither read nor written, and no pull request is read', async () => {
     const { code, calls } = await drive(
       ['--stage=2'],
-      { ruleset: liveRuleset([LIVE_QUEUE]), variable: 'on' },
+      {
+        ruleset: liveRuleset([LIVE_QUEUE]),
+        variable: 'on',
+        pulls: [{ number: 41, light: true }],
+      },
       { variable: VARIABLE }
     );
     expect(code).toBe(0);
     expect(calls.some((c) => c.path.startsWith('/actions/variables'))).toBe(false);
+    expect(calls.some((c) => c.path.startsWith('/pulls'))).toBe(false);
   });
 
   it('a variable already at its value is left alone, and the rule still changes', async () => {
@@ -830,13 +1005,442 @@ describe('the variable that tells CI the queue is on changes with the rule, or n
       SRC.indexOf('export async function applyQueueAndVariable'),
       SRC.indexOf('export async function run(')
     );
-    const on = body.slice(
-      body.indexOf("if (choice === 'on') {"),
-      body.indexOf('if (variableMoves) {')
+    const offStarts = body.indexOf('const res = before === null ? await create(want)');
+    expect(offStarts).toBeGreaterThan(0);
+    const on = body.slice(body.indexOf("if (choice === 'on') {"), offStarts);
+    const ruleOn = on.indexOf('await writeRuleset()');
+    expect(ruleOn).toBeGreaterThan(0);
+    // The value `on` is written once, after the rule. What comes before the rule writes only what changes nothing.
+    expect(on.match(/await patch\(want\)/g)).toHaveLength(1);
+    expect(ruleOn).toBeLessThan(on.indexOf('await patch(want)'));
+    const proof = on.slice(0, ruleOn);
+    expect(proof).toContain('before === null ? await create(variable.off) : await patch(before)');
+    expect(proof).not.toMatch(/\bwant\b|variable\.on/);
+    const off = body.slice(offStarts);
+    const [variable, hold, rule] = [
+      0,
+      off.indexOf('await holdForLightHeads('),
+      off.indexOf('await writeRuleset()'),
+    ];
+    expect(variable).toBeLessThan(hold);
+    expect(hold).toBeLessThan(rule);
+    expect(off.match(/await writeRuleset\(\)/g)).toHaveLength(1);
+  });
+});
+
+describe("the writer's variable is the one ci.yml reads", () => {
+  const ci = parse(readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8'));
+  const mode = (ci.jobs.changes.steps as any[]).find((step) => step.id === 'mode');
+
+  it('its name and both values are the constants the reader exports, imported and not copied', () => {
+    expect(MERGE_QUEUE_VARIABLE).toEqual({ name: SWITCH, on: ON, off: OFF });
+    expect(Object.isFrozen(MERGE_QUEUE_VARIABLE)).toBe(true);
+    expect(SRC).toContain("import { OFF, ON, SWITCH } from './pull-request-run-mode.mjs';");
+    expect(SRC).toContain(
+      'export const MERGE_QUEUE_VARIABLE = Object.freeze({ name: SWITCH, on: ON, off: OFF });'
     );
-    expect(on.indexOf('await writeRuleset()')).toBeGreaterThan(0);
-    expect(on.indexOf('await writeRuleset()')).toBeLessThan(on.indexOf('await setVariable('));
-    const off = body.slice(body.indexOf('if (variableMoves) {'));
-    expect(off.indexOf('await setVariable(')).toBeLessThan(off.indexOf('await writeRuleset()'));
+    // No second spelling anywhere in the writer's code: the name appears in its comments only.
+    const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('//'))
+      .join('\n');
+    expect(code).not.toContain(SWITCH);
+    expect(code.match(/MERGE_QUEUE_VARIABLE\s*=[^=]/g)).toHaveLength(1);
+  });
+
+  it('ci.yml starts its light step on exactly that name and that value', () => {
+    expect(mode.if).toBe(
+      `github.event_name == 'pull_request' && vars.${MERGE_QUEUE_VARIABLE.name} == '${MERGE_QUEUE_VARIABLE.on}'`
+    );
+    expect(mode.env.SWITCH_VALUE).toBe(`\${{ vars.${MERGE_QUEUE_VARIABLE.name} }}`);
+    expect(mode.run).toBe('node scripts/ci/pull-request-run-mode.mjs');
+  });
+
+  it('the reader takes what the writer writes: its `on` can be light, its `off` never is', () => {
+    const finished = { eventName: 'pull_request', draft: 'false', headCurrent: 'true' };
+    expect(completeBeforeAsking({ ...finished, switchValue: MERGE_QUEUE_VARIABLE.on })).toBeNull();
+    expect(completeBeforeAsking({ ...finished, switchValue: MERGE_QUEUE_VARIABLE.off })).toContain(
+      `${MERGE_QUEUE_VARIABLE.name} is not`
+    );
+    // Unset is what `off` is, which is why the proof write of `on` may create the variable as `off`.
+    expect(completeBeforeAsking({ ...finished, switchValue: undefined })).toEqual(
+      completeBeforeAsking({ ...finished, switchValue: MERGE_QUEUE_VARIABLE.off })
+    );
+  });
+
+  it('a run of the writer as it is shipped moves that variable with the rule', async () => {
+    const on = await drive(['--stage=2', '--merge-queue=on'], {}, { variable: undefined });
+    expect(on.code).toBe(0);
+    expect(on.writes().map((c) => [c.method, c.path, c.body?.value])).toEqual([
+      ['POST', '/actions/variables', OFF],
+      ['PUT', `/rulesets/${ID}`, undefined],
+      ['PATCH', `/actions/variables/${SWITCH}`, ON],
+    ]);
+    expect(on.state.variable).toBe(ON);
+    expect(queueOf(on.state.ruleset)).toHaveLength(1);
+    const off = await drive(
+      ['--stage=2', '--merge-queue=off'],
+      { ruleset: liveRuleset([LIVE_QUEUE]), variable: ON },
+      { variable: undefined }
+    );
+    expect(off.code).toBe(0);
+    expect(off.writes().map((c) => [c.method, c.path, c.body?.value])).toEqual([
+      ['PATCH', `/actions/variables/${SWITCH}`, OFF],
+      ['PUT', `/rulesets/${ID}`, undefined],
+    ]);
+    expect(off.state.variable).toBe(OFF);
+    expect(queueOf(off.state.ruleset)).toEqual([]);
+  });
+
+  it('--dry-run prints both changes, the rule and the variable, and sends nothing', async () => {
+    const on = await drive(
+      ['--stage=2', '--merge-queue=on', '--dry-run'],
+      {},
+      { variable: undefined }
+    );
+    expect(on.code).toBe(0);
+    expect(on.writes()).toEqual([]);
+    expect(on.out).toMatch(/^\s+\+ rule merge_queue \{/m);
+    expect(on.out).toContain(
+      `Repository variable ${SWITCH}: not set -> "${ON}", in the same operation as the rule (the rule first, then the variable).`
+    );
+    const off = await drive(
+      ['--stage=2', '--merge-queue=off', '--dry-run'],
+      {
+        ruleset: liveRuleset([LIVE_QUEUE]),
+        variable: ON,
+        pulls: [{ number: 41, light: true }, { number: 42 }],
+      },
+      { variable: undefined }
+    );
+    expect(off.code).toBe(0);
+    expect(off.writes()).toEqual([]);
+    expect(off.out).toMatch(/^\s+- rule merge_queue \{/m);
+    expect(off.out).toContain(
+      `Repository variable ${SWITCH}: "${ON}" -> "${OFF}", in the same operation as the rule (the variable first, then the rule).`
+    );
+    expect(off.out).toContain(
+      'Open pull requests green only from a light run, read just now (2 finished open pull request(s)): 1.'
+    );
+    expect(off.out).toContain('#41 ');
+    expect(off.out).toContain('re-run: env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun 9041');
+    expect(off.out).toContain('--dry-run: nothing sent.');
+  });
+});
+
+describe('--merge-queue=off never removes the queue under a pull request that is green only from a light run', () => {
+  const names = (calls: Call[]) =>
+    calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
+  const PATH = '/actions/variables/MERGE_QUEUE_STATE';
+  const OFF_ARGS = ['--stage=2', '--merge-queue=off'];
+  const queued = (more: Sim = {}): Sim => ({
+    ruleset: liveRuleset([LIVE_QUEUE]),
+    variable: 'on',
+    ...more,
+  });
+
+  it('holds: the variable goes off, the rule stays, and each pull request is named with its re-run command', async () => {
+    const { code, calls, state, errors } = await drive(
+      OFF_ARGS,
+      queued({ pulls: [{ number: 40 }, { number: 41, light: true }, { number: 43, light: true }] }),
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(2);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`]);
+    expect(state.variable).toBe('off');
+    expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+    expect(errors).toContain('HELD: the merge queue rule was NOT removed.');
+    expect(errors).toContain('2 open pull request(s) are green only from a light run');
+    expect(errors).toContain(
+      `#41 ${'0'.repeat(38)}29  re-run: env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun 9041`
+    );
+    expect(errors).toContain('re-run: env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun 9043');
+    expect(errors).not.toContain('#40 ');
+    expect(errors).toContain(
+      'All of them: for run in 9041 9043; do env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun "$run"; done'
+    );
+    expect(errors).toContain(
+      'LIVE NOW: the merge queue rule is ON and MERGE_QUEUE_STATE is "off" (set by this run and left there on purpose)'
+    );
+    expect(errors).toContain('No argument skips this.');
+  });
+
+  it('releases: once each named run has been run again, the same command removes the rule', async () => {
+    const pulls: Pull[] = [{ number: 41, light: true }];
+    const held = await drive(OFF_ARGS, queued({ pulls }), { variable: VARIABLE });
+    expect(held.code).toBe(2);
+    // What the held run left live, with the named run re-run: complete now, because the variable is off.
+    const released = await drive(
+      OFF_ARGS,
+      {
+        ruleset: held.state.ruleset,
+        variable: held.state.variable,
+        pulls: [{ number: 41, light: false }],
+      },
+      { variable: VARIABLE }
+    );
+    expect(released.code).toBe(0);
+    expect(names(released.calls)).toEqual([`PUT /rulesets/${ID}`]);
+    expect(queueOf(released.state.ruleset)).toEqual([]);
+    expect(released.state.variable).toBe('off');
+    expect(released.out).toContain('No open pull request is green only from a light run');
+  });
+
+  it('with the variable already off nothing at all is written while one is light', async () => {
+    const { code, writes, errors, state } = await drive(
+      OFF_ARGS,
+      queued({ variable: 'off', pulls: [{ number: 41, light: true }] }),
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(2);
+    expect(writes()).toEqual([]);
+    expect(errors).toContain('REFUSED: the merge queue rule was NOT removed.');
+    expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+  });
+
+  it('the reading that decides is the one made after the variable is off', async () => {
+    // Nobody is light when the run starts. A run that had read `on` finishes light while the variable is written.
+    const { code, calls, state, errors, out } = await drive(
+      OFF_ARGS,
+      queued({
+        pulls: [{ number: 41 }],
+        after: (call, world) => {
+          if (call.path.startsWith('/actions/variables')) world.pulls[0].light = true;
+        },
+      }),
+      { variable: VARIABLE }
+    );
+    expect(out).toContain('read just now (1 finished open pull request(s)): none.');
+    expect(code).toBe(2);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`]);
+    expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+    expect(errors).toContain('gh run rerun 9041');
+    // Both readings were made: the list was asked for before the write and again after it.
+    const order = calls.map((c) =>
+      c.path.startsWith('/pulls') ? 'list' : c.method === 'PATCH' ? 'variable' : ''
+    );
+    expect(order.filter(Boolean)).toEqual(['list', 'variable', 'list']);
+  });
+
+  it('a "What changed" that has not finished is waited for, and a complete one then releases', async () => {
+    let asked = 0;
+    const { code, slept, state, calls } = await drive(
+      OFF_ARGS,
+      queued({ pulls: [{ number: 41, status: 'in_progress' }] }),
+      {
+        variable: VARIABLE,
+        sleep: async () => {
+          asked += 1;
+        },
+      }
+    );
+    // The simulated check never finishes on its own here, so the run waits its whole allowance and holds.
+    expect(asked).toBe(PENDING_WAIT.rounds);
+    expect(slept).toEqual([]);
+    expect(code).toBe(2);
+    expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`]);
+
+    const finishing = github(queued({ pulls: [{ number: 41, status: 'queued' }] }));
+    const errors: string[] = [];
+    let rounds = 0;
+    const done = await run({
+      args: OFF_ARGS,
+      token: 'simulated-token',
+      fetchImpl: finishing.fetchImpl as unknown as typeof fetch,
+      log: () => {},
+      err: (line: string) => errors.push(line),
+      variable: VARIABLE,
+      sleep: async () => {
+        if (++rounds === 2) finishing.state.pulls[0].status = 'completed';
+      },
+    });
+    expect(done).toBe(0);
+    expect(rounds).toBe(2);
+    expect(queueOf(finishing.state.ruleset)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('a "What changed" that finishes light after the wait holds the rule', async () => {
+    const hub = github(queued({ pulls: [{ number: 41, status: 'in_progress' }] }));
+    const errors: string[] = [];
+    const code = await run({
+      args: OFF_ARGS,
+      token: 'simulated-token',
+      fetchImpl: hub.fetchImpl as unknown as typeof fetch,
+      log: () => {},
+      err: (line: string) => errors.push(line),
+      variable: VARIABLE,
+      sleep: async () => {
+        Object.assign(hub.state.pulls[0], { status: 'completed', light: true });
+      },
+    });
+    expect(code).toBe(2);
+    expect(queueOf(hub.state.ruleset)).toEqual([LIVE_QUEUE]);
+    expect(errors.join('\n')).toContain('gh run rerun 9041');
+  });
+
+  it('says how long it waited for the ones it still cannot tell', async () => {
+    const { errors } = await drive(
+      OFF_ARGS,
+      queued({ pulls: [{ number: 41, status: 'in_progress' }] }),
+      { variable: VARIABLE, pendingWait: { rounds: 2, ms: 15_000 } }
+    );
+    expect(errors).toContain(
+      '1 open pull request(s) have a "What changed" that has not finished after 30 seconds'
+    );
+    expect(errors).toContain('https://github.com/o/r/actions/runs/9041/job/1');
+  });
+
+  const unreadable: [string, (c: Call) => number | undefined][] = [
+    ['the list of pull requests', (c) => (c.path.startsWith('/pulls') ? 403 : undefined)],
+    ['the checks of a head', (c) => (c.path.includes('/check-runs?') ? 403 : undefined)],
+    ['the notices of a check', (c) => (c.path.includes('/annotations') ? 500 : undefined)],
+  ];
+  it.each(unreadable)(
+    'a token that cannot read %s is refused before the variable moves',
+    async (_name, fail) => {
+      const { code, writes, errors, state } = await drive(
+        OFF_ARGS,
+        queued({ pulls: [{ number: 41, light: true }], fail }),
+        { variable: VARIABLE }
+      );
+      expect(code).toBe(1);
+      expect(writes()).toEqual([]);
+      expect(state.variable).toBe('on');
+      expect(errors).toContain('could not all be read');
+      expect(errors).toContain('Nothing was sent.');
+    }
+  );
+
+  it('could not tell after the variable is off is a hold, never a removal', async () => {
+    let lists = 0;
+    const { code, calls, state, errors } = await drive(
+      OFF_ARGS,
+      queued({
+        pulls: [{ number: 41 }],
+        fail: (c) => (c.path.startsWith('/pulls') && ++lists === 2 ? 502 : undefined),
+      }),
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(2);
+    expect(names(calls)).toEqual([`PATCH ${PATH}`]);
+    expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+    expect(errors).toContain('Could not tell is not "none"');
+  });
+
+  it('a draft is not counted: it cannot merge, and marking it ready starts a complete run', async () => {
+    const { code, state } = await drive(
+      OFF_ARGS,
+      queued({ pulls: [{ number: 41, light: true, draft: true }] }),
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(0);
+    expect(queueOf(state.ruleset)).toEqual([]);
+  });
+
+  it('no argument skips the check', async () => {
+    expect(Object.keys(parseArgs(['--stage=2', '--merge-queue=off'])).sort()).toEqual([
+      'allowDrop',
+      'dryRun',
+      'mergeQueue',
+      'problems',
+      'stage',
+    ]);
+    for (const extra of [
+      '--force',
+      '-f',
+      '--yes',
+      '--skip-light-heads',
+      '--no-light-check',
+      '--emergency',
+      '--allow-drop=light',
+    ]) {
+      const { code, state } = await drive(
+        [...OFF_ARGS, extra],
+        queued({ pulls: [{ number: 41, light: true }] }),
+        { variable: VARIABLE }
+      );
+      expect(code, extra).toBe(2);
+      expect(queueOf(state.ruleset), extra).toEqual([LIVE_QUEUE]);
+    }
+    // Nothing in the writer reads the environment to decide it, and the hold has one way out: none left.
+    const hold = SRC.slice(
+      SRC.indexOf('const holdForLightHeads = async'),
+      SRC.indexOf('if (!touchesVariable) {')
+    );
+    expect(hold).not.toMatch(/process\.env|allowDrop|dryRun|args\b/);
+    expect(hold.match(/return false;/g)).toHaveLength(2);
+  });
+
+  it('a writer given no variable holds the rule all the same', async () => {
+    const { code, writes, state } = await drive(
+      OFF_ARGS,
+      queued({ pulls: [{ number: 41, light: true }] })
+    );
+    expect(code).toBe(2);
+    expect(writes()).toEqual([]);
+    expect(queueOf(state.ruleset)).toEqual([LIVE_QUEUE]);
+  });
+
+  it('with no queue live there is nothing to hold, and no pull request is read', async () => {
+    const { code, calls, state } = await drive(
+      OFF_ARGS,
+      { variable: 'on', pulls: [{ number: 41, light: true }] },
+      { variable: VARIABLE }
+    );
+    expect(code).toBe(0);
+    expect(calls.some((c) => c.path.startsWith('/pulls'))).toBe(false);
+    expect(state.variable).toBe('off');
+  });
+
+  it('the hold is asked after the variable and before the rule, and only the rule waits for it', async () => {
+    const asked: string[] = [];
+    const ok = async () => ({ status: 204, body: null });
+    const code = await applyQueueAndVariable({
+      api: async (path: string, init: { method?: string } = {}) => {
+        asked.push(`${init.method ?? 'GET'} ${path}`);
+        return ok();
+      },
+      choice: 'off',
+      variable: VARIABLE,
+      before: 'on',
+      writeRuleset: async () => (asked.push('rule'), { ok: true, status: 200 }),
+      restoreRuleset: async () => ({ ok: true, status: 200 }),
+      holdForLightHeads: async ({ reread }: { reread: boolean }) => (
+        asked.push(`hold reread=${reread}`),
+        true
+      ),
+      log: () => {},
+      err: () => {},
+    });
+    expect(code).toBe(2);
+    expect(asked).toEqual([`PATCH ${PATH}`, 'hold reread=true']);
+  });
+
+  it('the writer reads pull requests with the very reading the script uses', async () => {
+    expect(SRC).toContain("from './light-pull-request-heads.mjs';");
+    expect(SRC).toContain('lightHeadsAsync({ repository }, ask)');
+    // One reading, two readers: the same answers, path for path, whether the reader answers now or later.
+    const hub = github({
+      pulls: [{ number: 41, light: true }, { number: 42 }, { number: 44, status: 'queued' }],
+    });
+    const answers = new Map<string, unknown>();
+    const later = async (path: string) => {
+      const res = await hub.fetchImpl(`https://api.github.com/${path}`);
+      const body = await res.json();
+      answers.set(path, body);
+      return body;
+    };
+    const fromWriter = await lightHeadsAsync({ repository: 'o/r' }, later);
+    const fromScript = lightHeads({ repository: 'o/r' }, (path: string) => answers.get(path));
+    expect(fromWriter).toEqual(fromScript);
+    expect(fromWriter.heads.map((head: { state: string }) => head.state)).toEqual([
+      'light',
+      'complete',
+      'pending',
+    ]);
+    expect(fromWriter.unread).toBe(true);
+    expect(fromWriter.listRead).toBe(true);
   });
 });

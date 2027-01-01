@@ -4,6 +4,10 @@ State on 2026-12-31: **the merge queue is off, and this document does not turn i
 
 Owner approval for the queue: Dan, 2026-11-10 18:26 Chicago, re-confirmed 2026-11-11 00:03 Chicago (`docs/changelog/2026-11-11-merge-queue-required-checks-and-trusted-reporter.md`). The 2026-12-31 work is recorded in `docs/changelog/2026-12-31-every-required-check-answers-on-a-merge-group.md`.
 
+Added later on 2026-12-31: section 6, light pull requests and heavy merge groups, is built and is inert while the queue is off (`docs/changelog/2026-12-31-light-pull-requests-heavy-merge-groups.md`). That work also changed no ruleset, setting, secret, environment or variable, and did not set the switch it defines.
+
+Added last on 2026-12-31: the ruleset writer moves the rule and that switch together, and its `off` does not remove the rule while an open pull request is green only from a light run (`docs/changelog/2026-12-31-the-ruleset-writer-moves-the-rule-and-the-variable-together.md`). Again nothing was changed on GitHub: the writer was run against it with `--dry-run` only, and the variable still does not exist.
+
 Words used here. A **queue entry** is one pull request in the queue. Its **group commit** is the commit GitHub builds for it: main, every entry ahead of it, then this pull request squashed on top, on a branch named `gh-readonly-queue/main/...`. GitHub asks for checks on that commit with the `merge_group` event and merges the commit itself (not the pull request's head) once every required check has passed on it.
 
 ## 1. Why This Was Not Ready, And What Now Keeps It Ready
@@ -103,21 +107,83 @@ Two differences from today, neither a behaviour change for a consumer: the commi
 
 With `max_entries_to_merge` above 1 GitHub may move main by several commits in one push. The publisher would build only the last, which is what it deploys anyway, but "once per merged commit" would no longer hold for the push consumers. Not proposed.
 
-## 6. The Later Step: Light Pull Requests, Heavy Groups
+## 6. Light Pull Requests, Heavy Groups
+
+**Built on 2026-12-31, and inert: while the queue is off nothing of it starts.** The law is `tests/a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts`.
 
 The queue alone saves nothing. With the queue on and nothing else changed, the heavy matrix runs on every push **and again** on every group commit.
 
 The figures that motivate the step, measured by the pipeline investigation on 2026-12-31 and not re-measured here: a push runs 38 to 70 jobs (4 to 10 machine-hours); a pull request averages 2.3 runs; about 62% of runs are cancelled by a newer push.
 
-The step: on `pull_request`, `ci.yml` runs what a draft runs today (what changed, compilation, repository checks, the small money proofs) plus the tests the change itself touches, and the four heavy required checks (client unit tests, server engine, production build, CSS Beat E2E) answer success with a notice that the full suites run in the queue. On `merge_group` everything due runs, once, on the exact commit that will land.
+### 6.1 The Switch
 
-What it costs an agent:
+One repository variable, written by the ruleset writer and by nothing else:
 
-- **Later bad news.** A heavy-suite failure arrives after queueing (15 to 60 minutes) instead of after each push, and removes the pull request from the queue. An on-demand full run on a pull request (a label or a dispatch) must exist so an agent can ask before queueing.
-- **Failures cost the entries behind.** When an entry fails, GitHub rebuilds every entry behind it and their runs start again. One flaky required check near the front of a deep queue costs more machine time than it does today. The flaky-test rate has to be known before this step; it was not measured for this document.
-- **Draft semantics change.** Today "ready" means "run everything". After the step it would mean "may be queued". `PUBLISHING.md` and the draft law (`tests/a-draft-is-tested-when-it-is-ready.law.test.ts`) change with it.
+| Name               | Value         | Meaning                                                                                           |
+| ------------------ | ------------- | ------------------------------------------------------------------------------------------------- |
+| `MAIN_MERGE_QUEUE` | `on`          | Main has a merge queue. A finished pull request runs the quick part; the group runs the rest.     |
+| `MAIN_MERGE_QUEUE` | `off`         | Main has no merge queue. Every pull request run is complete, as it has always been.               |
+| `MAIN_MERGE_QUEUE` | anything else | Read as `off`: unset (today), empty, `ON`, `true`, `1`, a value with a space. Only `on` is a yes. |
 
-`max_entries_to_build` bounds how many group commits run at once and is the knob that caps runner use. This step is a separate change with its own laws. Nothing of it is in the 2026-12-31 work.
+`scripts/ci/apply-main-ruleset.mjs --merge-queue=on` sets it to `on` after the `merge_queue` rule is in place, and `--merge-queue=off` sets it to `off` before the rule is removed (section 6.2 has the order). That is the whole interface between the writer and `ci.yml`: the name and the two values. Nobody sets it by hand, and no workflow writes it (the law reads every workflow and script for the name).
+
+**The writer does not hold a copy of the name or the values.** Its `MERGE_QUEUE_VARIABLE` is `{ name: SWITCH, on: ON, off: OFF }`, built from the constants `scripts/ci/pull-request-run-mode.mjs` exports, which are the ones the light law holds `ci.yml` to. `tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts` fails if the writer spells the name itself, or if the step condition in `ci.yml` is not exactly that name and that value. Why this needed saying: the two sides were built in parallel on 2026-12-31 (pull requests #15576 and #15584) and met only at a name written in this section. The writer's constant stayed `null` for some hours, so `--merge-queue=on` wrote the rule alone and `--merge-queue=off` removed it without looking at a pull request.
+
+**`on` proves the token before it touches the rule.** Writing a variable needs "Variables: Read and write" on the writer's token, beside "Administration: Read and write". GitHub has no way to ask whether a token may write a variable, so the first thing `on` sends is a variable write that changes nothing a run can read: the value the variable already has, or, when it does not exist, `off`, which `ci.yml` reads exactly as unset. Refused there, the ruleset was never sent and nothing is changed. Then the rule, then the variable to `on`. If the rule fails, a variable made for the proof is removed again; if the variable fails, the ruleset is put back as it was read.
+
+**The switch cannot claim a queue that is not there.** A light run is green without the heavy suites, which is safe only because the queue runs them before anything lands. So `on` is not believed by itself. In the job "What changed", the step `mode` starts only for a pull request while the variable is `on` (GitHub compares without regard to case, so the script checks the exact spelling again); `scripts/ci/pull-request-run-mode.mjs` then asks GitHub which rules apply to main (`GET /repos/{owner}/{repo}/rules/branches/main`, readable by the job's read-only token) and answers light only when a `merge_queue` rule is among them. A variable left `on` after the queue was removed by hand, or set before a ruleset write that failed, costs a warning on every run ("MAIN_MERGE_QUEUE IS ON BUT MAIN HAS NO MERGE QUEUE") and nothing else: every suite runs on the pull request.
+
+**No answer is not yes.** The step failed, timed out, was skipped, GitHub did not answer, the answer was not a list of rules, the pull request could not be read: the run is complete. The other direction does not exist: nothing in the step can make a draft, a superseded head, a merge-group run or a scheduled run lighter than it was, and the law runs every condition and gate to show it.
+
+With the variable unset, as today, the step is skipped, the job output `light` is empty, and every job condition and gate evaluates to what it evaluated to before the step existed. That is the first thing the law proves, and it was measured against the workflow of the commit before (changelog).
+
+### 6.2 What A Light Run Is
+
+While the switch is on and main has a queue, a `pull_request` run of `ci.yml` for a finished (not draft) pull request:
+
+- **runs what a draft runs**: what changed, the credential scan, compilation and the repository checks, the native fixture when the change touches it, and the three small money proofs (weekly refusal cover, promo play-through, incident class proofs). The law holds "a light run starts exactly the jobs a draft starts" for ten kinds of change.
+- **holds back what a draft holds back**: the client unit shards, the engine shards and repository readers, PostgreSQL accounting, the native qualification image, the Dockerfile smoke, the two engine runtime probes, the client build and every browser suite. The light rule sits beside the draft rule in each of those job conditions (`needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true'`) and nowhere else.
+- **answers every required check**, so the pull request can be queued. A draft's required checks are red where a suite was due ("DRAFT: NOT TESTED YET"); a light run's are green with the notice "FULL SUITES RUN IN THE MERGE QUEUE". Five required checks can carry that notice: TypeScript Check (the two runtime probes), Client Unit Tests, Server Engine, Production Build and CSS Beat E2E. Only a job that was **skipped** is excused, only on a light run. A quick job that failed, or any job that failed or was cancelled, is as red as on a complete run; the law forces each one and runs the gates.
+
+On `merge_group` the step never starts, `light` is empty, and everything the change makes due runs once, on the exact commit that lands. A draft is still a draft: the draft rule is asked first and a light answer is never given for one.
+
+**The complete run on request.** Put the line `CI: full` on a line of its own in the pull request description, then push or re-run the run (`env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun <run-id>`). The description is read again on every attempt, and a pull request that carries the line runs everything on its head, exactly as today. No label, and no new trigger: adding a `labeled` trigger would have started a run for every label on every pull request while the queue is off.
+
+**Switching off, in this order.** A light green must not outlive the queue: without a queue, a head that went green from a light run would merge directly on checks that never ran its tests.
+
+1. Set `MAIN_MERGE_QUEUE` to `off`. Every run that starts from now on is complete.
+2. Run `node scripts/ci/light-pull-request-heads.mjs` (read-only: one request lists the open pull requests, one or two more read each finished one). It names every open pull request whose head is green from a light run, with the re-run command. Re-run each; run the script again until it prints none and exits 0. Exit 3 is "could not tell", not "none".
+3. Only then remove the `merge_queue` rule.
+
+Between 1 and 3 the queue is still on, so nothing merges without the heavy suites. Switching on has no such order: until the variable is `on` and the rule is live, every run is complete.
+
+**The writer does all three (2026-12-31, last change of the day).** `node scripts/ci/apply-main-ruleset.mjs --stage=2 --merge-queue=off`:
+
+1. reads the open pull requests and their checks before it writes anything. A token that cannot read them is refused there, with nothing sent ("Pull requests: Read" and "Checks: Read");
+2. sets `MAIN_MERGE_QUEUE` to `off`;
+3. reads every finished open pull request again, with the reading the script above uses (`lightHeadsAsync`, the same code as `lightHeads` for a reader that answers later). This second reading decides, because a run could have gone light between the first one and the write;
+4. while one is green only from a light run, or cannot be told, **leaves the rule in place and exits 2**. It prints each pull request with the command that re-runs its run, and one line that re-runs them all. The variable stays `off` on purpose: that is the in-between state of the list above, slow and never unsafe, and putting it back to `on` would make more light heads;
+5. removes the rule only when none is left. Run the same command again after the re-runs: it writes nothing but the rule.
+
+No argument skips step 4, and the law drives seven likely spellings of one to show it. With the variable already `off`, a light head refuses the run before any write.
+
+**A check that has not finished is not "complete".** The notice that marks a light run is written by a step of "What changed", so a check that is queued or running has none yet, whatever it is about to decide. The first version of the script read such a head as complete. A run that had read the variable as `on` a second before it went `off` would have been passed over and gone green from a light run afterwards. Such a head is now `pending`: the script exits 3 for it, and the writer waits for it (8 readings, 15 seconds apart) and holds the rule if it still cannot tell.
+
+**What switching off costs.** While the queue is on, every finished open pull request is green from a light run, so every one of them is named. Each re-run is a complete run on its head. The rule can go about a minute after the re-runs start, once each "What changed" has finished without the notice: from then on the head's required checks are those of a complete run, pending or decided. That a re-run replaces the earlier green answers of the same checks at once is how GitHub documents check runs of one name on one commit; it is to be confirmed in Stage B (section 8).
+
+### 6.3 What It Costs An Agent
+
+- **Later bad news.** A heavy-suite failure arrives after queueing (15 to 60 minutes) instead of after each push, and removes the pull request from the queue. `CI: full` is how an agent asks first.
+- **Failures cost the entries behind.** When an entry fails, GitHub rebuilds every entry behind it and their runs start again. One flaky required check near the front of a deep queue costs more machine time than it does today. The flaky-test rate has to be known before switch-on; it was not measured for this document.
+- **"Ready" means "may be queued".** Today "ready" means "run everything". With the switch on it means the quick part passed and the pull request may enter the queue. `PUBLISHING.md` says so in the paragraph that describes drafts.
+
+### 6.4 What Was Not Built
+
+- **The tests the change itself touches do not run on a light pull request.** The first design of this section had the light run also execute the affected tests (`scripts/ci/affected-tests.mjs`). The plan it produces is a list of whole machines (shards), not a small set, so it would have kept most of the heavy matrix on the pull request. A light run is the draft tier and nothing more; `CI: full` is the way to see the suites before queueing.
+- **Group runs take no heavy slot.** `scripts/ci/heavy-slots.mjs` gives slots to pull request runs only, and its law says a queued merge never waits (`tests/a-burst-leaves-machines-for-publishing.law.test.ts`). With the queue on, `max_entries_to_build` is what bounds how many heavy matrices run at once. Unchanged.
+- **The publisher's shortcut does not see a group run.** `publish-club-arena.yml` skips its own client shards only when the merged tree equals the pull request head's tree and that head has a green "Client Unit Tests shard 8". A light head has no shard 8, so the publisher runs its shards: correct, and no faster than today. Reading the group commit's own checks there is a later change to the publisher.
+
+`max_entries_to_build` bounds how many group commits run at once and is the knob that caps runner use.
 
 ## 7. Rehearsal, Switch-On And Switch-Off
 
@@ -127,7 +193,7 @@ Nothing below was run. Every ruleset change needs a short-lived token with "Admi
 
 1. Decide section 4's open point (lead, or jump the queue).
 2. Fix the money trigger's 300-file limit (section 8, first item), or accept that a deep queue will remove entries.
-3. Done on 2026-12-31 (`tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts`): `scripts/ci/apply-main-ruleset.mjs` takes `--merge-queue=on|off`. Every run reads the live ruleset first and sends nothing when it cannot. Without the argument a live `merge_queue` rule is sent back unchanged, with its live parameters, so a later `--stage=2` no longer switches the queue off. `on` writes the rule below and is refused unless section 1's law passes on a tree whose workflows and CI scripts are main's. `off` removes the rule and needs neither. Every run prints the exact difference between the live ruleset and what it sends; `--dry-run` stops there. The repository variable of section 6 is an extension point in the writer (`MERGE_QUEUE_VARIABLE`, null until that step names it): once set, the rule and the variable change in one operation or not at all, the rule first when switching on and the variable first when switching off, so pull requests never run light without a queue behind them.
+3. Done on 2026-12-31 (`tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts`): `scripts/ci/apply-main-ruleset.mjs` takes `--merge-queue=on|off`. Every run reads the live ruleset first and sends nothing when it cannot. Without the argument a live `merge_queue` rule is sent back unchanged, with its live parameters, so a later `--stage=2` no longer switches the queue off. `on` writes the rule below and is refused unless section 1's law passes on a tree whose workflows and CI scripts are main's. `off` removes the rule and needs neither. Every run prints the exact difference between the live ruleset and what it sends; `--dry-run` stops there. The repository variable of section 6 moves with the rule (`MERGE_QUEUE_VARIABLE`, the reader's own constants since the last change of 2026-12-31): the rule and the variable change in one operation or not at all, the rule first when switching on and the variable first when switching off, so pull requests never run light without a queue behind them. `on` first proves the token can write variables (section 6.1); `off` does not remove the rule while a pull request is green only from a light run (section 6.2). Exit codes: 0 done, 1 refused or failed, 2 held by light pull requests.
 
 The rule (parameter names from GitHub's REST reference for repository rules):
 
@@ -163,7 +229,7 @@ A ruleset scoped to a test branch cannot prove everything, and the reason should
 
 Pick an hour outside every engine window and install window, with few open ready pull requests, and say so in the coordination inbox beforehand. One person or agent watches for the whole stage.
 
-1. Switch on: `node scripts/ci/apply-main-ruleset.mjs --stage=2 --merge-queue=on` (after 7.1 step 3 exists), first with `--dry-run`.
+1. Switch on: `node scripts/ci/apply-main-ruleset.mjs --stage=2 --merge-queue=on`, first with `--dry-run`, from a checkout of main with `npm ci` done. The dry run must print one added rule (`+ rule merge_queue`) and the line `Repository variable MAIN_MERGE_QUEUE: not set -> "on"`, and nothing else as a change. The token for the real run needs "Administration: Read and write" and "Variables: Read and write" (and "Pull requests: Read" and "Checks: Read" for the switch-off). This one command sets section 6's switch too: from its last line on, finished pull requests run light.
 2. Queue one prepared pull request that changes only a docs file. On its group commit all 13 required checks must appear and pass, the three migration checks as written by `report-merge-group` (skipped jobs, success), `Migration merge window` as "No ordinary migration in this pull request", `Money trigger declaration authority` bound to the group's SHA. Confirm the merge, then one publisher run, one push, and no migration dispatch.
 3. Queue one prepared pull request with a non-engine migration. The three rehearsals must run with the captures and pass on the group commit; the window status must be success without waiting; after the merge the dispatcher must fire once and the applier must install the file.
 4. Queue two pull requests together, so one group carries an entry ahead. Both must merge, in order, one push each.
@@ -175,11 +241,17 @@ Pick an hour outside every engine window and install window, with few open ready
 
 ### 7.4 Switch-Off
 
-`node scripts/ci/apply-main-ruleset.mjs --stage=2 --merge-queue=off`. The rule disappears, queued entries return to ordinary open pull requests, and merging works as it does today within seconds. Nothing built on 2026-12-31 needs to be reverted: without a queue none of it starts. Armed auto-merges must be re-armed by their owners (`dropped-auto-merge.mjs` does it inside install windows only).
+`node scripts/ci/apply-main-ruleset.mjs --stage=2 --merge-queue=off`, until it exits 0.
+
+- **Exit 2** means held: `MAIN_MERGE_QUEUE` is `off`, the rule is still on, and the pull requests that are green only from a light run are printed with their re-run commands. Run the commands (one line re-runs them all), wait about a minute, and run the same switch-off again. From the first run on, every run that starts is complete, so nothing new goes light while you do this.
+- **Exit 0** means the rule is gone. Queued entries return to ordinary open pull requests and merging works as it does today within seconds. Nothing built on 2026-12-31 needs to be reverted: without a queue none of it starts. Armed auto-merges must be re-armed by their owners (`dropped-auto-merge.mjs` does it inside install windows only).
+- **Exit 1** is a refusal or a failed write; the message says whether anything is changed.
+
+The writer has no way to remove the rule first, in an emergency or otherwise. Removing it by hand in GitHub's settings is the one way around the hold, and it is the unsafe one: a head that is green only from a light run can then merge. If that was done, every later run is complete whatever the variable says (the step asks GitHub for the rule itself), so run `node scripts/ci/light-pull-request-heads.mjs` at once, re-run every run it names, and let none of them merge before its re-run has finished. Then run the writer's `--merge-queue=off` so the variable is `off` as well.
 
 ### 7.5 After A Clean Stage B
 
-Leave the queue on only if section 6's step is ready to follow; otherwise switch it off again, because the queue alone doubles the heavy runs. Then update `PUBLISHING.md` (how to queue, what a removal means, the draft rule), `AGENTS.md`, the shared merge instructions, and the helpers of section 4 that a queue makes unnecessary.
+Leave the queue on only with section 6's switch on as well (`MAIN_MERGE_QUEUE` = `on`); otherwise switch it off again, because the queue alone doubles the heavy runs. Section 6 is built but has never run against a real queue: its first light run and first group run are part of this stage, and the notice "LIGHT RUN: THE FULL SUITES RUN IN THE MERGE QUEUE" on "What changed" is how to see one. Then update `PUBLISHING.md` (how to queue, what a removal means, the draft rule), `AGENTS.md`, the shared merge instructions, and the helpers of section 4 that a queue makes unnecessary.
 
 ## 8. Not Established, Or Not Done
 
@@ -190,4 +262,9 @@ Leave the queue on only if section 6's step is ready to follow; otherwise switch
 - **`RELEASE FREEZE` and the queue.** Not established whether a green group is held or removed while that ruleset is active.
 - **The live ruleset is not compared with the writer automatically.** They agreed on 2026-12-31 (read by hand). A check added by hand to the live ruleset is not seen by the new law.
 - **The flaky-failure rate of the required checks** was not measured; section 6 depends on it.
+- **Section 6 has never run light.** The switch is unset, so no run has been light and no merge group has run the heavy matrix. What is proven is by evaluating every condition and running every gate script of `ci.yml` as written (the law), by the workflow of the commit before giving the same answers with the switch off, and by real pull request runs after the merge starting the same jobs as before. That the job token can read main's rules was read once against GitHub with a read-only token on 2026-12-31; in a run it is first exercised when the variable is `on`, and a refusal there is a complete run.
+- **Done on 2026-12-31: the writer sets `MAIN_MERGE_QUEUE` with the rule, and waits for the light greens.** Sections 6.1 and 6.2. `MAIN_MERGE_QUEUE` is still not set: nothing was written to GitHub.
+- **The writer's two new kinds of request have never met the real GitHub.** The variable writes (create, update, delete) and the readings of pull requests, check runs and annotations inside the writer were driven against a simulated GitHub only. The real one was asked with `--dry-run`, which reads the ruleset, main's head and the variable. The permission names ("Variables", "Pull requests", "Checks") are from GitHub's REST reference and were not exercised with a fine-grained token.
+- **What the switch-off hold assumes about GitHub, to be confirmed in Stage B:** that a run reads the variable no earlier than its own creation, so a run created after the variable is `off` is complete; that a "What changed" check which has finished will gain no notice later; and that re-running a run replaces the green answers of its earlier attempt on the same commit at once. The hold does not depend on the first: a check that has not finished is never read as complete.
+- **The hold is in the writer, not in GitHub.** A `merge_queue` rule removed by hand in the settings is not held by anything (section 7.4). Only a re-run of the whole run clears a light head; `gh run rerun --failed` does not run "What changed" again.
 - **Commit messages of group commits** (whether the "(#number)" suffix is kept) were not established; anything that parses a pull request number out of a main commit's subject should be checked in Stage B.

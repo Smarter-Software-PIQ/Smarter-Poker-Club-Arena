@@ -32,6 +32,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  classifyEventDbPriority,
+  EVENT_DB_HIGH_PRIORITY_RPCS,
+  eventDbAdmissionPriority,
+} from '../services/supabase/eventDatabaseBulkhead.js';
 import { TournamentFreezeSignals } from './tournamentFreezeSignals.js';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
@@ -123,5 +128,145 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
 
     const server = readRepo('server/src/GameServer.ts');
     expect(server).toContain('tournamentFreezeSignals.settleRunningBoard(running,');
+    expect(server).toContain('m.hasCommittedCancellation?.() !== true');
+  });
+
+  it('5. elevates F06 20-second custody admission and non-discovery table-break RPCs to high priority while elevating change-lane bust/bounty doors via runEliminationSweep high scope', () => {
+    const requiredHighRpcs = [
+      'fn_f06_assert_drained_manager_custody',
+      'fn_f06_prepare_mixed_manager_custody',
+      'fn_f06_admit_mixed_manager_custody',
+      'fn_f06_dispose_dead_origin_originals',
+      'fn_f06_find_mixed_manager_custody',
+      'fn_f06_mixed_custody_intent',
+      'fn_f06_complete_mixed_manager_custody',
+      'fn_f06_abort_abandoned_generation',
+      'fn_bounty_obligation_has_complete_marker',
+      'fn_ca_bounty_only_pko_final_two',
+      'fn_f06_admit_parked_movement',
+      'fn_close_empty_tournament_table',
+      'fn_f06_break_state',
+      'fn_f06_close_break',
+      'fn_f06_claim_custody',
+      'fn_f06_ack_cleanup',
+      'fn_f06_amend_attempt',
+      'fn_f06_table_state',
+      'fn_f06_continue_no_start_last_table',
+      'fn_f06_withdraw_unplaceable_park',
+      'fn_f06_withdraw_unproven_movement_park',
+    ];
+    for (const rpc of requiredHighRpcs) {
+      expect(EVENT_DB_HIGH_PRIORITY_RPCS.has(rpc), `${rpc} must be high priority`).toBe(true);
+      expect(classifyEventDbPriority(`https://example.supabase.co/rest/v1/rpc/${rpc}`)).toBe(
+        'high'
+      );
+    }
+
+    // Background break discovery stays normal by default; change-lane bust/bounty doors
+    // stay normal outside a table-wait scope and elevate to high under active bust recording.
+    expect(
+      classifyEventDbPriority('https://example.supabase.co/rest/v1/rpc/fn_f06_discover_breaks')
+    ).toBe('normal');
+    for (const laneRpc of [
+      'fn_eliminate_tournament_player_atomic',
+      'fn_claim_tournament_bounty_elimination',
+      'fn_collect_bounty',
+      'fn_collect_bounty_obligation',
+    ]) {
+      const url = `https://example.supabase.co/rest/v1/rpc/${laneRpc}`;
+      expect(eventDbAdmissionPriority(url, undefined), `${laneRpc} default`).toBe('normal');
+      expect(eventDbAdmissionPriority(url, 'high'), `${laneRpc} high scope`).toBe('high');
+    }
+
+    const drained = readRepo('server/src/tournament/drainedF06Custody.ts');
+    const mixed = readRepo('server/src/tournament/mixedF06Custody.ts');
+    const breakRpc = readRepo('server/src/tournament/tournamentTableBreakRpc.ts');
+    const eliminations = readRepo('server/src/tournament/TournamentManagerEliminations.ts');
+
+    expect(drained).toMatch(
+      /runWithEventDbPriority\('high',\s*\(\)\s*=>\s*supabase\.rpc\('fn_f06_assert_drained_manager_custody'/
+    );
+    expect(mixed).toContain("supabase.rpc('fn_f06_admit_mixed_manager_custody'");
+    expect(mixed).toContain("runWithEventDbPriority('high'");
+    expect(breakRpc).toContain(
+      "name === 'fn_f06_discover_breaks' ? call() : runWithEventDbPriority('high', call)"
+    );
+    expect(breakRpc).toContain('async () => await supabase.rpc(name, parameters)');
+    expect(eliminations).toContain(
+      "const bustBatchOutcome = await runWithEventDbPriority('high', async () => {"
+    );
+    expect(eliminations).toContain(
+      'const eliminated = await this.eliminatePlayer(bustedOrdered[i].user_id, place);'
+    );
+  });
+
+  it('6. prevents post-break bust progress from rewinding wait.since backward and clears freeze clocks on satellite, deal, and cancellation endings', () => {
+    const signals = new TournamentFreezeSignals();
+    const mgr = {};
+
+    // Bust A at t=0 (wait.since=0, reporterSince=0)
+    signals.observeBustStage(
+      't-break',
+      mgr,
+      { msBustWaiting: 10_000, msSweepInFlight: 0 },
+      false,
+      10_000
+    );
+    expect(signals.witnessedUnrecordedBustMs('t-break', 60_000)).toBe(60_000);
+
+    // 5-minute break from t=60_000 to t=360_000 shifts wait.since forward by +300_000 (wait.since=300_000)
+    signals.observeBustStage(
+      't-break',
+      mgr,
+      { msBustWaiting: 60_000, msSweepInFlight: 0 },
+      false,
+      60_000
+    );
+    signals.observeBustStage(
+      't-break',
+      mgr,
+      { msBustWaiting: 360_000, msSweepInFlight: 0 },
+      true,
+      360_000
+    );
+    expect(signals.witnessedUnrecordedBustMs('t-break', 360_000)).toBe(60_000);
+
+    // Break ends at t=360_000; Bust A is recorded and Bust B (from t=30_000, reporterSince=30_000) is now oldest.
+    // Without Math.max(wait.since, reporterSince), wait.since rewound from 300_000 to 30_000 (330s false freeze!).
+    signals.observeBustStage(
+      't-break',
+      mgr,
+      { msBustWaiting: 330_000, msSweepInFlight: 1_000 },
+      false,
+      360_000
+    );
+    expect(signals.witnessedUnrecordedBustMs('t-break', 360_000)).toBe(60_000);
+
+    const eliminations = readRepo('server/src/tournament/TournamentManagerEliminations.ts');
+    const base = readRepo('server/src/tournament/TournamentManagerBase.ts');
+    expect(eliminations).toMatch(
+      /cleanupCommittedSatellite\([\s\S]{0,300}?this\.noteFinishCommitted\(\);\s*this\.committedSatelliteReceipt = receipt;/
+    );
+    expect(eliminations).toMatch(
+      /cleanupCommittedSatelliteQualifiers\([\s\S]{0,300}?this\.noteFinishCommitted\(\);\s*this\.committedSatelliteQualifierReceipt = receipt;/
+    );
+    expect(eliminations).toMatch(
+      /settleFinalTableDeal\([\s\S]{0,300}?this\.noteFinishCommitted\(\);\s*this\.committedFinalTableDealReceipt = receipt;/
+    );
+    expect(base).toMatch(
+      /noteCancellationCommitted\(\): void \{\s*this\.cancellationCommitted = true;\s*this\.bustAwaitingSinceMs = 0;\s*\}/
+    );
+  });
+
+  it('7. attributes adoptMovedPresence and its 5s retry sleep separately from apply_arrival_sitout_intents and wires waitAtOperatorFloorBoundary in start_wait_for_players', () => {
+    const dealing = readRepo('server/src/engine/ServerTableEngineDealing.ts');
+    const base = readRepo('server/src/engine/ServerTableEngineBase.ts');
+    const instruments = readRepo('server/src/observability/engineInstruments.ts');
+
+    expect(instruments).toContain("'adopt_moved_presence'");
+    expect(dealing).toMatch(
+      /this\.setLoopPhase\('adopt_moved_presence'\);\s*if \(!\(await this\.adoptMovedPresence\(\)\)\) \{[\s\S]{0,180}?this\.setLoopPhase\('adopt_moved_presence_backoff'\);\s*await this\.sleep\(5000\);/
+    );
+    expect(base).toContain('await this.waitAtOperatorFloorBoundary();');
   });
 });
