@@ -51,7 +51,7 @@
   flex: 1;
   min-width: 2px;
   max-height: 60px;
-  background: #ffd700;
+  background: #86daff;
   transform-origin: bottom;
   animation: settlementHistoryBarRise 500ms ease-out both;
 }
@@ -147,7 +147,7 @@
 }
 
 .arena-workspace.settlement-history-page .settlement-history-page__status {
-  color: #ffe98a;
+  color: #86daff;
   font:
     700 12px/1.2 'Arial Narrow',
     Arial,
