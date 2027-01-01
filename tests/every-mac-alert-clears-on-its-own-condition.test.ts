@@ -12,8 +12,8 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { pathToFileURL } from 'url';
 import { execFileSync } from 'child_process';
+import { pathToFileURL } from 'url';
 import { gitFixtureEnvironment } from './helpers/gitFixtureEnvironment';
 
 const dir = 'operations/ops-mac';

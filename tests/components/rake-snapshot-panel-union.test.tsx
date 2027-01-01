@@ -268,9 +268,10 @@ describe('the rake snapshot on a union', () => {
   });
 
   it('follows carried Data dates and retains other financial pages separate ranges', async () => {
-    // Year starts on January 1, so whether it reaches past the 90 days kept depends on today. On
-    // January 1, 2027 it did not, the button was rightly enabled, and this failed on every branch.
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-17T20:00:00Z') });
+    // Year is offered only while January 1 is inside the page's rolling window of
+    // days. Read from the real clock, this failed on January 1, 2027.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-20T20:00:00Z'));
     rpcMock.mockImplementation((fn: string) =>
       Promise.resolve({
         data:
@@ -302,10 +303,10 @@ describe('the rake snapshot on a union', () => {
     );
     expect(screen.getByRole('button', { name: 'Year', exact: true })).toBeDisabled();
   });
-
-  it('offers Year early in a year, when all of it is within the days that are kept', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2027-01-02T20:00:00Z') });
-    rpcMock.mockImplementation(() => Promise.resolve({ data: null, error: null }));
+  it('offers Year while January 1 is inside the rolling window of days', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2027-01-05T20:00:00Z'));
+    rpcMock.mockResolvedValue({ data: null, error: null });
     render(
       <RakeSnapshotPanel
         clubId={null}
@@ -313,7 +314,7 @@ describe('the rake snapshot on a union', () => {
         userId={USER_ID}
         scopes={['union']}
         reportBasis="pacific"
-        reportRange={{ start: '2026-12-25', end: '2026-12-31' }}
+        reportRange={{ start: '2026-12-28', end: '2027-01-03' }}
       />
     );
     expect(await screen.findByRole('button', { name: 'Year', exact: true })).toBeEnabled();
