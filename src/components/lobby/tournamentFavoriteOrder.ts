@@ -69,8 +69,16 @@ export function isStartingSoonTournament(entry: LobbyEntry): boolean {
 /**
  * Stable priority over an already sorted schedule; cash stars never rank rows.
  *
- * Tier order (Dan 2026-11-05, 2026-12-26):
- *   1. Today's locked host pins (`pinned`, e.g. Nightly 35K, 100 Chip Mystery Bounty)
+ * A SCHEDULED MTT IS NEVER PINNED ABOVE THE CLOCK (owner 2027-01-01): "always
+ * make sure that the 'recommended' are in order from starting time, all
+ * displays should be starting time ... they should never be in a random order."
+ * This ends the 2026-10-31 pin tier for scheduled events: the Nightly 35K (7 PM)
+ * and the 100 Chip Mystery Bounty (9 PM) stood above the 8 AM game all day. The
+ * FEATURED chip stays. A featured seat-first game has no start time and still
+ * floats.
+ *
+ * Tier order (Dan 2026-11-05, 2026-12-26, 2027-01-01):
+ *   1. Featured games with no start time (`pinned`)
  *   2. Seat-first favorites (`favorites`)
  *   3. Tournaments in late registration (`lateReg`), in start-time order: always
  *      at the top under pins/favorites until late reg closes (when `status`
@@ -105,7 +113,7 @@ export function prioritizeTournamentFavorites(
   const startingSoon: LobbyEntry[] = [];
   const rest: LobbyEntry[] = [];
   for (const entry of rows) {
-    if (entry.kind !== 'cash' && pins.has(entry)) pinned.push(entry);
+    if (entry.kind !== 'cash' && entry.kind !== 'mtt' && pins.has(entry)) pinned.push(entry);
     else if (floatsAsFavorite(entry, favoriteIds)) favorites.push(entry);
     else if (isLateRegistrationTournament(entry)) lateReg.push(entry);
     else if (isStartingSoonTournament(entry)) startingSoon.push(entry);
@@ -116,6 +124,22 @@ export function prioritizeTournamentFavorites(
   return pinned.length || favorites.length || lateReg.length || startingSoon.length
     ? pinned.concat(favorites, lateReg, startingSoon, rest)
     : rows;
+}
+
+/**
+ * The ALL tab's tournaments: the first `cap` in order, plus every featured,
+ * late registration and starting soon event beyond it (Dan 2026-12-26). Each
+ * keeps its place; a featured event is kept here by name, not by standing
+ * first (owner 2027-01-01).
+ */
+export function withinAllTabCap(rows: LobbyEntry[], cap: number): LobbyEntry[] {
+  return rows.filter(
+    (entry, index) =>
+      index < cap ||
+      (entry.kind !== 'cash' && entry.featured) ||
+      isLateRegistrationTournament(entry) ||
+      isStartingSoonTournament(entry)
+  );
 }
 
 /** An MTT whose registration has closed: status Running, nobody can enter. */

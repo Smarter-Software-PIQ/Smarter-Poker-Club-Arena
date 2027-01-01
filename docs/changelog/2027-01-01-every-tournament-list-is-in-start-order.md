@@ -19,8 +19,7 @@ The default ("Recommended") order of tournaments, on every surface:
 4. Events nobody can enter (running with registration closed, bagged) at the
    bottom, as the owner ordered on 2026-11-05; finished events after those.
 
-Above all of it stays the owner's own tier of 2026-12-26: today's locked host
-pins, then seat-first favourites.
+Seat-first favourites stand above it, as the owner ordered on 2026-12-26.
 
 Ties: start time, then name, then id, compared by code unit. The comparator
 never answers 0 for two different rows, so no list depends on fetch order,
@@ -56,16 +55,7 @@ schedule export.
 - Every surface in the table now sorts with it. The phase ranks (Starting Soon
   before Registering) are gone from the comparators because start order already
   says that.
-- Today's host pins are not changed. The owner's tier of 2026-10-31 and
-  2026-12-26 (today's locked pins such as the Nightly 35K and the 100 Chip
-  Mystery Bounty lead a board, then seat-first favourites, then late
-  registration) is kept and still pinned by
-  `tests/a-late-registration-tournament-always-leads-under-favorites.law.test.tsx`
-  and `tests/tournament-lobby-surfaces-share-one-order.law.test.ts`. It means
-  that on the Midway board tonight's pinned 7:00 PM and 9:00 PM events stand
-  above the morning's. If the owner's words of 2027-01-01 are meant to end
-  that too, the two places are `prioritizeTournamentFavorites` and
-  `compareTournamentLobbyRow`.
+- Host pins: see `2027-01-01-a-pinned-event-stands-in-start-order.md`.
 - The union page's read adds the late registration columns
   (`TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST`).
 - The production lobby audit (`tests/e2e/production-lobby-filter-audit.spec.ts`)
