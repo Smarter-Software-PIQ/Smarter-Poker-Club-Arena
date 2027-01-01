@@ -47,6 +47,11 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_value_ticket_price_is_retired(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_value_ticket_price_is_retired(uuid) TO service_role;
 
+-- Registered first: production refuses a money function that is not on this list.
+INSERT INTO public.ca_money_rpc_registry(proname, status, notes) VALUES
+  ('fn_ca_pay_retired_value_ticket_in_chips', 'approved',
+   'Pays one unused 100 chip Mystery Bounty value ticket from its own escrow to its holder in the ticket club, in chips, once, after its event closed (owner 2027-01-01). Full issue proof required; durable ticket key, one named ledger leg, exact balance delta; service role only.');
+
 CREATE FUNCTION public.fn_ca_pay_retired_value_ticket_in_chips(p_ticket_id uuid, p_source text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -171,10 +176,6 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_pay_retired_value_ticket_in_chips(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_pay_retired_value_ticket_in_chips(uuid, text) TO service_role;
-
-INSERT INTO public.ca_money_rpc_registry(proname, status, notes) VALUES
-  ('fn_ca_pay_retired_value_ticket_in_chips', 'approved',
-   'Pays one unused 100 chip Mystery Bounty value ticket from its own escrow to its holder in the ticket club, in chips, once, after its event closed (owner 2027-01-01). Full issue proof required; durable ticket key, one named ledger leg, exact balance delta; service role only.');
 
 DO $patch$
 DECLARE
