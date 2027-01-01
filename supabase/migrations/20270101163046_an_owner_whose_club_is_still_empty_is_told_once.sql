@@ -33,6 +33,7 @@
 -- engine reads or writes is altered; clubs and club_members are read only.
 --
 -- @notification-audience: club_empty_nudge=person
+-- @standalone-clubs: the same notice for both; the union test only keeps the union's own owner, whom the rule adds, from counting as a player who joined.
 -- @replaces-md5: smarter_private.notification_audience(text)=942ea9a1ef1b77cd2298030f1e456740
 -- @replaces-md5: smarter_private.ca_is_test_club(uuid)=none
 -- @replaces-md5: smarter_private.empty_clubs_due(timestamp with time zone)=none

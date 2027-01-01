@@ -22,6 +22,7 @@
 -- finds him. Staff with the admin role are refused. Read only. No new index, table
 -- or event.
 --
+-- @standalone-clubs: nothing differs for a club; the platform owner's count prints standalone and union clubs in two lists and leaves the union's own owner out of who joined.
 -- @replaces-md5: smarter_private.ca_caller_is_platform_owner()=none
 -- @replaces-md5: public.fn_ca_new_club_progress(integer)=none
 -- @live-proof: NOT has_function_privilege('anon', 'public.fn_ca_new_club_progress(integer)', 'EXECUTE')

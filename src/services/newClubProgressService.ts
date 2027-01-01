@@ -44,9 +44,11 @@ const count = (value: unknown): number => {
   if (!Number.isInteger(n) || n < 0) throw new Error(`not a count: ${String(value)}`);
   return n;
 };
+const KINDS: readonly ClubKind[] = ['standalone', 'union'];
 const kindOf = (value: unknown): ClubKind => {
-  if (value !== 'standalone' && value !== 'union') throw new Error(`not a kind: ${String(value)}`);
-  return value;
+  const kind = KINDS.find((known) => known === value);
+  if (!kind) throw new Error(`not a kind: ${String(value)}`);
+  return kind;
 };
 
 /** Three outcomes: the counts, not yours to see, or could not be read. Never a made-up zero. */
