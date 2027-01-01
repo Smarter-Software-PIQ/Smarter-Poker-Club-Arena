@@ -7,6 +7,7 @@ import {
   migration,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
+import { goOnToday } from '../helpers/alertRouteToday';
 import {
   fixture,
   installHandWatch,
@@ -262,6 +263,8 @@ it('BEFORE: the watch names one game of a shape and hides the others', () => {
 it('installs whole and sends nothing', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
+  // And what later migrations make of it, so the cases below run on what production has.
+  goOnToday(db);
   installed = true;
   await drain();
   expect([sent(), db.one('SELECT count(*) FROM public.notifications')]).toEqual(before);
