@@ -126,11 +126,22 @@ it.each([null, 'union'])(
     expect(screen.queryByRole('tab', { name: 'Mint' })).not.toBeInTheDocument();
   }
 );
-it('keeps an admin outside the owner-only dashboard bank entry', async () => {
+// fn_cashier_mint_scope answers 'club' to a standalone club's owner, co-owner and
+// admin alike, and the Cashier lets all three mint. This page kept it to the owner.
+it.each(['co_owner', 'admin'])(
+  'gives a standalone %s the bank the Cashier already gives them',
+  async (role) => {
+    m.role = role;
+    m.readScope.mockResolvedValue('club');
+    render(app);
+    expect(await screen.findByRole('tab', { name: 'Club Bank' })).toBeVisible();
+    expect(m.readScope).toHaveBeenCalledWith('solo');
+  }
+);
+it('keeps the bank from an admin whose club mints through its union', async () => {
   m.role = 'admin';
-  m.readScope.mockResolvedValue('club');
+  m.readScope.mockResolvedValue(null);
   render(app);
   expect(await screen.findByRole('tab', { name: 'Audit' })).toBeVisible();
   expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
-  expect(m.readScope).not.toHaveBeenCalled();
 });
