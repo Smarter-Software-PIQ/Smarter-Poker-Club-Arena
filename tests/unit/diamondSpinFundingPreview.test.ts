@@ -41,6 +41,8 @@ describe('the page says what the server will do (Ruling 27)', () => {
     expect(restrictedChips(15, 1000, 500)).toBe(5);
     expect(restrictedChips(0.25, 25, 25)).toBe(0.13);
     expect(restrictedChips(10, 1, 999)).toBe(9.99);
+    // A third of a cent is a whole promo cent, never a regular one.
+    expect(restrictedChips(10, 2999, 1)).toBe(0.01);
     expect(restrictedChips(10, 1000, 0)).toBe(0);
     expect(restrictedChips(10, 0, 1000)).toBe(10);
   });

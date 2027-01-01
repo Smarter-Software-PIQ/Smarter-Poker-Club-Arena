@@ -6,6 +6,7 @@ import {
   installResolvers,
   startAlertWriters,
 } from '../helpers/alertWriters';
+import { goOnToday } from '../helpers/alertRouteToday';
 import { newestFunctionText } from '../helpers/newestFunctionText';
 
 /**
@@ -178,6 +179,8 @@ describe('with the migration', () => {
   it('installs whole and sends nothing', async () => {
     const was = [messages(), bells()];
     db.sql(MIGRATION);
+    // And what later migrations make of it, so the cases below run on what production has.
+    goOnToday(db, 1);
     await tenSecondJob();
     expect([messages(), bells()]).toEqual(was);
     expect(

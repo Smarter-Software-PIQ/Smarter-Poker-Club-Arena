@@ -7,7 +7,7 @@ import { writeClipboard } from '../lib/share';
 
 import { Suspense, useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
 import { isClubStaff, type ClubRole } from '../types/clubRoles';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { referralIdFor } from '../lib/referralId';
 import { retryFetch } from '../utils/retryFetch';
@@ -280,18 +280,20 @@ export default function ClubSettingsPage() {
     if (lobbyPanel.current) lobbyPanel.current.open = true;
   };
   const [editingLobby, setEditingLobby] = useState(false);
+  // The menu's Edit Lobby Design can be tapped again on this very page.
+  const arrival = useLocation();
   useEffect(() => {
     if (
       !loading &&
       isOwner &&
       clubUUID &&
-      window.location.hash === '#settings-lobby' &&
+      arrival.hash === '#settings-lobby' &&
       lobbyPanel.current
     ) {
       lobbyPanel.current.open = true;
       lobbyPanel.current.scrollIntoView({ block: 'start' });
     }
-  }, [loading, isOwner, clubUUID]);
+  }, [loading, isOwner, clubUUID, arrival]);
   const originalSettings = useRef<ClubSettings | null>(null);
   // Bumped every time originalSettings.current is reassigned. changedFields
   // reads a ref, so without this a silent rebaseline (tab focus, realtime)

@@ -481,7 +481,11 @@ test.describe('Production Create A Club Certificate', () => {
     const membership = page.locator('.club-membership');
     await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
     const openDesign = async () => {
-      await page.getByRole('button', { name: 'Edit Lobby Design', exact: true }).click();
+      // In the menu since 2027-01-01, and no longer on the lobby itself.
+      const door = page.getByRole('button', { name: 'Edit Lobby Design', exact: true });
+      await expect(door).toHaveCount(0);
+      await page.getByRole('button', { name: 'Open Menu', exact: true }).first().click();
+      await door.click();
       const editor = page.locator('#settings-lobby');
       await expect(editor.getByRole('button', { name: 'Header', exact: true })).toBeVisible({
         timeout: 30000,
