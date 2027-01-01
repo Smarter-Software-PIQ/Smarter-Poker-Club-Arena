@@ -37,7 +37,9 @@
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { readCashierMintScope } from '../services/cashierMintScope';
+import { canMintInClubBank } from '../components/wallet/walletRows';
 import { countInactiveMembers } from '../services/clubInactivity';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { masterBus } from '../core/MasterBus';
@@ -396,7 +398,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
           cashoutScore * 0.05
       );
 
-      const color = healthScore >= 70 ? 'green' : healthScore >= 40 ? 'yellow' : 'red';
+      const color = healthScore >= 70 ? 'green' : healthScore >= 40 ? 'blue' : 'red';
       const status =
         healthScore >= 70 ? 'Healthy' : healthScore >= 40 ? 'Needs Attention' : 'Critical';
 
@@ -604,7 +606,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
       </div>
     );
 
-  const colorMap: Record<string, string> = { green: '#31A24C', yellow: '#F5A623', red: '#FA383E' };
+  const colorMap: Record<string, string> = { green: '#31A24C', blue: '#86daff', red: '#FA383E' };
   const hColor = colorMap[health.color] || '#31A24C';
   const bd = health.breakdown || {};
 
@@ -655,7 +657,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             <Meter
               label="Rake Trend (20%)"
               score={bd.rakeTrend.score}
-              color="#F5A623"
+              color="#86daff"
               detail={`This week: ${fmtChips(bd.rakeTrend.thisWeek)}`}
             />
           )}
@@ -1335,7 +1337,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
   const typeColor = (t: string) => {
     if (t.includes('buyin') || t.includes('distribution')) return '#31A24C';
     if (t.includes('cashout') || t.includes('withdraw')) return '#FA383E';
-    if (t.includes('fee') || t.includes('rake')) return '#F7C52A';
+    if (t.includes('fee') || t.includes('rake')) return '#86daff';
     return 'var(--text-primary)';
   };
 
@@ -1731,19 +1733,7 @@ export function SettingsTab({ clubId }: { clubId: string }) {
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        const { data, error } = await supabase
-          .from('clubs')
-          .select('settings, updated_at')
-          .eq('id', uuid)
-          .maybeSingle();
-        if (error) {
-          reportError(error, 'AdminDashboardPage.settings_load');
-          if (isMounted.current) {
-            setErr(safeErrorMessage(error));
-            setLoading(false);
-          }
-          return;
-        }
+        const data = await readClubPrivateDetails(uuid);
         if (isMounted.current) {
           if (
             !data?.updated_at ||
@@ -1758,7 +1748,7 @@ export function SettingsTab({ clubId }: { clubId: string }) {
           setLoading(false);
         }
       } catch (err) {
-        console.warn('[AdminDash/Settings] Load failed:', err);
+        reportError(err, 'AdminDashboardPage.settings_load');
         if (isMounted.current) {
           setErr(safeErrorMessage(err));
           setLoading(false);
@@ -1961,7 +1951,7 @@ function HierarchyTab({ clubId }: { clubId: string }) {
               <div
                 key={m.user_id}
                 className="admin-hierarchy-node"
-                style={{ borderLeft: '3px solid #F7C52A' }}
+                style={{ borderLeft: '3px solid #86daff' }}
               >
                 <span className="admin-badge admin-badge-yellow">Owner</span> {getName(m)}
               </div>
@@ -2722,7 +2712,7 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         </div>
         <div className="admin-stat-card">
           <div className="admin-stat-label">Total Hands Dealt</div>
-          <div className="admin-stat-value" style={{ color: '#F7C52A' }}>
+          <div className="admin-stat-value" style={{ color: '#86daff' }}>
             {fmt(data.totalHandsDealt)}
           </div>
         </div>
@@ -2853,7 +2843,7 @@ function CardSlideAdoption() {
           {/* Under half of peels finishing means the threshold is too far. */}
           <div
             className="admin-stat-value"
-            style={{ color: rate == null ? undefined : rate >= 50 ? '#31A24C' : '#F7C52A' }}
+            style={{ color: rate == null ? undefined : rate >= 50 ? '#31A24C' : '#ff8a93' }}
           >
             {rate == null ? '-' : `${rate}%`}
           </div>
@@ -2989,7 +2979,7 @@ function ClubAdminDashboard({
   }, [userId, requestedClub]);
 
   useEffect(() => {
-    if (!clubId || role !== 'owner') return;
+    if (!clubId || !canMintInClubBank(role, { standalone: true })) return;
     let current = true;
     void readCashierMintScope(clubId)
       .then((scope) => {
@@ -3063,7 +3053,7 @@ function ClubAdminDashboard({
     { key: 'announcements', label: 'Announce', show: isAdmin },
     { key: 'templates', label: 'Templates', show: isAdmin },
     { key: 'analytics', label: 'Analytics', show: isAdmin },
-    { key: 'mint', label: 'Club Bank', show: isOwner && standaloneMint },
+    { key: 'mint', label: 'Club Bank', show: isAdmin && standaloneMint },
     { key: 'settings', label: 'Settings', show: isOwner },
   ];
 
@@ -3145,11 +3135,11 @@ function ClubAdminDashboard({
             </div>
           </>
         )}
-        {activeTab === 'mint' && isOwner && standaloneMint && (
+        {activeTab === 'mint' && isAdmin && standaloneMint && (
           <WalletCashierModal
             isOpen
             clubId={clubId}
-            role="owner"
+            role={role ?? 'player'}
             walletType="club_bank"
             onClose={() => setActiveTab('dashboard')}
           />

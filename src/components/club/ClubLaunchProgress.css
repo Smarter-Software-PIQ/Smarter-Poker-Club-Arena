@@ -27,11 +27,11 @@
 .club-launch__bank strong {
   display: block;
   margin-block: 0.3cqw;
-  color: #ffd700;
+  color: #f4f8ff;
   font-size: 4.4cqw;
   font-variant-numeric: tabular-nums;
   text-shadow:
-    0 0 0.9cqw rgb(255 215 0 / 52%),
+    0 0 0.9cqw rgb(244 248 255 / 52%),
     0 0.25cqw 0 #000;
 }
 
@@ -135,7 +135,7 @@
 .club-launch__step.is-skipped .club-launch__step-copy span {
   /* Brass, the schema's warm accent. Brand gold is reserved for gold things
      (the bank figure above); a skipped step is not one. */
-  color: #d6ad52;
+  color: #bdd0e2;
 }
 
 .club-launch__step-copy {
@@ -171,8 +171,8 @@
 }
 
 .club-launch__step-actions .is-skip {
-  color: #d6ad52;
-  text-shadow: 0 0 0.7cqw rgb(214 173 82 / 48%);
+  color: #bdd0e2;
+  text-shadow: 0 0 0.7cqw rgb(189 208 226 / 48%);
 }
 
 .club-launch__step button:disabled {

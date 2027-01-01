@@ -30,21 +30,27 @@ const day = (at: string) =>
   });
 
 const REASON: Record<FollowUpKind, (p: FollowUpPlayer) => string> = {
+  expiring: (p) =>
+    `${fmtChips(p.chips)} Promo Chips End ${p.expiresAt ? day(p.expiresAt) : 'This Week'}`,
   close: (p) =>
     `${fmtChips(p.fees)} More In Fees To Cash Out Their ${fmtChips(p.chips)} Free Chips`,
   out: () => 'Out Of Chips',
   low: (p) => `Very Low, ${fmtChips(p.chips)} Chips Left`,
   unplayed: (p) => `Got ${fmtChips(p.chips)} Promo Chips, Not Played Yet`,
+  other: () => 'Could Use A Message From You',
 };
 
 /** No name and no figure: the draft travels in the page address. */
 const DRAFT: Record<FollowUpKind, string> = {
+  expiring:
+    'Hi, some of your promo chips have an end date coming up. Your wallet shows when. Any questions, just ask me.',
   close:
     'Hi, you are close to being able to cash out your promo chips. Your wallet shows what is left. Any questions, just ask me.',
   out: 'Hi, how have your games been going? If you need anything from me, just reply here.',
   low: 'Hi, how have your games been going? If you need anything from me, just reply here.',
   unplayed:
     'Hi, your promo chips are in your wallet. Any questions about how they work, just ask me.',
+  other: 'Hi, how have your games been going? If you need anything from me, just reply here.',
 };
 
 function detail(p: FollowUpPlayer) {

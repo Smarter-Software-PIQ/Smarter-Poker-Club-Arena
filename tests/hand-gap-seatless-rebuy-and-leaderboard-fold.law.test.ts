@@ -13,6 +13,7 @@ import { declaredProofs, proofIsRunnable } from '../scripts/ci/check-migrations-
 import { findTournamentHotRowLockViolations } from '../scripts/ci/check-migration-hot-row-locks.mjs';
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
+import { postgresBin } from './helpers/postgresBin';
 
 const FILE = '20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql';
 const FOLLOWUP_FILE = '20261219142126_leaderboard_fold_ignores_running_null_ended_at.sql';
@@ -49,19 +50,6 @@ const fixtures: {
   functions: Array<{ signature: string; md5: string; definition: string }>;
 } = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
 const md5 = (s: string) => createHash('md5').update(s).digest('hex');
-
-function findPgBin(): string | null {
-  for (const dir of [
-    process.env.PG_BIN,
-    '/opt/homebrew/opt/postgresql@17/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/opt/homebrew/opt/postgresql@16/bin',
-  ]) {
-    if (dir && existsSync(join(dir, 'initdb'))) return dir;
-  }
-  return null;
-}
 
 describe('tournament hand-gap seatless rebuy lock, incremental fold, and F06 receipt migration', () => {
   it('fits the 12s ordinary install budget, carries zero hot-row lock escalations, probes every function, and declares runnable @live-proofs', () => {
@@ -120,7 +108,7 @@ describe('tournament hand-gap seatless rebuy lock, incremental fold, and F06 rec
   });
 
   it('proves fail-before and pass-after on native PostgreSQL 17', () => {
-    const pgBin = findPgBin();
+    const pgBin = postgresBin();
     expect(existsSync(HARNESS_PATH)).toBe(true);
     if (!pgBin) {
       // Non-PG unit shard: verify the harness covers every before/after assertion.

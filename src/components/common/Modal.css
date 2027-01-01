@@ -157,6 +157,11 @@
 .ca-modal-close {
   margin-left: auto;
 }
+/* Zero specificity: a surface that sizes this button itself still wins. */
+:where(.ca-modal-close) {
+  min-width: 34px;
+  min-height: 34px;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════════
  * MODAL CONTENT

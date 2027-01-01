@@ -6,4 +6,5 @@ scripts/qualification/fixtures/rake-repair-record-evidence/setup.sql
 supabase/accounting/weekly-v3/components/20260914162000_no_floor_union_completion_preserves_contiguous_work.sql
 supabase/migrations/20261007043848_v4_policy_schema_is_immutable_input_metadata.sql
 supabase/migrations/20261012220618_player_history_authorizes_realtime_join_check_rows.sql
+supabase/migrations/20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql
 tests/sql/run-club-retirement-member-lock.py

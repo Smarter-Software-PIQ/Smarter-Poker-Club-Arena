@@ -6,6 +6,7 @@
  */
 
 .lth {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -38,7 +39,7 @@
   color: #dff3ff !important;
   -webkit-text-fill-color: #dff3ff;
   font-family: 'Rajdhani', 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: clamp(12px, 2.8cqw, 14px);
+  font-size: clamp(14px, 3.8cqw, 16px);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: none;
@@ -53,7 +54,7 @@
 
 .lth--compact .lth__btn {
   min-height: 44px;
-  font-size: clamp(12px, 2.7cqw, 13px);
+  font-size: clamp(14px, 3.8cqw, 16px);
 }
 
 .lth__btn--saving,
@@ -95,7 +96,7 @@
   color: #3fb950;
   -webkit-text-fill-color: #3fb950;
   font-family: 'Rajdhani', 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: clamp(12px, 2.8cqw, 14px);
+  font-size: clamp(14px, 3.8cqw, 16px);
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: none;
@@ -126,7 +127,7 @@
   color: #b3eaff;
   -webkit-text-fill-color: #b3eaff;
   font-family: 'Rajdhani', 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: clamp(12px, 2.8cqw, 14px);
+  font-size: clamp(14px, 3.8cqw, 16px);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-decoration: none;

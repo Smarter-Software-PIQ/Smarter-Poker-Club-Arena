@@ -1,5 +1,6 @@
 import { SHARK_CLUB_ID } from '../lib/constants';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
+import ClubLogoImage from '../components/club/ClubLogoImage';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
@@ -41,6 +42,7 @@ import { withClubContext } from '../utils/clubScopedPath';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import { retryFetch } from '../utils/retryFetch';
 import { sanitizeInput } from '../utils/sanitizeInput';
+import { clubNameProblem } from '../utils/clubName';
 import { reportError } from '../utils/errorReporter';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { fetchAllRows } from '../utils/fetchAllRows';
@@ -175,7 +177,7 @@ const Icons = {
         y="15"
         fontSize="14"
         fontWeight="700"
-        fill="#fbbf24"
+        fill="#86daff"
         fontFamily="Rajdhani, monospace"
       >
         %
@@ -290,11 +292,11 @@ const RoleBadge = ({ role }: { role: string }) => (
 const StatusBadge = ({ status }: { status: string }) => {
   const colors: Record<string, string> = {
     active: '#10b981',
-    pending: '#f59e0b',
+    pending: '#0b6fd6',
     suspended: '#ef4444',
     running: '#10b981',
     waiting: '#6b7280',
-    paused: '#f59e0b',
+    paused: '#0b6fd6',
   };
   return (
     <span className={styles.statusBadge} style={{ backgroundColor: colors[status] || '#6b7280' }}>
@@ -980,6 +982,11 @@ export default function ClubDetailPage() {
         allow_run_it_twice: settingsForm.allowRunItTwice,
         allow_rabbit_hunt: settingsForm.allowRabbitHunt,
       };
+      const nameProblem = updates.name === club.name ? null : clubNameProblem(updates.name);
+      if (nameProblem) {
+        toast.error(nameProblem);
+        return;
+      }
       await ClubsService.updateClub(clubId, updates);
       toast.success('Settings saved successfully!');
       masterBus.emit('CLUB_UPDATED', { clubId });
@@ -1124,11 +1131,11 @@ export default function ClubDetailPage() {
         <div className={styles.heroGradient} />
         <div className={styles.heroContent}>
           <div className={styles.heroAvatar}>
-            {club.avatarUrl ? (
-              <img src={club.avatarUrl} alt={club.name} />
-            ) : (
-              <span>{club.name.charAt(0).toUpperCase()}</span>
-            )}
+            <ClubLogoImage
+              src={club.avatarUrl}
+              alt={club.name}
+              fallback={<span>{club.name.charAt(0).toUpperCase()}</span>}
+            />
           </div>
           <div className={styles.heroInfo}>
             <h1 className={styles.heroTitle}>{club.name}</h1>
@@ -1185,7 +1192,7 @@ export default function ClubDetailPage() {
             className={styles.heroActionBtn}
             onClick={() => navigate(`/clubs/${clubId}/announcements`)}
             title="Announcements"
-            style={{ color: '#fbbf24' }}
+            style={{ color: '#86daff' }}
           >
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
               <path
@@ -1227,7 +1234,7 @@ export default function ClubDetailPage() {
           value={`${club.settings.defaultRakePercent}%`}
           label="Rake"
           icon={Icons.rake}
-          accent="#fbbf24"
+          accent="#86daff"
         />
       </section>
 
@@ -1584,12 +1591,12 @@ export default function ClubDetailPage() {
                 style={{
                   marginBottom: 16,
                   padding: 12,
-                  border: '1px solid rgba(245,158,11,0.4)',
+                  border: '1px solid rgba(134,218,255,0.4)',
                   borderRadius: 10,
-                  background: 'rgba(245,158,11,0.06)',
+                  background: 'rgba(134,218,255,0.06)',
                 }}
               >
-                <h4 style={{ margin: '0 0 10px', color: '#f59e0b', fontSize: '0.9rem' }}>
+                <h4 style={{ margin: '0 0 10px', color: '#86daff', fontSize: '0.9rem' }}>
                   Pending Requests ({pendingMembers.length})
                 </h4>
                 {pendingMembers.map((pm) => (

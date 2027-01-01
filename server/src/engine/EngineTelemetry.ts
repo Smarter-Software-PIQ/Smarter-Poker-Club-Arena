@@ -448,8 +448,9 @@ export class EngineTelemetry {
       };
     }
 
-    processingTimes.sort((a, b) => a - b);
-    broadcastTimes.sort((a, b) => a - b);
+    // Native numeric order: /health and /metrics ask this of every table, and a comparator per pair was its cost.
+    const processingSorted = Float64Array.from(processingTimes).sort();
+    const broadcastSorted = Float64Array.from(broadcastTimes).sort();
 
     const p95Index = Math.floor(processingTimes.length * 0.95);
     const bP95Index = Math.floor(broadcastTimes.length * 0.95);
@@ -462,8 +463,8 @@ export class EngineTelemetry {
         broadcastTimes.length > 0
           ? Math.round(broadcastTimes.reduce((s, v) => s + v, 0) / broadcastTimes.length)
           : 0,
-      p95ProcessingMs: processingTimes[p95Index] ?? 0,
-      p95BroadcastMs: broadcastTimes[bP95Index] ?? 0,
+      p95ProcessingMs: processingSorted[p95Index] ?? 0,
+      p95BroadcastMs: broadcastSorted[bP95Index] ?? 0,
       actionCount: processingTimes.length,
       broadcastCount: broadcastTimes.length,
       totalActionsRecorded: this.actionsRecorded,
@@ -892,6 +893,42 @@ export class EngineTelemetry {
     };
   }
 
+  /** How many tables this engine counts as active: the count getSnapshot() reports, without building it. */
+  activeTableCount(): number {
+    let active = 0;
+    for (const timings of this.tableTimings.values()) if (timings.length > 0) active++;
+    return active;
+  }
+
+  /** Written once for /metrics and for /metrics/stall-watch. */
+  static activeTablesLines(activeTables: number): string[] {
+    return [
+      '# HELP poker_active_tables Number of active tables across the fleet',
+      '# TYPE poker_active_tables gauge',
+      `poker_active_tables ${activeTables}`,
+    ];
+  }
+
+  /**
+   * THE PROCESS, not the oldest surviving table engine (2026-09-07).
+   *
+   * `EngineRestartLoop` in engine-freeze-rules.yml alerts on
+   * `resets(poker_uptime_seconds[30m]) > 3`, so this value falling means
+   * "the engine restarted". `Math.max` over per-engine ages says that
+   * whenever the OLDEST engine is retired — a table closing, not a
+   * restart. It holds today only because the first engine happens to
+   * outlive the others (measured: 0 resets in 30 minutes), which is luck,
+   * not a property. `process.uptime()` is the thing the metric claims to
+   * be and cannot fall without an actual restart.
+   */
+  static uptimeLines(): string[] {
+    return [
+      '# HELP poker_uptime_seconds Engine process uptime in seconds',
+      '# TYPE poker_uptime_seconds gauge',
+      `poker_uptime_seconds ${Math.round(process.uptime())}`,
+    ];
+  }
+
   /**
    * How many tables keep a per-table sample per metric name.
    *
@@ -1024,12 +1061,7 @@ export class EngineTelemetry {
     ];
 
     const lines: string[] = [
-      ...g(
-        'poker_active_tables',
-        'Number of active tables across the fleet',
-        'gauge',
-        activeTables
-      ),
+      ...EngineTelemetry.activeTablesLines(activeTables),
       ...g(
         'poker_active_players',
         'Number of active players across the fleet',
@@ -1060,24 +1092,7 @@ export class EngineTelemetry {
         'gauge',
         cacheTotal > 0 ? Math.round((cacheHits / cacheTotal) * 100) : 0
       ),
-      ...g(
-        'poker_uptime_seconds',
-        'Engine process uptime in seconds',
-        'gauge',
-        /**
-         * THE PROCESS, not the oldest surviving table engine (2026-09-07).
-         *
-         * `EngineRestartLoop` in engine-freeze-rules.yml alerts on
-         * `resets(poker_uptime_seconds[30m]) > 3`, so this value falling means
-         * "the engine restarted". `Math.max` over per-engine ages says that
-         * whenever the OLDEST engine is retired — a table closing, not a
-         * restart. It holds today only because the first engine happens to
-         * outlive the others (measured: 0 resets in 30 minutes), which is luck,
-         * not a property. `process.uptime()` is the thing the metric claims to
-         * be and cannot fall without an actual restart.
-         */
-        Math.round(process.uptime())
-      ),
+      ...EngineTelemetry.uptimeLines(),
       ...g(
         'poker_action_processing_ms',
         'Average action processing time across the fleet',

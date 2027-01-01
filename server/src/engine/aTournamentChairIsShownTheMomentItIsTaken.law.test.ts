@@ -322,6 +322,21 @@ describe('a tournament add-on paid during a break or between hands shows immedia
     expect(e.seatedPlayers.find((p: any) => p.user_id === 'addon-hero').stack).toBe(15_000);
   });
 
+  it('says the rows are shown only when it can show them and nothing waits for the hand', async () => {
+    const e = midHandTournamentTable();
+    expect(e.tournamentSeatsAreShown(roster.rows)).toBe(true);
+    // Larger committed stack, player still in the hand: not needed yet, and not shown either.
+    const raised = roster.rows.map((r) =>
+      r.user_id === 'playing-1' ? { ...r, stack: 20_400 } : r
+    );
+    expect(e.tournamentSeatsNeedShowing(raised)).toBe(false);
+    expect(e.tournamentSeatsAreShown(raised)).toBe(false);
+    // Registered, not running: "no need" is not "shown".
+    e.running = false;
+    expect(e.tournamentSeatsNeedShowing(roster.rows)).toBe(false);
+    expect(e.tournamentSeatsAreShown(roster.rows)).toBe(false);
+  });
+
   it('never triggers or overwrites a positive stack increase for a player currently in a hand', async () => {
     const e = midHandTournamentTable();
     roster.rows = roster.rows.map((r) => (r.user_id === 'playing-1' ? { ...r, stack: 20_400 } : r));
@@ -443,7 +458,8 @@ describe('the wiring that makes it happen in production', () => {
     expect(manager).toContain('this.committedSeatShow.moved(pending.move.toTableId);');
     expect(manager).toContain('this.committedSeatShow.moved(receipt.destinationTableId);');
     expect(read('../GameServer.ts')).toContain(
-      'if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.();'
+      // The wake's own identity rides along since 2026-12-31 (one read per committed change).
+      'if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.(`${id}:${generation}`);'
     );
   });
   it('writes nothing: the show path holds no rpc, insert, update, upsert or delete', () => {

@@ -7,11 +7,6 @@
       "tournament": "blind",
       "why": "a river call-down read by the bettor's position and line was measured on cash hands; in a tournament the call-down keeps its unconditional bar"
     },
-    "maniacCallDown#omahaCashPostflop": {
-      "reads": "bettor",
-      "tournament": "blind",
-      "why": "the shared-memory polar-aggressor postflop call-down reads omaha.cash.* lifetime/session statistics fitted on Omaha cash hands; tournament Omaha does not carry cash HUD packets"
-    },
     "maniacCallDown#if(v87DeepCashOnePairPotControl,catManiac87,investedManiac87,stack,bbManiac87,callManiac87,turnGiveUp)": {
       "reads": "none",
       "tournament": "not_a_read",

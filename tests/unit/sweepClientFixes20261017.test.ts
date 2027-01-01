@@ -33,8 +33,8 @@ describe('the 2026-10-17 sweep: client fixes', () => {
 
   it('reads every accepted friend into the Send picker, past any row cap', () => {
     const src = read('src/pages/PlayerWalletPage.tsx');
-    const picker = src.slice(src.indexOf('const loadFriends = useCallback'));
-    const body = picker.slice(0, picker.indexOf('}, [user?.id, isMounted]);'));
+    const picker = src.slice(src.indexOf('const readFriends = useCallback'));
+    const body = picker.slice(0, picker.indexOf('[user?.id]\n  );'));
     const code = body.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(code).not.toContain('.limit(');
     expect(body).toContain(".order('id', { ascending: true })");

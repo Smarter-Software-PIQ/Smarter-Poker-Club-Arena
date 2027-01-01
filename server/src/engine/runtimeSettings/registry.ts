@@ -31,6 +31,10 @@ import {
   OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX,
 } from '../HorseOmahaBlanketRowsOffInPlo45Cash.js';
 import {
+  SPIN_BOARD_RETIRED_SETTING_PREFIX,
+  SPIN_BOARD_RETIREMENT_SLUGS,
+} from '../../services/spinBoardRetirement.js';
+import {
   VPIP_FLOOR_TEN_HAND_WINDOW_GAMES,
   VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX,
 } from '../HorseVpipFloorTenHandWindowGames.js';
@@ -47,7 +51,9 @@ export type RuntimeSettingConsumer =
   | 'player_hud_integrity_publish'
   | 'tournament_horse_supply'
   | 'tournament_horse_field'
+  | 'tournament_horse_optional_buys'
   | 'lightning_operator_events'
+  | 'spin_board_retirement'
   | 'horse_adaptive_journal';
 
 export interface RuntimeSettingSpec {
@@ -367,6 +373,44 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       source: 'mttHorseArrivalPlan.ts FREE_ENTRY_FIELD_MAX (the November 8 range ends at 600)',
       description: 'Free Entry Events: The Largest Opening Horse Field',
     },
+    // ---- Horses pass once the guarantee is covered (services/horsesPassOnceTheGuaranteeIsCovered.ts): read from
+    // the store's current snapshot by the overlay guard each cycle ----
+    {
+      key: 'tournamentSupply.coveredPoolCeilingPctBounty',
+      kind: 'integer',
+      min: 0,
+      max: 400,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_optional_buys',
+      source:
+        'horsesPassOnceTheGuaranteeIsCovered.ts COVERED_POOL_CEILING_COMPILED (0 is off: a Horse decides its rebuys, add-ons and late entries as before; bounty, progressive knockout and mystery bounty events)',
+      description:
+        'Guaranteed Bounty Events: Once Paid Entries Cover The Guarantee Horses Pass On Optional Rebuys, Add-Ons And Late Entries, Up To This Percent Of The Guarantee (0 = Off, 100 To 400)',
+    },
+    {
+      key: 'tournamentSupply.coveredPoolCeilingPctRebuyMtt',
+      kind: 'integer',
+      min: 0,
+      max: 400,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_optional_buys',
+      source:
+        'horsesPassOnceTheGuaranteeIsCovered.ts COVERED_POOL_CEILING_COMPILED (0 is off: a Horse decides its rebuys, add-ons and late entries as before; other paid events that sell rebuys)',
+      description:
+        'Guaranteed Rebuy Events: Once Paid Entries Cover The Guarantee Horses Pass On Optional Rebuys, Add-Ons And Late Entries, Up To This Percent Of The Guarantee (0 = Off, 100 To 400)',
+    },
+    {
+      key: 'tournamentSupply.coveredPoolCeilingPctFreeBuy',
+      kind: 'integer',
+      min: 0,
+      max: 400,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_optional_buys',
+      source:
+        'horsesPassOnceTheGuaranteeIsCovered.ts COVERED_POOL_CEILING_COMPILED (0 is off: a Horse decides its rebuys, add-ons and late entries as before; free entry events)',
+      description:
+        'Guaranteed Free Entry Events: Once Paid Entries Cover The Guarantee Horses Pass On Optional Rebuys, Add-Ons And Late Entries, Up To This Percent Of The Guarantee (0 = Off, 100 To 400)',
+    },
     // ---- Lightning operator events (lightning/LightningOperatorEvents.ts): read when the change feed has been
     // down for its grace period ----
     {
@@ -429,6 +473,18 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       consumer: 'horse_ten_hand_window_games',
       source: `HorseVpipFloorTenHandWindowGames.ts (opts.vpipFloorLimpOnlyTenHandWindowGames includes '${game}'; 0 is not listed)`,
       description: `Cash Tables Judged At Ten Hands: The Ten-Hand Window Switch Acts In ${game} (0 = Not Listed, 1 = Listed; None Listed = Every Game)`,
+    })),
+    // ---- House Spin boards no real player enters (services/spinBoardRetirement.ts): one key per board of the
+    // house catalogue; read by TournamentRecurringService on each Spin board tick ----
+    ...SPIN_BOARD_RETIREMENT_SLUGS.map((slug) => ({
+      key: SPIN_BOARD_RETIRED_SETTING_PREFIX + slug,
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'spin_board_retirement',
+      source: `spinBoardRetirement.ts SPIN_BOARD_RETIRED_COMPILED (retiredSpinBoardSlugs includes '${slug}'; 0 is the full catalogue of 2026-11-22)`,
+      description: `House Spin Board ${slug}: Retired, Not Posted Again And Closed Once Nobody Sits At It (0 = Open, 1 = Retired)`,
     })),
   ].map((spec) => Object.freeze(spec as RuntimeSettingSpec))
 );

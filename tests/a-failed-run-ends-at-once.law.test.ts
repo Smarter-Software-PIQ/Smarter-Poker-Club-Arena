@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { checkName } from './helpers/ciShards';
+import { checkName, admission } from './helpers/ciShards';
 import { checkedOutOnce } from './support/checkoutTwice';
 
 const ROOT = resolve(__dirname, '..');
@@ -186,7 +186,7 @@ describe('an ended run is still red', () => {
       " && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && " +
       "(needs.build.result == 'success' || needs.build.result == 'failure'))";
     expect(oneLine(jobs.build_gate.if)).toContain(aside);
-    expect(oneLine(jobs.build_gate.if).replace('always() && ', '').replace(aside, '')).toBe(
+    expect(admission(jobs.build_gate.if).replace('always() && ', '').replace(aside, '')).toBe(
       "(github.event_name == 'pull_request' || github.event_name == 'merge_group') && " +
         "needs.changes.outputs.head_current != 'false'"
     );

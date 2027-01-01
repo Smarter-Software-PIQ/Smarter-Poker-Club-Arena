@@ -27,8 +27,7 @@
 }
 
 .friend-invite-dialog::backdrop {
-  background: rgb(2 5 10 / 74%);
-  backdrop-filter: blur(4px);
+  background: rgb(2 5 10 / 86%);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -185,6 +184,12 @@
     sans-serif;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.friend-invite-picker__line {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 .friend-invite-picker__toggle--active {

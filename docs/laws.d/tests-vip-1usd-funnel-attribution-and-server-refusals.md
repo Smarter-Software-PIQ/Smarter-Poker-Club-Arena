@@ -1,0 +1,3 @@
+# tests/vip-1usd-funnel-attribution-and-server-refusals.law.test.ts
+
+Enforces Club Arena Messenger dock rendering and entry-channel attribution for 20-minute, 48-hour follow-up, and abandoned-checkout recovery `$1 VIP` offer cards (`vip_nudge_message`, `vip_nudge_48h_message`, `vip_checkout_recovery`), in-app Club Arena storefront `entry` attribution on `store_checkout_started` (`sp-vip-entry` or `club_arena_storefront`), and non-engine Daily Digest `$1 VIP` end-to-end funnel conversion (`vip_funnel` with `by_entry` and `payment_instruments`), server-refusal rollup (`vip_checkout_server_refused`), and browser-loss-resilient `vip_checkout_failure_spike` alerting in migration `20270101065000_vip_digest_funnel_attribution_and_server_refusals.sql`.
