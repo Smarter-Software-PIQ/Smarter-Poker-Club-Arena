@@ -854,7 +854,7 @@ describe("a person's own leave is never refused or held up because of a Horse", 
         `UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '10 minutes';`
       );
       const [horse] = c.seated();
-      const said = await Promise.all([
+      const [leaver, arrival, off, home] = await Promise.all([
         session(c, ENGINE + cashOut(ANN)),
         session(c, `${ENGINE}SELECT public.fn_club_horses_arrive();`),
         session(
@@ -863,7 +863,11 @@ describe("a person's own leave is never refused or held up because of a Horse", 
         ),
         session(c, ENGINE + cashOut(horse)),
       ]);
-      for (const { said: words } of said) expect(words).not.toMatch(/deadlock|ERROR/);
+      for (const { said: words } of [leaver, off, home])
+        expect(words).not.toMatch(/deadlock|ERROR/);
+      // The arrival alone waits 100 ms at most and then gives way, whole; the engine asks again next cycle.
+      if (!/^ERROR: {2}canceling statement due to lock timeout\n/.test(arrival.said))
+        expect(arrival.said).not.toMatch(/deadlock|ERROR/);
       expect(c.state()).toMatchObject({ enabled: false });
       c.arrive();
       c.sweep();
