@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { installNewest } from './helpers/newestFunctionText';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -91,6 +92,9 @@ const STRANGER = 'a0000000-0000-0000-0000-000000000003';
 const MATCH = 'c0000000-0000-0000-0000-000000000001';
 const TABLE = 'd0000000-0000-0000-0000-000000000001';
 
+const SWEEP_MD5 = `SELECT md5(pg_get_functiondef('public.fn_spin_expire_unfilled(integer)'::regprocedure))
+  || ' ' || md5(pg_get_functiondef('public.fn_daily_window_close_seat_first_lobbies(integer,timestamptz,boolean)'::regprocedure));`;
+let sweepsInstalled = '';
 let scratch = '';
 let env: NodeJS.ProcessEnv = {};
 let started = false;
@@ -193,6 +197,14 @@ describe('the promised refund time is the sweep that refunds', () => {
     // A replay is harmless.
     sql(PROMISE);
     sql(PROMISE);
+    sweepsInstalled = sql(SWEEP_MD5);
+    // What a later migration leaves of all three: the promise and the sweeps may not drift apart.
+    for (const name of [
+      'fn_spin_expire_unfilled',
+      'fn_daily_window_close_seat_first_lobbies',
+      'fn_private_match_refund_promise',
+    ])
+      sql(installNewest(name));
   }, 120_000);
 
   afterAll(() => {
@@ -210,10 +222,9 @@ describe('the promised refund time is the sweep that refunds', () => {
   });
 
   it("runs the sweeps' production bodies", () => {
-    expect(
-      sql(`SELECT md5(pg_get_functiondef('public.fn_spin_expire_unfilled(integer)'::regprocedure))
-        || ' ' || md5(pg_get_functiondef('public.fn_daily_window_close_seat_first_lobbies(integer,timestamptz,boolean)'::regprocedure));`)
-    ).toBe('6f7ec84ad4c5b1f2734ceb2e6b457743 24b15f0c7270567cd11e71db09179325');
+    expect(sweepsInstalled).toBe(
+      '6f7ec84ad4c5b1f2734ceb2e6b457743 24b15f0c7270567cd11e71db09179325'
+    );
   });
 
   it.each([160, 45, 20])(

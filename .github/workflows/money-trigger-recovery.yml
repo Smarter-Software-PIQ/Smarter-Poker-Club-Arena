@@ -20,6 +20,11 @@ on:
   workflow_run:
     workflows: [Money Trigger Merge Group Request]
     types: [requested]
+    # Only main's queue (2027-01-01). GitHub runs a workflow_run listener on the
+    # default branch whichever branch's queue made the request; this filter is on
+    # the REQUEST's branch, so a queue that is not main's starts no run here at
+    # all. The job conditions below refuse such a request as well.
+    branches: ['gh-readonly-queue/main/**']
 permissions:
   contents: read
   pull-requests: read
