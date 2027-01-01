@@ -186,11 +186,11 @@ DO $probe$
 DECLARE
   v_folded integer; v_open0 numeric; v_open1 numeric; v_ended0 numeric; v_ended1 numeric;
 BEGIN
-  SELECT sum(net) FILTER (WHERE writer_pid = 0), COALESCE(sum(net) FILTER (WHERE writer_pid > 0), 0)
+  SELECT COALESCE(sum(net) FILTER (WHERE writer_pid = 0), 0), COALESCE(sum(net) FILTER (WHERE writer_pid > 0), 0)
     INTO v_open0, v_ended0 FROM smarter_private.diamond_supply_parts p
    WHERE NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.pid = p.writer_pid);
   v_folded := smarter_private.fn_ca_diamond_supply_fold(10);
-  SELECT sum(net) FILTER (WHERE writer_pid = 0), COALESCE(sum(net) FILTER (WHERE writer_pid > 0), 0)
+  SELECT COALESCE(sum(net) FILTER (WHERE writer_pid = 0), 0), COALESCE(sum(net) FILTER (WHERE writer_pid > 0), 0)
     INTO v_open1, v_ended1 FROM smarter_private.diamond_supply_parts p
    WHERE NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.pid = p.writer_pid);
   IF v_folded NOT BETWEEN 0 AND 10 OR v_open1 - v_open0 IS DISTINCT FROM v_ended0 - v_ended1 THEN

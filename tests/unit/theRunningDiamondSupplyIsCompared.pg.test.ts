@@ -113,6 +113,14 @@ describe('the running Diamond supply is compared every hour', () => {
     db.play('UPDATE smarter_private.diamond_supply_parts SET net = net + 50 WHERE writer_pid = 0;');
   });
 
+  it('installs where the opening row, or every row, is missing, as on a copy of the schema alone', () => {
+    const inside = MIGRATION.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, 'ROLLBACK;');
+    for (const gone of ['WHERE writer_pid = 0', '']) {
+      const rest = `${ended(3)} DELETE FROM smarter_private.diamond_supply_parts ${gone};`;
+      expect(db.refusal(`BEGIN; ${rest} ${inside}`), gone).toBeNull();
+    }
+  });
+
   describe('after the migration', () => {
     beforeAll(() => {
       db.play(MIGRATION);
