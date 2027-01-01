@@ -39,7 +39,7 @@ describe('diamond liability, proportional drain grace, cap fit, and dominant han
     );
     expect(sql).toContain("IF md5(after_econ) <> 'd791e54af16633de8bce0790850679db'");
     expect(sql).toContain("IF md5(after_hlth) <> '058c6f22103544a7ed6a390df00e11f2'");
-    expect(sql).toContain("IF md5(after_watch) <> 'fe90909bd22be86c2b69e6cb40061855'");
+    expect(sql).toContain("IF md5(after_watch) <> '2a12d24edd75c871f9ce783ea8e9c24b'");
     expect(sql).toMatch(/^BEGIN;$/m);
     expect(sql).toMatch(/^COMMIT;$/m);
   });

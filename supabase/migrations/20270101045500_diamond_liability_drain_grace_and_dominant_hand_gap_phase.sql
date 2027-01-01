@@ -29,7 +29,7 @@
 -- @probe-exempt: public.fn_ca_diamond_economy scans full diamond_transactions and profiles ledgers (>300k rows install volume budget); verified by exact preimage/postimage md5 and post-install live query
 -- @probe-exempt: public.fn_ca_diamond_health runs all 16 fleet-wide diamond sweeps (~4.7M rows, exceeding 300k install volume budget); verified by exact preimage/postimage md5 and hourly cron
 -- @probe-exempt: public.fn_ca_hand_gap_watch writes ca_hand_gap_watch_history and financial_alerts over 5-minute hand_history windows; verified by exact preimage/postimage md5 and 5-minute cron
--- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_ca_diamond_economy(integer)'::regprocedure)) = 'd791e54af16633de8bce0790850679db' AND md5(pg_get_functiondef('public.fn_ca_diamond_health()'::regprocedure)) = '058c6f22103544a7ed6a390df00e11f2' AND md5(pg_get_functiondef('public.fn_ca_hand_gap_watch(timestamp with time zone)'::regprocedure)) = 'fe90909bd22be86c2b69e6cb40061855')
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_ca_diamond_economy(integer)'::regprocedure)) = 'd791e54af16633de8bce0790850679db' AND md5(pg_get_functiondef('public.fn_ca_diamond_health()'::regprocedure)) = '058c6f22103544a7ed6a390df00e11f2' AND md5(pg_get_functiondef('public.fn_ca_hand_gap_watch(timestamp with time zone)'::regprocedure)) = '2a12d24edd75c871f9ce783ea8e9c24b')
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
@@ -262,7 +262,7 @@ BEGIN
     w_ctx_old, w_ctx_new);
   EXECUTE patched_watch;
   after_watch := pg_get_functiondef('public.fn_ca_hand_gap_watch(timestamp with time zone)'::regprocedure);
-  IF md5(after_watch) <> 'fe90909bd22be86c2b69e6cb40061855' THEN
+  IF md5(after_watch) <> '2a12d24edd75c871f9ce783ea8e9c24b' THEN
     RAISE EXCEPTION 'postimage: fn_ca_hand_gap_watch md5 % differs', md5(after_watch);
   END IF;
 END $patch$;
