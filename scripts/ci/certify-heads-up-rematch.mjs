@@ -83,6 +83,46 @@ export function certificationBrowser(name) {
   return { name: key, ...CERT_BROWSERS[key] };
 }
 
+/**
+ * A reserved player's browser, signed in before its first page opens, at the
+ * table. The sign-in used to be written from a signed-out lobby that was left
+ * while it was still starting; WebKit refused that departure twice in a row on
+ * 2027-01-01 (alert 467116). Nothing is opened that this certificate does not test.
+ */
+export async function openSignedInTable(browser, { profile, player, browserId, origin, url, onContext, onPage }) {
+  const context = await browser.newContext({
+    ...profile,
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin,
+          localStorage: [
+            { name: 'ca_device_id', value: browserId },
+            {
+              name: 'smarter-poker-auth',
+              value: JSON.stringify({
+                access_token: player.token,
+                refresh_token: player.refresh,
+                token_type: 'bearer',
+                expires_in: 3600,
+                expires_at: Math.floor(Date.now() / 1000) + 3600,
+                user: player.user,
+              }),
+            },
+            { name: 'club_arena_welcome_accepted', value: 'true' },
+          ],
+        },
+      ],
+    },
+  });
+  onContext?.(context);
+  const page = await context.newPage();
+  onPage?.(page);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  return page;
+}
+
 const GAME_DEADLINE_MS = 15 * 60_000;
 
 const log = (...a) =>
@@ -542,31 +582,25 @@ async function main() {
     const playwright = await import('playwright');
     browser = await playwright[device.engine].launch();
     const openSeat = async (player, role) => {
-      const ctx = await browser.newContext({
-        ...device.context(playwright.devices),
-        storageState: { cookies: [], origins: [{ origin: APP_ORIGIN, localStorage: [{ name: 'ca_device_id', value: fixtureBrowserId(player.userId) }] }] },
-      });
-      const page = await ctx.newPage();
-      pages[role] = page;
       const rematchPosts = [];
       const receipts = [];
-      ctx.on('response', (rs) => {
-        if (rs.request().method() !== 'POST') return;
-        if (rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
-        if (rs.url().includes('/rpc/ca_result_card_step'))
-          receipts.push({ ...rs.request().postDataJSON(), status: rs.status() });
-      });
-      await page.goto(`${APP_ORIGIN}/hub/club-arena/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      await page.evaluate(({ s }) => {
-        localStorage.setItem('smarter-poker-auth', JSON.stringify(s));
-        localStorage.setItem('club_arena_welcome_accepted', 'true');
-      }, {
-        s: {
-          access_token: player.token, refresh_token: player.refresh, token_type: 'bearer', expires_in: 3600,
-          expires_at: Math.floor(Date.now() / 1000) + 3600, user: player.user,
+      const page = await openSignedInTable(browser, {
+        profile: device.context(playwright.devices),
+        player,
+        browserId: fixtureBrowserId(player.userId),
+        origin: APP_ORIGIN,
+        url: `${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`,
+        onContext: (ctx) => ctx.on('response', (rs) => {
+          if (rs.request().method() !== 'POST') return;
+          if (rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
+          if (rs.url().includes('/rpc/ca_result_card_step'))
+            receipts.push({ ...rs.request().postDataJSON(), status: rs.status() });
+        }),
+        onPage: (opened) => {
+          pages[role] = opened;
+          opened.on('crash', () => log('PAGE CRASHED', { role, url: opened.url() }));
         },
       });
-      await page.goto(`${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForTimeout(6000);
       if (await page.getByRole('button', { name: 'This Is A New Device' }).count())
         throw new Error('the device prompt was shown; not taking over (owner rule)');

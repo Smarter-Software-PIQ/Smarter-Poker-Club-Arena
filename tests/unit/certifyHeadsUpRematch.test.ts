@@ -7,6 +7,7 @@ import {
   inSitAndGoWindow,
   verdict,
   HEADS_UP_CERT_CLUB_NAME_PREFIX,
+  openSignedInTable,
 } from '../../scripts/ci/certify-heads-up-rematch.mjs';
 
 import { settleRabbitHuntClub } from '../../scripts/ci/certify-rabbit-hunt.mjs';
@@ -132,6 +133,57 @@ describe('heads-up rematch live certification', () => {
       verdict({ gate: { run: true }, steps: [{ name: 'a', ok: false }], cleanup: [] }).conclusion
     ).toBe('fail');
     expect(verdict({ gate: { run: true }, steps: [], cleanup: [] }).conclusion).toBe('fail');
+  });
+
+  it('opens the table first, already signed in, and leaves no other page half started (alert 467116)', async () => {
+    const calls: string[] = [];
+    let options: Record<string, any> = {};
+    const page = { goto: async (to: string) => void calls.push(`goto ${to}`) };
+    const browser = {
+      newContext: async (given: Record<string, any>) => {
+        options = given;
+        calls.push('context');
+        return { newPage: async () => page };
+      },
+    };
+    const origin = 'https://app.example';
+    const url = `${origin}/hub/club-arena/table/t1`;
+    const opened = await openSignedInTable(browser, {
+      profile: { isMobile: true },
+      player: { token: 'access', refresh: 'refresh', user: { id: 'u1' } },
+      browserId: 'device-1',
+      origin,
+      url,
+      onContext: () => calls.push('listen'),
+      onPage: () => calls.push('page'),
+    });
+    expect(opened).toBe(page);
+    // The listeners are on before anything loads, and the table is the only page opened.
+    expect(calls).toEqual(['context', 'listen', 'page', `goto ${url}`]);
+    expect(options.isMobile).toBe(true);
+    expect(options.storageState.origins).toHaveLength(1);
+    expect(options.storageState.origins[0].origin).toBe(origin);
+    const stored = Object.fromEntries(
+      options.storageState.origins[0].localStorage.map((x: { name: string; value: string }) => [
+        x.name,
+        x.value,
+      ])
+    );
+    expect(stored.ca_device_id).toBe('device-1');
+    expect(stored.club_arena_welcome_accepted).toBe('true');
+    expect(JSON.parse(stored['smarter-poker-auth'])).toMatchObject({
+      access_token: 'access',
+      refresh_token: 'refresh',
+      token_type: 'bearer',
+      user: { id: 'u1' },
+    });
+
+    // Both players enter through that door, and nothing signs in from an open page again.
+    const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
+    expect(script.match(/await openSignedInTable\(browser/g)).toHaveLength(1);
+    expect(script).toContain("Promise.all([openSeat(P.a, 'a'), openSeat(P.b, 'b')])");
+    expect(script.match(/\.newContext\(/g)).toHaveLength(1);
+    expect(script).not.toContain('localStorage.setItem(');
   });
 
   it('runs on no timer and uses the reserved certification route', () => {
