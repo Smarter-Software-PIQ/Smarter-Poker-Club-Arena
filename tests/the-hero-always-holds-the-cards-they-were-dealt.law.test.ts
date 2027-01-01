@@ -546,6 +546,44 @@ describe('the re-request is bounded, single and ends on its own', () => {
     expect(ask).toHaveBeenCalledTimes(HERO_CARD_REREQUEST_WAITS_MS.length);
   });
 
+  /** The page is busy for `ms`: the clock moves on and no timer runs until it ends. */
+  const freeze = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it('A BUSY PAGE: cards that arrived while it was frozen are shown, never asked for', () => {
+    const { state, ask, r } = rig({ hand: 9, blind: true });
+    r.arm();
+    freeze(650);
+    // The overdue timer runs before the queued frames are shown.
+    vi.advanceTimersToNextTimer();
+    expect(ask).not.toHaveBeenCalled();
+    state.blind = false;
+    vi.advanceTimersByTime(60_000);
+    expect(ask).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('A BUSY PAGE: a freeze between the two looks is not a second look', () => {
+    const { state, ask, r } = rig({ hand: 9, blind: true });
+    r.arm();
+    vi.advanceTimersByTime(500);
+    freeze(300);
+    vi.advanceTimersByTime(100);
+    expect(ask).not.toHaveBeenCalled();
+    state.blind = false;
+    vi.advanceTimersByTime(60_000);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('A BUSY PAGE that never clears still asks for a delivery that was lost', () => {
+    const { ask, r } = rig({ hand: 9, blind: true });
+    r.arm();
+    for (let i = 0; i < 6; i += 1) {
+      freeze(300);
+      vi.advanceTimersToNextTimer();
+    }
+    expect(ask).toHaveBeenCalled();
+  });
+
   it('does nothing while the hand is unknown', () => {
     const { ask, r } = rig({ hand: 0, blind: true });
     r.arm();

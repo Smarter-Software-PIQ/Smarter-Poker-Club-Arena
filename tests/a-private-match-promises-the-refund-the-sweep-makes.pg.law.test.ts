@@ -43,9 +43,12 @@ const NIGHTLY_SWEEP = bodyOf(
 const PG_BIN = [
   process.env.PG_BIN,
   '/opt/homebrew/opt/postgresql@17/bin',
+  '/opt/homebrew/bin',
   '/usr/lib/postgresql/17/bin',
   '/usr/lib/postgresql/16/bin',
-].find((d) => d && existsSync(join(d, 'postgres')));
+  '/usr/lib/postgresql/18/bin',
+  '/usr/bin',
+].find((d) => d && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(join(d, n))));
 
 /** The tables and helpers both sides read, in the smallest form. Only the cancellation is a stand-in. */
 const WORLD = `
