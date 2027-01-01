@@ -82,14 +82,21 @@ describe('new migration pre-push law invariant gate', () => {
   });
 
   it('parses --base, --no-vitest, and --files flags cleanly', () => {
-    expect(parseCliArgs([])).toEqual({ dryRun: false, base: 'origin/main', files: null });
+    expect(parseCliArgs([])).toEqual({
+      dryRun: false,
+      houseRules: false,
+      base: 'origin/main',
+      files: null,
+    });
     expect(parseCliArgs(['--base', 'HEAD~1', '--no-vitest'])).toEqual({
       dryRun: true,
+      houseRules: false,
       base: 'HEAD~1',
       files: null,
     });
     expect(parseCliArgs(['--files', 'a.sql', 'b.sql', '--no-vitest'])).toEqual({
       dryRun: true,
+      houseRules: false,
       base: 'origin/main',
       files: ['a.sql', 'b.sql'],
     });

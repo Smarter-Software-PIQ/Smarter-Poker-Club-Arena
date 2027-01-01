@@ -38,6 +38,15 @@ describe('LAW: the club behind a chat’s chip buttons is named by the server', 
     );
   });
 
+  it('the player’s name opens the record in the chosen club, and no club by name', () => {
+    const dock = read('messengerDock.mjs');
+    expect(dock).not.toMatch(/kings/i);
+    expect(dock).toContain("'/hub/club-arena/clubs/' + recordClub.clubId + '/members/' + playerId");
+    expect(read('MessengerChat.jsx')).toContain(
+      'dockAccount(conversation, actorId, undefined, recordClub)'
+    );
+  });
+
   it('moves chips through the cashier’s doors only, each with its retry key', () => {
     const named = [...MOVE.matchAll(/'(fn_[a-z_]+)'/g)].map((match) => match[1]);
     expect([...new Set(named)].sort()).toEqual([
