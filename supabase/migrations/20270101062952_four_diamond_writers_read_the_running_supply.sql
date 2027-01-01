@@ -42,13 +42,13 @@ SET LOCAL statement_timeout = '8s';
 
 DO $guard$
 BEGIN
-  -- The running supply is only right while the register's own triggers keep it.
+  -- The running supply is only right while the register's own triggers keep it. A
+  -- database without the opening row may install this: there the register answers.
   IF md5(pg_get_functiondef('smarter_private.capture_diamond_supply_delta()'::regprocedure))
      IS DISTINCT FROM '8c09eb37aca3b6cf6c7c49093906f98c'
      OR (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.ca_mint_ledger'::regclass
            AND tgenabled = 'O' AND tgfoid = 'smarter_private.capture_diamond_supply_delta()'::regprocedure
-           AND tgname IN ('ca_diamond_supply_delta', 'ca_diamond_supply_reset')) <> 2
-     OR NOT EXISTS (SELECT 1 FROM smarter_private.diamond_supply_parts WHERE writer_pid = 0) THEN
+           AND tgname IN ('ca_diamond_supply_delta', 'ca_diamond_supply_reset')) <> 2 THEN
     RAISE EXCEPTION 'DIAMOND_SUPPLY_CAPTURE_CHANGED';
   END IF;
 END

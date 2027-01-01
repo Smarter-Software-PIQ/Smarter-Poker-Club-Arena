@@ -172,12 +172,11 @@ describe('the Diamond writers read the running supply', () => {
   });
 
   it('the install is refused while the register does not keep the running supply', () => {
-    for (const broken of [
-      'ALTER TABLE public.ca_mint_ledger DISABLE TRIGGER ca_diamond_supply_delta;',
-      'DELETE FROM smarter_private.diamond_supply_parts WHERE writer_pid = 0;',
-    ]) {
-      const refused = db.refusal(`BEGIN;\n${broken}\n${sql(FOUR).replace(/^BEGIN;$/m, '')}`);
-      expect(refused, broken).toContain('DIAMOND_SUPPLY_CAPTURE_CHANGED');
+    for (const file of [FOUR, LANE]) {
+      const refused = db.refusal(
+        `BEGIN;\nALTER TABLE public.ca_mint_ledger DISABLE TRIGGER ca_diamond_supply_delta;\n${sql(file).replace(/^BEGIN;$/m, '')}`
+      );
+      expect(refused, file).toContain('DIAMOND_SUPPLY_CAPTURE_CHANGED');
     }
     expect(db.refusal(sql(LANE))).toContain('DIAMOND_SUPPLY_READER_MISSING');
   });
