@@ -1,4 +1,3 @@
-# Law: every CERT_JOB matches an actual job in its workflow
+# tests/every-cert-job-matches-its-workflow-job.law.test.ts
 
-- Test: `tests/every-cert-job-matches-its-workflow-job.law.test.ts`
-- Enforces: Every `CERT_JOB` env setting in `.github/workflows/*.yml` must match an actual job's effective display name (`job.name || jobId`) in that same workflow file, preventing concurrent-merge `CERT_JOB` drift collisions like `#15662` + `#15723`.
+Every `.github/workflows/*.yml` step that sets `CERT_JOB` must match its enclosing job's `name` (or job key) so `post-release-certification` never collides on a shared streak row.

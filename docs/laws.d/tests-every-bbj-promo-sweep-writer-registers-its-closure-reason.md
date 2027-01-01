@@ -1,4 +1,3 @@
-# Law: every bbj_promo_sweep closure writer registers its reason and stamps bucket split
+# tests/every-bbj-promo-sweep-writer-registers-its-closure-reason.law.test.ts
 
-- Test: `tests/every-bbj-promo-sweep-writer-registers-its-closure-reason.law.test.ts`
-- Enforces: Every SQL writer inserting `transaction_type = 'bbj_promo_sweep'` with a `reason` must register that reason in `smarter_private.bbj_promo_part_of_sweep`, and `fn_club_empties_its_bank` must stamp `bbj_main`, `bbj_backup`, and `bbj_promo` in `chip_transactions.metadata`.
+Every migration or SQL writer that inserts `transaction_type = 'bbj_promo_sweep'` must register its closure `reason` in `smarter_private.bbj_promo_part_of_sweep` and stamp `bbj_main`/`bbj_backup`/`bbj_promo` in `metadata` so `fn_bbj_promo_bank_check` never drifts.
