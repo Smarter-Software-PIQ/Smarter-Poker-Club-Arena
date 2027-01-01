@@ -55,8 +55,7 @@ export function normalizeHands(data: unknown, request: NotableHandsRequest): Han
     scope.visibility !== request.visibility ||
     (request.gameMode !== undefined && scope.game_mode !== request.gameMode) ||
     !validDateTime(payload.generated_at) ||
-    !Array.isArray(rows) ||
-    rows.length > 100
+    !Array.isArray(rows)
   ) {
     return null;
   }

@@ -22,7 +22,7 @@
     "scripts/ci/fixtures/weekly-quality-typed-source-maps/current-boundaries.sql": "1756c8ad591066dcb67d1f58c2527d3ae6e274cfa3ec1c17d0c67a507255494c",
     "scripts/ci/fixtures/weekly-statement-indexed-quality/installer-authorities.sql": "6f889b3bfba8638bc2a52c2b43cf639cd17e8c483aedd0d512f1aa2022e15f2f",
     "scripts/ci/fixtures/weekly-statement-indexed-quality/schema.sql": "268e8e2056fd532ad6f1680aeec5b5e27f7c18f532daaf727a759d9ccf7a8f38",
-    "scripts/ci/migration-concurrent-preamble.mjs": "b0b89146a02949dcce150f18cd7635367267fe9e320210b7185960a05fc20ea8",
+    "scripts/ci/migration-concurrent-preamble.mjs": "f623fc4ede130e7f5e5ea5ca4849c6147a653c3097e5c6bda244e103e5cfc86a",
     "scripts/ci/test-tournament-source-identity-cover-postgres.py": "8e26f6c6bbd36a77d7f743e696358d9dcd616eaf41ef564b64ac716c67cb6d01",
     "supabase/migrations/20261029020140_weekly_fee_source_identities_retain_their_tournament_and_rak.sql": "062ca87b4f99f5f42860fa3ee2ec91302d56ed9c9e9aec1c62f83111c4d5b7b0",
     "tests/tournament-source-identities-keep-narrow-physical-coverage.law.test.ts": "6ed10fe466e78fec94cebcd3b1f005d73183908f52cae2dad52897832da59715"
@@ -264,5 +264,18 @@
     "before": "0e6dfe0a56ab5b89e58c43265ab68e80e71130e6eb8a78e882c4e1bf8ff3c9f5",
     "after": "b0b89146a02949dcce150f18cd7635367267fe9e320210b7185960a05fc20ea8",
     "review": "Reviewed exact 4-line diff. Adds optional non-capturing (?:UNIQUE\\s+)? to INDEX_STATEMENT (and updates doc/refusal message) so CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS on public or smarter_private tables is admitted in the sanctioned concurrent preamble, satisfying tests/phase4-db-headroom-and-migration-hygiene.law.test.ts without blocking existing tables. Still strictly requires CONCURRENTLY and IF NOT EXISTS, restricts schema to public or smarter_private, preserves capture groups (name/schema/table), and rejects non-index statements before BEGIN;. Existing non-unique concurrent indexes, BBJ budget, break-window check, and tournament source identity cover inputs are byte-for-byte unchanged. Unit tests: tests/unit/applyMigrationConcurrentPreamble.test.ts (25/25 PASS). No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "operational_source_intake_concurrent_preamble_20270101": {
+    "reason": "Allow operational_source_intake alongside public and smarter_private in CREATE INDEX CONCURRENTLY preambles",
+    "changes": [
+      {
+        "path": "scripts/ci/migration-concurrent-preamble.mjs",
+        "kind": "sha256",
+        "previous": "b0b89146a02949dcce150f18cd7635367267fe9e320210b7185960a05fc20ea8",
+        "current": "f623fc4ede130e7f5e5ea5ca4849c6147a653c3097e5c6bda244e103e5cfc86a"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
   }
 }

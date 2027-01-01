@@ -1,6 +1,6 @@
 /**
  * Boot-warm race elimination, zero-drop SIGTERM shutdown flush hooks, and full-backfill
- * payload & recordReadCache hit-rate laws (Subagent A1, 2026-12-29).
+ * payload & record part cache hit-rate laws (Subagent A1, 2026-12-29).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -351,7 +351,7 @@ describe('HorseDecisionRecords zero-drop SIGTERM shutdown flush', () => {
   });
 });
 
-describe('Full-backfill payload ceiling & recordReadCache hit-rate law', () => {
+describe('Full-backfill payload ceiling & record part cache hit-rate law', () => {
   it('stays under a sane serialized byte ceiling and maintains high cache hit rate across repeated decisions', async () => {
     const stored = new Map<string, HudStoredRow>();
     const opponents = Array.from({ length: 7 }, (_, i) => U(50 + i));
@@ -387,7 +387,7 @@ describe('Full-backfill payload ceiling & recordReadCache hit-rate law', () => {
     expect(serializedBytes).toBeLessThan(64 * 1024);
 
     // Across 20 repeated decisions (140 opponent lookups), all subsequent 19 decisions (133/140 = 95%)
-    // must hit recordReadCache and return identical cached OpponentRecordRead references
+    // must hit record part cache and return identical cached OpponentRecordRead references
     let hits = 0;
     const totalLookups = 20 * opponents.length;
     for (let decision = 0; decision < 20; decision += 1) {

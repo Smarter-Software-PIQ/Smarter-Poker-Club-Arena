@@ -225,11 +225,11 @@ it('passes the owning tournament and explicit hero verdict through the real tab 
   );
 });
 
-it('keeps the approved amber alert contained and readable with reduced motion', () => {
+it('keeps the warning contained and readable with reduced motion', () => {
   const css = read('src/components/table/TableTabBar.css');
   const notice = css.match(/\.table-tab-bar__rebuy-notice \{([^}]+)\}/)?.[1];
   expect(notice).toBeDefined();
-  expect(notice).toContain('color: #ffe98a');
+  expect(notice).toContain('color: #ff8a93');
   expect(notice).toContain('animation: tableTabRebuyFlash');
   expect(notice).not.toMatch(/position:\s*(fixed|absolute)/);
   expect(css).toMatch(

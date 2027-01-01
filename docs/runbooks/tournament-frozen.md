@@ -64,6 +64,64 @@ with neither counter moving is a database that is really slow or silent.
 3. `select * from public.fn_ca_bust_backlog_stalled(4);` lists the busted
    players the database still shows as playing.
 
+## How often he is messaged
+
+The limit is per tournament (20261231203636). Pages about one tournament are at
+least 30 minutes apart, and after three in 24 hours they are six hours apart.
+Another tournament pages at once, however many pages there were that day. A page
+about a tournament that had already ended counts toward no limit. The same rule
+covers `PokerSettlementBlocked` per stopped tournament, with his cash tables
+counted as one game. Every page is one row in `smarter_private.ca_owner_pages`.
+
+Stopped games are limited per game too (`TableStoppedDealing`, `MttPlayStopped`,
+`SLOTableHasStalled`, `TournamentNeverStarted`, `TournamentDayHeld`). Another
+table or tournament pages at once. The same one is said again after three quiet
+hours or after twelve hours, with the same three a day. A late start waits the
+full twelve. A tournament's tables are one game, so ten stopped tables of one
+tournament are one message with the count. Alerts about the whole floor
+(`EngineDown` and the like, and `MttFleetNotDealing`) share one subject.
+
+Slow hands are limited per game (20270101062111). `fn_ca_hand_gap_watch` is sent
+once per tournament or cash table in three hours, whatever its hands are, and
+never holds another game. He gets at most two such messages in any hour. The next
+slow game makes one summary that names every slow game of the last three hours.
+For three hours no other message about slow hands goes out: the ten second job
+adds the later games to that same message, at most once an hour, without a new
+notification. A frozen or stopped table never counts there. The watch opens an alert for the game of the slowest
+hand, and for every other game that holds two of the five slowest hands over the
+budget. Slow tables that are not his are sent without a name and share one limit.
+A money alert is limited per problem: the tournament or table it names, else its
+finding. The same problem is said again after three quiet hours or twelve hours.
+
+**A storm is one summary.** After five messages of one kind in ten minutes the
+next one is a summary with the count and the names. For the ten minutes after it
+no new message of that kind goes out: another game is added to the summary he
+already has, in Messenger and in the bell, newest first. A game that was only
+added was never announced, so after the ten minutes its next alert pages again,
+and if several wait that page is one summary of them all. As many names as fit
+one message are written and the rest are counted. Forty tables that stop at once
+are six messages instead of forty. An alert about the whole floor
+(`EngineDown` and the like) is never put in a summary.
+
+If he deletes the summary, the next game starts a new one.
+
+If any function the route reads fails, the page goes out without what it would
+have said (a warning in the database log names the function). If the route itself
+fails he gets a plain page: the title and the alert's own summary. The same alert
+is sent at least 30 minutes apart and three times in 24 hours, and all plain
+pages together stop at five in ten minutes, counted in the bell and in Messenger.
+The agents get one open `OwnerAlertRouteBroken` alert with the error. A broken
+alert waits at most a second for another transaction before it goes on, and a
+second more for his conversation. If that is still busy the page is in the bell
+only.
+
+A tournament that is COMPLETED or CANCELLED is never paged as frozen. One that
+is short of its players with no hand dealt is silent only while it owes nobody
+anything: a private game waiting for its friends until 20 minutes past its
+refund time (`spin_fill_policy.unfilled_timeout_minutes`), any other one until
+two minutes past its start time. After that its buy-ins are stuck and it pages.
+A closed cash table is silent only when nobody holds a seat at it.
+
 ## What they do not do during scheduled work
 
 All three stand still during the scheduled :55 break: the rules carry the
@@ -77,6 +135,12 @@ Prometheus on engine-01 evaluates the rule, Alertmanager posts it to World
 Hub's `/api/internal/alertmanager-page` (receiver `codex-inbox`, the
 `component="tournament"` route), World Hub writes one row to
 `public.operational_alert_events`, and the trigger
-`zz_a_real_alert_reaches_the_owner` pages the owner's bell and Messenger when
-`public.fn_ca_owner_page_kind` maps the alert name to a kind. That mapping is a
+`zz_a_real_alert_reaches_the_owner` queues the page when
+`public.fn_ca_owner_page_kind` maps the alert name to a kind. The job
+`ca-bulk-read-gives-way-10s` sends it to the owner's bell and Messenger within about ten
+seconds (`docs/runbooks/alert-route-drill.md`). That mapping is a
 database migration (kind `tournament_frozen`), separate from this rule file.
+
+## An Event On A Knockout Recovery Pause
+
+`poker_tournament_knockout_recovery_pause_open{tournament_id, phase}` is 1 while an event is on the announced pause it takes once its restart budget is spent (`server/src/tournament/knockoutRecoveryPause.ts`). `announced` and `counting` need nothing: the field is parking or the three minute countdown is running. `held` means the countdown ended and a knockout still cannot be recorded: the event stays on its break with the level clock stopped and a durable critical alert `GameServer.knockout_recovery_pause_did_not_cure` is raised once (and written to the engine log). It resumes by itself the moment the bust stage records, and no later than seven and a half minutes after the pause was announced (`KNOCKOUT_RECOVERY_LIMIT_MS`): then it deals on with the knockout still unrecorded, `poker_tournament_knockout_recovery_ended_total{outcome="released_uncured"}` counts it, and it takes no second pause within the hour. The limit is below `GameServer.MAX_HEALTHY_PAUSE_MS`, past which the zombie sweep rebuilds a parked table. A pause still open past that limit means the break could not be released: read the engine log for `TournamentManagerBase.resumeFromBreak_persist`. Read `public.fn_ca_bust_backlog_stalled(4)` and the engine log for the tournament id to find what the bust stage is waiting on.

@@ -4,7 +4,7 @@
   box-shadow: none;
   overflow: visible;
 }
-.diamond-bust-prompt .ca-modal-content {
+.diamond-bust-prompt.ca-modal .ca-modal-content {
   padding: 0;
   /* Expanded bonus terms can exceed a short screen. Keep the footer actions reachable. */
   min-height: 0;

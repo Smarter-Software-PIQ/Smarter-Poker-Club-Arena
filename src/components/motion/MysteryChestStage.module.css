@@ -5,6 +5,7 @@
   --middle: #082d72;
   --light: #275be5;
   --trim: #ffdf8a;
+  --trim-ink: #86daff; /* the words; --trim stays the chest metal */
   --metal: #90500f;
   --status-y: 15.62cqw;
   --head-size: 20.26cqw;
@@ -34,6 +35,7 @@
   --middle: #151a16;
   --light: #c49b3f;
   --trim: #ffe8ab;
+  --trim-ink: #bdd0e2;
   --status-y: 17.94cqw;
   --head-size: 23.65cqw;
   --height-shift: 1.4cqw;
@@ -44,6 +46,7 @@
   --middle: #23134b;
   --light: #b95aff;
   --trim: #e3ceff;
+  --trim-ink: #e3ceff;
   --metal: #553199;
 }
 .stage[data-theme='ruby'] {
@@ -56,6 +59,7 @@
   --middle: #002e50;
   --light: #1054ae;
   --trim: #f2f7ff;
+  --trim-ink: #f2f7ff;
   --metal: #3c749b;
 }
 .stage[data-theme='noir'] {
@@ -68,7 +72,7 @@
   top: max(2cqh, env(safe-area-inset-top));
   left: max(2.5cqw, env(safe-area-inset-left));
   z-index: 6;
-  color: var(--trim);
+  color: var(--trim-ink);
   font-size: clamp(12px, min(2.24cqw, 4.1cqh), 64px);
   font-weight: 900;
   letter-spacing: 0.04em;
@@ -194,7 +198,7 @@
     system-ui,
     sans-serif;
   text-transform: uppercase;
-  color: var(--trim);
+  color: var(--trim-ink);
   white-space: nowrap;
 }
 .stage[data-decorated='true'] .title {
@@ -253,14 +257,14 @@
 }
 .status > svg {
   flex-shrink: 0;
-  color: var(--trim);
+  color: var(--trim-ink);
   filter: drop-shadow(0 0.07em 0.04em #000);
 }
 .status > span {
   flex-shrink: 0;
 }
 .earned {
-  color: #ffdf91;
+  color: #4dc660;
   animation: payout 0.4s 1.03s both;
 }
 .choices {
@@ -387,7 +391,7 @@
 .seal {
   inset: 32% 29% 12%;
   border-radius: 50%;
-  color: var(--trim);
+  color: var(--trim-ink);
   box-shadow:
     inset 0 0 0 0.45cqmin,
     inset 0 0 3cqmin var(--light);
@@ -467,7 +471,7 @@
   grid-area: 1 / 1;
 }
 .key {
-  color: var(--trim);
+  color: var(--trim-ink);
   padding: 0.46em 1.2em;
   border: 0.09em solid var(--trim);
   border-radius: 0.42em;
@@ -511,15 +515,15 @@
     inset 0 0 0 0.25cqw #a26123,
     inset 0 0.22cqw 0.8cqw #ffdc8a;
   border-color: #ffe9a4;
-  color: #ffeaac;
+  color: #f4f8ff;
 }
 .pick[data-outcome='won'] .result strong {
   font-size: min(5.24cqw, 35cqw / var(--length));
-  color: #ffefae;
+  color: #f4f8ff;
   text-shadow:
     0 0.04em 0 #8a4607,
     0 0.09em 0.1em #000,
-    0 0 0.4em #ffb40070;
+    0 0 0.4em #f4f8ff70;
   animation: ring 0.5s 3.05s both;
 }
 .controls {

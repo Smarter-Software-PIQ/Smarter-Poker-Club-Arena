@@ -183,15 +183,19 @@ describe('settings fail closed', () => {
 });
 
 describe('the contract in the header matches the code underneath it', () => {
-  it('no longer promises a union scope the RLS cannot deliver', () => {
-    /* `tournaments_select` is `is_club_member(club_id, auth.uid())`, so a
-       sibling club's rows come back empty however many ids the query passes.
-       The header claimed the wider scope for two weeks. */
+  it('says the starting-soon read covers the player unions, and the scope reads them', () => {
+    /* 2026-09-05 pinned the opposite: `tournaments_select` was then
+       `is_club_member(club_id, auth.uid())`, so a union's rows came back empty
+       and the header was corrected to say so. The tournament list has read by
+       union since, every Midway Union event is booked on the union's hub (7
+       members against 774 real players in its clubs, 2026-12-31), and the
+       starting-soon read now carries the unions. This pin moved with it; the
+       behaviour is pinned in a-prompt-offers-and-never-moves-the-player. */
     const HEADER = TICKER.slice(0, TICKER.indexOf('import {'));
-    expect(HEADER).toContain('THIS HEADER USED TO SAY');
-    expect(HEADER).toContain('is_club_member');
+    expect(HEADER).toContain('in a\n *   union one of those clubs plays in (since 2026-12-31)');
+    expect(HEADER).toContain('still read the player');
     const SCOPE = sliceCall(TICKER, 'const loadScope = useCallback');
     expect(SCOPE).toContain("from('club_members')");
-    expect(SCOPE).not.toContain('union_clubs');
+    expect(SCOPE).toContain("from('union_clubs')");
   });
 });

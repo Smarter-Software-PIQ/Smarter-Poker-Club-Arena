@@ -62,7 +62,9 @@ const ACTIONS: Record<string, string[]> = {
   // One row per request, each with its own buttons: the rows scroll.
   'trade-cash-out-queue': ['Close'],
   'trade-send': ['Cancel', 'Send 25,000 Chips'],
-  'cashier-confirm-send': ['Cancel', 'Confirm Send'],
+  // 'cashier-confirm-send' left this list on 2026-12-31: the classic cashier's
+  // high-value Send confirm is removed (one tap, CLAUDE.md 10.91), held by
+  // tests/unit/cashier-classic-launch-audit.test.tsx (P-05).
 };
 
 /** On a page the action may start below the fold, but scrolling must reach it whole. */

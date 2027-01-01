@@ -1,0 +1,4 @@
+{
+  "_owner": "fix/hourly-close-can-be-withdrawn-db-20261231",
+  "functions": ["fn_cash_hourly_table_withdraw"]
+}

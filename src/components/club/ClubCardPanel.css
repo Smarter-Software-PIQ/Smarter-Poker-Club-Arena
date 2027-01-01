@@ -381,14 +381,14 @@
   flex: 1 1 50%;
 }
 
-/* The countdown: gold, like every countdown on the console. */
+/* The countdown: ice blue, like every countdown on the console. */
 .club-card-stat-value--timer {
-  color: #ffe66d;
+  color: #86daff;
   font-variant-numeric: tabular-nums;
   text-shadow:
-    0 0 4px rgba(255, 215, 0, 0.8),
-    0 0 12px rgba(255, 200, 0, 0.7),
-    0 0 20px rgba(255, 160, 0, 0.45);
+    0 0 4px rgba(134, 218, 255, 0.8),
+    0 0 12px rgba(134, 218, 255, 0.7),
+    0 0 20px rgba(134, 218, 255, 0.45);
 }
 
 /* A word where a clock would be ("None Scheduled", "Unavailable"): the slot

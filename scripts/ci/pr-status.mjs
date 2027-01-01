@@ -7,6 +7,10 @@
 // reporter binding. On 2026-09-27 PR5400's Money check succeeded from its required
 // App, while this tool reported it absent because it searched only Actions jobs.
 //
+// A required context can also be a plain commit status, posted by a workflow and
+// shown in no check-run list: "Migration merge window" is one. Until 2027-01-01
+// it was never read, so a pull request GitHub called clean was reported RED.
+//
 // A historically unreadable endpoint is not permanently unavailable. Any denied
 // or malformed read is UNKNOWN, never an empty list or a successful check. The
 // legacy aggregate /commits/:sha/status still cannot answer for check runs.
@@ -350,6 +354,47 @@ export async function readPages(path, key, read = gh) {
   throw new Error(`Unbounded ${key} inventory for ${path}`);
 }
 
+/** No App reports a plain commit status, so it can only answer a context bound to none. */
+const COMMIT_STATUS = Object.freeze({ id: Number.MAX_SAFE_INTEGER, slug: 'commit-status' });
+
+/**
+ * Every commit status of one exact commit, as verdicts requiredContextProblems
+ * judges like any other (the newest per context). The list carries no count, so
+ * it is read until a page is not full. Anything else throws: an unread page is
+ * UNKNOWN, never a context that was not observed and never one that passed. The
+ * aggregate /status answer stays unused: it says "pending" for what it lacks.
+ */
+export async function readStatusVerdicts(sha, read = gh) {
+  const rows = new Map();
+  for (let page = 1; page <= 10; page++) {
+    const answer = await read(`/commits/${sha}/statuses?per_page=100&page=${page}`);
+    if (!Array.isArray(answer) || answer.length > 100) {
+      throw new Error(`Unreadable commit status page ${page} for ${sha}`);
+    }
+    for (const row of answer) {
+      if (
+        !Number.isSafeInteger(row?.id) ||
+        row.id <= 0 ||
+        typeof row.context !== 'string' ||
+        !['success', 'pending', 'failure', 'error'].includes(row.state)
+      ) {
+        throw new Error(`Invalid commit status on page ${page} for ${sha}`);
+      }
+      // A status posted while the pages are read moves a row to the next one.
+      rows.set(row.id, {
+        id: row.id,
+        name: row.context,
+        head_sha: sha,
+        app: COMMIT_STATUS,
+        status: row.state === 'pending' ? 'pending' : 'completed',
+        conclusion: row.state === 'pending' ? null : row.state,
+      });
+    }
+    if (answer.length < 100) return [...rows.values()];
+  }
+  throw new Error(`Unbounded commit status inventory for ${sha}`);
+}
+
 /**
  * Name every required context for which this commit lacks a completed success.
  * A workflow-level success is not enough: a required job can be absent because
@@ -509,6 +554,9 @@ export async function commitState(sha, required, read = gh) {
       'merge_group',
     ].includes(source.event);
   });
+  if (required && [...required.values()].some((reporters) => reporters.has(null))) {
+    eligibleChecks.push(...(await readStatusVerdicts(sha, read)));
+  }
   const requiredProblems = requiredContextProblems(required, eligibleChecks, sha);
 
   // Name the job and the step. This is the part an agent actually needs, and

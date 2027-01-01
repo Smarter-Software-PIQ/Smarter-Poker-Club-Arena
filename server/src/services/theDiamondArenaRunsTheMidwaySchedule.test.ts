@@ -367,7 +367,7 @@ describe('a Diamond schedule spawns through the door', () => {
 });
 
 describe('a chip schedule retains its currency and non-guarantee terms', () => {
-  it('inserts the built row with the dated guarantee policy, and never calls the Diamond door', async () => {
+  it('inserts the built row with the guarantee its owner typed, and never calls the Diamond door', async () => {
     const cfg = midwayBounty();
     vi.spyOn(supabase, 'from');
     // Dan 2026-10-21: the spawn path locks every level to one clock first,
@@ -377,7 +377,8 @@ describe('a chip schedule retains its currency and non-guarantee terms', () => {
         withLockedLevelClock(await built(cfg, START, CHIP_CLUB))
       )
     );
-    expected.guaranteed_prize = START.getTime() >= Date.parse('2026-11-02T06:00:00Z') ? 250 : 500;
+    // The November cut is for the two house boards only (2026-12-31).
+    expect(expected.guaranteed_prize).toBe(500);
     expect(expected.is_rebuy).toBe(true);
     vi.restoreAllMocks();
 
@@ -454,8 +455,9 @@ describe('horses register into Diamond Arena events like players', () => {
     expect(asked[0].sort()).toEqual([ARENA, ...DIAMOND_ARENA_HORSE_CLUBS].sort());
   });
 
-  it('a chip standalone club still draws on exactly its own members', async () => {
-    const asked = membershipDb(chipClub, members);
+  // One outside every union offers its events no Horse at all: ClubHorseArrivals.test.ts (owner order, 2027-01-01).
+  it("a chip club's own event still draws on exactly its own members", async () => {
+    const asked = membershipDb({ ...chipClub, union_id: 'its-union' }, members);
     const svc = new TournamentRecurringService() as any;
     const ids: Set<string> = await svc.clubMemberIdsForScope(CHIP_CLUB, undefined);
     expect([...ids]).toEqual(['chip-horse']);

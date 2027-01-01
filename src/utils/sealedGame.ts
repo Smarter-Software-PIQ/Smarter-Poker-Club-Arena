@@ -17,6 +17,7 @@ const SEALED_TIERS = { plinko: 9, crash: 10, crossing: 12, mines: 8 } as const;
 /** The board a sealed Plinko batch is dealt. */
 export const SEALED_PLINKO_TABLE = 8;
 /** Every prize starts at 1.5x and none is sealed above 50x. */
+// server-limit-ok: a rule of this sealed contract; another floor arrives as another payout_version.
 export const SEALED_FLOOR_CENTS = 150;
 export const SEALED_TOP_CENTS = 5000;
 

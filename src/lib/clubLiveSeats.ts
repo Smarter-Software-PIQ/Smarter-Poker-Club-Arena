@@ -31,6 +31,16 @@
  * answer for the same account and club when that answer is younger than
  * PRESENCE_RECHECK_MS; an explicit recheckClubLiveSeats always asks the
  * server. A hidden tab takes what it hears but never reads.
+ *
+ * ONE ANSWER (2026-12-31). Seats, a cash seat's figures and where the club's
+ * members are come from one request, `ca_club_roster_live`, instead of three.
+ * Seats are published the moment they are parsed; a tournament's field
+ * figures follow in a second publish, so a slow decorative read never hides a
+ * seat or disables Watch. Until the database has that function (PGRST202: a
+ * published client can meet a database one migration behind) the three older
+ * doors are read exactly as before. While a seated card is on screen the
+ * page may ask for a read every LIVE_FAST_REFRESH_MS; the minute clock is
+ * unchanged for everything else.
  */
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { getTournamentFormatKind } from '../utils/tournamentPresentation';
@@ -40,6 +50,12 @@ import { readTournamentHudSummary } from '../services/readTournamentHudSummary';
 import { supabase } from './supabase';
 import { PRESENCE_RECHECK_MS } from './profilePresence';
 import { reportError } from '../utils/errorReporter';
+import {
+  type MemberLocation,
+  type MemberLocations,
+  parseMemberLocations,
+  sameMemberLocations,
+} from './memberLocation';
 import {
   LIVE_SEATS_TAB_CHANNEL,
   openTabChannel,
@@ -57,6 +73,16 @@ export interface LiveSeat {
   left?: number;
   paid?: number;
   seatsAwarded?: number;
+  /** Cash seats: everything bought in this session (buy-in, add-ons, rebuys). */
+  buyIn?: number;
+  /** Cash seats: when the open session began (ms epoch). */
+  seatedAt?: number;
+  /** Cash seats: the table's big blind. */
+  bigBlind?: number;
+  /** Cash seats: the player is sitting out. */
+  sittingOut?: boolean;
+  /** Cash seats: hands dealt to the player in the open session. */
+  handsPlayed?: number;
   user_id: string;
   table_id: string;
   tournament_id: string | null;
@@ -85,12 +111,100 @@ type LiveSeatRow = {
 /** The one door, `ca_club_live_seats(p_club_id)`, shared with the roster. */
 export const LIVE_SEATS_RPC = 'ca_club_live_seats';
 
+/**
+ * The cash figures of the same seats (Dan, 2026-12-31: a cash seat shows its
+ * chips and what the player is in for, the way a tournament seat shows its
+ * field). `ca_club_live_cash_seats` reads through `ca_club_live_seats`, so it
+ * can only answer for a seat this viewer is already listed.
+ */
+export const LIVE_CASH_SEATS_RPC = 'ca_club_live_cash_seats';
+
+/** The one answer: seats, cash figures and locations (2026-12-31). */
+export const ROSTER_LIVE_RPC = 'ca_club_roster_live';
+
+/** The older door for locations, read only while the one answer is missing. */
+export const ONLINE_LOCATIONS_RPC = 'ca_club_online_locations';
+
+/** How often a club is re-read while a seated card is on screen. */
+export const LIVE_FAST_REFRESH_MS = 15_000;
+
+/** After "function not found", the one answer is tried again this much later. */
+const COMBINED_RETRY_MS = 5 * 60_000;
+let combinedMissingUntil = 0;
+
+export interface RosterLive {
+  seats: LiveSeat[];
+  locations: MemberLocations;
+  /** False when the club's owner turned the location strip off. */
+  showLocations: boolean;
+}
+
+function chipAmount(value: unknown): number | undefined {
+  if (value === null || value === undefined || String(value).trim() === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+type RpcAnswer = { data?: unknown; error?: { code?: string; message?: string } | null };
+
+/**
+ * One RPC with a four-second bound where the client offers one. A client (or
+ * a test double) whose answer has no `.abortSignal` is awaited as it is.
+ */
+async function callRpc(name: string, clubId: string): Promise<RpcAnswer> {
+  const request = supabase.rpc(name, { p_club_id: clubId }) as unknown;
+  const withSignal = request as { abortSignal?: (signal: AbortSignal) => unknown } | null;
+  const sent =
+    withSignal && typeof withSignal.abortSignal === 'function'
+      ? withSignal.abortSignal(AbortSignal.timeout(4000))
+      : request;
+  const { data, error } = ((await sent) ?? {}) as RpcAnswer;
+  return { data, error };
+}
+
+/** PostgREST: no function with that name and those arguments. */
+export function functionNotFound(error: { code?: string; message?: string } | null | undefined) {
+  if (!error) return false;
+  return (
+    error.code === 'PGRST202' || /could not find the function/i.test(String(error.message ?? ''))
+  );
+}
+
+/** A cash seat's own figures, from a row that carries them. */
+function applyCashFigures(seat: LiveSeat, row: Record<string, unknown>): void {
+  seat.stack = chipAmount(row.stack);
+  const buyIn = chipAmount(row.buy_in_total);
+  if (buyIn !== undefined && buyIn > 0) seat.buyIn = buyIn;
+  const seatedAt = typeof row.seated_at === 'string' ? Date.parse(row.seated_at) : Number.NaN;
+  if (Number.isFinite(seatedAt)) seat.seatedAt = seatedAt;
+  const bigBlind = chipAmount(row.big_blind);
+  if (bigBlind !== undefined && bigBlind > 0) seat.bigBlind = bigBlind;
+  if (typeof row.is_sitting_out === 'boolean') seat.sittingOut = row.is_sitting_out;
+  const hands = chipAmount(row.hands_played);
+  if (hands !== undefined) seat.handsPlayed = Math.floor(hands);
+}
+
+async function readCashStats(clubId: string, seats: LiveSeat[]): Promise<void> {
+  const cash = seats.filter((seat) => !seat.tournament_id && !seat.is_tournament);
+  if (!cash.length) return;
+  const { data, error } = await callRpc(LIVE_CASH_SEATS_RPC, clubId);
+  if (error) throw error;
+  if (!Array.isArray(data)) return;
+  const byKey = new Map<string, Record<string, unknown>>();
+  for (const row of data as Record<string, unknown>[])
+    byKey.set(`${String(row.user_id)}:${String(row.table_id)}`, row);
+  for (const seat of cash) {
+    const row = byKey.get(`${seat.user_id}:${seat.table_id}`);
+    if (row) applyCashFigures(seat, row);
+  }
+}
+
 function toSeat(row: LiveSeatRow): LiveSeat | null {
-  if (!row.user_id || !row.table_id) return null;
+  if (!row || typeof row !== 'object' || !row.user_id || !row.table_id) return null;
   return {
     user_id: row.user_id,
     table_id: row.table_id,
-    tournament_id: row.tournament_id,
+    tournament_id: row.tournament_id ?? null,
     name: row.name?.trim() || 'Live Table',
     stakes: row.stakes || '',
     is_tournament: row.is_tournament ?? !!row.tournament_id,
@@ -98,6 +212,74 @@ function toSeat(row: LiveSeatRow): LiveSeat | null {
     username: row.username ?? '',
     avatar_url: row.avatar_url || null,
   };
+}
+
+/** Seat rows to seats, one per player and table; `cash` reads each row's own figures. */
+function toSeats(rows: unknown, cash: boolean): LiveSeat[] {
+  const seen = new Set<string>();
+  const out: LiveSeat[] = [];
+  for (const row of (Array.isArray(rows) ? rows : []) as LiveSeatRow[]) {
+    const seat = toSeat(row);
+    if (!seat) continue;
+    const key = `${seat.user_id}:${seat.table_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (cash && !seat.tournament_id && !seat.is_tournament)
+      applyCashFigures(seat, row as unknown as Record<string, unknown>);
+    out.push(seat);
+  }
+  return out;
+}
+
+/**
+ * The one answer, parsed. Null when it is not there to be read: the database
+ * does not have the function yet, or what came back is not its shape.
+ */
+export function parseRosterLive(data: unknown): RosterLive | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  if (!Array.isArray(d.seats)) return null;
+  const showLocations = d.show_locations !== false;
+  return {
+    seats: toSeats(d.seats, true),
+    locations: showLocations ? parseMemberLocations(d.locations) : new Map(),
+    showLocations,
+  };
+}
+
+async function readCombined(clubId: string): Promise<RosterLive | null> {
+  if (Date.now() < combinedMissingUntil) return null;
+  const { data, error } = await callRpc(ROSTER_LIVE_RPC, clubId);
+  if (error) {
+    if (!functionNotFound(error)) throw new Error(error.message || 'Could not read live seats.');
+    combinedMissingUntil = Date.now() + COMBINED_RETRY_MS;
+    return null;
+  }
+  return parseRosterLive(data);
+}
+
+/** The three older doors, exactly as they were read before the one answer. */
+async function readLegacy(clubId: string): Promise<RosterLive> {
+  const { data, error } = (await supabase.rpc(LIVE_SEATS_RPC, { p_club_id: clubId })) as RpcAnswer;
+  if (error) throw new Error(error.message || 'Could not read live seats.');
+  const seats = toSeats(data, false);
+  let locations: MemberLocations = new Map();
+  // Locations count as shown only when their own read answered: a failed
+  // lookup must not read as "nobody has reported a page".
+  let located = false;
+  const [cash, where] = await Promise.allSettled([
+    readCashStats(clubId, seats),
+    callRpc(ONLINE_LOCATIONS_RPC, clubId),
+  ]);
+  // A missed decorative lookup must never hide seats or disable Watch.
+  if (cash.status === 'rejected') reportError(cash.reason, 'clubLiveSeats.cash');
+  if (where.status === 'rejected') reportError(where.reason, 'clubLiveSeats.locations');
+  else if (where.value.error) reportError(where.value.error, 'clubLiveSeats.locations');
+  else {
+    locations = parseMemberLocations(where.value.data);
+    located = true;
+  }
+  return { seats, locations, showLocations: located };
 }
 
 // Query only the seated users for each event, never the whole field.
@@ -150,82 +332,107 @@ async function readEventStats(id: string, seats: LiveSeat[], signal: AbortSignal
     if (result.status === 'rejected') reportError(result.reason, 'clubLiveSeats.stats');
 }
 
-/**
- * Every open seat of this club's tables, newest seat first. Read through
- * `ca_club_live_seats`, the roster's own authority (migration 20261112231056):
- * the same viewer rule as ca_club_members_page, and the same rule that a
- * reserved certification identity is never listed to a person, so the strip
- * can never show a seat the roster hides.
- */
-export async function readClubLiveSeats(clubId: string): Promise<LiveSeat[]> {
-  const { data, error } = await supabase.rpc(LIVE_SEATS_RPC, { p_club_id: clubId });
-  if (error) throw new Error(error.message || 'Could not read live seats.');
-  const seen = new Set<string>();
-  const out: LiveSeat[] = [];
-  for (const row of (data || []) as LiveSeatRow[]) {
-    const seat = toSeat(row);
-    if (!seat) continue;
-    const key = `${seat.user_id}:${seat.table_id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(seat);
+/** The public format and field figures of the tournaments in this answer. */
+async function decorateTournaments(out: LiveSeat[], ids: string[]): Promise<void> {
+  try {
+    const formats = new Map<string, TournamentScene>();
+    const paid = new Map<string, number>();
+    for (let start = 0; start < ids.length; start += 100) {
+      const { data: rows, error: formatError } = await supabase
+        .from('tournaments')
+        .select(
+          'id,format_contract,variant,tournament_type,satellite_target_id,satellite_target,prize_pool_finalized,payout_structure,spin_multiplier,is_pko,is_mystery_bounty,buy_in_amount,guaranteed_prize,prize_pool'
+        )
+        .in('id', ids.slice(start, start + 100));
+      if (formatError) throw formatError;
+      for (const row of rows ?? []) {
+        const kind = isSatelliteEvent(row) ? 'satellite' : getTournamentFormatKind(row);
+        if (kind !== 'unknown') formats.set(row.id, kind);
+        const places = tournamentPaidPlaces(row);
+        if (places !== null) paid.set(row.id, places);
+      }
+    }
+    for (const seat of out) {
+      const scene = seat.tournament_id && formats.get(seat.tournament_id);
+      if (scene) seat.scene = scene;
+      if (seat.tournament_id && paid.has(seat.tournament_id))
+        seat.paid = paid.get(seat.tournament_id);
+    }
+  } catch (cause) {
+    // A missed decorative lookup must never hide seats or disable Watch.
+    reportError(cause, 'clubLiveSeats.formats');
   }
+  const signal = AbortSignal.timeout(4000);
+  for (let i = 0; i < ids.length && !signal.aborted; i += 4) {
+    await Promise.all(
+      ids.slice(i, i + 4).map((id) =>
+        readEventStats(
+          id,
+          out.filter((s) => s.tournament_id === id),
+          signal
+        )
+      )
+    );
+  }
+}
+
+/**
+ * Every open seat of this club's tables (newest seat first), a cash seat's
+ * figures and where the club's members are, in one request. The seats come
+ * through `ca_club_live_seats`, the roster's own authority (migration
+ * 20261112231056): the same viewer rule as ca_club_members_page, and the same
+ * rule that a reserved certification identity is never listed to a person, so
+ * the strip can never show a seat the roster hides.
+ *
+ * `onSeats` is called with the answer as soon as it is parsed, before any
+ * tournament figure is read, and only when there is a tournament to read.
+ * `tournamentFigures: false` stops there: one request, no field figures.
+ */
+export async function readClubRosterLive(
+  clubId: string,
+  onSeats?: (live: RosterLive) => void,
+  options: { tournamentFigures?: boolean } = {}
+): Promise<RosterLive> {
+  const live = (await readCombined(clubId)) ?? (await readLegacy(clubId));
+  if (options.tournamentFigures === false) return live;
   // Only fetch public format facts for the tournaments in this authorized
   // seat answer. One batch covers all seated players and their other tabs.
-  const ids = [...new Set(out.flatMap((seat) => (seat.tournament_id ? [seat.tournament_id] : [])))];
-  if (ids.length) {
-    try {
-      const formats = new Map<string, TournamentScene>();
-      const paid = new Map<string, number>();
-      for (let start = 0; start < ids.length; start += 100) {
-        const { data: rows, error: formatError } = await supabase
-          .from('tournaments')
-          .select(
-            'id,format_contract,variant,tournament_type,satellite_target_id,satellite_target,prize_pool_finalized,payout_structure,spin_multiplier,is_pko,is_mystery_bounty,buy_in_amount,guaranteed_prize,prize_pool'
-          )
-          .in('id', ids.slice(start, start + 100));
-        if (formatError) throw formatError;
-        for (const row of rows ?? []) {
-          const kind = isSatelliteEvent(row) ? 'satellite' : getTournamentFormatKind(row);
-          if (kind !== 'unknown') formats.set(row.id, kind);
-          const places = tournamentPaidPlaces(row);
-          if (places !== null) paid.set(row.id, places);
-        }
-      }
-      for (const seat of out) {
-        const scene = seat.tournament_id && formats.get(seat.tournament_id);
-        if (scene) seat.scene = scene;
-        if (seat.tournament_id && paid.has(seat.tournament_id))
-          seat.paid = paid.get(seat.tournament_id);
-      }
-    } catch (cause) {
-      // A missed decorative lookup must never hide seats or disable Watch.
-      reportError(cause, 'clubLiveSeats.formats');
-    }
-    const signal = AbortSignal.timeout(4000);
-    for (let i = 0; i < ids.length && !signal.aborted; i += 4) {
-      await Promise.all(
-        ids.slice(i, i + 4).map((id) =>
-          readEventStats(
-            id,
-            out.filter((s) => s.tournament_id === id),
-            signal
-          )
-        )
-      );
-    }
-  }
-  return out;
+  const ids = [
+    ...new Set(live.seats.flatMap((seat) => (seat.tournament_id ? [seat.tournament_id] : []))),
+  ];
+  if (!ids.length) return live;
+  onSeats?.(live);
+  // The early answer is already with its listeners: decorate copies.
+  const seats = live.seats.map((seat) => ({ ...seat }));
+  await decorateTournaments(seats, ids);
+  return { ...live, seats };
+}
+
+export async function readClubLiveSeats(clubId: string): Promise<LiveSeat[]> {
+  return (await readClubRosterLive(clubId)).seats;
 }
 
 export type LiveSeatAnswer = ReadonlyMap<string, LiveSeat[]>;
-type Listener = (answer: LiveSeatAnswer, seats: readonly LiveSeat[]) => void;
+
+/** What rides with the seats in the same answer. */
+export interface LiveExtras {
+  locations: MemberLocations;
+  showLocations: boolean;
+}
+type Listener = (answer: LiveSeatAnswer, seats: readonly LiveSeat[], extras: LiveExtras) => void;
+
+interface Published extends LiveExtras {
+  answer: LiveSeatAnswer;
+  seats: LiveSeat[];
+}
 
 interface ClubWatch {
   listeners: Set<Listener>;
   timer: ReturnType<typeof setInterval> | null;
+  /** The quarter-minute clock, running only while a seated card is on screen. */
+  fastTimer: ReturnType<typeof setInterval> | null;
   seq: number;
-  last: { answer: LiveSeatAnswer; seats: LiveSeat[] } | null;
+  last: Published | null;
   /** When the answer in `last` was read (the read's start, ms epoch). */
   lastReadAt: number;
   /** The signed-in viewer whose answer sits in `last`. */
@@ -244,12 +451,18 @@ let visibilityBound = false;
 interface HeardSeats {
   viewer: string;
   readAt: number;
-  seats: LiveSeat[];
+  live: RosterLive;
 }
-interface SeatsMessage extends HeardSeats {
+/** v2 (2026-12-31) carries the locations read in the same answer. */
+interface SeatsMessage {
   kind: 'club-live-seats';
-  v: 1;
+  v: 2;
+  viewer: string;
   clubId: string;
+  readAt: number;
+  seats: LiveSeat[];
+  locations: [string, MemberLocation][];
+  showLocations: boolean;
 }
 const heard = new Map<string, HeardSeats>();
 let channel: TabChannel | null = null;
@@ -272,11 +485,44 @@ function byUser(seats: readonly LiveSeat[]): LiveSeatAnswer {
   return map;
 }
 
-function publish(watch: ClubWatch, seats: LiveSeat[], readAt: number, viewer: string | null): void {
-  watch.last = { answer: byUser(seats), seats };
+function publish(watch: ClubWatch, live: RosterLive, readAt: number, viewer: string | null): void {
+  // An unchanged location answer keeps its identity, so nothing re-renders for it.
+  const locations =
+    watch.last && sameMemberLocations(watch.last.locations, live.locations)
+      ? watch.last.locations
+      : live.locations;
+  watch.last = {
+    answer: byUser(live.seats),
+    seats: live.seats,
+    locations,
+    showLocations: live.showLocations,
+  };
   watch.lastReadAt = readAt;
   watch.lastViewer = viewer;
-  for (const listener of watch.listeners) listener(watch.last.answer, watch.last.seats);
+  for (const listener of watch.listeners) listener(watch.last.answer, watch.last.seats, watch.last);
+}
+
+const TOURNAMENT_FIGURES = ['scene', 'stack', 'average', 'left', 'paid', 'seatsAwarded'] as const;
+
+/**
+ * Seats just parsed, shown before their tournament figures are read: each
+ * tournament seat keeps the figures the last answer gave it, so a refresh
+ * never blanks a field that is about to be read again.
+ */
+export function withKeptTournamentFigures(
+  seats: readonly LiveSeat[],
+  previous: readonly LiveSeat[] | undefined
+): LiveSeat[] {
+  if (!previous?.length) return seats.map((seat) => ({ ...seat }));
+  const kept = new Map(previous.map((seat) => [`${seat.user_id}:${seat.table_id}`, seat]));
+  return seats.map((seat) => {
+    const before = seat.tournament_id ? kept.get(`${seat.user_id}:${seat.table_id}`) : undefined;
+    if (!before || before.tournament_id !== seat.tournament_id) return { ...seat };
+    const figures = Object.fromEntries(
+      TOURNAMENT_FIGURES.flatMap((key) => (before[key] === undefined ? [] : [[key, before[key]]]))
+    );
+    return { ...figures, ...seat };
+  });
 }
 
 const str = (v: unknown): v is string => typeof v === 'string';
@@ -295,13 +541,24 @@ function heardSeat(v: unknown): LiveSeat | null {
       ? { scene: s.scene as TournamentScene }
       : {}),
     ...Object.fromEntries(
-      ['stack', 'average', 'left', 'paid'].flatMap((key) => {
+      [
+        'stack',
+        'average',
+        'left',
+        'paid',
+        'seatsAwarded',
+        'buyIn',
+        'seatedAt',
+        'bigBlind',
+        'handsPlayed',
+      ].flatMap((key) => {
         const value = s[key];
         return typeof value === 'number' && Number.isFinite(value) && value >= 0
           ? [[key, value]]
           : [];
       })
     ),
+    ...(typeof s.sittingOut === 'boolean' ? { sittingOut: s.sittingOut } : {}),
     user_id: s.user_id,
     table_id: s.table_id,
     tournament_id: s.tournament_id,
@@ -314,26 +571,64 @@ function heardSeat(v: unknown): LiveSeat | null {
   };
 }
 
+const strOrNull = (v: unknown): v is string | null => v === null || str(v);
+
+/** A location another tab sent, checked field by field. */
+function heardLocation(v: unknown): [string, MemberLocation] | null {
+  if (!Array.isArray(v) || v.length !== 2 || !str(v[0]) || !v[0]) return null;
+  const l = v[1] as Record<string, unknown> | null;
+  if (!l || typeof l !== 'object') return null;
+  if (!str(l.label) || !str(l.area) || !str(l.page) || !l.area || !l.page) return null;
+  if (!strOrNull(l.detail) || !strOrNull(l.tableId) || !strOrNull(l.tableName)) return null;
+  if (typeof l.idleSeconds !== 'number' || !Number.isFinite(l.idleSeconds)) return null;
+  if (typeof l.online !== 'boolean') return null;
+  if (l.seenAt !== null && (typeof l.seenAt !== 'number' || !Number.isFinite(l.seenAt)))
+    return null;
+  return [
+    v[0],
+    {
+      label: l.label,
+      area: l.area,
+      page: l.page,
+      detail: l.detail,
+      tableId: l.tableId,
+      tableName: l.tableName,
+      idleSeconds: Math.max(0, l.idleSeconds),
+      online: l.online,
+      seenAt: l.seenAt,
+    },
+  ];
+}
+
 function heardMessage(data: unknown): SeatsMessage | null {
   if (!data || typeof data !== 'object') return null;
   const m = data as Record<string, unknown>;
-  if (m.kind !== 'club-live-seats' || m.v !== 1) return null;
+  if (m.kind !== 'club-live-seats' || m.v !== 2) return null;
   if (!str(m.viewer) || !m.viewer || !str(m.clubId) || !m.clubId) return null;
   if (typeof m.readAt !== 'number' || !Number.isFinite(m.readAt)) return null;
-  if (!Array.isArray(m.seats)) return null;
+  if (!Array.isArray(m.seats) || !Array.isArray(m.locations)) return null;
+  if (typeof m.showLocations !== 'boolean') return null;
   const seats: LiveSeat[] = [];
   for (const row of m.seats) {
     const seat = heardSeat(row);
     if (!seat) return null;
     seats.push(seat);
   }
+  const locations: [string, MemberLocation][] = [];
+  for (const row of m.locations) {
+    const location = heardLocation(row);
+    if (!location) return null;
+    locations.push(location);
+  }
   return {
     kind: 'club-live-seats',
-    v: 1,
+    v: 2,
     viewer: m.viewer,
     clubId: m.clubId,
     readAt: m.readAt,
     seats,
+    locations,
+    showLocations: m.showLocations,
   };
 }
 
@@ -354,30 +649,35 @@ function onHeard(data: unknown): void {
   const key = heardKey(msg.viewer, msg.clubId);
   const prev = heard.get(key);
   if (prev && prev.readAt >= msg.readAt) return;
-  heard.set(key, { viewer: msg.viewer, readAt: msg.readAt, seats: msg.seats });
+  const live: RosterLive = {
+    seats: msg.seats,
+    locations: new Map(msg.locations),
+    showLocations: msg.showLocations,
+  };
+  heard.set(key, { viewer: msg.viewer, readAt: msg.readAt, live });
   const watch = clubs.get(msg.clubId);
   if (!watch || msg.readAt <= watch.lastReadAt) return;
   if (readingViewerId() !== msg.viewer) return;
-  publish(watch, msg.seats, msg.readAt, msg.viewer);
+  publish(watch, live, msg.readAt, msg.viewer);
 }
 
 /**
  * A due read may stand on another tab's fresh answer — or this tab's own
- * answer read less than one interval ago for the same signed-in account.
+ * answer read less than `maxAgeMs` ago for the same signed-in account.
  */
-function adoptHeard(clubId: string, watch: ClubWatch): boolean {
+function adoptHeard(clubId: string, watch: ClubWatch, maxAgeMs: number): boolean {
   const viewer = readingViewerId();
   if (viewer) {
     const h = heard.get(heardKey(viewer, clubId));
-    if (h && sharedAnswerIsFresh(h.readAt, PRESENCE_RECHECK_MS)) {
-      if (h.readAt > watch.lastReadAt) publish(watch, h.seats, h.readAt, viewer);
+    if (h && sharedAnswerIsFresh(h.readAt, maxAgeMs)) {
+      if (h.readAt > watch.lastReadAt) publish(watch, h.live, h.readAt, viewer);
       return true;
     }
   }
   if (
     watch.last &&
     watch.lastViewer === viewer &&
-    sharedAnswerIsFresh(watch.lastReadAt, PRESENCE_RECHECK_MS)
+    sharedAnswerIsFresh(watch.lastReadAt, maxAgeMs)
   ) {
     return true;
   }
@@ -385,37 +685,54 @@ function adoptHeard(clubId: string, watch: ClubWatch): boolean {
 }
 
 /**
- * Read the club. `due` is a scheduled read (first watcher, the minute clock,
- * the tab coming back), which another tab's fresh answer may replace; an
- * explicit recheck always asks the server.
+ * Read the club. A scheduled read (first watcher, the minute clock, the tab
+ * coming back, the quarter-minute clock) passes the age under which another
+ * tab's answer may replace it; an explicit recheck passes null and always
+ * asks the server.
  */
-async function ask(clubId: string, due: boolean): Promise<void> {
+async function ask(clubId: string, dueWithinMs: number | null): Promise<void> {
   const watch = clubs.get(clubId);
   if (!watch) return;
-  if (due && adoptHeard(clubId, watch)) return;
+  if (dueWithinMs !== null && adoptHeard(clubId, watch, dueWithinMs)) return;
   const seq = ++watch.seq;
   const viewer = readingViewerId();
   const readAt = Date.now();
-  let seats: LiveSeat[] | null = null;
+  const current = () =>
+    clubs.get(clubId) === watch && watch.seq === seq && readAt >= watch.lastReadAt;
+  let live: RosterLive | null = null;
   try {
-    seats = await readClubLiveSeats(clubId);
+    live = await readClubRosterLive(clubId, (early) => {
+      // Seats first: the tournament figures follow in the second publish.
+      if (!current()) return;
+      const seats = withKeptTournamentFigures(early.seats, watch.last?.seats);
+      publish(watch, { ...early, seats }, readAt, viewer);
+    });
   } catch (e) {
     reportError(e, 'clubLiveSeats.ask');
   }
   // A later ask has answered, or nobody is watching any more: say nothing.
-  if (clubs.get(clubId) !== watch || watch.seq !== seq || seats === null) return;
+  if (clubs.get(clubId) !== watch || watch.seq !== seq || live === null) return;
   // Another tab's answer read after this ask began has already landed.
   if (readAt < watch.lastReadAt) return;
-  publish(watch, seats, readAt, viewer);
+  publish(watch, live, readAt, viewer);
   if (viewer && channel && readingViewerId() === viewer) {
-    const msg: SeatsMessage = { kind: 'club-live-seats', v: 1, viewer, clubId, readAt, seats };
+    const msg: SeatsMessage = {
+      kind: 'club-live-seats',
+      v: 2,
+      viewer,
+      clubId,
+      readAt,
+      seats: live.seats,
+      locations: [...live.locations],
+      showLocations: live.showLocations,
+    };
     channel.post(msg);
   }
 }
 
 function recheckAll(): void {
   if (tabHidden()) return;
-  for (const clubId of clubs.keys()) void ask(clubId, true);
+  for (const clubId of clubs.keys()) void ask(clubId, PRESENCE_RECHECK_MS);
 }
 
 function onVisibilityChange(): void {
@@ -424,9 +741,9 @@ function onVisibilityChange(): void {
 
 /**
  * Watch who of this club is seated now. The listener is called with the seats
- * by player and the flat list whenever the club is (re-)asked. Returns the
- * unsubscribe. One read per club per minute, however many watchers, and
- * however many tabs of the same account watch it.
+ * by player, the flat list and what rode with them (locations) whenever the
+ * club is (re-)asked. Returns the unsubscribe. One read per club per minute,
+ * however many watchers, and however many tabs of the same account watch it.
  */
 export function watchClubLiveSeats(clubId: string, listener: Listener): () => void {
   let watch = clubs.get(clubId);
@@ -435,6 +752,7 @@ export function watchClubLiveSeats(clubId: string, listener: Listener): () => vo
     watch = {
       listeners: new Set(),
       timer: null,
+      fastTimer: null,
       seq: 0,
       last: null,
       lastReadAt: -Infinity,
@@ -442,10 +760,10 @@ export function watchClubLiveSeats(clubId: string, listener: Listener): () => vo
     };
     clubs.set(clubId, watch);
     watch.timer = setInterval(() => {
-      if (!tabHidden()) void ask(clubId, true);
+      if (!tabHidden()) void ask(clubId, PRESENCE_RECHECK_MS);
     }, PRESENCE_RECHECK_MS);
   } else if (watch.last) {
-    listener(watch.last.answer, watch.last.seats);
+    listener(watch.last.answer, watch.last.seats, watch.last);
   }
   watch.listeners.add(listener);
   if (!visibilityBound && typeof document !== 'undefined') {
@@ -453,12 +771,14 @@ export function watchClubLiveSeats(clubId: string, listener: Listener): () => vo
     visibilityBound = true;
   }
   channel ??= openTabChannel(LIVE_SEATS_TAB_CHANNEL, onHeard);
-  if (first && !tabHidden()) void ask(clubId, true);
+  if (first && !tabHidden()) void ask(clubId, PRESENCE_RECHECK_MS);
   const owner = watch;
   return () => {
     if (!owner.listeners.delete(listener)) return;
     if (owner.listeners.size > 0) return;
     if (owner.timer !== null) clearInterval(owner.timer);
+    if (owner.fastTimer !== null) clearInterval(owner.fastTimer);
+    owner.fastTimer = null;
     if (clubs.get(clubId) === owner) clubs.delete(clubId);
     if (clubs.size === 0) {
       closeChannel();
@@ -470,6 +790,44 @@ export function watchClubLiveSeats(clubId: string, listener: Listener): () => vo
   };
 }
 
+/**
+ * Where this club's members are, from the same shared answer the seats come
+ * in: no request of its own. The listener is called when the answer changes.
+ */
+export function watchClubMemberLocations(
+  clubId: string,
+  listener: (locations: MemberLocations, showLocations: boolean) => void
+): () => void {
+  let said: MemberLocations | null = null;
+  let shown: boolean | null = null;
+  return watchClubLiveSeats(clubId, (_answer, _seats, extras) => {
+    if (said === extras.locations && shown === extras.showLocations) return;
+    said = extras.locations;
+    shown = extras.showLocations;
+    listener(extras.locations, extras.showLocations);
+  });
+}
+
+/**
+ * The quarter-minute clock (2026-12-31): while `on`, a watched club is re-read
+ * every LIVE_FAST_REFRESH_MS in a visible tab, one request a time, and another
+ * tab's answer that young stands in for it. The page turns it on only while a
+ * seated card is on screen. The minute clock is untouched.
+ */
+export function setClubLiveFastRefresh(clubId: string, on: boolean): void {
+  const watch = clubs.get(clubId);
+  if (!watch) return;
+  if (!on) {
+    if (watch.fastTimer !== null) clearInterval(watch.fastTimer);
+    watch.fastTimer = null;
+    return;
+  }
+  if (watch.fastTimer !== null) return;
+  watch.fastTimer = setInterval(() => {
+    if (!tabHidden()) void ask(clubId, LIVE_FAST_REFRESH_MS);
+  }, LIVE_FAST_REFRESH_MS);
+}
+
 function closeChannel(): void {
   channel?.close();
   channel = null;
@@ -478,14 +836,18 @@ function closeChannel(): void {
 
 /** Ask again now (a roster read just happened; a seat signal arrived). */
 export function recheckClubLiveSeats(clubId: string): void {
-  if (clubs.has(clubId) && !tabHidden()) void ask(clubId, false);
+  if (clubs.has(clubId) && !tabHidden()) void ask(clubId, null);
 }
 
 /** Test seam: drop every watch. */
 export function resetClubLiveSeatsForTests(): void {
-  for (const watch of clubs.values()) if (watch.timer !== null) clearInterval(watch.timer);
+  for (const watch of clubs.values()) {
+    if (watch.timer !== null) clearInterval(watch.timer);
+    if (watch.fastTimer !== null) clearInterval(watch.fastTimer);
+  }
   clubs.clear();
   closeChannel();
+  combinedMissingUntil = 0;
   if (visibilityBound && typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', onVisibilityChange);
   }

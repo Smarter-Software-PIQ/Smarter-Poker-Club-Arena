@@ -7,3 +7,4 @@ scripts/dev/fixtures/lightning-canonical-retirement-schema.sql
 scripts/dev/fixtures/lightning-private-discovery.sql
 supabase/migrations/20261010063541_daily_bonus_varies_each_day_and_claims_all_rewards.sql
 supabase/migrations/20261107190511_fixed_sng_satellite_target_expiry.sql
+supabase/migrations/20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql

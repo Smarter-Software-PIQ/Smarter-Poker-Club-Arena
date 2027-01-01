@@ -363,10 +363,12 @@ describe('the client band is the twin of fn_cash_stake_band (one game per band, 
         must_move: false,
       },
     ];
-    // Action: the whole low band is closed, must-move or manual, other bands open.
-    expect(stakesRungTaken(club, 'action', 'nlh', 0.5, 1, false)).toMatch(
+    // Action: its band is closed, must-move or manual, other bands open. 0.50/1
+    // is its own game beside 1/2 in every club (2026-12-31).
+    expect(stakesRungTaken(club, 'action', 'nlh', 1, 2, false)).toMatch(
       /NLH 1\/2 Action As Its Lightning Games Small Stakes Game/
     );
+    expect(stakesRungTaken(club, 'action', 'nlh', 0.5, 1, false)).toBeNull();
     expect(stakesRungTaken(club, 'action', 'nlh', 1, 2, true)).not.toBeNull();
     expect(stakesRungTaken(club, 'action', 'nlh', 0.25, 0.5, true)).toBeNull();
     expect(stakesRungTaken(club, 'action', 'nlh', 2, 5, true)).toBeNull();

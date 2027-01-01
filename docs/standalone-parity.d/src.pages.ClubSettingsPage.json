@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/ClubSettingsPage.tsx",
+  "why": "Card activity has two sources only in a union, and a union sets the rake. Kings Club keeps its own logo.",
+  "standaloneGets": "More: its own rake and jackpot settings. Its card has one possible source.",
+  "asks": {
+    "clubNumericId !== SHARK_CLUB_ID": 1,
+    "inUnion": 2
+  }
+}

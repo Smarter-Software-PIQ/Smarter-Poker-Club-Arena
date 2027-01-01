@@ -27,8 +27,7 @@
 }
 
 .hu-waiting-dialog::backdrop {
-  background: rgb(2 5 10 / 74%);
-  backdrop-filter: blur(4px);
+  background: rgb(2 5 10 / 86%);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -112,6 +111,12 @@
 .hu-waiting-dialog__fallback {
   margin-top: 10px;
 }
+.hu-waiting-dialog__share-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .hu-waiting-dialog__friends-section {
   margin-top: 12px;
   display: flex;

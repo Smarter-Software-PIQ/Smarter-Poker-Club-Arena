@@ -41,6 +41,14 @@ const HIS = readFileSync(
   ),
   'utf8'
 );
+/** The slow hand alert names only his own tables (2026-12-31). */
+const SLOW = readFileSync(
+  resolve(
+    DIR,
+    readdirSync(DIR).find((f) => f.endsWith('_a_slow_hand_alert_names_only_his_own_tables.sql'))!
+  ),
+  'utf8'
+);
 const OWNER = '47000000-0000-0000-0000-000000000001';
 const UNION = 'fade0000-0000-0000-0000-000000000001';
 const JOINED = 'c2000000-0000-0000-0000-000000000002';
@@ -339,6 +347,48 @@ it('names the stuck event to the owner once, and never loses a page', () => {
     age(13);
     fire('EngineDown', 'alertmanager', '{"summary":"Engine is down"}');
     expect(last()).toContain('GAME ENGINE IS NOT ANSWERING');
+
+    // 3c. A slow hand alert is about the whole floor, so it is still sent, but the
+    // slowest table is named and linked only when it is his.
+    const slow = (table: string, name: string, tail: string) => {
+      sql(`DELETE FROM public.bell; UPDATE public.ca_owner_page_state SET last_firing_at=NULL, last_paged_at=NULL,
+             window_started_at=NULL, pages_in_window=0, held_since_page=0;`);
+      const n = sent();
+      const context = {
+        kind: 'cash',
+        shape: 'fold',
+        table_id: table,
+        sustained_minutes: 15,
+        unintended_p95_ms: 900,
+        budget_ms: 250,
+        attribution: `Over budget in 15 min: 40 hands. Top table: ${name}.${tail}`,
+      };
+      fire(
+        'fn_ca_hand_gap_watch',
+        'financial-alerts-backfill',
+        JSON.stringify({ original_event: { context } })
+      );
+      expect(sent()).toBe(n + 1);
+      return last() + one('SELECT b::text FROM public.bell b');
+    };
+    const phase = ' Slowest phase: Fold (3001 ms).';
+    const named = slow(POW_TABLE, 'POW 0.25/0.50 NLH', phase);
+    expect(named).toContain('POW 0.25/0.50 NLH');
+    expect(named).toContain(`/table/${POW_TABLE}`);
+    // The real migration; only its production pre-image check is left out.
+    const slowInstall = SLOW.replace(/ {2}IF md5\(v_def\)[\s\S]*?END IF;\n/, '');
+    expect(slowInstall).not.toBe(SLOW);
+    sql(slowInstall);
+    for (const tail of [phase, '']) {
+      const said = slow(POW_TABLE, 'POW 0.25/0.50 NLH', tail);
+      expect(said).toContain('Cash Fold hands have been delayed for 15 minutes');
+      expect(said).toContain(`Over budget in 15 min: 40 hands.${tail}`);
+      for (const gone of ['POW', 'Top table', POW_TABLE, '[table'])
+        expect(said).not.toContain(gone);
+    }
+    const mine = slow(TABLE, 'PLO4 1/2 Classic', phase);
+    expect(mine).toContain('Top table: PLO4 1/2 Classic. Slowest phase');
+    expect(mine).toContain(`/table/${TABLE}`);
 
     // 4. If naming the game fails, the page still goes out.
     const before = sent();

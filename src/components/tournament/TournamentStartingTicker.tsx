@@ -14,17 +14,18 @@
  * global hosts.
  *
  * SCOPE
- *   Tournaments in a club the player is a member of.
+ *   Starting soon: tournaments in a club the player is a member of, and in a
+ *   union one of those clubs plays in (since 2026-12-31).
  *
- *   THIS HEADER USED TO SAY "or in a union one of those clubs belongs to" AND
- *   THE CODE HAS NEVER DONE THAT (corrected 2026-09-05). It cannot, from here:
- *   `tournaments_select` is `is_club_member(club_id, auth.uid())`, so a sibling
- *   club's rows come back empty however many ids the query passes. Widening the
- *   `.in()` list would have looked like coverage and delivered none. Reaching a
- *   union sibling's event needs either a membership-widening RLS change or a
- *   SECURITY DEFINER feed function, and which of those is right is a product
- *   and security decision rather than an implementation detail. The contract
- *   and the code agree now, which is the part that was actually broken.
+ *   From 2026-09-05 this header said a union's events could not be reached from
+ *   here, because `tournaments_select` was `is_club_member(club_id, auth.uid())`.
+ *   That stopped being true when the tournament list learned to read by union
+ *   (`poker_arena_tournament_access`), and the read here was never widened to
+ *   match: it kept asking for `club_id in (my clubs)` while every Midway Union
+ *   event is booked on the union's own hub club. Measured 2026-12-31: 7 members
+ *   of that hub, 774 real players in the union's clubs, so the five-minute call
+ *   reached almost nobody it was written for. See `startingSoonScopeFilter`.
+ *   The overlay and operator sources still read the player's own clubs only.
  *
  * WHAT THIS BAR IS ALLOWED TO SAY (Dan 2026-09-01, verbatim: "the ticker needs
  * to be adjusted to only announce when a MTT Is starting, and only if an
@@ -64,7 +65,17 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { supabase } from '../../lib/supabase';
 import { reportError, reportWarning } from '../../utils/errorReporter';
-import { busToast, type BusPayloadMap } from '../../core/MasterBus';
+import { busToast, masterBus, type BusPayloadMap } from '../../core/MasterBus';
+import {
+  isFacingAction,
+  nudgeMessage,
+  pickStartingSoonNudge,
+  readNudgeLedger,
+  recordNudge,
+  startingSoonScopeFilter,
+  writeNudgeLedger,
+  type NudgeCandidate,
+} from '../../lib/startingSoonNudge';
 import { useTableSettings } from '../../hooks/useTableSettings';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import {
@@ -128,6 +139,8 @@ const feedOutage = backgroundReadOutage('TournamentStartingTicker.fetchFeed', {
 
 interface Scope {
   clubIds: string[];
+  /** The unions those clubs play in: a union's events are booked on the union. */
+  unionIds: string[];
   fetchedAt: number;
   userId: string | null;
 }
@@ -518,7 +531,7 @@ function TickerHost() {
       return cached;
     }
     if (!uid) {
-      scopeRef.current = { clubIds: [], fetchedAt: Date.now(), userId: null };
+      scopeRef.current = { clubIds: [], unionIds: [], fetchedAt: Date.now(), userId: null };
       return scopeRef.current;
     }
     const flightKey = `${epoch}:${uid}`;
@@ -548,7 +561,43 @@ function TickerHost() {
           return null;
         }
         const ids = (data || []).map((r: { club_id: string }) => r.club_id).filter(Boolean);
-        scopeRef.current = { clubIds: ids, fetchedAt: Date.now(), userId: uid };
+        /* A UNION'S EVENTS ARE BOOKED ON THE UNION, NOT ON THE PLAYER'S CLUB
+           (2026-12-31). Every Midway Union event has club_id = union_id = the
+           union's own hub, and on that day the hub had 7 members while 774
+           real players belonged to a club of the union. The starting-soon read
+           below asked for `club_id in (my clubs)`, so those players were never
+           told an event was starting. The scope now carries the unions too,
+           read the way the tournament list reads them (`union_clubs`). An
+           unreadable answer is the player's own clubs only, never a guess. */
+        let unionIds: string[] = [];
+        if (ids.length > 0) {
+          const unions = await supabase
+            .from('union_clubs')
+            .select('union_id')
+            .in('club_id', ids)
+            .abortSignal(signal);
+          if (unions.error) {
+            if (!isCanceledTickerRequest(unions.error, signal)) {
+              reportError(unions.error, 'TournamentStartingTicker.loadUnionScope');
+            }
+          } else {
+            unionIds = Array.from(
+              new Set(
+                ((unions.data || []) as Array<{ union_id: string | null }>)
+                  .map((r) => r.union_id)
+                  .filter((id): id is string => typeof id === 'string' && isUUID(id))
+              )
+            );
+          }
+          if (
+            signal.aborted ||
+            epoch !== scopeEpochRef.current ||
+            (readLocalSession()?.userId || null) !== uid
+          ) {
+            return null;
+          }
+        }
+        scopeRef.current = { clubIds: ids, unionIds, fetchedAt: Date.now(), userId: uid };
         return scopeRef.current;
       } catch (e) {
         if (!isCanceledTickerRequest(e, signal)) {
@@ -604,7 +653,7 @@ function TickerHost() {
           async (signal) => {
             const scope = await loadScope(signal);
             if (signal.aborted || cancelled || epoch !== scopeEpochRef.current || !scope) return;
-            const { clubIds } = scope;
+            const { clubIds, unionIds } = scope;
             if (clubIds.length === 0) {
               setItems([]);
               return;
@@ -648,13 +697,18 @@ function TickerHost() {
                 })()
               : Promise.resolve(new Set<string>());
 
+            /* The player's clubs, as it always was; with a union, the clubs
+               and the unions (startingSoonScopeFilter, 2026-12-31). */
+            const upcomingRows = supabase
+              .from('tournaments')
+              .select(
+                'format_contract, id, name, start_time, club_id, union_id, buy_in_amount, buy_in_fee, current_players, status, started_at, tournament_type'
+              );
             const upcomingPromise = sources.starting_soon
-              ? supabase
-                  .from('tournaments')
-                  .select(
-                    'format_contract, id, name, start_time, club_id, union_id, buy_in_amount, buy_in_fee, current_players, status, started_at, tournament_type'
-                  )
-                  .in('club_id', clubIds)
+              ? (unionIds.length > 0
+                  ? upcomingRows.or(startingSoonScopeFilter(clubIds, unionIds))
+                  : upcomingRows.in('club_id', clubIds)
+                )
                   /* Dan 2026-08-21: "WE DON'T ANNOUNCE SPINS OR HEADS UP, ONLY MTT
                  EVENTS." Spins and heads-up games fire the moment their seats
                  fill, so a five-minute warning is meaningless for them and they
@@ -1097,6 +1151,82 @@ function TickerHost() {
     },
     [navigate]
   );
+
+  /* ONE WORD TO A PLAYER WHO IS NOT REGISTERED (2026-12-31). Every rule is in
+     lib/startingSoonNudge: a free or small event, once per event, at most one
+     in twenty minutes, never while facing action, never when Tournament
+     Starting is turned off. It is a toast with a View button; the button is
+     the only thing that opens the event, and nothing here moves the view. */
+  const nudgeBusyRef = useRef(false);
+  const offerStartingSoonNudge = useCallback(
+    (entries: TickerItem[], currentNow: number) => {
+      const userId = scopeRef.current?.userId;
+      if (!userId || nudgeBusyRef.current) return;
+      const candidates: NudgeCandidate[] = [];
+      for (const entry of entries) {
+        if (entry.kind !== 'starting_soon' || !entry.tournamentId) continue;
+        if (typeof entry.deadlineMs !== 'number' || typeof entry.entryCost !== 'number') continue;
+        candidates.push({
+          tournamentId: entry.tournamentId,
+          name: entry.subject ?? 'Tournament',
+          price: entry.entryCost,
+          startsAtMs: entry.deadlineMs,
+          registeredByViewer: entry.registeredByViewer === true,
+        });
+      }
+      const ledger = readNudgeLedger(userId);
+      // Asked before the switch is read: most seconds there is nothing to say.
+      if (
+        !pickStartingSoonNudge(candidates, {
+          now: currentNow,
+          ledger,
+          facingAction: false,
+          muted: false,
+        })
+      )
+        return;
+      nudgeBusyRef.current = true;
+      void import('../../services/startingSoonNudgeMute')
+        .then(({ readStartingSoonMuted }) => readStartingSoonMuted(userId, currentNow))
+        .then((muted) => {
+          if (scopeRef.current?.userId !== userId) return;
+          const now = Date.now();
+          const fresh = readNudgeLedger(userId);
+          const pick = pickStartingSoonNudge(candidates, {
+            now,
+            ledger: fresh,
+            facingAction: isFacingAction(),
+            muted,
+          });
+          if (!pick) return;
+          writeNudgeLedger(userId, recordNudge(fresh, pick.tournamentId, now));
+          const path = `/tournaments/${pick.tournamentId}`;
+          masterBus.emit('SHOW_TOAST', {
+            severity: 'info',
+            message: nudgeMessage(pick, now),
+            source: 'startingSoonNudge',
+            durationMs: 10_000,
+            actionLabel: 'View',
+            onAction: () => navigate(path),
+          });
+        })
+        .catch((err) => reportError(err, 'TournamentStartingTicker.startingSoonNudge'))
+        .finally(() => {
+          nudgeBusyRef.current = false;
+        });
+    },
+    [navigate]
+  );
+
+  useEffect(() => {
+    if (upcomingForToasts.length === 0) return undefined;
+    const look = () => {
+      if (isTickerDocumentVisible()) offerStartingSoonNudge(itemsRef.current, Date.now());
+    };
+    look();
+    const timer = setInterval(look, 5000);
+    return () => clearInterval(timer);
+  }, [upcomingForToasts.length, offerStartingSoonNudge]);
 
   /* ── IS THE BAR ACTUALLY ON SCREEN? ───────────────────────────────────────
      One boolean, computed above every early return, because two things need

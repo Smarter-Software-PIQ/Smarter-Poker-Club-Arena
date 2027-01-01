@@ -381,6 +381,50 @@ def cmd_host_lost(args: argparse.Namespace) -> int:
     return 0
 
 
+def digest_control(control: str, attempts: int = 3, pause: float = 5) -> tuple[str, str]:
+    """(sha, why): the commit whose tree names the certified migration set.
+
+    The copy is restored after the run's control commit was chosen, so it can
+    hold a Club Arena migration merged in between. Named with the older tree
+    that version is taken for another repository's and left out of the digest,
+    and the cutover, which reads main's newer tree, then refuses an unchanged
+    database (2027-01-01 10:00 Chicago). A file merges before it installs, so
+    main read after the soak lists every version the copy can hold. When main
+    cannot be read the answer is `control`, and `why` says so: the cutover may
+    then refuse, and never accepts more.
+    """
+    if not SHA40_RE.fullmatch(control or ""):
+        return control, "the control commit is not an exact SHA"
+    why = ""
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(pause)
+        try:
+            subprocess.run(
+                ["git", "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"],
+                check=True, capture_output=True, timeout=60,
+            )
+            main_sha = subprocess.check_output(
+                ["git", "rev-parse", "--verify", "refs/remotes/origin/main^{commit}"], text=True, timeout=30,
+            ).strip()
+            subprocess.run(
+                ["git", "merge-base", "--is-ancestor", control, main_sha], check=True, capture_output=True, timeout=30,
+            )
+            return main_sha, ""
+        except (OSError, subprocess.SubprocessError) as error:
+            why = f"main could not be read or does not contain the control commit ({type(error).__name__})"
+    return control, why
+
+
+def cmd_digest_control(args: argparse.Namespace) -> int:
+    sha, why = digest_control(args.control)
+    if why:
+        print(f"::warning::{why}; the certified migration set is named with {sha}, and a cutover may refuse it.",
+              file=sys.stderr)
+    print(sha)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -436,6 +480,10 @@ def build_parser() -> argparse.ArgumentParser:
     s10.add_argument("session")
     s10.add_argument("ssh_rc")
     s10.set_defaults(func=cmd_host_lost)
+
+    s11 = sub.add_parser("digest-control")
+    s11.add_argument("control")
+    s11.set_defaults(func=cmd_digest_control)
 
     return p
 

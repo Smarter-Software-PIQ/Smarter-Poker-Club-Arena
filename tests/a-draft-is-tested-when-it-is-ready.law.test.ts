@@ -7,11 +7,11 @@
  * complete run on the same commit.
  *
  * What could go wrong: GitHub counts a SKIPPED required check as passed, and it
- * keeps reading a commit's last result for a check until a newer one exists. The
- * ready run starts minutes after the click, so for those minutes the draft run's
- * results are the ones the ruleset reads. So for every required check, over every
- * answer the classifier can give: if a draft held back anything that check
- * reports on, the check is red.
+ * keeps reading a commit's last result for a check until a newer one exists. So for
+ * every required check, over every answer the classifier can give: if a draft held
+ * back anything that check reports on, the check is red. Since 2027-01-01 it is also
+ * reported under a name no rule requires
+ * (a-finished-run-never-waits-for-a-draft-run.law.test.ts).
  *
  * Every condition is evaluated and every gate script is executed as written in
  * ci.yml; nothing here restates them.
@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { checkName } from './helpers/ciShards';
+import { checkName, admission } from './helpers/ciShards';
 import { requireFixtureNativeResult } from '../scripts/ci/fixture-native-gate.mjs';
 
 const ROOT = resolve(__dirname, '..');
@@ -247,7 +247,7 @@ describe('a draft is tested once, when it is ready', () => {
     // A required job that does its own work has nobody to say it was skipped.
     for (const id of Object.values(REQUIRED)) {
       expect(heldBack, id).not.toContain(id);
-      expect(oneLine(jobs[id].if), id).not.toContain('draft');
+      expect(admission(jobs[id].if), id).not.toContain('draft');
     }
   });
 
@@ -257,13 +257,13 @@ describe('a draft is tested once, when it is ready', () => {
       expect(evaluate(jobs[id].if, {}, results), id).toBe(true);
   });
 
-  it('marking it ready starts a run, which waits for the draft run and cannot be cancelled by it', () => {
+  it('marking it ready starts a run, which nothing can cancel', () => {
     expect([...ci.on.pull_request.types].sort()).toEqual(
       ['opened', 'ready_for_review', 'reopened', 'synchronize'].sort()
     );
-    // One group per commit: the ready run starts after the last draft check has
-    // reported, so no draft result can ever land on top of a complete one.
-    expect(ci.concurrency.group).not.toContain('draft');
+    // Until 2027-01-01 it waited in the draft run's group, so that no draft result could
+    // land on top of a complete one. They share no required name now, in any order:
+    // a-finished-run-never-waits-for-a-draft-run.law.test.ts.
     expect(ci.concurrency.group).not.toContain('action');
     expect(ci.concurrency['cancel-in-progress']).toBe(false);
   });

@@ -1,0 +1,10 @@
+{
+  "id": "a-favorited-tournament-pushes-three-minutes-before-it-starts",
+  "rule": "A favorited tournament pushes three minutes before it starts",
+  "words": "if a user has a tournament marked as a 'favorite' they should get a push notification 3 minutes before that tournament starts daily.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-31",
+  "dateSource": "stated in the law",
+  "dateAsWritten": "December 31, 2026",
+  "law": "tests/a-favorited-tournament-pushes-three-minutes-before-it-starts.law.test.ts"
+}

@@ -7,9 +7,10 @@
  *
  * Only the screened feed may list a task. A cached, saved or locally started
  * row is shown or started only after the server still returns it. Embedded
- * tasks open in the restricted frame; validated App Store and Google Play
- * listing pages are the only external destinations. Refuse exits before
- * recording a start.
+ * tasks open in the restricted frame. A task whose page will not show inside
+ * ours is a link the player taps to the address it was listed with, and an app
+ * is a validated App Store or Google Play listing. Every other exit is refused
+ * before a start is recorded.
  *
  * Native Club Arena sends X-Smarter-Native-App: 1 on every /api/offerwall/*
  * request. Query params never ask for the full feed. Store-safe mode hides
@@ -399,6 +400,8 @@ export type PartnerLaunchOutcome =
   | { mode: 'store'; storeUrl: string; storeName: 'Apple App Store' | 'Google Play' }
   | { mode: 'internal'; path: string }
   | { mode: 'frame'; frameUrl: string }
+  /** The partner's page will not show inside ours: the player taps a link to it. */
+  | { mode: 'tab'; tabUrl: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
   /** `ended`: ended, or closed in the player's country, so it leaves the list. */
   | { mode: 'refused'; error: string; retry?: boolean; ended?: boolean };
@@ -655,11 +658,24 @@ export function allowedStoreUrl(raw: string): string | null {
   return null;
 }
 
+/** The https page of a market:// or itms-apps:// listing. Partners' Android links answer market://. */
+function storePage(raw: string): string {
+  const safe = allowedStoreUrl(raw);
+  const url = safe ? new URL(safe) : null;
+  if (url?.protocol === 'market:' && url.hostname === 'details') {
+    return `https://play.google.com/store/apps/details${url.search}`;
+  }
+  if (url?.protocol === 'itms-apps:' && url.hostname) {
+    return `https://${url.hostname}${url.pathname}${url.search}`;
+  }
+  return raw;
+}
+
 // A recognized store host alone can also serve search, account and redirect
 // pages. Only the partner launch response may supply an app listing.
 function appListing(raw: unknown): Extract<PartnerLaunchOutcome, { mode: 'store' }> | null {
   if (typeof raw !== 'string' || raw.length > 2048) return null;
-  const safe = httpsUrl(raw);
+  const safe = httpsUrl(storePage(raw));
   if (!safe) return null;
   const url = new URL(safe);
   if (
@@ -2945,6 +2961,14 @@ export async function launchPartnerMicroTask(
       return (await start()) ?? listing;
     }
     if (body.mode !== 'frame') return refused('');
+    // Read before frameBlocked: a page that refuses a frame still opens in a tab. From
+    // 2026-12-26 to 12-31 this was refused, and no Offerwall.GG task opened from here.
+    if (body.openIn === 'tab') {
+      const tabUrl = httpsUrl(body.tabUrl);
+      // Only the address this task was listed with, never one the answer brings.
+      if (!tabUrl || tabUrl !== httpsUrl(targetUrl)) return unavailable();
+      return (await start()) ?? { mode: 'tab', tabUrl };
+    }
     if (body.frameBlocked === true || (body.openIn && body.openIn !== 'frame'))
       return unavailable();
     const frameUrl = httpsUrl(body.frameUrl || targetUrl);
