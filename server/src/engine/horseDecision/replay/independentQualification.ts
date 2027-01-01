@@ -894,6 +894,20 @@ export function qualifyHorseDecisionIndependently(
       ) {
         const raiser = gs.players.find((x) => x.seat === line.last);
         const callAmount = Math.min(toCall, hero.stack);
+        // in an Omaha high tournament hand with two dealt in the 40% may be of what is left of the stack in play (amended 2026-12-28)
+        const highOnly = gs.variantRules
+          ? (gs.variantRules as { splitLow8OrBetter?: boolean }).splitLow8OrBetter !== true
+          : !/8|hi-?lo/.test((gs.gameVariant || '').toLowerCase());
+        const inPlay =
+          omaha &&
+          highOnly &&
+          holes >= 4 &&
+          holes <= 6 &&
+          (gs as { bombPot?: boolean }).bombPot !== true
+            ? independentStackInPlay(hero, gs)
+            : null;
+        const shareStack =
+          inPlay === null ? hero.stack : Math.max(0, Math.min(hero.stack, inPlay - hero.bet));
         // Two prices answer here: a shove or a wager of 40% of the stack in the games without a solved chart, and, in
         // every game, a frequent raiser's shove, second or later raise, or raise of a quarter of the stack.
         const unsolvedGame = omaha || short || holes !== 2 || fixed;
@@ -902,7 +916,7 @@ export function qualifyHorseDecisionIndependently(
           shove ||
           line.raises > 1 ||
           callAmount * 4 >= hero.stack ||
-          (unsolvedGame && callAmount >= hero.stack * 0.4);
+          (unsolvedGame && callAmount >= shareStack * 0.4);
         if (raiser && answered) {
           const committed = gs.players.filter(
             (x) =>

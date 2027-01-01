@@ -1,3 +1,4 @@
+import { UnreadDepositBadge } from './DepositBadge';
 import './LobbyIcon.css';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -5,7 +6,7 @@ import haptic from '../../services/HapticService';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { readClubPromoReady, readyRewardCount } from '../../lib/clubPromoReady';
 import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
-import './TriviaLiveBanner.css';
+import './ClubPromotionsPill.css';
 
 /** The lobby's door to Club Promotions. It says how many rewards are waiting,
  *  and keeps its ordinary words when the count is zero or could not be read. */
@@ -44,7 +45,9 @@ export default function ClubPromotionsPill({
     >
       <span aria-hidden="true" className="lobby-icon lobby-icon--gift" />
       <span className="lobby-club-promotions-pill__copy">
-        <span className="lobby-club-promotions-pill__label">Club Promotions</span>
+        <span className="lobby-club-promotions-pill__label">
+          Club Promotions {userId && <UnreadDepositBadge key={scope} clubId={clubId} />}
+        </span>
         <span className="lobby-club-promotions-pill__sub">
           {count > 0
             ? `${count} ${count === 1 ? 'Reward' : 'Rewards'} Ready`

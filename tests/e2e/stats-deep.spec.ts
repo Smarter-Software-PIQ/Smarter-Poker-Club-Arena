@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Request } from '@playwright/test';
-import { FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS } from './helpers/financial-readonly-guard';
+import {
+  FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
+  FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS,
+} from './helpers/financial-readonly-guard';
 import { mountStatsPaneBeforeDebounce } from './support/statsClock';
 import { recordNonVerdict } from './support/nonVerdict';
 import { expectStatsPanelLayout, expectStatsTabLabelsFit } from './support/statsPanelLayout';
@@ -126,6 +129,7 @@ test.describe('Player Stats production experience', () => {
     const warmupReads: Array<{ limit: number; search: string | null }> = [];
     const blockedWrites: string[] = [];
     const shellReads = new Set<string>(FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS);
+    const shellWrites = new Set<string>(FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS);
     const pendingRest = new Set<Request>();
     const started = (request: Request) => {
       if (new URL(request.url()).pathname.includes('/rest/v1/')) pendingRest.add(request);
@@ -219,6 +223,19 @@ test.describe('Player Stats production experience', () => {
             top_earner: null,
           },
         });
+      } else if (rpc === 'ca_my_fee_receipts') {
+        // The fee receipts panel reads this on the same page (STABLE, SELECT-only,
+        // pg_proc 2026-12-30). This fixture has none; unanswered, it was counted
+        // as an escaped write (run 52889164144).
+        await route.fulfill({ json: { receipts: [], more: false } });
+      } else if (
+        armed &&
+        request.method() === 'POST' &&
+        shellWrites.has(new URL(request.url()).pathname)
+      ) {
+        // The app shell's own background writes (presence, telemetry) are not
+        // this page's. They are stopped, not counted against it.
+        await route.abort('blockedbyclient');
       } else if (
         armed &&
         !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) &&
@@ -361,22 +378,42 @@ test.describe('Player Stats production experience', () => {
        the page's in-memory range memo (src/lib/statsCache.ts) without a new
        read: #12026 (62a80b3d7) stopped clearing that memo on every background
        event. Reload so the published cash read is observed on the network. */
-    await page.reload();
-    await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible({ timeout: 60_000 });
-    await expect
-      .poll(() => receipts.some((r) => r.mode === 'cash' && r.tournament === 0), {
-        timeout: 60_000,
-      })
-      .toBe(true);
+    // The mast (including the selected mode) renders before the rollup.
+    // Run 52315259777 saw Tournaments pressed while the skeleton was still
+    // showing. Require both the separated response and the rendered surface
+    // under the same cold-read budget, including on the cached return.
     const modes = page.getByRole('group', { name: 'Statistics Game Mode', exact: true });
+    const tournamentPanel = page.getByRole('tabpanel', { name: 'Tournaments', exact: true });
+    const overview = page.getByRole('tab', { name: 'Overview', exact: true });
+    async function expectModeReady(mode: 'cash' | 'tournament') {
+      const surface = mode === 'cash' ? overview : tournamentPanel;
+      const selected = modes.getByRole('button', {
+        name: mode === 'cash' ? 'Cash Games' : 'Tournaments',
+        exact: true,
+      });
+      await expect
+        .poll(
+          async () => ({
+            selected: await selected.getAttribute('aria-pressed'),
+            separated: receipts.some(
+              (r) => r.mode === mode && (mode === 'cash' ? r.tournament : r.cash) === 0
+            ),
+            rendered: await surface.isVisible(),
+          }),
+          {
+            timeout: 60_000,
+            message: `Waiting for the published ${mode} Stats panel and separated read`,
+          }
+        )
+        .toEqual({ selected: 'true', separated: true, rendered: true });
+    }
+    await page.reload();
+    await expectModeReady('cash');
     await modes.getByRole('button', { name: 'Tournaments', exact: true }).click();
-    await expect(page.getByRole('tabpanel', { name: 'Tournaments', exact: true })).toBeVisible();
+    await expectModeReady('tournament');
     await expect(page.getByRole('tablist', { name: 'Statistics Sections' })).toHaveCount(0);
-    await expect
-      .poll(() => receipts.some((r) => r.mode === 'tournament' && r.cash === 0))
-      .toBe(true);
     await expect(page.getByRole('tab', { name: 'Analysis', exact: true })).toHaveCount(0);
-    await expectStatsPanelLayout(page.getByRole('tabpanel', { name: 'Tournaments', exact: true }));
+    await expectStatsPanelLayout(tournamentPanel);
     const review = page.getByRole('button', { name: 'Review Hands', exact: true });
     if (await review.count()) {
       await review.click();
@@ -392,10 +429,7 @@ test.describe('Player Stats production experience', () => {
       .getByRole('group', { name: 'Statistics Game Mode', exact: true })
       .getByRole('button', { name: 'Cash Games', exact: true })
       .click();
-    await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toBeVisible();
-    await expect
-      .poll(() => receipts.some((r) => r.mode === 'cash' && r.tournament === 0))
-      .toBe(true);
+    await expectModeReady('cash');
     await testInfo.attach('separated-game-mode-receipts', {
       body: JSON.stringify(receipts),
       contentType: 'application/json',

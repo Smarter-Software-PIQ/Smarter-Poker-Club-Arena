@@ -134,6 +134,8 @@ async function main() {
    *  leaving room for ordinary growth. */
   const INITIAL_GZ_LIMIT = 320;
   const INITIAL_RAW_LIMIT = 1400;
+  /** Warn, never fail, once this little room is left under the gzip limit. */
+  const INITIAL_GZ_WARNING_ROOM = 6;
 
   /* NO WHOLE-APP SIZE LIMIT (Dan, 2026-10-01: "there is no limit on the app
      size ... it can be as large as it needs to be"). The whole-app total is
@@ -187,6 +189,17 @@ async function main() {
     );
   }
   if (failed) process.exit(1);
+
+  // THE LIMIT FELL ON WHOEVER CAME NEXT (2026-12-30). The initial load grew a
+  // little with each change until main itself measured 320kB of 320kB; from then
+  // on unrelated pull requests failed for a kilobyte they had not added. Say so
+  // while there is still room, on the pull request that is using it up.
+  const left = INITIAL_GZ_LIMIT - kb(initial.gz);
+  if (left <= INITIAL_GZ_WARNING_ROOM) {
+    console.log(
+      `::warning::Initial load is ${kb(initial.gz)}kB of ${INITIAL_GZ_LIMIT}kB gzipped: ${left}kB left. Past the limit every pull request fails, not only the one that crossed it. Move something out of the entry now (scripts/ci/entry-chunk-delta.mjs names what is in it).`
+    );
+  }
   console.log(
     `[bundle-size] OK — initial ${kb(initial.gz)}kB/${INITIAL_GZ_LIMIT}kB gz, total ${kb(total.gz)}kB gz (no limit)`
   );

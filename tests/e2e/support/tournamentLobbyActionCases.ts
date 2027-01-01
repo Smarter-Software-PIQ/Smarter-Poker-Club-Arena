@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { tournamentLobbyAction } from './tournamentLobbyAction';
+import { entryFreezeLabel } from '../../../src/utils/entryFreeze';
+import { findTournamentLobbyAction, tournamentLobbyAction } from './tournamentLobbyAction';
 
 function board(content: string) {
   return `<main data-arena-surface="lobby-board" data-lobby-view="cards">
@@ -73,14 +74,43 @@ export function registerTournamentLobbyActionCases() {
     );
   });
 
+  test('tournament verification waits out an engine break, and a hold that never ends still fails', async ({
+    page,
+  }) => {
+    // The app's own words, so a new label cannot pass here and fail on production.
+    const counting = entryFreezeLabel({ frozen: true, endsAtMs: 2_000 }, 0)!;
+    const unknownEnd = entryFreezeLabel({ frozen: true, endsAtMs: null }, 0)!;
+    await page.setContent(board(row(counting) + row('Watch')));
+    await page.evaluate(() =>
+      setTimeout(() => {
+        const button = [...document.querySelectorAll('button')].find((b) =>
+          b.textContent!.startsWith('Opens In')
+        );
+        button!.textContent = 'Register (20)';
+      }, 1_500)
+    );
+    await expect((await tournamentLobbyAction(page, 'register'))!).toHaveText('Register (20)');
+
+    await page.setContent(board(row(unknownEnd)));
+    await expect(findTournamentLobbyAction(page, 'register', 1_000)).rejects.toThrow(
+      'entry was still held'
+    );
+  });
+
   test('tournament verification distinguishes settled absence from a failed list', async ({
     page,
   }) => {
     await page.setContent(board('<p>No Tournaments Found</p>'));
-    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    expect(await findTournamentLobbyAction(page, 'watch')).toEqual({
+      button: null,
+      reason: 'empty',
+    });
     // Every live event is still in late registration: nothing to watch, nothing broken.
     await page.setContent(board(row('Late Register (5)') + row('Late Register (Free Buy)')));
-    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    expect(await findTournamentLobbyAction(page, 'watch')).toEqual({
+      button: null,
+      reason: 'alternate-actions',
+    });
     await page.setContent(board(row('Tournament Full') + row('Take A Seat (50)') + row('Watch')));
     expect(await tournamentLobbyAction(page, 'register')).toBeNull();
     await expect(page.locator('details[open]')).toHaveCount(0);

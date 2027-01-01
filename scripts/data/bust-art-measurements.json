@@ -1,5 +1,5 @@
 {
-  "artRevision": "01583720e532bebe42bf",
+  "artRevision": "be281c583ea9fb09437f",
   "measuredAsset": "@2x",
   "paintedAlphaAbove": 12,
   "referenceShare": 0.8911764705882353,
@@ -198,6 +198,131 @@
       "subjectShare": 0.8911764705882353,
       "sha256": "a464aa02a17f0395d6717340e1c20a3a8300f03e4710b5e8c3941964109b554b",
       "retinaSha256": "0a2e5a61db463ae53cd28692db145f9d5be278068d9cff7a717571ea508adfc2"
+    },
+    "club25_amethyst": {
+      "subjectShare": 0.6617647058823529,
+      "sha256": "69b32737dc7cefa46fe556adcec5d96bb35cf7e24ce654678a8bc590f9ac6bba",
+      "retinaSha256": "9c59d22226f4e7a3cacc23a36fefc99f13f4d1bc76c6a66de4aaeda6ec9cd1fd"
+    },
+    "club25_astronomer": {
+      "subjectShare": 0.6852941176470588,
+      "sha256": "e97f23409b53445452ceb2025fc0101e03435a9b3264f64031e6ce1d0e12982d",
+      "retinaSha256": "21f6f21803bd271382acfeadbc71e3522b3dc365d9ac8b62f9d0ea7a42295c1b"
+    },
+    "club25_aviator": {
+      "subjectShare": 0.6852941176470588,
+      "sha256": "9c18c37c05996727a1536798ab69317e14445c259fd3635d0c9bfddb61d10050",
+      "retinaSha256": "31ba88ef126fd120ce46473f368fa32b9e08ecab0b4f8c736b5d055a26a42e7d"
+    },
+    "club25_axolotl": {
+      "subjectShare": 0.6647058823529411,
+      "sha256": "3b499ca4a1e7f50d73df1c566ada9ff87970ad9840c3b6fa73071747d20f5174",
+      "retinaSha256": "2954d84ac60a9d31d7255b32017ff203c74d10fb7252dc92ea68eed10f8d900e"
+    },
+    "club25_bison": {
+      "subjectShare": 0.6911764705882353,
+      "sha256": "d8d5639beb50b2d78ec687efcd7c3bdc4e7ed27646be8e943c162eff604697b5",
+      "retinaSha256": "c7b683f63e59b98b576c6cceb8398e1f15ac2f9611eca3d63a50b1943418b468"
+    },
+    "club25_butterfly": {
+      "subjectShare": 0.711764705882353,
+      "sha256": "d5e5e5c3b65f7173dba6d73d6a6e38b8a2299f8b0df2a8176c2c2734520c90ff",
+      "retinaSha256": "8bb08f0ab1927b320736aa4bc2942bb7b015efa8e7bac3c579439ff1afd1a457"
+    },
+    "club25_chess": {
+      "subjectShare": 0.6911764705882353,
+      "sha256": "d26d6fc3003c7c39f68ef4daf66825c9d2955c626958aa0c373c95f251125ed9",
+      "retinaSha256": "3d0069ebc7b493c7fb5154a57e3a650b701d0197cea9b4076879b38ea922a6fc"
+    },
+    "club25_diver": {
+      "subjectShare": 0.6823529411764706,
+      "sha256": "3bac707153078d2a354e8dfdea5d9a93de0e003275ba49cd5f3b0f900efeb8d3",
+      "retinaSha256": "71915df25409c2cb681ce613de59abe82d77b7efb5fa0cbbde63d5ef5f75b52f"
+    },
+    "club25_falconer": {
+      "subjectShare": 0.7029411764705882,
+      "sha256": "f3c390b1c9ef8052f5ced201b5ac8c1898dbb96ef11a7e4c0c9cc5097a491071",
+      "retinaSha256": "8fbf05efe37a39391b74629b449bcac5e5987205f4d16b65953e38fb44312c9f"
+    },
+    "club25_flamingo": {
+      "subjectShare": 0.6941176470588235,
+      "sha256": "61fe059bd4ce06dfaa389cb44ecc1f89211420cd0e8ac2346fa599a713d146cf",
+      "retinaSha256": "9c91ef55e3c350bc9795e10b2c3fc4aab7258b18c2e23b6393fd02325ded6103"
+    },
+    "club25_goldsmith": {
+      "subjectShare": 0.6794117647058824,
+      "sha256": "da1df1eda1b93269f67046608913f0d3b354784b3ae03dc1a5c090099253c0a0",
+      "retinaSha256": "273a4198bf7b6aaee52e648e1bb54c6757c6ab3ef40aad248e3f8d039137f765"
+    },
+    "club25_harlequin": {
+      "subjectShare": 0.6941176470588235,
+      "sha256": "e404a604edc0f72ae145fa2c46a7919422820493ade901405e1c569c9f226edf",
+      "retinaSha256": "371e4ab510683ee6938e4acb47ffa79dceb0573d76f528a54e5b1dbfa24929dc"
+    },
+    "club25_jade": {
+      "subjectShare": 0.6941176470588235,
+      "sha256": "7660393233b560f3f27474360106ad6362cd208b3ad66bbbef451a5239fada6b",
+      "retinaSha256": "052a2b90bd7e9ce880a1b2a7bb9ce2ab418a30026ad433b95978fba6c7a7e917"
+    },
+    "club25_logger": {
+      "subjectShare": 0.6970588235294117,
+      "sha256": "2ceb6ade8368eb0e47cfe461fc428e0a08c1c2282ed6da91a0519ca7d6513078",
+      "retinaSha256": "31718d622044ab06504b8ff626e0a2f8ac6fb98f4529edf56a357a28b5f9c39e"
+    },
+    "club25_mantis": {
+      "subjectShare": 0.7176470588235294,
+      "sha256": "c7448f39ae5b05f9926838deb9a2a7996d24fb766b8d75fcbe7c2d42dbfe29d0",
+      "retinaSha256": "b60654167b8056cadb4e317da7b69767d94b9050e74d1308642a45333b0d605f"
+    },
+    "club25_marshal": {
+      "subjectShare": 0.7058823529411765,
+      "sha256": "4e0ec8c4d36811e9cd85881b4d9346c3f78861d1165d56daa77ae0348839a4d5",
+      "retinaSha256": "40e0a37c3f305eb218c31581674388faee56c0c7c3fc409fc7f0a44cc92f6b4b"
+    },
+    "club25_morel": {
+      "subjectShare": 0.6941176470588235,
+      "sha256": "8cbeab7561f8da82e5ec92efd0c42027857b75d81cf2c6fb646b94696a926a5a",
+      "retinaSha256": "99b4085caedd063eed678cc907ff0b98721f0de20d3babc1da633cdee6312932"
+    },
+    "club25_octopus": {
+      "subjectShare": 0.6911764705882353,
+      "sha256": "0ea3216480dc0d2e7c4dc701a9f47b6cfede4849fdff134619018d33d9ee82cd",
+      "retinaSha256": "709b3fa074d05bddfa064e87a2f5d0ae104f165b5b75f86688f04380a9620855"
+    },
+    "club25_pangolin": {
+      "subjectShare": 0.638235294117647,
+      "sha256": "25a31fd767afe2edc50dd08490befee23774e9186dce0c5527bfc731f1a78e12",
+      "retinaSha256": "567f2b9f3e4eecacc36795b14b951f8f9d43517a05d89bb735f4630fc4c56786"
+    },
+    "club25_porcelain": {
+      "subjectShare": 0.6558823529411765,
+      "sha256": "b40d58e4cad47dd6a2042849b09085e3cbfef288647759f3fb7fbb00c4d8bae2",
+      "retinaSha256": "5afcaeef12ad9a3ff01da570d10b934d2f9b6aeb496ee307cb47f0aa7ae8a706"
+    },
+    "club25_rhino": {
+      "subjectShare": 0.6970588235294117,
+      "sha256": "7ef3acdd2144a433fb93f4d6b46c2422ce4bb5a0c3357654a8983eef04f04e3d",
+      "retinaSha256": "00f76600f60f2c46ea79e0ac8e915ff8cd2a364861d504965884b95e19e65036"
+    },
+    "club25_sabre": {
+      "subjectShare": 0.7352941176470589,
+      "sha256": "b01a8b14b035dd726308577a8cdd7cc4f33460844f2c2888e392ed060a145198",
+      "retinaSha256": "196932e9e66b47ebf013f5cb7f68de460baafb60c7e0075b5d759bd42aa0a00b"
+    },
+    "club25_smokejumper": {
+      "subjectShare": 0.6823529411764706,
+      "sha256": "709d17b3fe2cec3baabc7aac2a6969a15970b16b4888edbeb28092eed13ee93b",
+      "retinaSha256": "a36470657a8c8de17f7333b9c85c8b069412c2fdd6888aefae3eeec7305a21d5"
+    },
+    "club25_tide": {
+      "subjectShare": 0.6911764705882353,
+      "sha256": "d7def8949bdbe8755a15709b356af9f195957c4c64788f441e978a68498f57a6",
+      "retinaSha256": "2af12ed58681066f02178e248c4f0dff0e2324c4ee763c54cb9aa28b34cf278d"
+    },
+    "club25_vintner": {
+      "subjectShare": 0.6911764705882353,
+      "sha256": "2eee55f614187c171640c597a46c31a2c064fb6f67775673b56ad15cfc7bbf41",
+      "retinaSha256": "ad111502ed894fa3a97db3967c1a673fda896aadf87253c830e86c10447891c3"
     },
     "country": {
       "subjectShare": 0.7058823529411765,

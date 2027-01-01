@@ -202,10 +202,15 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
         style.objectFit === 'contain'
           ? Math.min(image.width / pixels.width, image.height / pixels.height)
           : Math.max(image.width / pixels.width, image.height / pixels.height);
-      const left = image.left + (image.width - pixels.width * scale) / 2;
-      const top =
-        image.top +
-        (image.height - pixels.height * scale) * (style.objectPosition.endsWith('100%') ? 1 : 0.5);
+      // A cover portrait is positioned by the individual crown percentage.
+      // Source pixels outside the image element cannot paint onto a neighbour.
+      const [alignX, alignY] = style.objectPosition.split(/\s+/);
+      if (![alignX, alignY].every((axis) => /^-?\d+(?:\.\d+)?%$/.test(axis))) {
+        unreadablePortraits.push(name(avatar));
+        continue;
+      }
+      const left = image.left + (image.width - pixels.width * scale) * (parseFloat(alignX) / 100);
+      const top = image.top + (image.height - pixels.height * scale) * (parseFloat(alignY) / 100);
       if (stage && ringSeats !== 6 && avatar.closest('.seat-wrapper--cap')) {
         const first = pixels.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 12);
         const crown = top + Math.floor(first / (4 * pixels.width)) * scale;
@@ -225,6 +230,10 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
             const px = left + (x + 0.5) * scale;
             const py = top + (y + 0.5) * scale;
             if (
+              px >= image.left &&
+              px < image.right &&
+              py >= image.top &&
+              py < image.bottom &&
               px > plate.box.left + 0.5 &&
               px < plate.box.right - 0.5 &&
               py > plate.box.top + 0.5 &&

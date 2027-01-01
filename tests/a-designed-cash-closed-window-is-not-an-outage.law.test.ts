@@ -58,6 +58,9 @@ const ALL = [
 
 /** The rules that page on a floor that is not dealing horse-only cash. */
 const GUARDED = [
+  // Two rules with one name and the same guards since 2027-01-01
+  // (both-table-count-rules-have-the-same-guards.law.test.ts).
+  'EngineTableCountAnomaly',
   'EngineTableCountAnomaly',
   'HorseFleetCollapsed',
   'HorseFleetThroughputRelativeDrop',

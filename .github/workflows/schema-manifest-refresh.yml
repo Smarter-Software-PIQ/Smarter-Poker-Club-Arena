@@ -309,17 +309,20 @@ jobs:
           BACKLOG_ISSUE_AT: '3'
         run: |
           set -euo pipefail
-          # Assume the incident until the script returns: an unexplained change
-          # is the only thing it exits non-zero for, and under `set -e` nothing
-          # after it runs.
-          echo "verdict=changed" >> "$GITHUB_OUTPUT"
-          # Exit 1 is a changed day. Exit 2 is "could not read the database",
-          # which must never be recorded as a changed ledger.
-          node scripts/ci/anchor-ledger-days.mjs 2>&1 | tee /tmp/anchor-ledger-days.log || {
-            code=$?
-            [ "$code" -ne 1 ] || echo "incident=yes" >> "$GITHUB_OUTPUT"
-            exit "$code"
-          }
+          # Only a positive comparison failure proves drift. Keep unreadable
+          # evidence red without filing or resolving a financial incident.
+          echo "verdict=unreadable" >> "$GITHUB_OUTPUT"
+          if node scripts/ci/anchor-ledger-days.mjs 2>&1 | tee /tmp/anchor-ledger-days.log; then
+            :
+          else
+            statuses=("${PIPESTATUS[@]}")
+            code="${statuses[0]}"
+            if [ "$code" -eq 1 ]; then
+              echo "verdict=changed" >> "$GITHUB_OUTPUT"
+              echo "incident=yes" >> "$GITHUB_OUTPUT"
+            fi
+            exit 1
+          fi
 
           # The script rewrote the file in this disposable checkout. This job
           # is contents:read on purpose and cannot commit, so it counts what
@@ -398,7 +401,7 @@ jobs:
           N=$(gh issue list --repo "$REPO" --state open --limit 100 --json number,title \
                 --jq "[.[] | select(.title == \"$TITLE\")] | .[0].number // empty" 2>/dev/null)
           BODY=$(printf '%s\n' \
-            "\`scripts/ci/anchor-ledger-days.mjs\` found a mismatch. A day already carried by \`docs/attestation/chip-ledger-days.tsv\` now hashes differently in the database, and no row in \`ca_ledger_day_manifest_restatements\` explains it." \
+            "\`scripts/ci/anchor-ledger-days.mjs\` found a mismatch. A day already carried by \`docs/attestation/chip-ledger-days.tsv\` is missing or differs in hash, row count, sequence bounds or amount, and no valid transition in \`ca_ledger_day_manifest_restatements\` explains it." \
             "" \
             "That means the journal for a day already attested changed, and either it changed outside the sanctioned maintenance path or the change was never recorded. Both are incidents." \
             "" \

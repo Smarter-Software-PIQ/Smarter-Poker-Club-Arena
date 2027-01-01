@@ -141,6 +141,29 @@ describe('a checkout that did not finish is asked for again', () => {
     let found = 0;
     for (const [key, job] of Object.entries<any>(read(file).jobs)) {
       const steps = job.steps ?? [];
+      if (file === 'migration-merge-window.yml' && key === 'watch') {
+        // Run 52382154144 lost both attempts to one unfinished checkout.
+        // Prove the distinct destinations and bind every reader to the winner
+        // before comparing all remaining checkout inputs for exact equality.
+        expect(steps[0].with.path).toBe('primary');
+        expect(steps[1].with.path).toBe('fresh');
+        expect(steps[0].with['sparse-checkout'].trim().split('\n')).toEqual([
+          '/scripts/ci/*.mjs',
+          // A script here imports money-functions.json; without it the watch failed 59 times.
+          '/scripts/ci/*.json',
+          '/server/src/maintenance/maintenanceSchedulePolicy.json',
+          '/package-lock.json',
+        ]);
+        const readers = steps.filter((step: any) => step.run);
+        expect(readers.length).toBeGreaterThanOrEqual(4);
+        for (const reader of readers) {
+          expect(reader['working-directory']).toBe(
+            "${{ steps.source.outcome == 'success' && 'primary' || 'fresh' }}"
+          );
+        }
+        delete steps[0].with.path;
+        delete steps[1].with.path;
+      }
       steps.forEach((step: any, i: number) => {
         if (!isCheckout(step) || isSecondTryOf(steps[i - 1], step)) return;
         // cycle-look-back: reports only, may not hold its run open, and the next run looks again.

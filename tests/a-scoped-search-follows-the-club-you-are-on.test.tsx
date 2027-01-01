@@ -30,18 +30,20 @@
  * instance, a changed prop.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PlayerSearch } from '../src/components/admin/PlayerSearch';
 
 /** Recorded PostgREST filters and the rows each club would really return. */
 const db = vi.hoisted(() => ({
+  usernames: [] as string[],
+  clubAGate: null as Promise<void> | null,
   eqCalls: [] as Array<{ column: string; value: unknown }>,
   membersByClub: {} as Record<string, Array<{ id: string; username: string; email: string }>>,
 }));
 
 /**
- * A PostgREST-shaped stub that answers `profiles` with the members of whichever
+ * A PostgREST-shaped stub that answers `ca_listed_profiles` with the members of whichever
  * club the query scoped itself to - so "which club did this search ask for" is
  * observable both in `db.eqCalls` and in what lands on screen.
  */
@@ -53,6 +55,10 @@ vi.mock('../src/lib/supabase', () => {
     for (const method of ['select', 'limit', 'ilike', 'in', 'order', 'or', 'not', 'filter']) {
       builder[method] = vi.fn(chain);
     }
+    builder.ilike = vi.fn((column: string, pattern: string) => {
+      if (column === 'username') db.usernames.push(pattern);
+      return builder;
+    });
     builder.eq = vi.fn((column: string, value: unknown) => {
       db.eqCalls.push({ column, value });
       if (column === 'club_members.club_id') scopedClub = String(value);
@@ -60,7 +66,7 @@ vi.mock('../src/lib/supabase', () => {
     });
     builder.then = (resolve: (v: { data: unknown[]; error: null }) => unknown) => {
       const rows =
-        table === 'profiles'
+        table === 'ca_listed_profiles'
           ? (db.membersByClub[scopedClub ?? ''] ?? []).map((p) => ({
               ...p,
               avatar_url: null,
@@ -69,6 +75,9 @@ vi.mock('../src/lib/supabase', () => {
               last_active: '2026-01-02T00:00:00.000Z',
             }))
           : [];
+      if (scopedClub === 'club-a' && db.clubAGate) {
+        return db.clubAGate.then(() => resolve({ data: rows, error: null }));
+      }
       return Promise.resolve({ data: rows, error: null }).then(resolve);
     };
     return builder;
@@ -97,6 +106,8 @@ async function searchFor(user: ReturnType<typeof userEvent.setup>, term: string)
 }
 
 beforeEach(() => {
+  db.usernames.length = 0;
+  db.clubAGate = null;
   db.eqCalls.length = 0;
   // Both clubs have a member matching the same term, so one search string
   // serves both navigations and `query` never has to change.
@@ -107,6 +118,20 @@ beforeEach(() => {
 });
 
 describe('a scoped search follows the club you are on', () => {
+  it('applies a username filter even when the saved search type has been retired', async () => {
+    const key = 'ca_player_preference:guest:adminPlayerSearch.searchType:club-a';
+    localStorage.setItem(key, JSON.stringify('email'));
+    try {
+      const user = userEvent.setup();
+      render(<PlayerSearch clubId="club-a" />);
+      await searchFor(user, 'ace');
+      await screen.findByText('aces_only');
+      expect(db.usernames).toEqual(['%ace%']);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
   it('scopes the first search to the club it was mounted with', async () => {
     const user = userEvent.setup();
     render(<PlayerSearch clubId="club-a" />);
@@ -158,6 +183,26 @@ describe('a scoped search follows the club you are on', () => {
       expect(screen.queryByText('aces_only')).not.toBeInTheDocument();
     });
     expect(screen.getByText('Search For Players To Manage')).toBeInTheDocument();
+  });
+
+  it('discards a delayed response even after a newer club has shown results', async () => {
+    let release!: () => void;
+    db.clubAGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const user = userEvent.setup();
+    const { rerender } = render(<PlayerSearch clubId="club-a" />);
+    await searchFor(user, 'a');
+    await screen.findByText('Searching...');
+    rerender(<PlayerSearch clubId="club-b" />);
+    await clickSearch(user);
+    await screen.findByText('alpha_bravo');
+    await act(async () => {
+      release();
+      await db.clubAGate;
+    });
+    expect(screen.queryByText('aces_only')).toBeNull();
+    expect(screen.getByText('alpha_bravo')).toBeInTheDocument();
   });
 
   it('still refuses to search at all when no club is in the route', async () => {

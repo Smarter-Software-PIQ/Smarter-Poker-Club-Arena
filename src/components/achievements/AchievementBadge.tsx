@@ -14,7 +14,7 @@ import { titleCase } from '../../utils/titleCase';
 const DIAMOND_ICON = mediaUrl('images/diamond-icon.webp');
 
 interface AchievementBadgeProps {
-  icon: string;
+  icon: React.ReactNode;
   name: string;
   description: string;
   progress?: number; // 0-100

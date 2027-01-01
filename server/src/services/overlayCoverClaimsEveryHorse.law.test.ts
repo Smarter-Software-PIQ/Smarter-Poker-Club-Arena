@@ -9,6 +9,11 @@ import {
   overlayCashCallList,
   resetOverlayCalls,
 } from './horseOverlayCover.js';
+import {
+  horseReservePrometheusLines,
+  recordHorseRegisterEmpty,
+  resetHorseRegisterEmptyTotalsForTests,
+} from './cashRoomReserve.js';
 import { HORSE_MAX_CASH_TABLES } from './HorseGameLoad.js';
 import { OVERLAY_RESCUE_WINDOW_MS } from './horseOverlayRescue.js';
 
@@ -83,6 +88,34 @@ describe('overlay cover has first claim on every horse (owner 2026-11-13)', () =
     expect(emptyLog).toContain('underrolled');
     expect(emptyLog).toContain('reserve-held');
     expect(emptyLog).toContain('backoff-deferred');
+  });
+
+  it('escalates T-5m short MTTs/satellites and T-10m freerolls to overlayCover and exports empty-pool Prometheus counters', () => {
+    const gs = read('../GameServer.ts');
+    const prestartRamp = gs.slice(
+      gs.indexOf('const prestartUrgent ='),
+      gs.indexOf('[GameServer] Pre-start ramp:')
+    );
+    expect(prestartRamp).toContain('msUntilStart <= 5 * 60_000');
+    expect(prestartRamp).toContain('overlayCover: prestartUrgent');
+
+    const guard = read('HorseOverlayGuard.ts');
+    const freerolls = guard.slice(
+      guard.indexOf('export async function fillFreerollsOnce'),
+      guard.indexOf('export async function runOverlayGuardOnce')
+    );
+    expect(freerolls).toContain('Number(t.minutes_to_start) <= 10');
+    expect(freerolls).toContain('overlayCover: true');
+
+    const recurring = read('TournamentRecurringService.ts');
+    expect(recurring).toContain('recordHorseRegisterEmpty(dominantReason)');
+
+    resetHorseRegisterEmptyTotalsForTests();
+    recordHorseRegisterEmpty('reserve_held');
+    recordHorseRegisterEmpty('underrolled');
+    const lines = horseReservePrometheusLines();
+    expect(lines).toContain('poker_horse_register_empty_total{reason="reserve_held"} 1');
+    expect(lines).toContain('poker_horse_register_empty_total{reason="underrolled"} 1');
   });
 
   it('the rotator sends a called or over-ceiling horse through the ordinary leave door', () => {

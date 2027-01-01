@@ -25,15 +25,26 @@
  * A law counts only when it fails twice on main and does not fail on the last
  * good main in this same job: a law this job cannot run says nothing about main.
  *
- * Run:  node scripts/ci/red-main-is-paged.mjs laws     (runs tests; no token, no database)
+ * THE ANSWER IS ALWAYS IN REACH (2026-12-31). From December 27, 11:26 PM Chicago,
+ * this workflow gave no answer for more than three days and nobody was told. One
+ * run had more laws than one machine finishes in 40 minutes. Nothing moves the
+ * last good main but an answer, so the next run had more, and all of them ended
+ * at the limit: 487 in a row, the last with 2,574 laws. The laws are now split
+ * over as many machines as they need (`plan`), never more than MAX_SHARDS, and
+ * that many machines hold every law there is. A share that gave no answer makes
+ * the whole run no answer.
+ *
+ * Run:  node scripts/ci/red-main-is-paged.mjs plan     (counts the laws; runs none)
+ *       SHARD=1 SHARDS=4 VERDICT_FILE=v.json node scripts/ci/red-main-is-paged.mjs laws
+ *                                                      (runs tests; no token, no database)
  *       node scripts/ci/red-main-is-paged.mjs base     (GitHub read)
  *       DATABASE_URL=... node scripts/ci/red-main-is-paged.mjs record
  * Exit: 0 done, 1 main breaks a law (recorded), 3 COULD NOT TELL.
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { definedFunctions } from './check-new-migration-version-collisions.mjs';
 import { failingLaws, isLawTest } from './laws-on-current-main.mjs';
@@ -72,6 +83,42 @@ export function lawsAtRisk({ changed, laws, sqlOf = () => '' }) {
     })
     .map(({ path }) => path)
     .sort();
+}
+
+/**
+ * How many laws one machine is given. Measured December 31: 1,493 client laws took
+ * 25 minutes; engine laws are slower. So a share this size ends in about ten.
+ */
+export const LAWS_PER_SHARD = 260;
+/** With every law there is (3,675 on December 31) a share is still 230. */
+export const MAX_SHARDS = 16;
+
+/** How many machines a set of laws needs. One, for nearly every push. */
+export function shardsFor(count) {
+  return Math.min(MAX_SHARDS, Math.max(1, Math.ceil(count / LAWS_PER_SHARD)));
+}
+
+/** The laws of one share, 1 to `shards`. Neighbours are often alike and slow together, so they are dealt out. */
+export function shareOf(laws, shard, shards) {
+  if (!(Number.isInteger(shard) && shard >= 1 && shard <= shards))
+    throw new Error(`share ${shard} of ${shards} is not a share`);
+  return laws.filter((_, i) => i % shards === shard - 1);
+}
+
+/** One verdict from every share's. Null when a share is missing, unreadable, or about another main. */
+export function combine(texts, shards) {
+  if (!(shards >= 1) || texts.length !== shards) return null;
+  let all;
+  try {
+    all = texts.map((text) => JSON.parse(text));
+  } catch {
+    return null;
+  }
+  const seen = new Set(all.map((v) => v?.shard));
+  if (seen.size !== shards || all.some((v) => v?.shards !== shards)) return null;
+  const { main, base } = all[0];
+  if (all.some((v) => v.main !== main || v.base !== base || !Array.isArray(v.failing))) return null;
+  return { main, base, failing: all.flatMap((v) => v.failing).sort() };
 }
 
 /** Run the laws at risk on main; keep the failures that are main's own and new since `base`. */
@@ -191,7 +238,8 @@ async function base(env) {
   output({ base: SHA.test(good ?? '') ? good : (env.PUSH_BEFORE ?? '') });
 }
 
-function laws(env) {
+/** The laws at risk on this main since the last good one. Every job of a run works out the same list. */
+function atRiskNow(env) {
   const main = git('rev-parse', 'HEAD');
   const isAncestor = (sha) => {
     try {
@@ -220,10 +268,27 @@ function laws(env) {
   console.log(
     `${from.slice(0, 12)}..${main.slice(0, 12)}: ${changed.length} files, ${atRisk.length} laws at risk`
   );
+  return { main, from, atRisk };
+}
+
+function plan(env) {
+  const { atRisk } = atRiskNow(env);
+  const shards = shardsFor(atRisk.length);
+  output({
+    shards,
+    list: JSON.stringify(Array.from({ length: shards }, (_, i) => i + 1)),
+  });
+}
+
+function laws(env) {
+  const { main, from, atRisk } = atRiskNow(env);
+  const [shard, shards] = [Number(env.SHARD), Number(env.SHARDS)];
+  const mine = shareOf(atRisk, shard, shards);
+  console.log(`share ${shard} of ${shards}: ${mine.length} laws`);
   const verdict = judgeMain({
     main,
     base: from,
-    laws: atRisk,
+    laws: mine,
     runLaws: failingLaws,
     checkout: (sha) => git('checkout', '--quiet', '--force', '--detach', sha),
     existsAt: (sha, path) => git('ls-tree', '--name-only', sha, '--', path) === path,
@@ -232,14 +297,19 @@ function laws(env) {
   for (const law of verdict.cannotRunHere)
     console.log(`NOT COUNTED: ${law} fails on ${from.slice(0, 12)} in this job too`);
   for (const law of verdict.flaky) console.log(`NOT COUNTED: ${law} failed once and then passed`);
-  output({ verdict: JSON.stringify({ ...verdict, flaky: [], cannotRunHere: [] }) });
+  const { base: since, failing } = verdict;
+  writeFileSync(env.VERDICT_FILE, JSON.stringify({ main, base: since, failing, shard, shards }));
 }
 
 async function record(env) {
   const kind = env.KIND;
+  const shares =
+    kind === 'laws' && env.VERDICTS
+      ? readdirSync(env.VERDICTS).map((file) => readFileSync(join(env.VERDICTS, file), 'utf8'))
+      : [];
   const seen = seenFrom({
     kind,
-    verdict: env.VERDICT,
+    verdict: JSON.stringify(combine(shares, Number(env.SHARDS))),
     run: { id: env.RUN_ID, head: env.RUN_HEAD, conclusion: env.RUN_CONCLUSION },
   });
   if (!seen) throw new Error(`no answer about main from ${kind || 'an unnamed source'}`);
@@ -294,11 +364,11 @@ async function record(env) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const modes = { base, laws, record };
+  const modes = { base, plan, laws, record };
   Promise.resolve()
     .then(() => {
       const mode = modes[process.argv[2]];
-      if (!mode) throw new Error('usage: red-main-is-paged.mjs base | laws | record');
+      if (!mode) throw new Error('usage: red-main-is-paged.mjs base | plan | laws | record');
       return mode(process.env);
     })
     .catch((error) => {

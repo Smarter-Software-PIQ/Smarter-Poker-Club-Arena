@@ -104,7 +104,7 @@ describe('a migration merges only inside its install window', () => {
     const v = verdict('2026-11-26T04:54:00Z', [mig(ORDINARY)]);
     expect(v.state).toBe('failure');
     expect(v.description).toMatch(
-      /next 4:15 AM CST\. Open: gh workflow run migration-merge-window\.yml -f mode=keep$/
+      /^Engine DB change.* merges .*next 4:15 AM CST\. Everything else publishes now$/
     );
   });
 
@@ -274,6 +274,7 @@ describe('a migration merges only inside its install window', () => {
       '40 * * * *',
     ]);
     expect(wf.permissions).toEqual({
+      actions: 'read',
       checks: 'read',
       contents: 'read',
       'pull-requests': 'read',
@@ -516,7 +517,7 @@ describe('a missed merge window is paged (2026-11-26)', () => {
     );
     const watch = read('scripts/ci/merge-window-watch.mjs');
     expect(
-      /^(Install window open|Migrations merge|Release controls merge|Outage override)/.test(
+      /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/.test(
         DRAFT_HELD
       )
     ).toBe(false);
@@ -1284,7 +1285,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
     expect(DRAFT_HELD.length).toBeLessThanOrEqual(140);
     // The missed-window watch reads only window-dependent texts; a draft is not one of them.
     expect(read('scripts/ci/merge-window-watch.mjs')).toContain(
-      'const MIGRATION_STATUS = /^(Install window open|Migrations merge|Release controls merge|Outage override)/;'
+      'const MIGRATION_STATUS = /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/;'
     );
   });
 
@@ -1317,7 +1318,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
       expect(INACTIVE_HELD).toMatch(/push or edit the PR/);
       // It is not a text the missed-window watch samples.
       expect(
-        /^(Install window open|Migrations merge|Release controls merge|Outage override)/.test(
+        /^(Install window open|Migrations merge|Engine DB change|Release controls merge|Outage override)/.test(
           INACTIVE_HELD
         )
       ).toBe(false);

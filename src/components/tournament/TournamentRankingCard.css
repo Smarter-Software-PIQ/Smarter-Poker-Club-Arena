@@ -632,3 +632,39 @@
   padding-bottom: 2cqw;
   text-align: center;
 }
+
+.trc2__question {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #91b7da;
+  border-radius: 12px;
+  background: linear-gradient(#123e79, #061c39);
+  color: #f4f9ff;
+  font-size: clamp(16px, 4.5vw, 21px);
+  line-height: 1.2;
+  text-align: center;
+}
+.trc2__question button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #799abe;
+  background: #0a203a;
+  color: #e7f3ff;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+}
+.chip-report-host:has(> .trc2__question) {
+  max-height: calc(
+    100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom))
+  );
+}
+.chip-report-host > .trc2__question + .chip-report {
+  width: min(100%, 680px, max(260px, calc(88dvh - 74px)));
+}

@@ -56,7 +56,7 @@ describe('Needs Your Attention (5) Wave 2 systemic hardening (20261215062500)', 
 
   it('LAW 1: fn_ca_free_buy_funding_watch computes gtd set-based and staggers cron off :31', () => {
     const latest = newestMigrationMatching(
-      /(?:CREATE OR REPLACE FUNCTION public\.fn_ca_free_buy_funding_watch\(\)|'public\.fn_ca_free_buy_funding_watch\(\)'::regprocedure)/
+      /(?:CREATE OR REPLACE FUNCTION public\.fn_ca_free_buy_funding_watch\(\)|'public\.fn_ca_free_buy_funding_watch\(\)'::regprocedure)[\s\S]*gtd_t AS MATERIALIZED/
     );
     expect(latest.sql).toContain('gtd_t AS MATERIALIZED');
     expect(latest.sql).toContain('gtd_to AS (');
@@ -64,6 +64,18 @@ describe('Needs Your Attention (5) Wave 2 systemic hardening (20261215062500)', 
     expect(latest.sql).toContain('gtd_sup AS (');
     expect(latest.sql).toContain("PERFORM cron.alter_job(v_job_id, schedule := '13,43 * * * *');");
     expect(latest.sql).not.toMatch(/\bUPDATE\s+cron\.job\b/i);
+
+    const redefineRe =
+      /(?:CREATE OR REPLACE FUNCTION public\.fn_ca_free_buy_funding_watch\(\)|'public\.fn_ca_free_buy_funding_watch\(\)'::regprocedure)/;
+    const laterRedefinitions = readdirSync(MIG_DIR)
+      .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f > latest.file)
+      .sort();
+    for (const f of laterRedefinitions) {
+      const body = readFileSync(join(MIG_DIR, f), 'utf8').replace(/--[^\n]*/g, '');
+      if (!redefineRe.test(body)) continue;
+      expect(body).not.toContain('fn_ca_guarantee_funding(');
+      expect(body).not.toMatch(/ca-free-buy-funding-watch-15m[\s\S]*['"]1,31 \* \* \* \*['"]/);
+    }
   });
 
   it('LAW 2: fn_sp_original_alert_proof proves ProviderAccountWatchCoverageGap and DailyDigest.break_failed deterministically', () => {

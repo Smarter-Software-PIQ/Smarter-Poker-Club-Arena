@@ -28,6 +28,7 @@ import {
   AddOnIcon,
   InviteLinkIcon,
 } from './TableMenuIcons';
+import { TableActionIcon } from './TableActionIcon';
 import { reportError } from '../../utils/errorReporter';
 import { isSoundAllowed } from '../../utils/soundGate';
 import { STORAGE_KEYS } from '../../lib/storage';
@@ -36,6 +37,7 @@ import { invalidateOwnProfileCache } from '../../lib/ownProfile';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useVIPStatus } from '../../hooks/useVIP';
+import { useRiverMenuSwitch } from '../../hooks/useRiverMenuSwitch';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
@@ -49,15 +51,6 @@ import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 const TableStudio = lazyWithRetry(() =>
   import('./ThemeSettingsModal').then(({ ThemeSettingsModal }) => ({ default: ThemeSettingsModal }))
-);
-
-// ─── SVG Icons for Identity section ─── */
-const NameTagIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-    <rect x="2" y="4" width="16" height="12" rx="2" stroke="currentColor" strokeWidth="1.5" />
-    <line x1="5" y1="10" x2="15" y2="10" stroke="currentColor" strokeWidth="1.5" />
-    <line x1="5" y1="13" x2="11" y2="13" stroke="currentColor" strokeWidth="1" opacity="0.5" />
-  </svg>
 );
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -108,6 +101,7 @@ const SEAT_ONLY_ROWS = new Set([
 
 export interface MenuSection {
   title?: string;
+  tournamentPurchases?: boolean;
   actions: MenuAction[];
 }
 
@@ -122,6 +116,7 @@ export interface TableMenuProps {
   onClose: () => void;
   onToggle: () => void;
   sections: MenuSection[];
+  riverTableId?: string;
   seatChangeEnabled?: boolean;
   /**
    * Seat Change is off because this is a Lightning game, not because the
@@ -229,6 +224,36 @@ export function createDefaultMenuSections(
 ): MenuSection[] {
   const sections: MenuSection[] = [
     {
+      title: 'Tournament Settings',
+      tournamentPurchases: true,
+      actions: [
+        ...(state?.isTournament && handlers.onToggleAutoTournamentRebuy
+          ? [
+              {
+                id: 'auto-tournament-rebuy',
+                label: 'Auto Rebuy',
+                icon: <TableActionIcon name="auto-tournament-rebuy" />,
+                badge: state.autoTournamentRebuyBadge,
+                keepOpen: true,
+                onClick: handlers.onToggleAutoTournamentRebuy,
+              },
+            ]
+          : []),
+        ...(state?.isTournament && handlers.onToggleAutoTournamentAddOn
+          ? [
+              {
+                id: 'auto-tournament-addon',
+                label: 'Auto Add-On',
+                icon: <TableActionIcon name="auto-tournament-addon" />,
+                badge: state.autoTournamentAddOnBadge,
+                keepOpen: true,
+                onClick: handlers.onToggleAutoTournamentAddOn,
+              },
+            ]
+          : []),
+      ],
+    },
+    {
       title: 'Quick Actions',
       actions: [
         {
@@ -240,7 +265,7 @@ export function createDefaultMenuSections(
         {
           id: 'standup-bb',
           label: 'Stand Up Next Big Blind',
-          icon: <SitOutIcon />,
+          icon: <TableActionIcon name="standup-bb" />,
           badge: state?.standUpBBBadge,
           keepOpen: true,
           onClick: handlers.onStandUpBB || (() => {}),
@@ -308,36 +333,12 @@ export function createDefaultMenuSections(
                     },
                   ]),
             ]),
-        ...(state?.isTournament && handlers.onToggleAutoTournamentRebuy
-          ? [
-              {
-                id: 'auto-tournament-rebuy',
-                label: 'Auto Rebuy',
-                icon: <RebuyIcon />,
-                badge: state.autoTournamentRebuyBadge,
-                keepOpen: true,
-                onClick: handlers.onToggleAutoTournamentRebuy,
-              },
-            ]
-          : []),
-        ...(state?.isTournament && handlers.onToggleAutoTournamentAddOn
-          ? [
-              {
-                id: 'auto-tournament-addon',
-                label: 'Auto Add-On',
-                icon: <AddOnIcon />,
-                badge: state.autoTournamentAddOnBadge,
-                keepOpen: true,
-                onClick: handlers.onToggleAutoTournamentAddOn,
-              },
-            ]
-          : []),
         ...(handlers.onOpenMarketplace
           ? [
               {
                 id: 'marketplace',
                 label: 'Club Marketplace',
-                icon: <SettingsIcon />,
+                icon: <TableActionIcon name="marketplace" />,
                 onClick: handlers.onOpenMarketplace,
               },
             ]
@@ -357,7 +358,7 @@ export function createDefaultMenuSections(
               {
                 id: 'invite-online-friend',
                 label: 'Invite Online Friend',
-                icon: <InviteLinkIcon />,
+                icon: <TableActionIcon name="invite-online-friend" />,
                 onClick: handlers.onInviteOnlineFriend,
               },
             ]
@@ -372,7 +373,7 @@ export function createDefaultMenuSections(
               {
                 id: 'tournament-info',
                 label: 'Show Tournament Info',
-                icon: <SessionStatsIcon />,
+                icon: <TableActionIcon name="tournament-info" />,
                 onClick: handlers.onShowTournamentDock,
               },
             ]
@@ -425,7 +426,7 @@ export function createDefaultMenuSections(
         {
           id: 'sounds',
           label: 'Sounds',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="sounds" />,
           badge: state?.soundsBadge,
           keepOpen: true,
           onClick: handlers.onToggleSounds || (() => {}),
@@ -433,7 +434,7 @@ export function createDefaultMenuSections(
         {
           id: 'vibrations',
           label: 'Vibrations',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="vibrations" />,
           badge: state?.vibrationsBadge,
           keepOpen: true,
           onClick: handlers.onToggleVibrations || (() => {}),
@@ -447,7 +448,7 @@ export function createDefaultMenuSections(
               {
                 id: 'profit-tracking',
                 label: 'Multi Table Profit Tracking',
-                icon: <SettingsIcon />,
+                icon: <TableActionIcon name="profit-tracking" />,
                 badge: state?.profitTrackingBadge,
                 keepOpen: true,
                 onClick: handlers.onToggleProfitTracking,
@@ -470,7 +471,7 @@ export function createDefaultMenuSections(
               {
                 id: 'copy-display-info',
                 label: 'Copy Display Info',
-                icon: <SettingsIcon />,
+                icon: <TableActionIcon name="copy-display-info" />,
                 onClick: handlers.onCopyDisplayInfo,
               },
             ]
@@ -482,7 +483,7 @@ export function createDefaultMenuSections(
         {
           id: 'leave-next-hand',
           label: 'Leave Table Next Hand',
-          icon: <LeaveTableIcon />,
+          icon: <TableActionIcon name="leave-next-hand" />,
           badge: state?.leaveNextHandBadge,
           onClick: handlers.onLeaveTableNextHand || (() => {}),
           disabled: !handlers.onLeaveTableNextHand,
@@ -497,7 +498,7 @@ export function createDefaultMenuSections(
       ],
     },
   ];
-  if (state?.heroSeated !== false) return sections;
+  if (state?.heroSeated !== false) return sections.filter((section) => section.actions.length > 0);
   return sections
     .map((section) => ({
       ...section,
@@ -515,6 +516,7 @@ export function TableMenu({
   onClose,
   onToggle,
   sections: propSections,
+  riverTableId,
   seatChangeEnabled = true,
   seatChangeOffInLightning = false,
   position = 'top-right',
@@ -550,6 +552,14 @@ export function TableMenu({
   const { user } = useAuthUser();
   const { settings: playerSettings, toggleSetting: togglePlayerSetting } = useUserTableSettings(
     user?.id
+  );
+  const river = useRiverMenuSwitch(
+    isOpen,
+    user?.id,
+    playerSettings.all_in_squeeze,
+    togglePlayerSetting,
+    vip,
+    riverTableId
   );
   const arenaAvatarUrl = useHeaderDataStore((s) => s.arenaAvatarUrl);
   const resolvedArenaAvatarUrl = getAvatarWithFallback(
@@ -598,6 +608,7 @@ export function TableMenu({
 
   // Inject Identity section dynamically into the passed sections
   const sections: MenuSection[] = [
+    ...propSections.filter((section) => section.tournamentPurchases),
     {
       title: 'Identity',
       actions: [
@@ -608,7 +619,7 @@ export function TableMenu({
             <img
               src={resolvedArenaAvatarUrl}
               alt="Avatar"
-              style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'contain' }}
+              style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'contain' }}
               onError={handleAvatarImageError}
             />
           ),
@@ -619,7 +630,7 @@ export function TableMenu({
               {
                 id: 'table-studio',
                 label: 'Table Studio',
-                icon: <SettingsIcon />,
+                icon: <TableActionIcon name="table-studio" />,
                 onClick: () => setShowTableStudio(true),
               },
             ]
@@ -648,7 +659,7 @@ export function TableMenu({
         {
           id: 'display-name',
           label: 'Social Name',
-          icon: <NameTagIcon />,
+          icon: <TableActionIcon name="display-name" />,
           badge: useRealName ? 'Real Name' : 'Username',
           keepOpen: true,
           checked: useRealName,
@@ -659,21 +670,39 @@ export function TableMenu({
               {
                 id: 'table-alias',
                 label: 'Table Alias',
-                icon: <NameTagIcon />,
+                icon: <TableActionIcon name="table-alias" />,
                 onClick: onOpenIdentity,
               },
             ]
           : []),
       ] as MenuAction[],
     },
-    ...propSections,
+    ...(isOpen && user?.id
+      ? [
+          {
+            title: 'Card Reveal',
+            actions: [
+              {
+                id: 'river-squeeze',
+                label: 'River Squeeze',
+                icon: <TableActionIcon name="river-squeeze" />,
+                keepOpen: true,
+                checked: river.checked,
+                badge: river.checked ? 'On' : 'Off',
+                onClick: river.toggle,
+              },
+            ],
+          },
+        ]
+      : []),
+    ...propSections.filter((section) => !section.tournamentPurchases),
     {
       title: 'Table Controls',
       actions: [
         {
           id: 'auto-time-bank',
           label: 'Auto Time Bank',
-          icon: <SettingsIcon />,
+          icon: <TableActionIcon name="auto-time-bank" />,
           badge: playerSettings.auto_time_bank ? 'On' : 'Off',
           keepOpen: true,
           onClick: () => void togglePlayerSetting('auto_time_bank'),
@@ -683,7 +712,7 @@ export function TableMenu({
               {
                 id: 'seat-change-visibility',
                 label: 'Seat Change',
-                icon: <SettingsIcon />,
+                icon: <TableActionIcon name="seat-change-visibility" />,
                 badge: seatChangeVisible ? 'On' : 'Off',
                 keepOpen: true,
                 onClick: () => setSeatChangeVisible(!seatChangeVisible),
@@ -694,7 +723,7 @@ export function TableMenu({
                 {
                   id: 'seat-change-visibility',
                   label: 'Seat Change',
-                  icon: <SettingsIcon />,
+                  icon: <TableActionIcon name="seat-change-visibility" />,
                   badge: 'Off In Lightning',
                   disabled: true,
                   onClick: () => {},
@@ -821,6 +850,7 @@ export function TableMenu({
               aria-label={tableName || 'Table Menu'}
             >
               <div className="table-menu__utility">
+                <strong>Table Menu</strong>
                 <button type="button" className="table-menu__close" onClick={onClose}>
                   Close
                 </button>
@@ -869,6 +899,12 @@ export function TableMenu({
                     {section.title && (
                       <span className="table-menu__section-title">{section.title}</span>
                     )}
+                    {section.tournamentPurchases && (
+                      <p className="table-menu__purchase-note">
+                        When Enabled, Each Eligible Purchase Is Deducted From Your Balance
+                        Automatically.
+                      </p>
+                    )}
                     {section.actions.map((action, i) => {
                       /* `sections.indexOf(section)` (object identity, O(n^2))
                          replaced with the index the map already hands us. Two
@@ -884,6 +920,7 @@ export function TableMenu({
                       return (
                         <button
                           key={action.id}
+                          data-table-command={action.id}
                           role={isToggleItem ? 'menuitemcheckbox' : 'menuitem'}
                           aria-checked={
                             isToggleItem ? (action.checked ?? action.badge === 'On') : undefined
@@ -893,7 +930,9 @@ export function TableMenu({
                           disabled={action.disabled}
                           style={{ '--stagger-idx': actionIndex } as React.CSSProperties}
                         >
-                          <span className="table-menu__action-icon">{action.icon}</span>
+                          <span aria-hidden="true" className="table-menu__action-icon">
+                            {action.icon}
+                          </span>
                           <span className="table-menu__action-label">{action.label}</span>
                           {action.badge != null && (
                             <span className="table-menu__action-badge">{action.badge}</span>
@@ -942,8 +981,6 @@ export function TableMenu({
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
           currentAvatarUrl={arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
-          isVip={vip.isMember}
-          vipUnknown={!vip.known}
         />
       )}
     </div>

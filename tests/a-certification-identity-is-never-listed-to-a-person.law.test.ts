@@ -56,12 +56,12 @@ describe('A certification identity is never listed to a person', () => {
 
   it('patches every roster reader against its recorded preimage', () => {
     expect(sql).toContain("pg_get_functiondef('public.ca_club_roster_rows(uuid)'::regprocedure)");
-    expect(sql).toContain("pg_get_functiondef('public.ca_club_members_summary(uuid)'::regprocedure)");
+    expect(sql).toContain(
+      "pg_get_functiondef('public.ca_club_members_summary(uuid)'::regprocedure)"
+    );
     expect(sql).toMatch(/md5\(original\) <> '43ad1d54271354bf6d47378d1fe8b139'/);
     expect(sql).toMatch(/md5\(original\) <> '778c38861d39d8847e2f7697a0f1d216'/);
-    expect(sql).toContain(
-      `AND (v_sees_certification OR NOT public.${PREDICATE}(cm.user_id))`
-    );
+    expect(sql).toContain(`AND (v_sees_certification OR NOT public.${PREDICATE}(cm.user_id))`);
     expect(sql).toContain(`FUNCTION public.ca_club_live_seats(p_club_id uuid)`);
     expect(sql).toContain(`AND (v_sees_certification OR NOT public.${PREDICATE}(l.uid))`);
   });
@@ -98,5 +98,30 @@ describe('A certification identity is never listed to a person', () => {
         ).toBe(true);
       }
     }
+  });
+
+  // 2026-12-30: fn_ca_listed_player joined these readers and hid a certification
+  // account from itself, so the private-data boundary check stopped half way.
+  it('the shared listing rule keeps the certification viewer, in its newest definition', () => {
+    const defines =
+      /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+smarter_private\.fn_ca_listed_player\s*\([\s\S]*?\$\$([\s\S]*?)\$\$/i;
+    const newest = readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith('.sql') && f.slice(0, 14) > '20261230')
+      .sort()
+      .reverse()
+      .map((f) => defines.exec(readFileSync(join(MIGRATIONS, f), 'utf8'))?.[1])
+      .find(Boolean)!
+      .replace(/--.*$/gm, '')
+      .replace(/\s+/g, ' ');
+    expect(newest).toContain(
+      `OR (auth.uid() IS NOT NULL AND public.${PREDICATE}(auth.uid()) AND public.${PREDICATE}(p.id))`
+    );
+    const workflow = readFileSync(
+      join(__dirname, '..', '.github', 'workflows', 'migration-pg17-proofs.yml'),
+      'utf8'
+    );
+    expect(workflow).toContain(
+      'run: python3 -B scripts/ci/test-a-certification-viewer-sees-certification-accounts.py'
+    );
   });
 });

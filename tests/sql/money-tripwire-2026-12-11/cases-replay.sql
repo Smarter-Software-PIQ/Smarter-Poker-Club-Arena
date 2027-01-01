@@ -32,8 +32,13 @@ BEGIN
   RETURN r;
 END $$;
 INSERT INTO public.profiles (id, role) VALUES (t.u('replay-owner'), 'god'), (t.u('replay-player'), 'player');
+-- Anchor all relative day offsets to a single hour captured once at script start so
+-- crossing a top-of-hour (:00) boundary during the slow-disk pg_sleep cannot shift
+-- t.h(6)/t.h(7) by an hour between seeding chip_ledger and running EVIDENCE checks.
+CREATE TABLE t.clock (base_hour timestamptz NOT NULL);
+INSERT INTO t.clock VALUES (date_trunc('hour', now()));
 CREATE FUNCTION t.h(p_days integer) RETURNS timestamptz LANGUAGE sql STABLE AS
-  $$ SELECT date_trunc('hour', now()) - make_interval(days => p_days) $$;
+  $$ SELECT base_hour - make_interval(days => p_days) FROM t.clock LIMIT 1 $$;
 
 -- A moment the alarm tripped, as the live run records it.
 CREATE FUNCTION t.tripped(p_at timestamptz, p_peak numeric) RETURNS void LANGUAGE sql AS $$

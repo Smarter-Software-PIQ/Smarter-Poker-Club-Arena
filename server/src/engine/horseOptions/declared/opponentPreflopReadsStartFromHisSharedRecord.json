@@ -1,0 +1,70 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "opponentPreflopReadsStartFromHisSharedRecord",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-29 shared memory Hand-1 preflop consumer. Default off (read === true). Added to OPPONENT_RECORD_CONSUMERS so the engine attaches {opponentRecord} from Hand #1 when active. Bridges the three remaining unbridged preflop sample floors in HorseMind — foldTo3BetOf (8 per-Horse f3bOpps), OMAHA_MANIAC_RERAISE_MIN_OPPS (12 decayed 3-bet opps in bandFor under omahaManiacReRaiseWidthMeasured), and bandFor thin-view VPIP/PFR range bound adjustment (under 8 own hands, standing down when holdemThinViewBandReadsThePlatformRecord owns the Hold'em spot) — using the three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf, drift-capped at SHARED_RECORD_DRIFT = 32). On Hand #1 against a known opponent whose shared record clears the opportunity minimum, his fold-to-3-bet, re-raise width, and VPIP/PFR band adjustments engage immediately; an unread stranger with no shared record stays neutral. No card of another player, no identity, no random draw. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "opponent_preflop_reads_shared_record_seen",
+        "consumer": "HorseMind.bandFor / HorseMind.foldTo3BetOf (opponentPreflopReadsStartFromHisSharedRecord)",
+        "note": "default-off: the option acted on a preflop read (foldTo3BetOf, Omaha maniac re-raise width, or bandFor thin-view VPIP/PFR) from the three-level shared-record posterior where the raw session/short-memory floor withheld it; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "costLaw": "engine/opponentPreflopReadsStartFromHisSharedRecordIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament", "nlh_cash"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "mtt6_opponent_preflop_reads_start_from_his_shared_record_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "opponentPreflopReadsStartFromHisSharedRecord": true
+      },
+      "b": {}
+    }
+  ],
+  "handReceipts": {
+    "ruleReceipts": ["opponent_preflop_reads_shared_record_decided"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOpponentPreflopSharedReads.ts": "shared-record preflop bridges (sharedFoldTo3BetRead, sharedOmahaManiacReRaiseWidth, sharedThinViewBandDelta) consumed by HorseMind.foldTo3BetOf and HorseMind.bandFor under opponentPreflopReadsStartFromHisSharedRecord"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "migration": "20261231092305_a_free_buy_cutoff_debits_the_union_wallet_after_its_grants.sql",
+  "why": "The daily Free Buys are paid from Midway promo money (owner).",
+  "standaloneGets": "It can run any freeroll of its own, funded by its own club.",
+  "asks": {
+    "fn_ca_fund_free_buy_at_cutoff_locked: id: Midway Union": 3
+  }
+}

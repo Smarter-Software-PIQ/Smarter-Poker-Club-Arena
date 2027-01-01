@@ -27,12 +27,13 @@ import {
   UNMEASURED_FILE_MS,
 } from '../server/src/testing/measuredShards';
 import { timingLawFiles } from '../server/src/testing/timingLaws';
+import { allShards } from './helpers/ciShards';
 
 type Step = { name?: string; if?: string; run?: string; uses?: string; env?: object };
 const { jobs } = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
 const engine = jobs.server_shards;
 const money = jobs.accounting_postgres;
-const COUNT: number = engine.strategy.matrix.shard.length;
+const COUNT: number = allShards(engine.strategy.matrix.shard).length;
 const oneTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 const text = readFileSync('server/src/testing/measuredTestDurations.json', 'utf8');
@@ -62,14 +63,15 @@ const weight = (file: string) => (durations[file] ?? UNMEASURED_FILE_MS) + PER_F
 
 describe('the server test files', () => {
   it('the workflow runs every shard it counts, and says the same count everywhere', () => {
-    expect(engine.strategy.matrix.shard).toEqual(oneTo(COUNT));
+    expect(allShards(engine.strategy.matrix.shard)).toEqual(oneTo(COUNT));
     expect(engine.strategy['max-parallel']).toBe(COUNT);
     expect(engine.strategy['fail-fast']).toBe(false);
-    expect(engine.name).toBe(`Server Engine shard \${{ matrix.shard }}/${COUNT}`);
+    expect(engine.name).toBe(`Server Engine shard \${{ matrix.shard }}/\${{ strategy.job-total }}`);
     const { run } = engine.steps.find((s: Step) => s.name === 'Full server test suite');
-    const counts = [...run.matchAll(/--shard="\$SERVER_TEST_SHARD\/(\d+)"/g)].map((m) => +m[1]);
-    // Once for the timing laws alone, once for everything else.
-    expect(counts).toEqual([COUNT, COUNT]);
+    // Once for the timing laws alone, once for everything else, by the machines that started.
+    expect(run.match(/--shard="\S+"/g)).toEqual(
+      Array(2).fill('--shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS"')
+    );
     const admitted = new RegExp(/=~ (\S+) \]\]/.exec(run)![1]);
     for (const n of oneTo(COUNT)) expect(admitted.test(String(n)), String(n)).toBe(true);
     for (const n of [0, COUNT + 1, '', 'x', '1 2']) expect(admitted.test(String(n))).toBe(false);
@@ -117,7 +119,7 @@ describe('the money suites', () => {
     [...String(step.if ?? '').matchAll(/matrix\.shard == (\d+)/g)].map((m) => Number(m[1]));
 
   it('every step that names a shard names one that runs, and every shard has suites', () => {
-    const shards: number[] = money.strategy.matrix.shard;
+    const shards = allShards(money.strategy.matrix.shard);
     expect(shards).toEqual(oneTo(shards.length));
     expect(money.name).toBe(
       `Accounting transactions (PostgreSQL 17) shard \${{ matrix.shard }}/${shards.length}`

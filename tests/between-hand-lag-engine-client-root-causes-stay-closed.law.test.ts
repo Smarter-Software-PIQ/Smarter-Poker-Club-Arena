@@ -104,7 +104,11 @@ describe('between-hand lag engine and client root causes stay closed', () => {
     expect(hud).toContain('feed.onStandingsChanged()');
 
     const reader = read('src/services/readTournamentStandings.ts');
-    expect(reader).toContain(".from('tournament_players_public')\n      .select(projection)");
-    expect(reader).toContain(".select('id', { count: 'exact', head: true })");
+    expect(reader).toContain(
+      ".from('tournament_players_public')\n      .select(namedField ? `${projection}, listed:ca_listed_profiles!user_id(id)` : projection)"
+    );
+    expect(reader.replace(/\s+/g, ' ')).toContain(
+      ".select( projection.includes('listed:ca_listed_profiles!user_id!inner()') ? 'id, listed:ca_listed_profiles!user_id!inner()' : 'id', { count: 'exact', head: true } )"
+    );
   });
 });

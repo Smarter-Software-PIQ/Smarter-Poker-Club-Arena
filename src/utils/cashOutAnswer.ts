@@ -30,13 +30,30 @@ export function cashOutAnswer(
   const chips = formatWalletChips;
   const lines: string[] = [];
   const limit = timeline.promoOnlyRemainingCap ?? null;
-  const most = limit === null ? summary.cashable : Math.min(summary.cashable, limit);
+  const daily = timeline.maxDailyCashout;
+  const dailyLeft =
+    daily && daily > 0 ? Math.max(0, chipCents(daily - timeline.used24h)) : Infinity;
+  const perRequest = timeline.maxCashoutPerRequest || Infinity;
+  const most = Math.min(summary.cashable, limit ?? Infinity, dailyLeft, perRequest);
+  const cooling =
+    timeline.cooldownNextEligibleAt && Date.parse(timeline.cooldownNextEligibleAt) > at;
+  if (cooling)
+    lines.push(
+      'Next Request After ' +
+        new Date(timeline.cooldownNextEligibleAt!).toLocaleString('en-US', {
+          timeZone: 'America/Chicago',
+        }) +
+        ' Chicago Time.'
+    );
+  if (dailyLeft < summary.cashable)
+    lines.push(chips(dailyLeft) + ' Left Under The Rolling 24 Hour Limit.');
+  if (perRequest < summary.cashable) lines.push(chips(perRequest) + ' Maximum Per Request.');
   const opens = timeline.accountAgeEligibleAt ? Date.parse(timeline.accountAgeEligibleAt) : NaN;
   const young = Number.isFinite(opens) && opens > at;
   const small = most < timeline.minCashout;
   const needs = chipCents(timeline.minCashout - most);
   const owes = promoFeesFirstLine(timeline);
-  const now = owes || young || small || timeline.hasPendingRequest ? 0 : most;
+  const now = cooling || owes || young || small || timeline.hasPendingRequest ? 0 : most;
   if (owes) lines.push(owes);
 
   if (timeline.hasPendingRequest) {
@@ -54,7 +71,7 @@ export function cashOutAnswer(
           ? `Your First Cashout Opens ${day(timeline.accountAgeEligibleAt!)}.`
           : `${chips(most)} Chips Are Ready. Your First Cashout Opens ${day(timeline.accountAgeEligibleAt!)}.`
       );
-    if (small)
+    if (small && dailyLeft >= timeline.minCashout && perRequest >= timeline.minCashout)
       lines.push(
         `Your Club's Smallest Cashout Is ${chips(timeline.minCashout)}, So You Need ${chips(needs)} More.`
       );

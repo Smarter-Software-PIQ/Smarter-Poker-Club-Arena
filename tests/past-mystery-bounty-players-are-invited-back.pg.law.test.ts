@@ -439,7 +439,7 @@ it('each is scheduled once a day in both hours that can be its own, and no brows
       `select jobname||'|'||schedule from cron.job where jobname<>'mystery-bounty-invite-5pm' order by 1`
     ).split('\n')
   ).toEqual([
-    'mystery-bounty-first-timer-noon|4 17,18 * * *',
+    'mystery-bounty-first-timer-noon|3 17,18 * * *',
     'mystery-bounty-invite-330pm|31 20,21 * * *',
   ]);
   for (const fn of [

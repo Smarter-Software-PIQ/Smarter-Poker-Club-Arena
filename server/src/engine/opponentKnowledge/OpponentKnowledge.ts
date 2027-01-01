@@ -90,6 +90,15 @@ export const OPPONENT_KNOWLEDGE_STATS: Readonly<Record<string, OpponentKnowledge
         ),
         stat('holdem.cash.raiseVsSmallBet', 16, 128, 128, 'n 1,058; k2 set'),
         stat('holdem.cash.betWhenCheckedTo', 8, 512, 512, 'n 5,738; session SD 1.2 (k2 capped)'),
+        stat('holdem.cash.bigBetShare', 16, 128, 128, 'postflop wager >= 65% pot share; k2 set'),
+        stat(
+          'holdem.cash.foldToBigBet',
+          24,
+          256,
+          256,
+          'postflop fold facing big first wager; k2 set'
+        ),
+        stat('holdem.cash.checkRaiseRate', 16, 128, 128, 'postflop check-raise frequency; k2 set'),
         stat('holdem.tournament.vpip', 8, 9, 9, 'n 30,356; session SD 14.5 (stack depth)'),
         stat('holdem.tournament.preflopRaise', 16, 32, 32, 'n 30,356; session SD 5.5'),
         stat('holdem.tournament.threeBet', 16, 42, 42, 'n 13,554; session SD 3.7'),
@@ -101,6 +110,27 @@ export const OPPONENT_KNOWLEDGE_STATS: Readonly<Record<string, OpponentKnowledge
           512,
           512,
           'n 5,627; no session drift found (k2 capped)'
+        ),
+        stat(
+          'holdem.tournament.bigBetShare',
+          16,
+          96,
+          96,
+          'tournament postflop wager >= 65% pot share; k2 set'
+        ),
+        stat(
+          'holdem.tournament.foldToBigBet',
+          32,
+          96,
+          96,
+          'tournament postflop fold facing big first wager; k2 set'
+        ),
+        stat(
+          'holdem.tournament.checkRaiseRate',
+          16,
+          96,
+          96,
+          'tournament postflop check-raise frequency; k2 set'
         ),
         stat('omaha.cash.vpip', 8, 36, 36, 'n 18,335; session SD 7.5'),
         stat('omaha.cash.preflopRaise', 8, 40, 40, 'n 18,335; k set (fit 1); session SD 7.2'),
@@ -114,6 +144,90 @@ export const OPPONENT_KNOWLEDGE_STATS: Readonly<Record<string, OpponentKnowledge
         stat('omaha.cash.foldToBet', 16, 512, 512, 'n 11,114; session SD 2.2 (k2 capped)'),
         stat('omaha.cash.raiseVsSmallBet', 16, 54, 54, 'n 3,766; session SD 5.1'),
         stat('omaha.cash.betWhenCheckedTo', 8, 108, 108, 'n 19,543; session SD 4.4'),
+        stat(
+          'omaha.cash.bigBetShare',
+          12,
+          96,
+          96,
+          'Omaha cash postflop wager >= 65% pot share; k2 set'
+        ),
+        stat(
+          'omaha.cash.foldToBigBet',
+          16,
+          256,
+          256,
+          'Omaha cash postflop fold facing big first wager; k2 set'
+        ),
+        stat(
+          'omaha.cash.checkRaiseRate',
+          16,
+          96,
+          96,
+          'Omaha cash postflop check-raise frequency; k2 set'
+        ),
+        stat(
+          'omaha.tournament.vpip',
+          8,
+          16,
+          16,
+          'Omaha tournament preflop voluntary pot entry; session stack-depth drift'
+        ),
+        stat(
+          'omaha.tournament.preflopRaise',
+          12,
+          32,
+          32,
+          'Omaha tournament preflop raise frequency; k2 set'
+        ),
+        stat(
+          'omaha.tournament.threeBet',
+          8,
+          36,
+          36,
+          'Omaha tournament preflop 3-bet frequency; k2 set'
+        ),
+        stat(
+          'omaha.tournament.foldToBet',
+          24,
+          96,
+          96,
+          'Omaha tournament postflop fold to first wager; k2 set'
+        ),
+        stat(
+          'omaha.tournament.raiseVsSmallBet',
+          16,
+          96,
+          96,
+          'Omaha tournament postflop raise vs small first wager; k2 set'
+        ),
+        stat(
+          'omaha.tournament.betWhenCheckedTo',
+          8,
+          128,
+          128,
+          'Omaha tournament postflop first wager on unbet street; k2 set'
+        ),
+        stat(
+          'omaha.tournament.bigBetShare',
+          16,
+          96,
+          96,
+          'Omaha tournament postflop wager >= 65% pot share; k2 set'
+        ),
+        stat(
+          'omaha.tournament.foldToBigBet',
+          24,
+          128,
+          128,
+          'Omaha tournament postflop fold facing big first wager; k2 set'
+        ),
+        stat(
+          'omaha.tournament.checkRaiseRate',
+          16,
+          96,
+          96,
+          'Omaha tournament postflop check-raise frequency; k2 set'
+        ),
       ].map((s) => [s.id, s])
     )
   );
@@ -252,7 +366,48 @@ export const OPPONENT_KNOWLEDGE_THIN_ACCESSORS: Readonly<Record<string, readonly
     ]),
     raiseVsSmallBet: Object.freeze(['omahaFoldToRaisePriceOf', 'streetBullyRead', 'isLagBully']),
     betWhenCheckedTo: Object.freeze(['streetBullyRead', 'isLagBully', 'fastCalldownRead']),
+    bigBetShare: Object.freeze(['streetBullyRead', 'shownRiverReadOf', 'riverBetFoldRecordOf']),
+    foldToBigBet: Object.freeze([
+      'foldVsAggressionRate',
+      'riverFoldRate',
+      'foldToBetCountersOf',
+      'riverBetFoldRecordOf',
+      'postflopFoldShift',
+    ]),
+    checkRaiseRate: Object.freeze(['omahaFoldToRaisePriceOf', 'streetBullyRead', 'isLagBully']),
   });
+
+/**
+ * Default people-anchored baseline priors for the postflop bet-size polarity and check-raise statistics when a caller
+ * omits an explicit `prior` (resolving `tier: 'prior'` at `n === 0` without touching any pre-existing statistic id).
+ */
+export const OPPONENT_KNOWLEDGE_PEOPLE_PRIORS: Readonly<Record<string, number>> = Object.freeze({
+  'holdem.cash.bigBetShare': 0.42,
+  'holdem.cash.foldToBigBet': 0.49,
+  'holdem.cash.checkRaiseRate': 0.08,
+  'holdem.tournament.bigBetShare': 0.36,
+  'holdem.tournament.foldToBigBet': 0.52,
+  'holdem.tournament.checkRaiseRate': 0.07,
+  'omaha.cash.bigBetShare': 0.48,
+  'omaha.cash.foldToBigBet': 0.46,
+  'omaha.cash.checkRaiseRate': 0.09,
+  'omaha.tournament.vpip': 0.52,
+  'omaha.tournament.preflopRaise': 0.22,
+  'omaha.tournament.threeBet': 0.08,
+  'omaha.tournament.foldToBet': 0.45,
+  'omaha.tournament.raiseVsSmallBet': 0.11,
+  'omaha.tournament.betWhenCheckedTo': 0.34,
+  'omaha.tournament.bigBetShare': 0.44,
+  'omaha.tournament.foldToBigBet': 0.48,
+  'omaha.tournament.checkRaiseRate': 0.08,
+});
+
+/** Default people-anchored prior for a polarity or check-raise statistic id, or null when explicit prior is required. */
+export function opponentKnowledgePeoplePrior(statId: string): number | null {
+  return typeof statId === 'string' && Object.hasOwn(OPPONENT_KNOWLEDGE_PEOPLE_PRIORS, statId)
+    ? OPPONENT_KNOWLEDGE_PEOPLE_PRIORS[statId]
+    : null;
+}
 
 /** The statistic kind of a declared id (`holdem.cash.foldToBet` -> `foldToBet`), or null. */
 export function opponentKnowledgeKind(statId: string): string | null {

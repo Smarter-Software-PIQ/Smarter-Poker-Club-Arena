@@ -1,4 +1,5 @@
 import type { Page, Request, Response } from '@playwright/test';
+import { withCauses } from './temporaryCustomizationAccount';
 
 const OBSERVATION_TIMEOUT_MS = 1_000;
 type AttachObservation = (observation: object) => Promise<void>;
@@ -144,9 +145,13 @@ export async function finalizeMissionCleanupWithEvidence(
     observationTimeoutMs: OBSERVATION_TIMEOUT_MS,
   });
   if (cleanupError !== undefined) {
+    const causes = journeyError === undefined ? [cleanupError] : [journeyError, cleanupError];
     throw new AggregateError(
-      journeyError === undefined ? [cleanupError] : [journeyError, cleanupError],
-      'Daily Missions cleanup failed; the original journey failure is retained.',
+      causes,
+      withCauses(
+        'Daily Missions cleanup failed; the original journey failure is retained.',
+        causes
+      ),
       { cause: journeyError }
     );
   }

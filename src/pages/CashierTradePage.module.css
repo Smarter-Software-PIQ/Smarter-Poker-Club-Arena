@@ -1241,7 +1241,7 @@ arrow says the direction in force. */
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }
 
@@ -2674,6 +2674,11 @@ arrow says the direction in force. */
   padding: 0;
   background: transparent;
 }
+.page.simple[data-player-cards],
+.page.simple[data-player-cards] .console > :global(.cashier-workspace__content) {
+  background: #030912;
+  box-shadow: none;
+}
 .page:global(.arena-trade) .console > :global(.cashier-workspace__content) {
   width: 100%;
   padding-inline: 0;
@@ -3235,7 +3240,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
 }
 
 .actionForm .repeatNotice {
-  color: #ffdf99;
+  color: #86daff;
   padding: 12px 4px;
   overflow-wrap: anywhere;
   font-size: 14px;
@@ -3522,7 +3527,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   background: var(--arena-panel);
 }
 .page.simple .navGroup .walletKeys {
-  order: -6;
+  order: -8;
 }
 .page.simple .navGroup .transferKeys {
   order: -4;
@@ -3567,7 +3572,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
 .page.simple .navGroup .transferKeys > button {
   font-size: clamp(13px, 3.8vw, 16px);
 }
-.page.simple .navGroup .transferKeys > button[aria-label='History'] {
+.page.simple .navGroup .transferKeys > button[aria-label='Transaction History'] {
   flex-grow: 1.55;
 }
 .page.simple .navGroup .walletKeys > button {
@@ -3589,7 +3594,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   font-size: clamp(11px, 3.2vw, 15px);
 }
 .page.simple .walletKeys button strong {
-  color: #ffe57a;
+  color: #86daff;
   overflow-wrap: anywhere;
 }
 .page.simple .walletKeys .ticketKey :is(.ticketKeyLabel, .ticketKeyCount) {
@@ -3618,7 +3623,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   font: 700 13px/1.2 var(--transfer-font);
 }
 .page.simple .glass > .recoveryAlert :is(svg, strong) {
-  color: #ffe57a;
+  color: #86daff;
   font: 800 16px/1.1 var(--transfer-font);
   text-transform: none;
   letter-spacing: 0;
@@ -3932,4 +3937,576 @@ summary.ticketGroupTitle::-webkit-details-marker {
   color: #ffe4e6;
   background: rgba(159, 18, 57, 0.42);
   border-color: rgba(251, 113, 133, 0.72);
+}
+
+.page.simple .glass > .hero {
+  order: -7;
+}
+
+.page.simple[data-player-cards] {
+  & .transferMast h1,
+  & .glass .sectionTitle {
+    font-family: var(--player-display);
+    font-weight: 800;
+    font-style: normal;
+  }
+  & .transferMast h1 {
+    font-size: clamp(21px, 5vw, 34px);
+  }
+  & .glass :is(.workspaceKey, .tab, .filtersKey, .groupToggle, .walletSortBtn, .filterRow select) {
+    background: var(--player-glass);
+    box-shadow: inset 0 2px 5px #549cff44;
+  }
+  &
+    .glass
+    :is(
+      .tabActive,
+      .walletSortActive,
+      .groupToggle:has(input:checked),
+      .workspaceKey[aria-pressed='true']
+    ) {
+    background: var(--player-key);
+    border-image-source: var(--arena-active);
+  }
+  & .glass .transferRow[data-player-card] {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: auto auto auto auto auto;
+    border: 3px solid transparent;
+    border-radius: var(--player-card-radius);
+    background:
+      var(--player-glass) padding-box,
+      var(--player-steel) border-box;
+    outline: none;
+    padding: 6px 7px 2px;
+    height: auto;
+    gap: 2px 0;
+    margin-bottom: 8px;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 12px auto 12px 0;
+      width: 3px;
+      background: var(--player-level);
+      box-shadow: 0 0 7px var(--player-level);
+    }
+    &.rowSelected {
+      background: var(--player-selected);
+      box-shadow: inset 0 0 14px #1479ff;
+    }
+    & .recipientPicker {
+      grid-area: 5/1/6/3;
+      min-height: 44px;
+      justify-self: center;
+    }
+    & .rowInfo {
+      grid-area: 1/1/2/-1;
+      grid-template-columns: var(--portrait-size) minmax(0, 1fr);
+      gap: 0 14px;
+      padding: 1px var(--watch-space, 0px) 4px 6px;
+      white-space: normal;
+      overflow: visible;
+    }
+    & .rowInfo > img.avatar {
+      object-fit: contain;
+      object-position: center bottom;
+      grid-row: 1 / span 5;
+      width: var(--portrait-size);
+      height: var(--portrait-size);
+      clip-path: none;
+      border-radius: var(--player-round);
+      box-shadow: var(--player-ring);
+    }
+    & .rowInfo .rowName {
+      font: var(--player-name);
+      &[data-long-name='true'] {
+        font-size: clamp(16px, 4.25vw, 23px);
+      }
+      white-space: normal;
+      overflow-wrap: anywhere;
+      overflow: visible;
+      letter-spacing: -0.025em;
+    }
+    & .rowInfo .simpleId {
+      font-size: clamp(12px, 3.2vw, 14px);
+      color: #dcecff;
+    }
+    /* Keep both actions inside the identity row, above the game details. */
+    &:has(:global(.player-message)):has(:global(.player-watch)) {
+      & .rowInfo {
+        min-height: 102px;
+      }
+      & :global(button.player-message) {
+        top: 6px;
+      }
+      & :global(button.member-seated.member-seated--table) > :global(.player-watch) {
+        top: 56px;
+      }
+    }
+    /* Where an online member is takes the table strip's own row. */
+    & :global(.member-location) {
+      grid-area: 2/1/3/-1;
+    }
+    /* Tags and a multi-table roll-up stack above the strip in that same
+       row; the strip inside keeps its own dress. */
+    & :global(.member-live-stack) {
+      grid-area: 2/1/3/-1;
+      display: grid;
+      min-width: 0;
+    }
+    & :global(.member-seated--table) {
+      grid-area: 2/1/3/-1;
+      /* Press filters on the strip re-anchor the absolute Watch label to
+         the strip, sending pointer-up to the recipient row instead. */
+      &:enabled:active {
+        filter: none;
+        transform: none;
+      }
+      &:enabled:active > :global(.player-watch) {
+        filter: brightness(0.87);
+      }
+    }
+    & .rosterWallet .rosterBalanceLine {
+      grid-template-columns: minmax(0, 1fr);
+      text-align: center;
+      min-width: 0;
+    }
+    & .rosterBalanceLine .rowSub {
+      display: block;
+      color: #e4efff;
+      font-size: clamp(12px, 3.3vw, 14px);
+      align-self: end;
+      text-align: center;
+    }
+    & .rosterBalanceLine .rowBalance {
+      font: 800 clamp(16px, 4vw, 19px)/1.2 var(--player-body);
+      text-align: center;
+      letter-spacing: 0;
+    }
+    & .rosterWallet,
+    & .rosterWallet[data-wide='true'] {
+      display: contents;
+    }
+    & .rosterBalanceLine {
+      grid-area: 3/1/4/-1;
+    }
+    & .rosterBalanceLine[data-agent-wallet] {
+      grid-area: 5/3/6/11;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    & .rosterWallet[data-results='true'] .rosterBalanceLine:not([data-agent-wallet]) {
+      grid-column: span 3;
+      grid-row: 3 / span 2;
+      display: grid;
+      grid-template-rows: subgrid;
+      background: var(--arena-panel);
+      border-block: 1px solid #476079;
+      padding-block: 3px;
+      border-left: 1px solid #24415e;
+      padding-inline: 2px;
+    }
+    & .rowBalance[data-sign='1'] {
+      color: #35d95a;
+    }
+    & .rowBalance[data-sign='-1'] {
+      color: #ff5b6e;
+    }
+    & [data-recipient-tickets] {
+      grid-area: 5/11/6/-1;
+      min-width: 44px;
+      justify-self: end;
+      min-height: 44px;
+    }
+  }
+  & .glass .walletKeys button strong,
+  & .glass .tabBadge {
+    color: #99e7ff;
+  }
+
+  & .glass .transfers {
+    padding: 0;
+    border: none;
+    outline: none;
+    background: none;
+    box-shadow: none;
+    &:focus-visible {
+      outline: 2px solid #86daff;
+    }
+  }
+  /* The live keys read as they do on Player Management: the console's
+     lit-word dress (capitals, tracking, glow) is for its own controls. */
+  & :global(.members-live-keys) > button {
+    letter-spacing: 0;
+    text-transform: none;
+    text-shadow: none;
+  }
+  & .navGroup :global(.arena-switch) > button {
+    background: var(--player-glass);
+  }
+  & .navGroup :global(.arena-switch) > :is([aria-pressed='true'], [aria-expanded='true']),
+  & .dock .actionBar .actionsLauncher:not(:disabled) {
+    background: var(--player-key);
+  }
+}
+.page.simple[data-player-cards] {
+  & .glass .transferRow[data-player-card] .batchPicker {
+    appearance: none;
+    width: 25px;
+    height: 25px;
+    display: grid;
+    place-items: center;
+    background: var(--player-glass);
+    border-radius: var(--player-round);
+    border: 2px solid #b8cee6;
+    box-shadow: var(--player-bevel);
+    &:checked {
+      background: var(--player-key);
+    }
+    &:checked::after {
+      content: '';
+      width: 11px;
+      height: 6px;
+      transform: translateY(-1px) rotate(-45deg);
+      border-left: 3px solid white;
+      border-bottom: 3px solid white;
+    }
+    &:disabled {
+      opacity: 0.5;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 2px;
+    }
+  }
+  & .glass .transferRow[data-player-card] .recipientPicker {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+  }
+  & .navGroup :global(.arena-switch) > button,
+  & .glass .transfers :is(.filtersKey, .roleFilter select, .groupToggle),
+  & .dock .actionBar .actionsLauncher:not(:disabled) {
+    box-shadow: var(--player-bevel);
+    --sd-body-outline: 1px solid #7792af;
+    --sd-body-offset: -1px;
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+  }
+  & .transferMast {
+    border-radius: var(--player-mast-radius);
+    box-shadow: var(--player-bevel);
+    padding: 2px 0;
+  }
+  & .transferMast :global(.arena-workspace-mast) {
+    border-radius: var(--player-mast-inner-radius);
+  }
+}
+
+/* The vault keys replace the separate, repeated balance bar. */
+.page.simple[data-player-cards] .glass {
+  & > [data-vault-directory='closed'] {
+    display: none;
+  }
+  & .navGroup .walletKeys {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: clamp(5px, 1vw, 10px);
+    margin: 2px 0 0;
+  }
+  & .navGroup .walletKeys > button {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    justify-items: start;
+    text-align: left;
+    gap: 2px 10px;
+    padding: 9px clamp(7px, 1.3vw, 18px);
+    min-height: 82px;
+    font: 750 clamp(14px, 1.8vw, 18px)/1.12 var(--transfer-font);
+    color: #f4f8ff;
+    background: var(--player-glass);
+    box-shadow:
+      var(--player-bevel),
+      inset 0 1px 8px #83c2ff42,
+      0 4px 8px #0008;
+  }
+  & .walletKeys > button > [data-vault-icon] {
+    width: clamp(44px, 7vw, 74px);
+    height: auto;
+    grid-row: 1 / span 2;
+    filter: drop-shadow(0 4px 3px #0009);
+  }
+  & .walletKeys > button :is(strong, .ticketKeyCount) {
+    font: 800 clamp(17px, 2.5vw, 24px)/1.1 var(--transfer-font);
+    letter-spacing: 0;
+    color: #a7e8ff;
+  }
+  & .walletKeys > button .cashoutLabel {
+    font: inherit;
+    letter-spacing: normal;
+    color: inherit;
+  }
+  &
+    .navGroup
+    .walletKeys
+    > button:is([data-pending='true'], [aria-pressed='true'], :global(.active)) {
+    background: var(--player-key);
+    outline: 1px solid #89d6ff;
+    box-shadow:
+      var(--player-bevel),
+      inset 0 0 14px #3eabff91;
+  }
+  & .walletKeys > button[data-pending='true'] strong::before {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: var(--player-round);
+    margin-right: 7px;
+    background: #e8faff;
+    box-shadow: 0 0 8px 2px #56d9ff;
+    content: '';
+  }
+  & > .hero {
+    padding: 0;
+    background: none;
+  }
+  & .cashoutButton {
+    width: 100%;
+    min-height: 48px;
+    aspect-ratio: auto;
+    margin: 2px 0;
+    padding: 7px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px 14px;
+    background-size: 100% 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .cashoutButton :is(.cashoutLabel, .cashoutBalance) {
+    color: #f4f8ff;
+    letter-spacing: normal;
+    font-size: 16px;
+  }
+  & .cashoutButton .cashoutBalance {
+    color: #a7e8ff;
+  }
+  & .transfers .finder {
+    position: sticky;
+    top: calc(
+      var(--ca-global-header-height, var(--ca-header-fallback, 56px)) +
+        var(--ca-pinned-bar-offset, 0px) + var(--mtt-ticker-h, 0px)
+    );
+    z-index: 4;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    padding: 9px;
+    background: #030912;
+    border: 1px solid #86cfff;
+    box-shadow:
+      var(--player-bevel),
+      inset 0 0 10px #239bff99,
+      0 5px 12px #0009;
+    border-radius: var(--player-mast-radius, 12px);
+  }
+  & .transfers .finder .searchRow {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    border: 0;
+    background: none;
+  }
+  & .transfers .finder .searchRow input[type='search'] {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 54px;
+    font: 750 clamp(16px, 2.2vw, 21px)/1.2 var(--transfer-font);
+    padding: 0 46px 0 46px;
+    border: 1px solid #a6c7ed !important;
+    border-radius: var(--player-mast-inner-radius) !important;
+    outline: none;
+  }
+  & .transfers .finder .searchRow input[type='search']::placeholder {
+    font: inherit;
+  }
+  & .transfers .finder .searchRow input[type='search']::-webkit-search-cancel-button {
+    display: none;
+  }
+  & .transfers .finder .searchRow > svg {
+    top: 50%;
+    transform: translateY(-50%);
+    left: 12px;
+    color: #06244b;
+    width: 24px;
+    height: 24px;
+    pointer-events: none;
+  }
+  & .finder .searchRow :where(.searchClear, kbd) {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    font:
+      700 25px/1 Arial,
+      sans-serif;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: #0a386b;
+    background: transparent;
+  }
+  & .finder .searchRow kbd {
+    width: 27px;
+    height: 28px;
+    right: 12px;
+    font-size: 16px;
+    border: 1px solid #7295b8;
+    border-radius: var(--player-mast-inner-radius);
+    pointer-events: none;
+  }
+  & .finderMeta {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  & .finderMeta .memberCount {
+    padding: 0 3px;
+    font: 700 15px/1.2 var(--transfer-font);
+    color: #fff;
+  }
+  & .transfers .finderMeta .filtersKey {
+    flex: none;
+    padding-inline: 8px;
+    background: var(--player-key);
+    color: white;
+  }
+  & .transfers .filterRow {
+    gap: 6px;
+  }
+  & .transfers .filterRow :is(.roleFilter select, .groupToggle) {
+    min-height: 44px;
+  }
+  & .transfers .list :is(button, input, a) {
+    scroll-margin-top: calc(var(--ca-global-header-height, 56px) + 158px);
+  }
+  & .navGroup button:enabled:active {
+    filter: brightness(0.85);
+  }
+}
+@media (max-width: 680px) {
+  .page.simple[data-player-cards] .glass {
+    & .navGroup .walletKeys > button {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 36px minmax(32px, auto) auto;
+      text-align: center;
+      justify-items: center;
+      font-size: 14px;
+      padding: 5px 2px;
+    }
+    & .walletKeys > button > [data-vault-icon] {
+      grid-row: 1;
+      width: 42px;
+    }
+    & .walletKeys > button :is(strong, .ticketKeyCount) {
+      font-size: 16px;
+    }
+    & .transfers .finder {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      padding: 7px 7px 4px;
+    }
+    & .finderMeta {
+      justify-content: space-between;
+    }
+    & .finder .searchRow kbd {
+      display: none;
+    }
+    & .transfers .finder .searchRow input[type='search']:placeholder-shown {
+      padding-right: 8px;
+    }
+  }
+}
+@media (max-height: 510px) {
+  .page.simple[data-player-cards] .glass .transfers .finder {
+    position: relative;
+    top: auto;
+  }
+}
+
+.page.simple[data-player-cards] .glass {
+  & :is(.historyPanel, .ticketGroup, .ticketMeters) {
+    background: var(--vault-face);
+    box-shadow: var(--vault-edge);
+  }
+  & .historyPanel .historyLink,
+  & .historyPanel :is(.historyTools, :global(.arena-ledger-tools)) > summary,
+  & summary.ticketGroupTitle,
+  & .walletTools .footerBtn,
+  & .transfers .walletSortBtn,
+  & .transfers .filterRow .searchClear {
+    min-height: 44px;
+    padding: 12px 10px;
+    box-sizing: border-box;
+    border-radius: var(--player-mast-inner-radius);
+    background: var(--player-glass);
+    color: #edf6ff;
+    box-shadow: var(--player-bevel);
+    text-transform: none;
+    letter-spacing: normal;
+    font: 700 15px/1.3 var(--transfer-font);
+    cursor: pointer;
+  }
+  & .historyPanel details[open] > summary,
+  & .transfers .walletSortBtn[aria-pressed='true'] {
+    background: var(--player-key);
+  }
+  & .ticketItem > .row {
+    background: var(--player-glass);
+    box-shadow: var(--player-bevel);
+  }
+}
+.page.simple[data-player-cards] .glass {
+  & .transfers {
+    scroll-margin-top: calc(
+      var(--ca-global-header-height, 56px) + var(--ca-pinned-bar-offset, 0px) +
+        var(--mtt-ticker-h, 0px) + 4px
+    );
+  }
+  & .historyPanel .historySearchForm {
+    gap: 6px;
+    margin-block: 8px;
+  }
+  & .historyPanel .ledgerSearch {
+    border-radius: var(--player-mast-inner-radius);
+    font: 600 16px/1.2 var(--transfer-font);
+    padding-inline: 9px;
+  }
+  & .historyPanel :is(.ledgerFilter, .historySearchButton) {
+    box-shadow: var(--player-bevel);
+    background: var(--player-glass);
+    color: #eff8ff;
+    text-transform: none;
+    white-space: normal;
+    letter-spacing: normal;
+    border-radius: var(--player-mast-inner-radius);
+    font: 700 clamp(13px, 3.4vw, 16px)/1.15 var(--transfer-font);
+  }
+  & .historyPanel :is(.ledgerFilterActive, .historySearchButton) {
+    background: var(--player-key);
+    border-bottom: 0;
+  }
+  & .historyPanel .ledgerFilters {
+    margin-block: 4px;
+  }
 }

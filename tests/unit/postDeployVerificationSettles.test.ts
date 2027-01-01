@@ -244,6 +244,17 @@ describe('an engine cutover is not a cashier page error', () => {
 });
 
 it.each([
+  ['clubs/uuid/diamond-costs', '/clubs/9f0ca498-3acd-485c-9006-8faeb473e3e2/diamond-costs', false],
+  ['clubs/uuid/diamond-costs', '/clubs/crest-cert-template-29a23517-90347/diamond-costs', true],
+  ['clubs/uuid', '/clubs/9f0ca498-3acd-485c-9006-8faeb473e3e2', false],
+  ['clubs/uuid/data/advanced', '/clubs/9f0ca498-3acd-485c-9006-8faeb473e3e2/data/advanced', false],
+  ['clubs/create', '/clubs/create', true],
+  ['cashier', '/cashier', false],
+  ['cashier', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/cashier', false],
+  ['cashier', '/clubs/kings-club/cashier', true],
+  ['cashier', '/clubs/kings-club/statements', false],
+  ['invite', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4', false],
+  ['clubs/uuid/cashier-classic', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/cashier', false],
   ['invite', '/invite', false],
   ['invite', '/invite/club-id', false],
   ['invite', '/clubs/kings-club', true],
@@ -251,6 +262,9 @@ it.each([
   ['clubs/uuid/cashier-classic', '/clubs/slug/cashier-classic', false],
   ['clubs/uuid/cashier-classic', '/clubs/slug/cashier', true],
   ['clubs/uuid/cashier-classic', '/clubs/slug', false],
+  // The old jackpot page redirects to the lobby once the membership read answers.
+  ['clubs/uuid/jackpot', '/clubs/slug/jackpot', false],
+  ['clubs/uuid/jackpot', '/clubs/slug', true],
 ] as const)('waits for the final member destination of %s at %s', async (route, path, settled) => {
   const { memberDestinationReady } = await import('../e2e/support/settledRoute');
   expect(memberDestinationReady(route, '/hub/club-arena' + path)).toBe(settled);

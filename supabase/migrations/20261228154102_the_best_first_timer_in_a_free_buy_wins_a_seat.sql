@@ -3,9 +3,10 @@
 -- "FULLY BUILD, FIX AND ENHANCE ALL OF THESE", the list saying "offer one or
 -- two Mystery Bounty seats a night as Free Buy prizes").
 --
--- WHY: 151 of the 230 people who played a tournament in 60 days hold less than
--- the 15 chips the cheapest satellite costs. The Free Buy is the one game they
--- can enter, and nothing led from it to the Mystery Bounty.
+-- WHY: on December 28, 151 of the 230 people who played a tournament in 60 days
+-- held less than 15 chips. The event costs 25 since January 1, 2027 (20270101165646).
+-- The Free Buy is the one game they can enter, and nothing led from it to the
+-- Mystery Bounty.
 --
 -- WHO: of a Free Buy that started between 11 AM and 6 PM Chicago and is
 -- finished, the highest finisher who has never played a guaranteed Mystery
@@ -16,13 +17,13 @@
 -- cashier's Send Ticket shape), so the event's own Register button uses it and
 -- it cannot be turned into chips first. If the event closes with it unused the
 -- existing closing rule pays its value.
--- MONEY: at most two a night, each the event's own price (100), from the Midway
+-- MONEY: at most two a night, each the event's own price (25 since January 1), from the Midway
 -- Union promo wallet, refused below the promo reserve. Wallet, escrow, ticket
 -- and receipts move in one transaction, once for each Free Buy (primary key).
 -- PLAY-THROUGH: a promo ticket carries it (owner, November 15, 2026). The grant
 -- is made when the ticket is used and THIS TICKET pays the whole entry, as a
 -- promo wallet's ticket has since 20261220060846: otherwise the winner's own
--- chips would pay and 100 of his balance would become promo chips.
+-- chips would pay and the seat's price of his balance would become promo chips.
 -- LOCKS: no existing table is altered. Reads: 0.7 s on production, December 28.
 --
 -- @replaces-md5: public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)=55f6da4fdfcf969770019086ca6c969e

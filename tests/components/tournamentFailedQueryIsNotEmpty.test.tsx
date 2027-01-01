@@ -165,7 +165,16 @@ describe('useTournamentEntries - failure and emptiness are different sentences',
 
   it('keeps the last good field when a REFRESH fails, and says it stopped', async () => {
     setResult('tournament_players_public', {
-      data: [{ id: 'e1', user_id: 'u1', username: 'Kingfish', chips: 10000, status: 'playing' }],
+      data: [
+        {
+          id: 'e1',
+          user_id: 'u1',
+          listed: { id: 'u1' },
+          username: 'Kingfish',
+          chips: 10000,
+          status: 'playing',
+        },
+      ],
       error: null,
     });
     const { result } = renderHook(() => useTournamentEntries('t1', true));
@@ -199,6 +208,7 @@ describe('useTournamentEntries - failure and emptiness are different sentences',
         {
           id: 'e1',
           user_id: 'u1',
+          listed: { id: 'u1' },
           username: 'Kingfish',
           chips: 10000,
           status: 'playing',

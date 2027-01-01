@@ -150,7 +150,7 @@ describe('what he can cash out, and when', () => {
     expect(answer(s, t)).toEqual({
       now: 0,
       lines: [
-        'Pay 24.38 More In Fees On Your Free Chips Before You Can Cash Out, Or Deposit More Than The 77.07 You Received.',
+        'Pay 24.38 More In Fees On Your Free Chips Before You Can Cash Out. Your Target Is 4 Times All 77.07 Promo Chips Received. Deposits Do Not Reduce It.',
         'Your First Cashout Opens January 3.',
         'The Club Owner Approves It And Pays It From January 15.',
       ],
@@ -223,4 +223,12 @@ it('no promo screen says promo chips expire', () => {
     ).map((words) => `${path}: ${words}`);
   });
   expect(claims).toEqual([]);
+});
+
+it('applies request, rolling and cooldown limits to the wallet answer', () => {
+  const t = timeline({ maxCashoutPerRequest: 85, maxDailyCashout: 150, used24h: 65.01 });
+  expect(answer(summary(), t).now).toBe(84.99);
+  expect(answer(summary(), { ...t, used24h: 30 }).now).toBe(85);
+  expect(answer(summary(), { ...t, used24h: 100.01 }).now).toBe(0);
+  expect(answer(summary(), { ...t, cooldownNextEligibleAt: '2026-12-28T18:00:01Z' }).now).toBe(0);
 });

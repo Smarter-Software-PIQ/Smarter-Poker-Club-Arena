@@ -46,6 +46,7 @@ import {
   CONTINUATION_POLICY,
   type TournamentContinuationStreet,
 } from './HorseTournamentContinuation.js';
+import { BUBBLE_SURVIVAL_Z } from './HorseTournamentIcmAndPkoContinuity.js';
 
 const EPS = 0.005;
 const CONFIDENCE_Z_999 = 3.291;
@@ -141,6 +142,8 @@ export interface TournamentUtilityInput {
    *  utility sensitivity to hero's showdown share (never more than the whole-pool margin it replaces), not the
    *  standard error times the whole payout pool. Absent, every margin is what it was. */
   stackScaledMargin?: boolean;
+  /** Wave-8 W8C postflop deep-SPR synthetic all-in jam cap (gated on live tournament continuity options). */
+  postflopDeepSprJamCap?: boolean;
   /** OPTION holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (HorseDecideOpts, 2026-12-27, default OFF;
    *  only an explicit true engages, and HorseLogic sets it only at its own node: the last two players of a
    *  tournament, the Horse first in, 15 big blinds or less in play, the baseline a small raise its own cards fold
@@ -394,6 +397,10 @@ export function buildTournamentActionCandidates(
     | 'baseline'
   > & {
     settlement?: { chipUnit: 0.01 | 1 };
+    street?: HandStage;
+    stackScaledMargin?: boolean;
+    postflopDeepSprJamCap?: boolean;
+    players?: ReadonlyArray<Pick<SeatPlayer, 'seat' | 'is_folded' | 'stack' | 'bet'>>;
   }
 ): ActionCandidate[] {
   const legal = new Set(input.legalActions);
@@ -401,6 +408,31 @@ export function buildTournamentActionCandidates(
   const seen = new Set<string>();
   const hero = input.hero;
   const toCall = Math.min(Math.max(0, input.toCall), Math.max(0, hero.stack));
+  const isPostflopStreet =
+    input.street === 'flop' || input.street === 'turn' || input.street === 'river';
+  const postflopJamCapOn =
+    isPostflopStreet && (input.stackScaledMargin === true || input.postflopDeepSprJamCap === true);
+  let effStreetStack = Math.max(0, hero.stack);
+  if (postflopJamCapOn && Array.isArray(input.players)) {
+    let maxOppStreetStack = 0;
+    let sawLiveOpp = false;
+    for (const p of input.players) {
+      if (p.seat === hero.seat || p.is_folded) continue;
+      sawLiveOpp = true;
+      const oppCap = Math.max(0, p.stack) + Math.max(0, p.bet - hero.bet);
+      if (oppCap > maxOppStreetStack) maxOppStreetStack = oppCap;
+    }
+    if (sawLiveOpp) effStreetStack = Math.min(effStreetStack, maxOppStreetStack);
+  }
+  const potAfterCallForCap = Math.max(1, input.pot + toCall);
+  const postflopSprThreshold = input.street === 'river' ? 2.2 : 1.75;
+  const stdThreeXRaiseCommit = Math.max(0, 3 * Math.max(0, input.currentBet) - hero.bet);
+  const suppressDeepPostflopJam =
+    postflopJamCapOn &&
+    (toCall <= EPS
+      ? effStreetStack / Math.max(1, input.pot) > postflopSprThreshold
+      : stdThreeXRaiseCommit < 0.45 * Math.max(0, hero.stack) &&
+        effStreetStack > 2.0 * potAfterCallForCap);
 
   if (toCall > EPS && legal.has('fold')) {
     uniqueCandidate(
@@ -451,7 +483,9 @@ export function buildTournamentActionCandidates(
         ? []
         : input.bettingStructure === 'pot_limit'
           ? [0.33, 0.5, 0.75, 1]
-          : [0.33, 0.5, 0.75, 1, 1.5];
+          : suppressDeepPostflopJam
+            ? [0.33, 0.5, 0.75, 1, 1.25]
+            : [0.33, 0.5, 0.75, 1, 1.5];
     const amounts = [minTo];
     for (const fraction of fractions) {
       amounts.push(
@@ -467,7 +501,9 @@ export function buildTournamentActionCandidates(
     ) {
       amounts.push(input.baseline.amount);
     }
-    amounts.push(maxTo);
+    if (!suppressDeepPostflopJam) {
+      amounts.push(maxTo);
+    }
 
     for (const rawAmount of amounts) {
       const unit = input.settlement?.chipUnit;
@@ -516,6 +552,7 @@ export function buildTournamentActionCandidates(
   // the caller says the controller executes it so (`shortAllInWagers`).
   const ceilingTo = typeof maxTo === 'number' && Number.isFinite(maxTo) ? maxTo : null;
   const jamIsRaise =
+    (!suppressDeepPostflopJam || input.baseline.action === 'all_in') &&
     legal.has('all_in') &&
     hero.stack > toCall + EPS &&
     ((input.bettingStructure !== 'pot_limit' && input.bettingStructure !== 'fixed_limit') ||
@@ -883,6 +920,25 @@ function payoutPoolWeight(input: TournamentUtilityInput): number {
 }
 
 function targetBountyCents(input: TournamentUtilityInput, userId: string): number {
+  const hasExplicitHead =
+    Object.prototype.hasOwnProperty.call(input.context.bountyByUser, userId) &&
+    typeof input.context.bountyByUser[userId] === 'number' &&
+    Number.isFinite(input.context.bountyByUser[userId]);
+  const explicitHead = hasExplicitHead ? input.context.bountyByUser[userId]! : null;
+  if (explicitHead !== null && explicitHead <= 0 && !input.context.isMysteryBounty) {
+    return 0;
+  }
+  if (
+    input.context.bountyPoolCents <= 0 &&
+    (explicitHead === null || explicitHead <= 0) &&
+    !(
+      input.context.isMysteryBounty &&
+      input.context.mysteryBountyStage === 'active' &&
+      input.context.mysteryMeanCents > 0
+    )
+  ) {
+    return 0;
+  }
   if (input.context.isMysteryBounty) {
     if (input.context.mysteryBountyStage === 'complete') return 0;
     if (input.context.mysteryBountyStage === 'active') {
@@ -894,6 +950,19 @@ function targetBountyCents(input: TournamentUtilityInput, userId: string): numbe
   // Only the immediately payable half is current PKO bounty EV. The other
   // half becomes the winner's own head; counting it again is double counting.
   return input.context.isPko ? head * 0.5 : head;
+}
+
+function isUncommittedMultiPlaceBubbleUtilitySpot(input: TournamentUtilityInput): boolean {
+  if (input.stackScaledMargin !== true) return false;
+  if (input.context.satellite || input.context.spotsPaid < 2) return false;
+  if (
+    input.context.playersLeft <= input.context.spotsPaid ||
+    input.context.playersLeft > Math.ceil(input.context.spotsPaid * 1.25)
+  ) {
+    return false;
+  }
+  const heroStart = Math.max(1, input.hero.stack + input.hero.totalInvested);
+  return input.hero.totalInvested / heroStart < 0.45;
 }
 
 function ownBountyCents(input: TournamentUtilityInput): number {
@@ -2138,6 +2207,8 @@ function evaluateCandidate(args: {
   const wholePoolUncertainty =
     Math.max(0, args.input.equityStandardError) * 100 * args.payoutWeight;
   let equityUncertainty = args.candidate.kind === 'fold' ? 0 : wholePoolUncertainty;
+  let orthogonalBubbleUncertainty: number | null = null;
+  const multiPlaceBubble = isUncommittedMultiPlaceBubbleUtilitySpot(args.input);
   if (stackScaled && args.candidate.kind !== 'fold' && tilt.w > 0 && tilt.high >= tilt.low) {
     // What a point of hero's equity moves in THIS candidate's utility: the regression slope of utility on hero's
     // showdown share, bounded by the utility span, and never wider than the whole-pool margin it replaces.
@@ -2150,6 +2221,17 @@ function evaluateCandidate(args: {
       wholePoolUncertainty,
       Math.max(0, args.input.equityStandardError) * slope
     );
+    if (multiPlaceBubble) {
+      // Subtract binary win/loss variance already accounted for by heroEquity's slope so the small
+      // utility outcome subsample does not double-count showdown variance on genuine multi-place bubbles.
+      const explainedVar = varShare > 1e-9 ? (covariance * covariance) / varShare : 0;
+      const residualVar = Math.max(0, variance - explainedVar);
+      const residualSe = Math.sqrt(residualVar / Math.max(1, args.effectiveSamples));
+      orthogonalBubbleUncertainty = Math.min(
+        Math.max(standardError, equityUncertainty),
+        Math.hypot(equityUncertainty, residualSe)
+      );
+    }
   }
   const isTerminal = terminalForHero(args.input, args.candidate);
   const preflopNonTerminalSlack =
@@ -2159,17 +2241,23 @@ function evaluateCandidate(args: {
     !args.input.continuation
       ? Math.max(0, 1 - args.candidate.investment / Math.max(1, args.input.hero.stack)) *
         0.22 *
-        Math.max(standardError, equityUncertainty, icmError)
+        Math.max(orthogonalBubbleUncertainty ?? standardError, equityUncertainty, icmError)
       : 0;
   const confidenceHalfWidth =
-    icmError +
-    preflopNonTerminalSlack +
-    CONFIDENCE_Z_999 * Math.max(standardError, equityUncertainty);
+    orthogonalBubbleUncertainty !== null
+      ? icmError + preflopNonTerminalSlack + BUBBLE_SURVIVAL_Z * orthogonalBubbleUncertainty
+      : icmError +
+        preflopNonTerminalSlack +
+        CONFIDENCE_Z_999 * Math.max(standardError, equityUncertainty);
   // Receipt only (tournament_utility_stack_scaled_margin_changed_seen, 2026-11-18): the same half width with the
   // whole-pool margin, written exactly as the lines above evaluate it with the option off. Arithmetic on values
   // already computed; nothing above reads it.
   let unscaledHalfWidth = confidenceHalfWidth;
-  if (stackScaled && args.candidate.kind !== 'fold' && equityUncertainty !== wholePoolUncertainty) {
+  if (
+    stackScaled &&
+    args.candidate.kind !== 'fold' &&
+    (equityUncertainty !== wholePoolUncertainty || orthogonalBubbleUncertainty !== null)
+  ) {
     const unscaledSlack =
       args.input.v86AsymmetricIcmAndPreflop !== false &&
       args.input.street === 'preflop' &&
@@ -2504,12 +2592,17 @@ function evaluateWithWorkspace(
     baselineRetainedForContinuation = true;
   } else if (!sameDecision(selected, input.baseline)) {
     const selectedLower = selected.combinedUtility - selected.utilityConfidenceHalfWidth;
-    const strongestAlternativeUpper = Math.max(
-      ...evaluated
-        .map((result) => result.ledger)
-        .filter((candidate) => candidate.id !== selected.id)
-        .map((candidate) => candidate.combinedUtility + candidate.utilityConfidenceHalfWidth)
-    );
+    const bubbleSurvivalOverride =
+      isUncommittedMultiPlaceBubbleUtilitySpot(input) &&
+      selected.bustProbability < baselineCandidate.bustProbability - 1e-6;
+    const strongestAlternativeUpper = bubbleSurvivalOverride
+      ? baselineCandidate.combinedUtility + baselineCandidate.utilityConfidenceHalfWidth
+      : Math.max(
+          ...evaluated
+            .map((result) => result.ledger)
+            .filter((candidate) => candidate.id !== selected.id)
+            .map((candidate) => candidate.combinedUtility + candidate.utilityConfidenceHalfWidth)
+        );
     if (selectedLower <= strongestAlternativeUpper) {
       selected = baselineCandidate;
       baselineRetainedForUncertainty = true;

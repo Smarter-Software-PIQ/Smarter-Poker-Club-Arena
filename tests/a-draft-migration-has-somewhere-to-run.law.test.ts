@@ -36,7 +36,12 @@ const DEFAULT_REF = '${{ github.event.repository.default_branch }}';
 
 describe('LAW: a draft migration has somewhere to run', () => {
   it('the workflow has a manual door with a branch input and an optional verify path', () => {
-    expect(Object.keys(wf.on)).toEqual(['pull_request_target', 'workflow_dispatch']);
+    // workflow_run (2026-12-31): a queued merge group, answered by main's copy (a-merge-group-is-rehearsed-by-mains-code).
+    expect(Object.keys(wf.on)).toEqual([
+      'pull_request_target',
+      'workflow_dispatch',
+      'workflow_run',
+    ]);
     expect(wf.on.schedule).toBeUndefined();
     const inputs = wf.on.workflow_dispatch.inputs;
     expect(Object.keys(inputs).sort()).toEqual(['ref', 'verify_sql_path']);

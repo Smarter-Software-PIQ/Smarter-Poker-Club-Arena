@@ -1,0 +1,9 @@
+{
+  "path": "src/components/clubs/ClubDiscovery.tsx",
+  "why": "Kings Club shows a member total Dan publishes for it.",
+  "standaloneGets": "Its real member count.",
+  "asks": {
+    "Number(c.club_id) === SHARK_CLUB_ID": 1,
+    "Number(club.club_id) === SHARK_CLUB_ID": 1
+  }
+}

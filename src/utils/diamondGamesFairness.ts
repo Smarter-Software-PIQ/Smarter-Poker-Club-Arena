@@ -20,6 +20,7 @@
  *   floors and its payment.
  */
 
+import { cutFixed } from './format';
 import { hmacSha256Hex, rollFromHmacHex, sha256Hex } from './wheelFairness';
 
 /** Contract 6 used a 2.50× floor and independently priced flight bands.
@@ -123,7 +124,7 @@ export function crashWouldHaveLabel(crashCents: number, capCents: number): strin
     throw new Error('Invalid Crash Outcome');
   return crashCents >= capCents
     ? `It Would Have Reached ${multiplierLabel(capCents)}`
-    : `It Would Have Crashed At ${(crashCents / 100).toFixed(2)}x`;
+    : `It Would Have Crashed At ${cutFixed(crashCents / 100, 2)}x`;
 }
 
 export interface PlinkoFairnessInput {

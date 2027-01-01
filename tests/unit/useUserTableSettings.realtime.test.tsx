@@ -25,6 +25,7 @@ vi.mock('../../src/core/MasterBus', () => ({
 }));
 
 const rows: Record<string, unknown>[] = [];
+const countReads = vi.fn();
 const writeResults: Array<Promise<{ error: unknown }>> = [];
 const durableRows = new Map<string, Record<string, unknown>>();
 
@@ -34,8 +35,10 @@ vi.mock('../../src/lib/supabase', () => ({
     from: () => ({
       select: () => ({
         eq: (_column: string, userId: string) => ({
-          maybeSingle: () =>
-            Promise.resolve({ data: durableRows.get(userId) ?? null, error: null }),
+          maybeSingle: () => {
+            countReads(userId);
+            return Promise.resolve({ data: durableRows.get(userId) ?? null, error: null });
+          },
         }),
       }),
       upsert: (row: Record<string, unknown>) => {
@@ -329,3 +332,54 @@ it.each(['show_stack_in_bb', 'table_alias'] as const)(
     reloaded.unmount();
   }
 );
+
+function riverEcho(userId: string, value: boolean) {
+  const payload = {
+    userId,
+    setting: 'all_in_squeeze',
+    value,
+    origin: 'postgres-sync:user-table-settings',
+  };
+  for (const handler of handlers.get('SETTINGS_CHANGED') ?? []) handler({ payload });
+}
+
+it('shares one durable River Squeeze check across mounted controls after a local tap', async () => {
+  const userId = 'river-cross-device';
+  const { result } = renderHook(() => ({
+    board: useUserTableSettings(userId),
+    menu: useUserTableSettings(userId),
+  }));
+  await waitFor(() =>
+    expect(result.current.board.loading || result.current.menu.loading).toBe(false)
+  );
+  await act(async () => result.current.menu.toggleSetting('all_in_squeeze'));
+  expect(result.current.board.settings.all_in_squeeze).toBe(false);
+  countReads.mockClear();
+  await act(async () => riverEcho('another-account', true));
+  await act(async () => riverEcho(userId, false));
+  expect(countReads).not.toHaveBeenCalled();
+  await act(async () => riverEcho(userId, true));
+  expect(result.current.menu.settings.all_in_squeeze).toBe(false);
+  expect(countReads).toHaveBeenCalledTimes(1);
+  durableRows.set(userId, { all_in_squeeze: true });
+  await act(async () => riverEcho(userId, true));
+  expect(countReads).toHaveBeenCalledTimes(2);
+  expect(result.current.menu.settings.all_in_squeeze).toBe(true);
+  expect(result.current.board.settings.all_in_squeeze).toBe(true);
+  expect(rows).toHaveLength(1);
+});
+
+it('ignores a confirmed remote value if a newer event arrived during the read', async () => {
+  const userId = 'river-overlap';
+  const { result } = renderHook(() => useUserTableSettings(userId));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  await act(async () => result.current.toggleSetting('all_in_squeeze'));
+  durableRows.set(userId, { all_in_squeeze: true });
+  await act(async () => {
+    riverEcho(userId, true);
+    durableRows.set(userId, { all_in_squeeze: false });
+    riverEcho(userId, false);
+  });
+  expect(result.current.settings.all_in_squeeze).toBe(false);
+  expect(rows).toHaveLength(1);
+});

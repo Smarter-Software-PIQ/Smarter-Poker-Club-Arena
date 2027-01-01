@@ -1,0 +1,4 @@
+{
+  "_owner": "feat/cashier-failsafe-hardening-v2",
+  "functions": ["fn_duplicate_movement_guard_lookup"]
+}

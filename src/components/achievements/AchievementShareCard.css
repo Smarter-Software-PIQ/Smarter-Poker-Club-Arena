@@ -85,7 +85,7 @@
 }
 
 .share-rarity-legendary .share-card-icon {
-  filter: drop-shadow(0 0 1.5cqw rgb(255 215 0 / 60%));
+  filter: drop-shadow(0 0 1.5cqw rgb(120 213 255 / 60%));
 }
 
 .share-card-name {

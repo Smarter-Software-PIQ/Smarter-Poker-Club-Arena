@@ -209,7 +209,7 @@ export class F06HandPermit {
       r.hand_number !== b.hand_number ||
       r.state !== 'reserved'
     )
-      throw new Error('f06_permit_unproven');
+      throw new Error('f06_permit_unproven', result.error ? { cause: result.error } : undefined);
     this.phase = 'reserved';
   }
   /** Every reason fn_f06_begin_hand returns before it inserts a permit. */
@@ -571,7 +571,8 @@ export class F06HandPermit {
     });
     if (!this.current()) throw new Error('f06_owner_changed');
     const row = result.data as Record<string, unknown> | null;
-    if (result.error || !isVerifiedAcceptedRow(row)) throw new Error('f06_finish_unproven');
+    if (result.error || !isVerifiedAcceptedRow(row))
+      throw new Error('f06_finish_unproven', result.error ? { cause: result.error } : undefined);
   }
   /**
    * Called by the exact preparation's finally block after it relinquishes the
@@ -621,7 +622,10 @@ export class F06HandPermit {
       (value) => !!value.error || !valid(value.data)
     );
     if (!this.current() || result.error || !valid(result.data))
-      throw new Error('f06_prepared_cancellation_unknown');
+      throw new Error(
+        'f06_prepared_cancellation_unknown',
+        result.error ? { cause: result.error } : undefined
+      );
   }
   private preparedCancellation = false;
   hasPreparedCancellation(): boolean {
@@ -691,7 +695,10 @@ export class F06HandPermit {
       (value) => !!value.error || !valid(value.data)
     );
     if (!this.current() || result.error || !valid(result.data))
-      throw new Error('f06_retained_cancellation_unknown');
+      throw new Error(
+        'f06_retained_cancellation_unknown',
+        result.error ? { cause: result.error } : undefined
+      );
     this.phase = 'terminated';
     this.preparedCancellation = true;
   }

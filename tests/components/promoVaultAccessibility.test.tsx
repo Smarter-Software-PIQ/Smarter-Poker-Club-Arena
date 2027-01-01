@@ -224,6 +224,8 @@ describe('Promo Vault keyboard accessibility', () => {
       await user.tab({ shift: true });
       expect(dialog.getByRole('button', { name: 'Fewer' })).toHaveFocus();
       await user.tab({ shift: true });
+      expect(dialog.getByRole('button', { name: 'Check Promo Status' })).toHaveFocus();
+      await user.tab({ shift: true });
       expect(dialog.getByRole('button', { name: 'Change' })).toHaveFocus();
       await user.tab({ shift: true });
       expect(dialog.getByRole('button', { name: 'Confirm' })).toHaveFocus();

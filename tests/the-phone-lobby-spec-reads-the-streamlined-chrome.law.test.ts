@@ -190,4 +190,10 @@ describe('proveCashGameCountAbsence', () => {
     const unread = missingFixtureError(proveCashGameCountAbsence(4, [], null));
     expect(unread.message.startsWith(FIXTURE_ABSENCE_UNPROVEN)).toBe(true);
   });
+
+  it('scrolls a game heading into view before it asserts the heading is on screen (alert 371597)', () => {
+    const scrolled = SPEC.indexOf('await heading.scrollIntoViewIfNeeded()');
+    expect(scrolled).toBeGreaterThan(SPEC.indexOf('await sampleRow.scrollIntoViewIfNeeded()'));
+    expect(scrolled).toBeLessThan(SPEC.indexOf('await expect(heading).toBeInViewport()'));
+  });
 });

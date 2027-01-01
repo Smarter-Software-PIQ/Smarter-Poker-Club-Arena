@@ -110,11 +110,11 @@
 .club-setup-wizard__bank strong {
   display: block;
   margin-block: 0.3cqw;
-  color: #ffd700;
+  color: #f4f8ff;
   font-size: 4.5cqw;
   font-variant-numeric: tabular-nums;
   text-shadow:
-    0 0 1cqw rgb(255 215 0 / 55%),
+    0 0 1cqw rgb(244 248 255 / 55%),
     0 0.25cqw 0 #000;
 }
 
@@ -364,8 +364,8 @@
 
 .club-setup-wizard__suggestions button.is-selected,
 .club-setup-wizard__prize-plan strong {
-  color: #ffd700 !important;
-  text-shadow: 0 0 0.8cqw rgb(255 215 0 / 52%);
+  color: #86daff !important;
+  text-shadow: 0 0 0.8cqw rgb(134 218 255 / 52%);
 }
 
 .club-setup-wizard__prize-plan strong {
@@ -401,7 +401,7 @@
 }
 
 .club-setup-wizard__ledger-total strong {
-  color: #ffd700;
+  color: #86daff;
 }
 
 .club-setup-wizard__ledger-balance strong {

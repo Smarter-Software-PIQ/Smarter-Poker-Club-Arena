@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers a call with the call, a raise or a jam",
+  "file": "HorseOmahaStrongHandValue.ts",
+  "fn": "omahaStrongHandValueDecision",
+  "quote": "if (!raise.raise) return { decision, priced: true, changed: null, raise };"
+}

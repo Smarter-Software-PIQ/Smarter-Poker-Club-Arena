@@ -1,0 +1,10 @@
+{
+  "path": "server/src/services/TournamentViewerAccess.ts",
+  "why": "A union event is watched by members of any club in the union.",
+  "standaloneGets": "Its event is watched by its own members.",
+  "asks": {
+    "club.union_id": 1,
+    "tournament.union_id": 1,
+    "unionId": 1
+  }
+}

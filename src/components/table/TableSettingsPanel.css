@@ -198,3 +198,42 @@
   outline: 0.6cqw solid #8fd4ff;
   outline-offset: -1cqw;
 }
+
+.river-options {
+  padding: 10px 16px 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: inherit;
+}
+.river-options :is(label, summary, button) {
+  min-height: 44px;
+  cursor: pointer;
+}
+.river-options summary {
+  line-height: 44px;
+  font-weight: 600;
+}
+.river-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.river-options :is(select, button) {
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 7px;
+}
+.river-options option {
+  color: CanvasText;
+  background: Canvas;
+}
+.river-options input {
+  width: 20px;
+  height: 20px;
+}
+.river-options button {
+  width: 100%;
+}

@@ -1,0 +1,4 @@
+{
+  "class": "own-line",
+  "why": "HorseMultiwayAndHiLoDiscipline (isHiLo === true only): returns the standing decision untouched whenever potOdds <= HILO_COUNTERFEIT_BIG_BET_POT_ODDS (0.25), well above the 0.15 token-call line"
+}

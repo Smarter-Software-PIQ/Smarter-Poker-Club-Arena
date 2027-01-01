@@ -1,3 +1,4 @@
+import { requestPairingAndWait } from '../src/lib/activeLogin';
 /**
  * Registry: docs/laws.d/tests-wave4-client-cache-coherency-waitlist-and-boot-hygiene.md
  *
@@ -850,11 +851,8 @@ describe('LAW: Wave 4 client cache coherency, waitlist wake/coalescing, pairing 
       await enrollDevice(jwtFor(SID_A, USER_A));
       await flushMicrotasks(8);
 
-      const sameBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        (b.textContent || '').includes('Same As Mac Studio')
-      );
-      expect(sameBtn).toBeTruthy();
-      sameBtn!.click();
+      expect(document.body.textContent).not.toContain('Same As');
+      void requestPairingAndWait(DEV_1, 'Studio Mac');
       await flushMicrotasks(8);
       expect(fx.pairingQueryCalls).toBe(1);
 
@@ -869,10 +867,10 @@ describe('LAW: Wave 4 client cache coherency, waitlist wake/coalescing, pairing 
       await flushMicrotasks(8);
       expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
 
-      // Open promptSameOrNew again and verify SIGNED_OUT removes the DOM alertdialog immediately!
+      // An unrecognized browser never opens the retired chooser.
       await enrollDevice(jwtFor('dddddddd-4444-4444-8444-444444444444', USER_A));
       await flushMicrotasks(8);
-      expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+      expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
       fx.authChangeCbs[0]?.('SIGNED_OUT', null);
       await flushMicrotasks(6);
       expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);

@@ -26,7 +26,7 @@ import { supabase } from '../lib/supabase';
 import { retryAsync } from '../utils/retryAsync';
 import { resolveVipStatus } from '../utils/vipStatus';
 import { resolveClubUUID } from '../utils/clubIdResolver';
-import { QUERY_LIMITS } from '../lib/constants';
+
 import {
   playerDisplayName,
   PLAYER_NAME_COLUMNS,
@@ -274,6 +274,37 @@ export interface LeaderboardSettlementStatus {
   receipts: LeaderboardSettlementReceipt[];
 }
 
+export interface LeaderboardPrizePlace {
+  place: number;
+  userId: string;
+  /** The arena name, already resolved. */
+  name: string;
+  value: number;
+  amount: number;
+}
+
+export interface LeaderboardPrizeStanding {
+  metric: LeaderboardMetric;
+  periodEnd: string;
+  places: LeaderboardPrizePlace[];
+  me: {
+    eligible: boolean;
+    place: number | null;
+    value: number | null;
+    amount: number | null;
+    nextPlace: number | null;
+    nextAmount: number | null;
+    nextValue: number | null;
+    openPlaces: number;
+  };
+}
+
+export interface LeaderboardLastWinners {
+  period: 'weekly' | 'monthly';
+  periodEnd: string;
+  winners: { place: number; userId: string; name: string; amount: number }[];
+}
+
 export interface LeaderboardEntry {
   rank: number;
   userId: string;
@@ -381,36 +412,53 @@ function metricValue(row: PlayerStatsRow, metric: LeaderboardMetric): number {
   switch (metric) {
     case 'hands_played':
       return handsOf(row);
-    // AUDIT 2026-08-19: vpip/pfr are stored as PERCENTAGES (measured range
-    // 0.55..100, mean 40.4), not 0..1 fractions. The previous `* 10000 / 100`
-    // multiplied by 100 and rendered a 40% VPIP as "4040%".
     case 'vpip':
-      return Math.trunc((row.vpip || 0) * 100) / 100;
-    case 'pfr':
-      return Math.trunc((row.pfr || 0) * 100) / 100;
+    case 'pfr': {
+      const value = Number(row[metric]);
+      if (row[metric] == null || !Number.isFinite(value) || value < 0 || value > 100)
+        throw new Error('Invalid Preflop Percentage');
+      return value;
+    }
     case 'tournaments_won':
       return Number(row.tournaments_won) || 0;
     case 'roi':
-      return losses > 0 ? Math.trunc(((winnings - losses) / losses) * 10000) / 100 : 0;
+      return losses > 0 ? ((winnings - losses) / losses) * 100 : 0;
     case 'bb100': {
       // Stake-normalised win rate: big blinds won per 100 hands.
       const bb = Number(row.sum_big_blind) || 0;
-      return bb > 0 ? Math.trunc(((winnings - losses) / bb) * 10000) / 100 : 0;
+      return bb > 0 ? ((winnings - losses) / bb) * 100 : 0;
     }
     case 'profit':
     default:
-      return Math.trunc((winnings - losses) * 100) / 100;
+      return Number((winnings - losses).toFixed(2));
   }
 }
+
+/** Arena names for a short list of players; a closed account is left out. */
+async function arenaNames(userIds: string[]): Promise<Map<string, string>> {
+  if (userIds.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from('ca_listed_profiles')
+    .select(`id, ${PLAYER_NAME_COLUMNS}`)
+    .in('id', userIds);
+  if (error) throw error;
+  return new Map(
+    ((data || []) as unknown as ProfileRow[]).map((p) => [p.id, playerDisplayName(p)])
+  );
+}
+
+const numberOrNull = (value: unknown): number | null =>
+  value == null || !Number.isFinite(Number(value)) ? null : Number(value);
 
 /** Attach usernames/avatars/tiers to raw stat rows. */
 async function decorateWithProfiles(
   rows: PlayerStatsRow[],
-  metric: LeaderboardMetric
+  metric: LeaderboardMetric,
+  strict = false
 ): Promise<LeaderboardEntry[]> {
   const userIds = rows.map((s) => s.user_id);
   const { data: profiles, error: profilesError } = await supabase
-    .from('profiles')
+    .from('ca_listed_profiles')
     .select(
       `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
     )
@@ -418,44 +466,48 @@ async function decorateWithProfiles(
 
   if (profilesError) {
     reportError(profilesError, 'LeaderboardService.decorateWithProfiles');
+    if (strict) throw profilesError;
   }
 
   const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
 
-  return rows.map((row, index) => {
-    const profile = profileMap.get(row.user_id) || ({} as ProfileRow);
-    return {
-      // Rank comes from the RPC so it stays correct on pages after the first.
-      rank: row.rank != null ? Number(row.rank) : index + 1,
-      userId: row.user_id,
-      username: playerDisplayName(profile),
-      avatar: profile.avatar_url,
-      value: metricValue(row, metric),
-      metric,
-      change:
-        row.rank_change == null || !Number.isFinite(Number(row.rank_change))
-          ? null
-          : Number(row.rank_change),
-      hands: handsOf(row),
-      qualified: row.qualified !== false,
-      totalRanked: row.total_ranked != null ? Number(row.total_ranked) : undefined,
-      baselineDate: row.baseline_date,
-      /**
-       * 2026-09-05: this asked `profile.tier === 'gold' | 'platinum' |
-       * 'diamond'`. `profiles.tier` is 'Newcomer' on all 1,310 rows, so the
-       * VIP badge on the leaderboard was structurally unreachable - 0 of
-       * 1,032 real VIP members ever saw it. And `vipTier: profile.tier`
-       * handed PlayerAvatar the string 'Newcomer', which its
-       * `vipTier !== 'bronze'` gate reads as truthy, so it rendered a
-       * `tier-Newcomer` ring for EVERY player - a class with no rule in
-       * PlayerAvatar.css, i.e. an invisible element on every row. One column
-       * produced both a badge nobody could earn and a ring everybody got.
-       */
-      isVIP: resolveVipStatus(profile) !== 'none',
-      vipTier: 'bronze',
-      level: profile.level || 1,
-    };
-  });
+  // A player may have closed their account since the ranking query.
+  return rows
+    .filter((row) => profileMap.has(row.user_id))
+    .map((row, index) => {
+      const profile = profileMap.get(row.user_id)!;
+      return {
+        // Rank comes from the RPC so it stays correct on pages after the first.
+        rank: row.rank != null ? Number(row.rank) : index + 1,
+        userId: row.user_id,
+        username: playerDisplayName(profile),
+        avatar: profile.avatar_url,
+        value: metricValue(row, metric),
+        metric,
+        change:
+          row.rank_change == null || !Number.isFinite(Number(row.rank_change))
+            ? null
+            : Number(row.rank_change),
+        hands: handsOf(row),
+        qualified: row.qualified !== false,
+        totalRanked: row.total_ranked != null ? Number(row.total_ranked) : undefined,
+        baselineDate: row.baseline_date,
+        /**
+         * 2026-09-05: this asked `profile.tier === 'gold' | 'platinum' |
+         * 'diamond'`. `profiles.tier` is 'Newcomer' on all 1,310 rows, so the
+         * VIP badge on the leaderboard was structurally unreachable - 0 of
+         * 1,032 real VIP members ever saw it. And `vipTier: profile.tier`
+         * handed PlayerAvatar the string 'Newcomer', which its
+         * `vipTier !== 'bronze'` gate reads as truthy, so it rendered a
+         * `tier-Newcomer` ring for EVERY player - a class with no rule in
+         * PlayerAvatar.css, i.e. an invisible element on every row. One column
+         * produced both a badge nobody could earn and a ring everybody got.
+         */
+        isVIP: resolveVipStatus(profile) !== 'none',
+        vipTier: 'bronze',
+        level: profile.level || 1,
+      };
+    });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -469,6 +521,33 @@ interface StoredTotalsRow {
   total_losses: number | string | null;
   tournaments_won: number | string | null;
   sum_big_blind: number | string | null;
+}
+
+/**
+ * A player's tournament hands by day, as the running totals the week trend reads.
+ * They carry hands alone, so no other metric changes.
+ */
+export function tournamentHandTotals(
+  days: { played_on: string; hands: number }[],
+  today: string
+): { snapshots: DatedPlayerTotals[]; live: PlayerTotals } {
+  const before = (date: string | null): PlayerTotals => ({
+    clubId: 'tournament-hands',
+    hands: days
+      .filter((day) => date === null || day.played_on < date)
+      .reduce((sum, day) => sum + Number(day.hands || 0), 0),
+    won: 0,
+    lost: 0,
+    tournamentsWon: 0,
+    bigBlinds: 0,
+  });
+  return {
+    snapshots: Array.from({ length: TREND_DAYS + 2 }, (_, index) => {
+      const date = shiftUtcDate(today, index - (TREND_DAYS + 1));
+      return { ...before(date), date };
+    }),
+    live: before(null),
+  };
 }
 
 export const LeaderboardService = {
@@ -508,12 +587,7 @@ export const LeaderboardService = {
     return row as LeaderboardPeriodWindow;
   },
 
-  /**
-   * Get leaderboard for a club. Non-ratio metrics use the snapshot-delta RPC
-   * (v2, with real rank_change) for every period including all_time. Ratio
-   * metrics (vpip/pfr) have no meaningful period delta and query all-time
-   * stats directly.
-   */
+  /** Ratios are computed from period counters. Never substitute a recent sample. */
   async getClubLeaderboard(
     clubId: string,
     metric: LeaderboardMetric = 'profit',
@@ -529,7 +603,18 @@ export const LeaderboardService = {
 
       let statsData: PlayerStatsRow[] | null = null;
 
-      if (!isRatio) {
+      if (isRatio) {
+        const { data, error } = await supabase.rpc('fn_ca_club_preflop_board', {
+          p_club_id: resolvedClubId,
+          p_metric: metric,
+          p_period: period,
+          p_period_offset: periodOffset,
+          p_limit: limit,
+          p_offset: offset,
+        });
+        if (error || !Array.isArray(data)) throw error || new Error('Missing Preflop Rankings');
+        statsData = data as PlayerStatsRow[];
+      } else {
         let data, error;
         if (periodOffset < 0) {
           const window = await this.getPeriodWindow(period, periodOffset);
@@ -565,34 +650,8 @@ export const LeaderboardService = {
         }
       }
 
-      if (!statsData) {
-        // Ratio metric, or v2 RPC failed: direct all-time query.
-        const metricToColumn: Record<string, string> = {
-          profit: 'total_winnings',
-          hands_played: 'hands_dealt',
-          vpip: 'vpip',
-          pfr: 'pfr',
-          tournaments_won: 'tournaments_won',
-          roi: 'total_winnings',
-        };
-        const orderCol = metricToColumn[metric] || 'total_winnings';
-        const { data, error } = await supabase
-          .from('player_stats')
-          .select(
-            'user_id, hands_played, hands_dealt, total_winnings, total_losses, total_rake, vpip, pfr, tournaments_played, tournaments_won'
-          )
-          .eq('club_id', resolvedClubId)
-          .order(orderCol, { ascending: false })
-          .range(offset, offset + limit - 1);
-        if (error || !data) {
-          reportError(error, 'LeaderboardService.getClubLeaderboard_direct');
-          if (strict) throw error || new Error('Club leaderboard returned no data');
-          return [];
-        }
-        statsData = data as PlayerStatsRow[];
-      }
-
-      return await decorateWithProfiles(statsData, metric);
+      if (!statsData) throw new Error('Club leaderboard returned no data');
+      return await decorateWithProfiles(statsData, metric, strict);
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getClubLeaderboard_err');
       if (strict) throw err;
@@ -662,47 +721,10 @@ export const LeaderboardService = {
         if (strict) throw error || new Error('Global leaderboard returned no data');
         return [];
       }
-      return await decorateWithProfiles(data as PlayerStatsRow[], metric);
+      return await decorateWithProfiles(data as PlayerStatsRow[], metric, strict);
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getGlobalLeaderboard_err');
       if (strict) throw err;
-      return [];
-    }
-  },
-
-  /**
-   * Get leaderboard for a union (all member clubs combined)
-   */
-  /**
-   * Get leaderboard for a union (all member clubs combined).
-   *
-   * AUDIT 2026-08-19: routed to fn_union_leaderboard_period_v2, which shares the
-   * club board's semantics - hands from hands_dealt, ROI ordered by real ROI with
-   * a volume qualifier, and a true rank_change. The v1 function ordered the ROI
-   * board by profit and read the rakeback-owned hands_played column.
-   */
-  async getUnionLeaderboard(
-    unionId: string,
-    metric: LeaderboardMetric = 'profit',
-    period: LeaderboardPeriod = 'weekly',
-    limit: number = 20
-  ): Promise<LeaderboardEntry[]> {
-    try {
-      // vpip/pfr are per-club ratios with no meaningful cross-club aggregate.
-      if (metric === 'vpip' || metric === 'pfr') return [];
-      const { data, error } = await supabase.rpc('fn_union_leaderboard_period_v2', {
-        p_union_id: unionId,
-        p_metric: metric,
-        p_period: period,
-        p_limit: limit,
-      });
-      if (error || !data) {
-        reportError(error, 'LeaderboardService.getUnionLeaderboard');
-        return [];
-      }
-      return await decorateWithProfiles(data as PlayerStatsRow[], metric);
-    } catch (err: unknown) {
-      reportError(err, 'LeaderboardService.getUnionLeaderboard_err');
       return [];
     }
   },
@@ -762,7 +784,7 @@ export const LeaderboardService = {
     metric: LeaderboardMetric = 'profit',
     period: LeaderboardPeriod = 'weekly',
     periodOffset: number = 0
-  ): Promise<{ rank: number; total: number; value: number } | null> {
+  ): Promise<{ rank: number; total: number; value: number; hands?: number } | null> {
     try {
       const resolvedClubId = await resolveClubUUID(clubId);
       const isRatio = metric === 'vpip' || metric === 'pfr';
@@ -795,9 +817,10 @@ export const LeaderboardService = {
           total?: number;
           value?: number;
           found?: boolean;
+          qualified?: boolean;
         } | null;
-        if (error || !rankData?.found) {
-          if (error) reportError(error, 'LeaderboardService.getUserRank_period');
+        if (error) throw error;
+        if (!rankData?.found || rankData.qualified === false) {
           return null;
         }
         return {
@@ -807,30 +830,30 @@ export const LeaderboardService = {
         };
       }
 
-      // Ratio metrics: rank against the all-time direct ordering.
-      const orderCol = metric === 'vpip' ? 'vpip' : 'pfr';
-      const { data: allStats, error } = await supabase
-        .from('player_stats')
-        .select('user_id')
-        .eq('club_id', resolvedClubId)
-        .order(orderCol, { ascending: false })
-        .limit(QUERY_LIMITS.BULK);
-
-      if (error || !allStats) {
-        reportError(error, 'LeaderboardService.getUserRank_error');
-        return null;
-      }
-
-      const userIndex = allStats.findIndex((s: { user_id: string }) => s.user_id === userId);
-      if (userIndex === -1) return null;
-
-      return { rank: userIndex + 1, total: allStats.length, value: 0 };
+      const { data, error } = await supabase.rpc('fn_ca_club_preflop_board', {
+        p_club_id: resolvedClubId,
+        p_metric: metric,
+        p_period: period,
+        p_period_offset: periodOffset,
+        p_limit: 1,
+        p_offset: 0,
+        p_user_id: userId,
+      });
+      if (error || !Array.isArray(data)) throw error || new Error('Missing Personal Ranking');
+      const row = data[0] as PlayerStatsRow | undefined;
+      if (!row) return null;
+      return {
+        rank: Number(row.rank),
+        total: Number(row.total_ranked),
+        value: metricValue(row, metric),
+        hands: handsOf(row),
+      };
     } catch (err: unknown) {
       reportError(
         err instanceof Error ? err.message : String(err),
         'LeaderboardService.getUserRank_error'
       );
-      return null;
+      throw err;
     }
   },
 
@@ -895,6 +918,14 @@ export const LeaderboardService = {
     if (snapshots.error) throw snapshots.error;
     if (live.error) throw live.error;
 
+    // Hands Played also counts tournament hands, which these cash totals leave out.
+    const { data: tournamentDays, error: tournamentError } = await supabase.rpc(
+      'fn_my_tournament_hands_by_day',
+      { p_club_id: clubId ? await resolveClubUUID(clubId) : null }
+    );
+    if (tournamentError) throw tournamentError;
+    const tournament = tournamentHandTotals(tournamentDays || [], today);
+
     const toTotals = (row: StoredTotalsRow): PlayerTotals => ({
       clubId: row.club_id,
       hands: Number(row.hands_dealt || 0),
@@ -905,10 +936,13 @@ export const LeaderboardService = {
     });
     return {
       today,
-      snapshots: ((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
-        (row) => ({ ...toTotals(row), date: row.snapshot_date })
-      ),
-      live: ((live.data || []) as StoredTotalsRow[]).map(toTotals),
+      snapshots: [
+        ...((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
+          (row) => ({ ...toTotals(row), date: row.snapshot_date })
+        ),
+        ...tournament.snapshots,
+      ],
+      live: [...((live.data || []) as StoredTotalsRow[]).map(toTotals), tournament.live],
     };
   },
 
@@ -974,19 +1008,7 @@ export const LeaderboardService = {
     strict: boolean = false
   ): Promise<TournamentStats[]> {
     try {
-      /* Server-side first. The fallback below aggregates in the browser from
-         raw rows capped at QUERY_LIMITS.AGGREGATE, and every club with results
-         is past that cap — 21,116 / 19,241 / 17,842 rows measured 2026-08-21 —
-         with no ORDER BY before the limit, so it ranks an arbitrary half of a
-         club's history. On SHARK CLUB that put the true #1 at #5, the true #2
-         at #28, the true #3 at #116 with $0, and dropped the true #10 entirely.
-
-         This RPC shipped once before, on 2026-08-21, and was lost: a merge
-         reverted this method's body while the migration that created the
-         function sat unapplied in the repo. Hence the fallback — if the
-         function is ever missing again, the leaderboard degrades to the old
-         approximation instead of going blank — and hence the assertion in
-         tests/shipped-invariants.test.ts that this call still exists. */
+      // Aggregate and filter eligible players on the server before pagination.
       const { data: rpcRows, error: rpcError } = await supabase.rpc('fn_club_tournament_stats', {
         p_club_id: clubId,
         p_limit: limit,
@@ -995,10 +1017,7 @@ export const LeaderboardService = {
 
       if (rpcError) {
         reportError(rpcError, 'LeaderboardService.getClubTournamentStats_rpc');
-        // The browser fallback is deliberately retained for non-strict legacy
-        // callers, but it is capped and therefore cannot truthfully replace the
-        // server aggregate on the production leaderboard page.
-        if (strict) throw rpcError;
+        throw rpcError;
       } else if (Array.isArray(rpcRows)) {
         return (rpcRows as TournamentStatsRow[]).map((row) => ({
           userId: row.userId,
@@ -1012,125 +1031,8 @@ export const LeaderboardService = {
           roi: Number(row.roi || 0),
           biggestWin: Number(row.biggestWin || 0),
         }));
-      } else if (strict) {
-        throw new Error('Tournament leaderboard RPC returned invalid data');
       }
-
-      const { data: playerResults, error: resultsError } = await supabase
-        .from('tournament_players')
-        .select(
-          `
-                    user_id,
-                    username,
-                    position,
-                    prize,
-                    tournaments!inner (
-                        id,
-                        club_id,
-                        buy_in_amount,
-                        buy_in_fee
-                    )
-                `
-        )
-        .eq('tournaments.club_id', clubId)
-        .in('status', ['eliminated', 'winner'])
-        .limit(QUERY_LIMITS.AGGREGATE);
-
-      if (resultsError || !playerResults) {
-        reportError(resultsError, 'LeaderboardService.getClubTournamentStats');
-        if (strict) throw resultsError || new Error('Tournament leaderboard returned no data');
-        return [];
-      }
-
-      const statsMap = new Map<
-        string,
-        {
-          username: string;
-          userId: string;
-          tournaments: Set<string>;
-          wins: number;
-          finalTables: number;
-          itmFinishes: number;
-          totalPrizes: number;
-          totalBuyins: number;
-          biggestWin: number;
-        }
-      >();
-
-      playerResults.forEach((result: any) => {
-        const userId = result.user_id as string;
-        const tourn = result.tournaments;
-        if (!tourn) return;
-
-        if (!statsMap.has(userId)) {
-          statsMap.set(userId, {
-            username: result.username || 'Player',
-            userId,
-            tournaments: new Set(),
-            wins: 0,
-            finalTables: 0,
-            itmFinishes: 0,
-            totalPrizes: 0,
-            totalBuyins: 0,
-            biggestWin: 0,
-          });
-        }
-
-        const stats = statsMap.get(userId)!;
-
-        if (tourn.club_id === clubId) {
-          const buyin = tourn.buy_in_amount || 0;
-          const fee = tourn.buy_in_fee || 0;
-          stats.tournaments.add(tourn.id);
-          stats.totalBuyins += buyin + fee;
-        }
-
-        if (result.position === 1) stats.wins++;
-        if (result.position && result.position <= 9) stats.finalTables++;
-        if (result.prize && result.prize > 0) stats.itmFinishes++;
-
-        const prize = result.prize || 0;
-        stats.totalPrizes += prize;
-        stats.biggestWin = Math.max(stats.biggestWin, prize);
-      });
-
-      const statsArray = Array.from(statsMap.values()).map((stats) => ({
-        userId: stats.userId,
-        username: stats.username,
-        tournamentsPlayed: stats.tournaments.size,
-        wins: stats.wins,
-        finalTables: stats.finalTables,
-        itmFinishes: stats.itmFinishes,
-        totalPrizes: stats.totalPrizes,
-        roi:
-          stats.totalBuyins > 0
-            ? ((stats.totalPrizes - stats.totalBuyins) / stats.totalBuyins) * 100
-            : 0,
-        biggestWin: stats.biggestWin,
-      }));
-
-      const userIds = statsArray.map((s) => s.userId);
-      const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
-        .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-        .in('id', userIds);
-
-      if (profilesError) {
-        reportError(profilesError, 'LeaderboardService.getClubTournamentStats.profiles');
-      }
-
-      const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
-
-      return statsArray
-        .map((stats) => ({
-          ...stats,
-          avatar: profileMap.get(stats.userId)?.avatar_url,
-          username: profileMap.has(stats.userId)
-            ? playerDisplayName(profileMap.get(stats.userId))
-            : stats.username,
-        }))
-        .sort((a, b) => b.totalPrizes - a.totalPrizes || a.userId.localeCompare(b.userId))
-        .slice(offset, offset + limit);
+      throw new Error('Tournament leaderboard RPC returned invalid data');
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getClubTournamentStats');
       if (strict) throw err;
@@ -1219,7 +1121,7 @@ export const LeaderboardService = {
     ];
     if (publisherIds.length > 0) {
       const { data: profiles, error: profileError } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select('id, username')
         .in('id', publisherIds);
       if (profileError) {
@@ -1237,6 +1139,105 @@ export const LeaderboardService = {
       }
     }
     return entries;
+  },
+
+  /** Who holds each prize place of the live round, and what the caller needs. */
+  async getPrizeStandings(
+    clubId: string,
+    period: 'weekly' | 'monthly'
+  ): Promise<LeaderboardPrizeStanding | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_leaderboard_prize_standings', {
+        p_club_id: clubId,
+        p_period: period,
+      });
+      if (error) throw error;
+      const raw = data as Record<string, any> | null;
+      if (!raw?.active) return null;
+      const places = (raw.places || []) as Record<string, unknown>[];
+      const names = await arenaNames(places.map((place) => String(place.user_id)));
+      const me = (raw.me || {}) as Record<string, unknown>;
+      return {
+        metric: raw.metric as LeaderboardMetric,
+        periodEnd: String(raw.period_end),
+        places: places
+          .filter((place) => names.has(String(place.user_id)))
+          .map((place) => ({
+            place: Number(place.place),
+            userId: String(place.user_id),
+            name: names.get(String(place.user_id)) as string,
+            value: Number(place.value),
+            amount: Number(place.amount),
+          })),
+        me: {
+          eligible: me.eligible === true,
+          place: numberOrNull(me.place),
+          value: numberOrNull(me.value),
+          amount: numberOrNull(me.amount),
+          nextPlace: numberOrNull(me.next_place),
+          nextAmount: numberOrNull(me.next_amount),
+          nextValue: numberOrNull(me.next_value),
+          openPlaces: Number(me.open_places || 0),
+        },
+      };
+    } catch (err) {
+      reportError(err, 'LeaderboardService.getPrizeStandings');
+      throw err;
+    }
+  },
+
+  /** The last paid round's winners, or null when no round has paid yet. */
+  async getLastWinners(
+    clubId: string,
+    period: 'weekly' | 'monthly'
+  ): Promise<LeaderboardLastWinners | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_leaderboard_last_winners', {
+        p_club_id: clubId,
+        p_period: period,
+      });
+      if (error) throw error;
+      const raw = data as Record<string, any> | null;
+      if (!raw) return null;
+      const winners = (raw.winners || []) as Record<string, unknown>[];
+      const names = await arenaNames(winners.map((winner) => String(winner.user_id)));
+      return {
+        period: raw.period as 'weekly' | 'monthly',
+        periodEnd: String(raw.period_end),
+        winners: winners
+          .filter((winner) => names.has(String(winner.user_id)))
+          .map((winner) => ({
+            place: Number(winner.place),
+            userId: String(winner.user_id),
+            name: names.get(String(winner.user_id)) as string,
+            amount: Number(winner.amount),
+          })),
+      };
+    } catch (err) {
+      reportError(err, 'LeaderboardService.getLastWinners');
+      throw err;
+    }
+  },
+
+  /**
+   * The boards of the unions a player's clubs belong to. A failed read is
+   * reported and leaves the player's own clubs listed.
+   */
+  async getUnionBoards(
+    unionIds: string[]
+  ): Promise<{ id: string; name: string; slug: string | null; club_id: number | null }[]> {
+    const { data, error } = await supabase
+      .from('clubs')
+      .select('id, name, slug, club_id')
+      .in('id', unionIds)
+      .eq('is_union', true)
+      .eq('asset', 'chips')
+      .neq('lifecycle_status', 'retired');
+    if (error) {
+      reportError(error, 'LeaderboardService.getUnionBoards');
+      return [];
+    }
+    return data || [];
   },
 
   async getLeaderboardRewardSetup(clubId: string): Promise<LeaderboardSettings> {

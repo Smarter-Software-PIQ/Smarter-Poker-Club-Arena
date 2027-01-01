@@ -115,9 +115,20 @@ jobs:
         run: |
           set -o pipefail
           set +e
-          node scripts/ci/anchor-cron-roster.mjs 2>&1 | tee /tmp/cron-roster.log
-          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          roster=docs/attestation/cron-roster.tsv
+          export LC_ALL=C
           set -e
+          grep -vE '^(#|$)' "$roster" | sort > "$RUNNER_TEMP/expected-roster"
+          set +e
+          node scripts/ci/anchor-cron-roster.mjs 2>&1 | tee "$RUNNER_TEMP/cron-roster.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          # A removal and addition can leave the total unchanged.
+          grep -vE '^(#|$)' "$roster" | sort > "$RUNNER_TEMP/live-roster"
+          if ! diff -u "$RUNNER_TEMP/expected-roster" "$RUNNER_TEMP/live-roster" | tee -a "$RUNNER_TEMP/cron-roster.log"; then
+            if [ "$status" = 0 ]; then status=1; fi
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Verify critical PostgREST view-to-table embeds resolve without PGRST200
         id: embed_smoke
@@ -193,7 +204,7 @@ jobs:
       - name: Fail the run when the roster changed
         if: always() && steps.roster.outputs.status != '0'
         run: |
-          echo "::error title=Scheduled-work roster changed::A pg_cron job appeared or vanished on production. See the job summary, then commit the regenerated docs/attestation/cron-roster.tsv and the new count in tests/the-scheduled-work-roster-is-pinned.law.test.ts."
+          echo "::error title=Scheduled-work roster changed::A pg_cron job appeared, vanished or changed schedule on production. See the job summary, then commit the regenerated docs/attestation/cron-roster.tsv and the new count in tests/the-scheduled-work-roster-is-pinned.law.test.ts."
           exit 1
 
       - name: Fail the run when a critical PostgREST embed breaks

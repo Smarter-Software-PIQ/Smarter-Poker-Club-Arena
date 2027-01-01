@@ -24,14 +24,13 @@ const DEFINITIONS: Array<Omit<ClubIntegrityNavItem, 'path'>> = [
     access: 'staff',
   },
   {
-    /* PHASE 6 (2026-09-06). Triage is STAFF, like Reports and Disputes above:
-       seeing that a player flagged a hand is moderation intake. The hole-card
-       lookup lives on the same page and is control-only, enforced by
-       `fn_ca_operator_read_hand` rather than by this list. */
+    /* Triage was STAFF until October 20, when `fn_ca_is_club_staff` became owner,
+       co-owner and admin and agents were held to their own players. Both halves
+       of the page are control now, and the database enforces both. */
     id: 'hand-review',
     label: 'Hand Review',
     description: 'Flagged Hands And The Audited Hand Lookup',
-    access: 'staff',
+    access: 'control',
   },
   {
     id: 'blacklist',

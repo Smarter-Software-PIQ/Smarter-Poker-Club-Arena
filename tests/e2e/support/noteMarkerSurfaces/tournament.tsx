@@ -15,6 +15,19 @@ import { NAMES, Surface, idFor, mark, type FamilyProps } from './shared';
 
 const initials = (name: string) => name.slice(0, 2).toUpperCase();
 
+/* RewardsTab draws the player's picture first in every named row, and its
+   stylesheet places the name and percentage around that picture. A row
+   without one is a row no player ever sees: when #15199 added the picture and
+   this fixture did not, the percentage shared the name's line and the post-it
+   pushed it 19px, a failure of the fixture and not of the page. */
+const rewardAvatar = (
+  <img
+    className="tl-avatar rw-avatar"
+    alt=""
+    src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'/%3E"
+  />
+);
+
 export default function TournamentFamily({ noted }: FamilyProps) {
   const summary: MyPlayersSummary = {
     mode: 'finished',
@@ -30,6 +43,8 @@ export default function TournamentFamily({ noted }: FamilyProps) {
       rank: null,
       position: 14 + i,
       chips: 0,
+      buyIns: 1,
+      addOn: false,
       tableId: null,
       tableName: null,
     })),
@@ -108,6 +123,7 @@ export default function TournamentFamily({ noted }: FamilyProps) {
               <li key={name} className="tl-row rw-row">
                 <span className="tl-rank rw-rank">{i === 0 ? 'Seat' : '9th'}</span>
                 <span className="rw-row__mid">
+                  {rewardAvatar}
                   <span className="tl-name">
                     {mark(noted)}
                     {name}
@@ -129,6 +145,7 @@ export default function TournamentFamily({ noted }: FamilyProps) {
                 <span className="tl-rank rw-rank tl-rank--podium">{i === 0 ? '1st' : '2nd'}</span>
                 <span className="rw-row__mid">
                   <span className="rw-who">
+                    {rewardAvatar}
                     <span className="tl-name rw-who__name">
                       {mark(noted)}
                       {name}
@@ -154,6 +171,7 @@ export default function TournamentFamily({ noted }: FamilyProps) {
               <li key={name} className="tl-row rw-row">
                 <span className="tl-rank rw-rank">{i === 0 ? 'In Play' : '41st'}</span>
                 <span className="rw-row__mid">
+                  {rewardAvatar}
                   <span className="tl-name rw-who__name">
                     {mark(noted)}
                     {name}

@@ -1,0 +1,12 @@
+{
+  "path": "src/pages/HomePage.tsx",
+  "why": "Opens a union on the union screens, counts union players, and shows Kings Club to a visitor.",
+  "standaloneGets": "Its own card, opened on its own pages with its own count.",
+  "asks": {
+    "Number(c.club_id) === SHARK_CLUB_ID": 1,
+    "Number(club.club_id) === SHARK_CLUB_ID": 1,
+    "id: KINGS CLUB": 1,
+    "row.union_id": 1,
+    "target.union_id": 1
+  }
+}

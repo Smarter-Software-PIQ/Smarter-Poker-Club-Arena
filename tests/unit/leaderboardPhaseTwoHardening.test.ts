@@ -19,7 +19,9 @@ describe('leaderboard phase two operational hardening', () => {
     // Run 51902151868: a second run opened on the saved Global scope and waited forever;
     // a refresh in flight replaced a record expired in the open page.
     const route = readFileSync('tests/e2e/routes/leaderboard-console.spec.ts', 'utf8');
-    const check = route.slice(route.indexOf('Leaderboard Cache Paints Before Real Revalidation'));
+    const check = route.slice(
+      route.indexOf('Leaderboard Cache Withholds Identities Until Real Revalidation')
+    );
     const chosen = check.indexOf('await myClubs.click();');
     expect(chosen).toBeGreaterThan(-1);
     expect(chosen).toBeLessThan(check.indexOf("name: 'Global'"));

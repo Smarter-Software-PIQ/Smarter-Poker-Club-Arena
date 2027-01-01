@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers a fold, a raise or a jam with the call; it has no fold to give",
+  "file": "HorseOmahaBigBetCalls.ts",
+  "fn": "callLargeRiverBoatWager",
+  "quote": ": { ...decision, action: 'call', amount: paid };"
+}

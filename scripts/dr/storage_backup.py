@@ -173,7 +173,13 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def plan(listing: Iterable[dict], index: dict, only_buckets: set[str] | None = None) -> list[dict]:
-    """Objects whose current version the target does not hold yet."""
+    """Objects whose current version the target does not hold with its fingerprint.
+
+    A copy with no sha256 is not a backup: a restore refuses it. A run cut off on
+    2026-12-12 left 5,103 Academy recordings like that, and "held" skipped them on
+    every later run (found by the 2026-12-28 restore test). They are read again;
+    the ciphertext already there stays and gains its fingerprint.
+    """
     held = (index or {}).get('objects', {})
     todo = []
     for obj in listing:
@@ -181,7 +187,7 @@ def plan(listing: Iterable[dict], index: dict, only_buckets: set[str] | None = N
             continue
         version = object_version(obj)
         entry = held.get(obj['id'])
-        if entry and version in entry.get('versions', {}):
+        if entry and (entry.get('versions', {}).get(version) or {}).get('sha256'):
             continue
         todo.append({**obj, 'version': version})
     return todo
@@ -587,6 +593,57 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
         shutil.rmtree(work, ignore_errors=True)
 
 
+# --------------------------------------------------------------------------- room left
+
+
+USUAL_HOST_BYTES_A_DAY = 1024 ** 3
+
+
+def space_reading(listing: Iterable[dict], free: int, floor_bytes: int = DEFAULT_FLOOR_BYTES,
+                  now: dt.datetime | None = None) -> dict:
+    """How many days the target has before the copy must refuse, at the pace files arrive now.
+
+    WHY (2026-12-28). A 170 GB bucket took the host from 247 to 90 GiB free in two
+    days and nothing said so: the first sign would have been the copy refusing at the
+    floor. Under a month of room is a warning, under a week is critical.
+
+    PACE, NOT A TOTAL (2027-01-01). Room used to be compared with everything added in
+    the last 7 and 30 days. One upload of films on December 27 to 29 then read as
+    "less than a week of room left" for a week, and would have read as less than a
+    month until January 28, while free space had not moved for four days. The pace is
+    the largest of four: the last three days (a bulk upload in progress is seen the
+    same night), the middle day of the last thirty (the usual pace, which one upload
+    cannot move), the thirty days without their fullest seven (uploads that come back,
+    such as one a week: the middle day of those is empty, and between two of them the
+    last three days are too), and USUAL_HOST_BYTES_A_DAY (what everything on this host
+    took in December, uploads or not)."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    rows = [(dt.datetime.fromisoformat(o['updated_at']), int(o.get('size') or 0), o['bucket']) for o in listing]
+    if not rows:
+        raise RuntimeError('the listing is empty: growth unknown, not zero')
+
+    def added(days: int) -> int:
+        return sum(size for at, size, _ in rows if at >= now - dt.timedelta(days=days))
+
+    room, week, month = max(0, free - floor_bytes), added(7), added(30)
+    each_day = [added(d + 1) - added(d) for d in range(30)]
+    middle = sorted(each_day)
+    fullest_week = max(sum(each_day[d:d + 7]) for d in range(24))
+    pace = max(added(3) // 3, (middle[14] + middle[15]) // 2, (sum(each_day) - fullest_week) // 23,
+               USUAL_HOST_BYTES_A_DAY)
+    by_bucket: dict[str, int] = {}
+    for at, size, bucket in rows:
+        if at >= now - dt.timedelta(days=30):
+            by_bucket[bucket] = by_bucket.get(bucket, 0) + size
+    biggest = max(by_bucket, key=by_bucket.__getitem__) if by_bucket else None
+    return {
+        'level': 'critical' if room < 7 * pace else 'warning' if room < 30 * pace else 'ok',
+        'free_bytes': free, 'floor_bytes': floor_bytes, 'room_bytes': room,
+        'pace_bytes_a_day': pace, 'added_7d_bytes': week, 'added_30d_bytes': month,
+        'biggest_bucket': biggest, 'biggest_bucket_30d_bytes': by_bucket.get(biggest, 0),
+    }
+
+
 # --------------------------------------------------------------------------- restore
 
 
@@ -697,6 +754,13 @@ def main(argv: list[str] | None = None) -> int:
                    help='start no further group after this long; the rest waits for the next run')
     b.add_argument('--summary', type=Path)
 
+    sp = sub.add_parser('space', help='print the room left on the target as one JSON line; copies nothing')
+    sp.add_argument('--listing', required=True, type=Path)
+    sp.add_argument('--host', required=True)
+    sp.add_argument('--ssh-key-file', required=True)
+    sp.add_argument('--known-hosts', required=True)
+    sp.add_argument('--remote-root', default='/var/lib/club-arena-storage-backup/current')
+
     r = sub.add_parser('restore')
     r.add_argument('--source', required=True, type=Path, help='local copy of the backup directory')
     r.add_argument('--manifest', default='latest', help='latest, or a stamp YYYYMMDDTHHMMSSZ (restore as of then)')
@@ -718,6 +782,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == 'buckets-sql':
         print(BUCKETS_SQL)
+        return 0
+    if a.cmd == 'space':
+        free = SshTarget(a.host, a.ssh_key_file, a.known_hosts, a.remote_root).free_bytes()
+        print(json.dumps(space_reading(read_jsonl(a.listing), free), sort_keys=True))
         return 0
 
     url = os.environ.get('SUPABASE_URL', '')

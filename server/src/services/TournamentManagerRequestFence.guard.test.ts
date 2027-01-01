@@ -380,7 +380,7 @@ describe('Stage-A tournament-manager Data API request fence', () => {
     );
     expect(lane).toContain('ssl: enginePgSsl()');
     expect(lane).toContain('export const F06_LANE_POOL_MAX = 10');
-    expect(lane).toContain('export const F06_LANE_ACQUIRE_MS = 50');
+    expect(lane).toContain('export const F06_LANE_ACQUIRE_MS = 120');
     expect(lane).toContain('SET LOCAL synchronous_commit = on');
     expect(lane).not.toContain('synchronous_commit = off');
     expect(lane).toContain(

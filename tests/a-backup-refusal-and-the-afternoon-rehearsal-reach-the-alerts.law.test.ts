@@ -189,6 +189,11 @@ describe("the afternoon rehearsal runs on tonight's build at 3 PM Chicago and re
   });
   it('the pull-request workflow keeps its own shape (the afternoon is its own file)', () => {
     const pr = yamlParse(read('.github/workflows/window-migrations-install-before-merge.yml'));
-    expect(Object.keys(pr.on)).toEqual(['pull_request_target', 'workflow_dispatch']);
+    // workflow_run (2026-12-31): a queued merge group, answered by main's copy; still no schedule here.
+    expect(Object.keys(pr.on)).toEqual([
+      'pull_request_target',
+      'workflow_dispatch',
+      'workflow_run',
+    ]);
   });
 });

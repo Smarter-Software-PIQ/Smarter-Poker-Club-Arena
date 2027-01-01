@@ -30,6 +30,7 @@ import {
   gitEnvironmentForCwd,
 } from '../../scripts/ci/classify-ci-changes.mjs';
 import { pinned } from '../support/pinnedActions';
+import { checkName, admission } from '../helpers/ciShards';
 
 const root = resolve(__dirname, '../..');
 // accounting_postgres runs as nine matrix shards (2026-12-02,
@@ -136,7 +137,7 @@ describe('Stable Admin owning transactions retain native qualification', () => {
       expect(steps[0].env.TMPDIR).toBe('${{ runner.temp }}');
     }
     expect(ci.jobs.server.needs).toContain('accounting_postgres');
-    expect(ci.jobs.server.name).toBe('Server Engine (typecheck + tests)');
+    expect(checkName(ci.jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     const joinStep = ci.jobs.server.steps.find(
       (step: { env?: Record<string, string> }) => step.env?.ACCOUNTING_RESULT
     );
@@ -1271,7 +1272,7 @@ describe('required CI owns native fixture verification', () => {
   });
 
   it('binds the required result to compilation and the native dependency without serializing compilation', () => {
-    expect(ci.jobs.typecheck.name).toBe('TypeScript Check');
+    expect(checkName(ci.jobs.typecheck.name)).toBe('TypeScript Check');
     expect(ci.jobs.typecheck.needs).toEqual([
       'typecheck_compile',
       'typecheck_chip_journal',
@@ -1282,7 +1283,7 @@ describe('required CI owns native fixture verification', () => {
       // runs beside compilation and is carried by this required check.
       'credential_gate',
     ]);
-    expect(ci.jobs.typecheck.if).toBe(
+    expect(admission(ci.jobs.typecheck.if)).toBe(
       "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
     expect(ci.jobs.typecheck_compile.needs).toBeUndefined();
@@ -1291,9 +1292,11 @@ describe('required CI owns native fixture verification', () => {
     );
     for (const probeJob of ['typecheck_chip_journal', 'typecheck_fleet_throughput'] as const) {
       // 2026-12-27: they wait only to hear that the change is not simple (change-tier.mjs).
+      // 2026-12-30: and not on a draft (a-draft-is-tested-when-it-is-ready.law.test.ts).
+      // 2026-12-31: nor on a light pull request run (a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
       expect(ci.jobs[probeJob].needs).toBe('changes');
       expect(ci.jobs[probeJob].if).toBe(
-        "!cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
+        "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
       );
     }
     expect(ci.jobs.typecheck.steps[0].with.ref).toBe(
@@ -1805,7 +1808,7 @@ describe('required CI owns funded Spin expiry PostgreSQL qualification', () => {
     const gate = ci.jobs.server.steps.find(
       (step: { name?: string }) => step.name === 'Every shard and real PostgreSQL accounting passed'
     );
-    expect(ci.jobs.server.if).toBe('always()');
+    expect(admission(ci.jobs.server.if)).toBe('always()');
     expect(gate.env.ACCOUNTING_RESULT).toBe('${{ needs.accounting_postgres.result }}');
     expect(gate.run).toContain('"accounting:$ACCOUNTING_RESULT"');
     expect(gate.run).toContain('exit 1');
@@ -2314,7 +2317,7 @@ describe('restored provider accounting qualification', () => {
       shardsIf.replace(
         engineTerms,
         "(needs.changes.result != 'success' || " +
-          "(needs.changes.outputs.server == 'true' && " +
+          "(needs.changes.outputs.server == 'true' && needs.changes.outputs.accounting != 'false' && " +
           "(needs.changes.outputs.listed_client_only != 'true' || " +
           "needs.changes.outputs.engine != 'false')))"
       )
@@ -2617,7 +2620,7 @@ it('the actual replay condition executes for missing output and non-instruction 
     expect(ci.jobs[jobName].needs).toBe(probe ? 'changes' : undefined);
     expect(ci.jobs[jobName].if).toBe(
       probe
-        ? "!cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
+        ? "!cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.tier != 'simple'"
         : "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
   }

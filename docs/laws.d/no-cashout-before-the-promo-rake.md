@@ -1,3 +1,3 @@
 # tests/no-cashout-before-the-promo-rake.law.test.ts
 
-A player cannot request any cashout while his free chips still need fees, unless he has deposited more than the promo chips he received; the request, the wallet, the owner's forecast and the other ways out all ask one database function.
+Every promo credit in a club adds four times its amount to the fees required before any cashout. Deposits and closed grants never waive that requirement. Promo profit requires twice its amount in additional fees.

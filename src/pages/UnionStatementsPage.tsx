@@ -40,7 +40,7 @@ import { ClubPageSection } from '../components/club/ClubPageSection';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { titleCase } from '../utils/titleCase';
-import { figureDigits, formatWalletChips } from '../utils/format';
+import { figureDigits, formatWalletChips, cutFixed } from '../utils/format';
 import {
   chicagoDayLabel,
   chicagoInstantLabel,
@@ -215,6 +215,8 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
     'signed_amount_due_positive_union_pays',
     'weekly_collectible_before_advances_positive_club_owes',
     'weekly_collectible_at_issue_positive_club_owes',
+    'union_promo_credit',
+    'prior_balance_carried',
   ];
   const union = unionName ?? 'Union';
   // Member clubs first; the union's own house club statement last.
@@ -274,6 +276,8 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
       csvMoney(r.stored_outstanding),
       csvMoney(r.weekly_collection?.net_before_advances),
       csvMoney(r.weekly_collection?.net_after_advances),
+      csvMoney(r.weekly_collection?.union_promo_credit),
+      csvMoney(r.weekly_collection?.promo_credit_carried),
     ]
       .map(cell)
       .join(',')
@@ -955,7 +959,7 @@ export default function UnionStatementsPage() {
         ? ([
             ...unionEcoRows(c),
             ...(c.eco_components || []).map((eco): [string, number] => [
-              `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
+              `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${cutFixed(eco.rate * 100, 1)}%)`,
               eco.base,
             ]),
             ['Combined ECO Adjustment (Negative Means The Club Pays)', c.eco_amount],
@@ -963,8 +967,12 @@ export default function UnionStatementsPage() {
         : []),
       ...(c.weekly_collection
         ? ([
+            ['Union Promo Credit', c.weekly_collection.union_promo_credit],
+            ['Prior Balance Carried', c.weekly_collection.promo_credit_carried],
             [
-              'Player Result After Rakeback (Positive Club Owes)',
+              c.weekly_collection.union_promo_credit || c.weekly_collection.promo_credit_carried
+                ? 'After Rakeback And Promo Credits (Positive Club Owes)'
+                : 'Player Result After Rakeback (Positive Club Owes)',
               c.weekly_collection.net_before_advances,
             ],
             [

@@ -142,7 +142,7 @@ export default function PlayerInviteModal({
       setInviteCode('');
       setMessage(null);
     }
-  }, [isOpen]);
+  }, [isOpen, clubId, agentUserId]);
 
   // Search for existing players
   const handleSearch = async () => {
@@ -155,13 +155,14 @@ export default function PlayerInviteModal({
       return;
     }
     const seq = ++searchSeqRef.current;
+    setSearchResults([]);
     setSearching(true);
     setMessage(null);
 
     try {
       // Search profiles by username or display name
       const { data, error } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         /* No email: it is its owner's and platform staff's alone (ruling 25),
            and `authenticated` was never granted it, so naming it refused this
            whole search. */
@@ -410,7 +411,12 @@ export default function PlayerInviteModal({
                   placeholder="Search By Username..."
                   aria-label="Search By Username"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    searchSeqRef.current += 1;
+                    setSearching(false);
+                    setSearchResults([]);
+                    setSearchQuery(e.target.value);
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                 />
                 {/* This button's label used to be the empty string. */}

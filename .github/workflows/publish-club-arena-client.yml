@@ -17,6 +17,9 @@ on:
       tests_proven:
         required: true
         type: string
+      proven_head:
+        required: false
+        type: string
       selection_base:
         required: true
         type: string
@@ -65,6 +68,7 @@ jobs:
       - name: Recheck the original exact publication after target admission
         id: proof
         env:
+          PROVEN_CLIENT_HEAD: ${{ inputs.tests_proven == 'true' && inputs.proven_head || '' }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/publisher-client-singleflight.mjs "${{ inputs.target_sha }}" "${{ inputs.selection_base }}"
       - name: Preserve immutable selected qualification inputs
@@ -177,6 +181,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -283,6 +296,15 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       # STAGE MARKERS REMOVED (2026-08-21).
       #
       # Three steps here used to `git push HEAD:refs/heads/ci-marker/<sha>-*`
@@ -641,6 +663,7 @@ jobs:
     concurrency:
       group: publish-club-arena-production
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read

@@ -167,9 +167,7 @@ it('mounts the actual shared workspace and weekly reader even when club applicab
   expect(screen.getByText('60.20 Chips')).toBeInTheDocument();
   expect(screen.getByText('40.05 Chips')).toBeInTheDocument();
   expect(screen.queryByText('999 Chips')).not.toBeInTheDocument();
-  expect(
-    await screen.findByText(/A Standalone Club Run Could Not Be Established/)
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/A Week With No Play Has No Run/)).toBeInTheDocument();
   expect(m.calls).toContainEqual(['eq', 'invoice_type', 'club_weekly_accounting']);
   expect(m.rpc.mock.calls.every(([name]) => name === 'fn_accounting_run_observation_v1')).toBe(
     true

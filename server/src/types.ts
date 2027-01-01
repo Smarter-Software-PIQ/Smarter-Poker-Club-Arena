@@ -312,6 +312,12 @@ export interface TableInfo {
   dealing_halted_at?: string | null;
   /** null, 'lightning_pending_on' or 'lightning'. Log copy, never a gate. */
   dealing_halted_reason?: string | null;
+  /**
+   * When the table engine last advanced, while a live hand has not moved for
+   * the watchdog's stall window and no decision clock is running; null
+   * otherwise. Absent on an older engine. Display only.
+   */
+  engine_no_progress_since_ms?: number | null;
 }
 
 export interface SeatedPlayer {
@@ -871,6 +877,8 @@ export interface HorseVariantRules {
 
 export interface RakeConfig {
   cashPolicy?: { version: 1; scope: import('./config/cashRakePolicy.js').CashRakeScope };
+  /** Immutable hand-time club BBJ switch snapshot (2026-12-29); read by fn_rake_law_violations and fn_ca_remeasure_entity. */
+  bbj_rake_enabled?: boolean;
   /** Dedicated, JSON-safe whole-Diamond hand fees; never a chip rate override. */
   diamondCashFees?: { schedule: string; variant: string; doubleBoard: boolean };
   percent: number;
@@ -1083,6 +1091,9 @@ export interface HorseDecision {
   executionWitness?: import('./engine/HorseExecutionWitness.js').HorseExecutionWitness;
   /** Bounded outer policy-order trace; contains actions only, never cards or seeds. */
   policyGraph?: import('./engine/HorsePolicyGraph.js').HorsePolicyGraphReceipt;
+  /** Options that answered after the graph was sealed, in order (HorseLateAnswer.ts). The graph keeps what it decided;
+   *  this list leads from there to the returned action. Absent when no option answered late. */
+  lateAnswers?: import('./engine/HorseLateAnswer.js').HorseLateAnswer[];
   /** Actual registered variant owner and its evaluated/disabled/refused result. */
   policyOwnership?: import('./engine/HorsePolicyRegistry.js').HorsePolicyOwnership;
   /** Existing catastrophe owner rejected this committed continuation. An

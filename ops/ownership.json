@@ -61,6 +61,17 @@
         "fn_tournament_late_registration_open",
         "fn_take_seat_and_buy_in"
       ]
+    },
+    "bbj-drop-law": {
+      "why": "Club BBJ switch eligibility, effective drop pricing, rake-law monitoring, and re-measurement must stay in lockstep; two parallel edits to fn_rake_law_violations and fn_effective_bbj_drop drifted on 2026-12-28.",
+      "paths": [],
+      "functions": [
+        "fn_club_bbj_switch_allows_drop",
+        "fn_effective_bbj_drop",
+        "fn_rake_law_violations",
+        "fn_ca_remeasure_entity",
+        "fn_rake_bbj_invariants"
+      ]
     }
   },
   "lanes": {
@@ -230,7 +241,9 @@
         ".github/workflows/evening-release-plan.yml",
         ".github/workflows/backup-engine.yml",
         ".github/workflows/engine-drill.yml",
-        ".github/workflows/engine-rollback-drill.yml"
+        ".github/workflows/engine-rollback-drill.yml",
+        ".github/workflows/engine-owner-restart.yml",
+        "server/scripts/engine-owner-restart.sh"
       ],
       "functions": [
         "fn_ca_release_freeze_refuses_mgmt_api_ddl",
@@ -405,10 +418,14 @@
       "lane": "ci-and-agent-tooling",
       "paths": [
         ".husky/**",
+        "tests/a-fixture-reads-one-clock-for-a-calendar-bucket.law.test.ts",
         "scripts/agent-*.sh",
         "scripts/heavy-queue.sh",
         "scripts/lib/heavy-queue.sh",
         "scripts/ci/**",
+        "tests/the-money-trigger-reads-a-merge-groups-migration-trees.law.test.ts",
+        "tests/money-trigger-merge-group.test.mjs",
+        "tests/fixtures/money-trigger-route-stub-fetch.mjs",
         "scripts/new-migration.mjs",
         "scripts/reserve-migration-version.sh",
         ".github/workflows/ci.yml",
@@ -417,7 +434,13 @@
         "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
         "ops/ownership.json",
-        "tests/engine-public-path-diagnostic.law.test.ts"
+        "tests/engine-public-path-diagnostic.law.test.ts",
+        ".github/workflows/migration-merge-window-merge-group.yml",
+        "docs/MERGE-QUEUE-READINESS.md",
+        "tests/every-required-check-answers-on-a-merge-group.law.test.ts",
+        "tests/the-ruleset-writer-keeps-a-live-merge-queue.law.test.ts",
+        "tests/the-migration-merge-window-holds-on-a-merge-group.law.test.ts",
+        "tests/a-merge-group-is-rehearsed-by-mains-code.law.test.ts"
       ],
       "functions": []
     },

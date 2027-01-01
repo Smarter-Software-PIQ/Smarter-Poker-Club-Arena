@@ -1,3 +1,4 @@
+import { PromoStatusEntry } from '../components/wallet/PromoStatusEntry';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  PROMO VAULT - Requirement 6
@@ -31,7 +32,7 @@
  *
  * NO GREEN AND NO PURPLE, per the same instruction that rebuilt the Players tab
  * today. Arena cyan for features, the three VIP tiers in bronze, club blue and
- * gold, and diamonds in cyan throughout. Every user-visible string is Title
+ * white, and diamonds in cyan throughout. Every user-visible string is Title
  * Case, and every message to the user goes through the Toast layer.
  *
  * NOTHING IS WRITTEN FROM HERE. The three vault tables grant SELECT to clients
@@ -125,12 +126,12 @@ const ITEM_GLYPH: Record<string, string> = {
   'vip-gold': '▣',
 };
 
-/** Chrome silver, club blue and gold: the smarter.poker inks only (no brown,
+/** Chrome silver, club blue and white: the smarter.poker inks only (no yellow,
  *  no green, no purple). */
 const TIER_COLOR: Record<string, string> = {
   bronze: '#9fbacc',
   sapphire: '#45adff',
-  gold: '#ffd700',
+  gold: '#f4f8ff',
 };
 
 function itemColor(item: VaultItem): string {
@@ -612,6 +613,11 @@ export default function PromoVaultPage() {
         ]}
       />
 
+      {resolvedClubId &&
+        preselectedPlayer &&
+        roster.some((member) => member.user_id === preselectedPlayer) && (
+          <PromoStatusEntry clubId={resolvedClubId} userId={preselectedPlayer} />
+        )}
       <div
         className="arena-switch arena-ops-keys pv-tabs"
         role="tablist"
@@ -765,6 +771,7 @@ export default function PromoVaultPage() {
 
       {grantTarget && (
         <GrantDialog
+          clubId={resolvedClubId}
           item={grantTarget}
           roster={roster}
           canManage={canManage}
@@ -972,6 +979,7 @@ function BuyDialog({
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 function GrantDialog({
+  clubId,
   item,
   roster,
   canManage,
@@ -982,6 +990,7 @@ function GrantDialog({
   item: VaultItem;
   roster: RosterMember[];
   canManage: boolean;
+  clubId: string | null;
   preselectedPlayerId: string | null;
   onCancel: () => void;
   onConfirm: (item: VaultItem, recipient: RosterMember, quantity: number) => Promise<void>;
@@ -1117,6 +1126,7 @@ function GrantDialog({
             </button>
           </div>
 
+          {clubId && <PromoStatusEntry clubId={clubId} userId={recipient.user_id} />}
           <div className="arena-switch pv-stepper">
             <button
               type="button"

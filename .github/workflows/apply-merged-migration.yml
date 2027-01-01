@@ -227,6 +227,55 @@ jobs:
           # that names no cause (CLAUDE.md 10.86 rule 1). Record it, then exit
           # with it.
           set +e
+          # FAST ALREADY-APPLIED SHORT-CIRCUIT AT ENTRY (2026-12-29):
+          # An already-installed duplicate ordinary dispatch exits 0 immediately
+          # without waiting 14m through :50-:03, 900s behind earlier appliers, or
+          # 1500s behind a Backup export. Special/recovery routes and dry_run keep
+          # their full path, and any conflicting statement digest stays fail-closed.
+          if [[ "${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && 'true' || 'false' }}" != "true" ]] \
+             && [[ -n "${DATABASE_URL:-}" ]] \
+             && [[ -z "${RECOVER_INDEX:-}${RECOVER_OID:-}${RECOVER_BEFORE:-}${RECOVER_TRANSIENT_OID:-}${RECOVER_SELECTOR_OID:-}${FINAL_TABLE_PAGES:-}${FINAL_TABLE_OPERATION:-}" ]] \
+             && [[ "${QUALIFY_RAKE_REPORT_HISTORY:-false}" != "true" ]] \
+             && [[ "${MAINTENANCE_THAW_REPAIR:-false}" != "true" ]] \
+             && [[ "${SERIAL_JOURNAL_INDEX:-false}" != "true" ]]; then
+            already_recorded=$(node -e '
+              const crypto = require("node:crypto");
+              const fs = require("node:fs");
+              const pg = require("pg");
+              const file = process.env.MIGRATION_FILE || "";
+              const m = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(file);
+              if (!m || !process.env.DATABASE_URL) process.exit(0);
+              const [, version, slug] = m;
+              let fileMd5 = null;
+              try {
+                fileMd5 = crypto.createHash("md5").update(fs.readFileSync("supabase/migrations/" + file, "utf8")).digest("hex");
+              } catch {}
+              const url = new URL(process.env.DATABASE_URL);
+              for (const k of ["sslmode", "ssl", "sslrootcert"]) url.searchParams.delete(k);
+              const ssl = { rejectUnauthorized: true, ca: fs.readFileSync("scripts/ci/certificates/supabase-prod-ca-2021.crt", "utf8") };
+              const client = new pg.Client({ connectionString: url.toString(), ssl, application_name: "apply-entry-already-check", connectionTimeoutMillis: 10000, query_timeout: 10000 });
+              (async () => {
+                await client.connect();
+                const { rows } = await client.query(
+                  "SELECT version, name, md5(array_to_string(statements, chr(10))) AS stmt_md5 FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55)",
+                  [version, slug]
+                );
+                await client.end();
+                let committed = null;
+                try { committed = new Set(fs.readdirSync("supabase/migrations").map((f) => (/^(\d{14})_/.exec(f) || [])[1]).filter(Boolean)); } catch {}
+                const own = rows.filter((r) => String(r.version) === version || (committed !== null && !committed.has(String(r.version))));
+                if (own.length > 0 && own.every((r) => !r.stmt_md5 || !fileMd5 || r.stmt_md5 === fileMd5)) {
+                  process.stdout.write(String(own[0].version || version));
+                }
+              })().catch(() => { client.end().catch(() => {}); });
+            ' 2>/dev/null)
+            if [[ -n "$already_recorded" ]]; then
+              echo "[apply] ALREADY-APPLIED: $MIGRATION_FILE is already recorded in supabase_migrations.schema_migrations ($already_recorded)." | tee /tmp/apply.log
+              echo "code=0" >> "$GITHUB_OUTPUT"
+              echo "applied_count=0" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           # THE QUEUE. Wait, bounded, until no earlier run of this workflow is
           # queued or running, so files still apply one at a time in dispatch
           # order. Nothing is sent while waiting; a timeout or an unreadable
@@ -332,49 +381,50 @@ jobs:
             fi
             if { [[ "$ahead" != "0" ]] && (( $(date +%s) >= deadline )); } \
                || { [[ "$ahead" == "0" ]] && (( $(date +%s) >= export_deadline )); }; then
-              if [[ "$ahead" != "0" ]]; then
-                # ALREADY-APPLIED CHECK BEFORE QUEUE-TIMEOUT REFUSAL (2026-12-11):
-                # An earlier applier run's newer-drain step can install this file while
-                # still finishing its own work (e.g. #48911685588). Check
-                # schema_migrations read-only before posting a false refusal alert.
-                if [[ -z "${RECOVER_INDEX:-}${RECOVER_OID:-}${RECOVER_BEFORE:-}${RECOVER_TRANSIENT_OID:-}${RECOVER_SELECTOR_OID:-}${FINAL_TABLE_PAGES:-}${FINAL_TABLE_OPERATION:-}" ]] \
-                   && [[ "${QUALIFY_RAKE_REPORT_HISTORY:-false}" != "true" ]] \
-                   && [[ "${MAINTENANCE_THAW_REPAIR:-false}" != "true" ]] \
-                   && [[ "${SERIAL_JOURNAL_INDEX:-false}" != "true" ]]; then
-                  already_recorded=$(node -e '
-                    const fs = require("node:fs");
-                    const pg = require("pg");
-                    const file = process.env.MIGRATION_FILE || "";
-                    const m = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(file);
-                    if (!m || !process.env.DATABASE_URL) process.exit(0);
-                    const [, version, slug] = m;
-                    const url = new URL(process.env.DATABASE_URL);
-                    for (const k of ["sslmode", "ssl", "sslrootcert"]) url.searchParams.delete(k);
-                    const ssl = { rejectUnauthorized: true, ca: fs.readFileSync("scripts/ci/certificates/supabase-prod-ca-2021.crt", "utf8") };
-                    const client = new pg.Client({ connectionString: url.toString(), ssl, application_name: "apply-queue-already-check", connectionTimeoutMillis: 10000, query_timeout: 10000 });
-                    (async () => {
-                      await client.connect();
-                      const { rows } = await client.query(
-                        "SELECT version, name FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55)",
-                        [version, slug]
-                      );
-                      await client.end();
-                      // A row whose version is the version of ANOTHER committed file records
-                      // that file, not this one (scripts/ci/recorded-as-this-file.mjs).
-                      // An unreadable directory leaves only rows under this version.
-                      let committed = null;
-                      try { committed = new Set(fs.readdirSync("supabase/migrations").map((f) => (/^(\d{14})_/.exec(f) || [])[1]).filter(Boolean)); } catch {}
-                      const own = rows.filter((r) => String(r.version) === version || (committed !== null && !committed.has(String(r.version))));
-                      if (own.length > 0) process.stdout.write(String(own[0].version || version));
-                    })().catch(() => { client.end().catch(() => {}); });
-                  ' 2>/dev/null)
-                  if [[ -n "$already_recorded" ]]; then
-                    echo "[apply] ALREADY-APPLIED (drained by earlier run): $MIGRATION_FILE is already recorded in supabase_migrations.schema_migrations ($already_recorded)." | tee /tmp/apply.log
-                    echo "code=0" >> "$GITHUB_OUTPUT"
-                    echo "applied_count=0" >> "$GITHUB_OUTPUT"
-                    exit 0
-                  fi
+              # ALREADY-APPLIED CHECK BEFORE QUEUE/EXPORT-TIMEOUT REFUSAL (2026-12-11, 2026-12-29):
+              # An earlier applier run's newer-drain step can install this file while
+              # still finishing its own work or before a Backup export started (e.g. #48911685588).
+              # Check schema_migrations read-only before posting a false refusal alert.
+              if [[ -n "${DATABASE_URL:-}" ]] \
+                 && [[ -z "${RECOVER_INDEX:-}${RECOVER_OID:-}${RECOVER_BEFORE:-}${RECOVER_TRANSIENT_OID:-}${RECOVER_SELECTOR_OID:-}${FINAL_TABLE_PAGES:-}${FINAL_TABLE_OPERATION:-}" ]] \
+                 && [[ "${QUALIFY_RAKE_REPORT_HISTORY:-false}" != "true" ]] \
+                 && [[ "${MAINTENANCE_THAW_REPAIR:-false}" != "true" ]] \
+                 && [[ "${SERIAL_JOURNAL_INDEX:-false}" != "true" ]]; then
+                already_recorded=$(node -e '
+                  const fs = require("node:fs");
+                  const pg = require("pg");
+                  const file = process.env.MIGRATION_FILE || "";
+                  const m = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(file);
+                  if (!m || !process.env.DATABASE_URL) process.exit(0);
+                  const [, version, slug] = m;
+                  const url = new URL(process.env.DATABASE_URL);
+                  for (const k of ["sslmode", "ssl", "sslrootcert"]) url.searchParams.delete(k);
+                  const ssl = { rejectUnauthorized: true, ca: fs.readFileSync("scripts/ci/certificates/supabase-prod-ca-2021.crt", "utf8") };
+                  const client = new pg.Client({ connectionString: url.toString(), ssl, application_name: "apply-queue-already-check", connectionTimeoutMillis: 10000, query_timeout: 10000 });
+                  (async () => {
+                    await client.connect();
+                    const { rows } = await client.query(
+                      "SELECT version, name FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55)",
+                      [version, slug]
+                    );
+                    await client.end();
+                    // A row whose version is the version of ANOTHER committed file records
+                    // that file, not this one (scripts/ci/recorded-as-this-file.mjs).
+                    // An unreadable directory leaves only rows under this version.
+                    let committed = null;
+                    try { committed = new Set(fs.readdirSync("supabase/migrations").map((f) => (/^(\d{14})_/.exec(f) || [])[1]).filter(Boolean)); } catch {}
+                    const own = rows.filter((r) => String(r.version) === version || (committed !== null && !committed.has(String(r.version))));
+                    if (own.length > 0) process.stdout.write(String(own[0].version || version));
+                  })().catch(() => { client.end().catch(() => {}); });
+                ' 2>/dev/null)
+                if [[ -n "$already_recorded" ]]; then
+                  echo "[apply] ALREADY-APPLIED (drained by earlier run): $MIGRATION_FILE is already recorded in supabase_migrations.schema_migrations ($already_recorded)." | tee /tmp/apply.log
+                  echo "code=0" >> "$GITHUB_OUTPUT"
+                  echo "applied_count=0" >> "$GITHUB_OUTPUT"
+                  exit 0
                 fi
+              fi
+              if [[ "$ahead" != "0" ]]; then
                 echo "[apply] REFUSED: $ahead earlier applier run(s) still active after 900s. Nothing was sent; dispatch again once they finish." | tee /tmp/apply.log
               else
                 echo "[apply] REFUSED: a Backup export of production is still running after 1500s. Nothing was sent; dispatch again once it finishes." | tee /tmp/apply.log
@@ -424,7 +474,9 @@ jobs:
           # main that production does not hold, oldest first, once each,
           # through the same applier; if one is refused or unknown, this file
           # is not sent. scripts/ci/install-older-merged-first.mjs.
+          receipt_dir=$(mktemp -d) || exit 1
           node scripts/ci/install-older-merged-first.mjs \
+            --target-receipt "$receipt_dir/installed" \
             --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
             --migration "$MIGRATION_FILE" \
             ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
@@ -434,6 +486,7 @@ jobs:
             echo "code=$code" >> "$GITHUB_OUTPUT"
             exit "$code"
           fi
+          already_applied_target=0
           recovery_args=()
           if [[ "${SERIAL_JOURNAL_INDEX:-false}" == "true" ]]; then
             recovery_args+=(--serial-journal-index)
@@ -456,20 +509,29 @@ jobs:
           if [[ "$MAINTENANCE_THAW_REPAIR" == "true" ]]; then
             recovery_args+=(--maintenance-thaw-repair)
           fi
-          node scripts/ci/apply-recorded-migration.mjs \
-            --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
-            --migration "$MIGRATION_FILE" \
-            ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
-            "${recovery_args[@]}" \
-            ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee -a /tmp/apply.log
-          code=${PIPESTATUS[0]}
+          # Only an exact ordinary duplicate is read-only. Preserve special
+          # requests, every write admission and the ordered drain below.
+          if [[ "${#recovery_args[@]}" -eq 0 && -z "${RECOVER_SELECTOR_OID:-}" && -s "$receipt_dir/installed" ]] &&
+             [[ "$(cat "$receipt_dir/installed")" == "$MIGRATION_FILE" ]]; then
+            echo "[apply] ALREADY-APPLIED: $MIGRATION_FILE (version, name and statement digest verified)" | tee -a /tmp/apply.log
+            already_applied_target=1
+            code=0
+          else
+            node scripts/ci/apply-recorded-migration.mjs \
+              --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
+              --migration "$MIGRATION_FILE" \
+              ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
+              "${recovery_args[@]}" \
+              ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee -a /tmp/apply.log
+            code=${PIPESTATUS[0]}
+          fi
           # UNBLOCK STRANDED NEWER MIGRATIONS AFTER A HEAD-OF-QUEUE FIX
           # (incidents 13ba4d28 / c1b92486, 2026-12-02): when an older failed
           # migration is fixed and installed, drain any newer already-merged
           # ordinary migrations that were blocked behind it (outside the
           # nightly freeze and excluding files created during an active cycle
           # deferral) so they cannot strand Backup certification before 23:45.
-          if [[ "$code" == "0" ]] && [[ "${#recovery_args[@]}" -eq 0 ]] && [[ "${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && 'true' || 'false' }}" != "true" ]]; then
+          if [[ "$code" == "0" ]] && [[ "${already_applied_target:-0}" != "1" ]] && [[ "${#recovery_args[@]}" -eq 0 ]] && [[ "${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && 'true' || 'false' }}" != "true" ]]; then
             node scripts/ci/install-older-merged-first.mjs \
               --drain-newer \
               --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \

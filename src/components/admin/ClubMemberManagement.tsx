@@ -127,7 +127,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       const { data, error } = await supabase
         .from('club_members')
         .select(
-          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, total_rake:total_rake_paid'
+          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, total_rake:total_rake_paid, listed:ca_listed_profiles!user_id!inner()'
         )
         .eq('club_id', resolvedId)
         .order('created_at', { ascending: true })
@@ -137,8 +137,8 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       if (error) throw error;
       if (!data || signal.aborted || !isMounted.current) return;
 
-      // Batch-fetch profiles in 100-ID chunks (no FK between club_members → profiles,
-      // and chunking prevents PostgREST URL-length overflow on large clubs).
+      // Fetch the current profile fields in 100-ID chunks
+      // to prevent PostgREST URL-length overflow on large clubs.
       const cmUserIds = data.map((m: any) => m.user_id);
       const cmProfileMap: Record<string, any> = {};
       const PROFILE_CHUNK_SIZE = 100;
@@ -146,7 +146,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
         if (signal.aborted || !isMounted.current) return;
         const chunk = cmUserIds.slice(i, i + PROFILE_CHUNK_SIZE);
         const { data: cmProfiles, error: profilesError } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select('id, username, avatar_url:arena_avatar_url')
           .in('id', chunk)
           .abortSignal(signal);
@@ -157,26 +157,28 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       }
       if (signal.aborted || !isMounted.current) return;
       setMembers(
-        data.map((m: any) => {
-          const profile = cmProfileMap[m.user_id];
-          return {
-            id: m.user_id,
-            username: profile?.username || 'Unknown',
-            avatarUrl: getAvatarWithFallback(
-              profile?.avatar_url,
-              m.user_id,
-              profile?.username || 'Unknown',
-              40
-            ),
-            role: m.role || 'player',
-            balance: Number(m.chip_balance) || 0,
-            chipsAtRisk: chipsHeldByMembership(m),
-            totalRake: Number(m.total_rake) || 0,
-            handsPlayed: Number(m.hands_played) || 0,
-            joinedAt: new Date(m.created_at),
-            isBanned: m.status === 'banned',
-          };
-        })
+        data
+          .filter((m) => cmProfileMap[m.user_id])
+          .map((m: any) => {
+            const profile = cmProfileMap[m.user_id];
+            return {
+              id: m.user_id,
+              username: profile?.username || 'Unknown',
+              avatarUrl: getAvatarWithFallback(
+                profile?.avatar_url,
+                m.user_id,
+                profile?.username || 'Unknown',
+                40
+              ),
+              role: m.role || 'player',
+              balance: Number(m.chip_balance) || 0,
+              chipsAtRisk: chipsHeldByMembership(m),
+              totalRake: Number(m.total_rake) || 0,
+              handsPlayed: Number(m.hands_played) || 0,
+              joinedAt: new Date(m.created_at),
+              isBanned: m.status === 'banned',
+            };
+          })
       );
       reportSlowLoadIfNeeded('ClubMemberManagement.loadMembers', loadStartedAtMs, undefined, {
         clubId: resolvedId,
@@ -186,6 +188,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       if (signal.aborted) return;
       reportError(err, 'ClubMemberManagement.loadMembers');
       if (isMounted.current) {
+        setMembers([]);
         setLoadError(true);
         toast.error('The Member List Could Not Be Loaded');
       }

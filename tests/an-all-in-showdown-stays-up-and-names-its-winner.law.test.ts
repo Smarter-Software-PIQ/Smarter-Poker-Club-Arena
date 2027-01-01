@@ -163,7 +163,7 @@ describe('the winning hand is displayed and announced', () => {
   it('prints the winner on the band, as a live region', () => {
     const cc = read('src/components/table/CommunityCards.tsx');
     expect(cc).toMatch(
-      /<div className="community-cards__hand-name" role="status" aria-live="polite">\s*\{winningPlayerLabel && \(/
+      /<div className="community-cards__hand-name" role="status" aria-live="polite">\s*<div className="community-cards__rank">[\s\S]{1,600}<div className="community-cards__result">\s*\{winningPlayerLabel && \(/
     );
     const page = read('src/pages/TablePage.tsx');
     expect(page).toMatch(/winningPlayerLabel=\{[\s\S]{0,300}showdownWinnerLine\(/);

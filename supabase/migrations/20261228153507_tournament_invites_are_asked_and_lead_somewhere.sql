@@ -15,7 +15,7 @@
 --    smarter_private.tournament_invites_reach is now the one place that says who
 --    is left alone; both messages below ask it.
 -- 2. THE INVITATION leaves at 3:31 PM Chicago instead of 5:11 PM, before the
---    4:00, 5:15 and 6:15 PM satellites. Enough chips for the event: it opens the
+--    evening's games. Enough chips for the event: it opens the
 --    event. Enough for a satellite: the next satellite. Neither: the next Free
 --    Buy, and with none nobody is told. WHO widens to match: any tournament in
 --    the union in 60 days, at most once a week. Past players: as before.
@@ -480,7 +480,7 @@ BEGIN
     );
     PERFORM cron.schedule(
       'mystery-bounty-first-timer-noon',
-      '4 17,18 * * *',
+      '3 17,18 * * *',
       $job$SET statement_timeout = '15s'; SET lock_timeout = '1s'; SELECT smarter_private.follow_up_mystery_bounty_first_timers();$job$
     );
   END IF;

@@ -3,6 +3,7 @@
   "laidOut": ["server", "scripts", "supabase/migrations", "docs", "package.json", "tsconfig.json"],
   "heavyDocs": ["docs/evidence", "docs/changelog"],
   "underOneSecond": [
+    "server/src/engine/aLateAnswerKeepsTheWholeDecision.law.test.ts",
     "server/src/engine/aPairedOptionActsOnlyWithItsParents.law.test.ts",
     "server/src/engine/anOffHorseOptionStatesWhy.law.test.ts",
     "server/src/observability/HorseDecisionLatencyHealth.law.test.ts"

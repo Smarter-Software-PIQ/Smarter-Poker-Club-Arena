@@ -134,6 +134,8 @@ export function normaliseTabId(raw: string | null | undefined): TabId {
 
 /** One registered player, as the lobby understands them. */
 export interface TournamentEntry {
+  /** Keep prize and field arithmetic, suppress all player listings. */
+  unlisted?: boolean;
   id: string;
   user_id: string;
   username: string;

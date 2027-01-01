@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -310,6 +311,25 @@ describe('the step on a fixture repository (real git, real test run, no database
     const shadow = await run({ targetState: 'shadow' });
     expect(evaluateSnapshotReaders(shadow, { ...AT, targetState: 'shadow' })).toBeNull();
   }, 180_000);
+
+  it('a layout stopped at any moment leaves nothing behind and nothing still writing', async () => {
+    // The limit falls before, inside and after the layout. One folder left here failed three later cases (#15215).
+    for (const budgetMs of [1, 5, 15, 30, 45, 60, 80]) {
+      const outcome = await run({ budgetMs });
+      expect(outcome.ran, `${budgetMs} ms`).toBe(false);
+      expect(readdirSync(scratchParent), `${budgetMs} ms`).toEqual([]);
+    }
+    await new Promise((settled) => setTimeout(settled, 250));
+    expect(readdirSync(scratchParent)).toEqual([]);
+  }, 60_000);
+
+  it('the layout runs git and tar directly: a shell between them outlives the limit', () => {
+    const source = readFileSync(
+      resolve(ROOT, 'scripts/ops/horse-option-switch-readers.mjs'),
+      'utf8'
+    );
+    expect(source).not.toMatch(/spawnSync\(\s*['"](?:ba|z)?sh['"]/);
+  });
 
   it('every way of not running is "not run": no commit, no packages, out of time, no reader', async () => {
     const cases = [
@@ -624,6 +644,16 @@ describe('the readers together stay inside half of the budget of the step', () =
     ).toBeLessThan(0.5);
   });
 
+  it('the law that runs the whole step carries the time of all its readers, so it starts first and has a shard', () => {
+    // Without a time it started last, needed 13 minutes, and the shard's 27 ended first (#14924, 2026-12-28)
+    const all = readers.reduce((sum, f) => sum + (measured[f.slice('server/'.length)] ?? 0), 0);
+    expect(all).toBeGreaterThan(1_000_000);
+    expect(
+      measured['src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts'] ?? 0,
+      'record it in server/src/testing/measuredTestDurations.json as the sum of the readers, not its wall time'
+    ).toBeGreaterThanOrEqual(all);
+  });
+
   it('it rings: on the readers in one run as on 2026-12-28, on heavy readers, and on a reader nobody timed', () => {
     const inOneRun =
       twoRuns(readers, measured).reduce((sum, run) => sum + run.ms, 0) /
@@ -675,6 +705,7 @@ describe('a reader that opens a path the tool does not lay out fails on its own 
       put('supabase/migrations/1_a.sql', '');
       put('operations/plan.md', '');
       put('docs/evidence/a.md', '');
+      put(STATE, '{}');
       symlinkSync(join(ROOT, 'node_modules'), join(repo, 'server', 'node_modules'));
       const run = (laidOut: string[], text: string) => {
         put(LAYOUT, JSON.stringify({ ...real, laidOut }));
@@ -703,6 +734,40 @@ describe('a reader that opens a path the tool does not lay out fails on its own 
       // a test that does not read the snapshot is never laid out, so it may open anything
       const free = run(real.laidOut, opens('operations', false));
       expect(free.ok, free.text).toBe(true);
+      // WHERE IT STANDS DOWN (2026-12-28): a missing file stops the run, whatever the test reads...
+      const plain = "import { it } from 'vitest';\nit('loads', () => {});\n";
+      const without = (...gone: string[]) => {
+        put(LAYOUT, JSON.stringify(real));
+        put('server/src/planted.test.ts', plain);
+        for (const path of gone) renameSync(join(repo, path), join(repo, 'gone'));
+        const out = spawnSync('npx', ['vitest', 'run', 'src/planted.test.ts'], {
+          cwd: join(repo, 'server'),
+          encoding: 'utf8',
+          env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
+        });
+        for (const path of gone) renameSync(join(repo, 'gone'), join(repo, path));
+        return { ok: out.status === 0, text: out.stdout + out.stderr };
+      };
+      expect(without().ok).toBe(true);
+      const list = without(LAYOUT);
+      expect(list.ok, 'snapshot there, list missing').toBe(false);
+      expect(list.text).toContain('horse-option-switch-readers-layout.json');
+      const scripts = without('scripts');
+      expect(scripts.ok, 'snapshot there, scripts/ missing').toBe(false);
+      const snapshot = without(STATE);
+      expect(snapshot.ok, 'scripts/ there, snapshot missing').toBe(false);
+      expect(snapshot.text).toContain('is missing from a tree that holds scripts/');
+      const selection = without('scripts/ci/run-docs-readers.mjs');
+      expect(selection.ok, 'both there, the selection missing').toBe(false);
+      // ... except where both are absent, as in the certificate's container
+      rmSync(join(repo, 'docs'), { recursive: true });
+      rmSync(join(repo, 'scripts'), { recursive: true });
+      const container = spawnSync('npx', ['vitest', 'run', 'src/planted.test.ts'], {
+        cwd: join(repo, 'server'),
+        encoding: 'utf8',
+        env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
+      });
+      expect(container.status, container.stdout + container.stderr).toBe(0);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

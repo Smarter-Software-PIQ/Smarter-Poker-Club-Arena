@@ -1,5 +1,13 @@
 /** Owner November 1: small regular prestart groups; random arrivals continue through late entry. */
 import {
+  coveredPoolCeilingsFrom,
+  guaranteeCoverReading,
+  horseLateEntriesThatFit,
+  markGuaranteeCover,
+  noteHorseOptionalBuys,
+  type GuaranteeCoverReading,
+} from './horsesPassOnceTheGuaranteeIsCovered.js';
+import {
   FREE_ENTRY_FIELD_MAX,
   mttPlannedField,
   mttGuaranteeEntryAmount,
@@ -125,10 +133,13 @@ import {
   humanDemandSupplySettingsFrom,
   smallerFieldApplies,
 } from './humanDemandHorseSupply.js';
+import {
+  guaranteeCountsEveryPaidEntry,
+  horseFieldSettingsFrom,
+} from './horseFieldFitsTheGuarantee.js';
 import { tournamentHumanEntered } from './tournamentHumanEntry.js';
 import {
   bountyGuaranteeArrivals,
-  isGuaranteedBountyMtt,
   paidGuaranteeEntries,
   projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
@@ -318,7 +329,13 @@ export async function fillFreerollsOnce(
       if (t.status === 'RUNNING') continue; // Late arrivals own the running field.
       const target = freerollTargetFor(t);
       if (target <= t.current_players) continue;
-      const n = await seeder.topUpWithHorses(t.tournament_id, target, { allLanes: true });
+      // Within 10 minutes of start, claim overlayCover so cashRoomReserveSlots
+      // cannot throttle a freeroll right before launch.
+      const urgentFreeroll = Number(t.minutes_to_start) <= 10;
+      const n = await seeder.topUpWithHorses(t.tournament_id, target, {
+        allLanes: true,
+        ...(urgentFreeroll ? { overlayCover: true } : {}),
+      });
       added += n;
       if (!shouldContinue()) return added;
       if (n > 0) {
@@ -588,6 +605,7 @@ interface LateRegRow {
   buy_in_amount: number | string | null;
   buy_in_fee?: number | string | null;
   bounty_amount?: number | string | null;
+  rebuy_cost?: number | string | null;
   guaranteed_prize?: number | string | null;
   blind_structure?: unknown;
   max_players: number | null;
@@ -700,7 +718,7 @@ export async function lateRegisterHorsesOnce(
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty, is_rebuy'
+        'id, name, status, format_contract, start_time, started_at, current_level, late_reg_levels, rebuy_levels, late_reg_mins, buy_in_amount, buy_in_fee, bounty_amount, rebuy_cost, guaranteed_prize, blind_structure, max_players, prize_pool_finalized, level_started_at, on_break, break_started_at, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, is_pinned, free_buy, min_players, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type, is_bounty, is_pko, is_mystery_bounty, is_rebuy'
       )
       .eq('status', 'RUNNING')
       .eq('prize_pool_finalized', false)
@@ -787,6 +805,8 @@ export async function lateRegisterHorsesOnce(
       let paidEntries: number | null = null;
       // Bounty events only: entrants still needed after expected rebuys and add-ons.
       let projectedMissing: number | null = null;
+      // This cycle's cover reading; null when none is published or it was unreadable.
+      let cover: GuaranteeCoverReading | null = null;
       if (Number(t.guaranteed_prize) > 0) {
         const { data: rawFunding, error: fundingError } = await supabase.rpc(
           'fn_ca_guarantee_funding',
@@ -799,16 +819,45 @@ export async function lateRegisterHorsesOnce(
         if (!shouldContinue() || isMaintenanceFrozen()) return added;
         try {
           if (fundingError) throw new Error(fundingError.message);
-          missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
-          paidEntries = paidGuaranteeEntries(funding, entryAmount);
-          if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+          /* A FREE ENTRY COVERS NOTHING, SO THERE IS NO NUMBER OF THEM TO ASK
+             FOR (2027-01-01). A guaranteed Free Buy is paid for by rebuys and
+             add-ons alone. Asking how many free entries cover it threw on
+             every cycle, and the throw cleared the cover reading below, so its
+             published ceiling never reached a Horse: the January 1 Morning
+             Free Buy took 1,003 on a 250 guarantee with the ceiling at 150%.
+             It counts as nothing missing, as it always has. */
+          if (entryAmount > 0) {
+            missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
+            paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          }
+          if (
+            !attendanceFloors.has(t.id) &&
+            guaranteeCountsEveryPaidEntry(
+              horseFieldSettingsFrom(engineRuntimeSettings().current()),
+              { ...t }
+            )
+          ) {
             projectedMissing = await bountyProjectedMissing(t, missing, startedAtMs, nowMs);
             if (!shouldContinue() || isMaintenanceFrozen()) return added;
             // Heading for cover is not short: no forced rebuys, no rescue call.
             if (projectedMissing !== null) missing = projectedMissing;
           }
           markGuaranteeShort(t.id, missing, nowMs);
+          /* The same reading, for the Horses already in the event: once it is
+             covered they pass on optional buys (horsesPassOnceTheGuaranteeIsCovered.ts).
+             Nothing is published for the dated November 3 plan or while no
+             ceiling is. */
+          cover = attendanceFloors.has(t.id)
+            ? null
+            : guaranteeCoverReading(
+                coveredPoolCeilingsFrom(engineRuntimeSettings().current()),
+                { ...t },
+                funding
+              );
+          markGuaranteeCover(t.id, cover, nowMs);
         } catch (error) {
+          // Not known is not covered: the Horses decide as they always have.
+          markGuaranteeCover(t.id, null, nowMs);
           reportError(error, 'HorseOverlayGuard.net_overlay_funding_unreadable');
           // An unavailable rescue read cannot cancel ordinary legal arrivals.
         }
@@ -885,7 +934,12 @@ export async function lateRegisterHorsesOnce(
          event's guarantee counts every paid entry, rebuys and add-ons
          included, so it asks for entrants only until those cover it. This can
          only lower the ordinary count; the cover and rescue below still apply. */
-      if (!attendanceFloors.has(t.id) && isGuaranteedBountyMtt({ ...t })) {
+      if (
+        !attendanceFloors.has(t.id) &&
+        guaranteeCountsEveryPaidEntry(horseFieldSettingsFrom(engineRuntimeSettings().current()), {
+          ...t,
+        })
+      ) {
         const windowMs = Math.min(
           arrival.lateRegMins > 0 ? arrival.lateRegMins * 60_000 : Infinity,
           arrival.levelWindowMs && arrival.levelWindowMs > 0 ? arrival.levelWindowMs : Infinity
@@ -912,6 +966,10 @@ export async function lateRegisterHorsesOnce(
          capped at 40 a cycle, and drew only from on-shift horses. */
       const overlayCover = missing > 0;
       const closing = overlayCover && horseOverlayRescueDue(t, nowMs);
+      /* A covered event takes late Horse entries only up to its published
+         ceiling. It never applies while anything is missing: cover, pace and
+         the closing rescue below are not reduced. */
+      if (!overlayCover) want = horseLateEntriesThatFit(cover, want, entryAmount > 0);
       if (overlayCover) {
         /* Cover keeps pace with the window (coveragePaceEntries) so the final
            twenty minutes top a field up instead of building it. */
@@ -960,6 +1018,8 @@ export async function lateRegisterHorsesOnce(
         ...(overlayCover ? { overlayCover: true } : {}),
       });
       added += n;
+      // Paid entries count toward the ceiling at once, not at the next reading.
+      if (n > 0 && entryAmount > 0) noteHorseOptionalBuys(t.id, n, nowMs);
       if (!shouldContinue()) return added;
       if (n > 0) {
         console.log(

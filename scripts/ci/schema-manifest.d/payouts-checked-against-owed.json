@@ -1,0 +1,8 @@
+{
+  "_owner": "payouts checked against what was owed (20261231052454); read by fn_ca_conservation_sweep, service_role only",
+  "functions": [
+    "public.fn_ca_jackpot_payout_check",
+    "public.fn_ca_lightning_stack_check",
+    "public.fn_ca_weekly_payout_check"
+  ]
+}

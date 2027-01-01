@@ -26,11 +26,9 @@
  * more, which no other check in this estate can see, because every one of them
  * measures jobs that RUN AND FAIL and a job that no longer exists never fails.
  *
- * THE ONE THAT MATTERS LATER. The pin binds from the file's own observed_at.
- * Any job added after it moves the body, the header and the constant below,
- * and all three have to move together in one reviewed diff. That is the whole
- * mechanism: the number is not defended, it is made impossible to change
- * quietly.
+ * THE ONE THAT MATTERS LATER. The rows are the pin. Any job added or retired
+ * moves its own row in a reviewed diff, and Cron Health compares every row with
+ * production. The totals below are history; nothing keeps one any more.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -77,7 +75,7 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
  * spent schedule whose next fire is 2027. One job left the ACTIVE set without
  * vanishing: union-weekly-rakeback-close is still row jobid 272 of cron.job
  * with active = false, stood down while 20260928164258 reworked the weekly
- * close, which is why RETAINED_INACTIVE moves with ACTIVE_JOBS here. Each move
+ * close, which is why RETAINED_INACTIVE moved with the active total then. Each move
  * is named in docs/attestation/cron-roster.tsv's header beside this one.
  *
  * 124 -> 125 active and 3 -> 2 retained inactive on 2026-10-03, read live from
@@ -198,12 +196,24 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261227023724 (Horse hand reviews older than 30 days are removed), listed in the roster header and body.
 // 2026-12-27: 210 -> 211 active: mystery-bounty-invite-5pm, scheduled by migration
 // 20261227214427 (past Mystery Bounty players are invited back), listed in the roster header and body.
-// 2026-12-28: 211 -> 213 active: mystery-bounty-invite-330pm replaces mystery-bounty-invite-5pm and
-// mystery-bounty-first-timer-noon is added by migration 20261228153507; mystery-bounty-first-timer-seat by
-// 20261228154102 (each argued in its migration's header), listed in the roster header and body.
-const ACTIVE_JOBS = 213;
+// 2026-12-28: 211 -> 214 active: weekly-accounting-owner-summary, weekly-accounting-sunday-preflight,
+// and accounting-overdue-invoice-reminder, scheduled by migration 20261228210500.
+// 2026-12-29: 215 -> 202 active: 14 lightweight 1m/2m watches multiplexed into
+// ca-minute-watch-dispatcher (* * * * *) and 17 colliding schedules staggered below
+// 26 jobs/min across the year by migration 20261229191500.
+// 2026-12-30: 202 -> 204 active: ca-leaderboard-payout-watch-hourly and
+// ca-leaderboard-last-day-reminder, scheduled by migration 20261231034954.
+// 2026-12-31: 204 -> 206 active: ca-leaderboard-hands-check-daily and ca-member-play-days-hourly,
+// scheduled by migration 20261231035503, listed in the roster header and body.
+// 2026-12-31: 206 -> 207 active: ca-alert-route-drill-weekly, the weekly drill of the
+// owner alert route, scheduled by migration 20261231081035.
+// 2026-12-31: 207 -> 208 active: daily-reward-reminders-hourly (21 * * * *), scheduled by migration
+// 20261231064117 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
+// 2026-12-31: 208 -> 209 active: close-abandoned-clubs, scheduled by migration 20261231085204,
+// listed in the roster header and body.
+// 2027-01-01: +1 active: ca-club-attention-alerts (19 minutes of each hour), scheduled by migration 20270101040854
+// on the owner's order of 2026-12-31 (member attention alerts, off for every club by default).
 const RETAINED_INACTIVE = 2;
-const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
 const validSchedule = (schedule: string): boolean =>
   schedule.trim().split(/\s+/).length >= 5 ||
@@ -230,26 +240,26 @@ describe('the scheduled-work roster is pinned', () => {
     ])
       expect(validSchedule(schedule)).toBe(false);
   });
-  it('holds exactly the number of active jobs this law was measured against', () => {
-    expect(
-      body.length,
-      `the roster holds ${body.length} active job(s) and this law was measured at ` +
-        `${ACTIVE_JOBS}. A job appeared or vanished on production. Do not edit one ` +
-        `number to match the other: find out which job moved and why, then move the ` +
-        `file, its "# active:" header and ACTIVE_JOBS together in one reviewed change.`
-    ).toBe(ACTIVE_JOBS);
-  });
-
-  it('the file agrees with itself about how many it holds', () => {
-    expect(Number(headerValue('active'))).toBe(body.length);
+  /**
+   * THE ROWS ARE THE PIN (2026-12-31). A total used to be typed in the header, here, in the
+   * title of a case and in a second law. Every change that added a job edited the same four
+   * lines, so two such changes always conflicted, and the later one could not merge until
+   * somebody recounted (PR 15409, behind 15343 and 15399). The total never caught anything
+   * the rows do not: Cron Health compares every row with production, both ways, which also
+   * catches a swap that leaves the total unchanged.
+   */
+  it('carries no total, in the file or in this law', () => {
+    expect(raw).not.toMatch(/^#\s*active:/m);
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
+    expect(body.length).toBeGreaterThan(100);
   });
 
-  it('215 total is 213 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(215);
-    // The two bust sweeps 20260910073355 restored disabled are both of them
-    // again: union-weekly-rakeback-close was the third until 20261003101805
-    // re-armed jobid 272, and it is now an ACTIVE row of the body instead.
+  it('keeps its rows in name order, so two new jobs land on different lines', () => {
+    const names = body.map((l) => l.split('\t')[0]);
+    expect(names).toEqual([...names].sort());
+  });
+
+  it('the two rows cron.job keeps inactive are named, and the re-armed one is active', () => {
     expect(raw).toContain('20260910073355');
     expect(body.some((l) => l.startsWith('union-weekly-rakeback-close\t'))).toBe(true);
   });
@@ -297,4 +307,43 @@ describe('the scheduled-work roster is pinned', () => {
     expect(code).not.toMatch(/ca_expected_cron_jobs/);
     expect(code).not.toMatch(/cron\.schedule\s*\(/);
   });
+});
+
+it('pins both cross-repository jobs and retires the completed one-time cleanup', () => {
+  expect(body).toContain('commander-purge-expired-member-prefills\t*/5 * * * *');
+  expect(body).toContain('pnm-tournament-digests\t* * * * *');
+  expect(body.some((row) => row.startsWith('collusion-horse-rows-close-once\t'))).toBe(false);
+});
+
+it('detects roster substitutions and schedule drift even at the same active count', async () => {
+  const { parse } = await import('yaml');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const workflow = parse(readFileSync(join(ROOT, '.github/workflows/cron-health.yml'), 'utf8'));
+  const job = workflow.jobs[Object.keys(workflow.jobs)[0]];
+  const script = job.steps
+    .find((step: { id?: string }) => step.id === 'roster')
+    .run.replace('node scripts/ci/anchor-cron-roster.mjs', 'cp fixture "$roster"');
+  const cwd = mkdtempSync(join(tmpdir(), 'cron-roster-'));
+  try {
+    mkdirSync(join(cwd, 'docs/attestation'), { recursive: true });
+    const output = join(cwd, 'output');
+    for (const [row, status] of [
+      ['a\t* * * * *', '0'],
+      ['b\t* * * * *', '1'],
+      ['a\t*/7 * * * *', '1'],
+    ]) {
+      writeFileSync(join(cwd, 'docs/attestation/cron-roster.tsv'), 'a\t* * * * *\n');
+      writeFileSync(join(cwd, 'fixture'), row + '\n');
+      writeFileSync(output, '');
+      execFileSync('bash', ['-ec', script], {
+        cwd,
+        env: { PATH: process.env.PATH, RUNNER_TEMP: cwd, GITHUB_OUTPUT: output },
+      });
+      expect(readFileSync(output, 'utf8').trim()).toBe('status=' + status);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

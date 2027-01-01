@@ -1,3 +1,4 @@
+import { cutNumberFormat } from '../../utils/format';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { BrandingItem, BrandingScope } from '../../services/mttBranding';
 import { mttTitle } from '../../utils/mttTitle';
@@ -102,7 +103,7 @@ export function imageIssues(role: string, check: ImageCheck) {
   return issues;
 }
 
-const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const money = cutNumberFormat('en-US', { maximumFractionDigits: 2 });
 export function previewIssues(scene: HTMLElement, event?: ReturnType<typeof studioEvent>) {
   const bounds = scene.getBoundingClientRect();
   const fields = Array.from(

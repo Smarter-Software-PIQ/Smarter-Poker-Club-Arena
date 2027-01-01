@@ -79,7 +79,7 @@ export function registerLobbyGameSectionsCases(lobbyGameSectionsFixture: () => P
       expect(cashBox!.height).toBeGreaterThanOrEqual(44);
       expect(tournamentBox!.height).toBeGreaterThanOrEqual(44);
       expect(Math.abs(cashBox!.y - tournamentBox!.y)).toBeLessThan(1);
-      expect(tournamentBox!.x).toBeGreaterThanOrEqual(cashBox!.x + cashBox!.width);
+      expect(cashBox!.x).toBeGreaterThanOrEqual(tournamentBox!.x + tournamentBox!.width);
 
       // Open Cash Games and verify tabs, 3-key row, touch targets, popup hit-testing, and sorting.
       await cash.click();

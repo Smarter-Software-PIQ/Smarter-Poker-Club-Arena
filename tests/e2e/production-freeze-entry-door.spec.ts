@@ -1,3 +1,4 @@
+import { blockLobbyAdmissions } from './support/blockLobbyAdmissions';
 import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { openLobbyGameSection } from './support/lobbyGameSections';
 import { lobbyTabLabel } from './support/lobbyGameTabs';
@@ -35,12 +36,7 @@ test.beforeAll(async () => {
 });
 
 const club = process.env.E2E_LIGHTNING_CLUB_ID || '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
-const MONEY_RPCS = new Set([
-  '/rest/v1/rpc/fn_cash_game_join',
-  '/rest/v1/rpc/atomic_table_buyin',
-  '/rest/v1/rpc/fn_lightning_join',
-  '/rest/v1/rpc/fn_lightning_buy_in',
-]);
+test.use({ serviceWorkers: 'block' });
 const LIGHTNING_ROUTE = /\/lightning\/[0-9a-f-]{36}(?:[?#]|$)/;
 const OPENS_IN = /^Opens In \d:\d\d$/;
 
@@ -115,15 +111,6 @@ async function fakeTheFreezeAnswers(page: Page): Promise<FakeFreeze> {
   return fake;
 }
 
-function watchMoney(page: Page): string[] {
-  const calls: string[] = [];
-  page.on('request', (request) => {
-    const path = new URL(request.url()).pathname;
-    if (MONEY_RPCS.has(path)) calls.push(path);
-  });
-  return calls;
-}
-
 async function openLobby(page: Page, info: TestInfo) {
   const lobbyRead = watchLightningLobby(page);
   const offer = diamondEntryRead(page);
@@ -161,7 +148,7 @@ test('frozen at 1440px: the board says when the door opens and the banner waits 
   test.setTimeout(90_000);
   requireAccount();
   await page.setViewportSize({ width: 1440, height: 900 });
-  const money = watchMoney(page);
+  const money = await blockLobbyAdmissions(page);
   const fake = await fakeTheFreezeAnswers(page);
   fake.frozen = true;
   const rows = await openLobby(page, info);
@@ -196,7 +183,7 @@ test('frozen at 393px: the game panel door counts down and cannot be tapped', as
   test.setTimeout(90_000);
   requireAccount();
   await page.setViewportSize({ width: 393, height: 900 });
-  const money = watchMoney(page);
+  const money = await blockLobbyAdmissions(page);
   const fake = await fakeTheFreezeAnswers(page);
   fake.frozen = true;
   const rows = await openLobby(page, info);
@@ -226,7 +213,7 @@ test('open, then frozen as Join is tapped: a refusal with its time, never a fail
   test.setTimeout(90_000);
   requireAccount();
   await page.setViewportSize({ width: 393, height: 900 });
-  const money = watchMoney(page);
+  const money = await blockLobbyAdmissions(page);
   const fake = await fakeTheFreezeAnswers(page);
   fake.frozen = false;
   const rows = await openLobby(page, info);

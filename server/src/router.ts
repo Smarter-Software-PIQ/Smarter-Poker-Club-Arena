@@ -33,7 +33,12 @@ import { sendJSON, corsHeaders } from './http/respond.js';
 import { arrivedThroughThePublicProxy } from './http/publicStranger.js';
 import { createSharedPublicAnswer } from './http/sharedPublicAnswer.js';
 import { reportError } from './services/errorReporter.js';
-import { handleHealth, handleWsMetrics, handleMetrics } from './handlers/health.js';
+import {
+  handleHealth,
+  handleWsMetrics,
+  handleMetrics,
+  handleStallWatchMetrics,
+} from './handlers/health.js';
 import { handleStableHand } from './handlers/stableHand.js';
 import { handleAction } from './handlers/action.js';
 import { handleTimebank } from './handlers/timebank.js';
@@ -417,9 +422,12 @@ export function createRouter(
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const { gameServer, tableStateHub, engineWs, channelHub } = deps;
   const PUBLIC_HEALTH_CACHE_TTL_MS = 1_000;
-  let publicHealthCache: { statusCode: number; body: string; expiresAt: number } | null = null;
+  // An open page asks what the break is and which engine is serving: it may be told what was true this long ago.
+  const PAGE_HEALTH_CACHE_TTL_MS = 2_500;
+  let publicHealthCache: { statusCode: number; body: string; builtAt: number } | null = null;
   const publicMetrics = createSharedPublicAnswer();
   const publicWsMetrics = createSharedPublicAnswer();
+  const publicStallWatchMetrics = createSharedPublicAnswer();
 
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     /* ROLLING HANDOFF RELAY (2026-11-19, handoff/handoffRelay.ts). Null with
@@ -627,7 +635,12 @@ export function createRouter(
       const stranger = isPublicStranger(req);
       if (method === 'GET' && rawQuery.length === 0 && stranger) {
         const now = Date.now();
-        if (publicHealthCache && now < publicHealthCache.expiresAt) {
+        // Every open page asks this (2026-12-31: up to 4.9% of the engine's one thread went to the answer). Only a
+        // page, which always names its origin, takes the older one: a release, a probe or an alert that reads the
+        // plain address is answered exactly as fresh as before.
+        const ageMs = publicHealthCache ? now - publicHealthCache.builtAt : Infinity;
+        const lifeMs = req.headers.origin ? PAGE_HEALTH_CACHE_TTL_MS : PUBLIC_HEALTH_CACHE_TTL_MS;
+        if (publicHealthCache && ageMs >= 0 && ageMs < lifeMs) {
           res.writeHead(publicHealthCache.statusCode, {
             'Content-Type': 'application/json',
             ...corsHeaders(req),
@@ -663,7 +676,7 @@ export function createRouter(
           publicHealthCache = {
             statusCode: capturedCode,
             body: capturedBody,
-            expiresAt: now + PUBLIC_HEALTH_CACHE_TTL_MS,
+            builtAt: now,
           };
         }
         // The capture answered a double with no request on it, so the CORS
@@ -709,6 +722,14 @@ export function createRouter(
           handleMetrics(capture, { gameServer }, { withoutSeatMix: true })
         );
       return handleMetrics(res, { gameServer }, { withoutSeatMix: false });
+    }
+    if (url === '/metrics/stall-watch' && method === 'GET') {
+      // The part of /metrics the database stall watch reads (2026-12-31). Strangers share one answer a second.
+      if (isPublicStranger(req))
+        return publicStallWatchMetrics.answer(res, (capture) =>
+          handleStallWatchMetrics(capture, { gameServer })
+        );
+      return handleStallWatchMetrics(res, { gameServer });
     }
 
     // ─────────────────────────────────────────────────────────────────────────

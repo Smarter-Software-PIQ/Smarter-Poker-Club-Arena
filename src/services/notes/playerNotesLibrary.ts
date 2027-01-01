@@ -83,7 +83,9 @@ export type NameIndex = ReadonlyMap<string, string>;
 
 type ProfileRow = NameableProfile & { id: string; avatar_url?: string | null };
 
-const ROW_COLUMNS = 'id, target_user_id, notes, tags, color_label, updated_at, last_seen_at';
+// One target FK filters both text matches and counts before the page boundary.
+const LISTED_TARGET = 'listed:ca_listed_profiles!target_user_id!inner()';
+const ROW_COLUMNS = `id, target_user_id, notes, tags, color_label, updated_at, last_seen_at, ${LISTED_TARGET}`;
 
 export function normaliseSearch(raw: string | null | undefined): string {
   return (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, SEARCH_MAX);
@@ -123,7 +125,7 @@ async function readProfiles(ids: readonly string[], columns: string): Promise<Pr
   const rows: ProfileRow[] = [];
   for (let start = 0; start < ids.length; start += PROFILE_CHUNK) {
     const { data, error } = await supabase
-      .from('profiles')
+      .from('ca_listed_profiles')
       .select(columns)
       .in('id', ids.slice(start, start + PROFILE_CHUNK));
     if (error) throw error;
@@ -139,7 +141,7 @@ async function readProfiles(ids: readonly string[], columns: string): Promise<Pr
 export async function readNameIndex(userId: string): Promise<NameIndex> {
   const { data, error } = await supabase
     .from('player_notes')
-    .select('target_user_id')
+    .select(`target_user_id, ${LISTED_TARGET}`)
     .eq('user_id', userId)
     .not('target_user_id', 'is', null)
     .order('target_user_id', { ascending: true })
@@ -149,7 +151,7 @@ export async function readNameIndex(userId: string): Promise<NameIndex> {
   const profiles = await readProfiles(ids, `id, ${PLAYER_NAME_COLUMNS}`);
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
   const index = new Map<string, string>();
-  for (const id of ids) index.set(id, playerDisplayName(byId.get(id)));
+  for (const id of ids) if (byId.has(id)) index.set(id, playerDisplayName(byId.get(id)));
   return index;
 }
 
@@ -157,7 +159,7 @@ export async function readNameIndex(userId: string): Promise<NameIndex> {
 export async function countPlayerNotes(userId: string): Promise<number> {
   const { count, error } = await supabase
     .from('player_notes')
-    .select('id', { count: 'exact', head: true })
+    .select(`id, ${LISTED_TARGET}`, { count: 'exact', head: true })
     .eq('user_id', userId)
     .not('target_user_id', 'is', null);
   if (error) throw error;
@@ -181,21 +183,23 @@ async function dress(rows: NoteRow[]): Promise<LibraryNote[]> {
       ? await readProfiles(ids, `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
       : [];
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
-  return rows.map((row) => {
-    const label = row.color_label || 'none';
-    return {
-      id: row.id,
-      targetUserId: row.target_user_id,
-      targetName: playerDisplayName(byId.get(row.target_user_id)),
-      targetAvatar: byId.get(row.target_user_id)?.avatar_url || undefined,
-      note: row.notes || '',
-      tags: row.tags || [],
-      color: LABEL_TO_HEX[label] || LABEL_TO_HEX.none,
-      colorLabel: label,
-      lastUpdated: row.updated_at,
-      lastSeen: row.last_seen_at ?? null,
-    };
-  });
+  return rows
+    .filter((row) => byId.has(row.target_user_id))
+    .map((row) => {
+      const label = row.color_label || 'none';
+      return {
+        id: row.id,
+        targetUserId: row.target_user_id,
+        targetName: playerDisplayName(byId.get(row.target_user_id)),
+        targetAvatar: byId.get(row.target_user_id)?.avatar_url || undefined,
+        note: row.notes || '',
+        tags: row.tags || [],
+        color: LABEL_TO_HEX[label] || LABEL_TO_HEX.none,
+        colorLabel: label,
+        lastUpdated: row.updated_at,
+        lastSeen: row.last_seen_at ?? null,
+      };
+    });
 }
 
 export interface LibraryPageRequest {
@@ -223,7 +227,7 @@ export async function readLibraryPage(
       // Which of the player's notes match: ids only, then ordered by name.
       const { data, error } = await supabase
         .from('player_notes')
-        .select('target_user_id')
+        .select(`target_user_id, ${LISTED_TARGET}`)
         .eq('user_id', userId)
         .not('target_user_id', 'is', null)
         .or(filter)
@@ -272,7 +276,7 @@ export async function readLibraryPage(
   if (offset > 0 || rows.length >= limit) {
     let countQuery = supabase
       .from('player_notes')
-      .select('id', { count: 'exact', head: true })
+      .select(`id, ${LISTED_TARGET}`, { count: 'exact', head: true })
       .eq('user_id', userId)
       .not('target_user_id', 'is', null);
     if (filter) countQuery = countQuery.or(filter);

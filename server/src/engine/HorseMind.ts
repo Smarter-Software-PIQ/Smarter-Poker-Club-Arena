@@ -73,17 +73,32 @@ import {
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
 import { decisionHudCounts } from './opponentHud/OpponentHud.js';
 import {
+  sharedFoldTo3BetRead,
+  sharedOmahaManiacReRaiseWidth,
+  sharedThinViewBandDelta,
+} from './HorseOpponentPreflopSharedReads.js';
+import {
   omahaPresumptionEvidenceOf,
   omahaPresumptionVerdict,
   type OmahaPresumptionVerdict,
 } from './HorseOmahaPresumptionMeasured.js';
 import {
+  decisionRecordContext,
   decisionRecordIdentity,
+  decisionRecordOf,
+  decisionRecordPfOf,
   recordEvidenceWeight,
   recordExploitCounters,
   recordStyleOf,
 } from './opponentRecord/OpponentRecordDecision.js';
 import { OPPONENT_RECORD_CONSTANTS } from './opponentRecord/OpponentRecordConstants.js';
+import {
+  SHARED_RECORD_DRIFT,
+  sharedLevelFromCounts,
+  sharedLevelFromRecord,
+  sharedPriorOf,
+} from './HorseOpponentSharedRead.js';
+import { withManiacPosteriorGate, type SharedSampleGateLevels } from './HorseOpponentSharedGate.js';
 import { noteFire, withBrainTelemetrySuspended } from './BrainTelemetry.js';
 import { bettingStructureFor, type BettingStructure } from './BettingStructure.js';
 import {
@@ -149,6 +164,7 @@ import {
   type ExploitCountersWithLong,
   barrelNarrowingScale,
   callDownRespectShift,
+  EXPLOIT_PRIOR_STRENGTH,
   exploitEnvelopeFor,
   exploitFlopStabIncrements,
   flopStabStatRead,
@@ -573,6 +589,25 @@ export interface DecisionReadOptions {
    *  hand; heads-up PLO4/PLO5/PLO6 raises per hand engage over one half (headsUpOmahaRaiseEnvelope). Only an explicit
    *  true engages; absent, every read is what it was. */
   opponentReadIsNotWithheldOnAHandCount?: boolean;
+  /** OPPONENT SAMPLE GATES START FROM HIS SHARED RECORD (2026-12-28, HorseDecideOpts.
+   *  opponentSampleGatesStartFromHisSharedRecord, default off): where the Hold'em maniac sample gate or the Omaha
+   *  presumption disproof runs, its hand/opportunity floors are replaced by the three-level shared-record posterior
+   *  (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) from Hand #1. Only an explicit true engages;
+   *  absent, every read is what it was. */
+  opponentSampleGatesStartFromHisSharedRecord?: boolean;
+  /** PLO6 OPPONENT RECORD STARTS FROM HIS SHARED RECORD (2026-12-29, HorseDecideOpts.
+   *  plo6OpponentRecordStartsFromHisSharedRecord, default off): six-card Omaha only. Where the Omaha presumption
+   *  disproof runs in PLO6, its 15-hand floor is replaced by the three-level shared-record posterior
+   *  (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) from Hand #1 using fitted PLO6 population
+   *  rates. Listed in OPPONENT_RECORD_SIX_CARD_CONSUMERS so {opponentRecord} is delivered to PLO6 decisions when
+   *  active. Only an explicit true engages; absent, every read is what it was. */
+  plo6OpponentRecordStartsFromHisSharedRecord?: boolean;
+  /** OPPONENT PREFLOP READS START FROM HIS SHARED RECORD (2026-12-29, HorseDecideOpts.
+   *  opponentPreflopReadsStartFromHisSharedRecord, default off): bridges foldTo3BetOf (8-opp per-Horse floor),
+   *  OMAHA_MANIAC_RERAISE_MIN_OPPS (12-opp floor in bandFor), and bandFor thin-view VPIP/PFR adjustment from the
+   *  three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) when
+   *  under the raw session/short-memory floor. Only an explicit true engages; absent, every read is what it was. */
+  opponentPreflopReadsStartFromHisSharedRecord?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -1627,6 +1662,8 @@ export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecor
     return c ? { stabs: c.stabs, sizeSum: c.sizeSum } : null;
   }
 }
+
+const HORSE_MIND_RESET_HOOKS_KEY = Symbol.for('ca.horseMind.resetHooks');
 
 export class HorseMind {
   private static stats = new Map<string, OpponentStats>();
@@ -3357,6 +3394,15 @@ export class HorseMind {
     // opponentReadIsNotWithheldOnAHandCount (2026-12-27, default off): only an explicit true reads the option; absent,
     // every line below is what it was.
     const noHandFloor = this.decisionReadOptions.opponentReadIsNotWithheldOnAHandCount === true;
+    // opponentSampleGatesStartFromHisSharedRecord (2026-12-28, default off): only an explicit true reads the option;
+    // absent, neither decisionRecordOf nor decisionRecordPfOf is read here and every line below is what it was.
+    const sharedGates =
+      this.decisionReadOptions.opponentSampleGatesStartFromHisSharedRecord === true;
+    // plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29, default off): six-card Omaha only; only an explicit
+    // true reads the option; absent, every line below is what it was.
+    const plo6SharedRecord =
+      this.decisionReadOptions.plo6OpponentRecordStartsFromHisSharedRecord === true &&
+      variant === 'plo6';
     const gearShiftReach =
       this.decisionReadOptions.holdemGearShiftReach === true &&
       family === 'holdem' &&
@@ -3389,9 +3435,17 @@ export class HorseMind {
           this.decisionReadOptions.holdemManiacSampleGate === true &&
           family === 'holdem' &&
           memoryVariant(this.decisionVariant) === 'nlh'
-        ? noHandFloor
-          ? withManiacCredibilityGate(ungated, readCounters, scope, this.decisionVariant)
-          : withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
+        ? sharedGates
+          ? withManiacPosteriorGate(
+              ungated,
+              readCounters,
+              scope,
+              this.decisionVariant,
+              this.sharedSampleGateLevels(userId, scope, this.decisionVariant)
+            )
+          : noHandFloor
+            ? withManiacCredibilityGate(ungated, readCounters, scope, this.decisionVariant)
+            : withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
         : ungated;
     if (
       gated !== ungated &&
@@ -3400,16 +3454,29 @@ export class HorseMind {
     ) {
       noteFire('maniac_sample_gate_withheld_seen');
       // THE COUNTER THAT MUST READ 0 (gate28): the gate's own 0.90 tests were met and a raw count withheld the read.
-      // With opponentReadIsNotWithheldOnAHandCount on it cannot fire (the floors are not asked).
+      // With opponentReadIsNotWithheldOnAHandCount or opponentSampleGatesStartFromHisSharedRecord on it cannot fire.
       if (
         !shrunk &&
         !noHandFloor &&
+        !sharedGates &&
         maniacWidthCredibleButWithheld(ungated, gated, readCounters, scope, this.decisionVariant)
       )
         noteFire('opponent_read_credible_but_withheld_seen');
     }
+    // the shared-record gate acted: its three-level posterior gave a width the sample gate would have withheld
+    if (
+      sharedGates &&
+      gated?.maniacPosterior !== undefined &&
+      maniacRaiseWidth(gated) !== null &&
+      maniacRaiseWidth(withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)) ===
+        null
+    ) {
+      noteFire('opponent_sample_gate_shared_record_seen');
+      this.sharedGateActedInDecision = true;
+    }
     // the option acted: its tests gave a width the sample gate's floors would have withheld
     if (
+      !sharedGates &&
       noHandFloor &&
       gated?.maniacCredibility !== undefined &&
       maniacRaiseWidth(gated) !== null &&
@@ -3461,6 +3528,12 @@ export class HorseMind {
       // Neutral: identical to the presumption path in every outcome except the
       // one where the presumption would apply; there the opponent's own
       // measured statistics with nothing engaged (see neutralUnknownRead).
+      const neutralProof =
+        sharedGates || plo6SharedRecord
+          ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
+          : noHandFloor
+            ? { noHandFloor: true }
+            : undefined;
       const neutral = neutralUnknownRead(
         read,
         this.probeAdjusted(
@@ -3469,7 +3542,7 @@ export class HorseMind {
         ),
         scope,
         this.decisionVariant,
-        noHandFloor ? { noHandFloor: true } : undefined
+        neutralProof
       );
       if (neutral.outcome === 'presumed') noteFire('plo_opponent_neutral_unknown');
       else if (neutral.outcome === 'disproved') noteFire('plo_opponent_presumption_disproved');
@@ -3491,23 +3564,53 @@ export class HorseMind {
         userId,
         durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
       );
+      const presumptionProof =
+        sharedGates || plo6SharedRecord
+          ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
+          : noHandFloor
+            ? { noHandFloor: true }
+            : undefined;
       const presumed = presumedAggressorRead(
         read,
         presumptionCounters,
         scope,
         this.decisionVariant,
-        noHandFloor ? { noHandFloor: true } : undefined
+        presumptionProof
       );
       // THE COUNTER THAT MUST READ 0 (gate28): his raising was credibly (0.90) no higher than the average Horse and
       // only the 15-hand floor kept the presumption on. With the option on it cannot fire.
       if (
         !noHandFloor &&
+        !sharedGates &&
+        !plo6SharedRecord &&
         presumed.outcome === 'presumed' &&
         presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
       )
         noteFire('opponent_read_credible_but_withheld_seen');
+      // the shared-record gate acted: disproved the presumption where the floor-gated baseline kept it presumed
+      if (
+        sharedGates &&
+        presumed.outcome === 'disproved' &&
+        presumedAggressorRead(read, presumptionCounters, scope, this.decisionVariant).outcome ===
+          'presumed'
+      ) {
+        noteFire('opponent_sample_gate_shared_record_seen');
+        this.sharedGateActedInDecision = true;
+      }
+      // the six-card shared-record reader acted: disproved the PLO6 presumption where the floor-gated baseline kept it
+      if (
+        plo6SharedRecord &&
+        presumed.outcome === 'disproved' &&
+        presumedAggressorRead(read, presumptionCounters, scope, this.decisionVariant).outcome ===
+          'presumed'
+      ) {
+        noteFire('plo6_opponent_record_shared_record_seen');
+        this.plo6SharedRecordActedInDecision = true;
+      }
       // the option acted: disproved under 15 decayed hands
       if (
+        !sharedGates &&
+        !plo6SharedRecord &&
         noHandFloor &&
         presumed.outcome === 'disproved' &&
         presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
@@ -3558,6 +3661,110 @@ export class HorseMind {
     const v = this.readNotWithheldInDecision;
     this.readNotWithheldInDecision = false;
     return v;
+  }
+  /** opponentSampleGatesStartFromHisSharedRecord: set where the option acted on an opponent read of the decision in
+   *  flight so HorseLogic.decide records the per-hand receipt (opponent_sample_gate_shared_record_decided). Cleared
+   *  on read and on reset. */
+  private static sharedGateActedInDecision = false;
+  static takeSharedGateActed(): boolean {
+    const v = this.sharedGateActedInDecision;
+    this.sharedGateActedInDecision = false;
+    return v;
+  }
+  /** plo6OpponentRecordStartsFromHisSharedRecord: set where the six-card shared-record option acted on a PLO6
+   *  opponent read of the decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (plo6_opponent_record_shared_record_decided). Cleared on read and on reset. */
+  private static plo6SharedRecordActedInDecision = false;
+  static takePlo6SharedRecordActed(): boolean {
+    const v = this.plo6SharedRecordActedInDecision;
+    this.plo6SharedRecordActedInDecision = false;
+    return v;
+  }
+  /** opponentPreflopReadsStartFromHisSharedRecord: set where the preflop shared-record option acted on a read of the
+   *  decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (opponent_preflop_reads_shared_record_decided). Cleared on read and on reset. */
+  private static preflopSharedReadActedInDecision = false;
+  static takePreflopSharedReadActed(): boolean {
+    const v = this.preflopSharedReadActedInDecision;
+    this.preflopSharedReadActedInDecision = false;
+    return v;
+  }
+  private static sharedPreflopInputs(userId: string) {
+    return {
+      rec: decisionRecordOf(userId),
+      ctx: decisionRecordContext(),
+      pfRead: decisionRecordPfOf(userId),
+    };
+  }
+  private static notePreflopSharedReadActed(): void {
+    noteFire('opponent_preflop_reads_shared_record_seen');
+    this.preflopSharedReadActedInDecision = true;
+  }
+  /**
+   * Shared-record levels for opponentSampleGatesStartFromHisSharedRecord (default off): reads the installed
+   * OpponentRecordPacket (decisionRecordOf + decisionRecordContext) via sharedLevelFromRecord, falling back to
+   * decisionRecordPfOf (exact context -> mode -> game) via sharedLevelFromCounts when a stat read has no chances.
+   */
+  private static sharedSampleGateLevels(
+    userId: string,
+    scope: ReadScope,
+    variant: string | null | undefined
+  ): SharedSampleGateLevels {
+    const rec = decisionRecordOf(userId);
+    const ctx = decisionRecordContext();
+    let pfr =
+      rec && ctx ? sharedLevelFromRecord(rec.pfr, 'pfr', ctx, OPPONENT_RECORD_CONSTANTS) : null;
+    let threeBet =
+      rec && ctx
+        ? sharedLevelFromRecord(rec.threeBet, 'threeBet', ctx, OPPONENT_RECORD_CONSTANTS)
+        : null;
+    const pfRead = decisionRecordPfOf(userId);
+    const pf = pfRead?.x ?? pfRead?.m ?? pfRead?.g ?? null;
+    if (pf) {
+      const env = exploitEnvelopeFor(scope, variant);
+      if (env) {
+        if ((!threeBet || threeBet.chances === 0) && pf.faced > 0) {
+          threeBet = sharedLevelFromCounts(
+            pf.reRaises,
+            pf.faced,
+            env.threeBet.mean,
+            EXPLOIT_PRIOR_STRENGTH
+          );
+        }
+        if ((!pfr || pfr.chances === 0) && pf.open > 0) {
+          pfr = sharedLevelFromCounts(pf.openRaises, pf.open, env.pfr.mean, EXPLOIT_PRIOR_STRENGTH);
+        }
+      }
+    }
+    return { pfr, threeBet };
+  }
+  /** Three-level shared-record prior for the Omaha presumption disproof (opponentSampleGatesStartFromHisSharedRecord). */
+  private static sharedPresumptionProof(
+    userId: string,
+    scope: ReadScope,
+    variant: string | null | undefined
+  ): {
+    readonly resolveSharedPrior: (
+      pop: number,
+      popStrength: number
+    ) => { readonly prior: number; readonly priorChances: number } | null;
+    readonly noHandFloor: true;
+  } {
+    const levels = this.sharedSampleGateLevels(userId, scope, variant);
+    return {
+      noHandFloor: true,
+      resolveSharedPrior: (pop, popStrength) => {
+        const sp = sharedPriorOf({
+          pop,
+          popStrength,
+          shared: levels.pfr,
+          session: null,
+          sessionInShared: false,
+          drift: SHARED_RECORD_DRIFT.pfr,
+        });
+        return sp ? { prior: sp.prior, priorChances: sp.priorChances } : null;
+      },
+    };
   }
   private static presumptionWithheldInDecision = false;
   static takePresumptionWithheld(): boolean {
@@ -4807,8 +5014,23 @@ export class HorseMind {
   static reset(): void {
     this.presumptionWithheldInDecision = false;
     this.readNotWithheldInDecision = false;
+    this.sharedGateActedInDecision = false;
+    this.plo6SharedRecordActedInDecision = false;
+    this.preflopSharedReadActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
+    const globalResetHooks = (
+      globalThis as unknown as Record<symbol, Array<() => void> | undefined>
+    )[HORSE_MIND_RESET_HOOKS_KEY];
+    if (Array.isArray(globalResetHooks)) {
+      for (const hook of globalResetHooks) {
+        try {
+          hook();
+        } catch {
+          // best-effort test reset hook
+        }
+      }
+    }
     this.stats.clear();
     this.seenActions.clear();
     this.handFlags.clear();
@@ -5241,7 +5463,16 @@ export class HorseMind {
               });
             // And the same durable shown river read (exact rows only; donors never carry one).
             const rowShown = row ? this.pooledShownRiver?.get(key) : undefined;
-            if (rowShown) (view.pooledShownRiver ??= new Map()).set(key, structuredClone(rowShown));
+            if (rowShown)
+              (view.pooledShownRiver ??= new Map()).set(key, {
+                older: rowShown.older,
+                buckets: {
+                  small: { ...rowShown.buckets.small },
+                  medium: { ...rowShown.buckets.medium },
+                  large: { ...rowShown.buckets.large },
+                  overbet: { ...rowShown.buckets.overbet },
+                },
+              });
             // And the same street read (exact rows only; donors never carry one). No decision reads it yet.
             const rowStreet = row ? this.pooledStreetRead?.get(key) : undefined;
             if (rowStreet)
@@ -5781,6 +6012,27 @@ export class HorseMind {
         }
         noteThinViewBandRead(lo !== before);
       }
+    } else if (this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true) {
+      // opponentPreflopReadsStartFromHisSharedRecord (default OFF): reached ONLY when both the Omaha exact row and
+      // the own row hold under 8 hands AND thinViewBandReadsPlatformRecord is off (strictly one owner per read).
+      const sharedBand = sharedThinViewBandDelta(
+        this.sharedPreflopInputs(userId),
+        this.decisionScope,
+        this.decisionVariant,
+        omahaEnv,
+        line,
+        s
+          ? {
+              chances: s.hands,
+              vpip: this.vpipRateOf(userId, s) * s.hands,
+              pfr: this.pfrRateOf(userId, s) * s.hands,
+            }
+          : null
+      );
+      if (sharedBand.acted) {
+        lo += sharedBand.deltaLo;
+        this.notePreflopSharedReadActed();
+      }
     }
 
     // 2026-10-16 OPPONENT EXPLOIT: a credibly non-horse opener's range is
@@ -5807,19 +6059,43 @@ export class HorseMind {
         read.stats.threeBet.n >= OMAHA_MANIAC_RERAISE_MIN_OPPS
           ? Math.min(maniacWhole, Math.max(0.02, read.stats.threeBet.mean))
           : null;
+      const sharedMeasuredReRaise =
+        measuredReRaise === null &&
+        this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true &&
+        this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
+        maniacWhole !== null &&
+        read.presumed !== true &&
+        (line === 'threebet' || line === 'fourbet')
+          ? sharedOmahaManiacReRaiseWidth(
+              this.sharedPreflopInputs(userId),
+              this.decisionScope,
+              this.decisionVariant,
+              maniacWhole,
+              read.stats.threeBet.n > 0
+                ? {
+                    hits: read.stats.threeBet.mean * read.stats.threeBet.n,
+                    opps: read.stats.threeBet.n,
+                  }
+                : null
+            )
+          : null;
+      if (sharedMeasuredReRaise !== null && sharedMeasuredReRaise < maniacWhole!) {
+        this.notePreflopSharedReadActed();
+      }
+      const effectiveMeasuredReRaise = measuredReRaise ?? sharedMeasuredReRaise;
       // The receipt obeys the decision's telemetry gate and fires once per
       // decision, however many range reads the decision makes (audit
       // 2026-11-15, item 10).
       if (
-        measuredReRaise !== null &&
-        measuredReRaise < maniacWhole! &&
+        effectiveMeasuredReRaise !== null &&
+        effectiveMeasuredReRaise < maniacWhole! &&
         this.decisionReadOptions.omahaManiacReRaiseReceipt === true &&
         !this.maniacReRaiseReceiptFired
       ) {
         this.maniacReRaiseReceiptFired = true;
         noteFire('omaha_maniac_reraise_width_measured');
       }
-      const maniac = measuredReRaise ?? maniacWhole;
+      const maniac = effectiveMeasuredReRaise ?? maniacWhole;
       const width =
         line === 'open'
           ? openerRangeWidth(read)
@@ -7750,8 +8026,20 @@ export class HorseMind {
   /** Fold-to-3-bet frequency (0..1), or null below an 8-opportunity sample. */
   static foldTo3BetOf(id: string): number | null {
     const s = this.readStats(id);
-    if (!s || s.f3bOpps < 8) return null;
-    return s.f3bFolds / s.f3bOpps;
+    if (s && s.f3bOpps >= 8) return s.f3bFolds / s.f3bOpps;
+    if (this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true) {
+      const sharedRate = sharedFoldTo3BetRead(
+        this.sharedPreflopInputs(id),
+        this.decisionScope,
+        this.decisionVariant,
+        s && s.f3bOpps > 0 ? { folds: s.f3bFolds, opps: s.f3bOpps } : null
+      );
+      if (sharedRate !== null) {
+        this.notePreflopSharedReadActed();
+        return sharedRate;
+      }
+    }
+    return null;
   }
 
   /** Of their big river bets that reached showdown, the fraction that were

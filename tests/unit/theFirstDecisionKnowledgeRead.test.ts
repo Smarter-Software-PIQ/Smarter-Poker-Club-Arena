@@ -157,4 +157,115 @@ describe('the read of what a Horse knew at its first decision', () => {
     const usage = await m.runCli(['--since', 'yesterday'], { stdout: () => {}, stderr: () => {} });
     expect(usage).toBe(64);
   });
+
+  it('F: Lightning pools are classed separately and concurrent out-of-order hands do not trigger false falls, while ring/tournament falls still FAIL', async () => {
+    const m = await import(SCRIPT);
+    const sql: string = m.buildSliceSql(
+      Date.parse('2026-12-29T00:00:00Z'),
+      Date.parse('2026-12-29T02:00:00Z'),
+      'ab12cd34ef56ab78'
+    );
+    // Lightning detection uses public.lightning_hand via hand_history_id and scopes Lightning falls to hand_id
+    expect(sql).toContain('public.lightning_hand lh WHERE lh.hand_history_id = h.id');
+    expect(sql).toContain('CASE WHEN ltn THEN hand_id ELSE NULL END');
+    expect(sql).toContain('lag(rkn) OVER w2 prk');
+
+    const ltnRow = (
+      key: string,
+      o: Partial<{
+        game: string;
+        at: number;
+        rk: number;
+        rkLast: number;
+        kh: number;
+        kf: number;
+        rkFalls: number;
+      }> = {}
+    ): Row => [
+      key,
+      o.game ?? 'plo5',
+      false,
+      6,
+      '',
+      o.at ?? 1_000_000,
+      0,
+      o.rk ?? 500,
+      o.kh ?? 500,
+      o.rk ?? 500,
+      4,
+      o.rkLast ?? o.rk ?? 500,
+      o.rkLast ?? o.rk ?? 500,
+      0,
+      o.rkFalls ?? 0,
+      0,
+      0,
+      o.kf ?? 500,
+      true,
+    ];
+
+    // Concurrent Lightning hands settling out of order across slice boundaries must NOT trigger a false fall
+    const ltnSlice1 = Array.from({ length: 220 }, (_, i) =>
+      ltnRow(`l${i}`, { at: 1_000_000, rk: 498, rkLast: 505, kh: 505, kf: 505 })
+    );
+    const ltnSlice2 = [
+      ltnRow('l0', { at: 2_000_000, rk: 499, rkLast: 506, kh: 506, kf: 506 }), // opens < earlier slice close (505)
+    ];
+    const ltnMerged = m.mergeSlices([ltnSlice1, ltnSlice2]);
+    const ltnJudged = m.judge(ltnMerged, { min: 100 });
+    expect(ltnJudged.verdict).toBe('PASS');
+    expect(ltnJudged.exit).toBe(0);
+    expect(ltnJudged.all.falls).toBe(0);
+    expect(ltnJudged.classes.map((c: { name: string }) => c.name)).toEqual(['lightning-plo5 cash']);
+
+    // A genuine within-hand fall on Lightning is still caught
+    const ltnWithinHandFall = [
+      ...ltnSlice1,
+      ltnRow('l_bad', { at: 1_000_000, rk: 500, kh: 500, kf: 500, rkFalls: 1 }),
+    ];
+    const ltnBad = m.judge(m.mergeSlices([ltnWithinHandFall]), { min: 100 });
+    expect(ltnBad.verdict).toBe('ACT');
+    expect(ltnBad.all.falls).toBe(1);
+    expect(m.formatText(ltnBad, { sinceMs: 0, untilMs: 1 })).toMatch(/lightning-plo5 cash .*FAIL/);
+
+    // Real cross-hand/cross-slice falls on regular ring & tournament tables are strictly caught (falls > 0, FAIL)
+    const ringBase = Array.from({ length: 220 }, (_, i) =>
+      row(`r${i}`, { game: 'plo5', trn: false, at: 1_000_000, rk: 500, rkLast: 505, kh: 505 })
+    );
+    const ringFallSlice = [
+      row('r0', { game: 'plo5', trn: false, at: 2_000_000, rk: 495, rkLast: 500, kh: 505 }),
+    ];
+    const ringJudged = m.judge(m.mergeSlices([ringBase, ringFallSlice]), { min: 100 });
+    expect(ringJudged.verdict).toBe('ACT');
+    expect(ringJudged.all.falls).toBe(1);
+    expect(m.formatText(ringJudged, { sinceMs: 0, untilMs: 1 })).toMatch(/plo5 cash ring .*FAIL/);
+
+    const mttBase = Array.from({ length: 220 }, (_, i) =>
+      row(`t${i}`, {
+        game: 'nlh',
+        trn: true,
+        fmt: 'mtt',
+        at: 1_000_000,
+        rk: 500,
+        rkLast: 505,
+        kh: 505,
+      })
+    );
+    const mttFallSlice = [
+      row('t0', {
+        game: 'nlh',
+        trn: true,
+        fmt: 'mtt',
+        at: 2_000_000,
+        rk: 490,
+        rkLast: 495,
+        kh: 505,
+      }),
+    ];
+    const mttJudged = m.judge(m.mergeSlices([mttBase, mttFallSlice]), { min: 100 });
+    expect(mttJudged.verdict).toBe('ACT');
+    expect(mttJudged.all.falls).toBe(1);
+    expect(m.formatText(mttJudged, { sinceMs: 0, untilMs: 1 })).toMatch(
+      /nlh tournament mtt .*FAIL/
+    );
+  });
 });

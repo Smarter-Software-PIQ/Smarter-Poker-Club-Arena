@@ -10,3 +10,5 @@
 **Found while measuring.** The reminder's audience query was one plan change away from failing. Written with EXISTS, the planner sometimes turned it into a read of all 3.4 million tournament entries: 11.7 s on December 28, with the job stopped at 15 s. It is now an aggregate over each player's own entries (0.9 s), and the law refuses the old shape.
 
 **Proof on production, rolled back, December 28.** 149 people would be told (100 to the Afternoon Free Buy, 45 to the 4:00 PM satellite, 4 to the event). A seat was awarded and used: 100 from the promo wallet to the ticket to the event, the winner's own 1.09 chips unchanged, one notice.
+
+**January 1, 2027.** The nightly event is now 25 chips with 10,000 guaranteed, so a seat costs the promo wallet 25, at most 50 a night. Nothing here names a price: each is read from the event.

@@ -181,6 +181,179 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
 
+.rescuePresetStrip {
+  display: grid;
+  gap: 1.8cqw;
+  padding: 2.8cqw 2.4cqw;
+  background: rgb(11 19 36 / 78%);
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+  border-left: 2px solid #38bdf8;
+  border-radius: 0;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.rescuePresetHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.6cqw;
+}
+
+.rescuePresetSpecs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.8cqw;
+}
+
+.rescuePresetChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.8cqw 2cqw;
+  background: #0b1324;
+  border: 1px solid rgb(56 189 248 / 38%);
+  border-radius: 0;
+  color: #e2e8f0;
+  font:
+    700 max(11px, 2.7cqw) / 1.25 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.05em;
+}
+
+.rescuePresetChipHorses {
+  border-color: rgb(16 185 129 / 52%);
+  color: #10b981;
+}
+
+.rescueOneTapPanel {
+  display: grid;
+  gap: 1.8cqw;
+  margin-top: 0.6cqw;
+  padding-top: 2.2cqw;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.rescueOneTapDisclosure {
+  margin: 0;
+  color: #cbd5e1;
+  font:
+    500 max(12px, 2.8cqw) / 1.4 Inter,
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.rescueOneTapButton.rescueOneTapButton {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 2.4cqw 3cqw;
+  background: #1d4ed8 !important;
+  background-image: none !important;
+  border: 1px solid #38bdf8 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: #f8fafc !important;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font:
+    800 max(13px, 3.3cqw) / 1.25 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.rescueOneTapButton.rescueOneTapButton:active:not(:disabled) {
+  transform: none !important;
+  filter: brightness(1.15);
+}
+
+.rescueOneTapButton.rescueOneTapButton:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.rescueOneTapButton.rescueOneTapButton:focus-visible {
+  outline: 0.6cqw solid #38bdf8 !important;
+  outline-offset: -0.6cqw;
+}
+
+.rescueAutoCopiedBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 1cqw 2.2cqw;
+  background: #060d1a;
+  border: 1px solid rgb(16 185 129 / 56%);
+  border-radius: 0;
+  color: #10b981;
+  overflow-wrap: anywhere;
+}
+
+.rescueBroadcastPanel {
+  display: grid;
+  gap: 2.4cqw;
+  padding: 3cqw 2.4cqw;
+  background: rgb(11 19 36 / 82%);
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+  border-left: 2px solid #10b981;
+  border-radius: 0;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.rescueBroadcastActions {
+  display: grid;
+  gap: 1.8cqw;
+}
+
+.rescueBroadcastLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 2.2cqw 3cqw;
+  background: #1d4ed8;
+  border: 1px solid #38bdf8;
+  border-radius: 0;
+  color: #f8fafc;
+  text-decoration: none;
+  text-align: center;
+  font:
+    800 max(13px, 3.3cqw) / 1.25 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  touch-action: manipulation;
+}
+
+.rescueBroadcastLink:active {
+  filter: brightness(1.15);
+}
+
+.rescueBroadcastLink:focus-visible {
+  outline: 0.6cqw solid #38bdf8;
+  outline-offset: -0.6cqw;
+}
+
 .hint {
   min-width: 0;
   white-space: normal;

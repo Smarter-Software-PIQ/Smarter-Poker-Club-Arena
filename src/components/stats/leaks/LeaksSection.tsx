@@ -15,6 +15,7 @@
  * LeaksSectionView is the whole presentation and owns no fetch; the tests and the screenshot harness mount it
  * with fixture reports.
  */
+import { cutFixed } from '../../../utils/format';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { mediaUrl } from '../../../utils/mediaBase';
 import {
@@ -34,7 +35,7 @@ import { weeklyLeakSummary } from '../../../services/playerHud/leaks/weeklyLeaks
 import { WeeklyLeaksCard } from './WeeklyLeaksCard';
 import './LeaksSection.css';
 
-const rate = (value: number): string => `${value.toFixed(1)}%`;
+const rate = (value: number): string => `${cutFixed(value, 1)}%`;
 
 export interface LeaksSectionViewProps {
   report: LeakReport;

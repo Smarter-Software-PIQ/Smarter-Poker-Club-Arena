@@ -4,6 +4,9 @@
  * is not a head. Keeping this separate from bust gain preserves avatar size.
  */
 export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
+  'custom_bud33_bc20109ec08f@2x.webp': 0.099609,
+  'custom_butter_1ea1bc1e847b@2x.webp': 0.099609,
+  'custom_chitownballn_1d3410183e72@2x.webp': 0.099609,
   'custom_complete_0131b099c918d884@2x.webp': 0.099609,
   'custom_complete_0da1fb1798f3cae1@2x.webp': 0.099609,
   'custom_complete_10532176e04b308b@2x.webp': 0.099609,
@@ -17,6 +20,7 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'custom_complete_6cb197d65578c31b@2x.webp': 0.099609,
   'custom_complete_73072f2a2aa98d3d@2x.webp': 0.099609,
   'custom_complete_7f10ed2af667ba12@2x.webp': 0.099609,
+  'custom_complete_7f51ed15dea5bdf9@2x.webp': 0.0,
   'custom_complete_7f7b826d18995340@2x.webp': 0.099609,
   'custom_complete_843ce7ea72fe7a0d@2x.webp': 0.099609,
   'custom_complete_a837b0680094f110@2x.webp': 0.099609,
@@ -25,8 +29,13 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'custom_complete_d26e7f051db82666@2x.webp': 0.099609,
   'custom_complete_d37c37f20ee2cad3@2x.webp': 0.099609,
   'custom_complete_fe70c4d8bb381471@2x.webp': 0.099609,
+  'custom_farmboy13_bc51f3d69429@2x.webp': 0.099609,
   'custom_kaelastacks_20261105.png': 0.111328,
+  'custom_roughryder_7a75f38267b7@2x.webp': 0.099609,
   'custom_slacky_14b3e77af33d@2x.webp': 0.099609,
+  'custom_therake_60f4c9cb02ef@2x.webp': 0.099609,
+  'custom_twin2983_532ff2c9e09d@2x.webp': 0.101562,
+  'custom_whytegold502_9c94404b35df@2x.webp': 0.099609,
   'free_android.webp': 0.082353,
   'free_android@2x.webp': 0.079412,
   'free_aztec.webp': 0.082353,
@@ -105,6 +114,56 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'vip_business_cat@2x.webp': 0.079412,
   'vip_casino_dealer.webp': 0.082353,
   'vip_casino_dealer@2x.webp': 0.079412,
+  'vip_club25_amethyst.webp': 0.311765,
+  'vip_club25_amethyst@2x.webp': 0.314706,
+  'vip_club25_astronomer.webp': 0.294118,
+  'vip_club25_astronomer@2x.webp': 0.291176,
+  'vip_club25_aviator.webp': 0.294118,
+  'vip_club25_aviator@2x.webp': 0.291176,
+  'vip_club25_axolotl.webp': 0.311765,
+  'vip_club25_axolotl@2x.webp': 0.311765,
+  'vip_club25_bison.webp': 0.282353,
+  'vip_club25_bison@2x.webp': 0.285294,
+  'vip_club25_butterfly.webp': 0.264706,
+  'vip_club25_butterfly@2x.webp': 0.264706,
+  'vip_club25_chess.webp': 0.288235,
+  'vip_club25_chess@2x.webp': 0.285294,
+  'vip_club25_diver.webp': 0.294118,
+  'vip_club25_diver@2x.webp': 0.294118,
+  'vip_club25_falconer.webp': 0.270588,
+  'vip_club25_falconer@2x.webp': 0.273529,
+  'vip_club25_flamingo.webp': 0.282353,
+  'vip_club25_flamingo@2x.webp': 0.282353,
+  'vip_club25_goldsmith.webp': 0.294118,
+  'vip_club25_goldsmith@2x.webp': 0.297059,
+  'vip_club25_harlequin.webp': 0.282353,
+  'vip_club25_harlequin@2x.webp': 0.282353,
+  'vip_club25_jade.webp': 0.282353,
+  'vip_club25_jade@2x.webp': 0.282353,
+  'vip_club25_logger.webp': 0.276471,
+  'vip_club25_logger@2x.webp': 0.279412,
+  'vip_club25_mantis.webp': 0.258824,
+  'vip_club25_mantis@2x.webp': 0.258824,
+  'vip_club25_marshal.webp': 0.270588,
+  'vip_club25_marshal@2x.webp': 0.270588,
+  'vip_club25_morel.webp': 0.282353,
+  'vip_club25_morel@2x.webp': 0.282353,
+  'vip_club25_octopus.webp': 0.288235,
+  'vip_club25_octopus@2x.webp': 0.285294,
+  'vip_club25_pangolin.webp': 0.335294,
+  'vip_club25_pangolin@2x.webp': 0.338235,
+  'vip_club25_porcelain.webp': 0.317647,
+  'vip_club25_porcelain@2x.webp': 0.320588,
+  'vip_club25_rhino.webp': 0.282353,
+  'vip_club25_rhino@2x.webp': 0.279412,
+  'vip_club25_sabre.webp': 0.241176,
+  'vip_club25_sabre@2x.webp': 0.241176,
+  'vip_club25_smokejumper.webp': 0.294118,
+  'vip_club25_smokejumper@2x.webp': 0.294118,
+  'vip_club25_tide.webp': 0.288235,
+  'vip_club25_tide@2x.webp': 0.285294,
+  'vip_club25_vintner.webp': 0.282353,
+  'vip_club25_vintner@2x.webp': 0.285294,
   'vip_country.webp': 0.264706,
   'vip_country@2x.webp': 0.264706,
   'vip_cyber_assassin.webp': 0.082353,
@@ -229,16 +288,26 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'vip_yakuza@2x.webp': 0.079412,
 };
 
+/** Every table that draws head-and-shoulders portraits: six-max, nine-max,
+ * Spins and heads-up Sit & Go's. The same list as SeatSlot.css. */
+export const PORTRAIT_TABLE =
+  ".table-page:is([data-seats='6'],[data-seats='9'],.table-page--short-match)";
+
 /** Unknown/uploaded avatars keep their existing image-box boundary. */
 export function avatarCrownTop(source: string | null | undefined): number {
   const file = source && /\/avatars\/table\/([^/?#]+\.(?:webp|png))(?:[?#]|$)/.exec(source)?.[1];
   return (file && AVATAR_CROWN_TOP[file]) || 0;
 }
 
+function renderedCrown(image: HTMLImageElement) {
+  const top = avatarCrownTop(image.currentSrc || image.src);
+  return image.dataset.portrait && image.closest(PORTRAIT_TABLE) ? Math.min(top, 0.012) : top;
+}
+
 /** Project the measured visible crown through the image's rendered scale. */
 export function paintedAvatarTop(image: HTMLImageElement): number {
   const box = image.getBoundingClientRect();
-  return box.top + box.height * avatarCrownTop(image.currentSrc || image.src);
+  return box.top + box.height * renderedCrown(image);
 }
 
 /**
@@ -255,7 +324,7 @@ export function restingAvatarTop(image: HTMLImageElement, scale: number): number
   const seat = image.closest<HTMLElement>('.seat');
   const wrap = image.closest<HTMLElement>('.seat__avatar-wrap');
   if (!seat || !wrap || !image.offsetHeight) return paintedAvatarTop(image);
-  let y = image.offsetHeight * avatarCrownTop(image.currentSrc || image.src);
+  let y = image.offsetHeight * renderedCrown(image);
   let element: HTMLElement | null = image;
   while (element && element !== seat) {
     const style = getComputedStyle(element);
@@ -301,12 +370,24 @@ export function permanentAvatarFocusScale(_image: HTMLElement): number {
  * phone slot. Opponent normalization and persisted paint heights use the same
  * reference, so neither can cancel that ratio on a later layout. */
 export function nineSeatHeroArtRatio(page: HTMLElement, image: HTMLImageElement): number {
+  // Six chairs draw the bottom player at the reference's three quarters
+  // (SeatSlot.css --hero-art-ratio). Dividing it back out here keeps the side
+  // portraits at their own size instead of following him down.
+  const seat = image.closest('.seat-wrapper--hero .seat');
+  const drawn = seat
+    ? parseFloat(getComputedStyle(seat).getPropertyValue('--hero-art-ratio'))
+    : NaN;
+  const share = drawn > 0 ? drawn : 1;
+  if (page.dataset.seats === '6') return share;
+  // Spins and heads-up Sit & Go's: only the viewer's own slot is a third wider.
+  if (page.classList.contains('table-page--short-match') && drawn > 0)
+    return image.closest('.seat--hero') ? (4 / 3) * share : share;
   return !page.classList.contains('table-page--desktop-stage') &&
     page.dataset.seats === '9' &&
     (image.closest('.seat--hero .seat__avatar--bust') ||
       image.closest('.table-page--tournament .seat-wrapper--hero .seat__avatar--bust')) &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
-    ? 4 / 3
+    ? (4 / 3) * share
     : 1;
 }
 

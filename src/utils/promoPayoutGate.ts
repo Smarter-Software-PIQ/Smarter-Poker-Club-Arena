@@ -70,6 +70,8 @@ export function promoFeesFirstLine(
   if (fees <= 0) return null;
   const received = timeline?.promoReceived ?? 0;
   return `Pay ${formatWalletChips(fees)} More In Fees On Your Free Chips Before You Can Cash Out${
-    received > 0 ? `, Or Deposit More Than The ${formatWalletChips(received)} You Received` : ''
+    received > 0
+      ? `. Your Target Is 4 Times All ${formatWalletChips(received)} Promo Chips Received. Deposits Do Not Reduce It`
+      : ''
   }.`;
 }

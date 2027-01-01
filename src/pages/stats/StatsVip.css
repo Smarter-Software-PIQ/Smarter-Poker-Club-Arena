@@ -1,0 +1,250 @@
+/* Keep the printable dossier untouched. Both game modes use the same
+   reading surface and controls, including the extra sections behind More. */
+@media screen {
+  .stats-page.vip-rewards .vip-hero > div {
+    display: grid;
+    gap: 6px;
+    font:
+      600 15px/1.25 Inter,
+      system-ui,
+      sans-serif;
+    overflow-wrap: anywhere;
+    color: #c9e5ff;
+  }
+  .stats-page.vip-rewards .vip-hero strong {
+    color: #91d8ff;
+  }
+  .stats-page.vip-rewards .arena-workspace-mast h1 {
+    font:
+      850 clamp(18px, 5vw, 28px)/1.14 Inter,
+      system-ui,
+      sans-serif;
+  }
+  .stats-page.vip-rewards.stats-lobby.arena-workspace .stats-pill-tabs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin: 10px 0;
+    overflow: visible;
+  }
+  .stats-page.vip-rewards.stats-lobby .stats-pill-tabs > .vip-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+  .stats-page.vip-rewards.stats-lobby.arena-workspace
+    .stats-pill-tabs
+    button.vip-tile:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 2px 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    font-size: clamp(13px, 3.6vw, 16px);
+  }
+  .stats-page.vip-rewards.stats-lobby .stats-pill-tabs .vip-tile[hidden] {
+    display: none;
+  }
+  .stats-page.vip-rewards.stats-lobby.arena-workspace .stats-pill-tabs .stats-show-more {
+    width: 100%;
+    font-weight: 750;
+  }
+  .stats-page.vip-rewards.stats-lobby.arena-workspace .stats-range-row {
+    border: 0;
+    gap: 6px;
+    margin: 8px 0;
+    padding: 0;
+    background: transparent;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-workbench :is(button, summary),
+  .stats-page.vip-rewards.arena-workspace .stats-club-command :is(button, summary),
+  .stats-page.vip-rewards.arena-workspace .stats-command-deck :is(button, summary),
+  .stats-page.vip-rewards.arena-workspace :is(.empty-cta, .stats-brief-actions button),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    :is(.stats-range-row, .stats-pill-tabs)
+    button {
+    min-height: 44px;
+    min-width: 0;
+    border: 1.5px solid transparent;
+    border-radius: 11px;
+    background:
+      var(--vip-glass) padding-box,
+      var(--vip-rim) border-box;
+    box-shadow: var(--vip-depth);
+    color: #ecf6ff;
+    font:
+      700 14px/1.2 'Roboto Condensed',
+      system-ui,
+      sans-serif;
+    text-transform: none;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-range-row
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-pill-tabs
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-workbench
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-club-command
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards .stats-workbench details[open] > summary {
+    background:
+      var(--vip-light) padding-box,
+      var(--vip-rim) border-box;
+    color: white;
+    box-shadow:
+      var(--vip-depth),
+      0 0 10px #1160cd55;
+  }
+  .stats-page.vip-rewards.arena-workspace :is(.stats-range-row, .stats-pill-tabs) button::after {
+    content: none;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-workbench-surface,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-workspace__section,
+  .stats-page.vip-rewards.arena-workspace .stats-content .charts-section,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-section,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-mix,
+  .stats-page.vip-rewards.arena-workspace .stats-club-command,
+  .stats-page.vip-rewards.arena-workspace .stats-intelligence-brief,
+  .stats-page.vip-rewards.arena-workspace .stats-notice,
+  .stats-page.vip-rewards.arena-workspace .stats-brief-item,
+  .stats-page.vip-rewards.arena-workspace .stats-empty-state,
+  :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat {
+    min-width: 0;
+    border: 1.5px solid transparent;
+    border-radius: 14px;
+    box-shadow: var(--vip-depth);
+    background:
+      var(--vip-face) padding-box,
+      var(--vip-rim) border-box;
+    overflow-wrap: anywhere;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-workbench-surface {
+    padding: clamp(10px, 2vw, 16px);
+  }
+  :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat {
+    padding: 10px 4px;
+    min-height: 76px;
+  }
+  :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat-label {
+    font-size: 14px;
+  }
+  :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat::before,
+  :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat::after {
+    content: none;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-content .stat-row,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stat-row.highlight,
+  .stats-page.vip-rewards.arena-workspace .stats-content .session-row {
+    min-width: 0;
+    border: 1px solid #5b7c9c;
+    border-radius: 10px;
+    background: var(--vip-face);
+    margin-block: 5px;
+    padding: 10px;
+  }
+  .stats-page.vip-rewards.arena-workspace
+    .stats-content
+    :is(.stats-data-table, .stats-workbench-surface)
+    table {
+    width: 100%;
+    font-size: 14px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-content table :is(td, th) {
+    padding: 8px clamp(3px, 1vw, 10px);
+    border-color: #34516d;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-content table th {
+    background: #122f50;
+    color: #c1e4ff;
+    text-transform: none;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-content tbody tr:nth-child(even) {
+    background: #12345766;
+  }
+  .stats-page.vip-rewards.arena-workspace :is(button, summary):focus-visible {
+    outline: 3px solid #9ce1ff;
+    outline-offset: -3px;
+  }
+
+  .stats-page.vip-rewards .vip-hero > img {
+    filter: grayscale(1) sepia(1) hue-rotate(168deg) saturate(2.5) brightness(1.3);
+    object-position: left center;
+  }
+  .stats-page.vip-rewards.stats-lobby .stats-command-deck {
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+  .stats-page.vip-rewards.stats-lobby .stats-command-copy,
+  .stats-page.vip-rewards.stats-lobby .stats-range-control,
+  .stats-page.vip-rewards.stats-lobby .hero-stats {
+    background: transparent;
+    border: 0;
+  }
+  .stats-page.vip-rewards.stats-lobby .stats-window-meta {
+    margin: 8px 2px;
+    color: #c3d9ec;
+  }
+  .stats-page.vip-rewards.stats-lobby .stats-notice {
+    font-size: 13px;
+    line-height: 1.4;
+    padding: 8px;
+    color: #cfe6ff;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-club-command {
+    padding: 14px;
+    margin-top: 12px;
+  }
+  .stats-page.vip-rewards.arena-workspace
+    :is(.stats-club-command, .stats-workbench)
+    :is(p, .stats-section-kicker) {
+    color: #c1daef;
+    line-height: 1.4;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-club-command h2 {
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: 750;
+  }
+  .stats-page.vip-rewards.arena-workspace .stats-club-selector button {
+    padding: 7px 14px;
+    max-width: 100%;
+    white-space: normal;
+  }
+  @media (max-width: 360px) {
+    .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-pill-tabs button.vip-tile {
+      padding-inline: 2px;
+      font-size: 12px;
+    }
+  }
+  @media (min-width: 850px) {
+    .stats-page.vip-rewards.stats-lobby .stats-pill-tabs > .vip-tiles {
+      grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+    }
+  }
+}
+
+@media print {
+  .stats-page .vip-hero,
+  .stats-page .vip-tile img {
+    display: none;
+  }
+}

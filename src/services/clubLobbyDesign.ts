@@ -1,6 +1,7 @@
 import { masterBus } from '../core/MasterBus';
 import { getAuthUser, supabase } from '../lib/supabase';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
+import { readClubPrivateDetails } from './clubPrivateDetails';
 import {
   normalizeLobbyDesign,
   parseClubLobbyDesign,
@@ -13,15 +14,22 @@ export {
   type LobbyDesignChoice,
 } from '../lib/clubLobbyDesign';
 
-const fields = 'id, owner_id, updated_at, settings';
-
 async function readClub(clubId: string) {
-  const { data, error } = await runWithRequestDeadline((signal) =>
-    supabase.from('clubs').select(fields).eq('id', clubId).abortSignal(signal).maybeSingle()
+  const [{ data, error }, details] = await runWithRequestDeadline((signal) =>
+    Promise.all([
+      supabase
+        .from('clubs')
+        .select('id, owner_id')
+        .eq('id', clubId)
+        .abortSignal(signal)
+        .maybeSingle(),
+      readClubPrivateDetails(clubId, signal),
+    ])
   );
   if (error) throw error;
-  if (!data || data.id !== clubId) throw new Error('Club Not Found');
-  return data;
+  if (!data || data.id !== clubId || !details) throw new Error('Club Not Found');
+  // The revision travels with the settings it belongs to, never from a second read.
+  return { ...data, settings: details.settings, updated_at: details.updated_at };
 }
 
 export async function readClubLobbyDesign(clubId: string): Promise<ClubLobbyDesign> {
@@ -59,23 +67,20 @@ export async function saveClubLobbyDesign(
     if (intended === JSON.stringify(parseClubLobbyDesign(null))) delete settings.lobby_design;
     else settings.lobby_design = design;
 
-    // A timeout or dropped response might follow a committed write. Reconcile
-    // once against the club, without issuing another mutation.
-    const saved =
-      (await runWithRequestDeadline((signal) =>
-        supabase
-          .from('clubs')
-          .update({ settings })
-          .eq('id', clubId)
-          .eq('owner_id', ownerId)
-          .eq('updated_at', current.updated_at)
-          .select(fields)
-          .abortSignal(signal)
-          .maybeSingle()
-      ).then(
-        ({ data, error }) => (error ? null : data),
-        () => null
-      )) ?? (await readClub(clubId));
+    // A timeout or dropped response might follow a committed write. Read the club
+    // back once for the outcome, without issuing another mutation.
+    await runWithRequestDeadline((signal) =>
+      supabase
+        .from('clubs')
+        .update({ settings })
+        .eq('id', clubId)
+        .eq('owner_id', ownerId)
+        .eq('updated_at', current.updated_at)
+        .select('id')
+        .abortSignal(signal)
+        .maybeSingle()
+    ).catch(() => null);
+    const saved = await readClub(clubId);
     if (
       saved.id !== clubId ||
       saved.owner_id !== ownerId ||

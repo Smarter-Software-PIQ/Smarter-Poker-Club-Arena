@@ -19,6 +19,7 @@ export interface CachedClubDefaults {
   default_rake_percent: number | null;
   rake_cap: number | null;
   union_id: string | null;
+  bbj_rake_enabled?: boolean | null;
 }
 
 interface CacheEntry<T> {
@@ -59,6 +60,7 @@ export function setClubDefaults(
       default_rake_percent: defaults.default_rake_percent ?? null,
       rake_cap: defaults.rake_cap ?? null,
       union_id: defaults.union_id ?? null,
+      bbj_rake_enabled: defaults.bbj_rake_enabled ?? null,
     },
     cachedAt: now,
     expiresAt: now + CLUB_DEFAULTS_TTL_MS,

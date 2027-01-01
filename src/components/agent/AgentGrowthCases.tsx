@@ -15,7 +15,7 @@ import {
   type ClubGrowthOverview,
   type GrowthPlayer,
 } from '../../services/ClubReferralRakeService';
-import { compactChips, timeAgo } from '../../utils/format';
+import { compactChips, timeAgo, cutFixed } from '../../utils/format';
 import { ArenaReadings } from '../ops/ArenaOps';
 import './AgentReferralCases.css';
 
@@ -144,7 +144,7 @@ export function AgentGrowthCases({ clubId, clubUuid, growth, vipDollarSignups, o
                 <span className="agent-ref__name">
                   <strong>{a.name}</strong>
                   <small data-asked="true">
-                    {Number((a.commissionRate * 100).toFixed(2))}% Agent, Approved{' '}
+                    {Number(cutFixed(a.commissionRate * 100, 2))}% Agent, Approved{' '}
                     {ago(a.approvedAt)}
                   </small>
                 </span>
@@ -191,12 +191,12 @@ export function AgentGrowthCases({ clubId, clubUuid, growth, vipDollarSignups, o
       )}
 
       {funnel.signedUp > 0 && (
-        <section className="arena-case arena-ops-case" aria-label="December Signups">
+        <section className="arena-case arena-ops-case" aria-label="Free 25 Signups">
           <h2 className="arena-section-title">
-            December Signups<small>Dec 23 To 31</small>
+            Free 25 Signups<small>Since Dec 23</small>
           </h2>
           <ArenaReadings
-            label="December Signups"
+            label="Free 25 Signups"
             readings={[
               { id: 'signed', label: 'Signed Up', value: funnel.signedUp },
               { id: 'phone', label: 'Phone Verified', value: funnel.verified },

@@ -216,13 +216,13 @@ export default function ClubHandReviewPage() {
 
   useEffect(() => {
     if (!resolvedScope || resolvedScope.scopeKey !== scopeKey || access.loading) return;
-    if (!access.isClubStaff) {
+    if (!access.canControlClub) {
       setFlags([]);
       setState('denied');
       return;
     }
     void loadQueue(filter);
-  }, [access.isClubStaff, access.loading, filter, loadQueue, resolvedScope, scopeKey]);
+  }, [access.canControlClub, access.loading, filter, loadQueue, resolvedScope, scopeKey]);
 
   const openHand = useCallback(
     async (numberText: string, why: string) => {
@@ -374,7 +374,7 @@ export default function ClubHandReviewPage() {
     );
   }
 
-  if (state === 'denied' || !access.isClubStaff) {
+  if (state === 'denied' || !access.canControlClub) {
     return (
       <HandReviewState
         title="Operator Access Required"

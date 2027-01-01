@@ -34,6 +34,9 @@ const words = sql('_promo_chips_cash_out_at_4x_in_one_piece');
 const payday = sql('_promo_only_cashouts_are_approved_from_the_15th');
 /** The pool of fees in force since 20261224210848. */
 const RULE = '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql';
+const CUMULATIVE = '_every_promo_credit_raises_the_cashout_requirement.sql';
+const HARDENED = '_harden_open_promo_scoping_age_exempt_sub1_and_staff_diag.sql';
+const SPENT_ONCE = '_a_spent_promo_fee_never_pays_for_the_next_promo.sql';
 const RULES = [
   FEES_ONCE,
   RULE,
@@ -91,6 +94,24 @@ beforeAll(() => {
     now.play(pick(words, name));
   now.play(pick(payday, 'public.fn_ca_promo_payout_opens_at'));
   now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
+  const current = sql(CUMULATIVE);
+  for (const name of [
+    'public.fn_ca_promo_pool_start',
+    'public.fn_ca_promo_fee_state_signature',
+    'public.fn_ca_promo_cashout_block',
+    'public.fn_ca_promo_shared_fee_state_live',
+    'public.fn_ca_promo_play_through_summary',
+  ])
+    now.play(pick(current, name));
+  const hardened = sql(HARDENED);
+  for (const name of [
+    'public.fn_ca_promo_pool_start',
+    'public.fn_ca_promo_fee_state_signature',
+    'public.fn_ca_promo_cashout_block',
+    'public.fn_ca_promo_shared_fee_state_live',
+  ])
+    now.play(pick(hardened, name));
+  now.play(pick(sql(SPENT_ONCE), 'public.fn_ca_promo_shared_fee_state_live'));
 }, 240_000);
 afterAll(() => {
   old?.stop();
@@ -240,5 +261,5 @@ it('one function writes the rule, and it is written against the rule in force', 
     .find((f) =>
       /FUNCTION public\.fn_ca_promo_shared_fee_state_live\(/.test(readFileSync(DIR + f, 'utf8'))
     )!;
-  expect(newest.endsWith(RULE), newest).toBe(true);
+  expect(newest.endsWith(SPENT_ONCE), newest).toBe(true);
 });

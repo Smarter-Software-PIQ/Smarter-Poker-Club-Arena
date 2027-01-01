@@ -144,6 +144,8 @@ export interface HorseExecutionWitness {
   readonly expectedExecutionAmount: number | null;
   readonly policyFallback: HorseDecision['policyFallback'] | null;
   readonly policyGraph: HorsePolicyGraphReceipt | null;
+  /** Options that answered after the graph (HorseLateAnswer.ts); absent when none did. */
+  readonly lateAnswers?: HorseDecision['lateAnswers'];
   /** Optional for retained v4 compatibility; absence never proves attribution. */
   readonly phase6Attribution?: HorseDecision['tournamentPreflopAttribution'] | null;
   readonly preflopAuthority?: HorseDecision['preflopAuthority'] | null;
@@ -701,6 +703,9 @@ export function createHorseExecutionWitness(
           finalAction: { ...decision.policyGraph.finalAction },
         }
       : null,
+    ...(decision.lateAnswers
+      ? { lateAnswers: decision.lateAnswers.map((row) => structuredClone(row)) }
+      : {}),
     computeMs: result.computeMs,
     governorScale: result.governorScale,
     executionStatus: 'pending',

@@ -1,6 +1,10 @@
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import rewardChips from '../../lobby/console-art/reward-chips.webp';
-import { payoutSharePercent, pendingHouseShare } from '../../../utils/tournamentPrizeFunding';
+import {
+  payoutSharePercent,
+  pendingHouseShare,
+  wholePrizePool,
+} from '../../../utils/tournamentPrizeFunding';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  REWARDS — what this event pays, and what is left to be pulled out of it
@@ -92,6 +96,11 @@ import { payoutSharePercent, pendingHouseShare } from '../../../utils/tournament
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
+import { tournamentTableLabel } from '../../../utils/tournamentTableLabel';
+import { matchesRankingSearch } from './rankingDisplay';
+import { shortTableName } from './types';
+import './RankingTab.css';
 import { supabase } from '../../../lib/supabase';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
 import { reportError } from '../../../utils/errorReporter';
@@ -126,7 +135,7 @@ import {
   tournamentRowUnitCents,
   type PayoutSubject,
 } from './types';
-import { formatPrizeAtUnit, moneySuffixAtUnit } from '../../../utils/format';
+import { formatPrizeAtUnit, moneySuffixAtUnit, cutFixed } from '../../../utils/format';
 import {
   CHIP_UNIT_CENTS,
   normalizeUnitCents,
@@ -195,7 +204,7 @@ function bandLabel(band: PayoutBand): string {
 /** Percentages print without a trailing ".0" but keep a real decimal. */
 function pct(n: number): string {
   if (!Number.isFinite(n)) return '0%';
-  return `${Number.isInteger(n) ? n : Number(n.toFixed(2))}%`;
+  return `${Number.isInteger(n) ? n : Number(cutFixed(n, 2))}%`;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -567,6 +576,7 @@ export default function RewardsTab({
       entries
         .filter(
           (e) =>
+            !e.unlisted &&
             num(e.bounty_winnings) > 0 &&
             !parsedPlaces?.some((p) => finisherByPlace.get(p.place)?.id === e.id)
         )
@@ -644,7 +654,7 @@ export default function RewardsTab({
    */
   const satelliteAwards = useMemo(() => {
     if (!isSatellite || !isComplete) return null;
-    const paid = entries.filter((e) => Number(e.prize) > 0);
+    const paid = entries.filter((e) => !e.unlisted && Number(e.prize) > 0);
     if (paid.length === 0) return null;
     const seatWinners = paid
       .filter((e) => isRecordedSatelliteQualifier(tournament, e))
@@ -868,10 +878,12 @@ export default function RewardsTab({
   /* Places plus the bounty pool: every buy-in, rebuy and add-on net of rake.
      46 x 40-chip entries (26 / 10 / 4) read 1,656, never 1,656 + overlay. */
   const totalPrizePool = effectivePool + bountyShare;
-  const poolFigure =
+  /* A pool is whole numbers; the places paid out of it keep their cents. */
+  const wholePool = (n: number) =>
     normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
-      ? exactChips(totalPrizePool)
-      : unitMoney(totalPrizePool);
+      ? exactChips(wholePrizePool(n))
+      : unitMoney(wholePrizePool(n));
+  const poolFigure = wholePool(totalPrizePool);
 
   const composition = useMemo(() => {
     let rebuyCount = 0;
@@ -955,6 +967,63 @@ export default function RewardsTab({
     ? awardEvidence.awardFor(hero.user_id, hero.prize, hero.position)
     : { kind: 'unknown' as const };
 
+  const [search, setSearch] = useState('');
+  const query = search.trim();
+  const tableLabels = useMemo(
+    () =>
+      new Map(
+        (tables ?? []).map((table) => [
+          table.id,
+          tournamentTableLabel(table.name) || shortTableName(table.name, tournament?.name),
+        ])
+      ),
+    [tables, tournament?.name]
+  );
+  const matchesPlayer = (entry: TournamentEntry) =>
+    matchesRankingSearch(
+      entry,
+      entry.table_id ? tableLabels.get(entry.table_id) : undefined,
+      query
+    );
+  const matchesBand = (band: PayoutBand) => {
+    if (!query) return true;
+    const player = finisherByPlace.get(band.fromPlace);
+    const place = Number(query);
+    return (
+      (Number.isInteger(place) && place >= band.fromPlace && place <= band.toPlace) ||
+      bandLabel(band).toLowerCase() === query.toLowerCase() ||
+      (player && matchesPlayer(player))
+    );
+  };
+  const visibleBounties = isBountyEvent
+    ? bountyOnlyRows.filter(
+        (entry) =>
+          matchesPlayer(entry) ||
+          (entry.position &&
+            (Number(query) === entry.position || query.toLowerCase() === ordinal(entry.position)))
+      )
+    : [];
+  const showPlaces = !isSatellite && bands.some(matchesBand);
+  const showSearch = isSatellite
+    ? !!satelliteAwards
+    : bands.length > 0 || (isBountyEvent && bountyOnlyRows.length > 0);
+  const hasResults =
+    showPlaces ||
+    visibleBounties.length > 0 ||
+    (isSatellite &&
+      satelliteAwards &&
+      [...satelliteAwards.seatWinners, ...satelliteAwards.finishers].some(matchesPlayer));
+  const avatar = (entry: TournamentEntry) => (
+    <img
+      className="tl-avatar rw-avatar"
+      alt=""
+      loading="lazy"
+      decoding="async"
+      src={getAvatarWithFallback(entry.avatar_url, entry.user_id, entry.username || '?', 36)}
+      onError={handleAvatarImageError}
+    />
+  );
+
   const FundingSection =
     hasGuarantee && !isSatellite && !isFinalised && !isComplete ? 'details' : 'section';
   return (
@@ -1025,6 +1094,113 @@ export default function RewardsTab({
         </div>
       )}
 
+      {/* ── BOUNTY POOL ──────────────────────────────────────────────────── */}
+      {isBountyEvent && bounty && (
+        <section className="tl-panel rw-bounty">
+          <div className="tl-section-head">
+            <h3>{bountyKind} Pool</h3>
+            <span className="tl-badge">{isMystery ? 'Mystery' : isPko ? 'PKO' : 'Knockout'}</span>
+          </div>
+
+          {bounty.total <= 0 && !ledger.loaded ? (
+            <div className="tl-empty" role="status" aria-live="polite">
+              Loading The Bounty Pool
+            </div>
+          ) : bounty.total <= 0 && ledger.failed ? (
+            /* A FAILED READ IS NOT AN EMPTY POOL. Without this branch the tab
+               told the player their bounty pool was unfunded whenever the query
+               was refused. Say what is actually known. */
+            <div className="tl-empty" role="alert">
+              The Bounty Pool Could Not Be Read
+              <span className="tl-empty__hint">
+                This Is A Display Problem, Not A Missing Pool. Try Again Shortly.
+              </span>
+            </div>
+          ) : bounty.total <= 0 ? (
+            <div className="tl-empty">
+              The Bounty Pool Is Not Funded Yet
+              <span className="tl-empty__hint">
+                Heads Are Set When Players Register. The Pool Fills As The Field Does.
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="tl-stat-grid rw-bounty__stats">
+                <div className="tl-stat">
+                  <span className="tl-stat__label">Total Pool</span>
+                  <span className="tl-stat__value">{unitMoney(bounty.total)}</span>
+                </div>
+                <div className="tl-stat">
+                  <span className="tl-stat__label">Claimed</span>
+                  <span className="tl-stat__value">{unitMoney(bounty.claimed)}</span>
+                  <span className="tl-stat__sub">
+                    {chips(bounty.knockoutsPaid)}{' '}
+                    {bounty.knockoutsPaid === 1 ? 'Knockout' : 'Knockouts'}
+                  </span>
+                </div>
+                <div className="tl-stat">
+                  <span className="tl-stat__label">Still Available</span>
+                  <span className="tl-stat__value tl-stat__value--accent">
+                    {unitMoney(bounty.available)}
+                  </span>
+                </div>
+                {bounty.perKnockout > 0 && !isMystery && (
+                  <div className="tl-stat">
+                    <span className="tl-stat__label">Per Knockout</span>
+                    <span className="tl-stat__value">{unitMoney(bounty.perKnockout)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* The meter DRAINS: it shows what is left, not what has gone. */}
+              <div className="rw-drain">
+                <div className="rw-drain__row">
+                  <span className="rw-drain__label">
+                    {isMystery ? 'Still Available In The Mystery Pool' : 'Still In The Pool'}
+                  </span>
+                  <span className="rw-drain__figure">
+                    {unitMoney(bounty.available)} Of {unitMoney(bounty.total)}
+                  </span>
+                </div>
+                <div className="tl-meter" aria-hidden="true">
+                  <div className="tl-meter__fill" style={{ width: `${bounty.remainingPct}%` }} />
+                </div>
+              </div>
+
+              {isPko && (
+                <p className="rw-rule">
+                  Progressive Knockout. Half Of Every Head You Win Is Paid To You In Cash. The Other
+                  Half Is Added To Your Own Head, So Every Knockout Makes You Worth More.
+                </p>
+              )}
+
+              {!isPko && !isMystery && bounty.perKnockout > 0 && (
+                <p className="rw-rule">
+                  Every Player Carries A Head Worth {unitMoney(bounty.perKnockout)}
+                  {unitSuffix}. Knock Them Out And It Is Paid To You Immediately.
+                </p>
+              )}
+
+              {isMystery && (
+                <p className="rw-rule">
+                  {/* Chests only (Dan 2026-10-22): an unknown split reads as
+                      the older terms, never as chests only. */}
+                  {t.mystery_bounty_regular_pool_percent != null &&
+                  Number(t.mystery_bounty_regular_pool_percent) === 0
+                    ? 'No Bounties Are Paid Before The Money. Once The Tournament Reaches The Money, Every Knockout Picks 1 Of 3 Sealed Chests. '
+                    : ''}
+                  Every Chest Is Sealed Until It Is Pulled. The Full Ladder, And Who Has Pulled
+                  What, Is On The Bounties Tab.
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* THE MYSTERY LADDER moved to its own Bounties tab (Dan 2026-10-25):
+          see BountiesTab. Rewards keeps the pool totals above. */}
+
       {/* ── YOUR PLAYERS: for an agent, under their own result ──────────── */}
       {myPlayers.ready && (
         <MyPlayersCard
@@ -1053,7 +1229,7 @@ export default function RewardsTab({
           <dl className="console-ledger">
             <div>
               <dt>Contributed (Prize Pool)</dt>
-              <dd>{collectedPool === null ? '-' : chips(collectedPool)}</dd>
+              <dd>{collectedPool === null ? '-' : chips(wholePrizePool(collectedPool))}</dd>
             </div>
             <div>
               <dt>Overlay</dt>
@@ -1063,11 +1239,11 @@ export default function RewardsTab({
               <>
                 <div>
                   <dt>Place Prize Pool</dt>
-                  <dd>{effectivePool > 0 ? unitMoney(effectivePool) : '--'}</dd>
+                  <dd>{effectivePool > 0 ? wholePool(effectivePool) : '--'}</dd>
                 </div>
                 <div>
                   <dt>{isMystery ? 'Mystery Bounty Pool' : 'Bounty Pool'}</dt>
-                  <dd>{bountyShare > 0 ? unitMoney(bountyShare) : '--'}</dd>
+                  <dd>{bountyShare > 0 ? wholePool(bountyShare) : '--'}</dd>
                 </div>
               </>
             )}
@@ -1122,7 +1298,7 @@ export default function RewardsTab({
               <div className="tl-stat">
                 <span className="tl-stat__label">Place Prize Pool</span>
                 <span className="tl-stat__value">
-                  {effectivePool > 0 ? unitMoney(effectivePool) : '--'}
+                  {effectivePool > 0 ? wholePool(effectivePool) : '--'}
                 </span>
                 <span className="tl-stat__sub">Paid By Finish Place</span>
               </div>
@@ -1131,7 +1307,7 @@ export default function RewardsTab({
                   {isMystery ? 'Mystery Bounty Pool' : 'Bounty Pool'}
                 </span>
                 <span className="tl-stat__value">
-                  {bountyShare > 0 ? unitMoney(bountyShare) : '--'}
+                  {bountyShare > 0 ? wholePool(bountyShare) : '--'}
                 </span>
                 <span className="tl-stat__sub">
                   {bounty && bounty.available > 0
@@ -1337,13 +1513,13 @@ export default function RewardsTab({
               <div className="rw-mix__split">
                 <span className="rw-mix__part">
                   <span className="rw-mix__part-label">Place Prizes</span>
-                  <span className="rw-mix__part-value">{chips(effectivePool)}</span>
+                  <span className="rw-mix__part-value">{chips(wholePrizePool(effectivePool))}</span>
                 </span>
                 <span className="rw-mix__part">
                   <span className="rw-mix__part-label">
                     {isMystery ? 'Mystery Bounty Pool' : 'Bounty Pool'}
                   </span>
-                  <span className="rw-mix__part-value">{chips(bountyShare)}</span>
+                  <span className="rw-mix__part-value">{chips(wholePrizePool(bountyShare))}</span>
                 </span>
               </div>
             )}
@@ -1395,10 +1571,37 @@ export default function RewardsTab({
             )}
         </div>
 
-        {!isSatellite && bands.length > 0 && (
+        {showSearch && (
+          <div className="rk-search-wrap">
+            <input
+              type="search"
+              className="rk-search"
+              value={search}
+              placeholder={isSatellite ? 'Search Player Or Table' : 'Search Player, Table Or Place'}
+              aria-label="Search Payouts"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                className="rk-search-clear"
+                aria-label="Clear Search"
+                onClick={() => setSearch('')}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
+        {showSearch && query && !hasResults && (
+          <p className="tl-empty" role="status">
+            No Matching Payouts
+          </p>
+        )}
+        {showPlaces && (
           <div className="payout-column-head">
             <span>Place</span>
-            <span>Pool Share</span>
+            <span>{finisherByPlace.size ? 'Player / Share' : 'Pool Share'}</span>
             <span>{isFinalised || isComplete ? 'Payout' : 'Current Payout'}</span>
           </div>
         )}
@@ -1424,6 +1627,7 @@ export default function RewardsTab({
                 ],
                 currentUserId
               ).map((e) => {
+                if (!matchesPlayer(e)) return null;
                 const wonSeat = e.wonSeat;
                 const isHeroRow = !!currentUserId && e.user_id === currentUserId;
                 const award = awardEvidence.awardFor(e.user_id, e.prize, e.position);
@@ -1454,6 +1658,7 @@ export default function RewardsTab({
                       {wonSeat ? deliveryRank : ordinal(e.position)}
                     </span>
                     <span className="rw-row__mid">
+                      {avatar(e)}
                       <span className="tl-name">
                         {noteMark(e.user_id)}
                         {e.username}
@@ -1599,6 +1804,7 @@ export default function RewardsTab({
         ) : (
           <ul className="tl-list rw-list">
             {bands.map((band, i) => {
+              if (!matchesBand(band)) return null;
               const isPodium = band.fromPlace <= 3 && band.fromPlace === band.toPlace;
               const isLastPaidRow = band.toPlace === finalPaidPlace;
               const isHeroRow = i === heroBandIndex;
@@ -1638,8 +1844,9 @@ export default function RewardsTab({
                   </span>
 
                   <span className="rw-row__mid">
-                    {finisher ? (
+                    {finisher && !finisher.unlisted ? (
                       <span className="rw-who">
+                        {avatar(finisher)}
                         <span className="tl-name rw-who__name">
                           {noteMark(finisher.user_id)}
                           {finisher.username}
@@ -1687,11 +1894,11 @@ export default function RewardsTab({
             })}
           </ul>
         )}
-        {isBountyEvent && bountyOnlyRecipients.length > 0 && (
+        {visibleBounties.length > 0 && (
           <>
             <p className="rw-rule">Bounty Winnings Outside The Place Payouts</p>
             <ul className="tl-list rw-list">
-              {bountyOnlyRows.map((e) => (
+              {visibleBounties.map((e) => (
                 <li
                   key={e.id}
                   className={`tl-row rw-row ${e.user_id === currentUserId ? 'tl-row--hero' : ''}`}
@@ -1700,6 +1907,7 @@ export default function RewardsTab({
                     {e.position ? ordinal(e.position) : 'In Play'}
                   </span>
                   <span className="rw-row__mid">
+                    {avatar(e)}
                     <span className="tl-name rw-who__name">
                       {noteMark(e.user_id)}
                       {e.username}
@@ -1717,113 +1925,6 @@ export default function RewardsTab({
           </>
         )}
       </section>
-
-      {/* ── BOUNTY POOL ──────────────────────────────────────────────────── */}
-      {isBountyEvent && bounty && (
-        <section className="tl-panel rw-bounty">
-          <div className="tl-section-head">
-            <h3>{bountyKind} Pool</h3>
-            <span className="tl-badge">{isMystery ? 'Mystery' : isPko ? 'PKO' : 'Knockout'}</span>
-          </div>
-
-          {bounty.total <= 0 && !ledger.loaded ? (
-            <div className="tl-empty" role="status" aria-live="polite">
-              Loading The Bounty Pool
-            </div>
-          ) : bounty.total <= 0 && ledger.failed ? (
-            /* A FAILED READ IS NOT AN EMPTY POOL. Without this branch the tab
-               told the player their bounty pool was unfunded whenever the query
-               was refused. Say what is actually known. */
-            <div className="tl-empty" role="alert">
-              The Bounty Pool Could Not Be Read
-              <span className="tl-empty__hint">
-                This Is A Display Problem, Not A Missing Pool. Try Again Shortly.
-              </span>
-            </div>
-          ) : bounty.total <= 0 ? (
-            <div className="tl-empty">
-              The Bounty Pool Is Not Funded Yet
-              <span className="tl-empty__hint">
-                Heads Are Set When Players Register. The Pool Fills As The Field Does.
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className="tl-stat-grid rw-bounty__stats">
-                <div className="tl-stat">
-                  <span className="tl-stat__label">Total Pool</span>
-                  <span className="tl-stat__value">{unitMoney(bounty.total)}</span>
-                </div>
-                <div className="tl-stat">
-                  <span className="tl-stat__label">Claimed</span>
-                  <span className="tl-stat__value">{unitMoney(bounty.claimed)}</span>
-                  <span className="tl-stat__sub">
-                    {chips(bounty.knockoutsPaid)}{' '}
-                    {bounty.knockoutsPaid === 1 ? 'Knockout' : 'Knockouts'}
-                  </span>
-                </div>
-                <div className="tl-stat">
-                  <span className="tl-stat__label">Still Available</span>
-                  <span className="tl-stat__value tl-stat__value--accent">
-                    {unitMoney(bounty.available)}
-                  </span>
-                </div>
-                {bounty.perKnockout > 0 && !isMystery && (
-                  <div className="tl-stat">
-                    <span className="tl-stat__label">Per Knockout</span>
-                    <span className="tl-stat__value">{unitMoney(bounty.perKnockout)}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* The meter DRAINS: it shows what is left, not what has gone. */}
-              <div className="rw-drain">
-                <div className="rw-drain__row">
-                  <span className="rw-drain__label">
-                    {isMystery ? 'Still Available In The Mystery Pool' : 'Still In The Pool'}
-                  </span>
-                  <span className="rw-drain__figure">
-                    {unitMoney(bounty.available)} Of {unitMoney(bounty.total)}
-                  </span>
-                </div>
-                <div className="tl-meter" aria-hidden="true">
-                  <div className="tl-meter__fill" style={{ width: `${bounty.remainingPct}%` }} />
-                </div>
-              </div>
-
-              {isPko && (
-                <p className="rw-rule">
-                  Progressive Knockout. Half Of Every Head You Win Is Paid To You In Cash. The Other
-                  Half Is Added To Your Own Head, So Every Knockout Makes You Worth More.
-                </p>
-              )}
-
-              {!isPko && !isMystery && bounty.perKnockout > 0 && (
-                <p className="rw-rule">
-                  Every Player Carries A Head Worth {unitMoney(bounty.perKnockout)}
-                  {unitSuffix}. Knock Them Out And It Is Paid To You Immediately.
-                </p>
-              )}
-
-              {isMystery && (
-                <p className="rw-rule">
-                  {/* Chests only (Dan 2026-10-22): an unknown split reads as
-                      the older terms, never as chests only. */}
-                  {t.mystery_bounty_regular_pool_percent != null &&
-                  Number(t.mystery_bounty_regular_pool_percent) === 0
-                    ? 'No Bounties Are Paid Before The Money. Once The Tournament Reaches The Money, Every Knockout Picks 1 Of 3 Sealed Chests. '
-                    : ''}
-                  Every Chest Is Sealed Until It Is Pulled. The Full Ladder, And Who Has Pulled
-                  What, Is On The Bounties Tab.
-                </p>
-              )}
-            </>
-          )}
-        </section>
-      )}
-
-      {/* THE MYSTERY LADDER moved to its own Bounties tab (Dan 2026-10-25):
-          see BountiesTab. Rewards keeps the pool totals above. */}
     </div>
   );
 }

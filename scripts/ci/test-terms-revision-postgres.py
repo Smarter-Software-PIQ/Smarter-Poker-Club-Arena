@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +22,8 @@ NEXT = '2026-12-23-18f2aacce0a36ac0'
 DEC24 = ROOT/'supabase/migrations/20261224141724_terms_revision_dec24_is_accepted.sql'
 DEC24_CONTRACT = ROOT/'supabase/retired-unapplied/20261224105002_the_database_accepts_the_dec_24_terms_revision.sql'
 LATEST = '2026-12-24-8dec828dc0465029'
+OLDER_TAB = ROOT/'supabase/migrations/20261229231053_an_older_tab_lets_in_a_player_who_accepted_newer_terms.sql'
+DEC29 = '2027-01-02-2235ec105d11709c'
 A = 'aaaaaaaa-1111-2222-3333-444444444444'
 B = 'bbbbbbbb-1111-2222-3333-444444444444'
 parser = argparse.ArgumentParser(description=__doc__)
@@ -150,6 +153,23 @@ INSERT INTO public.profiles VALUES('{A}','2026-11-16T19:00:00Z','First'),('{B}',
     stale = query(rpc(revision=NEXT), check=False)
     check('a Dec 23 tab cannot replace a Dec 24 acceptance', stale.returncode != 0 and '22023' in stale.stderr, True)
     check('the Dec 24 acceptance is still recorded', one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{A}'"), LATEST)
+    # 2026-12-29: a tab from December 24 asked a player who already held the newest terms and
+    # refused every Accept. Its pre-image check pins the production body, which this chain skips.
+    installed = OLDER_TAB.read_text()
+    shown = re.search(r'CREATE OR REPLACE FUNCTION public\.fn_ca_accept_terms_revision[\s\S]*?\$function\$;', installed).group(0)
+    query(shown+installed[installed.index('DO $postimage$'):installed.index('COMMIT;')])
+    older_proof = next(line.split('-- @live-proof: ',1)[1] for line in installed.splitlines() if line.startswith('-- @live-proof: '))
+    check('the older-tab contract and private RPC privileges hold', one('SELECT '+older_proof), 't')
+    held = json.loads(one(rpc(revision=DEC29)))
+    check('the newest terms are accepted', held['termsRevision'], DEC29)
+    row = one(f"SELECT to_jsonb(p) FROM public.profiles p WHERE id='{A}'")
+    for tab in (REVISION, NEXT, LATEST):
+        check('a tab showing '+tab[:10]+' lets in a player who holds newer terms', json.loads(one(rpc(revision=tab))), {'termsRevision': tab, 'acceptedAt': held['acceptedAt']})
+    check('letting them in writes nothing', one(f"SELECT to_jsonb(p) FROM public.profiles p WHERE id='{A}'"), row)
+    unknown = query(rpc(revision='2026-12-24-0000000000000000'), check=False)
+    check('unknown words are refused even to a player who holds newer terms', unknown.returncode != 0 and '22023' in unknown.stderr, True)
+    query(f"UPDATE public.profiles SET club_arena_tos_revision=NULL,club_arena_tos_accepted_at=NULL WHERE id='{B}'")
+    check('an older tab records only what a new player was shown', (json.loads(one(rpc(user=B, revision=NEXT)))['termsRevision'], one(f"SELECT club_arena_tos_revision FROM public.profiles WHERE id='{B}'")), (NEXT, NEXT))
     completed = True
 finally:
     (args.output/'RESULTS.json').write_text(json.dumps({'status': 'passed' if completed else 'failed', 'production_mutations': False, 'checks': results}, indent=2)+'\n')

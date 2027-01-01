@@ -37,8 +37,6 @@ const REWARD_ITEMS: ArenaSectionItem[] = [
   { label: 'Rakeback', path: '/rakeback' },
   { label: 'Promotions', path: '/promotions' },
   { label: 'Bonuses', path: '/bonuses' },
-  { label: 'Achievements', path: '/achievements' },
-  { label: 'Challenges', path: '/challenges' },
   { label: 'Marketplace', path: '/marketplace' },
 ];
 
@@ -231,6 +229,8 @@ export function getActiveArenaSectionPath(
   items: readonly ArenaSectionItem[]
 ): string | null {
   const current = cleanPath(pathname);
+  if (items === REWARD_ITEMS && isWithin(current, ['/achievements', '/challenges']))
+    return '/bonuses';
   return (
     items
       .filter(({ path }) => current === path || current.startsWith(`${path}/`))
