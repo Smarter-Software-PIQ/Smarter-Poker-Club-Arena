@@ -24,11 +24,18 @@ export const CASES = [
   'prints the existing agent credit agreement beneath member wallets without moving chips',
   'offers reclaim return wallets and keeps promo in promo without moving chips',
 ];
-export const ECO_CASE = 'reads separate recorded cash and tournament ECO without changing settings or money';
-export const ECO_COMPONENT_PATHS = ['src/pages/UnionDetailPage.tsx', 'src/pages/UnionDetailPage.module.css',
-  'src/pages/UnionStatementsPage.tsx', 'src/pages/club/ClubDataPage.tsx',
-  'src/services/UnionService.ts', 'src/utils/unionEco.ts', 'src/utils/unionStatementBoard.ts'];
-const ecoRequest = event => event?.client_payload?.eco_components === true;
+export const ECO_CASE =
+  'reads separate recorded cash and tournament ECO without changing settings or money';
+export const ECO_COMPONENT_PATHS = [
+  'src/pages/UnionDetailPage.tsx',
+  'src/pages/UnionDetailPage.module.css',
+  'src/pages/UnionStatementsPage.tsx',
+  'src/pages/club/ClubDataPage.tsx',
+  'src/services/UnionService.ts',
+  'src/utils/unionEco.ts',
+  'src/utils/unionStatementBoard.ts',
+];
+const ecoRequest = (event) => event?.client_payload?.eco_components === true;
 
 export function admitDispatch(environment, event) {
   if (
@@ -42,8 +49,10 @@ export function admitDispatch(environment, event) {
     !event.client_payload ||
     Array.isArray(event.client_payload) ||
     typeof event.client_payload !== 'object' ||
-    !(Object.keys(event.client_payload).length === 0 ||
-      (Object.keys(event.client_payload).length === 1 && ecoRequest(event)))
+    !(
+      Object.keys(event.client_payload).length === 0 ||
+      (Object.keys(event.client_payload).length === 1 && ecoRequest(event))
+    )
   ) {
     throw new Error('Cashier UI proof requires a closed default-branch repository dispatch.');
   }
@@ -110,7 +119,7 @@ export function assertPins(before, after, cleanup, eco = false) {
       ) ||
       Object.keys(pin.components || {})
         .sort()
-          .join('|') !== [...paths].sort().join('|') ||
+        .join('|') !== [...paths].sort().join('|') ||
       (eco && pin.profile !== 'union-eco') ||
       Object.values(pin.components).some((value) => !SHA.test(value))
     )
@@ -126,7 +135,8 @@ export function assertPins(before, after, cleanup, eco = false) {
     throw new Error('Verification source or component provenance changed.');
   if (!eco && (cleanup?.verified !== true || cleanup.runId !== before.runId))
     throw new Error('The owned isolated account cleanup was not verified.');
-  if (eco && cleanup !== null) throw new Error('Existing-identity proof must not claim owned-account cleanup.');
+  if (eco && cleanup !== null)
+    throw new Error('Existing-identity proof must not claim owned-account cleanup.');
 }
 
 const git = (...args) =>
@@ -134,8 +144,13 @@ const git = (...args) =>
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 export async function readEcoIdentity({ environment = process.env, fetchImpl = fetch } = {}) {
   const origin = 'https://kuklfnapbkmacvwxktbh.supabase.co';
-  if (environment.SUPABASE_URL !== origin || !environment.VITE_SUPABASE_ANON_KEY ||
-    !environment.SP_EMAIL || !environment.SP_PASS) throw new Error('Configured ECO verification identity is unavailable.');
+  if (
+    environment.SUPABASE_URL !== origin ||
+    !environment.VITE_SUPABASE_ANON_KEY ||
+    !environment.SP_EMAIL ||
+    !environment.SP_PASS
+  )
+    throw new Error('Configured ECO verification identity is unavailable.');
   // The approved service identity is an explicit policy boundary. A secret
   // name or an owner's permissions never authorize a personal account login.
   if (environment.SP_EMAIL.trim().toLowerCase() !== 'daniel@smarter.poker')
@@ -148,37 +163,83 @@ export async function readEcoIdentity({ environment = process.env, fetchImpl = f
     fetchImpl,
     initOverrides: { signal: AbortSignal.timeout(15000) },
   });
-  if (!loginGrant.ok) throw new Error('Configured ECO verification identity authentication failed.');
+  if (!loginGrant.ok)
+    throw new Error('Configured ECO verification identity authentication failed.');
   const session = loginGrant.session;
-  if (!session.access_token || !session.user?.id || session.user.email?.toLowerCase() !== 'daniel@smarter.poker') throw new Error('Configured ECO verification session is incomplete.');
-  const profileResponse = await fetchImpl(`${origin}/rest/v1/profiles?id=eq.${encodeURIComponent(session.user.id)}&select=role`, {
-    headers: { apikey: environment.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access_token}` }, signal: AbortSignal.timeout(15000),
-  });
+  if (
+    !session.access_token ||
+    !session.user?.id ||
+    session.user.email?.toLowerCase() !== 'daniel@smarter.poker'
+  )
+    throw new Error('Configured ECO verification session is incomplete.');
+  const profileResponse = await fetchImpl(
+    `${origin}/rest/v1/profiles?id=eq.${encodeURIComponent(session.user.id)}&select=role`,
+    {
+      headers: {
+        apikey: environment.VITE_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      signal: AbortSignal.timeout(15000),
+    }
+  );
   if (!profileResponse.ok) throw new Error('Canonical service authority could not be established.');
   const profiles = await profileResponse.json();
-  if (!Array.isArray(profiles) || profiles.length !== 1 || String(profiles[0].role).toLowerCase() !== 'god')
+  if (
+    !Array.isArray(profiles) ||
+    profiles.length !== 1 ||
+    String(profiles[0].role).toLowerCase() !== 'god'
+  )
     throw new Error('Canonical service identity lacks its required God role.');
   const access = await fetchImpl(`${origin}/rest/v1/rpc/ca_can_oversee_union`, {
-    method: 'POST', headers: { apikey: environment.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_union_id: 'fade0000-0000-0000-0000-000000000001' }), signal: AbortSignal.timeout(15000),
+    method: 'POST',
+    headers: {
+      apikey: environment.VITE_SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ p_union_id: 'fade0000-0000-0000-0000-000000000001' }),
+    signal: AbortSignal.timeout(15000),
   });
-  if (!access.ok || await access.json() !== true) throw new Error('Canonical service identity is unauthorized to read the union board.');
-  const response = await fetchImpl(`${origin}/rest/v1/unions?id=eq.fade0000-0000-0000-0000-000000000001&select=id,owner_id,settings`, {
-    headers: { apikey: environment.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access_token}` }, signal: AbortSignal.timeout(15000),
-  });
+  if (!access.ok || (await access.json()) !== true)
+    throw new Error('Canonical service identity is unauthorized to read the union board.');
+  const response = await fetchImpl(
+    `${origin}/rest/v1/unions?id=eq.fade0000-0000-0000-0000-000000000001&select=id,owner_id,settings`,
+    {
+      headers: {
+        apikey: environment.VITE_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      signal: AbortSignal.timeout(15000),
+    }
+  );
   const rows = response.ok ? await response.json() : [];
   const union = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
-  const configuredTermsConfirmed = union?.settings?.eco_cash_enabled === true && union?.settings?.eco_tournament_enabled === true &&
-    union?.settings?.eco_cash_rate === .1 && union?.settings?.eco_tournament_rate === .1;
+  const configuredTermsConfirmed =
+    union?.settings?.eco_cash_enabled === true &&
+    union?.settings?.eco_tournament_enabled === true &&
+    union?.settings?.eco_cash_rate === 0.1 &&
+    union?.settings?.eco_tournament_rate === 0.1;
   // Owner controls and overseer reads are different permissions. Never promote
   // this account or invent owner proof merely because its board read is allowed.
-  return { session, ownerSettingsAuthorized: union?.owner_id === session.user.id, configuredTermsConfirmed };
-
+  return {
+    session,
+    ownerSettingsAuthorized: union?.owner_id === session.user.id,
+    configuredTermsConfirmed,
+  };
 }
 export function ecoProofScope(preflight) {
-  if (preflight.authorized !== true || typeof preflight.ownerControls !== 'boolean' || typeof preflight.configuredTermsConfirmed !== 'boolean') throw new Error('ECO identity preflight did not pass.');
+  if (
+    preflight.authorized !== true ||
+    typeof preflight.ownerControls !== 'boolean' ||
+    typeof preflight.configuredTermsConfirmed !== 'boolean'
+  )
+    throw new Error('ECO identity preflight did not pass.');
   const ownerSettingsVerified = preflight.ownerControls && preflight.configuredTermsConfirmed;
-  return { verdict: ownerSettingsVerified ? 'passed' : 'partial', boardVerified: true, ownerSettingsVerified };
+  return {
+    verdict: ownerSettingsVerified ? 'passed' : 'partial',
+    boardVerified: true,
+    ownerSettingsVerified,
+  };
 }
 async function jsonResponse(url, headers = {}) {
   const response = await fetch(url, {
@@ -224,7 +285,8 @@ export async function pin(file, environment = process.env) {
   const source = git('rev-parse', 'HEAD');
   if (source !== environment.GITHUB_SHA)
     throw new Error('Verification checkout differs from its admitted source.');
-  git('fetch', '--no-tags', '--filter=blob:none', 'origin', 'main');
+  // No blob filter: in a complete clone it would stay in the config every worktree shares.
+  git('fetch', '--no-tags', 'origin', 'main');
   git('merge-base', '--is-ancestor', source, 'origin/main');
   git('merge-base', '--is-ancestor', CASE_FIX, source);
   const endpoints = [];
@@ -318,16 +380,38 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     admitDispatch(process.env, readJson(process.env.GITHUB_EVENT_PATH));
     if (!ecoRequest(readJson(process.env.GITHUB_EVENT_PATH))) throw new Error('Wrong ECO request.');
     const identity = await readEcoIdentity();
-    writeFileSync('e2e-report/cashier-ui-proof/eco-preflight.json', JSON.stringify({ authorized: true, ownerControls: identity.ownerSettingsAuthorized, configuredTermsConfirmed: identity.configuredTermsConfirmed }));
-    console.log('Canonical service identity has actual union-board read permission; owner settings authority is reported separately.');
+    writeFileSync(
+      'e2e-report/cashier-ui-proof/eco-preflight.json',
+      JSON.stringify({
+        authorized: true,
+        ownerControls: identity.ownerSettingsAuthorized,
+        configuredTermsConfirmed: identity.configuredTermsConfirmed,
+      })
+    );
+    console.log(
+      'Canonical service identity has actual union-board read permission; owner settings authority is reported separately.'
+    );
   } else if (process.argv[2] === 'assert-eco' && process.argv.length === 7) {
     const [before, after, report, preflight] = process.argv.slice(3).map(readJson);
     assertPins(before, after, null, true);
     const scope = ecoProofScope(preflight);
     const cases = assertCases(report, true);
-    writeFileSync('cashier-ui-proof.json', JSON.stringify({ schema: 1, ...scope, scope: cases, readonly: true,
-      clientSha: before.clientSha, publisherRunId: before.publisherRunId, verificationSha: before.verificationSha, runId: before.runId }));
-    console.log('The recorded ECO board case passed on the pinned live client. Owner settings proof is a separate permission-bound result.');
+    writeFileSync(
+      'cashier-ui-proof.json',
+      JSON.stringify({
+        schema: 1,
+        ...scope,
+        scope: cases,
+        readonly: true,
+        clientSha: before.clientSha,
+        publisherRunId: before.publisherRunId,
+        verificationSha: before.verificationSha,
+        runId: before.runId,
+      })
+    );
+    console.log(
+      'The recorded ECO board case passed on the pinned live client. Owner settings proof is a separate permission-bound result.'
+    );
     if (!scope.ownerSettingsVerified) process.exitCode = 2;
   } else if (process.argv[2] === 'same-client' && process.argv.length === 5) {
     if (!sameClient(...process.argv.slice(3).map(readJson))) process.exitCode = 1;
