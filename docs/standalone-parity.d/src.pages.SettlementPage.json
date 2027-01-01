@@ -1,0 +1,8 @@
+{
+  "path": "src/pages/SettlementPage.tsx",
+  "why": "One page serves a club or a union, never both at once.",
+  "standaloneGets": "The same screen and the same data, read from its own club instead of a union.",
+  "asks": {
+    "unionId": 2
+  }
+}

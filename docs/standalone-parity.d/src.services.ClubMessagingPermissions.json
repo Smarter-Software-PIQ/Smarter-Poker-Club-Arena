@@ -1,0 +1,8 @@
+{
+  "path": "src/services/ClubMessagingPermissions.ts",
+  "why": "Union staff may also message a member club.",
+  "standaloneGets": "Its own staff have the same club roles.",
+  "asks": {
+    "unionLink?.union_id": 1
+  }
+}

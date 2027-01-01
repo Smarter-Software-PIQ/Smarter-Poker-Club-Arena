@@ -41,7 +41,7 @@ function getTableHeat(table: TableRow): HeatResult {
     return { color: '#78909C', label: 'Empty' };
   const fillRatio = table.current_players / (table.max_players || 9);
   if (fillRatio < 0.3) return { color: '#2196F3', label: 'Cold' };
-  if (fillRatio <= 0.7) return { color: '#FFA726', label: 'Warm' };
+  if (fillRatio <= 0.7) return { color: '#4dc660', label: 'Warm' };
   if (fillRatio < 1) return { color: '#FF5252', label: 'Hot' };
   return { color: '#E91E63', label: 'Full', isPulse: true };
 }
@@ -329,7 +329,7 @@ export default function AdminTableHeatmap({
         {[
           { color: '#78909C', label: 'Empty' },
           { color: '#2196F3', label: 'Cold' },
-          { color: '#FFA726', label: 'Warm' },
+          { color: '#4dc660', label: 'Warm' },
           { color: '#FF5252', label: 'Hot' },
           { color: '#E91E63', label: 'Full' },
         ].map((l) => (

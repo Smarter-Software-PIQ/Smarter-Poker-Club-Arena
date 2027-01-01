@@ -19,8 +19,8 @@
   padding: 8px 10px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.7);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.78);
   font-variant-numeric: tabular-nums;
 }
 
@@ -36,11 +36,11 @@
 
 .hdv__meta-badge {
   margin-left: 6px;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
   background: rgba(213, 218, 226, 0.16);
   color: #d5dae2;
-  font-size: 9px;
+  font-size: 11px;
   font-style: normal;
   font-weight: 800;
   letter-spacing: 0.4px;
@@ -58,11 +58,11 @@
   display: grid;
   grid-template-columns: var(--hdv-row-cols);
   gap: 6px;
-  padding: 0 8px 2px;
-  font-size: 9px;
-  letter-spacing: 0.6px;
+  padding: 0 8px 3px;
+  font-size: 11.5px;
+  letter-spacing: 0.4px;
   text-transform: none;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .hdv__colkey > span:nth-child(5),
@@ -73,18 +73,33 @@
 .hdv__street {
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.07);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .hdv__street-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 12px;
+  padding: 8px 10px;
+  background: #102032;
+  font-size: 14.5px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.hdv__street-spr {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(116, 223, 255, 0.14);
+  color: #a9ebff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .hdv__street-name {
@@ -111,14 +126,14 @@
    with it. `min-content` on the cards track lets the strip shrink instead of
    painting over the columns to its right. */
 .hdv {
-  --hdv-row-cols: 32px minmax(40px, 1fr) auto minmax(0, min-content) 50px 52px;
+  --hdv-row-cols: 38px minmax(48px, 1fr) auto minmax(0, min-content) 56px 60px;
 }
 
 /* No stack column on a hand whose rebuild does not reconcile - roughly 0.8% of
    live hands. The 52px track used to be reserved unconditionally, so a sixth
    of the width was dead space on exactly the hands with least room to spare. */
 .hdv.is-nostack {
-  --hdv-row-cols: 32px minmax(40px, 1fr) auto minmax(0, min-content) 50px 0;
+  --hdv-row-cols: 38px minmax(48px, 1fr) auto minmax(0, min-content) 56px 0;
 }
 
 .hdv__row {
@@ -126,9 +141,28 @@
   grid-template-columns: var(--hdv-row-cols);
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
-  font-size: 11.5px;
+  padding: 7px 8px;
+  font-size: 14px;
   background: rgba(255, 255, 255, 0.02);
+}
+
+.hdv__row.is-hero {
+  background: rgba(116, 223, 255, 0.07);
+  box-shadow: inset 3px 0 0 var(--sd-ice-strong, #74dfff);
+}
+
+.hdv__row.is-fold {
+  padding-block: 5px;
+  opacity: 0.72;
+}
+
+.hdv__sizing {
+  display: inline-block;
+  margin-left: 5px;
+  opacity: 0.85;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .hdv__row + .hdv__row {
@@ -139,13 +173,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  height: 17px;
-  padding: 0 4px;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 5px;
   border-radius: 4px;
   background: rgba(116, 223, 255, 0.16);
   color: var(--sd-ice-strong);
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.3px;
   white-space: nowrap;
@@ -168,9 +202,9 @@
 }
 
 .hdv__act {
-  padding: 2px 7px;
+  padding: 3px 8px;
   border-radius: 4px;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 700;
   /* NO text-transform. Dan's house rule is the first letter of every word, and
      a CSS lowercase here silently overrides every label the model sets. This
@@ -243,9 +277,29 @@
 .hdv__cards {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   overflow: hidden;
+}
+
+.hdv__street-board .card-image,
+.hdv__cards .card-image {
+  width: 34px;
+  height: 48px;
+  border-radius: 3px;
+}
+
+/* PLO5 / PLO6: keep 5-6 card holdings on one clean horizontal row on 375px phones. */
+.hdv__cards[data-card-count] {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.hdv__cards[data-card-count] .card-image {
+  width: 28px;
+  height: 40px;
+}
+.hdv__cards[data-card-count] .card-image + .card-image {
+  margin-left: -4px;
 }
 
 .hdv__amt,
@@ -265,17 +319,17 @@
 }
 
 .hdv__stack {
-  color: rgba(213, 218, 226, 0.75);
-  font-size: 10.5px;
+  color: rgba(213, 218, 226, 0.8);
+  font-size: 13px;
 }
 
 .hdv__potline {
   display: flex;
   justify-content: space-between;
-  padding: 7px 10px;
+  padding: 8px 10px;
   background: rgba(213, 218, 226, 0.07);
   border-top: 1px solid rgba(213, 218, 226, 0.16);
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 700;
   color: #d5dae2;
   font-variant-numeric: tabular-nums;
@@ -285,9 +339,9 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 14px;
-  padding: 6px 10px;
-  font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.5);
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.6);
   font-variant-numeric: tabular-nums;
 }
 
@@ -305,11 +359,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
+  padding: 8px 10px;
   background: rgba(255, 255, 255, 0.06);
-  font-size: 12px;
+  font-size: 14.5px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(255, 255, 255, 0.9);
 }
 
 .hdv__showdown {
@@ -345,7 +399,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 14px;
 }
 
 .hdv__sd-holerow {
@@ -363,8 +417,8 @@
 }
 
 .hdv__sd-handname {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.8);
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.85);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -380,7 +434,7 @@
 
 .hdv__sd-net {
   font-weight: 800;
-  font-size: 11.5px;
+  font-size: 14.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -393,8 +447,8 @@
 }
 
 .hdv__sd-pot {
-  font-size: 9.5px;
-  color: rgba(255, 255, 255, 0.4);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.55);
   white-space: nowrap;
 }
 
@@ -410,15 +464,15 @@
 
 @media (max-width: 380px) {
   .hdv {
-    --hdv-row-cols: 28px minmax(32px, 1fr) auto minmax(0, min-content) 46px 46px;
+    --hdv-row-cols: 34px minmax(42px, 1fr) auto minmax(0, min-content) 50px 54px;
   }
 
   .hdv.is-nostack {
-    --hdv-row-cols: 28px minmax(32px, 1fr) auto minmax(0, min-content) 46px 0;
+    --hdv-row-cols: 34px minmax(42px, 1fr) auto minmax(0, min-content) 50px 0;
   }
 
   .hdv__row {
-    font-size: 11px;
+    font-size: 13px;
   }
 
   /* The made-hand column drops under the who-column rather than squeezing the
@@ -461,13 +515,13 @@
 
 .hdv__sd-tag {
   margin-left: 6px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 4px;
   background: rgba(116, 223, 255, 0.2);
   color: var(--sd-ice-strong);
-  font-size: 8px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   white-space: nowrap;
 }
 
@@ -476,17 +530,17 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px 6px;
+  padding: 5px 10px 7px;
   background: rgba(255, 255, 255, 0.03);
   border-top: 1px solid rgba(255, 255, 255, 0.04);
 }
 
 .hdv__street-run-label {
   flex-shrink: 0;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.4px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.55);
 }
 
 /* An unrecognised verb keeps the engine's own word and a neutral chip, so it
@@ -513,13 +567,13 @@
    as a reveal. */
 .hdv__private-tag {
   margin-left: 6px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 4px;
   background: rgba(116, 223, 255, 0.16);
   color: var(--sd-ice-strong);
-  font-size: 8px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   white-space: nowrap;
   align-self: center;
 }
@@ -544,8 +598,8 @@
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.72);
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .hdv__fact.is-you .hdv__fact-name {
@@ -567,10 +621,10 @@
 }
 
 .hdv__fact-note {
-  font-size: 9px;
-  letter-spacing: 0.1em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: none;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.5);
 }
 
 .hdv__allin {
@@ -597,14 +651,14 @@
 }
 
 .hdv__allin-label {
-  font-size: 9px;
-  letter-spacing: 0.1em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: none;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .hdv__allin-value {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #fff;
@@ -622,7 +676,7 @@
 
 .hdv__allin-luck {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 

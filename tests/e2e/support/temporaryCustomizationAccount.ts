@@ -8,6 +8,7 @@ import {
   PLATFORM_FREEZE_WORST_CASE_MS,
 } from '../../../scripts/ci/platform-freeze-window.mjs';
 import { assertProductionLedgerWriteAllowed } from './productionLedgerWritePolicy.mjs';
+import { createPasswordGrantFetch } from './passwordGrantSession';
 
 const ACCOUNT_PREFIX = 'ca-customization-cert-';
 const SHARED_POST_DEPLOY_PREFIX = 'ca-customization-cert-postdeploy-';
@@ -523,6 +524,7 @@ export async function createTemporaryCustomizationAccount(
 
     const client = createClient(environment.supabaseUrl, environment.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: createPasswordGrantFetch() },
     });
     const { data: session, error: signInError } = await client.auth.signInWithPassword({
       email,
@@ -547,7 +549,10 @@ export async function createTemporaryCustomizationAccount(
       } catch (cleanupError) {
         throw new AggregateError(
           [error, cleanupError],
-          `Temporary account setup failed and cleanup was incomplete for ${userId}.`
+          withCauses(`Temporary account setup failed and cleanup was incomplete for ${userId}:`, [
+            error,
+            cleanupError,
+          ])
         );
       }
     }

@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/tournament/TournamentLobbyPage.tsx",
+  "why": "Lists union events with the club.",
+  "standaloneGets": "Its own events, and a Create Tournament link for whoever may create one.",
+  "asks": {
+    "entry.kind === 'standalone'": 1,
+    "unionId": 1
+  }
+}

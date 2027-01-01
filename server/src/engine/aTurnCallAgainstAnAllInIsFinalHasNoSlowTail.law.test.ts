@@ -3,9 +3,13 @@
  * from aTurnCallAgainstAnAllInIsFinalIsFast on 2026-12-31). On the same real PLO4/PLO5 nodes, and the same turn nodes
  * with the bettor all in, telemetry on:
  *  1. worst case: no decision's ON time (best of 3) exceeds 3 x its OFF time (best of 3) + 5 ms;
+ *     (2026-12-31: the best of 3 is taken over three ROUNDS of every node on the shared meter, as in
+ *     theFacingBetTablesPerPlayerAreFast. The three runs of a node used to run back to back on the wall clock, so one
+ *     stall covered all three, and the split left the file outside the set that is measured alone.)
  *  2. slow tail: p99 of the ON times <= 3 x p99 of the OFF times.
  */
 import { describe, expect, it } from 'vitest';
+import { measureOnce } from '../testing/tailCost.js';
 import {
   ALL_IN,
   BASE,
@@ -16,15 +20,6 @@ import {
 import { turnPotDecide } from './HorseOmahaTurnPotPrior.test-support.js';
 
 const RATIO = 3;
-const best3 = (f: () => void): number => {
-  let b = Number.POSITIVE_INFINITY;
-  for (let r = 0; r < 3; r++) {
-    const t = performance.now();
-    f();
-    b = Math.min(b, performance.now() - t);
-  }
-  return b;
-};
 const p99 = (xs: number[]): number =>
   [...xs].sort((a, b) => a - b)[Math.floor(0.99 * (xs.length - 1))];
 
@@ -35,14 +30,19 @@ describe('LAW aTurnCallAgainstAnAllInIsFinalHasNoSlowTail', () => {
   });
 
   it('worst case and slow tail (telemetry on)', () => {
-    const on: number[] = [];
-    const off: number[] = [];
+    const on: number[] = NODES.map(() => Number.POSITIVE_INFINITY);
+    const off = [...on];
+    for (let round = 0; round < 3; round++)
+      NODES.forEach((n, i) => {
+        // The second decide on a node reuses work of the first, whichever arm that was. One untimed decide before
+        // the pair means neither arm is the first; without it the option read half its true cost.
+        turnPotDecide(n, BASE, false, 1, true);
+        on[i] = Math.min(on[i]!, measureOnce(() => turnPotDecide(n, ON, false, 1, true)).ms);
+        off[i] = Math.min(off[i]!, measureOnce(() => turnPotDecide(n, BASE, false, 1, true)).ms);
+      });
     const worst: string[] = [];
-    NODES.forEach((n, i) => {
-      const a = best3(() => turnPotDecide(n, ON, false, 1, true));
-      const b = best3(() => turnPotDecide(n, BASE, false, 1, true));
-      on.push(a);
-      off.push(b);
+    on.forEach((a, i) => {
+      const b = off[i]!;
       if (a > RATIO * b + 5) worst.push(`${i}: on ${a.toFixed(2)} ms off ${b.toFixed(2)} ms`);
     });
     console.info(

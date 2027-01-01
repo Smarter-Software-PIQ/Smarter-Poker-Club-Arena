@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { entryFreezeLabel } from '../../../src/utils/entryFreeze';
 import { findTournamentLobbyAction, tournamentLobbyAction } from './tournamentLobbyAction';
 
 function board(content: string) {
@@ -70,6 +71,29 @@ export function registerTournamentLobbyActionCases() {
     await expect(page.getByRole('button', { name: 'Upcoming' })).toHaveAttribute(
       'aria-pressed',
       'true'
+    );
+  });
+
+  test('tournament verification waits out an engine break, and a hold that never ends still fails', async ({
+    page,
+  }) => {
+    // The app's own words, so a new label cannot pass here and fail on production.
+    const counting = entryFreezeLabel({ frozen: true, endsAtMs: 2_000 }, 0)!;
+    const unknownEnd = entryFreezeLabel({ frozen: true, endsAtMs: null }, 0)!;
+    await page.setContent(board(row(counting) + row('Watch')));
+    await page.evaluate(() =>
+      setTimeout(() => {
+        const button = [...document.querySelectorAll('button')].find((b) =>
+          b.textContent!.startsWith('Opens In')
+        );
+        button!.textContent = 'Register (20)';
+      }, 1_500)
+    );
+    await expect((await tournamentLobbyAction(page, 'register'))!).toHaveText('Register (20)');
+
+    await page.setContent(board(row(unknownEnd)));
+    await expect(findTournamentLobbyAction(page, 'register', 1_000)).rejects.toThrow(
+      'entry was still held'
     );
   });
 

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { installNewest } from '../helpers/newestFunctionText';
 import { MoneyBook } from '../helpers/plantedMoneyErrors';
 
 /** Three settled 40-chip hands: 4.00 rake and a 0.50 drop, split over what each player put in. */
@@ -26,13 +27,26 @@ const NEVER_BANKED = 'I7_raked_hand_never_banked';
 const NOT_ATTRIBUTED = 'I6_ledger_not_reconciled';
 const DROP_NOT_BANKED = 'I5_drop_not_banked_to_pool';
 const one = 'hand_id=hand(1)';
+/** A 0.06 pot: 4% rounds to nothing, the drop is 0.01, and no rake record is written. */
+const SMALL = `
+insert into hand_history(id,table_id,hand_number,created_at,pot_size,rake_amount,bbj_amount,game_variant,community_cards,winners,players,actions)
+  values(hand(9),u('table'),9,now()-interval '30 minutes',0.06,0,0.01,'nlh','{2c,3c,4c,5c,6c}','[]','[{},{},{}]','[{"stage":"river"}]');
+insert into bbj_contributions(pool_id,club_id,table_id,hand_number,amount,main_portion,backup_portion,promo_portion,hand_id)
+  values(u('pool'),u('club'),u('table'),9,0.01,0.01,0,0,hand(9));
+`;
+const small = 'where hand_id=hand(9)';
 const credit = (name: string, by: number) =>
   `update rake_attributions set rake_amount=rake_amount+(${by}),weighted_rake_credit=weighted_rake_credit+(${by}) where ${one} and player_id=u('${name}');`;
 
 describe('planted errors in the cash fee books', () => {
   let book: MoneyBook;
   beforeAll(() => {
-    book = MoneyBook.open(CLEAN, ['_the_cash_fee_audit_checks_whose_fee_it_was.sql']);
+    book = MoneyBook.open(CLEAN, [
+      '_the_cash_fee_audit_checks_whose_fee_it_was.sql',
+      '_a_banked_drop_on_a_hand_with_no_rake_is_banked.sql',
+    ]);
+    // And the audit a later migration leaves: it must find, and leave alone, the same things.
+    book.play(installNewest('fn_rake_bbj_invariants'));
   }, 90_000);
   afterAll(() => book?.close());
 
@@ -45,6 +59,22 @@ describe('planted errors in the cash fee books', () => {
     expect(book.read(DRIFT)).toBe(0);
     expect(book.read(LAW)).toEqual({});
     expect(book.read(`to_jsonb(fn_rake_law_check('2 hours'))`)).toBe(0);
+  });
+
+  // Eight correct hands at a 0.01/0.02 table paged as critical on 2026-12-31.
+  it('says nothing about a banked drop on a hand too small for rake', () => {
+    expect(book.read(AUDIT, SMALL)).toEqual({});
+  });
+
+  it.each([
+    ['missing', `delete from bbj_contributions ${small}`],
+    ['one cent over', `update bbj_contributions set amount=0.02,main_portion=0.02 ${small}`],
+    ['banked twice', `insert into bbj_contributions select * from bbj_contributions ${small}`],
+    ['in another club’s pool', `update bbj_contributions set pool_id=u('other pool') ${small}`],
+    ['booked to another club', `update bbj_contributions set club_id=u('other club') ${small}`],
+    ['with parts that do not add up', `update bbj_contributions set main_portion=0 ${small}`],
+  ])('the cash fee audit reports a drop on such a hand %s', (_name, plant) => {
+    expect(book.read(AUDIT, `${SMALL}${plant};`)).toEqual({ [NEVER_BANKED]: 1 });
   });
 
   it.each<[string, string, string]>([

@@ -50,6 +50,7 @@ vi.setConfig({ testTimeout: 90_000 });
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { checkName, admission } from '../helpers/ciShards';
 
 const ROOT = resolve(__dirname, '../..');
 const TITLE_CASE_SRC = readFileSync(join(ROOT, 'scripts/ci/check-title-case.mjs'), 'utf8');
@@ -204,12 +205,12 @@ describe('the two gaps in how work reaches production', () => {
     // green badge because every job here is gated on pull_request, so a push
     // to main runs nothing and reports success.
     expect(CI).toContain('verdict:');
-    expect(CI).toContain('name: What this run verified');
+    expect(checkName(parseWorkflow(CI).jobs.verdict.name)).toBe('What this run verified');
     expect(CI).toContain('::warning title=NO TESTS RAN::');
     // It must not be able to hide behind a skipped dependency.
     // Only a simple change whose tests answered under their own name leaves it out (2026-12-31,
     // tests/a-simple-change-waits-for-few-machines.law.test.ts).
-    expect(parseWorkflow(CI).jobs.verdict.if).toMatch(
+    expect(admission(parseWorkflow(CI).jobs.verdict.if)).toMatch(
       /^always\(\) && !\(needs\.changes\.result == 'success' && needs\.changes\.outputs\.tier == 'simple' &&/
     );
     expect(CI).toContain(
@@ -233,7 +234,7 @@ describe('the two gaps in how work reaches production', () => {
   it('the required server check cannot pass without real accounting transaction tests', () => {
     const jobs = parseWorkflow(CI).jobs;
     expect(jobs.server.needs).toContain('server_shards');
-    expect(jobs.server.if).toBe('always()');
+    expect(admission(jobs.server.if)).toBe('always()');
     expect(jobs.server.needs).toContain('accounting_postgres');
     // The engine shards run for an engine change, or a server change whose engine
     // answer is missing; accounting for every server change but a client file a

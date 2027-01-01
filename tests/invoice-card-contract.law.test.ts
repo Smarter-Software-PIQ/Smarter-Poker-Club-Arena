@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  awaitingIssuer,
   canMarkPaid,
+  confirmLabel,
   formatChips,
   headline,
   invoiceCopySummary,
@@ -23,11 +25,13 @@ describe('Cross-client invoice card contract (Club Arena Dock <-> fn_messenger_i
       status: 'unpaid',
       payer_name: 'Midway Union',
       payee_name: 'KINGS CLUB',
+      issuer_name: 'Midway Union',
       viewer_side: 'payee',
       owed: 1854.38,
       paid: 0,
       remaining: 1854.38,
-      can_mark_paid: true,
+      // The club is owed this money and still cannot mark it: the union issued it.
+      can_mark_paid: false,
       can_carry: false,
       nothing_owed: false,
       calculation: {
@@ -48,7 +52,11 @@ describe('Cross-client invoice card contract (Club Arena Dock <-> fn_messenger_i
     expect(headline(kingsRow)).toBe('Midway Union Owes KINGS CLUB');
     expect(viewerHeadline(kingsRow)).toBe("You're Owed 1,854.38 Chips");
     expect(invoiceStatus(kingsRow)).toEqual({ label: 'Unpaid', tone: 'open' });
-    expect(canMarkPaid(kingsRow)).toBe(true);
+    expect(canMarkPaid(kingsRow)).toBe(false);
+    expect(awaitingIssuer(kingsRow)).toBe(true);
+    expect(confirmLabel({ ...kingsRow, can_mark_paid: true })).toBe(
+      'Confirm 1,854.38 Chips Paid To KINGS CLUB'
+    );
     expect(remainingOf(kingsRow)).toBe(1854.38);
     expect(invoicePromoOffsetSummary(kingsRow)).toEqual({
       promoCredit: 5103.54,
@@ -59,6 +67,54 @@ describe('Cross-client invoice card contract (Club Arena Dock <-> fn_messenger_i
     );
     const calc = weeklyInvoiceCalculation(kingsRow);
     expect(calc?.some((l) => l.label === 'Union Promo Credit' && l.amount === 5103.54)).toBe(true);
+  });
+
+  it('a club sees every number the union stored, and nothing invented for one it did not', () => {
+    const collection = {
+      version: 1,
+      player_win_loss: -5643.22,
+      rakeback_credit: 2394.06,
+      promo_cash: 3576.11,
+      promo_event: 1434.09,
+      promo_fees: 93.34,
+      union_promo_credit: 5103.54,
+      net_before_advances: -1854.38,
+      prior_advance_to_union: 0,
+      net_after_advances: -1854.38,
+    };
+    const labels = (calculation: object) =>
+      weeklyInvoiceCalculation({ kind: 'union', owed: 1854.38, calculation })?.map(
+        (l: { label: string }) => l.label
+      );
+    const full = labels({
+      weekly_collection: collection,
+      weekly_player_results: {
+        cash_net_loss: 4714.67,
+        tournament_net_loss: 928.55,
+        eco_charge: 803.73,
+      },
+      weekly_rake: { rake_generated: 2660.08, union_fee_kept: 266.02 },
+      eco_components: [
+        { activity: 'cash', amount: -667.15 },
+        { activity: 'tournament', amount: -136.58 },
+      ],
+    });
+    for (const label of [
+      'Cash Game Players Lost',
+      'Tournament Players Lost',
+      'Rake Generated',
+      'Union Fee Kept',
+      'Promo Lost In Cash Games',
+      'Promo Lost In Tournaments',
+      'Promo Used On Tournament Fees',
+      'ECO On Cash Games',
+      'ECO On Tournaments',
+      'ECO Charge To Club (Excluded From Amount Due)',
+    ])
+      expect(full).toContain(label);
+    const older = labels({ weekly_collection: collection });
+    expect(older).not.toContain('Rake Generated');
+    expect(older?.some((label: string) => label.startsWith('ECO'))).toBe(false);
   });
 
   it('handles carried-over balance, cancelled historical invoices, and zero-balance square invoices', () => {

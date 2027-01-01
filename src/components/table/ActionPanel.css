@@ -1110,7 +1110,7 @@
   margin: 0;
 }
 
-.raise-value__bb {
+.raise-value__chips {
   font-size: 0.6875rem;
   color: rgba(255, 255, 255, 0.5);
   font-weight: 500;
@@ -1907,7 +1907,7 @@
     font-size: 1.25rem;
   }
 
-  .raise-value__bb {
+  .raise-value__chips {
     font-size: 0.625rem;
   }
 

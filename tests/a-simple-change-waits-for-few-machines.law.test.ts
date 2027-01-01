@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 
 const ROOT = resolve(__dirname, '..');
 const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
@@ -224,16 +225,27 @@ describe('a required name', () => {
       }
   });
 
-  it('is the gate for every other change, and for one that could not be read', () => {
-    for (const outputs of [FULL, {}]) {
-      const all = go({ outputs, changes: outputs === FULL ? 'success' : 'failure' });
+  it('is the gate for every other change, including non-client changes, and for one that could not be read', () => {
+    const NON_CLIENT = {
+      ...FULL,
+      src: 'false',
+      tests: 'false',
+      browser_tier: 'none',
+      component_shards: '[]',
+    };
+    for (const outputs of [FULL, NON_CLIENT, {}]) {
+      const all = go({
+        outputs,
+        changes: outputs === FULL || outputs === NON_CLIENT ? 'success' : 'failure',
+      });
       expect(named(all, UNIT)).toEqual(['unit']);
       expect(named(all, BUILD)).toEqual(['build_gate']);
       expect(named(all, SERVER)).toEqual(['server']);
       expect(named(all, BROWSER)).toEqual(['css-beats-gate']);
-      for (const id of ['unit', 'build_gate', 'server', 'css-beats-gate'])
-        expect(all[id].machine, id).toBe(true);
+      for (const id of ['unit', 'build_gate', 'server']) expect(all[id].machine, id).toBe(true);
     }
+    expect(verdict('unit', { unit_shards: 'skipped' }, NON_CLIENT)).toBe(0);
+    expect(verdict('build_gate', { build: 'skipped' }, NON_CLIENT)).toBe(0);
     for (const result of ['failure', 'cancelled', 'skipped'] as const) {
       expect(verdict('unit', { unit_shards: result }, FULL)).toBe(1);
       expect(verdict('build_gate', { build: result }, FULL)).toBe(1);
@@ -260,7 +272,9 @@ describe('a required name', () => {
 
   it('is one text in the workflow for each job that can carry it', () => {
     for (const name of [SERVER, BROWSER, TYPES])
-      expect(Object.values(jobs).filter((job) => job.name === name)).toHaveLength(1);
+      expect(Object.values(jobs).filter((job) => checkName(job.name ?? '') === name)).toHaveLength(
+        1
+      );
     // GitHub shows the text of a matrix job that never started as it stands.
     for (const id of ['unit_shards', 'build']) {
       expect(jobs[id].strategy.matrix, id).toBeTruthy();

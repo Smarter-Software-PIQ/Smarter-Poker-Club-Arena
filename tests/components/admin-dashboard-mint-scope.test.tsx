@@ -126,11 +126,27 @@ it.each([null, 'union'])(
     expect(screen.queryByRole('tab', { name: 'Mint' })).not.toBeInTheDocument();
   }
 );
-it('keeps an admin outside the owner-only dashboard bank entry', async () => {
+/* Since #15635 (2027-01-01) the Club Bank entry is no longer owner only: the
+   page asks the cashier mint scope for an admin too, and the database's answer
+   decides. The case that stood here pinned the old rule (an admin is never
+   asked) and went red on main about two runs in three, which stopped every
+   client publish. It is replaced by the two answers an admin can get. */
+it('shows an admin the Club Bank when the cashier mint scope admits them', async () => {
   m.role = 'admin';
   m.readScope.mockResolvedValue('club');
   render(app);
-  expect(await screen.findByRole('tab', { name: 'Audit' })).toBeVisible();
-  expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
-  expect(m.readScope).not.toHaveBeenCalled();
+  expect(await screen.findByRole('tab', { name: 'Club Bank' })).toBeVisible();
+  expect(m.readScope).toHaveBeenCalled();
 });
+it.each([null, 'union'])(
+  'keeps an admin outside the Club Bank when the mint scope answers %s',
+  async (scope) => {
+    m.role = 'admin';
+    m.readScope.mockResolvedValue(scope);
+    render(app);
+    expect(await screen.findByRole('tab', { name: 'Audit' })).toBeVisible();
+    await waitFor(() => expect(m.readScope).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
+  }
+);

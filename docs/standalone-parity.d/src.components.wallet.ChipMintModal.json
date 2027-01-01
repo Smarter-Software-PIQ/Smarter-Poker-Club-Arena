@@ -1,0 +1,10 @@
+{
+  "path": "src/components/wallet/ChipMintModal.tsx",
+  "why": "A club in a union cannot mint chips (owner, 2026-08-21).",
+  "standaloneGets": "More: it mints its own chips.",
+  "asks": {
+    "panel.in_union !== false": 1,
+    "panel.in_union === true": 1,
+    "unionId": 2
+  }
+}

@@ -206,10 +206,20 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     expect(typeof parseRainoutRescueParams).toBe('function');
   });
 
-  it('activates only when rescue is 1 or true and rejects inactive states', () => {
+  it('activates only when rescue or rainout is 1 or true and rejects inactive states', () => {
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).active).toBe(true);
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=true')).active).toBe(true);
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=TRUE')).active).toBe(true);
+    expect(parseRainoutRescueParams('?rainout=1&org=Austin+League')).toMatchObject({
+      active: true,
+      mode: 'rescue',
+      arrivalMode: 'rescue',
+      eventTitle: 'Austin League',
+      suggestedClubName: 'Austin League Online Club',
+    });
+    expect(parseRainoutRescueParams(new URLSearchParams('rainout=true')).active).toBe(true);
+    expect(hasExplicitArrivalIntent('?rainout=1&org=Austin+League')).toBe(true);
+    expect(hasExplicitArrivalIntent('?rainout=0')).toBe(false);
 
     for (const inactive of [
       '',
@@ -217,6 +227,10 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
       'rescue=false',
       'rescue=2',
       'rescue=yes',
+      'rainout=0',
+      'rainout=false',
+      'rainout=2',
+      'rainout=yes',
       'table=HG-849201',
     ]) {
       expect(
@@ -479,10 +493,16 @@ describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helper
 });
 
 describe('Rainout Rescue #SmarterDesign source contracts', () => {
-  const homeTsx = readRepo('src/pages/HomePage.tsx');
+  const homeTsx =
+    readRepo('src/pages/HomePage.tsx') +
+    '\n' +
+    readRepo('src/components/modals/CreateClubRescuePanels.tsx');
   const homeCss = readRepo('src/pages/HomePage.module.css');
   const utilTs = readRepo('src/utils/rainoutRescue.ts');
-  const modalTsx = readRepo('src/components/modals/CreateClubModal.tsx');
+  const modalTsx =
+    readRepo('src/components/modals/CreateClubModal.tsx') +
+    '\n' +
+    readRepo('src/components/modals/CreateClubRescuePanels.tsx');
   const modalCss = readRepo('src/components/modals/CreateClubModal.module.css');
 
   const cssStart = homeCss.indexOf('.rainoutRescueBanner');

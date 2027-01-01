@@ -28,6 +28,8 @@ export type BonusReplay = ReplayBase &
           drops: PlinkoBall[];
           diamonds_per_drop: number;
           table_name: string;
+          /** What the prize guarantee added to the balls; absent from older copies. */
+          guarantee_top_up_chips?: number;
         };
       }
     | {
@@ -67,6 +69,10 @@ const integer = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v
 const amount = (v: unknown): v is number =>
   finite(v) && Math.abs(v * 100 - Math.round(v * 100)) < 1e-8;
 const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
+// server-limit-ok: 1.00x, the multiplier every flight starts from.
+const EVEN_MONEY_CENTS = 100;
+// server-limit-ok: 1.01x, the first multiplier above the start.
+const LOWEST_CASHOUT_CENTS = 101;
 const game = (v: unknown) =>
   typeof v === 'string' && ['plinko', 'crash', 'crossing', 'mines'].includes(v);
 
@@ -80,6 +86,7 @@ export function parseBonusReplay(value: unknown): BonusReplay {
     !game(r.game) ||
     !integer(r.diamonds) ||
     r.diamonds < 1 ||
+    // server-limit-ok: a game or a Super game, the two there are (CHECK 1 or 2).
     ![1, 2].includes(r.boost) ||
     !amount(r.payout_chips) ||
     !date(r.completed_at) ||
@@ -92,6 +99,7 @@ export function parseBonusReplay(value: unknown): BonusReplay {
     const d = r.data;
     if (
       !Array.isArray(d.multipliers_cents) ||
+      // server-limit-ok: a 16-row board has 17 slots; the picture is drawn for that board.
       d.multipliers_cents.length !== 17 ||
       !d.multipliers_cents.every(integer) ||
       // Ten drops of a tenth of the entry since the one setting; older replays
@@ -106,6 +114,7 @@ export function parseBonusReplay(value: unknown): BonusReplay {
           !b ||
           b.index !== i ||
           !integer(b.path_bits) ||
+          // server-limit-ok: one bit for each of the 16 rows.
           b.path_bits > 65535 ||
           !integer(b.slot) ||
           b.slot > 16 ||
@@ -116,7 +125,9 @@ export function parseBonusReplay(value: unknown): BonusReplay {
           b.multiplier_cents !== d.multipliers_cents[b.slot] ||
           !amount(b.payout_chips)
       ) ||
-      d.drops.reduce((n, b) => n + Math.round(b.payout_chips * 100), 0) !==
+      (d.guarantee_top_up_chips !== undefined && !amount(d.guarantee_top_up_chips)) ||
+      d.drops.reduce((n, b) => n + Math.round(b.payout_chips * 100), 0) +
+        Math.round((d.guarantee_top_up_chips ?? 0) * 100) !==
         Math.round(r.payout_chips * 100)
     )
       throw new Error('This Plinko Replay Could Not Be Read');
@@ -127,19 +138,20 @@ export function parseBonusReplay(value: unknown): BonusReplay {
       !finite(d.growth_k) ||
       d.growth_k <= 0 ||
       !integer(d.cap_cents) ||
-      d.cap_cents < 101 ||
+      d.cap_cents < LOWEST_CASHOUT_CENTS ||
       !integer(d.crash_cents) ||
-      d.crash_cents < 100 ||
+      d.crash_cents < EVEN_MONEY_CENTS ||
       !integer(d.elapsed_ms) ||
+      // server-limit-ok: the largest whole number the database column can hold.
       d.elapsed_ms > 2147483647 ||
       (d.auto_cashout_cents !== null &&
         (!integer(d.auto_cashout_cents) ||
-          d.auto_cashout_cents < 101 ||
+          d.auto_cashout_cents < LOWEST_CASHOUT_CENTS ||
           d.auto_cashout_cents > d.cap_cents)) ||
       (d.status === 'crashed' && d.cashout_cents !== null) ||
       (d.status === 'cashed' &&
         (!integer(d.cashout_cents) ||
-          d.cashout_cents < 101 ||
+          d.cashout_cents < LOWEST_CASHOUT_CENTS ||
           d.cashout_cents > Math.min(d.cap_cents, d.crash_cents)))
     )
       throw new Error('This Crash Replay Could Not Be Read');
@@ -219,6 +231,7 @@ export const DiamondReplayService = {
           !amount(r.payout_chips) ||
           !integer(r.diamonds) ||
           r.diamonds < 1 ||
+          // server-limit-ok: a game or a Super game, the two there are (CHECK 1 or 2).
           ![1, 2].includes(r.boost) ||
           !date(r.created_at)
       )

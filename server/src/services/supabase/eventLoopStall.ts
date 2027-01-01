@@ -28,6 +28,8 @@
  * it measures nothing and takes nothing off.
  */
 
+import { eventDatabaseBulkhead } from './eventDatabaseBulkhead.js';
+
 /** How often the sampler's timer is due. */
 export const EVENT_LOOP_STALL_SAMPLE_MS = 50;
 /** Lateness under this is timer jitter, not a stall. */
@@ -39,6 +41,8 @@ export interface EventLoopStallClockOptions {
   now?: () => number;
   /** False keeps the clock from starting a timer; a test then calls tick() itself. */
   timer?: boolean;
+  /** Optional listener invoked with each believed stall duration (ms) when a tick runs late. */
+  onStall?: (stallMs: number) => void;
 }
 
 function timersAreFaked(): boolean {
@@ -48,6 +52,7 @@ function timersAreFaked(): boolean {
 export class EventLoopStallClock {
   private readonly now: () => number;
   private readonly useTimer: boolean;
+  private readonly onStall: ((stallMs: number) => void) | undefined;
   private totalMs = 0;
   private lastTickAt: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -55,6 +60,7 @@ export class EventLoopStallClock {
   constructor(options: EventLoopStallClockOptions = {}) {
     this.now = options.now ?? (() => performance.now());
     this.useTimer = options.timer ?? true;
+    this.onStall = options.onStall;
     if (!this.useTimer) this.lastTickAt = this.now();
   }
 
@@ -66,7 +72,13 @@ export class EventLoopStallClock {
       this.lastTickAt = null;
       return;
     }
-    if (this.lastTickAt !== null) this.totalMs += this.believed(at - this.lastTickAt);
+    if (this.lastTickAt !== null) {
+      const stallMs = this.believed(at - this.lastTickAt);
+      if (stallMs > 0) {
+        this.totalMs += stallMs;
+        this.onStall?.(stallMs);
+      }
+    }
     this.lastTickAt = at;
   }
 
@@ -109,4 +121,6 @@ export class EventLoopStallClock {
 }
 
 /** The engine process's one stall clock. It starts with the first reading. */
-export const eventLoopStallClock = new EventLoopStallClock();
+export const eventLoopStallClock = new EventLoopStallClock({
+  onStall: (stallMs) => eventDatabaseBulkhead.recordEventLoopStall(stallMs),
+});

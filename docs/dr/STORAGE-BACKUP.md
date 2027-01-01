@@ -113,11 +113,22 @@ added 170.5 GB on December 27 and 28 and took it to 90 GiB: 50 GiB above the
 - Under 12 GiB the engine certification refuses (`backup_disk_low`), which stops
   engine updates. The floor keeps this copy from causing that.
 
-**Who is told.** Every nightly run compares the room above the floor with what
-Storage added: less than the last 30 days brought opens one GitHub issue
-labelled `backup-space` as a warning, less than the last 7 days brought makes it
-critical, and the first reading with enough room closes it
-(`scripts/ci/backup-space-alarm.mjs`).
+**Room (read 2027-01-01).** 71 GiB free, 31 usable, unchanged since December 29.
+`academy-films` is 178 GiB, all of it uploaded December 27 to 29. About 132 GiB
+sits in 229 folders that no film list in the World Hub names: earlier renders of
+the same lessons. They are kept here and in Storage; nothing was deleted.
+
+**Who is told.** Every nightly run counts the days of room above the floor at the
+pace files arrive now: under a month opens one GitHub issue labelled
+`backup-space` as a warning, under a week makes it critical, and the first reading
+with enough room closes it (`scripts/ci/backup-space-alarm.mjs`). The pace is never
+taken as less than 1 GiB a day. An upload in progress is seen the same night; one
+that finished is not counted for ever; uploads that come back, such as one a week,
+are counted on the quiet days between them too.
+
+**Before a bulk upload** (films, archives), compare its size with the room in the
+latest Storage Backup run, and upload the final render only. Every version ever
+uploaded is copied here and kept.
 
 **When it fires.** More space is the answer: a larger disk or a Hetzner Storage
 Box, which would also give a second failure domain. The Backup host has no

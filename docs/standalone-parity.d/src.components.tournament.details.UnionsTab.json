@@ -1,0 +1,9 @@
+{
+  "path": "src/components/tournament/details/UnionsTab.tsx",
+  "why": "Groups the players of a union event by club and prints the name of the union.",
+  "standaloneGets": "The same tab, card and roster for its own club.",
+  "asks": {
+    "meta?.union_id": 1,
+    "unionId": 4
+  }
+}

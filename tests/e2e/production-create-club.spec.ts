@@ -76,15 +76,17 @@ test.describe('Production Create A Club Certificate', () => {
     const dialog = page.getByRole('dialog', { name: 'Create A Club', exact: true });
     await expect(dialog).toBeVisible({ timeout: 30_000 });
     await expect(dialog.getByText('Club Crest Vault', { exact: true })).toBeHidden();
-    await expect(dialog.getByLabel('Club Name', { exact: true })).toBeHidden();
+    // The name is the one thing only the owner can supply, so it is asked for first.
+    await expect(dialog.getByLabel('Club Name', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Type A Club Name To Continue', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Create Club', exact: true })).toBeDisabled();
     const defaultsScreenshot = 'test-results/create-club-defaults-mobile.png';
     await page.screenshot({ path: defaultsScreenshot, fullPage: true });
     await testInfo.attach('Default Create Club Screen', {
       path: defaultsScreenshot,
       contentType: 'image/png',
     });
-    // The production fixture needs its guarded retirement name. This optional
-    // customization is fixture identification, not a required user step.
+    // Only the crest and the description are optional.
     await dialog.getByRole('button', { name: 'Customize Club (Optional)', exact: true }).click();
     await expect(dialog.getByText('Club Crest Vault', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('radio')).toHaveCount(10);

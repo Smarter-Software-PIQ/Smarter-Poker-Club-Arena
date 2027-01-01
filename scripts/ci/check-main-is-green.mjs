@@ -100,6 +100,7 @@ import {
   collectActiveWorkflowRuns,
   groupByWorkflow,
   issueCarriesWorkflowAlarm,
+  listenerRunLines,
   MAIN_HEALTH_JOB_NAME,
   MAIN_HEALTH_READER_LABEL,
   onlyFailingJobIs,
@@ -178,11 +179,17 @@ const jobsOf = async (run) =>
 let runs = [];
 let activeWorkflows = [];
 let notApplicable = [];
+let unanswered = [];
+let setAside = [];
+let unattributed = [];
 try {
   const inventory = await collectActiveWorkflowRuns(api, REPO, BRANCH);
   runs = inventory.runs;
   activeWorkflows = inventory.workflows;
   notApplicable = inventory.notApplicable;
+  unanswered = inventory.unanswered;
+  setAside = inventory.setAside;
+  unattributed = inventory.unattributed;
 } catch (err) {
   // NOT fail-open. It does not page (the workflow treats 3 as a warning), and
   // it does not close a standing alarm either, which exit 0 used to do.
@@ -303,6 +310,17 @@ console.log(
     `${activeWorkflows.length} active workflows; ${notApplicable.length} had no completed ` +
     `${BRANCH} run and were not applicable.`
 );
+const names = (list) => list.map((workflow) => workflow.name).join(', ');
+if (unanswered.length)
+  console.log(`No completed verdict on ${BRANCH} yet, so not known: ${names(unanswered)}.`);
+
+/** Nothing readable is overdue, which is all-green only when everything was readable. */
+function stopUnlessAllAnswered() {
+  if (unanswered.length === 0) return;
+  console.error(`COULD NOT TELL: no completed verdict on ${BRANCH} for ${names(unanswered)}.`);
+  process.exit(UNKNOWN);
+}
+for (const line of listenerRunLines({ setAside, unattributed, branch: BRANCH })) console.log(line);
 
 /**
  * Workflows that keep starting on main and never answer. One whose jobs another run
@@ -325,6 +343,7 @@ for (const candidate of starvedCandidates(runs, now, HOURS)) {
 }
 
 if (red.length === 0 && starved.length === 0) {
+  stopUnlessAllAnswered();
   console.log(`OK - every workflow's latest VERDICT on ${BRANCH} is green.`);
   process.exit(0);
 }
@@ -459,6 +478,7 @@ if (told.length === 0) {
       `${red.length - quiet - mirrored} still fresh, ${quiet} declared self-alarming and ` +
       `currently speaking, ${mirrored} this detector's own verdict reflected back at it.`
   );
+  stopUnlessAllAnswered();
   process.exit(0);
 }
 

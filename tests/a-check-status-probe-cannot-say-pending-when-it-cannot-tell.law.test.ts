@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { requiredContextProblems, stateForChecks } from '../scripts/ci/pr-status.mjs';
+import { commitState, requiredContextProblems, stateForChecks } from '../scripts/ci/pr-status.mjs';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -162,6 +162,81 @@ describe('a check-status probe cannot say pending when it cannot tell', () => {
     );
   });
 
+  // 2027-01-01: PR #15787 was clean on GitHub and RED here, because a required
+  // context that is a plain commit status was looked for among check runs only.
+  describe('a required context that is a commit status is read to the last page', () => {
+    const sha = 'a'.repeat(40);
+    const WINDOW = 'Migration merge window';
+    const status = (id: number, context: string, state: string) => ({ id, context, state });
+    const noise = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => status(from - i, 'Laws pass', 'success'));
+    const ask = (pages: unknown[], reporter: number | null = null) => {
+      const asked: string[] = [];
+      const answer = commitState(
+        sha,
+        new Map([
+          ['Build', new Set([7])],
+          [WINDOW, new Set([reporter])],
+        ]),
+        async (path: string) => {
+          asked.push(path);
+          if (path.startsWith('/actions/runs?')) return { total_count: 0, workflow_runs: [] };
+          if (path.includes('/check-runs?'))
+            return {
+              total_count: 1,
+              check_runs: [
+                {
+                  id: 1,
+                  name: 'Build',
+                  head_sha: sha,
+                  app: { id: 7, slug: 'fixture' },
+                  status: 'completed',
+                  conclusion: 'success',
+                },
+              ],
+            };
+          const page = Number(/[?&]page=(\d+)$/.exec(path)![1]);
+          const body = pages[page - 1];
+          if (body instanceof Error) throw body;
+          return body;
+        }
+      );
+      return { answer, asked };
+    };
+
+    it('finds it behind a full page, and the newest one decides', async () => {
+      const green = ask([
+        noise(900, 100),
+        [status(20, WINDOW, 'success'), status(9, WINDOW, 'failure')],
+      ]);
+      expect((await green.answer).state).toBe('GREEN');
+      expect(green.asked.filter((path) => path.includes('/statuses?'))).toHaveLength(2);
+      const red = ask([[status(21, WINDOW, 'error'), status(20, WINDOW, 'success')]]);
+      expect((await red.answer).state).toBe('RED');
+      const waiting = ask([[status(21, WINDOW, 'pending'), status(20, WINDOW, 'success')]]);
+      expect((await waiting.answer).state).toBe('RUNNING');
+    });
+
+    it('one that was never posted is missing, and no status answers for a named App', async () => {
+      const absent = await ask([noise(900, 3)]).answer;
+      expect(absent.state).toBe('RED');
+      expect(absent.requiredProblems).toEqual([
+        { context: WINDOW, state: 'missing', conclusions: [] },
+      ]);
+      const bound = ask([[status(20, WINDOW, 'success')]], 15368);
+      expect((await bound.answer).state).toBe('RED');
+      expect(bound.asked.some((path) => path.includes('/statuses?'))).toBe(false);
+    });
+
+    it('a page that cannot be read is an error, never an answer', async () => {
+      const full = noise(900, 100);
+      const success = status(950, WINDOW, 'success');
+      for (const second of [new Error('HTTP 502'), { message: 'Forbidden' }, [{ id: 0 }]])
+        await expect(ask([[success, ...full.slice(1)], second]).answer).rejects.toThrow();
+      await expect(ask(Array(10).fill(full)).answer).rejects.toThrow(/Unbounded/);
+    });
+  });
+
   it('retains agent ownership instead of promising disabled autopilot', () => {
     const src = read(TOOL);
     expect(src).not.toMatch(/autopilot|Stop here|agent-open-pr\.yml/i);
@@ -185,6 +260,9 @@ describe('a check-status probe cannot say pending when it cannot tell', () => {
     }
     for (const f of readdirSync(dir)) {
       if (!/\.(mjs|js|ts|sh)$/.test(f)) continue;
+      // pr-status.mjs reads the same per-context list for required contexts that
+      // are commit statuses, every page or an error (law cases above); its own
+      // pin above still forbids it the aggregate.
       const src = readFileSync(join(dir, f), 'utf8');
       for (const line of src.split('\n')) {
         if (f === NOT_A_CHECK_ORACLE && /\/statuses\?per_page=/.test(line)) continue;

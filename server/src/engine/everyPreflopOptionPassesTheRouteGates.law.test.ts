@@ -298,6 +298,21 @@ const NO_NODE_YET: ReadonlySet<string> = new Set(Object.keys(LISTS.noNodeYet));
 const NOT_TYPED_YET_AT_MOST = 16;
 /** Options whose decisions the live client would refuse, each with the reason. It may only shrink. */
 const KNOWN_REFUSED: ReadonlySet<string> = new Set(Object.keys(LISTS.knownRefused));
+/**
+ * Options that explicitly stand aside (`HorseLogic.firstInShoveNearTheMoneyFactor` one-owner gate)
+ * when a superseding owner is live in `docs/horse-option-switch-state.json`. Disabling active
+ * superseding owners while testing the option keeps its route-gate check non-vacuous after a
+ * successor goes ON, while coexistence with `PROD` untouched is also checked for zero refusals.
+ */
+const STANDS_ASIDE_WHEN_ON: Readonly<Record<string, readonly string[]>> = {
+  holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize: [
+    'nashPushFoldIcm',
+    'holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved',
+    'holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost',
+    'holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen',
+    'holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen',
+  ],
+};
 const SWITCH_ROWS = (
   JSON.parse(
     readFileSync(new URL('../../../docs/horse-option-switch-state.json', import.meta.url), 'utf8')
@@ -403,18 +418,32 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
       const companions = Object.fromEntries(
         (option.shadowStage?.companions ?? []).map((c) => [c, true])
       );
-      // an option production already runs is compared with itself off
-      const own = Object.keys(companions).length > 0 || PROD[option.name] === true;
+      const standAsideOwners = STANDS_ASIDE_WHEN_ON[option.name] ?? [];
+      const hasStandAsideActive = standAsideOwners.some((o) => PROD[o] === true);
+      const standAsideOff = Object.fromEntries(standAsideOwners.map((o) => [o, false]));
+      // an option production already runs (or whose superseding owner is on) is compared with itself off
+      const own =
+        Object.keys(companions).length > 0 || hasStandAsideActive || PROD[option.name] === true;
       // an option that is silent on the grid is still run on a third of it: it may not be refused either
       const step = NO_NODE_YET.has(option.name) ? 3 : 1;
+      const baseExtra = hasStandAsideActive ? { ...standAsideOff, ...companions } : companions;
       let changed = 0;
       let refusedHere = 0;
       NODES.forEach((n, i) =>
         HANDS.forEach((h, j) => {
           if ((i + j) % step !== 0) return;
-          const on = decide(n, h, { ...companions, [option.name]: true });
-          const off = own ? decide(n, h, { ...companions, [option.name]: false }) : base[i][j];
+          const on = decide(n, h, { ...baseExtra, [option.name]: true });
+          const off = own ? decide(n, h, { ...baseExtra, [option.name]: false }) : base[i][j];
           if (on.answer !== off.answer || on.route !== off.route) changed++;
+          if (hasStandAsideActive && (i + j) % 3 === 0) {
+            const co = decide(n, h, { ...companions, [option.name]: true });
+            if (co.refused && !KNOWN_REFUSED.has(option.name) && refusedHere <= 3) {
+              refusedHere++;
+              refusals.push(
+                `${option.name} (coexisting): node ${i} ${h} ${co.answer} ${co.route}: ${co.refused}`
+              );
+            }
+          }
           if (!on.refused) return;
           refusedHere++;
           if (!KNOWN_REFUSED.has(option.name) && refusedHere <= 3)

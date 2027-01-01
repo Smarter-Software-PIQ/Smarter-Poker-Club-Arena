@@ -15,6 +15,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
+import { requestPasswordGrantSession } from './support/passwordGrantSession';
 
 const DEFAULT_E2E_CLUB_ID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 /** Generous for a cold phone on a CI runner; the defect was "never". */
@@ -41,17 +42,13 @@ test('a new iPhone player picks an avatar and ENTER ARENA lets them in', async (
     'FIRST_RUN_EMAIL/FIRST_RUN_PASS and the Supabase publishable config are required.'
   );
 
-  const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: publishableKey!, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+  const session = await requestPasswordGrantSession({
+    supabaseUrl: supabaseUrl!,
+    publishableKey: publishableKey!,
+    email: email!,
+    password: password!,
   });
-  const session = await res.json();
-  expect(res.ok, `password grant failed: ${res.status}`).toBe(true);
-  const stored = JSON.stringify({
-    ...session,
-    expires_at: Math.floor(Date.now() / 1000) + Number(session.expires_in || 3600),
-  });
+  const stored = JSON.stringify(session);
   await page.addInitScript((value) => {
     if (!localStorage.getItem('smarter-poker-auth'))
       localStorage.setItem('smarter-poker-auth', value);

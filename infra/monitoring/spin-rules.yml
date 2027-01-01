@@ -33,7 +33,8 @@ groups:
       # lowers the conditional mean through no fault of the RNG. Non-zero
       # there is the explanation; zero there means the draw itself moved.
       - alert: SpinDrawFairnessDrift
-        expr: poker_spin_draw_fairness_drift > 0
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_draw_fairness_drift > 0 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 15m
         labels:
           severity: critical
@@ -79,7 +80,8 @@ groups:
       # removed (docs/BAND-AIDS-REGISTER.md, TIER 1 section 9), so nothing
       # clears this on its own: a standing count is the live path failing.
       - alert: SpinPrizeUnpaid
-        expr: poker_spin_unpaid_settlements > 0
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_unpaid_settlements > 0 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 10m
         labels:
           severity: critical
@@ -108,7 +110,8 @@ groups:
       # strictly more robust. delta() over a gauge cannot tell a real new gap
       # from the counter resetting on an engine restart.
       - alert: SpinDrawBookingGapOpened
-        expr: poker_spin_draw_booking_gaps > 0
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_draw_booking_gaps > 0 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 5m
         labels:
           severity: critical
@@ -148,7 +151,8 @@ groups:
       # Claw; docs/BAND-AIDS-REGISTER.md (TIER 1 #9) names it as compensation
       # still to remove, not as the fix.
       - alert: SpinDrawNeverBooked
-        expr: poker_spin_draw_unbooked > 0
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_draw_unbooked > 0 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 15m
         labels:
           severity: critical
@@ -238,7 +242,8 @@ groups:
       # inside the scheduled freeze nothing starts and nothing fills, by
       # design. `for: 5m` is scrape hygiene, not extra statistics.
       - alert: SpinFleetProducingNothing
-        expr: ((poker_spin_unfilled_oldest_wait_seconds > poker_spin_ladder_full_envelope_seconds) or (poker_spin_human_oldest_wait_seconds > 2 * poker_spin_human_arrival_max_seconds and poker_spin_seconds_since_last_start > poker_spin_human_arrival_max_seconds)) unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: ((poker_spin_unfilled_oldest_wait_seconds > poker_spin_ladder_full_envelope_seconds) or (poker_spin_human_oldest_wait_seconds > 2 * poker_spin_human_arrival_max_seconds and poker_spin_seconds_since_last_start > poker_spin_human_arrival_max_seconds)) and on (instance) poker_spin_metrics_stale_seconds < 600 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 5m
         labels:
           severity: critical
@@ -272,7 +277,8 @@ groups:
       # is the live attribution path failing; the old repair and back-pay
       # functions now only count and have no engine caller.
       - alert: RakeAttributionBacklog
-        expr: poker_rake_attribution_gaps > 100
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_rake_attribution_gaps > 100 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 30m
         labels:
           severity: warning
@@ -299,7 +305,8 @@ groups:
       # 5s is the breach line v_spin_reveal_latency already uses, so the
       # alert and the view cannot disagree about what "late" means.
       - alert: SpinRevealChronicallyLate
-        expr: poker_spin_reveal_lag_p50_ms > 5000
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_reveal_lag_p50_ms > 5000 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 15m
         labels:
           severity: warning
@@ -321,7 +328,8 @@ groups:
       # the alternative is promising a prize the pool cannot pay — but it
       # must not go unnoticed, because it also moves the realised edge.
       - alert: SpinReservePoolThin
-        expr: poker_spin_reserve_thin_clubs > 0
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_reserve_thin_clubs > 0 and on (instance) poker_spin_metrics_stale_seconds < 600
         for: 30m
         labels:
           severity: warning
@@ -354,7 +362,8 @@ groups:
       # sat at. The break guard is CLAUDE.md 13 rule 6: nothing fills inside
       # the scheduled freeze, by design.
       - alert: SpinHumanWaitingForOpponents
-        expr: poker_spin_human_oldest_wait_seconds > poker_spin_human_arrival_max_seconds unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_human_oldest_wait_seconds > poker_spin_human_arrival_max_seconds and on (instance) poker_spin_metrics_stale_seconds < 600 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 1m
         labels:
           severity: critical
@@ -375,7 +384,8 @@ groups:
       # seat is a human's for 90-350s), so the raw partly-filled population
       # (poker_spin_unfilled_waits, ~40 at steady state) is not a backlog.
       - alert: SpinUnfilledBacklog
-        expr: poker_spin_unfilled_past_window > 5 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
+        # Fresh reading only (2026-12-31): a failed read keeps the last one, and SpinMetricsStale says so.
+        expr: poker_spin_unfilled_past_window > 5 and on (instance) poker_spin_metrics_stale_seconds < 600 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 20m
         labels:
           severity: warning
