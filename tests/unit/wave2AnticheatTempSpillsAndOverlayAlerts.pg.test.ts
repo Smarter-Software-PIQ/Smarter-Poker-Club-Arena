@@ -378,7 +378,8 @@ DECLARE
 BEGIN
   -- Preserves exact_original_disposed_zero_chip, disposed_hand_remeasurement_v1,
   -- Tournament.satellite_qualifiers_refused_repeatedly, tournament.real_time_payout_refused,
-  -- and tournament_satellite_settlements markers from prior classes.
+  -- tournament_satellite_settlements, GameServer.tournament_orphan_claim_exhausted and
+  -- smarter_private.financial_alerts_proven_over(p_apply, p_limit) markers from other classes.
   -- CLASS 6: a proven finish refusal whose tournament has since finished. The
   RETURN jsonb_build_object(
     'ok', true,
