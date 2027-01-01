@@ -395,10 +395,15 @@ export function redWorkflows(runs, now = Date.now()) {
  * false all-clear.
  *
  * An active workflow with zero completed main runs is not applicable (for
- * example, a pull-request-only workflow) and is reported separately. A
- * nonempty run history with no success/failure verdict is unknown, never green.
- * The caller maps that thrown outcome to its distinct UNKNOWN exit code so it
- * cannot close a durable alarm.
+ * example, a pull-request-only workflow) and is reported separately. So is one
+ * whose every run was skipped: its own condition said there was nothing to do.
+ * Any other history with no success/failure verdict is unknown, never green, and
+ * is returned by name in `unanswered` so the caller cannot close a durable alarm.
+ *
+ * ONE WORKFLOW WITHOUT AN ANSWER NEVER HIDES THE OTHERS (alert 467002,
+ * 2027-01-01). This threw on the first such workflow. The merge queue's window
+ * check only ever skips on main until a queue exists, so from 05:19Z the audit
+ * said COULD NOT TELL about every workflow in the repository.
  */
 export async function collectActiveWorkflowRuns(api, repository, branch) {
   const perPage = 100;
@@ -436,6 +441,8 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
 
   const runs = [];
   const notApplicable = [];
+  const onlySkipped = [];
+  const unanswered = [];
   const readOne = async (workflow) => {
     const workflowRuns = [];
     for (let page = 1; page <= maxRunPages; page += 1) {
@@ -457,13 +464,18 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
       notApplicable.push(workflow);
       return;
     }
+    if (workflowRuns.every((run) => run?.conclusion === 'skipped')) {
+      onlySkipped.push(workflow);
+      return;
+    }
     // Runs that were all ended early are an answer about this workflow (it is
     // starved: lib/redWorkflowFacts.mjs), and never hide the others (2026-12-31).
     if (
       !workflowRuns.some(isVerdict) &&
       workflowRuns.filter((run) => run?.conclusion === 'cancelled').length < 3
     ) {
-      throw new Error(`active workflow "${workflow.name}" has no completed verdict on ${branch}`);
+      unanswered.push(workflow);
+      return;
     }
     runs.push(...workflowRuns);
   };
@@ -475,5 +487,5 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
   await Promise.all(Array.from({ length: 8 }, reader));
 
   runs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  return { workflows, notApplicable, runs };
+  return { workflows, notApplicable, onlySkipped, unanswered, runs };
 }
