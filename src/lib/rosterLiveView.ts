@@ -177,19 +177,47 @@ export function matchesLiveFilter(
   return !state.seated && state.online;
 }
 
-export function liveFilterCounts<T extends { user_id: string }>(
+const byUserId = (row: { user_id: string }): string => row.user_id;
+
+/** The keys' counts over any list of rows, given how a row names its member. */
+export function liveFilterCountsBy<T>(
   rows: readonly T[],
+  idOf: (row: T) => string,
   states: ReadonlyMap<string, LiveFilterState>,
   attention: ReadonlyMap<string, string>
 ): Record<LiveFilter, number> {
   const counts: Record<LiveFilter, number> = { cash: 0, tournaments: 0, browsing: 0, attention: 0 };
   for (const row of rows) {
-    const state = states.get(row.user_id);
-    const flagged = Boolean(attention.get(row.user_id));
+    const id = idOf(row);
+    const state = states.get(id);
+    const flagged = Boolean(attention.get(id));
     for (const filter of LIVE_FILTERS)
       if (matchesLiveFilter(filter, state, flagged)) counts[filter] += 1;
   }
   return counts;
+}
+
+/** The rows a key keeps; the same array back when no key is pressed. */
+export function filterByLiveBy<T>(
+  rows: readonly T[],
+  idOf: (row: T) => string,
+  filter: LiveFilter | null,
+  states: ReadonlyMap<string, LiveFilterState>,
+  attention: ReadonlyMap<string, string>
+): readonly T[] {
+  if (!filter) return rows;
+  return rows.filter((row) => {
+    const id = idOf(row);
+    return matchesLiveFilter(filter, states.get(id), Boolean(attention.get(id)));
+  });
+}
+
+export function liveFilterCounts<T extends { user_id: string }>(
+  rows: readonly T[],
+  states: ReadonlyMap<string, LiveFilterState>,
+  attention: ReadonlyMap<string, string>
+): Record<LiveFilter, number> {
+  return liveFilterCountsBy(rows, byUserId, states, attention);
 }
 
 export function filterByLive<T extends { user_id: string }>(
@@ -198,10 +226,7 @@ export function filterByLive<T extends { user_id: string }>(
   states: ReadonlyMap<string, LiveFilterState>,
   attention: ReadonlyMap<string, string>
 ): readonly T[] {
-  if (!filter) return rows;
-  return rows.filter((row) =>
-    matchesLiveFilter(filter, states.get(row.user_id), Boolean(attention.get(row.user_id)))
-  );
+  return filterByLiveBy(rows, byUserId, filter, states, attention);
 }
 
 /* ── The session sort ────────────────────────────────────────────────── */

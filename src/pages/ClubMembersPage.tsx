@@ -43,16 +43,8 @@ import {
   type OnlineLocations,
   watchClubOnlineLocations,
 } from '../lib/clubOnlineLocations';
+import { attentionFlags, attentionFromKey, attentionKey } from '../lib/rosterAttention';
 import {
-  ATTENTION_LABEL,
-  ATTENTION_TONE,
-  attentionFlags,
-  attentionFromKey,
-  attentionKey,
-} from '../lib/rosterAttention';
-import {
-  LIVE_FILTERS,
-  LIVE_FILTER_LABEL,
   SESSION_SORT_LABEL,
   type LiveFilter,
   type SessionSort,
@@ -62,12 +54,16 @@ import {
   filterByLive,
   liveFilterCounts,
   orderBySessionResult,
-  resultTone,
   seenParts,
   seenWithLastLocation,
 } from '../lib/rosterLiveView';
 import LiveNowStrip from '../components/club/LiveNowStrip';
 import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import {
+  PlayerAttentionTags,
+  PlayerCashRollup,
+  PlayerLiveKeys,
+} from '../components/club/PlayerLiveExtras';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
 import {
@@ -264,10 +260,6 @@ const NO_SELECTION = () => {};
 const NO_LOCATIONS: OnlineLocations = new Map();
 const NO_ATTENTION: ReadonlyMap<string, string> = new Map();
 const SESSION_SORTS = Object.keys(SESSION_SORT_LABEL) as SessionSort[];
-const chipFigure = (value: number): string =>
-  value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const signedChipFigure = (value: number): string =>
-  (value > 0 ? '+' : value < 0 ? '-' : '') + chipFigure(Math.abs(value));
 type SummaryFreshness = 'loading' | 'fresh' | 'stale' | 'failed';
 type RosterLoadOptions = { forceSummary?: boolean; preserveWindow?: boolean };
 
@@ -1988,26 +1980,15 @@ export default function ClubMembersPage() {
             )}
           </div>
         }
-        <div className="arena-switch members-live-keys" role="group" aria-label="Live Views">
-          {LIVE_FILTERS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              data-live-key={value}
-              data-flagged={value === 'attention' && liveCounts.attention > 0 ? '' : undefined}
-              disabled={!workspaceReady || (liveCounts[value] === 0 && liveFilter !== value)}
-              aria-pressed={liveFilter === value}
-              aria-label={`${LIVE_FILTER_LABEL[value]}, ${liveCounts[value].toLocaleString()}`}
-              onClick={() => {
-                setLiveFilter(liveFilter === value ? null : value);
-                resetVirtual();
-              }}
-            >
-              <b>{liveCounts[value].toLocaleString()}</b>
-              <span>{LIVE_FILTER_LABEL[value]}</span>
-            </button>
-          ))}
-        </div>
+        <PlayerLiveKeys
+          counts={liveCounts}
+          active={liveFilter}
+          disabled={!workspaceReady}
+          onToggle={(next) => {
+            setLiveFilter(next);
+            resetVirtual();
+          }}
+        />
         {(loadSlow ||
           connectionState === 'offline' ||
           connectionState === 'stale' ||
@@ -2473,38 +2454,8 @@ export const MemberRow = memo(function MemberRow({
             {member.home_club_name && (
               <span className="member-club">{highlight(member.home_club_name, query)}</span>
             )}
-            {flags.length > 0 && (
-              <span className="member-flags">
-                {flags.map((flag) => (
-                  <i key={flag} className="player-tag" data-tone={ATTENTION_TONE[flag]}>
-                    {ATTENTION_LABEL[flag]}
-                  </i>
-                ))}
-              </span>
-            )}
-            {rollup && (
-              <span
-                className="member-rollup"
-                aria-label={`${rollup.tables.toLocaleString()} Cash Tables, Total Stack ${chipFigure(rollup.stack)}, Total In For ${chipFigure(rollup.inFor)}, Total Result ${signedChipFigure(rollup.result)}`}
-              >
-                <span>
-                  <small>Tables</small>
-                  {rollup.tables.toLocaleString()}
-                </span>
-                <span>
-                  <small>Total Stack</small>
-                  {chipFigure(rollup.stack)}
-                </span>
-                <span>
-                  <small>Total In For</small>
-                  {chipFigure(rollup.inFor)}
-                </span>
-                <span data-tone={resultTone(rollup.result)}>
-                  <small>Total Result</small>
-                  {signedChipFigure(rollup.result)}
-                </span>
-              </span>
-            )}
+            <PlayerAttentionTags flags={flags} />
+            {rollup && <PlayerCashRollup rollup={rollup} />}
             {seated ? (
               tables.length > 0 ? (
                 /* Separate native controls preserve both keyboard actions.

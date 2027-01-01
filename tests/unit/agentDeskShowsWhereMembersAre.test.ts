@@ -36,13 +36,14 @@ describe('the Agent Desk location strip', () => {
     );
   });
   it('says Page Not Reported Yet through the shared rule, for the whole-club viewer only', () => {
-    expect(page).toContain(
-      "import { pageNotReported, readsWholeClubLocations } from '../lib/rosterLiveView';"
+    expect(page).toMatch(
+      /pageNotReported,\s*readsWholeClubLocations,\s*\} from '\.\.\/lib\/rosterLiveView';/
     );
+
     expect(page).toMatch(
       /pageNotReported\(\{\s*locationsShown: !!cardClub && cardLocationsShown,\s*wholeClub: readsWholeClubLocations\(myRole\),\s*seated: !!table,\s*online: cardPresence\.get\(r\.userId\) === true,\s*location: reported,\s*\}\)/
     );
-    expect(page).toMatch(/\) : unreported \? \(\s*<PlayerLocationStrip \/>\s*\) : null\}/);
+    expect(page).toMatch(/\) : unreported \? \(\s*<PlayerLocationStrip \/>\s*\) : null;/);
     expect(page).toContain('setCardLocationsShown(showLocations);');
   });
   it("places the strip in the table strip's own row of the card", () => {
