@@ -4,7 +4,7 @@ import {
   type StartHere,
   type StartHerePick,
   type StartHereRow,
-} from './tournamentStartHere';
+} from './startHereSelection';
 
 /**
  * The tournament lobby's "Start Here" strip (2026-12-31): for a player who has

@@ -181,7 +181,7 @@ describe('the lobby page uses the section rule', () => {
   it('reads no player identity to order or section a row (CLAUDE.md 10.5)', () => {
     for (const file of [
       'src/pages/tournament/tournamentLobbyOrder.ts',
-      'src/pages/tournament/tournamentStartHere.ts',
+      'src/pages/tournament/startHereSelection.ts',
     ])
       expect(readFileSync(file, 'utf8')).not.toMatch(/is_?horse/i);
   });

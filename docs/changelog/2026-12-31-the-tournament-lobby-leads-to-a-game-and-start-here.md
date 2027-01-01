@@ -61,7 +61,7 @@ the new law so the next change is deliberate.
 Nothing in the lobby read whether the viewer had ever paid an entry, so it
 could not point a Free Buy player at the cheapest paid event; the 3 Chip Turbo
 sat in clock order under Later Today. New: a "Start Here" strip
-(`TournamentStartHere.tsx`, selection in `tournamentStartHere.ts`) above Find
+(`TournamentStartHere.tsx`, selection in `startHereSelection.ts`) above Find
 Your Game, shown only to a signed-in player on the Browse view whose history
 read answered "never":
 
