@@ -27,7 +27,10 @@
 --
 -- @live-proof: (SELECT count(*) = 1 FROM pg_trigger WHERE tgrelid = 'public.union_clubs'::regclass AND tgname = 'zz_union_owner_leaves_with_the_union' AND tgenabled = 'O')
 
-SET lock_timeout = '5s';
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 CREATE OR REPLACE FUNCTION smarter_private.union_owner_leaves_with_the_union()
 RETURNS trigger
@@ -125,3 +128,5 @@ BEGIN
     RAISE EXCEPTION 'the union owner would still be left in a club that leaves the union';
   END IF;
 END $post$;
+
+COMMIT;
