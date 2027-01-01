@@ -97,3 +97,42 @@ export function PlayerLiveKeys({
     </div>
   );
 }
+
+/** Whose Activity Trail a Trail key opens. */
+export interface TrailSubject {
+  userId: string;
+  name: string;
+  /** Online now: the newest row of the trail reads Here Now. */
+  online: boolean;
+}
+
+/**
+ * The Trail key (2027-01-01): opens where a member has been in the last 24
+ * hours. It sits beside a location strip, or (`inline`) after a Seen line
+ * that names a last page. Never printed for a club that hides locations.
+ */
+export function PlayerTrailKey({
+  name,
+  onOpen,
+  inline = false,
+}: {
+  name: string;
+  onOpen: () => void;
+  inline?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`member-trail-key${inline ? ' member-trail-key--inline' : ''}`}
+      aria-label={`Activity Trail, ${name}`}
+      aria-haspopup="dialog"
+      title="Activity Trail"
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      Trail
+    </button>
+  );
+}

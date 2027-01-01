@@ -63,7 +63,10 @@ import {
   PlayerAttentionTags,
   PlayerCashRollup,
   PlayerLiveKeys,
+  PlayerTrailKey,
+  type TrailSubject,
 } from '../components/club/PlayerLiveExtras';
+import MemberTrailDialog from '../components/club/MemberTrailDialog';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
 import {
@@ -1716,6 +1719,12 @@ export default function ClubMembersPage() {
     [runWatch]
   );
 
+  /* ACTIVITY TRAIL (2027-01-01): the Trail key on a card's location strip or
+     Seen line opens where that member has been in the last 24 hours. One
+     stable handler, so memo(MemberRow) stays whole. */
+  const [trailFor, setTrailFor] = useState<TrailSubject | null>(null);
+  const openTrail = useCallback((subject: TrailSubject) => setTrailFor(subject), []);
+  const closeTrail = useCallback(() => setTrailFor(null), []);
   const openMember = useCallback(
     (userId: string) => {
       if (!routeClub || workspaceScope !== exportScopeKey) return;
@@ -1823,6 +1832,15 @@ export default function ClubMembersPage() {
       data-roster-connection={connectionState}
     >
       {composer}
+      {trailFor && resolvedClubId && (
+        <MemberTrailDialog
+          clubId={resolvedClubId}
+          userId={trailFor.userId}
+          name={trailFor.name}
+          online={trailFor.online}
+          onClose={closeTrail}
+        />
+      )}
       <ArenaWorkspaceHeader
         area="members"
         layout="player-management"
@@ -2242,6 +2260,7 @@ export default function ClubMembersPage() {
                 attention={attention.get(member.user_id)}
                 onWatch={watchTable}
                 onWatchLocation={watchLocationTable}
+                onTrail={locationsShown ? openTrail : undefined}
               />
             ))}
             <div aria-hidden="true" style={{ height: virtual.paddingBottom }} />
@@ -2295,6 +2314,7 @@ export const MemberRow = memo(function MemberRow({
   attention,
   onWatch = () => {},
   onWatchLocation,
+  onTrail,
 }: {
   simpleMode?: boolean;
   showColumns?: boolean;
@@ -2332,6 +2352,8 @@ export const MemberRow = memo(function MemberRow({
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
   /** Opens the table an online member is watching. */
   onWatchLocation?: (tableId: string) => void;
+  /** Opens the member's Activity Trail; absent when the club hides locations. */
+  onTrail?: (subject: TrailSubject) => void;
 }) {
   const winLossTone = winLossToneOf(winLoss);
   const secondaryTone = winLossToneOf(secondaryWinLoss);
@@ -2371,6 +2393,19 @@ export const MemberRow = memo(function MemberRow({
   /* Inside the last day the last-seen label counts minutes and hours, so the
      row re-reads it on the shared minute clock (Dan, 2026-10-31). */
   const showsLastSeen = !seated && !online && columns.has('activity') && !!member.last_login;
+  const trail = onTrail
+    ? () => onTrail({ userId: member.user_id, name: member.alias, online })
+    : undefined;
+  const locationStrip = viewing ? (
+    <PlayerLocationStrip
+      location={viewing}
+      onWatch={
+        onWatchLocation && viewing.tableId
+          ? () => onWatchLocation(viewing.tableId as string)
+          : undefined
+      }
+    />
+  ) : null;
   const seenNow = useSharedMinuteTick(
     showsLastSeen && lastSeenIsWithinADay(member.last_login ?? '')
   );
@@ -2447,7 +2482,12 @@ export const MemberRow = memo(function MemberRow({
               </span>
             )}
             {showsLastSeen && member.last_login && (
-              <MemberSeen label={memberLastSeenLabel(member.last_login, seenNow)} where={where} />
+              <MemberSeen
+                label={memberLastSeenLabel(member.last_login, seenNow)}
+                where={where}
+                name={member.alias}
+                onTrail={trail}
+              />
             )}
           </span>
           <span className="member-subline">
@@ -2473,15 +2513,15 @@ export const MemberRow = memo(function MemberRow({
               ) : (
                 <span className="member-seated">At A Table</span>
               )
-            ) : viewing ? (
-              <PlayerLocationStrip
-                location={viewing}
-                onWatch={
-                  onWatchLocation && viewing.tableId
-                    ? () => onWatchLocation(viewing.tableId as string)
-                    : undefined
-                }
-              />
+            ) : locationStrip && trail ? (
+              /* The strip with its Trail key beside it: siblings, because a
+                 watcher's strip is itself a button. */
+              <span className="member-where">
+                {locationStrip}
+                <PlayerTrailKey name={member.alias} onOpen={trail} />
+              </span>
+            ) : locationStrip ? (
+              locationStrip
             ) : unreported ? (
               <PlayerLocationStrip />
             ) : null}
@@ -2605,10 +2645,21 @@ export const MemberRow = memo(function MemberRow({
  * "Seen 5 Mins Ago", and an offline member's last page after a middle dot.
  * The two parts wrap as whole units and a wrapped line never opens on the dot.
  */
-function MemberSeen({ label, where }: { label: string; where?: MemberLocation }) {
+function MemberSeen({
+  label,
+  where,
+  name,
+  onTrail,
+}: {
+  label: string;
+  where?: MemberLocation;
+  name: string;
+  /** Opens the member's Activity Trail, from a Seen line that names a last page. */
+  onTrail?: () => void;
+}) {
   const parts = seenParts(label, where);
   if (parts.length < 2) return <span className="member-seen">{label}</span>;
-  return (
+  const seen = (
     <span
       className="member-seen member-seen--located"
       aria-label={seenWithLastLocation(label, where)}
@@ -2618,6 +2669,13 @@ function MemberSeen({ label, where }: { label: string; where?: MemberLocation })
           <span key={part}>{part}</span>
         ))}
       </span>
+    </span>
+  );
+  if (!onTrail) return seen;
+  return (
+    <span className="member-seen-row">
+      {seen}
+      <PlayerTrailKey name={name} onOpen={onTrail} inline />
     </span>
   );
 }

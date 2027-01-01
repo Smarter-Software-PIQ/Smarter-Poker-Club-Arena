@@ -830,6 +830,38 @@ export const rpcFixtures: Record<string, unknown> = {
     ),
     show_locations: true,
   },
+  /* Activity Trail (ca_member_location_trail): where one member has been in
+     the last 24 hours, newest first; `seconds` is null on the newest row.
+     m-6 left before any page was kept, so their dialog shows the empty state. */
+  ca_member_location_trail: (args: unknown) => {
+    const { p_user_id } = (args ?? {}) as { p_user_id?: string };
+    if (p_user_id === 'm-6') return { show_locations: true, rows: [] };
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    return {
+      show_locations: true,
+      rows: (
+        [
+          // area, page, detail, table, table name, minutes ago, seconds stayed
+          ['World Hub', 'Trivia', '1v1 Match', null, null, 1, null],
+          ['Club Arena', 'Lobby', null, null, null, 6, 300],
+          ['Club Arena', 'Watching A Table', null, 't-2', 'PLO Madness', 19, 780],
+          ['Club Arena', 'Cashier', null, null, null, 21, 95],
+          ['Club Arena', 'Tournament Lobby', 'Nightly 35K', null, null, 64, 2580],
+          ['Club Arena', 'Player Stats', null, null, null, 69, 40],
+          ['World Hub', 'Video Library', null, null, null, 171, 6120],
+          ['Club Arena', 'Promotions', null, null, null, 1310, 410],
+        ] as const
+      ).map(([area, page, detail, table_id, table_name, ago, seconds]) => ({
+        area,
+        page,
+        detail,
+        table_id,
+        table_name,
+        at: minutesAgo(ago),
+        seconds,
+      })),
+    };
+  },
   /* The field of the one tournament seat above (Avg Stack, Players Left). */
   fn_tournament_hud_summary: (args: unknown) =>
     (args as { p_tournament_id?: string } | undefined)?.p_tournament_id === 'ev-1'
