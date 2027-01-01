@@ -100,6 +100,7 @@ import {
   collectActiveWorkflowRuns,
   groupByWorkflow,
   issueCarriesWorkflowAlarm,
+  listenerRunLines,
   MAIN_HEALTH_JOB_NAME,
   MAIN_HEALTH_READER_LABEL,
   onlyFailingJobIs,
@@ -178,11 +179,15 @@ const jobsOf = async (run) =>
 let runs = [];
 let activeWorkflows = [];
 let notApplicable = [];
+let setAside = [];
+let unattributed = [];
 try {
   const inventory = await collectActiveWorkflowRuns(api, REPO, BRANCH);
   runs = inventory.runs;
   activeWorkflows = inventory.workflows;
   notApplicable = inventory.notApplicable;
+  setAside = inventory.setAside;
+  unattributed = inventory.unattributed;
 } catch (err) {
   // NOT fail-open. It does not page (the workflow treats 3 as a warning), and
   // it does not close a standing alarm either, which exit 0 used to do.
@@ -303,6 +308,7 @@ console.log(
     `${activeWorkflows.length} active workflows; ${notApplicable.length} had no completed ` +
     `${BRANCH} run and were not applicable.`
 );
+for (const line of listenerRunLines({ setAside, unattributed, branch: BRANCH })) console.log(line);
 
 /**
  * Workflows that keep starting on main and never answer. One whose jobs another run
