@@ -14,7 +14,7 @@
 -- ORDER. Needs 20270101034500 and refuses without it. No row is written by this file.
 -- OWNER. The World Hub created this function in May 2026. Every change since 20260908031918 is Club Arena's.
 -- @replaces-md5: public.send_stream_gift(uuid,integer,text,text)=25475bbc6f79c3ddca5bb44a90b58d59
--- @live-proof: md5(pg_get_functiondef('public.send_stream_gift(uuid,integer,text,text)'::regprocedure)) = 'd7b0e0c48303394d283c752a3e73aaa3'
+-- @live-proof: md5(pg_get_functiondef('public.send_stream_gift(uuid,integer,text,text)'::regprocedure)) = '3dfd6d35956b9fa09f3036d9c9c69309'
 -- @live-proof: NOT has_function_privilege('anon','public.send_stream_gift(uuid,integer,text,text)','EXECUTE') AND has_function_privilege('authenticated','public.send_stream_gift(uuid,integer,text,text)','EXECUTE') AND has_function_privilege('service_role','public.send_stream_gift(uuid,integer,text,text)','EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -79,7 +79,9 @@ BEGIN
   -- the same moment could deadlock. Locking the lower uuid first is deterministic.
   -- EVERY QUESTION COMES AFTER THIS (2027-01-01). Two gifts at once each read the same giftable balance
   -- before either had paid, and both were sent: the second one was paid in purchased Diamonds.
+  -- @lifecycle-exclusive-lock: one of the two wallets this gift reads and writes, as strong as it was before; held for this gift only
   PERFORM 1 FROM profiles WHERE id = LEAST(v_sender, v_recipient) FOR UPDATE;
+  -- @lifecycle-exclusive-lock: one of the two wallets this gift reads and writes, as strong as it was before; held for this gift only
   PERFORM 1 FROM profiles WHERE id = GREATEST(v_sender, v_recipient) FOR UPDATE;
 
   -- ── Idempotency guard ────────────────────────────────────────────────────
@@ -188,7 +190,7 @@ GRANT EXECUTE ON FUNCTION public.send_stream_gift(uuid,integer,text,text) TO aut
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('public.send_stream_gift(uuid,integer,text,text)'::regprocedure))
-     IS DISTINCT FROM 'd7b0e0c48303394d283c752a3e73aaa3' THEN
+     IS DISTINCT FROM '3dfd6d35956b9fa09f3036d9c9c69309' THEN
     RAISE EXCEPTION 'STREAM_GIFT_POSTIMAGE_MISMATCH';
   END IF;
 END

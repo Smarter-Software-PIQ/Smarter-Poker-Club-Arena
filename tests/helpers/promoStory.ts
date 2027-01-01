@@ -143,18 +143,19 @@ export class PromoStory {
     const other = [
       `(${PG_BIN}/psql -X -qAt -v ON_ERROR_STOP=1 -h ${this.socket}`,
       `-p ${SCRATCH_POSTGRES_PORT} -U postgres -d postgres -c "set deadlock_timeout = '20s'; ${second}"`,
-      `&& echo done) > ${said} 2>&1 &`,
+      `&& echo done; echo '[ended]') > ${said} 2>&1 &`,
     ].join(' ');
     writeFileSync(said, '');
     const refused = this.refusal(
       `set deadlock_timeout = '200ms'; begin;\n${first}\n\\! ${other}\nselect pg_sleep(0.5);\n${rest}\ncommit;`
     );
-    // The second session ends as soon as the first lets go.
-    for (let tries = 0; tries < 200; tries++) {
-      if (readFileSync(said, 'utf8').trim()) break;
+    // The second session ends as soon as the first lets go. Its words are read once it has ended: a
+    // part of them was read as the whole on a busy machine (2027-01-01).
+    const words = () => readFileSync(said, 'utf8').trimEnd();
+    for (let tries = 0; tries < 600 && !words().endsWith('[ended]'); tries++)
       this.play('select pg_sleep(0.05)');
-    }
-    return { first: refused ?? 'done', second: readFileSync(said, 'utf8').trim() };
+    if (!words().endsWith('[ended]')) throw new Error(`the second session never ended: ${words()}`);
+    return { first: refused ?? 'done', second: words().slice(0, -'[ended]'.length).trim() };
   }
 
   /** The database's own refusal, or null when it allowed the statement. */
