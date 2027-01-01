@@ -26,7 +26,7 @@ CREATE FUNCTION public.fn_ca_diamond_health() RETURNS TABLE (area text, status t
   UNION ALL
   SELECT 'trial balance', CASE WHEN count(*) FILTER (WHERE x.difference <> 0) > 0 THEN 'critical' ELSE 'ok' END, ''
     FROM public.fn_ca_diamond_trial_balance(least(now() - interval '75 minutes', COALESCE((SELECT max(s.taken_at) FROM public.ca_diamond_snapshots s), now() - interval '75 minutes'))) x $$;
-CREATE TABLE public.rake_finds (kind text, hand_id uuid, rake numeric, allowed numeric);
+CREATE TABLE public.rake_finds (kind text, hand_id uuid, rake numeric(18,2), allowed numeric(18,2));
 CREATE FUNCTION public.fn_rake_law_violations(interval) RETURNS TABLE (kind text, hand_id uuid, rake numeric, allowed numeric) LANGUAGE sql STABLE AS $$ SELECT r.kind, r.hand_id, r.rake, r.allowed FROM public.rake_finds r $$;
 CREATE FUNCTION public.fn_ca_weekly_payout_check(integer) RETURNS TABLE (scope_id uuid, club_id uuid, payee uuid, problem text, owed numeric, found numeric) LANGUAGE sql STABLE AS $$
   SELECT (f.found ->> 'scope_id')::uuid, (f.found ->> 'club_id')::uuid, (f.found ->> 'payee')::uuid, f.found ->> 'problem', (f.found ->> 'owed')::numeric, (f.found ->> 'found')::numeric FROM public.sweep_finds f WHERE f.check_name = 'fn_ca_weekly_payout_check' $$;
