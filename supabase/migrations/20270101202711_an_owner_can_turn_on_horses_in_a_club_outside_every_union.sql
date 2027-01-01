@@ -2348,6 +2348,16 @@ REVOKE ALL ON FUNCTION public.fn_horse_fund_from_treasury_before_maintenance_gat
 REVOKE ALL ON FUNCTION public.fn_seed_horses_to_floor(uuid, numeric) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_club_members_bot_follows_horse() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_bot_flag_disagreement() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_close_played_club(uuid, text, text) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.fn_ca_reject_automated_user_club_row() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_ca_horse_split_return_late_credit() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_enforce_club_enters_union_empty() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_require_explicit_club_membership_source() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_capture_club_messenger_admission() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_ca_refuse_restricted_transfer() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_note_human_seat_seen() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_ca_horse_roster_seat_guard() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.trg_fn_close_session_when_seat_vacated() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_club_horses_state(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_club_horses_set(uuid, boolean, integer, numeric) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_club_horses_arrive(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
@@ -2358,6 +2368,228 @@ GRANT EXECUTE ON FUNCTION public.fn_club_horses_set(uuid, boolean, integer, nume
 GRANT EXECUTE ON FUNCTION public.fn_club_horses_arrive(uuid[]) TO service_role;
 
 -- THE FIRST STAGE: the club certificate's own clubs, and nobody else.
-INSERT INTO smarter_private.club_horse_stage (stage, moved_by) VALUES ('certification', '20270101163949: the first stage');
+INSERT INTO smarter_private.club_horse_stage (stage, moved_by) VALUES ('certification', '20270101202711: the first stage');
+
+-- EVERY NEW OR CHANGED FUNCTION RUNS ONCE BEFORE THIS COMMITS, by itself, for a club and a Horse that do not exist, and is
+-- undone: nobody's row is read for change and no chip moves. A whole visit, with chips, is run on production's own schema
+-- before the merge (scripts/dev/rehearsals) and on real bodies in tests/unit/anOwnerBorrowsHorses.pg.test.ts.
+
+-- @probe-for: smarter_private.club_horse_may_borrow
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_settings (club_id, enabled, max_horses, max_chips, enabled_at) VALUES (c, true, 3, 500, now());
+  IF smarter_private.club_horse_may_borrow(c, 200) THEN RAISE EXCEPTION 'a club that is not open may not borrow'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horse_lend
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_settings (club_id, enabled, max_horses, max_chips, enabled_at) VALUES (c, true, 3, 500, now());
+  BEGIN
+    PERFORM smarter_private.club_horse_lend(c, h, gen_random_uuid(), 200);
+    RAISE EXCEPTION 'not refused';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'CLUB_HORSE_LIMIT%' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horse_borrowed
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  PERFORM smarter_private.club_horse_borrowed(c, h, 50);
+  IF (SELECT lent FROM smarter_private.club_horse_visits WHERE club_id = c) IS DISTINCT FROM 250 THEN RAISE EXCEPTION 'a rebuy was not counted'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horse_bank
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  IF smarter_private.club_horse_bank(c, h) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'chips came from nowhere'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horse_goes_home
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  PERFORM smarter_private.club_horse_goes_home(c, h, NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horses_end_memberships
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  PERFORM smarter_private.club_horses_end_memberships(c);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horses_send_home
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  IF smarter_private.club_horses_send_home(c, NULL, 1000) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'a chair was found for nobody'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horses_follow_people
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  PERFORM smarter_private.club_horses_follow_people(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horses_stop
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_settings (club_id, enabled, max_horses, max_chips, enabled_at) VALUES (c, true, 3, 500, now());
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  IF smarter_private.club_horses_stop(c, 'owner') IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'a Horse still out was not counted'; END IF;
+  IF (SELECT enabled FROM smarter_private.club_horse_settings WHERE club_id = c) THEN RAISE EXCEPTION 'off did not turn it off'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_horse_seat_check
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  PERFORM smarter_private.club_horse_seat_check(gen_random_uuid(), h, false);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_horses_state
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  IF public.fn_club_horses_state(c) ->> 'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'a stranger could read it'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_horses_set
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true); PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  IF public.fn_club_horses_set(c, true, 3, 500) ->> 'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'a stranger could turn it on'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_horses_arrive
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true); PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  IF jsonb_array_length(public.fn_club_horses_arrive('{}'::uuid[]) -> 'seated') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'a Horse came to nobody'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.club_bank_emptying_reason
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  IF smarter_private.club_bank_emptying_reason(c) IS NULL OR smarter_private.club_bank_emptying_reason(h) IS NULL THEN RAISE EXCEPTION 'a bank could be emptied'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_horse_split_return_now
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  IF public.fn_ca_horse_split_return_now(c, h) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'chips came from nowhere'; END IF;
+  INSERT INTO smarter_private.club_horse_visits (club_id, horse_id, table_id, lent) VALUES (c, h, gen_random_uuid(), 200);
+  IF public.fn_ca_horse_split_return_now(c, h) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'chips came from nowhere'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_horse_fund_from_treasury_before_maintenance_gate
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  IF public.fn_horse_fund_from_treasury_before_maintenance_gate(gen_random_uuid(), h, 200, NULL) ->> 'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'a table that does not exist was paid'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_seed_horses_to_floor
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO smarter_private.club_horse_settings (club_id, enabled, max_horses, max_chips, enabled_at) VALUES (c, true, 3, 500, now());
+  BEGIN
+    PERFORM public.fn_seed_horses_to_floor(c, 200);
+    RAISE EXCEPTION 'not refused';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'CLUB_HORSE_OWN_DOOR%' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_close_played_club
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true); PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  IF public.fn_close_played_club(c, 'Nobody', NULL) ->> 'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'a stranger could close a club'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.played_club_close_reason
+DO $probe$
+DECLARE c uuid := gen_random_uuid(); h uuid := gen_random_uuid();
+BEGIN
+  IF smarter_private.played_club_close_reason(c) IS NULL THEN RAISE EXCEPTION 'a club that is not there could close'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

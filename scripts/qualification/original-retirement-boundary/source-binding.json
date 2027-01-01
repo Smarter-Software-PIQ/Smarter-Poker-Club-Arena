@@ -648,7 +648,7 @@
     "executionPerformed": false
   },
   "horseFundingNeighbours": {
-    "reason": "Reviewed exact diff: two lines in the bootstrap add the empty tables and stand-in answers of horse_funding_neighbours.py to the fixture, because 20270101163949 writes production's whole Horse funding body into a migration and that body also reads a Horse on loan, an add-on in flight and a Lightning hand. No case, assertion or resolver rule changed.",
+    "reason": "Reviewed exact diff: two lines in the bootstrap add the empty tables and stand-in answers of horse_funding_neighbours.py to the fixture, because 20270101202711 writes production's whole Horse funding body into a migration and that body also reads a Horse on loan, an add-on in flight and a Lightning hand. No case, assertion or resolver rule changed.",
     "changes": [
       {
         "path": "scripts/ci/probes/chip-journal-atomicity/test_atomicity.py",

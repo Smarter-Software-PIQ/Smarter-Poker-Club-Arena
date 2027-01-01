@@ -20,7 +20,7 @@ const ROOT = resolve(__dirname, '../..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 const fixture = (name: string) => read(`tests/fixtures/club-horses-db/${name}.sql`);
 const MIGRATION = read(
-  'supabase/migrations/20270101163949_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql'
+  'supabase/migrations/20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql'
 );
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

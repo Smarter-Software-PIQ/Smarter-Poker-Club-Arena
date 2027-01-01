@@ -46,3 +46,4 @@ ALTER TABLE public.chip_ledger ADD CONSTRAINT chip_ledger_category_check CHECK (
   'club_bank_claim', 'promo', 'adjustment', 'addon', 'refund', 'burn', 'rakeback', 'player_funding', 'settlement'));
 ALTER TABLE public.chip_ledger ADD CONSTRAINT chip_ledger_from_type_check CHECK (from_type IN ('player_wallet', 'club_treasury', 'table_stack',
   'promo_wallet', 'club_wallet', 'insurance_bank', 'settlement_suspense', 'chip_retirement'));
+CREATE FUNCTION public.fn_club_settlement_frozen(uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';

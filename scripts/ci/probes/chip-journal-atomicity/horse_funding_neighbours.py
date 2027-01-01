@@ -1,6 +1,6 @@
 """What the current Horse funding body reads beside the money it moves.
 
-20270101163949 writes that body out whole for the first time since
+20270101202711 writes that body out whole for the first time since
 20261129045324, so these journals now meet everything production's own body
 asks for: a Horse on loan to a club outside a union, an add-on still in flight, a
 Lightning top up, and a Lightning hand holding the chair. Every answer here is
@@ -9,7 +9,7 @@ Lightning top up, and a Lightning hand holding the chair. Every answer here is
 
 
 def horse_funding_neighbours(root):
- shipped=next((root/"supabase/migrations").glob("20270101163949_*.sql")).read_text()
+ shipped=next((root/"supabase/migrations").glob("20270101202711_*.sql")).read_text()
  tables=[]
  for name in ("club_horse_visits",):
   start=shipped.index(f"CREATE TABLE smarter_private.{name} (")
