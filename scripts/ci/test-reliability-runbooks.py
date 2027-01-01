@@ -47,6 +47,7 @@ MIGRATION = ROOT / 'supabase/migrations/20261119234324_the_controller_runs_recov
 JOB_ROUTES = ROOT / 'supabase/migrations/20261202180430_reliability_route_login_bridge_probe.sql'
 HAND_DELAY = ROOT / 'supabase/migrations/20261212215714_hand_delays_are_table_liveness_incidents.sql'
 MONEY_POLICY = ROOT / 'supabase/migrations/20261210073140_the_owner_hears_only_money.sql'
+HELD_POLICY = ROOT / 'supabase/migrations/20270101191500_a_report_never_repeats_what_the_door_held.sql'
 FOLLOW_UPS = [
     ROOT / 'supabase/migrations/20261120011743_a_cron_proof_needs_a_migration_that_redefines_the_function.sql',
     ROOT / 'supabase/migrations/20261122145848_cutover_readiness_classification_resolution_and_cron_recover.sql',
@@ -524,6 +525,15 @@ END $stub$;""")
         assert classify('financial-alerts-backfill', name) == 'money_integrity'
         policy = MONEY_POLICY.read_text().split('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(', 1)[1]
         sql('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(' + policy.split('$function$;', 1)[0] + '$function$;')
+        # 20270101191500: what the door of a money finding held is not heard. Its body
+        # replaces the one above, over the tables it reads.
+        sql('''CREATE TABLE IF NOT EXISTS public.ca_drift_incidents (id uuid, source text, last_seen_at timestamptz);
+            ALTER TABLE public.ca_drift_incidents ADD COLUMN IF NOT EXISTS source text, ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+            CREATE TABLE IF NOT EXISTS public.financial_alerts (id uuid, context jsonb);
+            ALTER TABLE public.financial_alerts ADD COLUMN IF NOT EXISTS context jsonb;
+            CREATE TABLE IF NOT EXISTS smarter_private.ca_money_second_readings (incident_id uuid, verdict text);''')
+        held = HELD_POLICY.read_text()
+        sql(held[held.index('CREATE OR REPLACE FUNCTION smarter_private.ca_money_finding_is_held('):held.index('CREATE OR REPLACE FUNCTION public.fn_ca_daily_attestation(')])
         # A pre-existing narrower job match cannot prevent the global rule.
         sql(r"INSERT INTO smarter_private.reliability_alert_classes "
             "(priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, "

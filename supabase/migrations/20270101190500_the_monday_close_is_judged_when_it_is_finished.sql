@@ -247,6 +247,7 @@ BEGIN
   RETURN jsonb_build_object('part',p_part,'all_match',v_match,'previous_all_match',prev.all_match,
     'findings',jsonb_array_length(COALESCE(p_result->'findings','[]'::jsonb)));
 END $function$;
+REVOKE ALL ON FUNCTION smarter_private.weekly_close_record(uuid, timestamptz, text, jsonb, boolean) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_weekly_close_check_ran(p_now timestamptz DEFAULT now())
  RETURNS jsonb
@@ -303,6 +304,8 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('ok', v_silent = 0, 'due', true, 'period_end', e, 'silent', v_silent);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_weekly_close_check_ran(timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_weekly_close_check_ran(timestamptz) TO service_role;
 
 SELECT pg_temp.ca_weekly_close_subst('smarter_private.weekly_close_check_payouts(uuid,timestamptz)'::regprocedure,
   ARRAY[$o0$  -- Union settlement rounds 1..3 finish before every member club's standalone

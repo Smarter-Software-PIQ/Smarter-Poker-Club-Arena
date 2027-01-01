@@ -98,6 +98,7 @@ AS $function$
       FROM smarter_private.reliability_incidents i
      WHERE i.id = p_incident_id), false)
 $function$;
+REVOKE ALL ON FUNCTION smarter_private.reliability_owner_hears(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_daily_attestation()
  RETURNS jsonb
@@ -143,6 +144,8 @@ BEGIN
     'write_failures_24h', v_failures, 'chain_checked', COALESCE(v_chain.checked,0),
     'chain_breaks', COALESCE(v_chain.breaks,0), 'ledger_rows_24h', v_rows);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_daily_attestation() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_daily_attestation() TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_weekly_accounting_owner_summary_tick()
  RETURNS jsonb
@@ -163,6 +166,8 @@ BEGIN
    WHERE EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.union_id = u.id);
   RETURN jsonb_build_object('ok', true, 'period_end', v_period_end, 'sent', 0, 'unions', v_read);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_weekly_accounting_owner_summary_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_weekly_accounting_owner_summary_tick() TO service_role;
 
 -- @probe-for: smarter_private.ca_money_finding_is_held
 -- @probe-for: smarter_private.reliability_owner_hears
