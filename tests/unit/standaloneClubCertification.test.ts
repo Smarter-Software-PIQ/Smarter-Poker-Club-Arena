@@ -698,9 +698,11 @@ describe('Diamond Spins and a promo are counted back', () => {
     const notes: Array<[string, boolean]> = [];
     await clearPrizes({
       svc: async (path: string) =>
-        path.startsWith('wheel_card_awards')
-          ? [{ id: 'card' }]
-          : [{ id: 'award', game: 'plinko', base_diamonds: 4 }],
+        path.startsWith('club_members')
+          ? [{ membership_lifecycle_status: 'active' }]
+          : path.startsWith('wheel_card_awards')
+            ? [{ id: 'card' }]
+            : [{ id: 'award', game: 'plinko', base_diamonds: 4 }],
       rpc: async (_token: string, door: string, args: Record<string, unknown>) => {
         calls.push(door);
         if (door === 'fn_diamond_game_commit') return { body: { commit_id: 'ticket' } };
@@ -722,6 +724,24 @@ describe('Diamond Spins and a promo are counted back', () => {
     ]);
     expect(notes.map(([, ok]) => ok)).toEqual([true, true]);
   });
+
+  // The first live run (2026-12-31) emptied the club before anybody had joined
+  // it, and every door refused a player who was not a member.
+  it.each([[[]], [[{ membership_lifecycle_status: 'departed' }]]])(
+    'asks nothing of a player who is not in the club (%j)',
+    async (rows) => {
+      const refuse = () => {
+        throw Error('a door was asked about somebody outside the club');
+      };
+      await clearPrizes({
+        svc: async (path: string) => (path.startsWith('club_members') ? rows : refuse()),
+        rpc: async () => refuse(),
+        clubId: 'club',
+        players: [{ userId: 'a', token: 't' }],
+        note: refuse,
+      });
+    }
+  );
 });
 
 describe('a standalone club opens everything Midway runs', () => {

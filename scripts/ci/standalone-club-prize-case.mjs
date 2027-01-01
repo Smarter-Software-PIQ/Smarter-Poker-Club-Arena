@@ -79,6 +79,10 @@ export async function clearPrizes({ svc, rpc, clubId, players, note }) {
   };
   for (const { userId, token } of players) {
     const mine = `club_id=eq.${clubId}&user_id=eq.${userId}`;
+    // A player who is not in the club yet holds nothing in it: the first run
+    // empties the club before anybody has joined.
+    const [member] = await read(`club_members?${mine}&select=membership_lifecycle_status`);
+    if (member?.membership_lifecycle_status !== 'active') continue;
     for (const card of await read(`wheel_card_awards?${mine}&status=eq.pending&select=id`)) {
       const { body } = await rpc(token, 'fn_wheel_diamond_cards_pick', {
         p_award_id: card.id,
