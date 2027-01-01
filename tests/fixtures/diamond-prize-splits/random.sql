@@ -2,6 +2,9 @@
 -- lab.step raises at the first step where a figure differs.
 \set VERBOSITY terse
 set client_min_messages=error;
+-- A host short of Diamonds for a picked card: the house wallet pays next. It is empty here, so the platform issues them.
+create table if not exists ca_diamond_house(id smallint primary key,balance numeric(20,0) not null,updated_at timestamptz not null default now());
+create or replace function fn_ca_diamond_house_available() returns bigint language sql stable as $$select 0::bigint$$;
 create table if not exists lab.model(u uuid, pack uuid, seq bigserial, left_ bigint, frozen boolean default false, primary key(pack));
 create table if not exists lab.entry(ref text primary key,u uuid,amount bigint,used jsonb,back bigint default 0,backp bigint default 0,owed jsonb);
 create table if not exists lab.mcover(id bigserial primary key,u uuid,pack uuid,kind text,by_pack uuid,amt bigint);
@@ -98,6 +101,10 @@ begin
  else what:='spin';
   n:=2*(1+(random()*least((d-2)/2,1200))::int); if n>d then n:=n-2; end if; if n<2 then return; end if;
   o:=lab.mtake(w,n); pur:=lab.msum(o); rew:=n-pur; c0:=lab.chips(w); p0:=lab.promo(w);
+  -- The entry leaves the wallet before anything is won, so Diamonds in dispute that paid for it are gone by then
+  -- and do not come back with the prize. Without this the model was wrong about one spin in some thousands.
+  for s in select m.pack,m.left_ from lab.model m where m.u=w and m.frozen and m.left_>0 order by m.seq loop
+   den:=least(s.left_,greatest((select coalesce(sum(left_),0) from lab.model where u=w)-(d-n),0)); update lab.model set left_=left_-den where pack=s.pack; end loop;
   j:=lab.spin(w,n); if j->>'ok'<>'true' then raise exception 'spin refused %',j->>'error'; end if;
   if (j->>'purchased_diamonds_used')::bigint<>pur then raise exception 'spin used % purchased, model %',j->>'purchased_diamonds_used',pur; end if;
   perform lab.t('spin '||case when pur=0 then 'reward' when rew=0 then 'purchased' else 'mixed' end);

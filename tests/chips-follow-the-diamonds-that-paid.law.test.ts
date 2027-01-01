@@ -25,6 +25,7 @@ const fixture = (name: string) =>
 let s: PromoStory;
 let before: Map<string, string>;
 let after: Map<string, string>;
+let settledBefore: string[];
 
 /** Each case's own line, by its name. */
 const play = () =>
@@ -36,10 +37,36 @@ const play = () =>
       .map((line) => [line.slice(5).split(':')[0], line] as const)
   );
 
+/**
+ * A pack of 500 is spent and then refunded by card, so the player owes 500. A pack of 800 is bought
+ * through production's own card settlement and pays that debt. Then 100 reward Diamonds arrive.
+ */
+const settle = () =>
+  s
+    .play(
+      `begin; select lab.buy(lab.u(5), 500, '00000000-0000-4000-8000-0000000000aa') is null;
+       select lab.stake(lab.u(5), 500, 'pvp_stake', 'law-settle'); select lab.cardback('00000000-0000-4000-8000-0000000000aa');
+       insert into diamond_purchases(id, user_id, package_name, diamonds_amount, bonus_diamonds, price_usd, status)
+         values ('00000000-0000-4000-8000-0000000000ab', lab.u(5), 'lab', 800, 0, 8, 'pending');
+       select lab.act(null);
+       select 'seen ' || (settle_diamond_card_purchase_atomic('00000000-0000-4000-8000-0000000000ab', 'cs_live_law', 'pi_law') ->> 'success');
+       select format('seen %s in the wallet, %s in packs', lab.dia(lab.u(5)), lab.lots(lab.u(5)));
+       select fn_ca_mint('diamonds', 'player', lab.u(5), 100, 'A reward given to the player', 'law-settle-mint', 'promotional') is null;
+       select format('seen %s in the wallet, %s in packs', lab.dia(lab.u(5)), lab.lots(lab.u(5))); rollback;`
+    )
+    .split('\n')
+    .filter((line) => line.startsWith('seen '))
+    .map((line) => line.slice(5));
+
 beforeAll(() => {
   s = PromoStory.empty();
   for (const file of ['production-2026-12-31.sql', 'world.sql', 'play.sql']) s.play(fixture(file));
+  // The price of a pack and the alert of a paid checkout are not what is played here.
+  s.play(`create schema if not exists smarter_private;
+    create function smarter_private.diamond_pack_decide(uuid, boolean) returns jsonb language sql as $$select '{"bonus": 0}'::jsonb$$;
+    create function smarter_private.resolve_paid_stripe_checkout_alert(text) returns void language sql as 'select';`);
   before = play();
+  settledBefore = settle();
   s.migrate(MIGRATION);
   // What later migrations make of these functions is played too, so none can take the ruling out.
   carryForward(s, MIGRATION);
@@ -147,6 +174,21 @@ describe('a chip prize is split by the Diamonds that paid', () => {
   });
 });
 
+describe('a card purchase that pays an older debt', () => {
+  it('counts only what reached the wallet, so the next reward Diamonds are rewards', () => {
+    expect(settledBefore).toEqual([
+      'true',
+      '300 in the wallet, 800 in packs',
+      '400 in the wallet, 800 in packs',
+    ]);
+    expect(settle()).toEqual([
+      'true',
+      '300 in the wallet, 300 in packs',
+      '400 in the wallet, 300 in packs',
+    ]);
+  });
+});
+
 describe('the record of a prize is exactly what it owes', () => {
   const leak = (change: string) =>
     Number(
@@ -235,7 +277,17 @@ describe('random play', () => {
     s.play(fixture('random.sql') + `select setseed(0.31);`);
     const spins = () =>
       Number(s.play(`select coalesce((select n from lab.tally where k = 'spin'), 0);`));
-    for (let batch = 0; spins() < target; batch += 1) {
+    const told = `from wheel_bonus_awards a where fn_diamond_award_split(a.id) is not null`;
+    const banked = `from ca_promo_play_through_grants g join chip_ledger l on g.source_ref = 'chip_ledger:' || l.id
+      where l.idempotency_key ~ '^plinko-drop:.*:(bank|union|platform)$'`;
+    // Which prizes come up is not fixed, so it goes on until both kinds checked below were won.
+    const won = () =>
+      s.play(`select exists(select 1 ${told}) and exists(select 1 ${banked});`) === 't';
+    for (
+      let batch = 0;
+      batch < Math.max(40, target / 10) && (spins() < target || !won());
+      batch += 1
+    ) {
       const steps = Array.from({ length: 200 }, (_, i) => `select lab.safe(${batch * 200 + i});`);
       s.play(
         `set client_min_messages = error; select setseed(${(batch % 97) / 100});\n${steps.join('\n')}`
@@ -247,6 +299,20 @@ describe('random play', () => {
         .play(`select lab.act(null); select fn_ca_promo_untracked_leak_check() ->> 'leak_count';`)
         .split('\n')
         .at(-1)
+    ).toBe('0');
+    // What the page is told about each game is the split that was paid.
+    expect(Number(s.play(`select count(*) ${told};`))).toBeGreaterThan(0);
+    expect(
+      s.play(
+        `select count(*) ${told} and fn_wheel_bonus_public_award(a, true) -> 'prize_split' is distinct from fn_diamond_award_split(a.id);`
+      )
+    ).toBe('0');
+    // A Plinko drop paid by a bank is one of the grants of its game.
+    expect(Number(s.play(`select count(*) ${banked};`))).toBeGreaterThan(0);
+    expect(
+      s.play(
+        `select count(*) ${banked} and g.id not in (select x.id from fn_ca_promo_plinko_grants(split_part(l.idempotency_key, ':', 2)::uuid) x);`
+      )
     ).toBe('0');
   }, 3_600_000);
 });

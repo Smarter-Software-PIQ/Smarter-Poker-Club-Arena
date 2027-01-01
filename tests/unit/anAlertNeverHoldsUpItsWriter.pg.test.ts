@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { DRILL, HIS_CLUB, PAGE, migration, type OwnerAlertRoute } from '../helpers/ownerAlertRoute';
+import { carryForward, functionsOf } from '../helpers/carryForward';
 import { startAlertWriters } from '../helpers/alertWriters';
 
 /**
@@ -145,6 +146,16 @@ it('BEFORE: a financial alert waits for its cause group, and a page waits for th
 it('installs whole, sends nothing and keeps what was already handled handled', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
+  // What later migrations make of its functions is played too. Those the next alert migration writes
+  // again need its tables, and aSecondGameIsNeverHidden.pg.test.ts carries them on.
+  const next = functionsOf(
+    '_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql'
+  ).functions;
+  carryForward(
+    { play: (text) => db.one(text) },
+    '_an_alert_never_holds_up_the_write_that_raised_it.sql',
+    (name) => !next.includes(name)
+  );
   // What the bodies before it wrote down when they lost a deadlock.
   db.sql('TRUNCATE public.ca_incident_file_failures;');
   installed = true;

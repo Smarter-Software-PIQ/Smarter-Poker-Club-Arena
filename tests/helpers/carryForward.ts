@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { carriedPast } from './laterBodies';
-import type { PromoStory } from './promoStory';
 
 /**
  * A PROOF GOES ON TO THE BODY PRODUCTION RUNS (2027-01-01).
@@ -29,13 +28,23 @@ export function functionsOf(suffix: string): { version: string; functions: strin
   return { version: files[0].slice(0, 14), functions: [...new Set(names)] };
 }
 
-/** Plays what later migrations make of them. Returns the names of those that changed. */
+/** Anything that answers one value and runs statements on a scratch server. */
+export interface Scratch {
+  play(sql: string): string;
+}
+
+/**
+ * Plays what later migrations make of them. Returns the names of those that changed. `past` is the
+ * newest migration the proof has installed itself, when that is not the one that made the fix.
+ */
 export function carryForward(
-  db: PromoStory,
+  db: Scratch,
   suffix: string,
-  only: (name: string) => boolean = () => true
+  only: (name: string) => boolean = () => true,
+  past?: string
 ): string[] {
-  const { version, functions } = functionsOf(suffix);
+  const { functions } = functionsOf(suffix);
+  const { version } = functionsOf(past ?? suffix);
   const changed: string[] = [];
   for (const name of functions.filter(only)) {
     const where = `to_regnamespace('${name.split('.')[0]}') and proname = '${name.split('.')[1]}'`;
@@ -55,4 +64,37 @@ export function carryForward(
     changed.push(name);
   }
   return changed;
+}
+
+/**
+ * Plays what later migrations do to the triggers the file with this suffix creates: a drop, a new
+ * shape, or a switch on its table. A trigger taken off leaves every function as it was, so the
+ * function bodies alone cannot show it. Returns how many statements it played.
+ */
+export function carryTriggers(db: Scratch, suffix: string): number {
+  const { version } = functionsOf(suffix);
+  const code = (file: string) =>
+    readFileSync(resolve(DIR, file), 'utf8').replace(/^\s*--.*$/gm, '');
+  const files = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort(); // prettier-ignore
+  const made = [
+    ...code(files.find((f) => f.endsWith(suffix))!).matchAll(
+      /^\s*CREATE (?:OR REPLACE )?(?:CONSTRAINT )?TRIGGER (\w+)[^;]*? ON (?:public\.)?([\w.]+)/gm
+    ),
+  ].map((m) => ({ name: m[1], table: m[2].replace('.', '\\.') }));
+  if (made.length === 0) throw new Error(`${suffix} leaves no trigger`);
+  const touches = made.map(
+    ({ name, table }) =>
+      `(?:CREATE (?:OR REPLACE )?(?:CONSTRAINT )?|DROP |ALTER )TRIGGER (?:IF EXISTS )?${name}\\b[^;]*;` +
+      `|ALTER TABLE (?:IF EXISTS )?(?:ONLY )?(?:public\\.)?${table}\\s[^;]*\\bTRIGGER (?:${name}|ALL|USER)\\b[^;]*;`
+  );
+  const any = new RegExp(touches.join('|'), 'gi');
+  let played = 0;
+  for (const file of files) {
+    if (file.slice(0, 14) <= version) continue;
+    for (const [statement] of code(file).matchAll(any)) {
+      db.play(statement);
+      played += 1;
+    }
+  }
+  return played;
 }
