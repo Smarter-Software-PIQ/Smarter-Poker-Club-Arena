@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { GameServer } from '../GameServer.js';
@@ -59,6 +59,8 @@ describe('GET /metrics/stall-watch', () => {
   });
 
   it('names a tournament table with no dealer, and never one of an event that is over', () => {
+    const now = Date.UTC(2027, 0, 1, 18, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
     const { server } = engineWith([table(1, 31_000)]);
     const manager = (tableId: string, over: boolean) => ({
       getTableIds: () => [tableId],
@@ -70,16 +72,17 @@ describe('GET /metrics/stall-watch', () => {
         ['over', manager('done', true)],
       ]),
       stuckTournamentTableSince: new Map([
-        ['dead', Date.now() - 95_000],
-        ['done', Date.now() - 95_000],
-        ['just-now', Date.now() - 5_000],
+        ['dead', now - 95_000],
+        ['done', now - 95_000],
+        ['just-now', now - 5_000],
       ]),
     });
     const page = server.getStallWatchMetrics();
     expect(page).toContain('poker_fleet_tables_stalled 2');
     const named = samples(page, 'poker_table_ms_since_progress');
     expect(named).toHaveLength(2);
-    expect(named[0]).toMatch(/table_id="dead",paused="0"\} 9\d{4}$/);
+    expect(named[0]).toMatch(/table_id="dead",paused="0"\} 95000$/);
+    vi.restoreAllMocks();
   });
 
   it('names stalled tables worst first, capped, with the uncapped count beside them', () => {
