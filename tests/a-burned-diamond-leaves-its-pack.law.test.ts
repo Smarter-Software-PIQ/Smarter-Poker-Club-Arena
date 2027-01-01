@@ -42,9 +42,12 @@ let migrated: string[];
 beforeAll(() => {
   s = PromoStory.empty();
   for (const file of ['production-2026-12-31.sql', 'world.sql', 'play.sql']) s.play(fixture(file));
+  s.play(newestFunction('public.fn_ca_release_claim'));
   s.play(newestFunction('public.fn_ca_burn', '20270101073551'));
   s.migrate('_chips_follow_the_diamonds_that_paid_for_them.sql');
   before = told(350);
+  // Somebody holds a pack, so the migration's own proof burns one of theirs and undoes it.
+  s.play('begin; select lab.buy(lab.u(6), 300); commit;');
   s.migrate('_a_burned_diamond_leaves_its_pack.sql');
   migrated = told(350);
   s.play(newestFunction('public.fn_ca_burn'));
@@ -72,6 +75,12 @@ describe('a retired Diamond leaves its pack', () => {
 
   it('the migration takes them out of the pack once', () => {
     expect(migrated).toEqual(RIGHT);
+  });
+
+  it('the proof the migration runs moves nothing', () => {
+    const left = s.play(`select format('%s of %s, %s claims', lab.lots(lab.u(6)), lab.dia(lab.u(6)),
+      (select count(*) from ca_op_claims where op_id like 'probe-%'))`);
+    expect(left).toBe('300 of 300, 0 claims');
   });
 
   it('the newest burn still does', () => {

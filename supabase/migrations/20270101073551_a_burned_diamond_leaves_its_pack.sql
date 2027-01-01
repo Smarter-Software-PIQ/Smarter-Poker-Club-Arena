@@ -258,12 +258,13 @@ BEGIN
     FROM public.diamond_purchase_lots l JOIN public.profiles p ON p.id = l.user_id
    WHERE l.issued - l.consumed - l.refunded - l.arena_reserved > 0 AND p.diamonds >= 1
    LIMIT 1;
-  IF v_player IS NOT NULL THEN
-    v_result := public.fn_ca_burn('diamonds', 'player', v_player, 1,
-                  'Install proof, always undone', 'probe-20270101073551', 'admin');
-    IF v_result->'ok' IS DISTINCT FROM 'true'::jsonb THEN
+  v_result := public.fn_ca_burn('diamonds', 'player', COALESCE(v_player, gen_random_uuid()), 1,
+                'Install proof, always undone', 'probe-20270101073551', 'admin');
+  IF v_result->'ok' IS DISTINCT FROM 'true'::jsonb THEN
+    IF v_player IS NOT NULL OR v_result->>'reason' IS DISTINCT FROM 'player_not_found' THEN
       RAISE EXCEPTION 'BURN_PROBE_FAILED: %', v_result;
     END IF;
+  ELSE
     SELECT COALESCE(sum(GREATEST(l.issued - l.consumed - l.refunded - l.arena_reserved, 0)), 0) INTO v_counted
       FROM public.diamond_purchase_lots l WHERE l.user_id = v_player;
     IF v_counted > (v_result->>'balance_after')::numeric THEN
