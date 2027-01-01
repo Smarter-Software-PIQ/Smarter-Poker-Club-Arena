@@ -131,6 +131,11 @@ describe('a fresh club goes into a union', () => {
       '7.00 Chips Are In An Old Club Wallet That This Page Cannot Empty. Ask Support To Move Them First.',
     ],
     [
+      'insurance in an old wallet',
+      `insert into club_wallets(club_id, insurance_balance) values (${OWN}, 7);`,
+      '7.00 Chips Are In An Old Club Wallet That This Page Cannot Empty. Ask Support To Move Them First.',
+    ],
+    [
       'the accounting being closed',
       `update clubs set settlement_locked = true where id = ${OWN};`,
       "This Week's Accounting Is Being Closed. Try Again When It Is Done.",

@@ -119,8 +119,9 @@ const NEIGHBOURS = `
   create function fn_ca_require_second_factor() returns void language sql as 'select';
   create function fn_platform_frozen() returns boolean language sql as 'select false';
   create function fn_ca_lock_settlement_lane_for_club(uuid) returns void language sql as 'select';
-  create function smarter_private.played_club_close_reason(p_club uuid) returns text language sql as $$select 'Somebody Still Holds Chips Here.'
-    where exists (select 1 from club_members where club_id = p_club and chip_balance + held_chips <> 0)$$;`;
+  create function smarter_private.played_club_close_reason(p_club uuid) returns text language sql as $$select case
+    when not exists (select 1 from clubs where id = p_club) then 'This Club Is Already Closed.'
+    when exists (select 1 from club_members where club_id = p_club and chip_balance + held_chips <> 0) then 'Somebody Still Holds Chips Here.' end$$;`;
 
 /** Functions this change does not touch, as the newest migration gives them. */
 const FENCE = [

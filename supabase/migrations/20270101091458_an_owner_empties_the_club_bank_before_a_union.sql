@@ -17,11 +17,11 @@
 -- ORDER. After 20270101082219 and 20270101082220, and refuses without them.
 -- @standalone-clubs: this is a door only a club in no union has. It is how such a club enters one. A club in a union cannot use it, because its bank is funded by the union.
 -- One line is added to ca_money_rpc_registry. No balance is written by this file.
--- @replaces-md5: public.fn_club_union_join_blockers(uuid)=33848b0a03bc91746f880fbdc035aa2d
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = 'ac7e5ada382ab4277e59611311db23f5'
--- @live-proof: md5(pg_get_functiondef('smarter_private.club_bank_emptying_reason(uuid)'::regprocedure)) = 'e1348289bdbd51e1595a6f6fd9c7e0a9'
+-- @replaces-md5: public.fn_club_union_join_blockers(uuid)=70b3ab26af3a9617c39d3d25ad62b5a6
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = 'd3b9d54d022324532d4ea856425cdc36'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.club_bank_emptying_reason(uuid)'::regprocedure)) = '1eb71ce926578a105203c4c9ff5ff7f0'
 -- @live-proof: NOT has_function_privilege('authenticated','smarter_private.club_bank_emptying_reason(uuid)','EXECUTE') AND NOT has_table_privilege('authenticated','smarter_private.club_bank_emptying_receipts','SELECT,INSERT,UPDATE,DELETE') AND (SELECT relrowsecurity FROM pg_class WHERE oid='smarter_private.club_bank_emptying_receipts'::regclass)
--- @live-proof: md5(pg_get_functiondef('public.fn_club_bank_emptying_state(uuid)'::regprocedure)) = '05176666c1acff0d0f4dd02b49097e61'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_bank_emptying_state(uuid)'::regprocedure)) = 'dd4e01ced49213ee0c379d5925b30840'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text,numeric,uuid)'::regprocedure)) = '0f815cda2bd4745385853f68ad2c2f0d'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_bank_emptying_state(uuid)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_bank_emptying_state(uuid)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_club_empties_its_bank(uuid,text,numeric,uuid)','EXECUTE') AND has_function_privilege('authenticated','public.fn_club_empties_its_bank(uuid,text,numeric,uuid)','EXECUTE')
@@ -42,7 +42,7 @@ $order$;
 DO $before$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM '33848b0a03bc91746f880fbdc035aa2d' THEN
+     IS DISTINCT FROM '70b3ab26af3a9617c39d3d25ad62b5a6' THEN
     RAISE EXCEPTION 'CLUB_BANK_PREIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
 END
@@ -76,13 +76,16 @@ DECLARE
   v_prizes      numeric := 0;
   v_hands       int     := 0;
   v_addons      numeric := 0;
+  v_old_cover   numeric := 0;
   v_total       numeric := 0;
   v_steps       text[]  := '{}';
 BEGIN
   SELECT COALESCE(chip_treasury, 0), COALESCE(promo_balance, 0), COALESCE(insurance_balance, 0), COALESCE(chip_pool, 0)
     INTO v_treasury, v_club_promo, v_insurance, v_other
     FROM clubs WHERE id = p_club_id;
-  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(COALESCE(w.chip_balance, 0) + COALESCE(w.insurance_balance, 0)) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_other := COALESCE(v_other, 0) + COALESCE((SELECT SUM(w.chip_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_old_cover := COALESCE((SELECT SUM(w.insurance_balance) FROM club_wallets w WHERE w.club_id = p_club_id), 0);
+  v_insurance := COALESCE(v_insurance, 0) + v_old_cover;
 
   SELECT COALESCE(SUM(bal), 0), COUNT(*) FILTER (WHERE bal <> 0)
     INTO v_people, v_people_n
@@ -235,6 +238,7 @@ BEGIN
     'open_tickets',    v_tickets,
     'ticket_count',    v_tickets_n,
     'insurance_bank',  v_insurance,
+    'old_wallet_insurance', v_old_cover,
     'other_stores',    v_other,
     'prizes_owed',     v_prizes,
     'hands_settling',  v_hands,
@@ -273,8 +277,9 @@ BEGIN
   -- And everything a union join counts that is not the club's own.
   b := public.fn_club_union_join_blockers(p_club_id);
   v_others := (b->>'total')::numeric - (b->>'club_treasury')::numeric - (b->>'club_promo')::numeric
-            - (b->>'bbj_pool')::numeric - (b->>'spins_pool')::numeric - (b->>'insurance_bank')::numeric;
-  IF (b->>'hands_settling')::int > 0 OR v_others <> (b->>'other_stores')::numeric THEN
+            - (b->>'bbj_pool')::numeric - (b->>'spins_pool')::numeric - (b->>'insurance_bank')::numeric
+            + (b->>'old_wallet_insurance')::numeric;
+  IF (b->>'hands_settling')::int > 0 OR v_others <> (b->>'other_stores')::numeric + (b->>'old_wallet_insurance')::numeric THEN
     RETURN b->'steps'->>0;
   END IF;
   IF v_others <> 0 THEN
@@ -339,9 +344,10 @@ BEGIN
     'reason', smarter_private.club_bank_emptying_reason(c.id),
     'club_name', c.name,
     'bank', b->'club_treasury', 'spins', b->'spins_pool', 'jackpot', b->'bbj_pool',
-    'promo', b->'club_promo', 'insurance', b->'insurance_bank',
+    'promo', b->'club_promo',
+    'insurance', (b->>'insurance_bank')::numeric - (b->>'old_wallet_insurance')::numeric,
     'total', (b->>'club_treasury')::numeric + (b->>'spins_pool')::numeric + (b->>'bbj_pool')::numeric
-           + (b->>'club_promo')::numeric + (b->>'insurance_bank')::numeric);
+           + (b->>'club_promo')::numeric + (b->>'insurance_bank')::numeric - (b->>'old_wallet_insurance')::numeric);
 END;
 $function$;
 
@@ -559,15 +565,15 @@ GRANT EXECUTE ON FUNCTION public.fn_club_empties_its_bank(uuid,text,numeric,uuid
 DO $after$
 BEGIN
   IF md5(pg_get_functiondef('smarter_private.club_bank_emptying_reason(uuid)'::regprocedure))
-     IS DISTINCT FROM 'e1348289bdbd51e1595a6f6fd9c7e0a9' THEN
+     IS DISTINCT FROM '1eb71ce926578a105203c4c9ff5ff7f0' THEN
     RAISE EXCEPTION 'CLUB_BANK_POSTIMAGE_MISMATCH: smarter_private.club_bank_emptying_reason(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure))
-     IS DISTINCT FROM 'ac7e5ada382ab4277e59611311db23f5' THEN
+     IS DISTINCT FROM 'd3b9d54d022324532d4ea856425cdc36' THEN
     RAISE EXCEPTION 'CLUB_BANK_POSTIMAGE_MISMATCH: public.fn_club_union_join_blockers(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_bank_emptying_state(uuid)'::regprocedure))
-     IS DISTINCT FROM '05176666c1acff0d0f4dd02b49097e61' THEN
+     IS DISTINCT FROM 'dd4e01ced49213ee0c379d5925b30840' THEN
     RAISE EXCEPTION 'CLUB_BANK_POSTIMAGE_MISMATCH: public.fn_club_bank_emptying_state(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_empties_its_bank(uuid,text,numeric,uuid)'::regprocedure))
