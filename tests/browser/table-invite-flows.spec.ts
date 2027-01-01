@@ -523,3 +523,36 @@ test('All lobby cards (Spin, SNG, Satellite, MTT, Cash) keep Invite placement an
     expect(audit, `Layout violations at viewport width ${width}px`).toEqual([]);
   }
 });
+
+test('Invite on a scrolled Spin and Sit N Go card opens the popup on screen and leaves the page where it was', async ({
+  page,
+}) => {
+  await page.route('**/health', (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { privateGameHolds: 1, privateSitAndGoHolds: 1 },
+    })
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${FIXTURE_URL}#/lobby-cards`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('lobby-invite-btn').first()).toBeAttached();
+  await page.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '2000px';
+    document.body.prepend(spacer);
+  });
+  for (const name of ['Invite To 5 Chip Deep Stack Spin NLH', 'Invite To 50 Chip Heads-Up NLH']) {
+    const invite = page.getByLabel(name).locator('visible=true').first();
+    await invite.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(500);
+    // A real tap: it fails when another row covers the button.
+    await invite.click({ timeout: 5000 });
+    const dialog = page.getByTestId('private-game-invite-modal');
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+    await expect(dialog.getByRole('button', { name: 'Share With Player' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
