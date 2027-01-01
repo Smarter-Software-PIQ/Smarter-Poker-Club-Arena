@@ -12,8 +12,8 @@ import {
 
 /**
  * ONLY A CLUB'S OWN ACTIVE STAFF RUNS IT (2026-12-31), on real isolated
- * PostgreSQL: the installed doors, then the migration as shipped over them, asked
- * by every role in a club on its own and in a club of a union.
+ * PostgreSQL: the installed door, then the migration as shipped over it, asked by
+ * every role in a club on its own and in a club of a union.
  */
 const ROOT = resolve(__dirname, '../..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -33,18 +33,16 @@ const ROLES = [
   'agent',
   'sub_agent',
   'player',
-  'stranger',
 ] as const;
 type Role = (typeof ROLES)[number];
 const CLUBS = { alone: SOLO, 'in a union': MEMBER_CLUB } as const;
 type Club = keyof typeof CLUBS;
 const person = (club: Club, role: Role) =>
   id(2, (club === 'alone' ? 10 : 30) + ROLES.indexOf(role));
-const table = (club: Club) => id(3, club === 'alone' ? 1 : 2);
-const template = (club: Club) => id(4, club === 'alone' ? 1 : 2);
-const STAFF: Role[] = ['owner', 'co_owner', 'admin'];
+const STAFF = ['co_owner', 'admin'] as const;
+const MEMBERS = ['super_agent', 'agent', 'sub_agent', 'player'] as const;
 
-it('no stranger, agent or suspended member runs a club', () => {
+it('no suspended member still holds a staff role', () => {
   const bin = [
     '/opt/homebrew/opt/postgresql@17/bin',
     '/opt/homebrew/bin',
@@ -108,13 +106,9 @@ it('no stranger, agent or suspended member runs a club', () => {
       const key = CLUBS[club];
       sql(`INSERT INTO public.clubs (id, owner_id, union_id) VALUES
           ('${key}', '${person(club, 'owner')}', ${club === 'alone' ? 'NULL' : `'${UNION}'`});
-        INSERT INTO public.tables (id, club_id, bomb_pot_enabled) VALUES ('${table(club)}', '${key}', true);
-        INSERT INTO public.tables (id, club_id, is_template) VALUES ('${template(club)}', '${key}', true);
-        INSERT INTO public.club_members (club_id, user_id, role) VALUES ${ROLES.filter(
-          (role) => role !== 'stranger'
-        )
-          .map((role) => `('${key}', '${person(club, role)}', '${role}')`)
-          .join(', ')};`);
+        INSERT INTO public.club_members (club_id, user_id, role) VALUES ${ROLES.map(
+          (role) => `('${key}', '${person(club, role)}', '${role}')`
+        ).join(', ')};`);
     }
 
     /** One call by one signed-in person, in the browser's own role. Nothing it writes stays. */
@@ -128,31 +122,6 @@ it('no stranger, agent or suspended member runs a club', () => {
         return `refused: ${String((error as { stderr?: string }).stderr)}`;
       }
     };
-    const doors: Record<string, (club: Club, who: string) => boolean> = {
-      rules: (club, who) =>
-        as(who, `SELECT 'done' FROM public.fn_set_club_rules('${CLUBS[club]}', 'x')`) === 'done',
-      'force a bomb pot': (club, who) =>
-        as(who, `SELECT public.fn_request_manual_bomb_pot('${table(club)}')->>'ok'`) === 'true',
-      'bomb pot settings': (club, who) =>
-        as(who, `SELECT public.fn_update_table_bomb_settings('${table(club)}', '{}')->>'ok'`) ===
-        'true',
-      'open a table': (club, who) =>
-        /^[0-9a-f-]{36}$/.test(
-          as(who, `SELECT public.fn_launch_table_from_template('${template(club)}')`)
-        ),
-      announce: (club, who) =>
-        as(
-          who,
-          `INSERT INTO public.club_announcements (club_id) VALUES ('${CLUBS[club]}') RETURNING 'done'`
-        ) === 'done',
-      blacklist: (club, who) =>
-        as(
-          who,
-          `INSERT INTO public.blacklists (club_id, banned_by) VALUES ('${CLUBS[club]}', '${who}') RETURNING 'done'`
-        ) === 'done',
-    };
-    const allowed = (door: string, club: Club) =>
-      ROLES.filter((role) => doors[door](club, person(club, role)));
     const setStatus = (club: Club, by: Role, on: Role, status: string) =>
       JSON.parse(
         as(
@@ -161,42 +130,32 @@ it('no stranger, agent or suspended member runs a club', () => {
         )
       );
 
-    // What production held: a stranger runs three doors, and an agent opens tables.
-    for (const club of Object.keys(CLUBS) as Club[]) {
-      for (const door of ['rules', 'force a bomb pot', 'bomb pot settings'])
-        expect(allowed(door, club), `${door}, before`).toEqual([...STAFF, 'stranger']);
-      expect(allowed('open a table', club), 'before').toEqual([...STAFF, 'agent']);
-      expect(setStatus(club, 'owner', 'admin', 'suspended').success).toBe(true);
-    }
+    // What production held: an owner suspends staff, who keep the role and its powers.
+    for (const club of Object.keys(CLUBS) as Club[])
+      for (const staff of STAFF)
+        expect(setStatus(club, 'owner', staff, 'suspended').success, 'before').toBe(true);
 
     sql(MIGRATION);
 
     for (const club of Object.keys(CLUBS) as Club[]) {
-      for (const door of ['rules', 'force a bomb pot', 'bomb pot settings', 'announce'])
-        expect(allowed(door, club), `${door}, ${club}`).toEqual(STAFF);
-      expect(allowed('blacklist', club), club).toEqual([...STAFF, 'super_agent']);
-      // Games of a union club are the union's own; a club on its own opens its own.
-      expect(allowed('open a table', club), club).toEqual(club === 'alone' ? STAFF : []);
-
       for (const status of ['suspended', 'banned'])
-        for (const staff of ['co_owner', 'admin'] as const)
-          expect(setStatus(club, 'owner', staff, status)).toEqual({
+        for (const staff of STAFF)
+          expect(setStatus(club, 'owner', staff, status), club).toEqual({
             success: false,
             error: 'Change This Staff Member To Player Before Suspending Or Banning Them',
           });
-      for (const member of ['super_agent', 'agent', 'sub_agent', 'player'] as const)
-        expect(setStatus(club, 'admin', member, 'suspended').success, member).toBe(true);
-      expect(setStatus(club, 'agent', 'player', 'suspended').success).toBe(false);
-    }
-    expect(doors['open a table']('in a union', UNION_OWNER)).toBe(true);
+      for (const staff of ['owner', ...STAFF] as const)
+        for (const member of MEMBERS)
+          expect(setStatus(club, staff, member, 'suspended').success, member).toBe(true);
+      for (const member of MEMBERS)
+        for (const other of MEMBERS.filter((role) => role !== member))
+          expect(setStatus(club, member, other, 'suspended').success, member).toBe(false);
 
-    sql("UPDATE public.club_members SET status = 'suspended' WHERE role = 'super_agent'");
-    for (const club of Object.keys(CLUBS) as Club[])
-      expect(allowed('blacklist', club), 'a suspended super agent').toEqual(STAFF);
-    expect(
-      one("SELECT count(*) FROM public.clubs WHERE settings ? 'rules_text'"),
-      'nothing was left'
-    ).toBe('0');
+      // Somebody suspended with the role before today can still be reinstated.
+      sql(`UPDATE public.club_members SET status = 'suspended'
+            WHERE club_id = '${CLUBS[club]}' AND role = 'admin'`);
+      expect(setStatus(club, 'owner', 'admin', 'active').success).toBe(true);
+    }
   } finally {
     if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
     rmSync(scratch, { recursive: true, force: true });

@@ -6,13 +6,12 @@ The roles agree. What differs is what a union keeps for its owner (opening games
 
 Found and fixed:
 
-- **Anybody signed in could rewrite any club's rules, force a bomb pot on a table that plays them, or change a table's bomb pot settings.** The check was NULL, and not false, for somebody with no membership. Fixed in `20270101042110_only_a_clubs_own_active_staff_runs_it.sql`.
-- **An agent could open a table from a template, and a union club's staff could open one the union never made.** That door now asks the same question as every other door that opens a game.
-- **A suspended co-owner or admin kept every power.** About fifty checks look at the role and not at whether the membership is in force. Staff are now changed to Player before they can be suspended or banned, as was already needed to remove or blacklist them.
-- **A suspended super agent could still blacklist players, mute chat and change table templates from a browser.** Those rules now ask for an active membership.
+- **A suspended co-owner or admin kept every power.** About fifty checks look at the role and not at whether the membership is in force. Staff are now changed to Player before they can be suspended or banned, as was already needed to remove or blacklist them. Fixed in `20270101042110_only_a_clubs_own_active_staff_runs_it.sql`.
 - **Players and agents of a standalone club were offered "Create Tournament" and "New Table", then refused.** The links now ask the same question as the page behind them.
 - **A standalone club's co-owner and admin had no Club Bank tab in Administration,** although they may mint there.
 - **The Create Tournament window's title and Close were hidden behind the header on every screen,** and so were the edit, schedule and contract windows of Table Management. They were drawn inside a page that is layered under the header. They are now drawn over it.
+
+Found here and fixed in `20270101041527` and `20270101041528`, by the same day's work on what one club can see of another: anybody signed in could rewrite any club's rules, force a bomb pot or change a table's bomb pot settings, and a suspended super agent could still blacklist and mute.
 
 New parts for the club certificate, not yet called by it:
 
