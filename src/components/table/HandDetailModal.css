@@ -892,7 +892,7 @@
   appearance: none;
   width: 100%;
   min-width: 0;
-  height: 20px;
+  height: 44px;
   margin: 0;
   padding: 0 !important;
   border: 0 !important;
@@ -905,33 +905,36 @@
 }
 
 .hdm-nav__track input[type='range']::-webkit-slider-runnable-track {
-  height: 2px;
+  height: 4px;
   border-top: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
-  background: transparent;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%);
+  background: rgb(116 223 255 / 22%);
 }
 
 .hdm-nav__track input[type='range']::-moz-range-track {
-  height: 2px;
+  height: 4px;
   border-top: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
-  background: transparent;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%);
+  background: rgb(116 223 255 / 22%);
 }
 
 .hdm-nav__track input[type='range']::-webkit-slider-thumb {
   appearance: none;
-  width: 8px;
-  height: 16px;
-  margin-top: -8px;
-  border: 0;
+  width: 22px;
+  height: 28px;
+  margin-top: -12px;
+  border: 2px solid #b8ecff;
+  border-radius: 4px;
   background: #45adff;
 }
 
 .hdm-nav__track input[type='range']::-moz-range-thumb {
-  width: 8px;
-  height: 16px;
-  border: 0;
-  border-radius: 0;
+  width: 22px;
+  height: 28px;
+  border: 2px solid #b8ecff;
+  border-radius: 4px;
   background: #45adff;
 }
 
@@ -1316,12 +1319,186 @@
   flex: 0 1 auto;
   width: auto !important;
   height: auto !important;
-  min-width: 0;
+  min-width: 44px;
+  min-height: 44px;
   max-width: 46%;
   overflow: hidden;
   white-space: nowrap;
   overflow-wrap: normal;
   text-overflow: ellipsis;
+}
+
+/* ── Previous Hand enhancements (2027-01-01): filters, compact hero row,
+   PLO5/6 card row, inline board winners, utilities, quick tags, skeleton,
+   and landscape two-column layout. ─────────────────────────────────────── */
+.hdm-filters {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+.hdm-filters::-webkit-scrollbar {
+  display: none;
+}
+.hdm-filter-chip,
+.hdm-util-btn,
+.hdm-tag-chip {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid rgb(116 223 255 / 28%) !important;
+  border-radius: 6px !important;
+  background: linear-gradient(180deg, #102438 0%, #071320 80%) !important;
+  background-image: linear-gradient(180deg, #102438 0%, #071320 80%) !important;
+  box-shadow: none !important;
+  color: #cfe3f4 !important;
+  -webkit-text-fill-color: #cfe3f4;
+  font-family: 'Rajdhani', 'Roboto Condensed', Inter, system-ui, sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.hdm-filter-chip.is-active,
+.hdm-util-btn.is-active,
+.hdm-tag-chip.is-active {
+  border-color: #74dfff !important;
+  background: linear-gradient(180deg, #0b6ad6 0%, #04367e 80%) !important;
+  background-image: linear-gradient(180deg, #0b6ad6 0%, #04367e 80%) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff;
+}
+.hdm-filter-chip:disabled,
+.hdm-tag-chip:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.hdm-board__winner {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(116 223 255 / 14%);
+  color: #a9ebff;
+  -webkit-text-fill-color: #a9ebff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Compact Your Cards row so PreFlop and Flop fit without excessive scroll. */
+.hdm-yours .hdm-section-head {
+  padding: 4px 2px 2px;
+}
+.hdm-yours .hdm-sd {
+  padding: 6px 2px;
+  gap: 6px 12px;
+}
+
+/* PLO5 / PLO6: keep 5-6 card holdings on one clean row on 375px phones. */
+.hdm-sd__cards[data-card-count] {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.hdm-sd__cards[data-card-count] .card-image {
+  width: 40px;
+  height: 56px;
+}
+.hdm-sd__cards[data-card-count] .card-image + .card-image {
+  margin-left: -4px;
+}
+
+.hdm-utilities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgb(134 218 255 / 14%);
+}
+
+.hdm-quick-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+/* Smooth loading skeleton when a hand just finished and history is hydrating. */
+.hdm-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 4px;
+}
+.hdm-skeleton__label {
+  color: #cfe3f4;
+  -webkit-text-fill-color: #cfe3f4;
+  font-size: 14px;
+  font-weight: 600;
+}
+.hdm-skeleton__bar {
+  display: block;
+  height: 14px;
+  border-radius: 4px;
+  background: rgb(116 223 255 / 16%);
+  animation: hdmPulse 1.4s ease-in-out infinite;
+}
+.hdm-skeleton__bar--wide {
+  width: 92%;
+}
+.hdm-skeleton__bar--mid {
+  width: 70%;
+}
+.hdm-skeleton__bar--short {
+  width: 48%;
+}
+@keyframes hdmPulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hdm-skeleton__bar {
+    animation: none;
+  }
+}
+
+/* Landscape phone two-column layout so short screens stay fully usable. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .hdm-panel {
+    width: 100vw;
+  }
+  .hdm-console.sc--sd {
+    max-width: 100%;
+  }
+  .hdm-body {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.3fr);
+    align-items: start;
+    gap: 8px 14px;
+  }
+  .hdm-body > .hdm-yours,
+  .hdm-body > .hdm-result,
+  .hdm-body > .hdm-utilities,
+  .hdm-body > .hdm-quick-tags {
+    grid-column: 1;
+  }
+  .hdm-body > .hdv,
+  .hdm-body > .hdm-boards,
+  .hdm-body > .hdm-showdown,
+  .hdm-body > .hdm-rabbit {
+    grid-column: 2;
+  }
 }
 .hdm-console.sc--sd .hdm-empty {
   padding: 18px 4px;

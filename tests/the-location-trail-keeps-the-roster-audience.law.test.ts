@@ -16,7 +16,10 @@
  *   4. a horse is never left out of either (CLAUDE.md 10.5): the trail
  *      supplies what a browser would have left by the roster's own formula,
  *      and the report never asks who is a horse;
- *   5. nothing here is a sweep, a cron or a new index (CLAUDE.md 10.12).
+ *   5. nothing here is a sweep, a cron or a new index (CLAUDE.md 10.12);
+ *   6. the report (since 20270101154819) counts an end from the last report
+ *      heard, never from the next page opened: a long stay at one table is not
+ *      a session that ended there.
  *
  * Registry: docs/laws.d/the-location-trail-keeps-the-roster-audience.md
  */
@@ -35,6 +38,8 @@ const sqlOf = (version: string) =>
 /** The file without its comments: a rule in a comment is not a rule. */
 const CODE = sqlOf('20270101040442');
 const ROSTER = sqlOf('20261231232220');
+/** The report's current body, its counters and the writer that fills them. */
+const COUNTERS = sqlOf('20270101154819');
 
 function body(code: string, name: string): string {
   const start = code.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
@@ -49,7 +54,8 @@ const sqlProbes = readFileSync(
 );
 
 const trail = body(CODE, 'ca_member_location_trail');
-const report = body(CODE, 'ca_club_dropoff_report');
+const report = body(COUNTERS, 'ca_club_dropoff_report');
+const writer = body(COUNTERS, 'fn_report_presence_location');
 const roster = body(ROSTER, 'ca_club_roster_live');
 
 describe.each([
@@ -153,12 +159,49 @@ describe('the drop-off report', () => {
 
   it('clamps the days and ends a session at 30 minutes', () => {
     expect(report).toContain('least(30, greatest(1, coalesce(p_days, 7)))');
-    expect(report.match(/interval '30 minutes'/g)).toHaveLength(2);
+    expect(report.match(/interval '30 minutes'/g)).toHaveLength(1);
     expect(report).toContain('LIMIT 25');
+  });
+
+  it('counts an end from the last report heard, never from the trail of moves', () => {
+    expect(report).not.toContain('ca_presence_location_history');
+    expect(report).toContain("l.reported_at < now() - interval '30 minutes'");
+    expect(writer).toContain("v_prev.reported_at < now() - interval '30 minutes'");
+    expect(writer).toMatch(
+      /date_trunc\('hour', v_prev\.reported_at\), v_prev\.area, v_prev\.page, 0, 1\)/
+    );
+    // Two windows cannot both count the same end.
+    expect(writer).toMatch(/WHERE l\.user_id = v_actor\s+FOR UPDATE;/);
   });
 });
 
-describe('the file adds two readers and nothing else', () => {
+describe('the counters behind the report', () => {
+  it('are reachable only through the two functions, and reference no hot table', () => {
+    expect(COUNTERS).toContain(
+      'REVOKE ALL ON TABLE public.ca_presence_page_hours FROM PUBLIC, anon, authenticated, service_role;'
+    );
+    expect(COUNTERS).toContain(
+      'ALTER TABLE public.ca_presence_page_hours ENABLE ROW LEVEL SECURITY;'
+    );
+    expect(COUNTERS).not.toMatch(/GRANT[^;]+ON (?:TABLE )?public\.ca_presence_page_hours/);
+    expect(COUNTERS).not.toMatch(/REFERENCES\s+public\.|cron\.schedule|pg_cron/i);
+  });
+
+  it('leave in the writer\u2019s own call, and with a closed account', () => {
+    expect(writer).toMatch(
+      /DELETE FROM public\.ca_presence_page_hours c\s+WHERE c\.user_id = v_actor AND c\.hour < now\(\) - interval '31 days'/
+    );
+    expect(COUNTERS).toMatch(
+      /AFTER DELETE ON public\.ca_presence_location\s+FOR EACH ROW EXECUTE FUNCTION public\.fn_ca_presence_hours_leave_with_the_account\(\)/
+    );
+  });
+
+  it('never ask who is a horse', () => {
+    expect(writer).not.toMatch(/horse/i);
+  });
+});
+
+describe('20270101040442 adds two readers and nothing else', () => {
   it('no table, index, trigger, cron, drop or foreign key', () => {
     expect(CODE).not.toMatch(
       /CREATE (?:UNIQUE )?INDEX|CREATE TABLE|ALTER TABLE|CREATE TRIGGER|DROP |REFERENCES\s+public\./i
@@ -178,7 +221,8 @@ describe('the proof runs', () => {
     expect(workflow).toContain('      - scripts/ci/test-location-trail-audience-postgres.py\n');
     const proof = read('scripts/ci/test-location-trail-audience-postgres.py');
     expect(proof).toContain("glob('20270101040442_*.sql')");
-    for (const letter of ['# a.', '# b.', '# c.', '# d.', '# e.', '# f.', '# g.'])
+    expect(proof).toContain("glob('20270101154819_*.sql')");
+    for (const letter of ['# a.', '# b.', '# c.', '# d.', '# e.', '# f.', '# g.', '# h.'])
       expect(proof).toContain(letter);
   });
 });

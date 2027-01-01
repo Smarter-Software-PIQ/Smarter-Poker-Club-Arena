@@ -41,6 +41,7 @@ import {
   inSitAndGoWindow,
   verdict,
 } from './certify-heads-up-rematch.mjs';
+import { fingerTap } from './finger-tap.mjs';
 
 const HUB = `${APP_ORIGIN}/hub/club-arena`;
 const MINUTE = 60_000;
@@ -163,6 +164,9 @@ export async function seeTheWait({ page, seats, paid, refundAt, settleMs = 30_00
     second,
   };
 }
+
+/** How this player presses: a phone player's finger, or a mouse. */
+export const pressAs = (device) => (button) => (device.touch ? fingerTap(button) : button.click());
 
 /** Close the match on the page: one question, then the refund. */
 export async function closeOnThePage({ page, paid, press, settleMs = 30_000 }) {
@@ -446,7 +450,7 @@ async function main() {
         await page.goto(`${HUB}/table/${tableId}?close=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
         await page.getByTestId('private-wait-screen').waitFor({ state: 'visible', timeout: 30_000 });
       }
-      const closed = await closeOnThePage({ page, paid, press: (b) => (device.touch ? b.tap() : b.click()) });
+      const closed = await closeOnThePage({ page, paid, press: pressAs(device) });
       await photo('closed');
       step(`the creator closes the ${name} on the page`, closed.asked && closed.ended, closed);
       await page.context().close();
