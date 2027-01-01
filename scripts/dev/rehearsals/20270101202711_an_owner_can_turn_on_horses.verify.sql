@@ -3,6 +3,8 @@
 -- the owner turns Horses on, two come and buy in, a hand is settled by the engine's own settler, a rebuy meets the limit
 -- and a second one is paid inside a higher limit, the owner turns them off, they cash out, the chips go home, the
 -- memberships end; on again, the same Horse comes back, the person leaves, the Horse is asked to go, a late credit comes.
+-- Each step ends as a commit does: the vacated chair first, with the journal's own check still waiting, and then every
+-- check. Made immediate together, that check would read a move between its two legs, which no commit ever does.
 -- Everything rolls back: the pass is the final error.
 DO $verify$
 DECLARE
@@ -58,7 +60,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', o::text, true); PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   r := public.fn_club_horses_set(c, true, 3, 500);
   IF r ->> 'enabled' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'VERIFY FAILED the owner could not turn Horses on: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 
   -- The engine asks for arrivals: two come, and the limit holds the third.
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -66,12 +68,12 @@ BEGIN
   r := public.fn_club_horses_arrive(h);
   IF jsonb_array_length(r -> 'seated') <> 1 THEN RAISE EXCEPTION 'VERIFY FAILED no Horse came: % %', r, smarter_private.club_horses_state(c); END IF;
   a := (r #>> '{seated,0,horse_id}')::uuid;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '10 minutes';
   r := public.fn_club_horses_arrive(h);
   IF jsonb_array_length(r -> 'seated') <> 1 THEN RAISE EXCEPTION 'VERIFY FAILED no second Horse came: %', r; END IF;
   b := (r #>> '{seated,0,horse_id}')::uuid;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '10 minutes';
   r := public.fn_club_horses_arrive(h);
   IF jsonb_array_length(r -> 'seated') <> 0 OR smarter_private.club_horses_state(c) ->> 'waiting_for' IS DISTINCT FROM 'limit' THEN
@@ -85,7 +87,7 @@ BEGIN
   r := public.fn_ca_settle_hand_stacks_absolute(t, hand, jsonb_build_array(
     jsonb_build_object('user_id', p, 'stack_before', 200, 'stack', 400), jsonb_build_object('user_id', a, 'stack_before', 200, 'stack', 0)), 0, 0, NULL, 0);
   IF r ->> 'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'VERIFY FAILED the hand was not settled: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 
   -- A rebuy past the limit is refused; inside a higher one the bank pays it.
   r := public.fn_horse_fund_from_treasury(t, a, 200, gen_random_uuid());
@@ -98,7 +100,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   r := public.fn_horse_fund_from_treasury(t, a, 200, gen_random_uuid());
   IF r ->> 'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'VERIFY FAILED a rebuy inside the limit was refused: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   r := smarter_private.club_horses_state(c);
   IF (r ->> 'at_risk')::numeric <> 600 OR (r ->> 'bank')::numeric <> 9400 OR (r ->> 'result')::numeric <> -200 THEN
     RAISE EXCEPTION 'VERIFY FAILED the figures after a rebuy: %', r; END IF;
@@ -106,14 +108,14 @@ BEGIN
   r := public.fn_ca_settle_hand_stacks_absolute(t, hand, jsonb_build_array(
     jsonb_build_object('user_id', p, 'stack_before', 400, 'stack', 350), jsonb_build_object('user_id', b, 'stack_before', 200, 'stack', 250)), 0, 0, NULL, 0);
   IF r ->> 'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'VERIFY FAILED the second hand was not settled: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 
   -- Off. Both are asked to go; the engine cashes them out; the chips go home and the memberships end.
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated', 'session_id', o)::text, true);
   PERFORM set_config('request.jwt.claim.sub', o::text, true); PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   r := public.fn_club_horses_set(c, false, NULL, NULL);
   IF r ->> 'enabled' IS DISTINCT FROM 'false' OR (r ->> 'playing')::int <> 2 THEN RAISE EXCEPTION 'VERIFY FAILED off: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   n := 0;
@@ -121,11 +123,11 @@ BEGIN
     r := public.fn_cashout_seat_occupancy(x.user_id, t, x.seat_number, x.occupancy_id, 'voluntary');
     n := n + 1;
   END LOOP;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   IF n <> 2 OR EXISTS (SELECT 1 FROM public.table_seats WHERE table_id = t AND user_id IN (a, b) AND left_at IS NULL) THEN
     RAISE EXCEPTION 'VERIFY FAILED off did not empty the chairs: % last answer %', n, r; END IF;
   PERFORM public.fn_club_horses_arrive('{}'::uuid[]);
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   SELECT chip_treasury INTO bank FROM public.clubs WHERE id = c;
   SELECT count(*) INTO n FROM public.club_members WHERE club_id = c AND user_id IN (a, b) AND membership_lifecycle_status = 'departed' AND chip_balance = 0;
   IF bank <> 9850 OR n <> 2 THEN RAISE EXCEPTION 'VERIFY FAILED the chips or the memberships did not go home: bank % ended % state %', bank, n, smarter_private.club_horses_state(c); END IF;
@@ -141,19 +143,19 @@ BEGIN
   UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '10 minutes';
   r := public.fn_club_horses_arrive(ARRAY[a]);
   IF r #>> '{seated,0,horse_id}' IS DISTINCT FROM a::text THEN RAISE EXCEPTION 'VERIFY FAILED the same Horse did not come back: % %', r, smarter_private.club_horses_state(c); END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 
   -- The person leaves. The Horse is asked to go in that transaction, and the engine's own sweep takes it home.
   SELECT * INTO x FROM public.table_seats WHERE user_id = p AND left_at IS NULL;
   r := public.fn_cashout_seat_occupancy(p, t, x.seat_number, x.occupancy_id, 'voluntary');
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   IF EXISTS (SELECT 1 FROM public.table_seats WHERE user_id = p AND left_at IS NULL) THEN RAISE EXCEPTION 'VERIFY FAILED the person could not leave: %', r; END IF;
   SELECT * INTO x FROM public.table_seats WHERE user_id = a AND left_at IS NULL;
   IF x.leave_pending IS DISTINCT FROM true THEN RAISE EXCEPTION 'VERIFY FAILED a Horse was left playing with nobody'; END IF;
   r := public.fn_cashout_seat_occupancy(a, t, x.seat_number, x.occupancy_id, 'voluntary');
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   PERFORM public.fn_club_horses_arrive('{}'::uuid[]);
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   IF (SELECT membership_lifecycle_status FROM public.club_members WHERE club_id = c AND user_id = a) IS DISTINCT FROM 'departed' THEN
     RAISE EXCEPTION 'VERIFY FAILED the second visit did not end: % %', r, smarter_private.club_horses_state(c); END IF;
 
@@ -161,7 +163,7 @@ BEGIN
   PERFORM public.fn_ca_declare_ledger('refund', 'club_treasury', c, NULL, NULL, ARRAY['clubs']);
   UPDATE public.clubs SET chip_treasury = chip_treasury - 5 WHERE id = c;
   UPDATE public.club_members SET chip_balance = chip_balance + 5 WHERE club_id = c AND user_id = a;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  SET CONSTRAINTS public.zz_close_session_when_seat_vacated IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 
   SELECT (SELECT chip_treasury FROM public.clubs WHERE id = c)
        + (SELECT sum(chip_balance + promo_balance) FROM public.club_members WHERE club_id = c)
