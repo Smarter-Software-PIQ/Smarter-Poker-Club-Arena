@@ -19,8 +19,8 @@
 -- @replaces-md5: public.fn_ca_minute_watch_health_summary()=bafa0d9418d8d7bd7c01f47a62d2e384
 -- @replaces-md5: public.fn_sms_receipt_suppresses_refused_number()=0febfb9d4cdfa95ca61121186c2d4d07
 -- @live-proof: (SELECT count(*) = 1 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indisvalid AND x.indisready AND x.indislive AND i.relnamespace = 'public'::regnamespace AND i.relname = 'idx_ca_promo_play_through_grants_open_user')
--- @live-proof: position('slow_watches' in pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) > 0 AND position('failing_cron_jobs' in pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) > 0
--- @live-proof: position('47965354-0e56-43ef-931c-ddaab82af765' in pg_get_functiondef('public.fn_sms_receipt_suppresses_refused_number()'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) = '409d8178c2052b89d4794261acb63910' AND position('slow_watches' in pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) > 0 AND position('failing_cron_jobs' in pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_sms_receipt_suppresses_refused_number()'::regprocedure)) = '8fee3b8ad33dcd114acbff76a63318eb' AND position('47965354-0e56-43ef-931c-ddaab82af765' in pg_get_functiondef('public.fn_sms_receipt_suppresses_refused_number()'::regprocedure)) > 0
 -- @live-proof: NOT EXISTS (SELECT 1 FROM smarter_private.sms_suppressed_numbers WHERE number_hash = public.fn_sms_number_hash('+17088863172'))
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ca_promo_play_through_grants_open_user
@@ -244,5 +244,19 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
+
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_minute_watch_health_summary()'::regprocedure))
+     IS DISTINCT FROM '409d8178c2052b89d4794261acb63910' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_minute_watch_health_summary()';
+  END IF;
+
+  IF md5(pg_get_functiondef('public.fn_sms_receipt_suppresses_refused_number()'::regprocedure))
+     IS DISTINCT FROM '8fee3b8ad33dcd114acbff76a63318eb' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_sms_receipt_suppresses_refused_number()';
+  END IF;
+END
+$post$;
 
 COMMIT;
