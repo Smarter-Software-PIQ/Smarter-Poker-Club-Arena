@@ -10,7 +10,7 @@ import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 R = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(R / 'scripts/ci'))
 from newest_function_text import newest_all
-REAL = newest_all(['fn_ca_addon_pass_is_open', 'fn_ca_addon_pass_collect', 'fn_ca_share_tournament_lane_for_rebuy', 'fn_terminal_credit_key_is_immutable', 'fn_process_tournament_horse_addons_batch'])
+REAL = newest_all(['fn_ca_addon_pass_is_open', 'fn_ca_addon_pass_collect', 'fn_ca_share_tournament_lane_for_rebuy', 'fn_terminal_credit_key_is_immutable', 'fn_ca_club_data_fact_put_pre_pacific', 'fn_process_tournament_horse_addons_batch'])
 SEED = r"""
 CREATE TABLE tournaments(id uuid PRIMARY KEY, club_id uuid, status text, prize_pool numeric, bounty_pool numeric, prize_pool_finalized boolean, writes integer DEFAULT 0);
 CREATE FUNCTION count_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.writes := OLD.writes + 1; RETURN NEW; END';
@@ -21,6 +21,11 @@ CREATE TABLE tables(id uuid, tournament_id uuid); CREATE TABLE table_seats(table
 CREATE TABLE wallet_credit_idempotency(key text PRIMARY KEY, who uuid);
 CREATE TABLE escrow(gross numeric, bounty numeric); INSERT INTO escrow VALUES (0, 0);
 CREATE TABLE ca_club_tournament_daily(club_id uuid, tournament_id uuid, stat_date date, winnings numeric, updated_at timestamptz, UNIQUE(club_id, tournament_id, stat_date));
+CREATE FUNCTION fn_ca_chicago_day(timestamptz) RETURNS date LANGUAGE sql AS $$ SELECT '2026-12-31'::date $$;
+CREATE FUNCTION fn_ca_club_data_ct_live_from() RETURNS timestamptz LANGUAGE sql AS $$ SELECT '2026-10-22'::timestamptz $$;
+CREATE TABLE ca_club_data_fact(club_id uuid, stat_date date, kind text, game_id uuid, user_id uuid, fee numeric, buyins numeric, cashouts numeric, winnings numeric, last_at timestamptz, PRIMARY KEY(club_id, stat_date, game_id, user_id));
+CREATE TABLE ca_club_data_fact_ct(club_id uuid, stat_date date, kind text, game_id uuid, user_id uuid, fee numeric, buyins numeric, cashouts numeric, winnings numeric, last_at timestamptz, src smallint DEFAULT 0, PRIMARY KEY(club_id, stat_date, game_id, user_id, src));
+CREATE TABLE ca_club_data_game_ct(club_id uuid, stat_date date, kind text, game_id uuid, fee numeric, buyins numeric, cashouts numeric, winnings numeric, last_at timestamptz, src smallint DEFAULT 0, PRIMARY KEY(club_id, stat_date, game_id, src));
 CREATE TABLE wakes(n int); INSERT INTO wakes VALUES (0);
 CREATE FUNCTION fn_caller_is_engine() RETURNS boolean LANGUAGE sql AS 'SELECT true';
 CREATE FUNCTION fn_seat_club_for_user(uuid,uuid,uuid) RETURNS uuid LANGUAGE sql AS 'SELECT $3';
@@ -32,6 +37,9 @@ CREATE FUNCTION process_tournament_rebuy(t uuid, h uuid, k text, a numeric, b nu
 BEGIN
   PERFORM fn_ca_share_tournament_lane_for_rebuy(t, h);
   INSERT INTO wallet_credit_idempotency VALUES (t || ':' || h, h);
+  -- The Club Data trigger on a wallet row: the player's own two rows, and the one row his club has for the event.
+  PERFORM fn_ca_club_data_fact_put_pre_pacific((SELECT p.club_id FROM tournament_players p WHERE p.tournament_id = t AND p.user_id = h), '2026-12-31', 'TOURNAMENT', t, h, 0, 35, 0, -35, now());
+  IF h IN (md5('h21')::uuid, md5('h22')::uuid, md5('h23')::uuid, md5('h24')::uuid) THEN PERFORM pg_sleep(.5); END IF;
   IF h = md5('h1')::uuid THEN PERFORM pg_sleep(2); END IF;
   IF h = md5('h3')::uuid THEN RAISE EXCEPTION 'Insufficient club chips'; END IF;
   IF fn_ca_addon_pass_collect(t, 'prize', 30) THEN
@@ -48,6 +56,11 @@ INSERT INTO profiles SELECT md5('h'||g)::uuid, true FROM generate_series(1,20) g
 INSERT INTO tables SELECT md5('tb'||g)::uuid, md5('t')::uuid FROM generate_series(0,4) g;
 INSERT INTO table_seats SELECT md5('tb'||(g-1)/4)::uuid, md5('c')::uuid, md5('h'||g)::uuid, NULL FROM generate_series(1,20) g;
 INSERT INTO tournament_players SELECT md5('t')::uuid, md5('h'||g)::uuid, md5('c')::uuid, 'playing', 100, false FROM generate_series(1,20) g;
+-- Two clubs at four tables, in the order a batch serves them: h21 (club c) then h22 (club k), and h23 (club k) then h24 (club c).
+INSERT INTO profiles SELECT md5('h'||g)::uuid, true FROM generate_series(21,24) g;
+INSERT INTO tables SELECT ('00000000-0000-0000-0000-00000000000'||g-20)::uuid, md5('t')::uuid FROM generate_series(21,24) g;
+INSERT INTO tournament_players SELECT md5('t')::uuid, md5('h'||g)::uuid, md5(CASE WHEN g IN (21,24) THEN 'c' ELSE 'k' END)::uuid, 'playing', 100, false FROM generate_series(21,24) g;
+INSERT INTO table_seats SELECT ('00000000-0000-0000-0000-00000000000'||g-20)::uuid, NULL, md5('h'||g)::uuid, NULL FROM generate_series(21,24) g;
 """
 # The other guards an add-on's money rows run: each must hold the event lightly inside a batch, or two batches cannot both end.
 for guard in ('fn_terminal_tournament_evidence_is_immutable', 'fn_terminal_wallet_transaction_is_immutable', 'fn_satellite_transfer_ledger_is_immutable'):
@@ -86,6 +99,12 @@ try:
     need(out['mixed'][0] in ('1|1', '2|2'), 'a batch that shares a table with an open one did not answer for the rest')
     need(out['single'][0] == 'true' and out['single'][2] >= out['slow'][2] - .1, 'a single purchase did not wait for the open batch')
     n = 5 + int(out['mixed'][0][0]); need(books() == f'{1000+30*n}|{100+5*n}|4|{35*n}/{5*n}|{7*(n-1)}|3|{n}', f'{n} purchases, but the shared rows do not add up to them once each batch')
+    # Two batches whose players belong to the same two clubs, met in opposite order (Nightly 35K, 2027-01-01 02:53Z, alert
+    # 466877): each used to hold one club's report row and want the other's, and every such pair was a deadlock.
+    a = go('ck', batch, 21, 22); b = go('kc', batch, 23, 24); a.join(); b.join(); n += 4
+    need(out['ck'][0] == '2|2' and out['kc'][0] == '2|2', 'two batches locked each other over their clubs report rows')
+    need(sql('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database();')[0] == '0', 'a deadlock was counted')
+    need(sql("SELECT count(*), sum(buyins), sum(winnings), bool_and(g.buyins = (SELECT sum(f.buyins) FROM ca_club_data_fact_ct f WHERE f.club_id = g.club_id)) FROM ca_club_data_game_ct g;")[0] == f'2|{35*n}|{-35*n}|t', 'a club report row is not the sum of its players')
     # The event finishes, or its pool closes, while a batch is open: all of the batch is undone.
     for how in ("status = 'COMPLETED'", 'prize_pool_finalized = true'):
         sql("ALTER TABLE wallet_credit_idempotency DISABLE TRIGGER g; DELETE FROM wallet_credit_idempotency WHERE who = md5('h1')::uuid; ALTER TABLE wallet_credit_idempotency ENABLE TRIGGER g;")
