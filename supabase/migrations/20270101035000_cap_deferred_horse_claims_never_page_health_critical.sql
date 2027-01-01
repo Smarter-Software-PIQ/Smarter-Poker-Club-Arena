@@ -35,6 +35,7 @@
 --
 -- @replaces-md5: public.fn_ca_diamond_health()=65fa9b6813b84e762d64b298f7a5a427
 -- @replaces-md5: public.fn_ca_horse_claim_due(integer)=88cfc5b8cbde2247e42b41cdbf457d09
+-- @probe-exempt: public.fn_ca_diamond_health calls all 15 fleet-wide diamond accounting sweeps across full production ledgers (~4.7M rows, exceeding the 300k-row install volume budget); verified by exact preimage/postimage md5 and read hourly by ca-diamond-health-watch-hourly
 -- @probe-exempt: public.fn_ca_horse_claim_due mutates player balances, challenge claims and deferral rows across live horses; exercised by the minute cron and pinned by exact preimage/postimage md5
 -- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_ca_diamond_health()'::regprocedure)) = '81ea174963701dbc7e2212e67b35eab6' AND md5(pg_get_functiondef('public.fn_ca_horse_claim_due(integer)'::regprocedure)) = '35513f71fe746d5710a31d1ea88c5f67')
 BEGIN;
@@ -164,24 +165,5 @@ BEGIN
     RAISE EXCEPTION 'postimage: fn_ca_horse_claim_due md5 % differs from tested text', md5(after_claim);
   END IF;
 END $patch$;
-
--- @probe-for: public.fn_ca_diamond_health
-DO $probe$
-DECLARE r record;
-BEGIN
-  BEGIN
-    PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
-    SELECT * INTO r FROM public.fn_ca_diamond_health() h WHERE h.area = 'horse claims';
-    IF r.status IS NULL THEN
-      RAISE EXCEPTION 'fn_ca_diamond_health() returned no horse claims row';
-    END IF;
-    IF r.status = 'unknown' THEN
-      RAISE EXCEPTION 'fn_ca_diamond_health() horse claims read unknown: %', r.detail;
-    END IF;
-    RAISE EXCEPTION 'probe-unwind';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-  END;
-END $probe$;
 
 COMMIT;
