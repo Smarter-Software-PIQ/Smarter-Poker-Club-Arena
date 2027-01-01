@@ -8,6 +8,7 @@ import ClubControlActions from '../../src/components/club/ClubControlActions';
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
+  details: vi.fn(),
   write: vi.fn(),
   rpc: vi.fn(),
   success: vi.fn(),
@@ -69,6 +70,7 @@ vi.mock('../../src/core/MasterBus', () => ({
       write(),
   },
 }));
+vi.mock('../../src/services/clubPrivateDetails', () => ({ readClubPrivateDetails: mocks.details }));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     rpc: mocks.rpc,
@@ -111,7 +113,6 @@ function club(id: string) {
       name: id === 'club-a' ? 'Club Alpha' : 'Club Beta',
       description: '',
       tagline: '',
-      lobby_message: 'Welcome',
       is_public: true,
       requires_approval: true,
       default_rake_percent: -1,
@@ -147,15 +148,17 @@ beforeEach(() => {
   mocks.listeners.clear();
   mocks.workspace.canControlClub = true;
   mocks.read.mockImplementation(async (id) => club(id));
+  mocks.details.mockResolvedValue({ lobby_message: 'Welcome', settings: {} });
   mocks.write.mockResolvedValue({ data: [{ id: 'club-a' }], error: null });
 });
 
 describe('Club administration rejects stale operation completion', () => {
   it('loads the current policy again after same-club access refresh', async () => {
     mocks.read.mockResolvedValue({
-      data: { lobby_message: 'First', is_public: true, requires_approval: true },
+      data: { is_public: true, requires_approval: true },
       error: null,
     });
+    mocks.details.mockResolvedValue({ lobby_message: 'First' });
     const view = render(openControl());
     await waitFor(() =>
       expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('First')
@@ -163,9 +166,10 @@ describe('Club administration rejects stale operation completion', () => {
     mocks.workspace.canControlClub = false;
     view.rerender(openControl());
     mocks.read.mockResolvedValue({
-      data: { lobby_message: 'Latest', is_public: false, requires_approval: true },
+      data: { is_public: false, requires_approval: true },
       error: null,
     });
+    mocks.details.mockResolvedValue({ lobby_message: 'Latest' });
     mocks.workspace.canControlClub = true;
     view.rerender(openControl());
     await waitFor(() =>
@@ -194,6 +198,13 @@ describe('Club administration rejects stale operation completion', () => {
     expect(screen.queryByText(/Unsaved Change/)).toBeNull();
     expect(mocks.success).not.toHaveBeenCalled();
     expect(mocks.emit).toHaveBeenCalledWith('CLUB_SETTINGS_UPDATED', { clubId: 'club-a' });
+  });
+  it('never opens the form of an owner over a message it could not read', async () => {
+    mocks.details.mockResolvedValue(null);
+    openSettings();
+    await waitFor(() => expect(screen.queryByText('Loading Settings')).toBeNull());
+    expect(screen.queryByLabelText('Club Name')).toBeNull();
+    expect(mocks.write).not.toHaveBeenCalled();
   });
   it('does not preserve another club unsaved draft as the new club settings', async () => {
     openSettings();

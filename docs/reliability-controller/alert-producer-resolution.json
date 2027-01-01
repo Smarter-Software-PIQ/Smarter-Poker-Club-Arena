@@ -13,7 +13,11 @@
     },
     "alert-route-drill": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_alert_route_drill", "ca_owner_alert_trial_watch"],
+      "resolvers": [
+        "fn_ca_alert_route_drill",
+        "ca_owner_alert_trial_watch",
+        "ca_owner_pages_say_waiting"
+      ],
       "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed and OwnerAlertRouteBroken; 20261231203636: the hourly trial watch resolves OwnerAlertOnTrial when the name finishes its trial or is no longer mapped"
     },
     "ca-stall-watch": {
@@ -268,6 +272,12 @@
       "resolvers": ["fn_ca_player_timeout_signal"],
       "since": "20261206195814 (member_timeout_report)",
       "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
+    },
+    "diamond-running-supply": {
+      "kind": "in-function",
+      "resolvers": ["smarter_private.fn_ca_diamond_running_supply_check"],
+      "since": "20270101081506: the running Diamond supply is compared with the register every hour",
+      "condition": "the running supply and the register agree in one snapshot, with the opening row there"
     },
     "private-match-close-watch": {
       "kind": "in-function",
