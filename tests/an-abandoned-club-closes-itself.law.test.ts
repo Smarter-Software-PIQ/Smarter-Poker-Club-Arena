@@ -23,15 +23,17 @@ const newest = (name: string) => {
 };
 
 it('waits seven days and closes only a club nobody joined or used', () => {
-  const rule = newest('abandoned_club_reason');
-  expect(rule).toContain("c.created_at <= now() - interval '7 days'");
+  const rule = newest('abandoned_club_reason_at');
+  expect(newest('abandoned_club_age')).toContain("SELECT interval '7 days'");
+  expect(rule).toContain('c.created_at <= p_at - smarter_private.abandoned_club_age()');
+  expect(newest('abandoned_club_reason')).toContain('abandoned_club_reason_at(p_club_id, now())');
   expect(rule).toContain('m.user_id <> c.owner_id');
   expect(rule).toContain('Nobody Joined Within 7 Days');
   expect(rule).toContain('Nothing Happened Within 7 Days');
 });
 
 it('never closes a union, a club in one, the platform club or a club of the platform owner', () => {
-  const rule = newest('abandoned_club_reason');
+  const rule = newest('abandoned_club_reason_at');
   for (const guard of [
     'c.union_id IS NULL',
     'c.is_union',

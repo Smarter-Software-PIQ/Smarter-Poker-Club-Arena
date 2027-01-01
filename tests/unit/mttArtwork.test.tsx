@@ -66,6 +66,10 @@ describe('scheduled event artwork', () => {
     };
     const previousName = { ...event, name: '100 Chip Mystery Bounty - 20K GTD (NLH)' };
     expect(resolveMttTheme(previousName)).toEqual(resolveMttTheme(event));
+    // 25 chips every night since 2027-01-01: the same event keeps its art.
+    expect(resolveMttTheme({ ...event, name: '25 Chip Mystery Bounty (NLH)' })).toEqual(
+      resolveMttTheme(event)
+    );
     expect(resolveMttTheme({ ...event, name: 'Sunday Mystery Bounty' }).id).not.toBe(
       'daily-100-chip-mystery-bounty'
     );

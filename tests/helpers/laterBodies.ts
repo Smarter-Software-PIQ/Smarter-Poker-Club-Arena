@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { applyEdit, definitionIn, editsIn } from './newestFunctionText';
+import { applyEdit, definitionIn, editsIn, substitutionsIn } from './newestFunctionText';
 
 /**
  * WHAT LATER MIGRATIONS MAKE OF A FUNCTION A PROOF HAS INSTALLED (2027-01-01).
@@ -28,8 +28,10 @@ export function carriedPast(version: string, name: string, text: string): string
       ? later.sql.slice(later.sql.lastIndexOf(definition) + definition.length)
       : later.sql;
     now = definition?.replace(/^CREATE FUNCTION/i, 'CREATE OR REPLACE FUNCTION') ?? now;
-    // A file that rewrites it through a function of its own cannot be read here.
-    if (new RegExp(`pg_temp\\.\\w+\\(\\s*'(?:[a-z_]+\\.)?${name}\\(`).test(rest))
+    // A file that rewrites it through a function of its own is read when it lists the old and new texts.
+    const calls =
+      rest.match(new RegExp(`pg_temp\\.\\w+\\(\\s*'(?:[a-z_]+\\.)?${name}\\(`, 'g')) ?? [];
+    if (calls.length !== substitutionsIn(rest, name).length)
       throw new Error(`${later.file} rewrites ${name} in a way this proof cannot read`);
     try {
       for (const edit of editsIn(rest, name)) now = applyEdit(now, edit, name);

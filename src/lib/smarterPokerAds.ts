@@ -1,5 +1,7 @@
+import { supabase } from './supabase';
 import dailyTrivia from '../assets/smarter-poker-ads/daily-trivia.webp';
 import magazine from '../assets/smarter-poker-ads/magazine.webp';
+import magazineLater from '../assets/smarter-poker-ads/magazine-later.webp';
 import pokerNearMe from '../assets/smarter-poker-ads/poker-near-me.webp';
 import trainingGames from '../assets/smarter-poker-ads/training-games.webp';
 import bankrollManager from '../assets/smarter-poker-ads/bankroll-manager.webp';
@@ -27,7 +29,7 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
     image: dailyTrivia,
   },
   {
-    // The picture shows this issue's cover, so the two change together.
+    // The picture shows this issue's cover. A later issue is read live: readLaterIssue.
     id: 'magazine',
     title: 'Poker Magazine',
     line: 'Read The December Issue',
@@ -58,7 +60,7 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
   {
     id: 'personal-assistant',
     title: 'Personal Assistant',
-    line: 'Your Own Poker Assistant',
+    line: 'Watches You Play And Finds Your Leaks',
     path: '/hub/personal-assistant',
     image: personalAssistant,
   },
@@ -104,4 +106,41 @@ export function nextSmarterPokerAd(): SmarterPokerAdEntry {
     /* As above. */
   }
   return ad;
+}
+
+/** The issue painted into the magazine picture. */
+const PAINTED_ISSUE = '2026-12';
+
+export interface LaterIssue {
+  line: string;
+  path: string;
+  cover: string | null;
+  /** The same picture with room for this issue's own line and cover. */
+  image: string;
+}
+
+/** The newest published magazine issue, or null while the painted one is still it. */
+export async function readLaterIssue(): Promise<LaterIssue | null> {
+  const { data, error } = await supabase
+    .from('magazine_issues')
+    .select('slug,issue_period,cover_image_url')
+    .eq('status', 'published')
+    .order('issue_period', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const period = String(data?.issue_period ?? '');
+  // Not read, or not a month: the painted issue stays, and its link still opens.
+  if (error || !data?.slug || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || period <= PAINTED_ISSUE)
+    return null;
+  const month = new Date(`${period}-01T00:00:00Z`).toLocaleString('en-US', {
+    month: 'long',
+    timeZone: 'UTC',
+  });
+  const cover = String(data.cover_image_url ?? '');
+  return {
+    line: `Read The ${month} Issue`,
+    path: `/hub/magazine/${encodeURIComponent(data.slug)}`,
+    cover: cover.startsWith('https://') ? cover : null,
+    image: magazineLater,
+  };
 }

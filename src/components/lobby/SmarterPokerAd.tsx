@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useInTabLobby } from '../../context/InTabLobbyContext';
 import { publicOrigin } from '../../lib/appBase';
 import haptic from '../../services/HapticService';
-import { nextSmarterPokerAd } from '../../lib/smarterPokerAds';
+import { nextSmarterPokerAd, readLaterIssue, type LaterIssue } from '../../lib/smarterPokerAds';
 import { evaluateTriviaLiveBanner } from '../../trivia/triviaLiveBannerModel';
 import { useTriviaSnapshot } from '../../trivia/useTriviaSnapshot';
 import './SmarterPokerAd.css';
@@ -15,7 +15,20 @@ import './SmarterPokerAd.css';
 export default function SmarterPokerAd({ userId }: { userId: string | null }) {
   const besideTables = useInTabLobby() !== null;
   const [ad, setAd] = useState(nextSmarterPokerAd);
+  const [later, setLater] = useState<LaterIssue | null>(null);
   const opened = useRef(false);
+  const issue = ad.id === 'magazine' ? later : null;
+
+  useEffect(() => {
+    if (ad.id !== 'magazine') return;
+    let active = true;
+    readLaterIssue()
+      .then((read) => active && setLater(read))
+      .catch(() => undefined); // The painted issue stays.
+    return () => {
+      active = false;
+    };
+  }, [ad.id]);
 
   useEffect(() => {
     // Back from a hub page can restore this page whole, without mounting it again.
@@ -42,17 +55,39 @@ export default function SmarterPokerAd({ userId }: { userId: string | null }) {
       className="smarter-poker-ad"
       data-testid="smarter-poker-ad"
       data-ad={ad.id}
-      href={publicOrigin() + ad.path}
+      href={publicOrigin() + (issue ?? ad).path}
       // A page change here would close the tables running beside this lobby.
       target={besideTables ? '_blank' : undefined}
       rel={besideTables ? 'noopener noreferrer' : undefined}
-      aria-label={`${ad.title}: ${ad.line}`}
+      aria-label={`${ad.title}: ${(issue ?? ad).line}`}
       onClick={() => {
         haptic.light();
         opened.current = besideTables;
       }}
     >
-      <img src={ad.image} alt="" width={1600} height={400} decoding="async" draggable={false} />
+      <img
+        src={(issue ?? ad).image}
+        alt=""
+        width={1080}
+        height={135}
+        decoding="async"
+        draggable={false}
+      />
+      {issue && (
+        <>
+          <span className="smarter-poker-ad__line">{issue.line}</span>
+          {issue.cover && (
+            <img
+              className="smarter-poker-ad__cover"
+              src={issue.cover}
+              alt=""
+              decoding="async"
+              draggable={false}
+              onError={() => setLater({ ...issue, cover: null })}
+            />
+          )}
+        </>
+      )}
       {ad.id === 'daily-trivia' && <NextTriviaGame userId={userId} />}
     </a>
   );
@@ -74,7 +109,6 @@ function NextTriviaGame({ userId }: { userId: string | null }) {
       signedIn,
       event: snapshot.event,
       myRun: snapshot.myRun,
-      includeDismissed: true,
     });
   if (!model) return null;
   return (
