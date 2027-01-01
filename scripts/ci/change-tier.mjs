@@ -107,17 +107,30 @@ const sharedGeometry =
   /^src\/(?:components\/table\/(?:SeatSlot|DealerButton|seatPortrait|generatedPortrait|portraitRail|topChairRail|opponentAvatarLayout|tableGeometry|tableScalerContext|villainFanSpec|heroPrivateReservations|avatarCrownBounds|mobileAvatar(?:Size|Enlargement|Reservations)|(?:board|dealerButton|wager)Clearance|wagerSettlement)|hooks\/(?:useProtectedCardLayout|layoutPassBudget|tablePicture)|lib\/(?:tableSeatGeometry|desktopTableFit|seatOwnership|retainedWagerAnchor|protected(?:Card|Wager)Placement)|pages\/TablePage)\.(?:css|tsx?)$/;
 export const placesTheTable = (file) => sharedGeometry.test(file);
 
+// A SUITE THAT OPENS THE BUILT CLIENT RUNS WHEN IT CHANGES (2027-01-01). Words in tests/ decide nothing, so a pull
+// request that changed only tests/live-turn/ was green without one case of it having run: the built client is
+// opened on full runs alone. Its faults would have met the next person to change a page. #15638 was that close.
+// The phone layout has its own place on the component machine (movesAllIn). The list of what the suites import is not
+// trusted to memory: tests/not-every-change-is-the-same reads their imports.
+export const opensTheBuiltClient = (file) =>
+  /^(?:tests\/live-turn\/(?!phone-table-layout)|tests\/stale-client\/mock-backend\.|tests\/e2e\/support\/lightning[A-Z]|playwright\.live-turn\.config\.)/.test(
+    file
+  );
+
 /** The jobs a simple change needs, as GitHub reads them. */
 export function jobsFor({ complete, paths }, diffOf, bodyOf) {
   const files = complete ? paths : [];
   const { tier, why } = tierOf(files, diffOf, bodyOf);
   const geometry = files.find(placesTheTable);
-  const browserTier = geometry ? 'full' : tier;
+  const suite = files.find(opensTheBuiltClient);
+  const browserTier = geometry || suite ? 'full' : tier;
   return {
     tier,
     why: geometry
       ? `${why}. Shared table layout in ${geometry} requires both browser matrices`
-      : why,
+      : suite
+        ? `${why}. ${suite} opens the built client, which only the full browser run does`
+        : why,
     browser_tier: browserTier,
     all_in: browserTier === 'simple' && files.some(movesAllIn),
     component_shards: browserTier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],

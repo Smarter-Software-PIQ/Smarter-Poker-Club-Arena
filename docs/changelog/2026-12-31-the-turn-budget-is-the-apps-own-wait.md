@@ -12,4 +12,8 @@ What it does not see: work the app does on the processor. No figure taken on a s
 
 WebKit runs every script put on the browser context before any script put on the page, so the page's own frames and the recorder are kept on the context, before the clock is replaced. If they ever are not, the test says so within half a minute.
 
+## A Changed Suite Runs Itself
+
+This pull request was green with not one case of the suite it changes having run. `scripts/ci/change-tier.mjs` reads files under `tests/` as words, so a change to `tests/live-turn/` alone was "simple", and the built client is opened on full browser runs only. A fault there would have failed on the next person who changed a page. A change to one of those suites, to what they import or to their configuration now takes the full browser run; `tests/not-every-change-is-the-same.law.test.ts` reads their imports, so the list cannot fall behind. Unit and engine tests are chosen as before.
+
 Security review: test tooling only. No database change, no money door, no permission, no secret.
