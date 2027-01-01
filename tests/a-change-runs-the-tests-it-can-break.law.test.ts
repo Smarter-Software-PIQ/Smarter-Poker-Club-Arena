@@ -58,6 +58,10 @@ describe('what still runs every test', () => {
 });
 
 describe('how a test is found', () => {
+  // This repository's own graph, built once: it takes many seconds.
+  let repository: ReturnType<typeof referenceGraph> | undefined;
+  const ours = () => (repository ??= referenceGraph(process.cwd()));
+
   const tree: Record<string, string> = {
     'src/deep.ts': 'export const a = 1;',
     'src/middle.ts': "export * from './deep';",
@@ -116,7 +120,8 @@ describe('how a test is found', () => {
     const { tests } = chosenTests(
       process.cwd(),
       'client',
-      changed('tests/every-mac-alert-clears-on-its-own-condition.test.ts')
+      changed('tests/every-mac-alert-clears-on-its-own-condition.test.ts'),
+      ours()
     );
     for (const law of [
       'a-file-url-is-decoded-before-it-is-a-path',
@@ -125,6 +130,72 @@ describe('how a test is found', () => {
       'no-lane-scratch-is-tracked',
     ])
       expect(tests, law).toContain(`tests/${law}.law.test.ts`);
+  });
+
+  /* 2027-01-01: #15706 changed HorseLogic.ts and was given 3,233 of 3,505 engine tests. The law that lists its own
+     folder with readdirSync(__dirname) was not one of them: a folder was known only by a path written in a string,
+     and one that has an index.ts only as that file. Every check was green and main was red after the merge. */
+  it('a test that lists folders is chosen by a change in them, however it names them', () => {
+    const listing: Record<string, string> = {
+      'server/src/index.ts': 'export {};',
+      'server/src/engine/Brain.ts': 'export {};',
+      'server/src/other/Far.ts': 'export {};',
+      'server/src/engine/Brain.test.ts': "import './Brain.js';",
+      'server/src/other/Far.test.ts': "import './Far.js';",
+      'server/src/engine/own.law.test.ts': 'readdirSync(__dirname).map((f) => join(__dirname, f))',
+      'server/src/engine/here.law.test.ts':
+        'const HERE = dirname(fileURLToPath(import.meta.url));\nreaddirSync(HERE);',
+      'server/src/engine/dirname.law.test.ts': 'readdirSync(import.meta.dirname)',
+      'server/src/other/up.law.test.ts': "const SRC = join(__dirname, '..');\nreaddirSync(SRC);",
+      'server/src/other/url.law.test.ts':
+        "readdirSync(new URL('..', import.meta.url), { recursive: true })",
+      'server/src/other/glob.law.test.ts': "git(['ls-files', '--', 'server/src/**/*.ts'])",
+      'server/src/other/unknown.law.test.ts': 'readdirSync(FOLDER_FROM_ELSEWHERE)',
+      'server/src/other/own.law.test.ts': 'readdirSync(__dirname)',
+      'server/src/other/beside.test.ts': "readFileSync(join(__dirname, 'Far.ts'))",
+    };
+    const all = referenceGraph('/', Object.keys(listing), (path: string) => listing[path] ?? '');
+    expect(affectedTests(all, 'server', ['server/src/engine/Brain.ts']).tests).toEqual(
+      [
+        'server/src/engine/Brain.test.ts',
+        'server/src/engine/dirname.law.test.ts',
+        'server/src/engine/here.law.test.ts',
+        'server/src/engine/own.law.test.ts',
+        'server/src/other/glob.law.test.ts',
+        // Nobody can say which folder it lists, so any change may be in it.
+        'server/src/other/unknown.law.test.ts',
+        'server/src/other/up.law.test.ts',
+        'server/src/other/url.law.test.ts',
+      ].sort()
+    );
+  });
+
+  it('the laws that list engine source are chosen for the change that broke one of them', () => {
+    const { tests } = chosenTests(
+      process.cwd(),
+      'server',
+      changed('server/src/engine/HorseLogic.ts'),
+      ours()
+    );
+    for (const law of [
+      'aSatelliteExclusionReadsTheEventsOwnStatement',
+      'aPlo6RiverPricingReadsNoOtherGame',
+      'everyReferenceExitNamesItsBranch',
+      'aSeatRoleComesFromTheBlindsReallyPosted',
+    ])
+      expect(tests, law).toContain(`server/src/engine/${law}.law.test.ts`);
+  });
+
+  it('no test of this repository lists folders without the selection knowing which', () => {
+    const graph = ours();
+    const known = new Set([...graph.lists.values()].flatMap((from) => [...from]));
+    const lost = [...graph.texts]
+      .filter(
+        ([path, text]) => /\.test\.[cm]?tsx?$/.test(path) && /\breaddir(?:Sync)?\(/.test(text)
+      )
+      .map(([path]) => path)
+      .filter((path) => !known.has(path) && !graph.sweeps.has(path));
+    expect(lost).toEqual([]);
   });
 
   it('a file no test names runs every test, never none', () => {

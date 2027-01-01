@@ -128,9 +128,10 @@ describe('the Midway Free Buy watch expects the rule, not a copy of it', () => {
   });
 
   it('a club promo allocation is reported, never projected as recurring spend', () => {
+    const at = flat.indexOf('SELECT COALESCE(sum(CASE WHEN l.from_label');
     const sums = flat.slice(
-      flat.indexOf('SELECT COALESCE(sum(CASE WHEN l.from_label'),
-      flat.indexOf('FROM public.chip_ledger l')
+      at,
+      flat.indexOf(' FROM ', flat.indexOf('v_unclassified_principal7', at))
     );
     const [spend, disbursed, allocated] = sums.split('COALESCE(sum(').slice(1);
     expect(spend).toContain("l.category <> 'promo'");

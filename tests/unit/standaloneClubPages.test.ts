@@ -289,6 +289,48 @@ describe('how long a page takes', () => {
   });
 });
 
+describe('a request the browser hides', () => {
+  // The same four missing pictures: WebKit read 400, and Chromium blocked the answer.
+  it('is a fault, and a request the page itself dropped is not', async () => {
+    const on = new Map<string, (event: unknown) => void>();
+    const lost = (errorText: string, url: string) => ({
+      failure: () => ({ errorText }),
+      url: () => url,
+      method: () => 'GET',
+    });
+    const locator = {
+      innerText: async () => 'A page with plenty to say. '.repeat(20),
+      allInnerTexts: async () => ['T'],
+      count: async () => 9,
+    };
+    let url = '';
+    const [seen] = await openOwnerPages({
+      page: {
+        on: (name: string, run: (event: unknown) => void) => void on.set(name, run),
+        goto: async (to: string) => {
+          url = to;
+          if (to === 'about:blank') return;
+          const picture = 'https://x.supabase.co/storage/v1/object/public/club-assets/a.webp';
+          on.get('requestfailed')!(lost('net::ERR_BLOCKED_BY_ORB', picture));
+          on.get('requestfailed')!(lost('net::ERR_ABORTED', picture));
+          on.get('requestfailed')!(lost('net::ERR_BLOCKED_BY_ORB', 'https://elsewhere.com/a'));
+        },
+        waitForTimeout: async () => {},
+        locator: () => locator,
+        getByRole: () => ({ isVisible: async () => false }),
+        url: () => url,
+      },
+      origin: 'https://x',
+      clubId: 'c',
+      ids: {},
+      pages: [{ path: '/members' }],
+    });
+    expect(seen.problems).toEqual([
+      'a request failed: blocked GET /storage/v1/object/public/club-assets/a.webp',
+    ]);
+  });
+});
+
 describe('a signed-in page', () => {
   // January 1, 2027: a new owner could not press Create A Club for thirty seconds,
   // because the tour every account is shown once was in front of it.

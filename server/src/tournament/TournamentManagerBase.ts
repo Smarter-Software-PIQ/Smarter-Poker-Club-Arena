@@ -312,6 +312,7 @@ import {
   type TableOpenGate,
   type TableOpenSlot,
 } from './tableOpenWaves.js';
+import type { KnockoutWaits } from './knockoutWaits.js';
 import { EventTableOpenBatches } from './eventTableOpenBatches.js';
 
 /**
@@ -3287,7 +3288,10 @@ export abstract class TournamentManagerBase {
    */
   getStalledEliminationSweep(now = Date.now()): {
     msInFlight: number;
+    /** What the watchdog acts on: the stage recorded nobody, or one player got no answer, for this long. */
     msBustWaiting: number;
+    /** What the alert reads: the oldest knockout still unrecorded, a refused one included. */
+    msOldestKnockout: number;
     stage: number;
     step: string | null;
     msInStep: number;
@@ -3303,12 +3307,17 @@ export abstract class TournamentManagerBase {
       this.boundaryBalanceInFlight && this.boundaryBalanceStartedAt > 0
         ? now - this.boundaryBalanceStartedAt
         : 0;
-    const msBustWaiting = this.bustAwaitingSinceMs > 0 ? now - this.bustAwaitingSinceMs : 0;
-    if (msSweepInFlight <= 0 && msBoundaryBalance <= 0 && msBustWaiting <= 0) return null;
+    const msBustWaiting = Math.max(
+      this.bustAwaitingSinceMs > 0 ? now - this.bustAwaitingSinceMs : 0,
+      this.knockoutWaits?.unansweredMs(now) ?? 0
+    );
+    const msOldestKnockout = Math.max(msBustWaiting, this.knockoutWaits?.oldestMs(now) ?? 0);
+    if (msSweepInFlight <= 0 && msBoundaryBalance <= 0 && msOldestKnockout <= 0) return null;
     if (msBoundaryBalance > msSweepInFlight) {
       return {
         msInFlight: msBoundaryBalance,
         msBustWaiting,
+        msOldestKnockout,
         stage: this.currentEliminationSweepStage(),
         step: 'boundary_balance',
         msInStep: msBoundaryBalance,
@@ -3319,6 +3328,7 @@ export abstract class TournamentManagerBase {
     return {
       msInFlight,
       msBustWaiting,
+      msOldestKnockout,
       stage: this.currentEliminationSweepStage(),
       step,
       msInStep:
@@ -13073,6 +13083,7 @@ export abstract class TournamentManagerBase {
   noteCancellationCommitted(): void {
     this.cancellationCommitted = true;
     this.bustAwaitingSinceMs = 0;
+    this.knockoutWaits?.clear();
   }
 
   retainsTournamentAbortBoundary(): boolean {
@@ -17343,11 +17354,19 @@ export abstract class TournamentManagerBase {
   /**
    * When the oldest bust the bust stage has not yet completed a pass over was
    * first seen (a hand ended with a zero stack); 0 when none is waiting. Reset
-   * only by a COMPLETED bust stage, so a sweep that hangs, returns early on
-   * every pass, or fails in a loop all leave it running.
+   * only by a bust stage that got an answer, so a sweep that hangs, returns
+   * early on every pass, or fails in a loop all leave it running.
    */
   protected bustAwaitingSinceMs = 0;
-  /** When this generation last recorded a bust or finished a pass over them; 0 until it has. */
+  /** Each busted player's own wait (knockoutWaits.ts); made by the first bust stage. */
+  protected knockoutWaits?: KnockoutWaits;
+  /** The last knockout door call ended in an error instead of an answer (read by the bust stage). */
+  protected knockoutDoorGaveNoAnswer = false;
+  /** The busted players this generation has read and not yet recorded. */
+  waitingKnockouts(): string[] {
+    return this.knockoutWaits?.ids() ?? [];
+  }
+  /** When this generation last recorded a knockout or a bust bought back in; 0 until it has. */
   protected lastBustRecordedAtMs = 0;
   getLastBustRecordedAtMs(): number {
     return this.lastBustRecordedAtMs;
