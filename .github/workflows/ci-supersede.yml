@@ -25,6 +25,14 @@ name: CI superseded head stops at the push
 #   synchronize: the group of `github.event.before`, the head this push replaced.
 #                `before` is never the head after the push, so the current
 #                head's run is never in that group.
+#   ready_for_review (2027-01-01): the DRAFT group of this very head. The complete
+#                run the same event starts is in the group without -draft, so it
+#                neither waits for the draft run nor can be cancelled from here.
+#                A draft run that is not there any more is nothing to cancel.
+#
+# One event names one group. A head that ran complete and was then turned back into
+# a draft and pushed over keeps its run until `Retire superseded CI attempts` ends it.
+#
 #   closed:      the group of the closing head. A merged PR's required checks
 #                already passed; a closed PR has nothing left to merge.
 #
@@ -39,15 +47,15 @@ name: CI superseded head stops at the push
 on:
   pull_request:
     branches: [main]
-    types: [synchronize, closed]
+    types: [synchronize, closed, ready_for_review]
 
 permissions: {}
 
 # Must stay byte-compatible with ci.yml's group for a pull_request event:
-#   ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
-# which, for a PR event, is ci-<number>-<head sha>.
+#   ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}${{ github.event.pull_request.draft && '-draft' || '' }}
+# which, for a PR event, is ci-<number>-<head sha>, with -draft for a draft.
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}
+  group: ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}${{ (github.event.action == 'ready_for_review' || github.event.pull_request.draft) && '-draft' || '' }}
   cancel-in-progress: true
 
 jobs:

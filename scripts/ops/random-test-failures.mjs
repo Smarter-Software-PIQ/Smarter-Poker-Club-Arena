@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 const REPO = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 /** Jobs that only repeat what another job said. */
 const REPEATS =
-  /^(?:What this run verified|End this run|Client Unit Tests \(|Server Engine \(|CSS Beat E2E|TypeScript Check)/;
+  /^(?:Draft run of|What this run verified|End this run|Client Unit Tests \(|Server Engine \(|CSS Beat E2E|TypeScript Check)/;
 
 /** Jobs that failed in one attempt and passed in the next. */
 export function byChance(first, second) {

@@ -180,7 +180,8 @@ describe('ci.yml', () => {
   it('the publisher skips its own run only after a run of every client test, which a narrowed one is not', () => {
     // Only the one machine of a simple change has another name, the required one (2026-12-31).
     expect(jobs.unit_shards.name).toBe(
-      "${{ needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || " +
+      "${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && needs.changes.outputs.tier == 'simple' && 'Draft run of Client Unit Tests (vitest)' || " +
+        "needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || " +
         "format('Client Unit Tests shard {0}{1}', matrix.shard, " +
         "needs.changes.outputs.engine_shards != '' && ' (chosen)' || '') }}"
     );

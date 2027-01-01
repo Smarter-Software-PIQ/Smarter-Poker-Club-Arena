@@ -9,6 +9,7 @@ import {
   accountingHarnessReadsManifest,
   classifyChangedPaths,
 } from '../scripts/ci/classify-ci-changes.mjs';
+import { checkName } from './helpers/ciShards';
 
 type Step = {
   name?: string;
@@ -39,7 +40,7 @@ describe('message notification intent has a required native verdict', () => {
         (step) => step.name === 'Install PostgreSQL 17 tools without a default database service'
       )
     );
-    expect(workflow.jobs.server.name).toBe('Server Engine (typecheck + tests)');
+    expect(checkName(workflow.jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     expect(workflow.jobs.server.needs).toContain('accounting_postgres');
     expect(workflow.jobs.server.steps[0].env.ACCOUNTING_RESULT).toBe(
       '${{ needs.accounting_postgres.result }}'
