@@ -636,6 +636,7 @@ import {
   chipCollectOffsetPx,
   isHeroSeat,
   POT_ANCHOR_PCT,
+  headsUpRailTable,
   seatPodPx,
   fitTableSeats,
   tournamentPortraitSideLanes,
@@ -27236,6 +27237,17 @@ function LiveTablePage({
     portraitViewport: isPortraitViewport,
     canvas: scalerSize,
   });
+  /* Spins and heads-up Sit & Go's. */
+  const shortMatch =
+    tableState.isTournament &&
+    (tournamentFormat === 'spin' ||
+      (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2));
+  const headsUpRail = headsUpRailTable({
+    shortMatch,
+    seats: seatRotationMap.length,
+    viewportWidth: desktopFit.viewportWidth,
+    landscape: isDesktopLandscapeActive,
+  });
   const seatCanvasSize = useMemo(
     () => ({
       ...scalerSize,
@@ -27272,6 +27284,7 @@ function LiveTablePage({
       tournament: Boolean(tableState.isTournament),
       outboardSideLanes: outboardTournamentSideLanes,
       portraitTaper: tablePerspectiveTaper,
+      headsUpRail,
       heroAtBottomCenter: preferredVisualSlot === 0,
     });
   }, [
@@ -27285,6 +27298,7 @@ function LiveTablePage({
     desktopFit.fit.eligible,
     outboardTournamentSideLanes,
     tablePerspectiveTaper,
+    headsUpRail,
     preferredVisualSlot,
     canvasLeftPx,
   ]);
@@ -37284,7 +37298,7 @@ function LiveTablePage({
 
          Embedded instances now fill their slot instead of the viewport; the
          route case is untouched. */
-      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}${raisePanelOpen ? ' ca-raising' : ''}`}
+      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${shortMatch ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}${raisePanelOpen ? ' ca-raising' : ''}`}
       data-desktop-high-contrast={desktopPrefs.highContrastDeck ? '1' : undefined}
       data-desktop-stage-compact={
         desktopFit.fit.active && desktopFit.fit.scale < 0.78 ? '1' : undefined

@@ -6449,7 +6449,8 @@ html.reduced-effects .table-page .seat__info,
 
    The opponent stands on the top rail with his name plate above the felt, so
    his bet, the pot, the hand name, the board and the table's name each keep a
-   lane of their own down the middle. Two players leave both sides of the
+   lane of their own down the middle. His station is HEADS_UP_RAIL_Y in
+   tableGeometry.ts, which reads the same 641px. Two players leave both sides of the
    screen free, so the felt is wider than a ring table's. All of it is table
    identity: nothing here reads the hand, a wager or an action. */
 @media (min-width: 641px) {
@@ -6468,10 +6469,6 @@ html.reduced-effects .table-page .seat__info,
       height: auto;
       aspect-ratio: 4 / 5;
       margin-top: 0;
-    }
-    /* His plate clears the felt; his portrait or stats box stands above it. */
-    .seat-wrapper--cap {
-      margin-top: calc(var(--table-h, 700px) * -0.1);
     }
     /* The pile stands beside the total, so the lane under it is the hand's. */
     .pot-display__pile--pot {

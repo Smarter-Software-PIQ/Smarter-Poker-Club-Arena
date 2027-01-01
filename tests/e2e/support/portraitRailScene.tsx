@@ -7,6 +7,7 @@ import {
   boardCardWidthPx,
   tabledCardWidthPx,
   fitTableSeats,
+  headsUpRailTable,
   tournamentPortraitSideLanes,
   portraitTableTransform,
   portraitBoardWidthOfFeltPct,
@@ -156,6 +157,12 @@ export function Review({
     tournament: Boolean(tournament),
     outboardSideLanes: outboardTournamentSideLanes,
     portraitTaper: spectator ? 0 : undefined,
+    headsUpRail: headsUpRailTable({
+      shortMatch: document.documentElement.dataset.shortMatch === 'true',
+      seats: n,
+      viewportWidth: viewportW,
+      landscape: false,
+    }),
   });
   /* data-wagers='{"7":{"bet":21760,"stack":0,"action":"all_in"}}' describes chairs one by one: the
    chips in front, the stack behind and the action. A chair it does not name has bet nothing. The

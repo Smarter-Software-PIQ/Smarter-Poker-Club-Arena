@@ -190,6 +190,10 @@ export function registerHeadsUpTabletCases() {
                 apart('.pot-area', '.seat__bet-chips');
                 apart('.seat__avatar-img', '.community-cards__card');
                 apart('.seat__cards--opponent .seat__card--back', '.hud-box__cell');
+                // His bet lies in front of him, never past the pot.
+                for (const bet of boxes('.seat-wrapper--cap .seat__bet-chips'))
+                  for (const pot of boxes('.pot-display'))
+                    if (bet.top > pot.bottom - 1) found.push('his bet is past the pot');
                 // What was cut off.
                 const bar = boxes('.multi-table-page__tab-bar-wrapper')[0];
                 const actions = boxes('.action-panel-wrapper')[0];
