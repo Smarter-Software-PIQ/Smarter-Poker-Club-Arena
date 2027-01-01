@@ -246,8 +246,46 @@ else
   fi
 fi
 
+# TREES GIT HAS LOST TRACK OF (2027-01-01). Everything above starts from
+# `git worktree list`, so a tree whose registration is gone was never looked at
+# again, by this script or by the pruner. 108 of them, over 129 GiB, sat on
+# the boot disk while every run reported there was nothing to do. Git cannot say
+# what is unsaved in one, so it is named here and never touched.
+LOST_ROOT="${LOST_ROOT:-$HOME}"
+COMMON=$(git rev-parse --path-format=absolute --git-common-dir)
+LOST=0
+while IFS= read -r T; do
+  [ "$LOST" = 0 ] && say "-- trees git has lost track of (in no list above, never swept)"
+  LOST=$((LOST+1)); say "  LOST  $T"
+done < <(python3 - "$LOST_ROOT" "$COMMON/worktrees/" 2>/dev/null <<'PY'
+import os, sys
+root, ours = sys.argv[1].rstrip('/'), sys.argv[2]
+for d, subs, files in os.walk(root):
+    # Never walks into a tree or a clone (only .agent-trees inside one), nor more than five folders down.
+    tree = '.git' in files or '.git' in subs
+    subs[:] = [s for s in subs if (s == '.agent-trees' if tree else s not in ('Library', 'node_modules', '.Trash'))]
+    if d.count('/') - root.count('/') >= 5:
+        subs[:] = []
+    if '.git' not in files:
+        continue
+    try:
+        gitdir = open(os.path.join(d, '.git')).read().partition('gitdir: ')[2].strip()
+    except OSError:
+        continue
+    if gitdir.startswith(ours) and not os.path.exists(gitdir):
+        print(d)
+PY
+)
+if [ "$LOST" != 0 ]; then
+  say "  $LOST lost. Each can move to an external drive (the original goes only after the copy matches):"
+  say "    ~/Documents/ssd-tools/ssd-move.sh --dry-run <tree> <folder on that drive>"
+fi
+
 say "-- summary"
 say "  build folders swept: $T1   freed: $(human $FREED)"
 say "  trees archived+removed: $T3   trees left registered: $(git worktree list | wc -l | tr -d ' ')   busy trees kept: $KEPT"
-# The free-space line is informational: a df without -g (GNU) must not fail the run.
-df -g "$HOME" /Volumes/SmarterWork 2>/dev/null | awk 'NR==1 || /\//{printf "  %s\n", $0}' || true
+# The free-space lines are informational: a df without -g (GNU) must not fail the run. The
+# work drives are read at their own mounts; /Volumes/SmarterWork itself is a folder on the boot
+# disk while SSD1 is mounted as "SmarterWork 1", and this printed the boot disk twice.
+df -g "$HOME" /Volumes/SmarterWork/agent-work/shared-capacity /Volumes/SmarterWork/agent-work/extreme-capacity 2>/dev/null |
+  awk 'NR==1 || /\//{printf "  %s\n", $0}' || true
