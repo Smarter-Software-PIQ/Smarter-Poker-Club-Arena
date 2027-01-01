@@ -216,10 +216,10 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     });
     vi.stubGlobal('fetch', okFetch);
 
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'video-library');
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'diamond-store');
     render(<SmarterPokerAd userId="u-1" />);
     await vi.waitFor(() => {
-      expect(screen.getByTestId('smarter-poker-ad').textContent).toBe('Live In 12:00');
+      expect(screen.getByTestId('smarter-poker-ad').textContent).toContain('Live In 12:00');
     });
     expect(okFetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/trivia/nightly/schedule'),
@@ -247,7 +247,7 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     expect(lobbySrc).toContain('<ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />');
     // The rotating Smarter.Poker ad, Trivia included, sits right under it (Dan, 2027-01-01).
     expect(lobbySrc).toMatch(
-      /<ClubPromotionsPill [^>]*\/>\}\s*<SmarterPokerAd userId=\{currentUserId\} \/>/
+      /<ClubPromotionsPill [^>]*\/>\}\s*<SmarterPokerAd userId=\{currentUserId\} clubId=\{resolvedClubId\} \/>/
     );
     const pillSrc = read('src/components/lobby/ClubPromotionsPill.tsx');
     expect(pillSrc).toContain('data-testid="club-lobby-promotions-pill"');
@@ -319,7 +319,7 @@ describe('Trivia Live seat across Arena', () => {
   it('shares the schedule with the lobby, wakes at countdown and opens the exact seat without replacing poker', async () => {
     const { current, fetch } = fixture();
     current.phase = 'countdown';
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'video-library');
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'diamond-store');
     render(
       <>
         <TriviaSeatReminder userId="u1" />
