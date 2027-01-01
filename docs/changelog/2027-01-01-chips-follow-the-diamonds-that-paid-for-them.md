@@ -14,10 +14,15 @@ What was wrong, and is fixed by the same migration (`20270101034500`):
 - The Earn Diamonds conversion took purchased Diamonds and paid promo chips for them.
 - After a card refund of a spent pack, or after a disputed pack was spent, the next reward Diamonds read as purchased.
 - The leak check could not see a promo record that was short, or one on a purchased share.
+- A club shop or merchandise refund came back as reward Diamonds even when purchased ones had paid.
+- A club or union Diamond Costs refund gave purchased Diamonds back to a pack whose card refund had already been paid.
 - A Plinko game paid in regular chips sent a "Promo Chips Received" notice.
 
 The server can go live before the page. `payout_unrestricted` stays and is true only when every chip is regular. An
-open tab can name less than a spin pays, and its "Spin N Or Less" line names an entry purchased Diamonds cover.
+open tab can name less than a spin pays. Until 2027-01-15 its "Spin N Or Less" line names an entry purchased Diamonds cover;
+that figure is halved for those pages only, and stops by itself on that date.
+
+A spin won before this, and told that its prizes are regular chips, keeps that promise in the games it still has.
 
 `tests/chips-follow-the-diamonds-that-paid.law.test.ts` plays whole spins, games, claims, refunds and conversions
 through production's own functions, before and after the migration, and then plays them in random order against an

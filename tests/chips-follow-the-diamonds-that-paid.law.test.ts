@@ -75,6 +75,16 @@ describe('a chip prize is split by the Diamonds that paid', () => {
     'a refund of a spent pack leaves no purchased Diamonds behind',
     'failed lot write claims nothing',
     'arena held',
+    'a purchase that paid the debt of a refund',
+    'a dispute won after Diamonds were spent',
+    'a club shop item refunded, asked twice',
+    'merchandise refunded, asked twice',
+    'club Diamond Costs refunded after their pack was',
+    'a mixed spin with no such promise',
+    'a Plinko game half dropped at install, promised regular chips',
+    'a Plinko game half dropped at install, no promise',
+    'a prize with no split row is a leak',
+    'the split tables are written by their functions only',
   ];
   /** Right before, and still right. */
   const KEPT = [
@@ -90,6 +100,21 @@ describe('a chip prize is split by the Diamonds that paid', () => {
     'won cards',
     'unproven refund is reward',
     'frozen Diamonds are neither purchased available nor giftable',
+    'an arena seat left gives back what it took',
+    'an arena seat left gives back its purchased part only',
+    'an arena seat left after the rest was spent',
+    'an arena seat left after its pack was refunded',
+    'a stake returned after its pack was refunded, another pack paid',
+    'a stake returned after its pack was refunded, rewards paid',
+    'the stake returned to the purchase that paid the debt',
+    'a dispute won after the stake was returned',
+    'a club shop item bought',
+    'merchandise bought',
+    'club Diamond Costs paid',
+    'club Diamond Costs refunded in two parts',
+    'union Diamond Costs refunded',
+    'a dispute won after Diamond Costs were refunded',
+    'a mixed spin promised regular chips before install',
   ];
   const find = (from: Map<string, string>, name: string) =>
     from.get(name) ?? [...from].find(([key]) => key.startsWith(name))?.[1] ?? `MISSING ${name}`;
@@ -155,6 +180,38 @@ describe('an open tab never promises more than the server pays', () => {
       expect(Math.floor(old / 2) * 2).toBeLessThanOrEqual(purchased);
       expect(preview(purchased, 500).purchased_available).toBe(purchased);
     }
+  });
+});
+
+describe('the figure for pages that were open at the change ends by itself', () => {
+  const ends = () => {
+    const body = s.play(
+      `select pg_get_functiondef('fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure);`
+    );
+    const found = body.match(/now\(\) < '([^']+)'::timestamptz/g) ?? [];
+    expect(found).toHaveLength(1);
+    return { body, at: found[0].match(/'([^']+)'/)![1] };
+  };
+  it('at most 14 days after the migration, and the body says what removes it', () => {
+    const { body, at } = ends();
+    expect(
+      s.play(
+        `select '${at}'::timestamptz <= '2027-01-01 03:45:00+00'::timestamptz + interval '14 days';`
+      )
+    ).toBe('t');
+    expect(body).toContain('follow-up "remove the old page figure');
+  });
+  it('after that date every page is given the true figure', () => {
+    const { body, at } = ends();
+    const later = body.replace(at, '2020-01-01 00:00:00+00');
+    const figure = s
+      .play(
+        `begin; ${later}; select lab.hold(lab.u(5), 1000, 500) is null; select lab.act(lab.u(5));
+         select fn_ca_my_diamond_spin_funding_preview(1500) ->> 'purchased_diamonds'; rollback;`
+      )
+      .split('\n')
+      .at(-1);
+    expect(figure).toBe('1000');
   });
 });
 

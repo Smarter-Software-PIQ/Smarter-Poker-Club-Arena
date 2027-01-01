@@ -52,7 +52,7 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_diamond_purchase_refund(uuid,integer,integer)'::regprocedure)) = '667c25f559959b8eee122b3974a4df12'
 -- @live-proof: md5(pg_get_functiondef('public.fn_micro_task_convert_diamonds(uuid,text,uuid)'::regprocedure)) = 'c51d2be64aa7018a34248e8af439eeee'
 -- @live-proof: md5(pg_get_functiondef('public.fn_diamond_game_take_bet(uuid,bigint,boolean,text,text,text,jsonb,uuid,text)'::regprocedure)) = '4b4318f08b995860276741d24d6a1d68'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure)) = 'a8e4835ea3d9f15f2a848d36f8ef3f92'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_my_diamond_spin_funding_preview(bigint)'::regprocedure)) = '763778dabab52bd6ff83254b98587227'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)'::regprocedure)) = '2719560f35396a0422d0640434c4f87b'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_award_receipt(uuid)'::regprocedure)) = '170f32cff87126022cbfc1d7c67a7f0c'
 -- @live-proof: md5(pg_get_functiondef('public.fn_wheel_bonus_public_award(wheel_bonus_awards,boolean)'::regprocedure)) = '13df62f9bc463cc18c5447736852f947'
@@ -86,7 +86,7 @@ BEGIN
     ('public.fn_diamond_purchase_refund(uuid,integer,integer)', '6479190df115aca3e095a71efb6d64d5', '667c25f559959b8eee122b3974a4df12'),
     ('public.fn_micro_task_convert_diamonds(uuid,text,uuid)', '42e9aa22cb5334cfea508e9c5688e50b', 'c51d2be64aa7018a34248e8af439eeee'),
     ('public.fn_diamond_game_take_bet(uuid,bigint,boolean,text,text,text,jsonb,uuid,text)', 'd3eec69e251d148a7de19d05d7ecf9ed', '4b4318f08b995860276741d24d6a1d68'),
-    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', 'a8e4835ea3d9f15f2a848d36f8ef3f92'),
+    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', '763778dabab52bd6ff83254b98587227'),
     ('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)', '87f9feca9f87a7f520e9f85e1ce255a1', '2719560f35396a0422d0640434c4f87b'),
     ('public.fn_wheel_award_receipt(uuid)', 'f7b9c56ea697db603424cb74b5a32684', '170f32cff87126022cbfc1d7c67a7f0c'),
     ('public.fn_wheel_bonus_public_award(wheel_bonus_awards,boolean)', '72c72ffc140425323d5d5a8fb2861f48', '13df62f9bc463cc18c5447736852f947'),
@@ -909,7 +909,7 @@ $n$    'purchased_available', v_purchased,
     -- Regular Unrestricted Chips" on a mixed spin, with N twice this figure less one. Half the true figure makes that
     -- sentence true. Newer pages read purchased_available. From the date below this is the true figure again. The
     -- follow-up "remove the old page figure from fn_ca_my_diamond_spin_funding_preview" then takes the words out.
-    'purchased_diamonds', CASE WHEN v_purchased_used > 0 AND v_free_used > 0 AND now() < '2027-01-15 00:00:00-06'::timestamptz THEN div(v_purchased + 1, 2)::bigint ELSE v_purchased END,$n$,
+    'purchased_diamonds', CASE WHEN v_purchased_used > 0 AND v_free_used > 0 AND now() < '2027-01-15 00:00:00+00'::timestamptz THEN div(v_purchased + 1, 2)::bigint ELSE v_purchased END,$n$,
 $o$    'payout_unrestricted', (v_entry > 0 AND v_purchased_used > v_free_used)$o$,
 $n$    -- True only when every chip is regular. An older page reads this one word, and it must never promise more.
     'payout_unrestricted', (v_entry > 0 AND v_free_used = 0),
@@ -1125,7 +1125,7 @@ BEGIN
     ('public.fn_diamond_purchase_refund(uuid,integer,integer)', '6479190df115aca3e095a71efb6d64d5', '667c25f559959b8eee122b3974a4df12'),
     ('public.fn_micro_task_convert_diamonds(uuid,text,uuid)', '42e9aa22cb5334cfea508e9c5688e50b', 'c51d2be64aa7018a34248e8af439eeee'),
     ('public.fn_diamond_game_take_bet(uuid,bigint,boolean,text,text,text,jsonb,uuid,text)', 'd3eec69e251d148a7de19d05d7ecf9ed', '4b4318f08b995860276741d24d6a1d68'),
-    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', 'a8e4835ea3d9f15f2a848d36f8ef3f92'),
+    ('public.fn_ca_my_diamond_spin_funding_preview(bigint)', 'f106f3f84c6fffe68751b6da40a720f8', '763778dabab52bd6ff83254b98587227'),
     ('public.fn_wheel_spin_v7_core(uuid,uuid,text,bigint,text,uuid)', '87f9feca9f87a7f520e9f85e1ce255a1', '2719560f35396a0422d0640434c4f87b'),
     ('public.fn_wheel_award_receipt(uuid)', 'f7b9c56ea697db603424cb74b5a32684', '170f32cff87126022cbfc1d7c67a7f0c'),
     ('public.fn_wheel_bonus_public_award(wheel_bonus_awards,boolean)', '72c72ffc140425323d5d5a8fb2861f48', '13df62f9bc463cc18c5447736852f947'),

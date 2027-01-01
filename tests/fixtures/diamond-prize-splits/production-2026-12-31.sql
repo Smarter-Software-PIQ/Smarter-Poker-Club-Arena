@@ -48,6 +48,20 @@ CREATE SEQUENCE public.hand_id_seq
     NO MAXVALUE
     CACHE 100;
 
+CREATE SEQUENCE smarter_private.f06_lifecycle_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE SEQUENCE public.ca_commerce_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
 CREATE TABLE public.operational_alert_events (
     id bigint NOT NULL,
     source text NOT NULL,
@@ -3369,6 +3383,459 @@ CREATE TABLE public.ca_promo_profit_ticket_fee_returns (
     charge_ledger_id uuid NOT NULL,
     fee numeric NOT NULL,
     CONSTRAINT ca_promo_profit_ticket_fee_returns_fee_check CHECK (((fee >= (0)::numeric) AND (fee = round(fee, 2))))
+);
+
+CREATE TABLE public.merchandise_items (
+    id text NOT NULL,
+    name text NOT NULL,
+    description text,
+    category text,
+    image_url text,
+    price_usd numeric(10,2) NOT NULL,
+    price_diamonds integer NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    stock integer,
+    has_variants boolean DEFAULT false NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT merchandise_items_price_diamonds_positive CHECK (((price_diamonds IS NULL) OR (price_diamonds > 0))),
+    CONSTRAINT merchandise_items_price_usd_positive CHECK (((price_usd IS NULL) OR (price_usd > (0)::numeric))),
+    CONSTRAINT merchandise_items_stock_nonneg CHECK (((stock IS NULL) OR (stock >= 0)))
+);
+
+CREATE TABLE public.club_shop_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    club_id uuid NOT NULL,
+    name text NOT NULL,
+    description text,
+    price integer DEFAULT 0 NOT NULL,
+    category text DEFAULT 'general'::text,
+    image_url text,
+    is_active boolean DEFAULT true,
+    created_at timestamp with time zone DEFAULT now(),
+    item_type text DEFAULT 'general'::text,
+    grant_spec jsonb,
+    stock integer,
+    stackable boolean DEFAULT false NOT NULL,
+    per_user_limit integer,
+    sale_price integer,
+    available_from timestamp with time zone,
+    available_until timestamp with time zone,
+    sort_order integer DEFAULT 0 NOT NULL,
+    CONSTRAINT club_shop_active_throwable_is_all_access CHECK (((NOT (COALESCE(is_active, false) AND ((category = 'Throwables'::text) OR (COALESCE((grant_spec ->> 'type'::text), ''::text) = 'throwable'::text)))) OR ((NOT (name IS DISTINCT FROM 'All Throwables Pack (10)'::text)) AND (NOT (description IS DISTINCT FROM 'Ten Uses Across All 79 Table Throwables, Including Boxing Gloves, Water Guns, Eggs, Tomatoes, Snowballs, And More.'::text)) AND (NOT (category IS DISTINCT FROM 'Throwables'::text)) AND (NOT (item_type IS DISTINCT FROM 'throwable'::text)) AND (NOT (image_url IS DISTINCT FROM '/hub/club-arena/images/marketplace/throwables/all-throwables-access-v1.png'::text)) AND (NOT (grant_spec IS DISTINCT FROM jsonb_build_object('type', 'throwable', 'qty', 10))) AND COALESCE(stackable, false) AND (per_user_limit IS NULL)))),
+    CONSTRAINT club_shop_items_grant_spec_valid CHECK (((grant_spec IS NULL) OR ((jsonb_typeof(grant_spec) = 'object'::text) AND ((grant_spec ->> 'type'::text) = ANY (ARRAY['time_bank'::text, 'throwable'::text, 'emote_pack'::text, 'table_skin'::text, 'avatar'::text, 'none'::text])) AND (((grant_spec -> 'qty'::text) IS NULL) OR ((jsonb_typeof((grant_spec -> 'qty'::text)) = 'number'::text) AND (((grant_spec ->> 'qty'::text))::numeric > (0)::numeric) AND (((grant_spec ->> 'qty'::text))::numeric <= (1000)::numeric) AND (((grant_spec ->> 'qty'::text))::numeric = floor(((grant_spec ->> 'qty'::text))::numeric))))))),
+    CONSTRAINT club_shop_items_per_user_limit_pos CHECK (((per_user_limit IS NULL) OR (per_user_limit > 0))),
+    CONSTRAINT club_shop_items_sale_price_valid CHECK (((sale_price IS NULL) OR ((sale_price >= 0) AND (sale_price <= price)))),
+    CONSTRAINT club_shop_items_stock_nonneg CHECK (((stock IS NULL) OR (stock >= 0))),
+    CONSTRAINT club_shop_items_window_valid CHECK (((available_from IS NULL) OR (available_until IS NULL) OR (available_until > available_from)))
+);
+
+CREATE TABLE public.ca_commerce_products (
+    sku text NOT NULL,
+    title text NOT NULL,
+    kind text NOT NULL,
+    scope_kind text NOT NULL,
+    term_kind text NOT NULL,
+    term_hours integer,
+    report_days integer,
+    capacity integer,
+    quantity_unit text DEFAULT 'flat'::text NOT NULL,
+    capability_id text NOT NULL,
+    supported boolean DEFAULT false NOT NULL,
+    included_note text DEFAULT ''::text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    platform_capability_id text,
+    private_scope_kind text,
+    private_scope_id uuid,
+    written_quote_id uuid,
+    CONSTRAINT ca_commerce_products_capacity_check CHECK (((capacity IS NULL) OR (capacity > 0))),
+    CONSTRAINT ca_commerce_products_check CHECK ((((term_kind = 'period'::text) AND (term_hours IS NOT NULL)) OR ((term_kind = 'report_interval'::text) AND (report_days IS NOT NULL)) OR (term_kind = 'permanent'::text))),
+    CONSTRAINT ca_commerce_products_kind_check CHECK ((kind = ANY (ARRAY['capacity'::text, 'union_back_office'::text, 'club_insurance_module'::text, 'union_insurance_module'::text, 'report'::text, 'asset'::text]))),
+    CONSTRAINT ca_commerce_products_platform_capability_id_check CHECK (((platform_capability_id IS NULL) OR (platform_capability_id ~ '^[a-z0-9_]+(\.[a-z0-9_]+)+$'::text))),
+    CONSTRAINT ca_commerce_products_private_scope_kind_check CHECK (((private_scope_kind IS NULL) OR (private_scope_kind = ANY (ARRAY['club'::text, 'union'::text])))),
+    CONSTRAINT ca_commerce_products_private_scope_pair CHECK ((((private_scope_kind IS NULL) = (private_scope_id IS NULL)) AND ((private_scope_id IS NULL) = (written_quote_id IS NULL)))),
+    CONSTRAINT ca_commerce_products_quantity_unit_check CHECK ((quantity_unit = ANY (ARRAY['flat'::text, 'covered_club'::text]))),
+    CONSTRAINT ca_commerce_products_report_days_check CHECK (((report_days IS NULL) OR (report_days > 0))),
+    CONSTRAINT ca_commerce_products_scope_kind_check CHECK ((scope_kind = ANY (ARRAY['club'::text, 'union'::text]))),
+    CONSTRAINT ca_commerce_products_sku_check CHECK ((sku ~ '^[a-z0-9_]{3,60}$'::text)),
+    CONSTRAINT ca_commerce_products_term_hours_check CHECK (((term_hours IS NULL) OR (term_hours > 0))),
+    CONSTRAINT ca_commerce_products_term_kind_check CHECK ((term_kind = ANY (ARRAY['period'::text, 'report_interval'::text, 'permanent'::text])))
+);
+
+CREATE TABLE public.ca_commerce_settings (
+    id integer NOT NULL,
+    catalog_visible boolean DEFAULT true NOT NULL,
+    checkout_enabled boolean DEFAULT true NOT NULL,
+    admission_enforced_from timestamp with time zone,
+    launch_cohort_activated_at timestamp with time zone,
+    quote_ttl interval DEFAULT '00:15:00'::interval NOT NULL,
+    trial_hours integer DEFAULT 720 NOT NULL,
+    renewal_lateness_hours integer DEFAULT 24 NOT NULL,
+    policy_version text DEFAULT 'commerce-v1'::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    consumer_heartbeat_at timestamp with time zone,
+    CONSTRAINT ca_commerce_settings_id_check CHECK ((id = 1)),
+    CONSTRAINT ca_commerce_settings_renewal_lateness_hours_check CHECK ((renewal_lateness_hours >= 0)),
+    CONSTRAINT ca_commerce_settings_trial_hours_check CHECK ((trial_hours > 0))
+);
+
+CREATE TABLE public.ca_arena_settings (
+    id smallint DEFAULT 1 NOT NULL,
+    club_id uuid,
+    settlement_window_days integer DEFAULT 14 NOT NULL,
+    note text,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    cash_games_enabled boolean DEFAULT false NOT NULL,
+    tournaments_enabled boolean DEFAULT false NOT NULL,
+    CONSTRAINT ca_arena_settings_id_check CHECK ((id = 1)),
+    CONSTRAINT ca_arena_settings_settlement_window_days_check CHECK ((settlement_window_days >= 0))
+);
+
+CREATE TABLE public.club_shop_purchases (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    club_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    buyer_id uuid NOT NULL,
+    price_paid integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    refunded_at timestamp with time zone,
+    stock_claimed boolean DEFAULT false NOT NULL,
+    currency text DEFAULT 'chips'::text NOT NULL,
+    grant_snapshot jsonb,
+    charge_reference text,
+    CONSTRAINT club_shop_purchases_currency_valid CHECK ((currency = ANY (ARRAY['chips'::text, 'diamonds'::text])))
+);
+
+CREATE TABLE public.merchandise_orders (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    items jsonb DEFAULT '[]'::jsonb NOT NULL,
+    total_usd numeric(10,2) DEFAULT 0 NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    stripe_checkout_session_id text,
+    shipping_address jsonb,
+    tracking_number text,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    stripe_payment_intent_id text,
+    diamonds_spent integer DEFAULT 0 NOT NULL,
+    payment_method text DEFAULT 'stripe'::text NOT NULL,
+    tracking_url text,
+    carrier text,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    shipped_at timestamp with time zone,
+    delivered_at timestamp with time zone,
+    refunded_amount_cents integer DEFAULT 0 NOT NULL,
+    purchase_reference text,
+    refunded_diamonds integer DEFAULT 0 NOT NULL,
+    refunded_at timestamp with time zone,
+    stock_restored boolean DEFAULT false NOT NULL,
+    fulfillment_version integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE public.poker_diamond_custody (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    arena_id uuid NOT NULL,
+    purpose text NOT NULL,
+    target_id uuid NOT NULL,
+    entry_key text NOT NULL,
+    balance bigint DEFAULT 0 NOT NULL,
+    state text DEFAULT 'reserved'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    released_at timestamp with time zone,
+    seat_id uuid,
+    seat_joined_at timestamp with time zone,
+    occupancy_id uuid,
+    CONSTRAINT poker_diamond_custody_balance_check CHECK (((balance >= 0) AND (balance <= 2147483647))),
+    CONSTRAINT poker_diamond_custody_check CHECK (((state = 'released'::text) = (released_at IS NOT NULL))),
+    CONSTRAINT poker_diamond_custody_check1 CHECK (((state <> 'released'::text) OR (balance = 0))),
+    CONSTRAINT poker_diamond_custody_entry_key_check CHECK (((length(entry_key) >= 1) AND (length(entry_key) <= 160))),
+    CONSTRAINT poker_diamond_custody_purpose_check CHECK ((purpose = ANY (ARRAY['cash_seat'::text, 'tournament_entry'::text]))),
+    CONSTRAINT poker_diamond_custody_state_check CHECK ((state = ANY (ARRAY['reserved'::text, 'active'::text, 'released'::text]))),
+    CONSTRAINT poker_diamond_seat_identity_complete CHECK ((((seat_id IS NULL) AND (seat_joined_at IS NULL) AND (occupancy_id IS NULL)) OR ((purpose = 'cash_seat'::text) AND (seat_id IS NOT NULL) AND (seat_joined_at IS NOT NULL) AND (occupancy_id IS NOT NULL))))
+);
+
+CREATE TABLE public.poker_diamond_movements (
+    request_id uuid NOT NULL,
+    custody_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    action text NOT NULL,
+    amount bigint NOT NULL,
+    source_account text NOT NULL,
+    destination_account text NOT NULL,
+    wallet_journal_id uuid,
+    request jsonb NOT NULL,
+    receipt jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT poker_diamond_movements_action_check CHECK ((action = ANY (ARRAY['reserve'::text, 'release'::text]))),
+    CONSTRAINT poker_diamond_movements_check CHECK ((source_account <> destination_account))
+);
+
+CREATE TABLE public.merchandise_item_variants (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    item_id text NOT NULL,
+    sku text NOT NULL,
+    size text,
+    color text,
+    price_usd numeric(10,2),
+    price_diamonds integer,
+    stock integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT merchandise_item_variants_price_positive CHECK ((((price_usd IS NULL) OR (price_usd > (0)::numeric)) AND ((price_diamonds IS NULL) OR (price_diamonds > 0)))),
+    CONSTRAINT merchandise_item_variants_stock_nonneg CHECK ((stock >= 0))
+);
+
+CREATE TABLE public.ca_diamond_arena_owner_closure (
+    club_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    closed boolean NOT NULL,
+    reason text NOT NULL,
+    requested_at timestamp with time zone DEFAULT transaction_timestamp() NOT NULL
+);
+
+CREATE TABLE public.ca_commerce_entitlements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    scope_kind text NOT NULL,
+    scope_id uuid NOT NULL,
+    sku text,
+    kind text NOT NULL,
+    capacity integer,
+    quantity integer DEFAULT 1 NOT NULL,
+    asset_id text,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone,
+    data_start date,
+    data_end date,
+    report_tz text,
+    source text NOT NULL,
+    purchase_id uuid,
+    line_index integer,
+    trial_id uuid,
+    state text DEFAULT 'effective'::text NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    superseded_by uuid,
+    net_paid integer DEFAULT 0 NOT NULL,
+    value_basis integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ca_commerce_entitlements_capacity_check CHECK (((capacity IS NULL) OR (capacity > 0))),
+    CONSTRAINT ca_commerce_entitlements_check CHECK (((ends_at IS NULL) OR (ends_at > starts_at))),
+    CONSTRAINT ca_commerce_entitlements_check1 CHECK (((source = 'trial'::text) = (trial_id IS NOT NULL))),
+    CONSTRAINT ca_commerce_entitlements_check2 CHECK (((source = 'trial'::text) OR (purchase_id IS NOT NULL))),
+    CONSTRAINT ca_commerce_entitlements_check3 CHECK (((source = 'trial'::text) OR (sku IS NOT NULL))),
+    CONSTRAINT ca_commerce_entitlements_net_paid_check CHECK ((net_paid >= 0)),
+    CONSTRAINT ca_commerce_entitlements_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT ca_commerce_entitlements_scope_kind_check CHECK ((scope_kind = ANY (ARRAY['club'::text, 'union'::text]))),
+    CONSTRAINT ca_commerce_entitlements_source_check CHECK ((source = ANY (ARRAY['purchase'::text, 'trial'::text, 'sponsor'::text]))),
+    CONSTRAINT ca_commerce_entitlements_state_check CHECK ((state = ANY (ARRAY['effective'::text, 'superseded'::text, 'revoked'::text]))),
+    CONSTRAINT ca_commerce_entitlements_value_basis_check CHECK ((value_basis >= 0))
+);
+
+CREATE TABLE public.club_shop_inventory (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    club_id uuid NOT NULL,
+    item_id uuid,
+    purchase_id uuid,
+    item_name text,
+    category text,
+    price_paid numeric DEFAULT 0,
+    status text DEFAULT 'owned'::text NOT NULL,
+    acquired_at timestamp with time zone DEFAULT now() NOT NULL,
+    redeemed_at timestamp with time zone,
+    stackable_snapshot boolean DEFAULT false NOT NULL,
+    grant_snapshot jsonb
+);
+
+CREATE TABLE public.poker_diamond_lot_reservations (
+    custody_id uuid NOT NULL,
+    lot_id uuid NOT NULL,
+    amount bigint NOT NULL,
+    released_at timestamp with time zone,
+    consumed bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT poker_diamond_lot_reservations_amount_check CHECK ((amount > 0)),
+    CONSTRAINT poker_diamond_lot_reservations_check CHECK (((consumed >= 0) AND (consumed <= amount)))
+);
+
+CREATE TABLE public.ca_commerce_price_versions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    sku text NOT NULL,
+    version integer NOT NULL,
+    diamonds integer NOT NULL,
+    price_rule text DEFAULT 'flat'::text NOT NULL,
+    cap_diamonds integer,
+    status text DEFAULT 'draft'::text NOT NULL,
+    effective_from timestamp with time zone,
+    effective_to timestamp with time zone,
+    price_authority text NOT NULL,
+    comparison_verified boolean DEFAULT false NOT NULL,
+    comparison_evidence jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_by uuid,
+    published_by uuid,
+    published_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ca_commerce_price_versions_cap_diamonds_check CHECK (((cap_diamonds IS NULL) OR (cap_diamonds > 0))),
+    CONSTRAINT ca_commerce_price_versions_check CHECK (((effective_to IS NULL) OR (effective_from IS NULL) OR (effective_to > effective_from))),
+    CONSTRAINT ca_commerce_price_versions_check1 CHECK (((status <> 'published'::text) OR (effective_from IS NOT NULL))),
+    CONSTRAINT ca_commerce_price_versions_diamonds_check CHECK (((diamonds >= 0) AND (diamonds <= 2147483647))),
+    CONSTRAINT ca_commerce_price_versions_price_rule_check CHECK ((price_rule = ANY (ARRAY['flat'::text, 'per_unit'::text, 'per_unit_capped'::text]))),
+    CONSTRAINT ca_commerce_price_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'validated'::text, 'published'::text, 'retired'::text]))),
+    CONSTRAINT ca_commerce_price_versions_version_check CHECK ((version > 0))
+);
+
+CREATE TABLE public.ca_commerce_refunds (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    purchase_id uuid NOT NULL,
+    line_index integer NOT NULL,
+    request_key text NOT NULL,
+    requested_by uuid NOT NULL,
+    reason text NOT NULL,
+    payer_id uuid NOT NULL,
+    gross integer NOT NULL,
+    debt_settled integer DEFAULT 0 NOT NULL,
+    net_increase integer NOT NULL,
+    diamond_tx_id uuid NOT NULL,
+    mint_op_id text NOT NULL,
+    lot_restoration jsonb DEFAULT '[]'::jsonb NOT NULL,
+    revoked_entitlement boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ca_commerce_refunds_check CHECK (((net_increase + debt_settled) = gross)),
+    CONSTRAINT ca_commerce_refunds_debt_settled_check CHECK ((debt_settled >= 0)),
+    CONSTRAINT ca_commerce_refunds_gross_check CHECK ((gross > 0)),
+    CONSTRAINT ca_commerce_refunds_line_index_check CHECK ((line_index >= 0)),
+    CONSTRAINT ca_commerce_refunds_net_increase_check CHECK ((net_increase >= 0)),
+    CONSTRAINT ca_commerce_refunds_reason_check CHECK ((length(reason) >= 10)),
+    CONSTRAINT ca_commerce_refunds_request_key_check CHECK (((length(request_key) >= 8) AND (length(request_key) <= 200)))
+);
+
+CREATE TABLE public.ca_commerce_trial_scopes (
+    trial_id uuid NOT NULL,
+    scope_kind text NOT NULL,
+    scope_id uuid NOT NULL,
+    enrolled_at timestamp with time zone DEFAULT now() NOT NULL,
+    enrolled_by uuid,
+    reason text NOT NULL,
+    CONSTRAINT ca_commerce_trial_scopes_scope_kind_check CHECK ((scope_kind = ANY (ARRAY['club'::text, 'union'::text])))
+);
+
+CREATE TABLE public.ca_commerce_quotes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    actor_id uuid NOT NULL,
+    payer_id uuid NOT NULL,
+    scope_kind text NOT NULL,
+    scope_id uuid NOT NULL,
+    sponsorship_id uuid,
+    lines jsonb NOT NULL,
+    basket_hash text NOT NULL,
+    context_hash text NOT NULL,
+    catalog_version text NOT NULL,
+    gross integer NOT NULL,
+    credits integer DEFAULT 0 NOT NULL,
+    comparison_adjustment integer DEFAULT 0 NOT NULL,
+    trial_waiver integer DEFAULT 0 NOT NULL,
+    net integer NOT NULL,
+    trial_id uuid,
+    renewal_max_diamonds integer,
+    status text DEFAULT 'open'::text NOT NULL,
+    purchase_id uuid,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ca_commerce_quotes_check CHECK ((net = (((gross - credits) - comparison_adjustment) - trial_waiver))),
+    CONSTRAINT ca_commerce_quotes_check1 CHECK (((status = 'consumed'::text) = (purchase_id IS NOT NULL))),
+    CONSTRAINT ca_commerce_quotes_comparison_adjustment_check CHECK ((comparison_adjustment >= 0)),
+    CONSTRAINT ca_commerce_quotes_credits_check CHECK ((credits >= 0)),
+    CONSTRAINT ca_commerce_quotes_gross_check CHECK ((gross >= 0)),
+    CONSTRAINT ca_commerce_quotes_net_check CHECK ((net >= 0)),
+    CONSTRAINT ca_commerce_quotes_renewal_max_diamonds_check CHECK (((renewal_max_diamonds IS NULL) OR (renewal_max_diamonds >= 0))),
+    CONSTRAINT ca_commerce_quotes_scope_kind_check CHECK ((scope_kind = ANY (ARRAY['club'::text, 'union'::text]))),
+    CONSTRAINT ca_commerce_quotes_status_check CHECK ((status = ANY (ARRAY['open'::text, 'consumed'::text, 'expired'::text, 'withdrawn'::text]))),
+    CONSTRAINT ca_commerce_quotes_trial_waiver_check CHECK ((trial_waiver >= 0))
+);
+
+CREATE TABLE public.merchandise_order_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    order_id uuid NOT NULL,
+    actor_id uuid,
+    action text NOT NULL,
+    from_status text,
+    to_status text,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.ca_commerce_sponsorships (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    union_id uuid NOT NULL,
+    payer_id uuid NOT NULL,
+    club_id uuid,
+    total_budget integer NOT NULL,
+    per_club_budget integer,
+    committed integer DEFAULT 0 NOT NULL,
+    effective_from timestamp with time zone DEFAULT now() NOT NULL,
+    effective_to timestamp with time zone,
+    state text DEFAULT 'active'::text NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    CONSTRAINT ca_commerce_sponsorships_check CHECK ((committed <= total_budget)),
+    CONSTRAINT ca_commerce_sponsorships_check1 CHECK (((effective_to IS NULL) OR (effective_to > effective_from))),
+    CONSTRAINT ca_commerce_sponsorships_committed_check CHECK ((committed >= 0)),
+    CONSTRAINT ca_commerce_sponsorships_per_club_budget_check CHECK (((per_club_budget IS NULL) OR (per_club_budget > 0))),
+    CONSTRAINT ca_commerce_sponsorships_state_check CHECK ((state = ANY (ARRAY['active'::text, 'revoked'::text]))),
+    CONSTRAINT ca_commerce_sponsorships_total_budget_check CHECK ((total_budget > 0))
+);
+
+CREATE TABLE public.ca_commerce_policies (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    kind text NOT NULL,
+    version integer NOT NULL,
+    title text NOT NULL,
+    body text NOT NULL,
+    effective_from timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ca_commerce_policies_body_check CHECK ((strpos(body, chr(8212)) = 0)),
+    CONSTRAINT ca_commerce_policies_kind_check CHECK ((kind = ANY (ARRAY['refund'::text, 'renewal_terms'::text, 'renewal_ceiling'::text, 'service_terms'::text]))),
+    CONSTRAINT ca_commerce_policies_version_check CHECK ((version > 0))
+);
+
+CREATE TABLE public.ca_commerce_events (
+    id bigint NOT NULL,
+    occurred_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    kind text NOT NULL,
+    actor_id uuid,
+    scope_kind text,
+    scope_id uuid,
+    reference_id uuid,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+CREATE TABLE public.ca_commerce_notices (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    dedupe_key text NOT NULL,
+    user_id uuid NOT NULL,
+    kind text NOT NULL,
+    title text NOT NULL,
+    message text NOT NULL,
+    action_url text,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    due_at timestamp with time zone DEFAULT now() NOT NULL,
+    notification_id uuid,
+    delivered_at timestamp with time zone,
+    lease_token uuid,
+    lease_until timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    suppressed_at timestamp with time zone,
+    suppressed_reason text
 );
 
 CREATE OR REPLACE FUNCTION operational_source_intake.try_delivery(p_snapshot_id uuid)
@@ -18501,6 +18968,1763 @@ CREATE OR REPLACE FUNCTION public.fn_ca_promo_cash_fee_clock_missing(p_hand uuid
 AS $function$
 BEGIN RAISE EXCEPTION 'promo_cash_fee_original_hand_clock_missing: %',p_hand USING ERRCODE='23514';END $function$;
 
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_reserve(p_user_id uuid, p_purpose text, p_target_id uuid, p_entry_key text, p_amount numeric, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+ v_request jsonb; v_previous public.poker_diamond_movements%ROWTYPE;
+ v_wallet bigint; v_arena uuid; v_asset text; v_platform boolean; v_union uuid;
+ v_min numeric; v_max numeric; v_status text; v_custody uuid; v_journal uuid;
+ v_locked bigint; v_days integer; v_left bigint; v_take bigint; v_lot record; v_receipt jsonb;
+BEGIN
+ IF p_user_id IS NULL OR p_target_id IS NULL OR p_request_id IS NULL
+    OR p_purpose IS NULL OR p_purpose NOT IN ('cash_seat','tournament_entry')
+    OR p_entry_key IS NULL OR length(p_entry_key) NOT BETWEEN 1 AND 160
+    OR p_amount IS NULL OR p_amount <= 0 OR p_amount > 2147483647 OR p_amount <> trunc(p_amount) THEN
+   RAISE EXCEPTION 'invalid_diamond_reservation' USING ERRCODE = '22023';
+ END IF;
+ v_request := jsonb_build_object('user_id',p_user_id,'purpose',p_purpose,'target_id',p_target_id,
+   'entry_key',p_entry_key,'amount',p_amount,'action','reserve');
+ -- All operations for one wallet serialize on that profile, including shop spend/refunds.
+ -- NO KEY UPDATE, not UPDATE (20261021234940): it still serializes every
+ -- writer of this wallet (FOR UPDATE, NO KEY UPDATE and UPDATE all
+ -- refuse it), and it no longer refuses the FOR KEY SHARE that a
+ -- foreign-key check from a row pointing at this profile takes.
+ SELECT diamonds INTO v_wallet FROM public.profiles WHERE id=p_user_id FOR NO KEY UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'profile_not_found'; END IF;
+ SELECT * INTO v_previous FROM public.poker_diamond_movements WHERE request_id=p_request_id;
+ IF FOUND THEN
+   IF v_previous.request <> v_request THEN RAISE EXCEPTION 'idempotency_payload_mismatch'; END IF;
+   RETURN v_previous.receipt;
+ END IF;
+ IF p_purpose='cash_seat' THEN
+   SELECT t.club_id,t.min_buy_in,t.max_buy_in,t.status INTO v_arena,v_min,v_max,v_status
+   FROM public.tables t WHERE t.id=p_target_id FOR SHARE;
+   IF NOT FOUND OR v_min IS NULL OR v_max IS NULL OR p_amount<v_min OR p_amount>v_max THEN
+     RAISE EXCEPTION 'invalid_diamond_table_buy_in';
+   END IF;
+ ELSE
+   SELECT t.club_id,t.buy_in_amount+COALESCE(t.buy_in_fee,0),t.status
+   INTO v_arena,v_min,v_status FROM public.tournaments t
+     JOIN public.clubs c ON c.id=t.club_id
+     JOIN public.ca_arena_settings a ON a.id=1 AND a.club_id=c.id
+   WHERE t.id=p_target_id AND c.asset='diamonds' AND c.is_platform IS TRUE
+     AND c.union_id IS NULL AND t.union_id IS NULL AND a.tournaments_enabled
+   FOR SHARE OF t;
+   IF NOT FOUND THEN
+     RAISE EXCEPTION 'diamond_tournaments_not_open' USING ERRCODE='55000';
+   END IF;
+   IF v_min IS NULL OR p_amount<>v_min THEN RAISE EXCEPTION 'invalid_diamond_entry_price'; END IF; END IF;
+ SELECT asset,is_platform,union_id INTO v_asset,v_platform,v_union FROM public.clubs WHERE id=v_arena FOR SHARE;
+ IF v_asset IS DISTINCT FROM 'diamonds' OR v_platform IS DISTINCT FROM true OR v_union IS NOT NULL THEN
+   RAISE EXCEPTION 'diamond_asset_required';
+ END IF;
+ -- Committed request replay above remains available. Refuse new funding
+ -- before any lot, custody, journal or wallet mutation.
+ IF EXISTS(SELECT 1 FROM public.ca_diamond_arena_owner_closure c WHERE c.club_id=v_arena AND c.closed) THEN
+   RAISE EXCEPTION 'diamond_arena_closed' USING ERRCODE='55000';
+ END IF;
+ IF v_status IS NULL OR v_status IN ('completed','cancelled','closed','archived') THEN
+   RAISE EXCEPTION 'diamond_target_closed';
+ END IF;
+ SELECT settlement_window_days INTO v_days FROM public.ca_arena_settings WHERE id=1 AND club_id=v_arena;
+ IF v_days IS NULL THEN RAISE EXCEPTION 'diamond_arena_policy_missing'; END IF;
+ IF EXISTS(SELECT 1 FROM public.diamond_debts WHERE user_id=p_user_id AND settled_at IS NULL AND amount>0) THEN
+   RAISE EXCEPTION 'diamond_debt_requires_settlement';
+ END IF;
+ -- Lock lots before evaluating age/freeze, so a concurrent dispute cannot slip through.
+ PERFORM id FROM public.diamond_purchase_lots WHERE user_id=p_user_id ORDER BY created_at,id FOR UPDATE;
+ SELECT COALESCE(sum(GREATEST(issued-consumed-refunded-arena_reserved,0)),0) INTO v_locked
+ FROM public.diamond_purchase_lots WHERE user_id=p_user_id
+ AND (frozen_at IS NOT NULL OR created_at>now()-make_interval(days=>v_days));
+ IF v_wallet IS NULL OR v_wallet-v_locked<p_amount THEN
+   -- RULING 14 / DR16. A lot frozen or younger than the settlement window is not depositable,
+   -- and this door has refused it by this name since Phase 3. The rule mode is READ here so
+   -- DR16 has a consumer and a flip means something (the DR15 shape, 20260908041432). The
+   -- refusal stands in both modes: the lot reservation below draws only on settled lots, so
+   -- an unsettled lot admitted here would sit in custody with nothing for a chargeback to
+   -- find. Armed, the same refusal is raised under the rule's own code with the numbers in
+   -- its DETAIL; a raise cannot file an incident that survives it (20260906102549), so the
+   -- evidence rides in the error, where the Postgres log counts it. The leading token is
+   -- what the engine and the client match on and does not change.
+   IF v_locked>0 AND v_wallet IS NOT NULL AND v_wallet>=p_amount
+      AND public.fn_ca_diamond_rule_mode('DR16:deposit_inside_settlement_window')='refuse' THEN
+     RAISE EXCEPTION 'insufficient_settled_diamonds' USING ERRCODE='P0416',
+       DETAIL=format('DR16:deposit_inside_settlement_window refused %s: %s purchased diamond(s) frozen or inside the %s-day settlement window; %s settled',
+                     p_amount, v_locked, v_days, v_wallet-v_locked);
+   END IF;
+   RAISE EXCEPTION 'insufficient_settled_diamonds';
+ END IF;
+ INSERT INTO public.poker_diamond_custody(user_id,arena_id,purpose,target_id,entry_key,balance)
+ VALUES(p_user_id,v_arena,p_purpose,p_target_id,p_entry_key,p_amount) RETURNING id INTO v_custody;
+ v_left:=p_amount;
+ FOR v_lot IN SELECT id,GREATEST(issued-consumed-refunded-arena_reserved,0) available
+ FROM public.diamond_purchase_lots WHERE user_id=p_user_id AND frozen_at IS NULL
+ AND created_at<=now()-make_interval(days=>v_days) ORDER BY created_at,id LOOP
+   EXIT WHEN v_left=0;
+   v_take:=LEAST(v_left,v_lot.available);
+   IF v_take>0 THEN
+     UPDATE public.diamond_purchase_lots SET arena_reserved=arena_reserved+v_take WHERE id=v_lot.id;
+     INSERT INTO public.poker_diamond_lot_reservations(custody_id,lot_id,amount) VALUES(v_custody,v_lot.id,v_take);
+     v_left:=v_left-v_take;
+   END IF;
+ END LOOP;
+ -- Journal the transfer before the balance update so the existing DR6 audit
+ -- sees its evidence inside this same atomic transaction.
+ INSERT INTO public.diamond_transactions(user_id,type,transaction_type,amount,balance_after,reference_id,
+ description,source,issuance_class,counterparty,metadata)
+ VALUES(p_user_id,'arena_deposit','arena_deposit',-p_amount::integer,v_wallet-p_amount,
+ 'poker-reserve:'||p_request_id,'Reserved diamonds for Poker Arena','poker_arena','arena',
+ 'arena_custody:'||v_custody,jsonb_build_object('custody_id',v_custody,'request_id',p_request_id,
+ 'purpose',p_purpose,'target_id',p_target_id,'purchased_reserved',p_amount-v_left)) RETURNING id INTO v_journal;
+ UPDATE public.profiles SET diamonds=diamonds-p_amount::integer,updated_at=now() WHERE id=p_user_id;
+ v_receipt:=jsonb_build_object('success',true,'custody_id',v_custody,'request_id',p_request_id,
+ 'amount',p_amount,'available_balance',v_wallet-p_amount,'custody_balance',p_amount,'journal_id',v_journal);
+ INSERT INTO public.poker_diamond_movements(request_id,custody_id,user_id,action,amount,source_account,
+ destination_account,wallet_journal_id,request,receipt)
+ VALUES(p_request_id,v_custody,p_user_id,'reserve',p_amount,'player:'||p_user_id,
+ 'arena_custody:'||v_custody,v_journal,v_request,v_receipt);
+ RETURN v_receipt;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_poker_diamond_release(p_custody_id uuid, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_owner uuid;
+  v_c public.poker_diamond_custody%ROWTYPE;
+  v_prev public.poker_diamond_movements%ROWTYPE;
+  v_request jsonb;
+  v_credit jsonb;
+  v_receipt jsonb;
+  v_lot record;
+  v_debt_journal uuid;
+BEGIN
+  IF p_custody_id IS NULL OR p_request_id IS NULL THEN
+    RAISE EXCEPTION 'invalid_diamond_release' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT user_id INTO v_owner
+    FROM public.poker_diamond_custody
+   WHERE id = p_custody_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'diamond_custody_not_found';
+  END IF;
+
+  -- The wallet always locks before its custody, exactly as reserve does.
+  -- NO KEY UPDATE, not UPDATE (20261021234940): it still serializes every
+  -- writer of this wallet (FOR UPDATE, NO KEY UPDATE and UPDATE all
+  -- refuse it), and it no longer refuses the FOR KEY SHARE that a
+  -- foreign-key check from a row pointing at this profile takes.
+  PERFORM id FROM public.profiles WHERE id = v_owner FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'profile_not_found';
+  END IF;
+  SELECT * INTO v_c
+    FROM public.poker_diamond_custody
+   WHERE id = p_custody_id
+   FOR UPDATE;
+
+  v_request := jsonb_build_object(
+    'action', 'release',
+    'custody_id', p_custody_id,
+    'user_id', v_owner
+  );
+
+  SELECT * INTO v_prev
+    FROM public.poker_diamond_movements
+   WHERE request_id = p_request_id;
+  IF FOUND THEN
+    IF v_prev.request <> v_request THEN
+      RAISE EXCEPTION 'idempotency_payload_mismatch';
+    END IF;
+    RETURN v_prev.receipt;
+  END IF;
+
+  IF v_c.state = 'released' THEN
+    RAISE EXCEPTION 'diamond_custody_already_released';
+  END IF;
+  -- A DIAMOND TOURNAMENT ENTRY GOES HOME ONLY THROUGH ITS REFUND AUTHORITY
+  -- (Phase 8). fn_poker_diamond_tournament_refund names this row in a
+  -- transaction-local setting for the one call it makes; any other caller,
+  -- service role included, is refused. An entry in play is never releasable.
+  IF v_c.purpose = 'tournament_entry'
+     AND current_setting('app.poker_diamond_tournament_release', true) IS DISTINCT FROM p_custody_id::text THEN
+    RAISE EXCEPTION 'diamond_tournament_entry_requires_refund_authority' USING ERRCODE = '42501';
+  END IF;
+  -- An ACTIVE tournament entry (activated by the entry door, as the seat
+  -- guards P0810-P0812 require) is released whole by its refund authority;
+  -- the settlement test below is the cash seat's and stays the cash seat's.
+  IF v_c.state <> 'reserved' AND v_c.purpose <> 'tournament_entry' THEN
+    IF v_c.state <> 'active' OR v_c.purpose <> 'cash_seat'
+       OR v_c.occupancy_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM public.table_seats s
+          WHERE s.id=v_c.seat_id AND s.joined_at=v_c.seat_joined_at
+            AND s.occupancy_id=v_c.occupancy_id AND s.user_id=v_c.user_id
+            AND s.table_id=v_c.target_id AND s.left_at IS NOT NULL
+            AND s.stack=v_c.balance) THEN
+      RAISE EXCEPTION 'diamond_custody_requires_settlement';
+    END IF;
+  END IF;
+
+  FOR v_lot IN
+    SELECT l.id, r.amount-r.consumed AS amount
+      FROM public.poker_diamond_lot_reservations r
+      JOIN public.diamond_purchase_lots l ON l.id = r.lot_id
+     WHERE r.custody_id = p_custody_id
+       AND r.released_at IS NULL
+     ORDER BY l.created_at, l.id
+     FOR UPDATE OF l
+  LOOP
+    UPDATE public.diamond_purchase_lots
+       SET arena_reserved = arena_reserved - v_lot.amount
+     WHERE id = v_lot.id;
+  END LOOP;
+
+  UPDATE public.poker_diamond_lot_reservations
+     SET released_at = now()
+   WHERE custody_id = p_custody_id
+     AND released_at IS NULL;
+
+  IF v_c.balance > 0 THEN
+  v_credit := public.add_diamonds_to_balance(
+    v_owner,
+    v_c.balance::integer,
+    'arena_withdraw',
+    'Released Poker Arena reservation',
+    'poker-release:' || p_custody_id || ':' || p_request_id
+  );
+  IF (v_credit->>'success')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'diamond_release_credit_failed:%', v_credit->>'error';
+  END IF;
+
+  ELSE
+    SELECT jsonb_build_object('success',true,'new_balance',diamonds,
+      'debt_settled',0,'transaction_id',NULL) INTO v_credit
+      FROM public.profiles WHERE id=v_owner;
+  END IF;
+
+  IF COALESCE((v_credit->>'debt_settled')::bigint, 0) > 0 THEN
+    SELECT id INTO v_debt_journal
+      FROM public.diamond_transactions
+     WHERE user_id = v_owner
+       AND reference_id = 'debt-settlement:' || (v_credit->>'transaction_id')
+       AND type = 'debt_settlement'
+       AND amount = -(v_credit->>'debt_settled')::bigint;
+    IF v_debt_journal IS NULL THEN
+      RAISE EXCEPTION 'diamond_debt_journal_missing';
+    END IF;
+
+    PERFORM public.fn_ca_register_diamond_journal_row(v_debt_journal);
+    IF NOT EXISTS (
+      SELECT 1
+        FROM public.ca_mint_ledger
+       WHERE diamond_tx_id = v_debt_journal
+         AND action = 'burn'
+         AND asset = 'diamonds'
+         AND holder_type = 'player'
+         AND holder_id = v_owner
+         AND amount = (v_credit->>'debt_settled')::bigint
+    ) THEN
+      RAISE EXCEPTION 'diamond_debt_retirement_missing';
+    END IF;
+  END IF;
+
+  UPDATE public.poker_diamond_custody
+     SET balance = 0,
+         state = 'released',
+         released_at = now()
+   WHERE id = p_custody_id;
+
+  v_receipt := jsonb_build_object(
+    'success', true,
+    'custody_id', p_custody_id,
+    'request_id', p_request_id,
+    'amount', v_c.balance,
+    'available_balance', (v_credit->>'new_balance')::bigint,
+    'custody_balance', 0,
+    'debt_settled', (v_credit->>'debt_settled')::bigint,
+    'journal_id', v_credit->>'transaction_id'
+  );
+
+  INSERT INTO public.poker_diamond_movements(
+    request_id, custody_id, user_id, action, amount,
+    source_account, destination_account, wallet_journal_id, request, receipt
+  ) VALUES (
+    p_request_id, p_custody_id, v_owner, 'release', v_c.balance,
+    'arena_custody:' || p_custody_id, 'player:' || v_owner,
+    (v_credit->>'transaction_id')::uuid, v_request, v_receipt
+  );
+
+  RETURN v_receipt;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_refund(p_purchase_id uuid, p_line_index integer, p_amount integer, p_reason text, p_request_key text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_p public.ca_commerce_purchases;
+  v_line jsonb;
+  v_line_net integer;
+  v_returned integer;
+  v_credited integer;
+  v_existing public.ca_commerce_refunds;
+  v_ref text;
+  v_credit jsonb;
+  v_tx public.diamond_transactions;
+  v_mint public.ca_mint_ledger;
+  v_refund public.ca_commerce_refunds;
+  v_refund_id uuid;
+  v_detail text;
+  v_ent public.ca_commerce_entitlements;
+  v_restore jsonb := '[]'::jsonb;
+  v_left integer;
+  v_lot record;
+  v_take integer;
+  v_debt integer;
+  v_full boolean;
+BEGIN
+  IF COALESCE(auth.role(), '') <> 'service_role' AND NOT public.fn_is_platform_admin() THEN
+    RETURN jsonb_build_object('success', false, 'error', 'staff_required');
+  END IF;
+  -- A refund credits the payer through add_diamonds_to_balance, and the
+  -- profile wallet guard admits that write only from a service context or a
+  -- named ledgered door. This door is not named there, so a staff member's
+  -- browser session cannot complete a refund; say so in JSON before any
+  -- work, instead of a raw 42501 from the guard mid-refund. Staff refunds go
+  -- through a service-role route. Admitting this door in the guard is a
+  -- permission change for the owner to make.
+  -- The same test the guard applies, so this refuses exactly when it would.
+  IF NOT public.fn_is_service_context() THEN
+    RETURN jsonb_build_object('success', false, 'error', 'refund_requires_service_route');
+  END IF;
+  IF p_request_key IS NULL OR length(p_request_key) < 8 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'request_key_required');
+  END IF;
+  SELECT * INTO v_existing FROM public.ca_commerce_refunds WHERE request_key = p_request_key;
+  IF v_existing.id IS NOT NULL THEN
+    IF v_existing.purchase_id <> p_purchase_id OR v_existing.line_index <> p_line_index OR v_existing.gross <> p_amount THEN
+      RETURN jsonb_build_object('success', false, 'error', 'request_key_reused');
+    END IF;
+    RETURN jsonb_build_object('success', true, 'is_replay', true, 'refund_id', v_existing.id, 'gross', v_existing.gross,
+      'debt_settled', v_existing.debt_settled, 'net_increase', v_existing.net_increase, 'charged_this_attempt', 0);
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'amount_required');
+  END IF;
+  SELECT * INTO v_p FROM public.ca_commerce_purchases WHERE id = p_purchase_id;
+  IF v_p.id IS NULL THEN RETURN jsonb_build_object('success', false, 'error', 'purchase_not_found'); END IF;
+  -- Serialize by original purchase (D40).
+  PERFORM pg_advisory_xact_lock(hashtextextended('ca_commerce_refund:' || v_p.id::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('ca_commerce_scope:' || v_p.scope_kind || ':' || v_p.scope_id::text, 0));
+  -- A concurrent request with the same key committed while this one waited
+  -- for the lock: return its receipt instead of a key collision.
+  SELECT * INTO v_existing FROM public.ca_commerce_refunds WHERE request_key = p_request_key;
+  IF v_existing.id IS NOT NULL THEN
+    IF v_existing.purchase_id <> p_purchase_id OR v_existing.line_index <> p_line_index OR v_existing.gross <> p_amount THEN
+      RETURN jsonb_build_object('success', false, 'error', 'request_key_reused');
+    END IF;
+    RETURN jsonb_build_object('success', true, 'is_replay', true, 'refund_id', v_existing.id, 'gross', v_existing.gross,
+      'debt_settled', v_existing.debt_settled, 'net_increase', v_existing.net_increase, 'charged_this_attempt', 0);
+  END IF;
+  v_line := (SELECT l FROM jsonb_array_elements(v_p.lines) l WHERE (l->>'index')::integer = p_line_index);
+  IF v_line IS NULL THEN RETURN jsonb_build_object('success', false, 'error', 'line_not_found'); END IF;
+  v_line_net := (v_line->>'net')::integer;
+  SELECT COALESCE(SUM(r.gross), 0)::integer INTO v_returned FROM public.ca_commerce_refunds r WHERE r.purchase_id = v_p.id AND r.line_index = p_line_index;
+  -- Unused value of this line already credited into an upgrade that
+  -- replaced its right is spent: it cannot also come back as a refund (R2 6.4).
+  SELECT COALESCE(SUM((l->>'credit')::integer), 0)::integer INTO v_credited
+    FROM public.ca_commerce_entitlements e
+    JOIN public.ca_commerce_entitlements n ON n.id = e.superseded_by
+    JOIN public.ca_commerce_purchases u ON u.id = n.purchase_id
+    CROSS JOIN LATERAL jsonb_array_elements(u.lines) l
+   WHERE e.purchase_id = v_p.id AND e.line_index = p_line_index
+     AND l->>'replaces_entitlement_id' = e.id::text;
+  IF v_line_net = 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'nothing_paid_on_this_line');
+  END IF;
+  IF p_amount > v_line_net - v_returned - v_credited THEN
+    RETURN jsonb_build_object('success', false, 'error', 'exceeds_refundable', 'refundable', GREATEST(v_line_net - v_returned - v_credited, 0), 'credited_to_upgrade', v_credited);
+  END IF;
+  v_full := (v_returned + p_amount = v_line_net);
+  v_refund_id := gen_random_uuid();
+  v_ref := 'ca-commerce-refund:' || v_refund_id::text;
+  -- The payer's wallet row first, as every canonical writer does.
+  PERFORM 1 FROM public.profiles p WHERE p.id = v_p.payer_id FOR UPDATE;
+
+  -- Exact-value door: 'refund' is in the multiplier exception list, is
+  -- classified refund and registered as issuance by the existing origin rule.
+  PERFORM public.fn_ca_authorize_funded_return('commerce',v_p.id,'diamonds',v_p.payer_id,p_amount,v_ref);
+  v_credit := public.add_diamonds_to_balance(v_p.payer_id, p_amount, 'refund',
+    'Club And Union Diamond Costs Refund: ' || left(p_reason, 120), v_ref);
+  IF NOT COALESCE((v_credit->>'success')::boolean, false) THEN
+    RAISE EXCEPTION 'CA_COMMERCE_REFUND_REFUSED' USING DETAIL = COALESCE(v_credit->>'error', 'unknown');
+  END IF;
+  IF COALESCE((v_credit->>'amount')::integer, -1) <> p_amount THEN
+    RAISE EXCEPTION 'CA_COMMERCE_REFUND_NOT_EXACT' USING DETAIL = COALESCE(v_credit->>'amount', 'null');
+  END IF;
+  SELECT * INTO v_tx FROM public.diamond_transactions t WHERE t.user_id = v_p.payer_id AND t.reference_id = v_ref;
+  IF v_tx.id IS NULL OR v_tx.amount <> p_amount OR v_tx.issuance_class <> 'refund' THEN
+    RAISE EXCEPTION 'CA_COMMERCE_REFUND_JOURNAL_UNPROVED' USING DETAIL = v_ref;
+  END IF;
+  SELECT * INTO v_mint FROM public.ca_mint_ledger m WHERE m.diamond_tx_id = v_tx.id;
+  IF v_mint.id IS NULL OR v_mint.action <> 'mint' OR v_mint.asset <> 'diamonds' OR v_mint.amount <> p_amount THEN
+    RAISE EXCEPTION 'CA_COMMERCE_REFUND_REGISTER_UNPROVED' USING DETAIL = v_ref;
+  END IF;
+  v_debt := COALESCE((v_credit->>'debt_settled')::integer, 0);
+
+  -- Restore operation-linked lot provenance, bounded by what this purchase
+  -- consumed and by each lot's present consumed figure (D39, D65).
+  v_left := p_amount;
+  FOR v_lot IN SELECT (a->>'lot_id')::uuid AS lot_id, (a->>'consumed_delta')::integer AS delta FROM jsonb_array_elements(v_p.lot_allocation) a ORDER BY 1 LOOP
+    EXIT WHEN v_left <= 0;
+    SELECT LEAST(v_left, v_lot.delta - COALESCE((SELECT SUM((x->>'restored')::integer) FROM public.ca_commerce_refunds r, jsonb_array_elements(r.lot_restoration) x WHERE r.purchase_id = v_p.id AND x->>'lot_id' = v_lot.lot_id::text), 0), l.consumed)
+      INTO v_take FROM public.diamond_purchase_lots l WHERE l.id = v_lot.lot_id FOR UPDATE;
+    IF v_take IS NULL OR v_take <= 0 THEN CONTINUE; END IF;
+    UPDATE public.diamond_purchase_lots SET consumed = consumed - v_take WHERE id = v_lot.lot_id;
+    v_restore := v_restore || jsonb_build_object('lot_id', v_lot.lot_id, 'restored', v_take);
+    v_left := v_left - v_take;
+  END LOOP;
+
+  INSERT INTO public.ca_commerce_refunds (id, purchase_id, line_index, request_key, requested_by, reason, payer_id, gross, debt_settled, net_increase, diamond_tx_id, mint_op_id, lot_restoration, revoked_entitlement)
+  VALUES (v_refund_id, v_p.id, p_line_index, p_request_key, COALESCE(v_actor, v_p.payer_id), p_reason, v_p.payer_id, p_amount, v_debt, p_amount - v_debt, v_tx.id, v_mint.op_id, v_restore, v_full)
+  RETURNING * INTO v_refund;
+
+  IF v_full THEN
+    UPDATE public.ca_commerce_entitlements SET state = 'revoked', updated_at = now() WHERE purchase_id = v_p.id AND line_index = p_line_index AND state = 'effective' RETURNING * INTO v_ent;
+    UPDATE public.ca_commerce_renewal_mandates SET state = 'cancelled', cancelled_at = now(), updated_at = now() WHERE entitlement_id = v_ent.id AND state = 'authorized';
+  END IF;
+  IF v_p.sponsorship_id IS NOT NULL THEN
+    UPDATE public.ca_commerce_sponsorships SET committed = GREATEST(committed - p_amount, 0) WHERE id = v_p.sponsorship_id;
+  END IF;
+
+  INSERT INTO public.ca_commerce_events (kind, actor_id, scope_kind, scope_id, reference_id, detail)
+  VALUES ('refund_committed', v_actor, v_p.scope_kind, v_p.scope_id, v_refund.id, jsonb_build_object('purchase_id', v_p.id, 'line_index', p_line_index, 'gross', p_amount, 'debt_settled', v_debt, 'net_increase', p_amount - v_debt, 'full', v_full));
+  PERFORM public.fn_ca_commerce_notice(v_p.payer_id, 'refund:' || v_refund.id::text, 'club_commerce_refund',
+    'Refund: ' || p_amount::text || ' Diamonds',
+    'Refund: ' || p_amount::text || ' Diamonds; Applied To Existing Debt: ' || v_debt::text || '; Added To Available Balance: ' || (p_amount - v_debt)::text || '.',
+    '/hub/club-arena/' || v_p.scope_kind || 's/' || v_p.scope_id::text || '/diamond-costs', jsonb_build_object('refund_id', v_refund.id));
+
+  RETURN jsonb_build_object('success', true, 'is_replay', false, 'refund_id', v_refund.id, 'gross', p_amount, 'debt_settled', v_debt,
+    'net_increase', p_amount - v_debt, 'diamond_tx_id', v_tx.id, 'mint_op_id', v_mint.op_id, 'lot_restoration', v_restore, 'entitlement_revoked', v_full);
+EXCEPTION
+  WHEN OTHERS THEN
+    -- Every write above rolled back, so nothing was credited and nothing is
+    -- credited twice on a retry. A refund the wallet cannot receive yet
+    -- (balance headroom, D64) is refused whole; the same request key can be
+    -- retried once the wallet has room. The owed amount remains provable
+    -- from the original receipt and the absence of a refund row.
+    GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+    IF SQLERRM LIKE 'CA_COMMERCE_%' THEN
+      RETURN jsonb_build_object('success', false, 'error', lower(replace(SQLERRM, 'CA_COMMERCE_', '')), 'detail', v_detail, 'retry_same_request_key', true);
+    END IF;
+    IF SQLSTATE = '23514' THEN
+      RETURN jsonb_build_object('success', false, 'error', 'wallet_cannot_receive_yet', 'detail', SQLERRM, 'retry_same_request_key', true);
+    END IF;
+    RAISE;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_purchase_club_shop_item_diamonds_v2(p_club_id uuid, p_user_id uuid, p_item_id uuid, p_charge_reference text, p_expected_price integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  v_item public.club_shop_items%ROWTYPE;
+  v_existing public.club_shop_purchases%ROWTYPE;
+  v_purchase public.club_shop_purchases%ROWTYPE;
+  v_avail jsonb;
+  v_debit jsonb;
+  v_balance integer;
+  v_price integer;
+  v_stock_claimed boolean := false;
+BEGIN
+  IF p_charge_reference IS NULL OR length(p_charge_reference) < 16
+     OR length(p_charge_reference) > 160 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'invalid_reference');
+  END IF;
+
+  -- A committed retry is safe to replay. When the retry carries a price, it
+  -- must still describe the purchase that owns this durable reference.
+  SELECT * INTO v_existing
+    FROM public.club_shop_purchases
+   WHERE charge_reference = p_charge_reference;
+  IF FOUND THEN
+    IF v_existing.buyer_id <> p_user_id OR v_existing.club_id <> p_club_id
+       OR v_existing.item_id <> p_item_id THEN
+      RETURN jsonb_build_object('success', false, 'error', 'reference_conflict');
+    END IF;
+    IF p_expected_price IS NOT NULL
+       AND v_existing.price_paid IS DISTINCT FROM p_expected_price THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'error', 'reference_conflict',
+        'expected_price', p_expected_price,
+        'price', v_existing.price_paid
+      );
+    END IF;
+    SELECT COALESCE(diamonds, 0) INTO v_balance
+      FROM public.profiles WHERE id = p_user_id;
+    RETURN jsonb_build_object(
+      'success', true, 'duplicate', true, 'purchase_id', v_existing.id,
+      'price_paid', v_existing.price_paid, 'new_balance', v_balance
+    );
+  END IF;
+
+  -- New v2 purchases without an explicit confirmation price fail closed. The
+  -- rollout wrapper below supplies only a server-authoritative snapshot.
+  IF p_expected_price IS NULL OR p_expected_price < 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'price_confirmation_required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.club_members
+     WHERE club_id = p_club_id AND user_id = p_user_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'not_member');
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('shop_buy:' || p_user_id::text || ':' || p_item_id::text, 0)
+  );
+
+  SELECT * INTO v_item
+    FROM public.club_shop_items
+   WHERE id = p_item_id AND club_id = p_club_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'not_found');
+  END IF;
+
+  v_avail := public.fn_shop_item_availability(p_club_id, p_user_id, p_item_id);
+  IF NOT COALESCE((v_avail->>'ok')::boolean, false) THEN
+    RETURN jsonb_build_object('success', false, 'error', v_avail->>'reason') || v_avail;
+  END IF;
+
+  v_price := COALESCE((v_avail->>'price')::integer, v_item.price, 0);
+  IF v_price < 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'invalid_price');
+  END IF;
+  IF v_price IS DISTINCT FROM p_expected_price THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'price_changed',
+      'expected_price', p_expected_price,
+      'price', v_price
+    );
+  END IF;
+
+  IF v_item.stock IS NOT NULL THEN
+    UPDATE public.club_shop_items
+       SET stock = stock - 1
+     WHERE id = p_item_id AND club_id = p_club_id AND stock > 0;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'error', 'sold_out');
+    END IF;
+    v_stock_claimed := true;
+  END IF;
+
+  IF v_price > 0 THEN
+    v_debit := public.add_diamonds_to_balance(
+      p_user_id, -v_price, 'purchase',
+      'Club Shop: ' || COALESCE(v_item.name, p_item_id::text),
+      p_charge_reference
+    );
+    IF COALESCE((v_debit->>'success')::boolean, false) IS NOT TRUE THEN
+      IF v_debit->>'error' = 'insufficient_diamonds' THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'insufficient_diamonds';
+      END IF;
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = COALESCE(v_debit->>'error', 'diamond_debit_failed');
+    END IF;
+    v_balance := COALESCE((v_debit->>'new_balance')::integer, 0);
+  ELSE
+    SELECT COALESCE(diamonds, 0) INTO v_balance
+      FROM public.profiles WHERE id = p_user_id FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'profile_not_found';
+    END IF;
+  END IF;
+
+  INSERT INTO public.club_shop_purchases (
+    club_id, buyer_id, item_id, price_paid, stock_claimed, currency,
+    grant_snapshot, charge_reference
+  ) VALUES (
+    p_club_id, p_user_id, p_item_id, v_price, v_stock_claimed, 'diamonds',
+    v_item.grant_spec, p_charge_reference
+  ) RETURNING * INTO v_purchase;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'purchase_id', v_purchase.id,
+    'new_balance', v_balance,
+    'price_paid', v_price,
+    'stock_claimed', v_stock_claimed,
+    'item_name', v_item.name,
+    'item_type', v_item.item_type
+  );
+EXCEPTION
+  WHEN unique_violation THEN
+    RETURN jsonb_build_object('success', false, 'error', 'already_owned');
+  WHEN SQLSTATE 'P0001' THEN
+    RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.purchase_merch_with_diamonds_atomic(p_user_id uuid, p_items jsonb, p_purchase_reference text, p_request_hash text, p_shipping_address jsonb DEFAULT NULL::jsonb, p_fulfillment_mode text DEFAULT 'none'::text, p_catalog_provider text DEFAULT 'manual'::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  v_existing public.merchandise_orders%ROWTYPE;
+  v_order public.merchandise_orders%ROWTYPE;
+  v_reserve jsonb;
+  v_wallet jsonb;
+  v_lines jsonb;
+  v_order_items jsonb;
+  v_total_usd numeric;
+  v_total_diamonds integer;
+  v_status text;
+  v_metadata jsonb;
+  v_business_error jsonb;
+  v_made_to_order_lines jsonb;
+  v_line_count integer;
+  v_distinct_count integer;
+BEGIN
+  IF p_user_id IS NULL
+     OR p_purchase_reference IS NULL
+     OR length(p_purchase_reference) < 16
+     OR length(p_purchase_reference) > 180
+     OR p_request_hash IS NULL
+     OR p_request_hash !~ '^[a-f0-9]{64}$'
+     OR p_items IS NULL
+     OR jsonb_typeof(p_items) <> 'array'
+     OR jsonb_array_length(p_items) < 1
+     OR jsonb_array_length(p_items) > 50
+     OR p_fulfillment_mode NOT IN ('none', 'manual', 'automatic')
+     OR p_catalog_provider IS NULL
+     OR length(p_catalog_provider) > 80 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'invalid_arguments');
+  END IF;
+
+  IF p_shipping_address IS NOT NULL AND jsonb_typeof(p_shipping_address) <> 'object' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'invalid_shipping_address');
+  END IF;
+
+  -- The reference lock serializes retries even when they land on different
+  -- serverless instances. It is held through the order commit.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('merch_diamond:' || p_purchase_reference, 0)
+  );
+
+  SELECT * INTO v_existing
+    FROM public.merchandise_orders
+   WHERE purchase_reference = p_purchase_reference
+      OR (purchase_reference IS NULL AND metadata ->> 'purchase_reference' = p_purchase_reference)
+   ORDER BY created_at DESC
+   LIMIT 1;
+  IF FOUND THEN
+    IF v_existing.user_id <> p_user_id
+       OR v_existing.payment_method <> 'diamonds'
+       OR (
+         v_existing.metadata ? 'request_hash'
+         AND v_existing.metadata ->> 'request_hash' <> p_request_hash
+       ) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'reference_conflict');
+    END IF;
+    IF v_existing.purchase_reference IS NULL THEN
+      UPDATE public.merchandise_orders
+         SET purchase_reference = p_purchase_reference
+       WHERE id = v_existing.id AND purchase_reference IS NULL;
+    END IF;
+    RETURN jsonb_build_object(
+      'success', true,
+      'duplicate', true,
+      'order_id', v_existing.id,
+      'items', v_existing.items,
+      'total_usd', v_existing.total_usd,
+      'diamonds_spent', v_existing.diamonds_spent,
+      'new_balance', COALESCE((SELECT diamonds FROM public.profiles WHERE id = p_user_id), 0),
+      'status', v_existing.status,
+      'fulfillment_status', v_existing.metadata ->> 'fulfillment_status',
+      'fulfillment_mode', v_existing.metadata ->> 'fulfillment_mode'
+    );
+  END IF;
+
+  -- Duplicate item/variant lines make stock validation ambiguous (two lines
+  -- can each pass against the same pre-decrement stock). Reject them instead
+  -- of allowing a constraint failure or an accidental over-reservation.
+  SELECT count(*), count(DISTINCT concat_ws(
+      ':',
+      COALESCE(line ->> 'id', ''),
+      COALESCE(line ->> 'variant_id', '')
+    ))
+    INTO v_line_count, v_distinct_count
+    FROM jsonb_array_elements(p_items) AS line;
+  IF v_line_count <> v_distinct_count THEN
+    RETURN jsonb_build_object('success', false, 'error', 'duplicate_lines');
+  END IF;
+
+  -- This nested block is a subtransaction. Raising a business exception after
+  -- stock reservation rolls back stock, wallet, ledger, and order together;
+  -- the exception handler then returns an actionable JSON response.
+  BEGIN
+    v_reserve := public.reserve_merch_order(p_items, false);
+    IF COALESCE((v_reserve ->> 'success')::boolean, false) IS NOT TRUE THEN
+      RETURN v_reserve;
+    END IF;
+
+    v_lines := v_reserve -> 'lines';
+    v_total_usd := COALESCE((v_reserve ->> 'total_usd')::numeric, 0);
+    v_total_diamonds := COALESCE((v_reserve ->> 'total_diamonds')::integer, 0);
+
+    IF v_total_usd <= 0 OR v_total_usd > 2000
+       OR v_total_diamonds <= 0 OR v_total_diamonds > 20000000 THEN
+      v_business_error := jsonb_build_object('success', false, 'error', 'invalid_order_total');
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'invalid_order_total';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+        FROM jsonb_array_elements(v_lines) AS line
+       WHERE (line ->> 'price_usd')::numeric < 0.50
+          OR (line ->> 'price_usd')::numeric > 500
+          OR COALESCE(NULLIF(line ->> 'price_diamonds', 'null')::integer,
+                      CEIL((line ->> 'price_usd')::numeric * 100)::integer) < 1
+          OR COALESCE(NULLIF(line ->> 'price_diamonds', 'null')::integer,
+                      CEIL((line ->> 'price_usd')::numeric * 100)::integer) > 100000
+    ) THEN
+      v_business_error := jsonb_build_object('success', false, 'error', 'invalid_item_price');
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'invalid_item_price';
+    END IF;
+
+    -- Made-to-order rows use catalog stock only as an availability flag. They
+    -- are not warehouse units, so restore those reservations inside this same
+    -- transaction while retaining real stock decrements for local goods.
+    SELECT jsonb_agg(line)
+      INTO v_made_to_order_lines
+      FROM jsonb_array_elements(v_lines) AS line
+      JOIN public.merchandise_items item ON item.id = line ->> 'id'
+     WHERE COALESCE((item.metadata ->> 'made_to_order')::boolean, false)
+        OR item.metadata ->> 'fulfillment_provider' IN ('printful', 'provider_pending');
+    IF v_made_to_order_lines IS NOT NULL THEN
+      PERFORM public.release_merch_order(v_made_to_order_lines);
+    END IF;
+
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'id', line ->> 'id',
+      'variantId', NULLIF(line ->> 'variant_id', 'null'),
+      'name', line ->> 'name',
+      'priceUsd', (line ->> 'price_usd')::numeric,
+      'diamondPrice', CASE
+        WHEN NULLIF(line ->> 'price_diamonds', 'null') IS NULL THEN NULL
+        ELSE (line ->> 'price_diamonds')::integer
+      END,
+      'quantity', (line ->> 'qty')::integer,
+      'fulfillmentProvider', COALESCE(item.metadata ->> 'fulfillment_provider', 'manual'),
+      'madeToOrder', COALESCE((item.metadata ->> 'made_to_order')::boolean, false)
+        OR item.metadata ->> 'fulfillment_provider' IN ('printful', 'provider_pending')
+    )), '[]'::jsonb)
+      INTO v_order_items
+      FROM jsonb_array_elements(v_lines) AS line
+      JOIN public.merchandise_items item ON item.id = line ->> 'id';
+
+    v_wallet := public.add_diamonds_to_balance(
+      p_user_id,
+      -v_total_diamonds,
+      'purchase',
+      'Merchandise order paid with Diamonds',
+      p_purchase_reference
+    );
+    IF COALESCE((v_wallet ->> 'success')::boolean, false) IS NOT TRUE THEN
+      v_business_error := COALESCE(v_wallet, jsonb_build_object(
+        'success', false, 'error', 'diamond_debit_failed'
+      )) || jsonb_build_object('required_diamonds', v_total_diamonds);
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'diamond_debit_failed';
+    END IF;
+
+    v_status := CASE p_fulfillment_mode
+      WHEN 'automatic' THEN 'processing'
+      WHEN 'manual' THEN 'paid'
+      ELSE 'completed'
+    END;
+    v_metadata := jsonb_build_object(
+      'purchase_reference', p_purchase_reference,
+      'request_hash', p_request_hash,
+      'catalog_provider', p_catalog_provider
+    );
+    IF p_fulfillment_mode = 'automatic' THEN
+      v_metadata := v_metadata || jsonb_build_object(
+        'fulfillment_provider', p_catalog_provider,
+        'fulfillment_mode', 'automatic',
+        'fulfillment_status', 'submitting',
+        'needs_review', false
+      );
+    ELSIF p_fulfillment_mode = 'manual' THEN
+      v_metadata := v_metadata || jsonb_build_object(
+        'fulfillment_provider', 'manual',
+        'catalog_provider', p_catalog_provider,
+        'fulfillment_mode', 'manual',
+        'fulfillment_status', 'awaiting_manual_fulfillment',
+        'needs_review', true,
+        'reason', 'automatic_fulfillment_deferred'
+      );
+    END IF;
+
+    INSERT INTO public.merchandise_orders (
+      user_id, items, total_usd, diamonds_spent, payment_method, status,
+      shipping_address, metadata, purchase_reference
+    ) VALUES (
+      p_user_id, v_order_items, v_total_usd, v_total_diamonds, 'diamonds', v_status,
+      p_shipping_address, v_metadata, p_purchase_reference
+    ) RETURNING * INTO v_order;
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'duplicate', false,
+      'order_id', v_order.id,
+      'items', v_order.items,
+      'total_usd', v_order.total_usd,
+      'diamonds_spent', v_order.diamonds_spent,
+      'new_balance', v_wallet -> 'new_balance',
+      'status', v_order.status,
+      'fulfillment_status', v_order.metadata ->> 'fulfillment_status',
+      'fulfillment_mode', v_order.metadata ->> 'fulfillment_mode'
+    );
+  EXCEPTION
+    WHEN SQLSTATE 'P0001' THEN
+      RETURN COALESCE(v_business_error, jsonb_build_object(
+        'success', false, 'error', SQLERRM
+      ));
+    WHEN unique_violation THEN
+      -- A pre-existing ledger reference without its matching order is not a
+      -- safe replay. The subtransaction has already rolled back this attempt.
+      SELECT * INTO v_existing
+        FROM public.merchandise_orders
+       WHERE purchase_reference = p_purchase_reference;
+      IF FOUND AND v_existing.user_id = p_user_id
+         AND v_existing.payment_method = 'diamonds'
+         AND v_existing.metadata ->> 'request_hash' = p_request_hash THEN
+        RETURN jsonb_build_object(
+          'success', true,
+          'duplicate', true,
+          'order_id', v_existing.id,
+          'items', v_existing.items,
+          'total_usd', v_existing.total_usd,
+          'diamonds_spent', v_existing.diamonds_spent,
+          'new_balance', COALESCE((SELECT diamonds FROM public.profiles WHERE id = p_user_id), 0),
+          'status', v_existing.status,
+          'fulfillment_status', v_existing.metadata ->> 'fulfillment_status',
+          'fulfillment_mode', v_existing.metadata ->> 'fulfillment_mode'
+        );
+      END IF;
+      RETURN jsonb_build_object('success', false, 'error', 'reference_conflict');
+  END;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_catalog_version()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT 'catalog:' || COALESCE(to_char(max(published_at) AT TIME ZONE 'UTC', 'YYYYMMDD"T"HH24MISS'), 'none')
+         || ':' || left(md5(COALESCE(string_agg(id::text || '@' || COALESCE(effective_to::text, ''), ',' ORDER BY id), '')), 12)
+    FROM public.ca_commerce_price_versions WHERE status = 'published'
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_shop_item_availability(p_club_id uuid, p_user_id uuid, p_item_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_item      public.club_shop_items;
+  v_owned     integer;
+  v_purchased integer;
+  v_price     integer;
+  v_type      text;
+  v_ref       text;
+BEGIN
+  SELECT * INTO v_item FROM public.club_shop_items
+   WHERE id = p_item_id AND club_id = p_club_id;
+
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'reason', 'not_found'); END IF;
+  IF NOT COALESCE(v_item.is_active, false) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'inactive');
+  END IF;
+  IF v_item.available_from IS NOT NULL AND now() < v_item.available_from THEN
+    RETURN jsonb_build_object(
+      'ok', false, 'reason', 'not_yet_available', 'available_from', v_item.available_from
+    );
+  END IF;
+  IF v_item.available_until IS NOT NULL AND now() >= v_item.available_until THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'no_longer_available');
+  END IF;
+  IF v_item.stock IS NOT NULL AND v_item.stock <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'sold_out');
+  END IF;
+
+  v_type := COALESCE(v_item.grant_spec->>'type', 'none');
+  IF v_type IN ('throwable', 'time_bank') AND public.sp_is_lifetime_vip(p_user_id) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'lifetime_included');
+  END IF;
+  IF v_type = 'table_skin' THEN
+    v_ref := public.sp_resolve_theme_preset(v_item.grant_spec->>'theme_id');
+    IF EXISTS (
+      SELECT 1 FROM public.theme_asset_unlocks
+       WHERE user_id = p_user_id AND category = 'theme_id' AND asset_id = v_ref
+    ) THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'already_owned');
+    END IF;
+  ELSIF v_type = 'avatar' THEN
+    v_ref := public.sp_resolve_avatar_shop_sku(v_item.grant_spec->>'avatar_id');
+    IF EXISTS (
+      SELECT 1 FROM public.avatar_unlocks WHERE user_id = p_user_id AND avatar_id = v_ref
+    ) THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'already_owned');
+    END IF;
+  ELSIF v_type = 'emote_pack' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.feature_purchases
+       WHERE user_id = p_user_id AND feature = 'emoji_pack'
+         AND (expires_at IS NULL OR expires_at > now())
+    ) THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'already_owned');
+    END IF;
+  END IF;
+
+  IF NOT COALESCE(v_item.stackable, false) THEN
+    SELECT count(*) INTO v_owned FROM public.club_shop_inventory
+     WHERE club_id = p_club_id AND user_id = p_user_id
+       AND item_id = p_item_id AND status = 'owned';
+    IF v_owned > 0 THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'already_owned');
+    END IF;
+  END IF;
+
+  IF v_item.per_user_limit IS NOT NULL THEN
+    SELECT count(*) INTO v_purchased FROM public.club_shop_purchases
+     WHERE club_id = p_club_id AND buyer_id = p_user_id
+       AND item_id = p_item_id AND refunded_at IS NULL;
+    IF v_purchased >= v_item.per_user_limit THEN
+      RETURN jsonb_build_object(
+        'ok', false, 'reason', 'limit_reached', 'limit', v_item.per_user_limit
+      );
+    END IF;
+  END IF;
+
+  v_price := COALESCE(v_item.sale_price, v_item.price);
+  RETURN jsonb_build_object(
+    'ok', true, 'price', v_price, 'list_price', v_item.price,
+    'on_sale', v_item.sale_price IS NOT NULL AND v_item.sale_price < v_item.price,
+    'stackable', COALESCE(v_item.stackable, false),
+    'stock_limited', v_item.stock IS NOT NULL
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.reserve_merch_order(p_items jsonb, p_dry_run boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+    v_line        jsonb;
+    v_id          text;
+    v_variant_id  uuid;
+    v_qty         integer;
+    v_item        public.merchandise_items%ROWTYPE;
+    v_variant     public.merchandise_item_variants%ROWTYPE;
+    v_price_usd   numeric;
+    v_price_dias  integer;
+    v_lines       jsonb := '[]'::jsonb;
+    v_total_usd   numeric := 0;
+    v_total_dias  integer := 0;
+BEGIN
+    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
+        RETURN jsonb_build_object('success', false, 'error', 'no_items');
+    END IF;
+    IF jsonb_array_length(p_items) > 50 THEN
+        RETURN jsonb_build_object('success', false, 'error', 'too_many_lines');
+    END IF;
+
+    -- ── PASS 1: lock, validate, price ─────────────────────────────────────
+    FOR v_line IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+        v_id  := v_line ->> 'id';
+        v_qty := COALESCE((v_line ->> 'qty')::int, 0);
+
+        BEGIN
+            v_variant_id := NULLIF(v_line ->> 'variant_id', '')::uuid;
+        EXCEPTION WHEN others THEN
+            RETURN jsonb_build_object('success', false, 'error', 'bad_variant_id', 'item', v_id);
+        END;
+
+        IF v_id IS NULL OR v_qty < 1 OR v_qty > 10 THEN
+            RETURN jsonb_build_object('success', false, 'error', 'bad_line', 'item', v_id);
+        END IF;
+
+        SELECT * INTO v_item FROM public.merchandise_items
+         WHERE id = v_id AND is_active FOR UPDATE;
+        IF NOT FOUND THEN
+            RETURN jsonb_build_object('success', false, 'error', 'item_unavailable', 'item', v_id);
+        END IF;
+
+        IF COALESCE(v_item.has_variants, false) THEN
+            IF v_variant_id IS NULL THEN
+                RETURN jsonb_build_object('success', false, 'error', 'variant_required', 'item', v_id);
+            END IF;
+
+            SELECT * INTO v_variant FROM public.merchandise_item_variants
+             WHERE id = v_variant_id AND item_id = v_id AND COALESCE(is_active, true)
+             FOR UPDATE;
+            IF NOT FOUND THEN
+                RETURN jsonb_build_object('success', false, 'error', 'variant_unavailable', 'item', v_id);
+            END IF;
+
+            IF v_variant.stock IS NOT NULL AND v_variant.stock < v_qty THEN
+                RETURN jsonb_build_object('success', false, 'error', 'insufficient_stock',
+                                          'item', v_id, 'available', v_variant.stock);
+            END IF;
+
+            v_price_usd  := COALESCE(v_variant.price_usd, v_item.price_usd);
+            v_price_dias := COALESCE(NULLIF(v_variant.price_diamonds, 0),
+                                     NULLIF(v_item.price_diamonds, 0));
+        ELSE
+            IF v_variant_id IS NOT NULL THEN
+                RETURN jsonb_build_object('success', false, 'error', 'variant_not_applicable', 'item', v_id);
+            END IF;
+            IF v_item.stock IS NOT NULL AND v_item.stock < v_qty THEN
+                RETURN jsonb_build_object('success', false, 'error', 'insufficient_stock',
+                                          'item', v_id, 'available', v_item.stock);
+            END IF;
+            v_price_usd  := v_item.price_usd;
+            v_price_dias := NULLIF(v_item.price_diamonds, 0);
+        END IF;
+
+        IF v_price_usd IS NULL OR v_price_usd <= 0 THEN
+            RETURN jsonb_build_object('success', false, 'error', 'unpriced_item', 'item', v_id);
+        END IF;
+
+        v_lines := v_lines || jsonb_build_object(
+            'id', v_id,
+            'variant_id', v_variant_id,
+            'name', v_item.name,
+            'qty', v_qty,
+            'price_usd', v_price_usd,
+            'price_diamonds', v_price_dias
+        );
+        v_total_usd  := v_total_usd + (v_price_usd * v_qty);
+        v_total_dias := v_total_dias
+                      + (COALESCE(v_price_dias, CEIL(v_price_usd * 100)::int) * v_qty);
+    END LOOP;
+
+    -- ── PASS 2: decrement, unless this is only a validation ───────────────
+    IF NOT p_dry_run THEN
+        FOR v_line IN SELECT * FROM jsonb_array_elements(v_lines) LOOP
+            v_id         := v_line ->> 'id';
+            v_qty        := (v_line ->> 'qty')::int;
+            v_variant_id := NULLIF(v_line ->> 'variant_id', 'null')::uuid;
+
+            IF v_variant_id IS NOT NULL THEN
+                UPDATE public.merchandise_item_variants
+                   SET stock = stock - v_qty, updated_at = now()
+                 WHERE id = v_variant_id AND stock IS NOT NULL;
+            ELSE
+                UPDATE public.merchandise_items
+                   SET stock = stock - v_qty, updated_at = now()
+                 WHERE id = v_id AND stock IS NOT NULL;
+            END IF;
+        END LOOP;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'dry_run', p_dry_run,
+        'lines', v_lines,
+        'total_usd', v_total_usd,
+        'total_diamonds', v_total_dias
+    );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_policy_version(p_kind text, p_at timestamp with time zone DEFAULT now())
+ RETURNS integer
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT max(version) FROM public.ca_commerce_policies WHERE kind = p_kind AND effective_from <= p_at
+$function$;
+
+CREATE OR REPLACE FUNCTION public.sp_is_lifetime_vip(p_user_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE((
+    SELECT COALESCE(p.is_vip, false) AND p.vip_tier = 'lifetime'
+      FROM public.profiles p
+     WHERE p.id = p_user_id
+  ), false);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.refund_diamond_merch_order_atomic_v2(p_order_id uuid, p_actor_id uuid, p_expected_version integer, p_reference_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  v_order public.merchandise_orders%ROWTYPE;
+  v_from_status text;
+  v_refund integer;
+  v_wallet jsonb;
+  v_stock_lines jsonb;
+BEGIN
+  IF p_expected_version IS NULL OR p_expected_version < 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'invalid_version');
+  END IF;
+  IF p_reference_id IS NULL OR length(p_reference_id) < 16 OR length(p_reference_id) > 180 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'invalid_reference');
+  END IF;
+
+  SELECT * INTO v_order
+    FROM public.merchandise_orders
+   WHERE id = p_order_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'order_not_found');
+  END IF;
+  IF v_order.payment_method <> 'diamonds' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'not_diamond_order');
+  END IF;
+
+  v_refund := GREATEST(0, v_order.diamonds_spent - v_order.refunded_diamonds);
+  IF v_refund = 0 THEN
+    RETURN jsonb_build_object(
+      'success', true,
+      'duplicate', true,
+      'order_id', v_order.id,
+      'refunded_diamonds', v_order.refunded_diamonds,
+      'fulfillment_version', v_order.fulfillment_version
+    );
+  END IF;
+
+  IF v_order.fulfillment_version IS DISTINCT FROM p_expected_version THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'version_conflict',
+      'fulfillment_version', v_order.fulfillment_version
+    );
+  END IF;
+  IF v_order.status IN ('shipped', 'delivered') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'already_fulfilled');
+  END IF;
+  IF COALESCE(v_order.metadata ->> 'fulfillment_mode', '') = 'automatic'
+     OR NULLIF(v_order.metadata ->> 'printful_order_id', '') IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'provider_cancellation_required'
+    );
+  END IF;
+  v_from_status := v_order.status;
+
+  PERFORM public.fn_ca_authorize_funded_return('merch',v_order.id,'diamonds',v_order.user_id,v_refund,p_reference_id);
+  v_wallet := public.add_diamonds_to_balance(
+    v_order.user_id,
+    v_refund,
+    'refund',
+    'Refund - Diamond merchandise order ' || v_order.id::text,
+    p_reference_id
+  );
+  IF COALESCE((v_wallet ->> 'success')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Diamond merchandise refund wallet credit failed: %',
+      COALESCE(v_wallet ->> 'error', 'unknown_error');
+  END IF;
+
+  IF NOT v_order.stock_restored THEN
+    SELECT jsonb_agg(jsonb_build_object(
+      'id', item ->> 'id',
+      'variant_id', item ->> 'variantId',
+      'qty', (item ->> 'quantity')::integer
+    )) INTO v_stock_lines
+      FROM jsonb_array_elements(v_order.items) AS item
+     WHERE COALESCE((item ->> 'madeToOrder')::boolean, false) IS NOT TRUE;
+    IF v_stock_lines IS NOT NULL THEN
+      PERFORM public.release_merch_order(v_stock_lines);
+    END IF;
+  END IF;
+
+  UPDATE public.merchandise_orders
+     SET status = 'refunded',
+         refunded_diamonds = diamonds_spent,
+         refunded_at = now(),
+         stock_restored = true,
+         fulfillment_version = fulfillment_version + 1,
+         metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+           'fulfillment_status', 'refunded',
+           'needs_review', false,
+           'refunded_by', p_actor_id,
+           'refunded_at', now()
+         ),
+         updated_at = now()
+   WHERE id = v_order.id
+   RETURNING * INTO v_order;
+
+  INSERT INTO public.merchandise_order_events(
+    order_id, actor_id, action, from_status, to_status, details
+  ) VALUES (
+    v_order.id, p_actor_id, 'refund', v_from_status, 'refunded',
+    jsonb_build_object('diamonds', v_refund, 'reference_id', p_reference_id)
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'duplicate', false,
+    'order_id', v_order.id,
+    'refunded_diamonds', v_refund,
+    'new_balance', v_wallet -> 'new_balance',
+    'fulfillment_version', v_order.fulfillment_version
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_refund_shop_purchase(p_club_id uuid, p_purchase_id uuid, p_actor_id uuid, p_reason text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_purchase public.club_shop_purchases;
+  v_inv      public.club_shop_inventory;
+  v_credit   jsonb;
+  v_saved    jsonb;
+BEGIN
+  SELECT * INTO v_purchase FROM public.club_shop_purchases
+   WHERE id = p_purchase_id AND club_id = p_club_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'purchase_not_found');
+  END IF;
+  IF v_purchase.refunded_at IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'success', true, 'already_refunded', true, 'amount', v_purchase.price_paid
+    );
+  END IF;
+
+  SELECT * INTO v_inv FROM public.club_shop_inventory
+   WHERE purchase_id = p_purchase_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'not_delivered');
+  END IF;
+  IF v_inv.status = 'redeemed' OR v_inv.redeemed_at IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'success', false, 'error', 'already_redeemed',
+      'detail', 'The purchased benefit was already delivered and cannot be revoked automatically.'
+    );
+  END IF;
+
+  IF v_inv.status <> 'refunded' THEN
+    UPDATE public.club_shop_inventory SET status = 'refunded' WHERE id = v_inv.id;
+  END IF;
+
+  PERFORM public.fn_ca_authorize_funded_return('shop',p_purchase_id,v_purchase.currency,v_purchase.buyer_id,v_purchase.price_paid,'ca-shop-refund-'||p_purchase_id::text);
+  IF v_purchase.currency = 'diamonds' THEN
+    v_credit := public.add_diamonds_to_balance(
+      v_purchase.buyer_id, v_purchase.price_paid, 'refund',
+      COALESCE(NULLIF(p_reason, ''), 'Club Shop Purchase Refund'),
+      'ca-shop-refund-' || p_purchase_id::text
+    );
+    IF COALESCE((v_credit->>'success')::boolean, false) IS NOT TRUE
+       AND COALESCE((v_credit->>'duplicate')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'diamond refund credit failed: %', COALESCE(v_credit->>'error', 'unknown');
+    END IF;
+  ELSE
+    /* THE REFUND NAMES WHERE ITS CHIPS COME FROM (2026-10-02, 20261002165749).
+       A chip purchase retired its price (chip_debit, no recipient), so the
+       refund puts those chips back into circulation: issuance_reserve,
+       category refund, under this purchase's own operation key. Undeclared,
+       fn_credit_chips refuses by name. The caller's declaration is restored. */
+    v_saved := public.fn_ca_ledger_declaration_save(NULL);
+    PERFORM public.fn_ca_declare_ledger('refund', 'issuance_reserve', NULL, NULL,
+      'ca-shop-refund-' || p_purchase_id::text, NULL);
+    v_credit := public.fn_credit_chips(
+      p_club_id, v_purchase.buyer_id, v_purchase.price_paid,
+      COALESCE(NULLIF(p_reason, ''), 'Shop purchase refund'),
+      jsonb_build_object(
+        'transaction_type', 'refund', 'purchase_id', p_purchase_id,
+        'refunded_by', p_actor_id
+      )
+    );
+    IF COALESCE((v_credit->>'success')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'refund credit failed: %', COALESCE(v_credit->>'error', 'unknown');
+    END IF;
+    PERFORM public.fn_ca_ledger_declaration_restore(v_saved);
+  END IF;
+
+  UPDATE public.club_shop_purchases SET refunded_at = now() WHERE id = p_purchase_id;
+  IF v_purchase.stock_claimed THEN
+    UPDATE public.club_shop_items SET stock = stock + 1
+     WHERE id = v_purchase.item_id AND club_id = p_club_id AND stock IS NOT NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true, 'amount', v_purchase.price_paid, 'currency', v_purchase.currency,
+    'buyer_id', v_purchase.buyer_id,
+    'balance_after', COALESCE(v_credit->'new_balance', v_credit->'balance_after')
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_authorize_funded_return(p_owner text, p_source uuid, p_asset text, p_user uuid, p_amount numeric, p_key text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE row_data jsonb; source_reference text; total numeric; historical numeric:=0; already numeric;
+ debit_id uuid; exact_debits integer; debit_amount numeric; prior public.ca_emergency_refund_provenance%ROWTYPE;
+BEGIN
+ IF p_owner NOT IN('shop','merch','commerce','campaign','pvp','vip_card') OR p_asset NOT IN('chips','diamonds')
+  OR p_source IS NULL OR p_user IS NULL OR p_amount IS NULL OR p_amount<=0 OR p_amount<>round(p_amount,2)
+  OR length(COALESCE(p_key,'')) NOT BETWEEN 1 AND 400 THEN RAISE EXCEPTION 'invalid_funded_return' USING ERRCODE='22023'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('ca-funded-return:'||p_owner||':'||p_source::text,0));
+ SELECT * INTO prior FROM public.ca_emergency_refund_provenance WHERE asset=p_asset AND refund_key=p_key AND user_id=p_user FOR UPDATE;
+ IF FOUND THEN
+  IF prior.source_owner IS DISTINCT FROM p_owner OR prior.source_id IS DISTINCT FROM p_source OR prior.amount IS DISTINCT FROM p_amount
+  THEN RAISE EXCEPTION 'funded_return_identity_changed' USING ERRCODE='22023'; END IF;
+  RETURN;
+ END IF;
+ CASE p_owner
+ WHEN 'shop' THEN
+  SELECT to_jsonb(p) INTO row_data FROM public.club_shop_purchases p WHERE id=p_source FOR UPDATE;
+  IF row_data->>'buyer_id' IS DISTINCT FROM p_user::text OR row_data->>'currency' IS DISTINCT FROM p_asset
+   OR row_data->>'refunded_at' IS NOT NULL OR p_key IS DISTINCT FROM 'ca-shop-refund-'||p_source::text
+  THEN RAISE EXCEPTION 'shop_return_identity_unproved' USING ERRCODE='P0404'; END IF;
+  total:=(row_data->>'price_paid')::numeric;source_reference:=row_data->>'charge_reference';
+ WHEN 'merch' THEN
+  SELECT to_jsonb(p) INTO row_data FROM public.merchandise_orders p WHERE id=p_source FOR UPDATE;
+  IF p_asset<>'diamonds' OR row_data->>'user_id' IS DISTINCT FROM p_user::text OR row_data->>'payment_method'<>'diamonds'
+  THEN RAISE EXCEPTION 'merch_return_identity_unproved' USING ERRCODE='P0404'; END IF;
+  total:=(row_data->>'diamonds_spent')::numeric;historical:=COALESCE((row_data->>'refunded_diamonds')::numeric,0);source_reference:=row_data->>'purchase_reference';
+ WHEN 'commerce' THEN
+  SELECT to_jsonb(p) INTO row_data FROM public.ca_commerce_purchases p WHERE id=p_source FOR UPDATE;
+  IF p_asset<>'diamonds' OR row_data->>'payer_id' IS DISTINCT FROM p_user::text OR p_key NOT LIKE 'ca-commerce-refund:%'
+  THEN RAISE EXCEPTION 'commerce_return_identity_unproved' USING ERRCODE='P0404'; END IF;
+  total:=(row_data->>'net')::numeric;debit_id:=(row_data->>'diamond_tx_id')::uuid;
+  SELECT COALESCE(sum(gross),0) INTO historical FROM public.ca_commerce_refunds WHERE purchase_id=p_source;
+ WHEN 'campaign' THEN
+  SELECT to_jsonb(p) INTO row_data FROM public.ad_campaign p WHERE id=p_source FOR UPDATE;
+  IF p_asset<>'diamonds' OR row_data->>'submitted_by' IS DISTINCT FROM p_user::text OR p_key IS DISTINCT FROM 'adcamp-refund:'||p_source::text
+  THEN RAISE EXCEPTION 'campaign_return_identity_unproved' USING ERRCODE='P0404'; END IF;
+  total:=(row_data->>'diamonds_charged')::numeric;historical:=COALESCE((row_data->>'diamonds_refunded')::numeric,0);source_reference:='adcamp:'||p_source::text;
+ WHEN 'pvp' THEN
+  SELECT to_jsonb(p) INTO row_data FROM public.trivia_pvp_matches p WHERE id=p_source FOR UPDATE;
+  IF p_asset<>'diamonds' OR p_user::text NOT IN(row_data->>'player1_id',row_data->>'player2_id')
+   OR p_key NOT IN('pvp_match_win_'||p_source::text,'pvp_refund_'||p_source::text||'_'||p_user::text,'pvp_tie_refund_'||p_source::text||'_'||p_user::text)
+  THEN RAISE EXCEPTION 'pvp_return_identity_unproved' USING ERRCODE='P0404'; END IF;
+  source_reference:='pvp_stake_'||p_source::text||'_'||p_user::text;
+  total:=(row_data->>'stake_amount')::numeric;
+  IF p_key='pvp_match_win_'||p_source::text THEN
+   SELECT count(*)::integer,COALESCE(sum(-amount),0),min(id::text)::uuid INTO exact_debits,debit_amount,debit_id FROM public.diamond_transactions
+    WHERE (user_id=(row_data->>'player1_id')::uuid AND reference_id='pvp_stake_'||p_source::text||'_'||(row_data->>'player1_id')
+     OR user_id=(row_data->>'player2_id')::uuid AND reference_id='pvp_stake_'||p_source::text||'_'||(row_data->>'player2_id')) AND amount=-total;
+   IF exact_debits<>2 OR debit_amount<>2*total THEN RAISE EXCEPTION 'pvp_pot_original_debits_unproved' USING ERRCODE='P0404'; END IF;
+   total:=2*total;
+  END IF;
+  SELECT COALESCE(sum(amount),0) INTO historical FROM public.diamond_transactions WHERE user_id=p_user AND amount>0
+   AND reference_id IN('pvp_match_win_'||p_source::text,'pvp_refund_'||p_source::text||'_'||p_user::text,'pvp_tie_refund_'||p_source::text||'_'||p_user::text);
+ WHEN 'vip_card' THEN
+  SELECT to_jsonb(p) INTO row_data FROM public.diamond_purchases p WHERE id=p_source FOR UPDATE;
+  IF p_asset<>'diamonds' OR row_data->>'user_id' IS DISTINCT FROM p_user::text OR p_key IS DISTINCT FROM 'card-redemption-refund:'||p_source::text
+   OR row_data->'metadata'->'redemption_intent'->>'kind' IS DISTINCT FROM 'vip_daily'
+  THEN RAISE EXCEPTION 'vip_return_identity_unproved' USING ERRCODE='P0404'; END IF;
+  total:=150;source_reference:='card-redemption:'||p_source::text;
+ END CASE;
+ IF row_data IS NULL OR total IS NULL OR total<=0 THEN RAISE EXCEPTION 'funded_return_liability_missing' USING ERRCODE='P0404'; END IF;
+ IF p_asset='diamonds' AND NOT(p_owner='pvp' AND p_key='pvp_match_win_'||p_source::text) THEN
+  SELECT count(*)::integer,min(id::text)::uuid INTO exact_debits,debit_id FROM public.diamond_transactions
+   WHERE user_id=p_user AND amount=-total AND (id=debit_id OR reference_id=source_reference);
+ ELSIF p_asset='chips' THEN
+  SELECT count(*)::integer,min(id::text)::uuid INTO exact_debits,debit_id FROM public.chip_ledger
+   WHERE from_type='player_wallet' AND from_entity_id=p_user AND amount=total AND idempotency_key=source_reference
+    AND to_type=ANY(public.fn_ca_noncirculating_chip_stores());
+ END IF;
+ IF exact_debits<>1 AND NOT(p_owner='pvp' AND exact_debits=2 AND p_key='pvp_match_win_'||p_source::text) OR debit_id IS NULL
+ THEN RAISE EXCEPTION 'funded_return_original_debit_unproved' USING ERRCODE='P0404'; END IF;
+ SELECT COALESCE(sum(amount),0) INTO already FROM public.ca_emergency_refund_provenance
+  WHERE source_owner=p_owner AND source_id=p_source AND asset=p_asset;
+ IF p_owner='pvp' THEN
+  IF p_amount+already>2*(row_data->>'stake_amount')::numeric THEN RAISE EXCEPTION 'funded_return_exceeds_original_pot' USING ERRCODE='P0404'; END IF;
+  SELECT COALESCE(sum(amount),0) INTO already FROM public.ca_emergency_refund_provenance
+   WHERE source_owner=p_owner AND source_id=p_source AND asset=p_asset AND user_id=p_user;
+ END IF;
+ IF p_amount>total-GREATEST(COALESCE(historical,0),already) THEN RAISE EXCEPTION 'funded_return_exceeds_original_debit' USING ERRCODE='P0404'; END IF;
+ INSERT INTO public.ca_emergency_refund_provenance(asset,refund_key,source_owner,source_id,user_id,original_debit_id,amount,state)
+ VALUES(p_asset,p_key,p_owner,p_source,p_user,debit_id,p_amount,'planned');
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.release_merch_order(p_lines jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+    v_line jsonb;
+    v_variant_id uuid;
+BEGIN
+    IF p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' THEN
+        RETURN jsonb_build_object('success', false, 'error', 'no_lines');
+    END IF;
+
+    FOR v_line IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+        v_variant_id := NULLIF(v_line ->> 'variant_id', 'null')::uuid;
+        IF v_variant_id IS NOT NULL THEN
+            UPDATE public.merchandise_item_variants
+               SET stock = stock + (v_line ->> 'qty')::int, updated_at = now()
+             WHERE id = v_variant_id AND stock IS NOT NULL;
+        ELSE
+            UPDATE public.merchandise_items
+               SET stock = stock + (v_line ->> 'qty')::int, updated_at = now()
+             WHERE id = v_line ->> 'id' AND stock IS NOT NULL;
+        END IF;
+    END LOOP;
+
+    RETURN jsonb_build_object('success', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_purchase_impl(p_actor uuid, p_quote_id uuid, p_request_key text, p_kind text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_settings public.ca_commerce_settings;
+  v_quote public.ca_commerce_quotes;
+  v_existing public.ca_commerce_purchases;
+  v_purchase public.ca_commerce_purchases;
+  v_purchase_id uuid := gen_random_uuid();
+  v_request_hash text;
+  v_now timestamptz := now();
+  v_trial public.ca_commerce_trials;
+  v_ctx text;
+  v_line jsonb;
+  v_lines jsonb := '[]'::jsonb;
+  v_ent public.ca_commerce_entitlements;
+  v_old public.ca_commerce_entitlements;
+  v_before jsonb;
+  v_after jsonb;
+  v_expected_purchased integer;
+  v_actual_purchased integer;
+  v_available_purchased integer;
+  v_balance integer;
+  v_deduct jsonb;
+  v_tx public.diamond_transactions;
+  v_mint public.ca_mint_ledger;
+  v_alloc jsonb := '[]'::jsonb;
+  v_sponsorship public.ca_commerce_sponsorships;
+  v_club_committed integer;
+  v_ref text;
+  v_owner uuid;
+  v_mandate_id uuid;
+  v_receipt_url text;
+BEGIN
+  IF p_request_key IS NULL OR length(p_request_key) < 8 OR length(p_request_key) > 200 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'request_key_required');
+  END IF;
+  v_request_hash := md5(COALESCE(p_quote_id::text, '') || ':' || p_kind);
+
+  -- Barrier 1: request identity. Same key and payload replays the receipt;
+  -- same key with a different payload refuses (D04, D05).
+  SELECT * INTO v_existing FROM public.ca_commerce_purchases WHERE actor_id = p_actor AND request_key = p_request_key;
+  IF v_existing.id IS NOT NULL THEN
+    IF v_existing.request_hash <> v_request_hash THEN
+      RETURN jsonb_build_object('success', false, 'error', 'request_key_reused');
+    END IF;
+    RETURN public.fn_ca_commerce_receipt_json(v_existing, true);
+  END IF;
+
+  SELECT * INTO v_quote FROM public.ca_commerce_quotes WHERE id = p_quote_id FOR UPDATE;
+  IF v_quote.id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'quote_not_found');
+  END IF;
+  IF v_quote.actor_id <> p_actor THEN
+    RETURN jsonb_build_object('success', false, 'error', 'quote_belongs_to_another_actor');
+  END IF;
+  -- Barrier 2: quote consumption. A consumed quote returns its purchase only
+  -- to the same actor and never charges again (D31).
+  IF v_quote.status = 'consumed' THEN
+    SELECT * INTO v_existing FROM public.ca_commerce_purchases WHERE id = v_quote.purchase_id;
+    RETURN public.fn_ca_commerce_receipt_json(v_existing, true);
+  END IF;
+  IF v_quote.status <> 'open' OR v_quote.expires_at <= v_now THEN
+    IF v_quote.status = 'open' THEN
+      UPDATE public.ca_commerce_quotes SET status = 'expired' WHERE id = v_quote.id;
+    END IF;
+    RETURN jsonb_build_object('success', false, 'error', 'quote_expired', 'requote', true);
+  END IF;
+  -- The receipt names what was bought: an upgrade quote (its lines replace a
+  -- right) is committed as an upgrade and nothing else is (renewals are the
+  -- consumer's own kind). A mismatched kind is refused, never relabelled.
+  IF p_kind IN ('purchase', 'upgrade')
+     AND (p_kind = 'upgrade') IS DISTINCT FROM EXISTS (
+       SELECT 1 FROM jsonb_array_elements(v_quote.lines) l WHERE COALESCE(l->>'replaces_entitlement_id', '') <> '') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'purchase_kind_mismatch');
+  END IF;
+
+  SELECT * INTO v_settings FROM public.ca_commerce_settings WHERE id = 1;
+  IF NOT v_settings.checkout_enabled THEN
+    RETURN jsonb_build_object('success', false, 'error', 'checkout_disabled');
+  END IF;
+
+  -- Serialize every commerce writer for this scope (barrier 3; the overlap
+  -- predicate below is only valid under this lock).
+  PERFORM pg_advisory_xact_lock(hashtextextended('ca_commerce_scope:' || v_quote.scope_kind || ':' || v_quote.scope_id::text, 0));
+
+  -- Recheck material context: owner, catalog, trial end and effective rights.
+  v_owner := public.fn_ca_commerce_scope_owner(v_quote.scope_kind, v_quote.scope_id);
+  SELECT * INTO v_trial FROM public.fn_ca_commerce_scope_trial(v_quote.scope_kind, v_quote.scope_id);
+  v_ctx := md5(COALESCE(v_owner::text, '') || ':' || public.fn_ca_commerce_catalog_version()
+              || ':' || COALESCE(v_trial.trial_end::text, '') || ':' || COALESCE((SELECT string_agg(e.id::text, ',' ORDER BY e.id) FROM public.ca_commerce_entitlements e WHERE e.scope_kind = v_quote.scope_kind AND e.scope_id = v_quote.scope_id AND e.state = 'effective' AND (e.ends_at IS NULL OR e.ends_at > v_now)), ''));
+  IF v_ctx <> v_quote.context_hash THEN
+    UPDATE public.ca_commerce_quotes SET status = 'withdrawn' WHERE id = v_quote.id;
+    RETURN jsonb_build_object('success', false, 'error', 'context_changed', 'requote', true);
+  END IF;
+  IF v_quote.sponsorship_id IS NULL AND v_owner <> v_quote.payer_id THEN
+    RETURN jsonb_build_object('success', false, 'error', 'payer_no_longer_owner', 'requote', true);
+  END IF;
+  -- No operator-service debit before its paid period begins (R2 section
+  -- 4.6): inside the trial the owner records a post-trial authorization
+  -- instead, and the renewal consumer buys the first period at trial end.
+  IF v_quote.net > 0 AND v_trial.id IS NOT NULL AND v_now >= v_trial.trial_start AND v_now < v_trial.trial_end THEN
+    RETURN jsonb_build_object('success', false, 'error', 'trial_active_authorize_instead', 'trial_end', v_trial.trial_end);
+  END IF;
+  -- The canonical self-payer guard inside deduct_diamonds needs the payer's
+  -- own session or the trusted service route. Say so before any write.
+  IF v_quote.net > 0 AND COALESCE(auth.role(), '') <> 'service_role' AND auth.uid() IS DISTINCT FROM v_quote.payer_id THEN
+    RETURN jsonb_build_object('success', false, 'error', 'sponsor_route_required');
+  END IF;
+
+  -- Sponsorship budget under its row lock (D43, D44).
+  IF v_quote.sponsorship_id IS NOT NULL THEN
+    SELECT * INTO v_sponsorship FROM public.ca_commerce_sponsorships WHERE id = v_quote.sponsorship_id FOR UPDATE;
+    IF v_sponsorship.state <> 'active' OR v_sponsorship.payer_id <> v_quote.payer_id
+       OR v_sponsorship.effective_from > v_now OR (v_sponsorship.effective_to IS NOT NULL AND v_sponsorship.effective_to <= v_now)
+       OR NOT EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.club_id = v_quote.scope_id AND uc.union_id = v_sponsorship.union_id)
+       OR (v_sponsorship.club_id IS NOT NULL AND v_sponsorship.club_id <> v_quote.scope_id) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'sponsorship_not_effective');
+    END IF;
+    IF v_sponsorship.committed + v_quote.net > v_sponsorship.total_budget THEN
+      RETURN jsonb_build_object('success', false, 'error', 'sponsorship_budget_exceeded', 'remaining', v_sponsorship.total_budget - v_sponsorship.committed);
+    END IF;
+    IF v_sponsorship.per_club_budget IS NOT NULL THEN
+      SELECT COALESCE(SUM(p.net), 0)::integer INTO v_club_committed FROM public.ca_commerce_purchases p
+       WHERE p.sponsorship_id = v_sponsorship.id AND p.scope_id = v_quote.scope_id;
+      IF v_club_committed + v_quote.net > v_sponsorship.per_club_budget THEN
+        RETURN jsonb_build_object('success', false, 'error', 'sponsorship_club_budget_exceeded', 'remaining', v_sponsorship.per_club_budget - v_club_committed);
+      END IF;
+    END IF;
+  END IF;
+
+  -- Business identity: no overlapping effective right of the same kind
+  -- except the one an upgrade replaces (D32).
+  FOR v_line IN SELECT * FROM jsonb_array_elements(v_quote.lines) LOOP
+    IF EXISTS (
+      SELECT 1 FROM public.ca_commerce_entitlements e
+       WHERE e.scope_kind = v_quote.scope_kind AND e.scope_id = v_quote.scope_id AND e.kind = v_line->>'kind'
+         AND e.state = 'effective' AND e.ends_at IS NOT NULL
+         AND e.id IS DISTINCT FROM NULLIF(v_line->>'replaces_entitlement_id', '')::uuid
+         AND tstzrange(e.starts_at, e.ends_at, '[)') && tstzrange((v_line->>'starts_at')::timestamptz, (v_line->>'ends_at')::timestamptz, '[)')
+    ) THEN
+      UPDATE public.ca_commerce_quotes SET status = 'withdrawn' WHERE id = v_quote.id;
+      RETURN jsonb_build_object('success', false, 'error', 'period_already_covered', 'requote', true);
+    END IF;
+  END LOOP;
+
+  IF v_quote.net > 0 THEN
+    v_ref := 'ca-commerce:' || v_purchase_id::text;
+    -- The payer's wallet row is the lock every canonical writer takes first;
+    -- holding it here makes the before/after lot snapshots this operation's
+    -- own evidence (R2-A03) and places it after the scope and sponsorship
+    -- locks in the documented order.
+    PERFORM 1 FROM public.profiles p WHERE p.id = v_quote.payer_id FOR UPDATE;
+    v_before := public.fn_ca_commerce_lot_snapshot(v_quote.payer_id);
+    SELECT COALESCE(SUM((l->>'available')::bigint), 0)::integer INTO v_available_purchased FROM jsonb_array_elements(v_before) l;
+    v_expected_purchased := LEAST(v_quote.net, GREATEST(v_available_purchased, 0));
+
+    v_deduct := public.deduct_diamonds(v_quote.payer_id, v_quote.net,
+      'Club And Union Diamond Costs: ' || v_quote.scope_kind || ' ' || v_quote.scope_id::text,
+      'club_commerce', 'club_commerce',
+      jsonb_build_object('purchase_id', v_purchase_id, 'quote_id', v_quote.id, 'scope_kind', v_quote.scope_kind, 'scope_id', v_quote.scope_id, 'kind', p_kind),
+      v_ref, 0);
+    IF NOT COALESCE((v_deduct->>'success')::boolean, false) THEN
+      IF v_deduct->>'error' = 'Insufficient diamonds' THEN
+        RAISE EXCEPTION 'CA_COMMERCE_INSUFFICIENT_DIAMONDS' USING DETAIL = COALESCE(v_deduct->>'balance', '0');
+      END IF;
+      RAISE EXCEPTION 'CA_COMMERCE_DEBIT_REFUSED' USING DETAIL = COALESCE(v_deduct->>'error', 'unknown');
+    END IF;
+    IF COALESCE((v_deduct->>'idempotent')::boolean, false) THEN
+      RAISE EXCEPTION 'CA_COMMERCE_DEBIT_REFERENCE_REUSED' USING DETAIL = v_ref;
+    END IF;
+
+    -- Postcondition 1: the journal row for this operation, exact amount and class.
+    SELECT * INTO v_tx FROM public.diamond_transactions t WHERE t.user_id = v_quote.payer_id AND t.reference_id = v_ref;
+    IF v_tx.id IS NULL OR v_tx.amount <> -v_quote.net OR v_tx.issuance_class <> 'spend' OR v_tx.counterparty <> 'revenue:club_commerce' THEN
+      RAISE EXCEPTION 'CA_COMMERCE_JOURNAL_UNPROVED' USING DETAIL = v_ref;
+    END IF;
+    -- Postcondition 2: the exact linked Mint retirement (R2-A04). The helper
+    -- can swallow its own failure; the row is what counts.
+    SELECT * INTO v_mint FROM public.ca_mint_ledger m WHERE m.diamond_tx_id = v_tx.id;
+    IF v_mint.id IS NULL OR v_mint.action <> 'burn' OR v_mint.asset <> 'diamonds' OR v_mint.amount <> v_quote.net
+       OR v_mint.holder_id IS DISTINCT FROM v_quote.payer_id THEN
+      RAISE EXCEPTION 'CA_COMMERCE_REGISTER_UNPROVED' USING DETAIL = v_ref;
+    END IF;
+    -- Postcondition 3: persisted purchased-lot deltas equal the expected
+    -- split (R2-A03). The helper's accumulator is not evidence.
+    v_after := public.fn_ca_commerce_lot_snapshot(v_quote.payer_id);
+    SELECT COALESCE(SUM((a->>'consumed')::bigint - (b->>'consumed')::bigint), 0)::integer,
+           COALESCE(jsonb_agg(jsonb_build_object('lot_id', a->>'lot_id', 'consumed_delta', (a->>'consumed')::bigint - (b->>'consumed')::bigint)) FILTER (WHERE (a->>'consumed')::bigint <> (b->>'consumed')::bigint), '[]'::jsonb)
+      INTO v_actual_purchased, v_alloc
+      FROM jsonb_array_elements(v_after) a JOIN jsonb_array_elements(v_before) b ON a->>'lot_id' = b->>'lot_id';
+    IF v_actual_purchased <> v_expected_purchased THEN
+      RAISE EXCEPTION 'CA_COMMERCE_LOTS_UNPROVED' USING DETAIL = format('expected %s consumed %s', v_expected_purchased, v_actual_purchased);
+    END IF;
+    v_balance := (v_deduct->>'balance')::integer;
+
+    IF v_quote.sponsorship_id IS NOT NULL THEN
+      UPDATE public.ca_commerce_sponsorships SET committed = committed + v_quote.net WHERE id = v_quote.sponsorship_id;
+    END IF;
+  END IF;
+
+  -- The receipt, written once with its proven accounting identities.
+  INSERT INTO public.ca_commerce_purchases (id, quote_id, actor_id, payer_id, request_key, request_hash, scope_kind, scope_id, sponsorship_id, kind,
+    gross, net, trial_waiver, lines, diamond_tx_id, mint_op_id, lot_allocation, catalog_version, policy_version)
+  VALUES (v_purchase_id, v_quote.id, p_actor, v_quote.payer_id, p_request_key, v_request_hash, v_quote.scope_kind, v_quote.scope_id, v_quote.sponsorship_id, p_kind,
+    v_quote.gross, v_quote.net, v_quote.trial_waiver, v_quote.lines, v_tx.id, v_mint.op_id, v_alloc, v_quote.catalog_version, v_settings.policy_version)
+  RETURNING * INTO v_purchase;
+
+  -- Rights.
+  FOR v_line IN SELECT * FROM jsonb_array_elements(v_quote.lines) LOOP
+    v_old := NULL;
+    v_mandate_id := NULL;
+    IF NULLIF(v_line->>'replaces_entitlement_id', '') IS NOT NULL THEN
+      SELECT * INTO v_old FROM public.ca_commerce_entitlements WHERE id = (v_line->>'replaces_entitlement_id')::uuid FOR UPDATE;
+      IF v_old.id IS NULL OR v_old.state <> 'effective' THEN
+        RAISE EXCEPTION 'CA_COMMERCE_UPGRADE_TARGET_GONE';
+      END IF;
+    END IF;
+    INSERT INTO public.ca_commerce_entitlements (scope_kind, scope_id, sku, kind, capacity, quantity, starts_at, ends_at, source, purchase_id, line_index, net_paid, value_basis, revision)
+    VALUES (v_quote.scope_kind, v_quote.scope_id, v_line->>'sku', v_line->>'kind', NULLIF(v_line->>'capacity', '')::integer,
+            COALESCE((v_line->>'quantity')::integer, 1), (v_line->>'starts_at')::timestamptz, (v_line->>'ends_at')::timestamptz,
+            CASE WHEN v_quote.sponsorship_id IS NULL THEN 'purchase' ELSE 'sponsor' END, v_purchase.id, (v_line->>'index')::integer,
+            (v_line->>'net')::integer, (v_line->>'net')::integer + (v_line->>'credit')::integer,
+            CASE WHEN v_old.id IS NULL THEN 1 ELSE v_old.revision + 1 END)
+    RETURNING * INTO v_ent;
+    IF v_old.id IS NOT NULL THEN
+      -- The replaced right ends at the quoted switch instant so the two
+      -- periods abut exactly: no overlap, no gap, no double coverage.
+      UPDATE public.ca_commerce_entitlements SET state = 'superseded', superseded_by = v_ent.id, ends_at = v_ent.starts_at, updated_at = v_now WHERE id = v_old.id;
+      -- A mandate on the replaced right follows the replacement at the same ceiling.
+      UPDATE public.ca_commerce_renewal_mandates SET entitlement_id = v_ent.id, sku = v_ent.sku, quantity = v_ent.quantity, due_at = v_ent.ends_at, updated_at = v_now
+       WHERE entitlement_id = v_old.id AND state = 'authorized';
+    END IF;
+    IF v_quote.renewal_max_diamonds IS NOT NULL AND v_quote.sponsorship_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.ca_commerce_renewal_mandates m WHERE m.entitlement_id = v_ent.id) THEN
+      INSERT INTO public.ca_commerce_renewal_mandates (entitlement_id, scope_kind, scope_id, payer_id, sku, quantity, max_diamonds, due_at, accepted_by)
+      VALUES (v_ent.id, v_quote.scope_kind, v_quote.scope_id, v_quote.payer_id, v_ent.sku, v_ent.quantity, v_quote.renewal_max_diamonds, v_ent.ends_at, p_actor)
+      RETURNING id INTO v_mandate_id;
+    END IF;
+    v_lines := v_lines || (v_line || jsonb_build_object('entitlement_id', v_ent.id, 'mandate_id', v_mandate_id));
+  END LOOP;
+
+  UPDATE public.ca_commerce_quotes SET status = 'consumed', purchase_id = v_purchase.id WHERE id = v_quote.id;
+
+  INSERT INTO public.ca_commerce_events (kind, actor_id, scope_kind, scope_id, reference_id, detail)
+  VALUES ('purchase_committed', p_actor, v_quote.scope_kind, v_quote.scope_id, v_purchase.id,
+          jsonb_build_object('net', v_quote.net, 'gross', v_quote.gross, 'kind', p_kind, 'payer_id', v_quote.payer_id, 'diamond_tx_id', v_purchase.diamond_tx_id));
+
+  v_receipt_url := '/hub/club-arena/' || v_quote.scope_kind || 's/' || v_quote.scope_id::text || '/diamond-costs';
+  PERFORM public.fn_ca_commerce_notice(v_quote.payer_id, 'receipt:' || v_purchase.id::text, 'club_commerce_receipt',
+    'Diamond Receipt: ' || v_quote.net::text || ' Diamonds',
+    CASE WHEN v_quote.net = 0 THEN 'No Diamonds Were Charged For This Order.' ELSE v_quote.net::text || ' Diamonds Were Charged For Club And Union Services.' END,
+    v_receipt_url, jsonb_build_object('purchase_id', v_purchase.id, 'net', v_quote.net));
+
+  RETURN public.fn_ca_commerce_receipt_json(v_purchase, false) || jsonb_build_object('lines', v_lines, 'balance_after', v_balance, 'balance_observed_at', v_now);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_scope_owner(p_scope_kind text, p_scope_id uuid)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT CASE p_scope_kind
+    WHEN 'club' THEN (SELECT c.owner_id FROM public.clubs c WHERE c.id = p_scope_id)
+    WHEN 'union' THEN (SELECT u.owner_id FROM public.unions u WHERE u.id = p_scope_id)
+  END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_lot_snapshot(p_user_id uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('lot_id', l.id, 'consumed', l.consumed,
+           'available', GREATEST(l.issued - l.consumed - l.refunded - COALESCE(l.arena_reserved, 0), 0))
+           ORDER BY l.created_at, l.id), '[]'::jsonb)
+    FROM public.diamond_purchase_lots l
+   WHERE l.user_id = p_user_id AND l.frozen_at IS NULL
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_notice(p_user_id uuid, p_dedupe_key text, p_kind text, p_title text, p_message text, p_action_url text, p_payload jsonb, p_due_at timestamp with time zone DEFAULT now())
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_id uuid;
+  v_notification uuid;
+BEGIN
+  INSERT INTO public.ca_commerce_notices (user_id, dedupe_key, kind, title, message, action_url, payload, due_at)
+  VALUES (p_user_id, p_dedupe_key, p_kind, p_title, p_message, p_action_url, p_payload, p_due_at)
+  ON CONFLICT (dedupe_key) DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN
+    RETURN (SELECT id FROM public.ca_commerce_notices WHERE dedupe_key = p_dedupe_key);
+  END IF;
+  IF p_due_at <= now() THEN
+    INSERT INTO public.notifications (user_id, type, title, message, data, action_url, read)
+    VALUES (p_user_id, p_kind, p_title, p_message, p_payload, p_action_url, false)
+    RETURNING id INTO v_notification;
+    UPDATE public.ca_commerce_notices SET notification_id = v_notification, delivered_at = now() WHERE id = v_id;
+  END IF;
+  RETURN v_id;
+END $function$;
+
 
 
 SET statement_timeout = 0;
@@ -19687,6 +21911,254 @@ ALTER TABLE ONLY public.ca_promo_profit_ticket_fee_returns
 ALTER TABLE ONLY public.ca_promo_profit_ticket_fee_returns
     ADD CONSTRAINT ca_promo_profit_ticket_fee_returns_pkey PRIMARY KEY (entitlement_id);
 
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.merchandise_items
+    ADD CONSTRAINT merchandise_items_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.club_shop_items
+    ADD CONSTRAINT club_shop_items_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX club_shop_one_active_throwable_per_club ON public.club_shop_items USING btree (club_id) WHERE (COALESCE(is_active, false) AND ((category = 'Throwables'::text) OR (COALESCE((grant_spec ->> 'type'::text), ''::text) = 'throwable'::text)));
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_products
+    ADD CONSTRAINT ca_commerce_products_pkey PRIMARY KEY (sku);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_settings
+    ADD CONSTRAINT ca_commerce_settings_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_arena_settings
+    ADD CONSTRAINT ca_arena_settings_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.club_shop_purchases
+    ADD CONSTRAINT club_shop_purchases_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX club_shop_purchases_charge_reference_uidx ON public.club_shop_purchases USING btree (charge_reference) WHERE (charge_reference IS NOT NULL);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE public.merchandise_orders
+    ADD CONSTRAINT merchandise_orders_amounts_nonneg CHECK (((total_usd >= (0)::numeric) AND (diamonds_spent >= 0))) NOT VALID;
+
+ALTER TABLE public.merchandise_orders
+    ADD CONSTRAINT merchandise_orders_payment_method_check CHECK ((payment_method = ANY (ARRAY['stripe'::text, 'card'::text, 'diamonds'::text, 'mixed'::text, 'comp'::text]))) NOT VALID;
+
+ALTER TABLE ONLY public.merchandise_orders
+    ADD CONSTRAINT merchandise_orders_pkey PRIMARY KEY (id);
+
+ALTER TABLE public.merchandise_orders
+    ADD CONSTRAINT merchandise_orders_refund_progress_nonnegative CHECK ((refunded_amount_cents >= 0)) NOT VALID;
+
+ALTER TABLE public.merchandise_orders
+    ADD CONSTRAINT merchandise_orders_refunded_diamonds_nonnegative CHECK (((refunded_diamonds >= 0) AND (refunded_diamonds <= diamonds_spent))) NOT VALID;
+
+ALTER TABLE public.merchandise_orders
+    ADD CONSTRAINT merchandise_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'paid'::text, 'completed'::text, 'shipped'::text, 'delivered'::text, 'canceled'::text, 'cancelled'::text, 'failed'::text, 'refunded'::text]))) NOT VALID;
+
+CREATE UNIQUE INDEX merchandise_orders_purchase_reference_uidx ON public.merchandise_orders USING btree (purchase_reference) WHERE (purchase_reference IS NOT NULL);
+
+CREATE UNIQUE INDEX ux_merch_checkout_request ON public.merchandise_orders USING btree (user_id, ((metadata ->> 'checkout_request_id'::text))) WHERE (NULLIF((metadata ->> 'checkout_request_id'::text), ''::text) IS NOT NULL);
+
+CREATE UNIQUE INDEX ux_merchandise_orders_checkout_session ON public.merchandise_orders USING btree (stripe_checkout_session_id) WHERE (stripe_checkout_session_id IS NOT NULL);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.poker_diamond_custody
+    ADD CONSTRAINT poker_diamond_custody_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.poker_diamond_custody
+    ADD CONSTRAINT poker_diamond_custody_user_id_purpose_target_id_entry_key_key UNIQUE (user_id, purpose, target_id, entry_key);
+
+CREATE UNIQUE INDEX poker_diamond_custody_occupancy ON public.poker_diamond_custody USING btree (occupancy_id) WHERE (occupancy_id IS NOT NULL);
+
+CREATE UNIQUE INDEX poker_diamond_one_open_entry ON public.poker_diamond_custody USING btree (user_id, purpose, target_id) WHERE (state <> 'released'::text);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE public.poker_diamond_movements
+    ADD CONSTRAINT poker_diamond_movements_amount_check CHECK ((((amount >= 1) AND (amount <= 2147483647) AND (wallet_journal_id IS NOT NULL)) OR ((action = 'release'::text) AND (amount = 0) AND (wallet_journal_id IS NULL)) OR ((amount >= 1) AND (amount <= 2147483647) AND (wallet_journal_id IS NULL) AND (((action = 'release'::text) AND (source_account ~~ 'arena_custody:%'::text) AND (destination_account = 'house'::text) AND ((request ->> 'action'::text) = 'tournament_drain'::text)) OR ((action = 'reserve'::text) AND (source_account ~~ 'house:%'::text) AND (destination_account ~~ 'arena_custody:%'::text) AND ((request ->> 'action'::text) = ANY (ARRAY['spin_underwrite'::text, 'guarantee_overlay'::text]))))) OR (((amount >= 1) AND (amount <= 2147483647) AND (wallet_journal_id IS NULL) AND ((request ->> 'ticket_contract'::text) = 'same_value_entry_v1'::text) AND ((request ->> 'ticket_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (((request ->> 'amount'::text))::numeric = (amount)::numeric) AND (((action = 'release'::text) AND (source_account = ('arena_custody:'::text || (custody_id)::text)) AND (destination_account = ('ticket_escrow:'::text || (request ->> 'ticket_id'::text))) AND ((request ->> 'action'::text) = 'tournament_drain'::text) AND ((request ->> 'bank'::text) = 'prize'::text) AND ((request ->> 'delivery'::text) = 'satellite_value_ticket'::text) AND ((request ->> 'reason'::text) = ('poker-value-ticket-issue:'::text || (request ->> 'ticket_id'::text))) AND ((request ->> 'payout_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text)) OR ((action = 'reserve'::text) AND (source_account = ('ticket_escrow:'::text || (request ->> 'ticket_id'::text))) AND (destination_account = ('arena_custody:'::text || (custody_id)::text)) AND ((request ->> 'action'::text) = 'satellite_value_ticket_entry'::text) AND ((request ->> 'target_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND ((request ->> 'registration_id'::text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text)))) IS TRUE))) NOT VALID;
+
+ALTER TABLE ONLY public.poker_diamond_movements
+    ADD CONSTRAINT poker_diamond_movements_pkey PRIMARY KEY (request_id);
+
+
+
+SET statement_timeout = 0;
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.merchandise_item_variants
+    ADD CONSTRAINT merchandise_item_variants_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.merchandise_item_variants
+    ADD CONSTRAINT merchandise_item_variants_sku_key UNIQUE (sku);
+
+CREATE UNIQUE INDEX ux_merchandise_item_variants_combo ON public.merchandise_item_variants USING btree (item_id, COALESCE(size, ''::text), COALESCE(color, ''::text));
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_diamond_arena_owner_closure
+    ADD CONSTRAINT ca_diamond_arena_owner_closure_operation_id_key UNIQUE (operation_id);
+
+ALTER TABLE ONLY public.ca_diamond_arena_owner_closure
+    ADD CONSTRAINT ca_diamond_arena_owner_closure_pkey PRIMARY KEY (club_id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_entitlements
+    ADD CONSTRAINT ca_commerce_entitlements_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ca_commerce_entitlements_asset_identity ON public.ca_commerce_entitlements USING btree (scope_kind, scope_id, sku, asset_id) WHERE ((state = 'effective'::text) AND (ends_at IS NULL) AND (asset_id IS NOT NULL));
+
+CREATE UNIQUE INDEX ca_commerce_entitlements_period_identity ON public.ca_commerce_entitlements USING btree (scope_kind, scope_id, kind, starts_at) WHERE ((state = 'effective'::text) AND (ends_at IS NOT NULL));
+
+
+
+SET statement_timeout = 0;
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.club_shop_inventory
+    ADD CONSTRAINT club_shop_inventory_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.club_shop_inventory
+    ADD CONSTRAINT club_shop_inventory_purchase_id_key UNIQUE (purchase_id);
+
+CREATE UNIQUE INDEX uq_shop_inventory_owned_per_item ON public.club_shop_inventory USING btree (user_id, club_id, item_id) WHERE ((status = 'owned'::text) AND (stackable_snapshot = false));
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.poker_diamond_lot_reservations
+    ADD CONSTRAINT poker_diamond_lot_reservations_pkey PRIMARY KEY (custody_id, lot_id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_price_versions
+    ADD CONSTRAINT ca_commerce_price_versions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.ca_commerce_price_versions
+    ADD CONSTRAINT ca_commerce_price_versions_sku_version_key UNIQUE (sku, version);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_refunds
+    ADD CONSTRAINT ca_commerce_refunds_diamond_tx_id_key UNIQUE (diamond_tx_id);
+
+ALTER TABLE ONLY public.ca_commerce_refunds
+    ADD CONSTRAINT ca_commerce_refunds_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.ca_commerce_refunds
+    ADD CONSTRAINT ca_commerce_refunds_request_key_key UNIQUE (request_key);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_trial_scopes
+    ADD CONSTRAINT ca_commerce_trial_scopes_pkey PRIMARY KEY (scope_kind, scope_id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_quotes
+    ADD CONSTRAINT ca_commerce_quotes_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.merchandise_order_events
+    ADD CONSTRAINT merchandise_order_events_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_sponsorships
+    ADD CONSTRAINT ca_commerce_sponsorships_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_policies
+    ADD CONSTRAINT ca_commerce_policies_kind_version_key UNIQUE (kind, version);
+
+ALTER TABLE ONLY public.ca_commerce_policies
+    ADD CONSTRAINT ca_commerce_policies_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+
+
+SET statement_timeout = 0;
+
+ALTER SEQUENCE public.ca_commerce_events_id_seq OWNED BY public.ca_commerce_events.id;
+
+ALTER TABLE ONLY public.ca_commerce_events ALTER COLUMN id SET DEFAULT nextval('public.ca_commerce_events_id_seq'::regclass);
+
+ALTER TABLE ONLY public.ca_commerce_events
+    ADD CONSTRAINT ca_commerce_events_pkey PRIMARY KEY (id);
+
+
+
+SET statement_timeout = 0;
+
+ALTER TABLE ONLY public.ca_commerce_notices
+    ADD CONSTRAINT ca_commerce_notices_dedupe_key_key UNIQUE (dedupe_key);
+
+ALTER TABLE ONLY public.ca_commerce_notices
+    ADD CONSTRAINT ca_commerce_notices_pkey PRIMARY KEY (id);
+
 CREATE TRIGGER a00_operational_alert_stamp_destination BEFORE INSERT ON public.operational_alert_events FOR EACH ROW EXECUTE FUNCTION public.fn_operational_alert_stamp_destination();
 
 CREATE TRIGGER a00_operational_source_intake AFTER INSERT OR UPDATE ON public.ca_drift_incidents FOR EACH ROW EXECUTE FUNCTION public.fn_capture_operational_source_event();
@@ -20401,6 +22873,126 @@ CREATE TABLE public.rake_records (
 )
 WITH (autovacuum_enabled='true', autovacuum_analyze_scale_factor='0.0', autovacuum_analyze_threshold='1000', autovacuum_vacuum_scale_factor='0.0', autovacuum_vacuum_threshold='1000', autovacuum_vacuum_cost_delay='2', autovacuum_vacuum_cost_limit='2000');
 
+CREATE TABLE public.ca_commerce_trials (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    operator_id uuid NOT NULL,
+    trial_start timestamp with time zone NOT NULL,
+    trial_end timestamp with time zone NOT NULL,
+    policy_version text NOT NULL,
+    cohort text NOT NULL,
+    activated_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    terms_version integer DEFAULT public.fn_ca_commerce_policy_version('service_terms'::text),
+    waiver_reason text,
+    waiver_catalog_version text,
+    waiver_prices jsonb,
+    CONSTRAINT ca_commerce_trials_check CHECK ((trial_end > trial_start)),
+    CONSTRAINT ca_commerce_trials_cohort_check CHECK ((cohort = ANY (ARRAY['new_operator'::text, 'launch_cohort'::text, 'review_granted'::text])))
+);
+
+CREATE TABLE public.ca_commerce_purchases (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    quote_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    payer_id uuid NOT NULL,
+    request_key text NOT NULL,
+    request_hash text NOT NULL,
+    scope_kind text NOT NULL,
+    scope_id uuid NOT NULL,
+    sponsorship_id uuid,
+    kind text DEFAULT 'purchase'::text NOT NULL,
+    gross integer NOT NULL,
+    net integer NOT NULL,
+    trial_waiver integer DEFAULT 0 NOT NULL,
+    lines jsonb NOT NULL,
+    diamond_tx_id uuid,
+    mint_op_id text,
+    lot_allocation jsonb DEFAULT '[]'::jsonb NOT NULL,
+    catalog_version text NOT NULL,
+    policy_version text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    terms_version integer DEFAULT public.fn_ca_commerce_policy_version('service_terms'::text),
+    CONSTRAINT ca_commerce_purchases_check CHECK (((net = 0) = (diamond_tx_id IS NULL))),
+    CONSTRAINT ca_commerce_purchases_gross_check CHECK ((gross >= 0)),
+    CONSTRAINT ca_commerce_purchases_kind_check CHECK ((kind = ANY (ARRAY['purchase'::text, 'renewal'::text, 'upgrade'::text]))),
+    CONSTRAINT ca_commerce_purchases_net_check CHECK ((net >= 0)),
+    CONSTRAINT ca_commerce_purchases_request_key_check CHECK (((length(request_key) >= 8) AND (length(request_key) <= 200))),
+    CONSTRAINT ca_commerce_purchases_scope_kind_check CHECK ((scope_kind = ANY (ARRAY['club'::text, 'union'::text]))),
+    CONSTRAINT ca_commerce_purchases_trial_waiver_check CHECK ((trial_waiver >= 0))
+);
+
+CREATE TABLE public.ca_commerce_renewal_mandates (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    entitlement_id uuid NOT NULL,
+    scope_kind text NOT NULL,
+    scope_id uuid NOT NULL,
+    payer_id uuid NOT NULL,
+    sku text NOT NULL,
+    quantity integer DEFAULT 1 NOT NULL,
+    max_diamonds integer NOT NULL,
+    state text DEFAULT 'authorized'::text NOT NULL,
+    due_at timestamp with time zone NOT NULL,
+    lease_token uuid,
+    lease_until timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_result jsonb,
+    renewal_purchase_id uuid,
+    accepted_by uuid NOT NULL,
+    accepted_at timestamp with time zone DEFAULT now() NOT NULL,
+    cancelled_at timestamp with time zone,
+    cancelled_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    sponsorship_id uuid,
+    terms_version integer DEFAULT public.fn_ca_commerce_policy_version('renewal_terms'::text),
+    ceiling_text_version integer DEFAULT public.fn_ca_commerce_policy_version('renewal_ceiling'::text),
+    CONSTRAINT ca_commerce_renewal_mandates_max_diamonds_check CHECK ((max_diamonds >= 0)),
+    CONSTRAINT ca_commerce_renewal_mandates_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT ca_commerce_renewal_mandates_scope_kind_check CHECK ((scope_kind = ANY (ARRAY['club'::text, 'union'::text]))),
+    CONSTRAINT ca_commerce_renewal_mandates_state_check CHECK ((state = ANY (ARRAY['authorized'::text, 'cancelled'::text, 'needs_attention'::text, 'completed'::text])))
+);
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_scope_trial(p_scope_kind text, p_scope_id uuid)
+ RETURNS ca_commerce_trials
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT t.* FROM public.ca_commerce_trial_scopes s JOIN public.ca_commerce_trials t ON t.id = s.trial_id
+   WHERE s.scope_kind = p_scope_kind AND s.scope_id = p_scope_id
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_commerce_receipt_json(p_purchase ca_commerce_purchases, p_replay boolean)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT jsonb_build_object(
+    'success', true,
+    'purchase_id', p_purchase.id,
+    'quote_id', p_purchase.quote_id,
+    'is_replay', p_replay,
+    'original_total_diamonds', p_purchase.net,
+    'original_gross_diamonds', p_purchase.gross,
+    'trial_waiver', p_purchase.trial_waiver,
+    'charged_this_attempt', CASE WHEN p_replay THEN 0 ELSE p_purchase.net END,
+    'payer_id', p_purchase.payer_id,
+    'scope_kind', p_purchase.scope_kind, 'scope_id', p_purchase.scope_id,
+    'sponsorship_id', p_purchase.sponsorship_id,
+    'kind', p_purchase.kind,
+    'diamond_tx_id', p_purchase.diamond_tx_id,
+    'mint_op_id', p_purchase.mint_op_id,
+    'catalog_version', p_purchase.catalog_version,
+    'delivery_status', 'delivered',
+    -- The present state of the rights this receipt granted (R2 3.3): a
+    -- refunded or superseded right is never reported as still effective.
+    'entitlement_status', COALESCE((SELECT CASE WHEN count(DISTINCT e.state) = 1 THEN min(e.state) ELSE 'mixed' END
+                                      FROM public.ca_commerce_entitlements e WHERE e.purchase_id = p_purchase.id), 'effective'),
+    'committed_at', p_purchase.created_at,
+    'lines', p_purchase.lines
+  )
+$function$;
+
 ALTER TABLE ONLY public.accounting_tournament_fee_sources
     ADD CONSTRAINT accounting_tournament_fee_sources_pkey PRIMARY KEY (id);
 
@@ -20497,6 +23089,29 @@ ALTER TABLE ONLY public.rake_records
     ADD CONSTRAINT rake_records_pkey PRIMARY KEY (id);
 
 CREATE UNIQUE INDEX uq_rake_records_hand_id ON public.rake_records USING btree (hand_id) WHERE (hand_id IS NOT NULL);
+
+ALTER TABLE ONLY public.ca_commerce_trials
+    ADD CONSTRAINT ca_commerce_trials_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ca_commerce_trials_one_initial_per_operator ON public.ca_commerce_trials USING btree (operator_id) WHERE (cohort = ANY (ARRAY['new_operator'::text, 'launch_cohort'::text]));
+
+ALTER TABLE ONLY public.ca_commerce_purchases
+    ADD CONSTRAINT ca_commerce_purchases_actor_id_request_key_key UNIQUE (actor_id, request_key);
+
+ALTER TABLE ONLY public.ca_commerce_purchases
+    ADD CONSTRAINT ca_commerce_purchases_diamond_tx_id_key UNIQUE (diamond_tx_id);
+
+ALTER TABLE ONLY public.ca_commerce_purchases
+    ADD CONSTRAINT ca_commerce_purchases_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.ca_commerce_purchases
+    ADD CONSTRAINT ca_commerce_purchases_quote_id_key UNIQUE (quote_id);
+
+ALTER TABLE ONLY public.ca_commerce_renewal_mandates
+    ADD CONSTRAINT ca_commerce_renewal_mandates_entitlement_id_key UNIQUE (entitlement_id);
+
+ALTER TABLE ONLY public.ca_commerce_renewal_mandates
+    ADD CONSTRAINT ca_commerce_renewal_mandates_pkey PRIMARY KEY (id);
 
 CREATE TRIGGER aa_poker_arena_no_chip_money BEFORE INSERT OR UPDATE OF club_id, tournament_id ON public.accounting_tournament_fee_sources FOR EACH ROW EXECUTE FUNCTION public.fn_poker_reject_diamond_chip_money();
 

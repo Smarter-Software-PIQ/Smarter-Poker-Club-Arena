@@ -4,13 +4,38 @@
 set client_min_messages=error;
 create table if not exists lab.model(u uuid, pack uuid, seq bigserial, left_ bigint, frozen boolean default false, primary key(pack));
 create table if not exists lab.entry(ref text primary key,u uuid,amount bigint,used jsonb,back bigint default 0,backp bigint default 0,owed jsonb);
+create table if not exists lab.mcover(id bigserial primary key,u uuid,pack uuid,kind text,by_pack uuid,amt bigint);
+create table if not exists lab.seat(id uuid primary key,u uuid,used jsonb);
+create table if not exists lab.card(pack uuid primary key,u uuid,total bigint,back bigint default 0);
 create table if not exists lab.tally(k text primary key,n bigint default 0);
 create or replace function lab.t(x text) returns void language sql as $$insert into lab.tally values(x,1) on conflict(k) do update set n=lab.tally.n+1$$;
 create or replace function lab.mtake(p uuid,n bigint) returns jsonb language plpgsql as $$ declare m record; l bigint:=n; t bigint; o jsonb:='{}'; begin
- for m in select * from lab.model where u=p and not frozen and left_>0 order by seq loop exit when l<=0; t:=least(l,m.left_); update lab.model set left_=left_-t where pack=m.pack; o:=o||jsonb_build_object(m.pack::text,t); l:=l-t; end loop; return o; end $$;
+ for m in select * from lab.model where u=p and not frozen and left_>0 order by seq loop exit when l<=0; t:=least(l,m.left_); update lab.model set left_=left_-t where pack=m.pack; o:=o||jsonb_build_object(m.pack::text,t); l:=l-t; end loop;
+ return o; end $$;
+-- After the wallet paid: Diamonds in dispute that went with it. They paid as rewards and come home to their pack.
+create or replace function lab.mheld(p uuid) returns jsonb language plpgsql as $$ declare o jsonb; begin select coalesce(jsonb_object_agg(x->>'p',(x->>'n')::bigint),'{}') into o from jsonb_array_elements(lab.mclip(p)) x; if o<>'{}' then perform lab.t('disputed Diamonds spent'); end if; return o; end $$;
 create or replace function lab.msum(o jsonb) returns bigint language sql as $$select coalesce(sum(value::bigint),0)::bigint from jsonb_each_text(o)$$;
+-- Diamonds of a purchase come home. What its card refund already took from somebody else goes to them.
+create or replace function lab.mhome(p uuid,n bigint) returns void language plpgsql as $$ declare c record; l bigint:=n; t bigint; begin
+ for c in select * from lab.mcover where pack=p and amt>0 order by (kind<>'pack'),id loop exit when l<=0; t:=least(l,c.amt); update lab.mcover set amt=amt-t where id=c.id; l:=l-t;
+  if c.kind='pack' then perform lab.mhome(c.by_pack,t); end if; end loop;
+ update lab.model set left_=left_+l where pack=p; end $$;
+-- What the packs count over the wallet is gone: oldest first, a pack in dispute last.
+create or replace function lab.mclip(p uuid) returns jsonb language plpgsql as $$ declare b bigint; m record; t bigint; o jsonb:='[]'; begin
+ b:=(select coalesce(sum(left_),0) from lab.model where u=p)-lab.dia(p);
+ for m in select * from lab.model where u=p and left_>0 order by frozen,seq loop exit when b<=0; t:=least(m.left_,b); update lab.model set left_=left_-t where pack=m.pack; b:=b-t; o:=o||jsonb_build_object('p',m.pack,'n',t,'f',m.frozen); end loop; return o; end $$;
+-- A debt that a credit paid: whoever gave those Diamonds now stands behind the refund.
+create or replace function lab.msettle(p uuid) returns void language plpgsql as $$ declare o jsonb:=lab.mclip(p); c record; t bigint; paid bigint; d record; i int:=0; begin
+ for d in select k.pack,sum(k.amt) amt,min(k.id) id from lab.mcover k where k.u=p and k.kind='debt' and k.amt>0 group by 1 order by 3 loop
+  paid:=d.amt-coalesce((select sum(amount) from diamond_debts where purchase_id=d.pack and settled_at is null),0);
+  for c in select * from lab.mcover where pack=d.pack and kind='debt' and amt>0 order by id loop
+   while paid>0 and c.amt>0 loop
+    while i<jsonb_array_length(o) and (o->i->>'n')::bigint=0 loop i:=i+1; end loop;
+    t:=least(paid,c.amt,coalesce((o->i->>'n')::bigint,paid)); insert into lab.mcover(u,pack,kind,by_pack,amt) values(p,d.pack,case when i<jsonb_array_length(o) then 'pack' else 'reward' end,(o->i->>'p')::uuid,t);
+    if i<jsonb_array_length(o) then o:=jsonb_set(o,array[i::text,'n'],to_jsonb((o->i->>'n')::bigint-t)); end if;
+    update lab.mcover set amt=amt-t where id=c.id; c.amt:=c.amt-t; paid:=paid-t; end loop; end loop; end loop; end $$;
 create or replace function lab.check(p uuid,what text) returns void language plpgsql as $$ declare a bigint; b bigint; bad text; begin
- b:=(select coalesce(sum(left_),0) from lab.model where u=p)-lab.dia(p); if b>0 then perform lab.t('disputed Diamonds spent'); for bad,a in select pack::text,least(left_,b) from lab.model where u=p and frozen and left_>0 order by seq loop exit when b<=0; a:=least(a,b); update lab.model set left_=left_-a where pack=bad::uuid; b:=b-a; end loop; end if;
+ perform lab.msettle(p);
  select coalesce(sum(left_) filter(where not frozen),0) into a from lab.model where u=p; b:=fn_ca_purchased_diamonds(p);
  if a<>b then raise exception 'after %: model purchased %, server %',what,a,b; end if;
  if lab.lots(p)>lab.dia(p) then raise exception 'after %: lots % over balance %',what,lab.lots(p),lab.dia(p); end if; end $$;
@@ -20,13 +45,15 @@ begin
  perform lab.act(null);
  if i%7=0 then perform lab.fund((random()*40)::int,(random()*40)::int,(random()*40)::int); elsif i%3=0 then perform lab.fund(1e6,0,0); end if;
  d:=lab.dia(w);
- if random()<0.45 then r:=1; end if;
- if d<200 then r:=random()*0.2; end if;
+ if random()<0.42 then r:=1; end if;
+ if d<200 then r:=(array[random()*0.2,random()*0.2,0.31,0.52])[1+(random()*3)::int]; end if;
+ if random()<0.2 then r:=(array[0.425,0.45,0.49,0.49,0.55])[1+(random()*4)::int]; end if;
+ if d<2 and r>=0.2 and r<>0.31 and r<>0.52 then return; end if;
  if r<0.10 then what:='reward'; perform lab.reward(w,1+(random()*1500)::int,(array['vip_daily','vip_stipend','adjustment','referral'])[1+(random()*3)::int],'r'||i);
   -- a multiplier or a cap never matters to the model: everything here is a reward
- elsif r<0.20 then what:='buy'; pk:=gen_random_uuid(); n:=1+(random()*1500)::int; perform lab.buy(w,n::int,pk); insert into lab.model(u,pack,left_) values(w,pk,n);
+ elsif r<0.20 then what:='buy'; pk:=gen_random_uuid(); n:=1+(random()*1500)::int; perform lab.buy(w,n::int,pk); insert into lab.model(u,pack,left_) values(w,pk,n); insert into lab.card values(pk,w,n);
  elsif r<0.24 then what:='spend'; n:=1+(random()*least(d-1,300))::int; perform lab.stake(w,n::int,'throwable','s'||i); perform lab.mtake(w,n);
- elsif r<0.30 then what:='stake'; n:=1+(random()*least(d-1,300))::int; perform lab.stake(w,n::int,'pvp_stake','pvp_stake_'||i||'_'||w); o:=lab.mtake(w,n); insert into lab.entry values('pvp_stake_'||i||'_'||w,w,n,o,0,0,o);
+ elsif r<0.30 then what:='stake'; n:=1+(random()*least(d-1,300))::int; perform lab.stake(w,n::int,'pvp_stake','pvp_stake_'||i||'_'||w); o:=lab.mtake(w,n); o:=o||lab.mheld(w); insert into lab.entry values('pvp_stake_'||i||'_'||w,w,n,o,0,0,o);
  elsif r<0.36 then what:='return';
   select * into x from lab.entry e where e.u=w order by random() limit 1;
   if found then n:=x.amount; k:=(array['pvp_refund_','pvp_tie_refund_'])[1+(random())::int]||substr(x.ref,11);
@@ -38,13 +65,25 @@ begin
      -- newest pack first
      for s in select m.pack from lab.model m where x.used ? m.pack::text order by m.seq desc loop
       exit when pur<=0; select least(pur,(e.owed->>s.pack::text)::bigint) into den from lab.entry e where e.ref=x.ref;
-      update lab.model set left_=left_+den where pack=s.pack; update lab.entry set owed=owed||jsonb_build_object(s.pack::text,(owed->>s.pack::text)::bigint-den) where ref=x.ref; pur:=pur-den; end loop;
+      perform lab.mhome(s.pack,den); update lab.entry set owed=owed||jsonb_build_object(s.pack::text,(owed->>s.pack::text)::bigint-den) where ref=x.ref; pur:=pur-den; end loop;
     end if; perform lab.t('returned'); end if; end if;
   what:='return';
  elsif r<0.39 then what:='convert'; j:=fn_micro_task_convert_diamonds(w,(array['chips_100','chips_500'])[1+(random())::int],gen_random_uuid()); perform lab.t('convert '||(j->>'success'));
  elsif r<0.42 then what:='gift'; v:=lab.u(10+(random()*9)::int); if v<>w then insert into friendships(user_id,friend_id,status) select w,v,'accepted' where not exists(select 1 from friendships f where (f.user_id=w and f.friend_id=v) or (f.user_id=v and f.friend_id=w));
    perform lab.act(w); j:=send_wallet_diamond_transfer(v,1+(random()*50)::int,null,'gift-rand-'||lpad(i::text,8,'0')); perform lab.t('gift '||coalesce(j->>'success','?')); perform lab.check(v,'gift received'); end if;
  elsif r<0.43 then what:='dispute'; select pack into pk from lab.model m where m.u=w and left_>0 order by random() limit 1; if pk is not null then update diamond_purchase_lots set frozen_at=case when frozen_at is null then now() end where purchase_id=pk; update lab.model set frozen=not frozen where pack=pk; end if;
+ elsif r<0.47 then what:='card refund'; select * into x from lab.card c where c.u=w and c.back<c.total order by random() limit 1;
+  if found then n:=case when random()<0.4 then x.back+1+((x.total-x.back-1)*random())::bigint else x.total end; rew:=(select coalesce(sum(amount),0) from diamond_debts where purchase_id=x.pack and settled_at is null);
+   j:=fn_diamond_purchase_refund(x.pack,x.total::int,n::int); if j->>'success'<>'true' then raise exception 'card refund %',j; end if;
+   rew:=(select coalesce(sum(amount),0) from diamond_debts where purchase_id=x.pack and settled_at is null)-rew; n:=n-x.back; update lab.card set back=back+n where pack=x.pack;
+   -- what the pack still has pays first. Then the other packs, then rewards. What nobody has is a debt.
+   select least(left_,n) into pur from lab.model where pack=x.pack; update lab.model set left_=left_-pur where pack=x.pack; n:=n-pur-rew;
+   for s in select (e->>'p')::uuid p,(e->>'n')::bigint n from jsonb_array_elements(lab.mclip(w)) e loop insert into lab.mcover(u,pack,kind,by_pack,amt) values(w,x.pack,'pack',s.p,s.n); n:=n-s.n; end loop;
+   insert into lab.mcover(u,pack,kind,amt) select w,x.pack,y.k1,y.a1 from (values('reward',n),('debt',rew)) y(k1,a1) where a1>0; if n<0 then raise exception 'card refund took % too many',-n; end if;
+   perform lab.t('card refund, its Diamonds '||case when pur>0 then 'there' else 'gone' end); if rew>0 then perform lab.t('card refund left a debt'); end if; end if;
+ elsif r<0.51 then what:='arena seat'; n:=1+(random()*least(d-1,400))::int; if not exists(select 1 from lab.seat where u=w) and not exists(select 1 from diamond_debts where user_id=w and settled_at is null)
+   and d-(select coalesce(sum(left_),0) from lab.model where u=w and frozen)>=n then pk:=lab.sit(w,n,'seat'||i); insert into lab.seat values(pk,w,lab.mtake(w,n)); perform lab.t('arena seat taken'); end if;
+ elsif r<0.57 then what:='arena release'; select * into x from lab.seat where u=w; if found then perform lab.leave(x.id); for s in select key::uuid p,value::bigint n from jsonb_each_text(x.used) loop perform lab.mhome(s.p,s.n); end loop; delete from lab.seat where id=x.id; perform lab.t('arena seat left'); end if;
  else what:='spin';
   n:=2*(1+(random()*least((d-2)/2,1200))::int); if n>d then n:=n-2; end if; if n<2 then return; end if;
   o:=lab.mtake(w,n); pur:=lab.msum(o); rew:=n-pur; c0:=lab.chips(w); p0:=lab.promo(w);
