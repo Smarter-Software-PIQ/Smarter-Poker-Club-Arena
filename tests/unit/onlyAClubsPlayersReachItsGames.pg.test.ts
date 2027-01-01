@@ -21,7 +21,8 @@ const [OWNER, MEMBER, OUTSIDER, WAITING, LEFT, UNION_PLAYER] = [1, 2, 3, 4, 5, 6
   id(2, n)
 );
 const [TABLE, UNION_TABLE, ARENA_TABLE, LOOSE_TABLE] = [1, 2, 3, 4].map((n) => id(3, n));
-const [GAME, EVENT] = [id(4, 1), id(5, 1)];
+const [GAME, EVENT, TEMPLATE] = [id(4, 1), id(5, 1), id(3, 5)];
+const AGENT = id(2, 7);
 
 const TABLES = `
   CREATE TABLE public.clubs(id uuid PRIMARY KEY, name text, slug text, owner_id uuid, union_id uuid,
@@ -36,7 +37,7 @@ const TABLES = `
     chip_balance numeric DEFAULT 0, joined_at timestamptz DEFAULT now());
   CREATE TABLE public.tables(id uuid, club_id uuid, union_id uuid, tournament_id uuid, status text DEFAULT 'waiting',
     lifecycle text DEFAULT 'live', is_deleted boolean DEFAULT false, is_template boolean,
-    bomb_pot_enabled boolean DEFAULT true, bomb_pot_manual_pending boolean);
+    bomb_pot_enabled boolean DEFAULT true, bomb_pot_manual_pending boolean, created_by uuid);
   CREATE TABLE public.bomb_pot_manual_requests(table_id uuid, club_id uuid, requested_by uuid);
   CREATE TABLE public.table_seats(table_id uuid, user_id uuid, left_at timestamptz);
   CREATE TABLE public.table_waitlist(table_id uuid, user_id uuid, position integer, status text, created_at timestamptz);
@@ -100,6 +101,11 @@ const HELPERS = `
   CREATE FUNCTION public.fn_spin_owner_kind(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'club'::text $$;
   CREATE FUNCTION public.fn_spin_required_seed(numeric) RETURNS numeric LANGUAGE sql AS $$ SELECT 0::numeric $$;
   CREATE FUNCTION public.fn_spin_seed_instalment(numeric, numeric, numeric) RETURNS numeric LANGUAGE sql AS $$ SELECT 0::numeric $$;
+  CREATE FUNCTION public.fn_clone_table_row(uuid, uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '${TABLE}'::uuid $$;
+  CREATE FUNCTION public.fn_can_create_games(c uuid, u uuid) RETURNS boolean LANGUAGE sql STABLE AS
+    $$ SELECT CASE WHEN (SELECT union_id FROM public.clubs WHERE id = c) IS NOT NULL THEN false
+         ELSE EXISTS (SELECT 1 FROM public.club_members m WHERE m.club_id = c AND m.user_id = u
+           AND m.role IN ('owner','co_owner','admin') AND m.status IN ('active','approved')) END $$;
   CREATE FUNCTION public.fn_ca_bridge_rate() RETURNS integer LANGUAGE sql AS $$ SELECT 100 $$;
   CREATE FUNCTION public.fn_ensure_club_wallet(uuid, uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
   CREATE FUNCTION public.fn_tournament_club_for_user(uuid, uuid, uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT $3 $$;
@@ -121,6 +127,8 @@ const SEED = `
     ('${IN_UNION}', '${UNION_PLAYER}', 'player', 'active', 80);
   INSERT INTO public.tables(id, club_id, union_id) VALUES ('${TABLE}', '${CLUB}', NULL),
     ('${UNION_TABLE}', '${UNION}', '${UNION}'), ('${ARENA_TABLE}', '${ARENA}', NULL), ('${LOOSE_TABLE}', NULL, NULL);
+  INSERT INTO public.tables(id, club_id, is_template) VALUES ('${TEMPLATE}', '${CLUB}', true);
+  INSERT INTO public.club_members(club_id, user_id, role, status) VALUES ('${CLUB}', '${AGENT}', 'agent', 'active');
   INSERT INTO public.cash_games(id, club_id, enabled, ruleset_snapshot) VALUES ('${GAME}', '${CLUB}', false, '{}');
   INSERT INTO public.tournaments VALUES ('${EVENT}', '${CLUB}', NULL, false, 10, 0, 1, false);
   INSERT INTO public.tournament_escrow VALUES ('${EVENT}', true, 11, 1, 0, 0, 0, 0);
@@ -158,6 +166,7 @@ it('keeps every door of a standalone club to the people in it', () => {
     const lobby = (who: string) => as(who, `public.fn_cash_game_lobby('${GAME}')`);
     const join = (who: string) => as(who, `public.fn_cash_game_join('${GAME}')`);
     const bomb = (who: string) => as(who, `public.fn_request_manual_bomb_pot('${TABLE}') ->> 'ok'`);
+    const opens = (who: string) => as(who, `public.fn_launch_table_from_template('${TEMPLATE}')`);
     const rules = (who: string) => as(who, `public.fn_set_club_rules('${CLUB}', 'x')`);
     const sees = (who: string) => as(who, `public.fn_promo_vault_visible('${CLUB}')`);
     const funding = (who: string) =>
@@ -168,6 +177,7 @@ it('keeps every door of a standalone club to the people in it', () => {
     // An outsider has no role at all, and an unknown role was not refused.
     expect(bomb(OUTSIDER)).toBe('true');
     expect(rules(OUTSIDER)).toContain(CLUB);
+    expect([opens(LEFT), opens(AGENT)], 'left the staff, and an agent').toEqual([TABLE, TABLE]);
     expect([enters(WAITING), enters(LEFT)]).toEqual(['t', 't']);
     expect(waits(OUTSIDER)).toBe('true');
     expect(ok(OUTSIDER, `fn_wheel_state('${CLUB}')`)).toBe('true');
@@ -206,6 +216,10 @@ it('keeps every door of a standalone club to the people in it', () => {
       );
     }
     // Everybody who belongs keeps what they had.
+    expect([opens(OWNER), opens(LEFT), opens(AGENT), opens(OUTSIDER)]).toEqual([
+      TABLE,
+      ...Array(3).fill('NOT_CLUB_STAFF'),
+    ]);
     expect([bomb(OWNER), bomb(MEMBER)]).toEqual(['true', 'false']);
     expect(rules(OWNER)).toContain(CLUB);
     expect(wallet(MEMBER, TABLE)).toBe(CLUB);

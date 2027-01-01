@@ -14,7 +14,8 @@
 --    somebody with no row in the club has no role, "not (owner or role in staff)"
 --    is then unknown, and an unknown test does not refuse. Any signed-in account
 --    could rewrite any club's rules and change or start a bomb pot at its tables.
---    fn_launch_table_from_template let staff who had left open tables.
+--    fn_launch_table_from_template let staff who had left, and agents, open tables;
+--    it now asks fn_can_create_games, as every other door that opens a game does.
 --  * fn_ca_entry_scope_ok: a membership still waiting for approval, or one that
 --    had ended, could enter the club's free tournaments.
 --  * fn_cash_game_join, fn_table_waitlist_join: an outsider could take a place on
@@ -2011,14 +2012,7 @@ BEGIN
     RAISE EXCEPTION 'TEMPLATE_NOT_FOUND: % is not a table template', p_template_id;
   END IF;
 
-  IF NOT (
-    EXISTS (SELECT 1 FROM public.club_members cm
-             WHERE cm.club_id = v_club AND cm.user_id = v_uid
-               AND COALESCE(cm.status, 'active') IN ('active', 'approved')
-               AND cm.role IN ('owner', 'co_owner', 'admin', 'manager', 'agent'))
-    OR EXISTS (SELECT 1 FROM public.clubs c
-                WHERE c.id = v_club AND c.owner_id = v_uid)
-  ) THEN
+  IF public.fn_can_create_games(v_club, v_uid) IS NOT TRUE THEN
     RAISE EXCEPTION 'NOT_CLUB_STAFF: only club staff may launch a table';
   END IF;
 
@@ -2099,7 +2093,7 @@ BEGIN
     ('public.fn_promo_vault_visible(uuid)', 'be75f3e22e511e72a47af492d6f38165'),
     ('public.fn_update_table_bomb_settings(uuid,jsonb)', 'eef737bdf616b137e34a6ea2010bce1a'),
     ('public.fn_request_manual_bomb_pot(uuid)', 'b7913499f78c6863440a9b774ae42dba'),
-    ('public.fn_launch_table_from_template(uuid)', 'ce7c7683f6562a923c174bdf1acdee73')
+    ('public.fn_launch_table_from_template(uuid)', '2c30a3f20fad907e84ea1132f7d8c75e')
   ) v(sig, want) LOOP
     IF md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want THEN
       RAISE EXCEPTION 'installed % as %', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
