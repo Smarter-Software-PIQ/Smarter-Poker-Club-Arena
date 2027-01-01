@@ -41,3 +41,10 @@ and cursor untouched.
   has six list-item states (a live key that kept nobody is the sixth).
 - `tests/e2e/production-club-members.spec.ts`: the location strip's small
   label may read "Idle 4m" and its line may read "Watching <Table>".
+
+## Club Settings: Show Where Members Are (its own commit)
+
+Owner only, under Privacy. Reads `fn_ca_club_show_locations`, saves on the tap
+with `fn_ca_set_club_show_locations`; a refused or failed save puts the switch
+back and shows the page's error toast (`src/lib/clubShowLocations.ts`,
+`src/components/club/ClubShowLocationsSwitch.tsx`).

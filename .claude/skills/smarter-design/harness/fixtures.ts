@@ -641,6 +641,12 @@ export const rpcFixtures: Record<string, unknown> = {
     has_more: false,
     filtered_total: 11,
   },
+  /* Club Settings, Show Where Members Are (owner switch). */
+  fn_ca_club_show_locations: true,
+  fn_ca_set_club_show_locations: (args: unknown) => ({
+    ok: true,
+    show_locations: (args as { p_on?: boolean } | undefined)?.p_on === true,
+  }),
   /* The roster cards' period figures (Today and This Week W/L, Fees). */
   ca_club_members_period_summary: (args: unknown) => {
     const { p_user_ids = [], p_period = 'week' } = (args ?? {}) as {
