@@ -1,0 +1,101 @@
+/* WHERE SESSIONS END (2027-01-01), a #SmarterDesign section of Club Data.
+
+   The case, the section title, the readout tiles, the ledger rows and the
+   key are the arena workspace's own (ArenaWorkspace.css). This sheet only
+   lays the section's real content into them and types it from the
+   workspace's inks. Every rule is scoped under .arena-workspace. */
+
+.arena-workspace .club-dropoff > * {
+  position: relative;
+  z-index: 2;
+}
+
+.arena-workspace .club-dropoff__meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 7px 0;
+}
+.arena-workspace .club-dropoff__meters dt {
+  color: #9fbacc;
+  font:
+    700 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace .club-dropoff__meters dd {
+  margin: 2px 0 0;
+  color: #f1f5fc;
+  font:
+    800 20px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.arena-workspace .club-dropoff__meters [data-tone='live'] dd {
+  color: #74dfff;
+}
+
+.arena-workspace .club-dropoff__rows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.arena-workspace .club-dropoff__row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 4px 6px;
+  min-height: 44px;
+  padding: 5px 8px;
+}
+.arena-workspace .club-dropoff__page {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: #f1f5fc;
+  font:
+    800 16px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.arena-workspace .club-dropoff__figure {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  color: #dce5ef;
+  font:
+    800 16px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.arena-workspace .club-dropoff__figure small {
+  color: #9fbacc;
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace .club-dropoff__figure[data-tone='live'] {
+  color: #74dfff;
+}
+.arena-workspace .club-dropoff__more {
+  margin-bottom: 0;
+}
+
+/* On a wide page a row is one line: the page, then its three figures. */
+@media (min-width: 641px) {
+  .arena-workspace .club-dropoff__row {
+    grid-template-columns: minmax(0, 1fr) repeat(3, minmax(96px, 0.22fr));
+    align-items: center;
+  }
+  .arena-workspace .club-dropoff__page {
+    grid-column: 1;
+  }
+  .arena-workspace .club-dropoff__figure {
+    text-align: right;
+  }
+}

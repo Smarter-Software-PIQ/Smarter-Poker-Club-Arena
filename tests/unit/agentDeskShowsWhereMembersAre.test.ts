@@ -35,6 +35,17 @@ describe('the Agent Desk location strip', () => {
       /watchRecipient\(\s*\{ table_id: where\.tableId as string, tournament_id: null \},\s*\{ userId: '', name: '' \},\s*WATCH_CLOSED_MESSAGE\s*\)/
     );
   });
+  it('says Page Not Reported Yet through the shared rule, for the whole-club viewer only', () => {
+    expect(page).toMatch(
+      /pageNotReported,\s*readsWholeClubLocations,\s*\} from '\.\.\/lib\/rosterLiveView';/
+    );
+
+    expect(page).toMatch(
+      /pageNotReported\(\{\s*locationsShown: !!cardClub && cardLocationsShown,\s*wholeClub: readsWholeClubLocations\(myRole\),\s*seated: !!table,\s*online: cardPresence\.get\(r\.userId\) === true,\s*location: reported,\s*\}\)/
+    );
+    expect(page).toMatch(/\) : unreported \? \(\s*<PlayerLocationStrip \/>\s*\) : null;/);
+    expect(page).toContain('setCardLocationsShown(showLocations);');
+  });
   it("places the strip in the table strip's own row of the card", () => {
     expect(sheet).toMatch(/& :global\(\.member-location\) \{\s*grid-area: 2\/1\/3\/-1;/);
   });

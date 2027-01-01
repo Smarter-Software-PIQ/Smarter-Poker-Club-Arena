@@ -20,6 +20,9 @@ import {
   matchesLiveFilter,
   memberSessionResult,
   orderBySessionResult,
+  PAGE_NOT_REPORTED,
+  pageNotReported,
+  readsWholeClubLocations,
   resultTone,
   seenParts,
   seenWithLastLocation,
@@ -226,5 +229,36 @@ describe('the session sort', () => {
       'offline',
       'unlisted',
     ]);
+  });
+});
+
+describe('an online member with no page on record', () => {
+  const member = {
+    locationsShown: true,
+    wholeClub: true,
+    seated: false,
+    online: true,
+    location: undefined as MemberLocation | undefined,
+  };
+  it('reads Page Not Reported Yet for the viewer who is listed the whole club', () => {
+    expect(PAGE_NOT_REPORTED).toBe('Page Not Reported Yet');
+    expect(pageNotReported(member)).toBe(true);
+  });
+  it('is never shown when the club switch is off', () => {
+    expect(pageNotReported({ ...member, locationsShown: false })).toBe(false);
+  });
+  it('is never shown for an offline or a seated member', () => {
+    expect(pageNotReported({ ...member, online: false })).toBe(false);
+    expect(pageNotReported({ ...member, seated: true })).toBe(false);
+  });
+  it('is never shown for a member with any report on record, current or stale', () => {
+    expect(pageNotReported({ ...member, location: where() })).toBe(false);
+    expect(pageNotReported({ ...member, location: where({ online: false }) })).toBe(false);
+  });
+  it('is never shown to a viewer who is listed only a downline', () => {
+    expect(pageNotReported({ ...member, wholeClub: false })).toBe(false);
+    expect(readsWholeClubLocations('owner')).toBe(true);
+    for (const role of ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent', 'player', null])
+      expect(readsWholeClubLocations(role)).toBe(false);
   });
 });
