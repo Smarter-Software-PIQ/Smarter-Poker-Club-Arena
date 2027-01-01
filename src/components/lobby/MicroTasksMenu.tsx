@@ -1191,6 +1191,23 @@ export default function MicroTasksMenu({
                     </a>
                   </div>
                 )}
+                {/* A link the player taps: a phone blocks a tab opened after a wait. */}
+                {modal.outcome?.mode === 'tab' && (
+                  <div className="micro-task-modal__notice">
+                    <p>
+                      This Task Opens In Its Own Tab. Stop If Asked To Pay. Your Diamonds Come Back
+                      Here.
+                    </p>
+                    <a
+                      className="micro-task-modal__cta"
+                      href={modal.outcome.tabUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open Task
+                    </a>
+                  </div>
+                )}
                 {(modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'internal') && (
                   <TaskFrame
                     title={taskWords(modal.offer.title)}

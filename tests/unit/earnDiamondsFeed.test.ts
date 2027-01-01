@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import launchAnswers from '../fixtures/micro-task-launch-answers.json';
 import {
   EARN_DIAMONDS_FEED_PATH,
   OFFERWALL_ACTIVITY_PATH,
@@ -427,7 +428,10 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       'https://apps.apple.com:444/us/app/id123',
       'https://user@play.google.com/store/apps/details?id=com.fake',
       'http://apps.apple.com/us/app/id123',
-      'market://details?id=com.fake',
+      'market://details',
+      'market://details?id=com.fake&id=com.swap',
+      'market://search?q=com.fake',
+      'itms-apps://apps.apple.com.example.com/us/app/id123',
       'javascript:alert(1)',
     ]) {
       const request = listedFetch(
@@ -456,7 +460,8 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
     ).toMatchObject({ mode: 'refused' });
     expect(noStart).toHaveBeenCalledTimes(5);
     for (const flags of [
-      { openIn: 'tab', tabUrl: partnerOffer.clickUrl },
+      { openIn: 'tab', tabUrl: 'https://elsewhere.example/' },
+      { openIn: 'window', tabUrl: partnerOffer.clickUrl },
       { frameBlocked: true },
     ]) {
       const request = listedFetch(
@@ -1241,6 +1246,54 @@ describe('screened feed is the only listing the client may show or start', () =>
     expect(
       launchBlocked.mock.calls.some(([url]) => String(url).startsWith(OFFERWALL_ACTIVITY_PATH))
     ).toBe(false);
+  });
+
+  // The same file World Hub proves its launch route against (a-task-opens-where-it-works).
+  it('opens every answer the launch route can give, and only after the start is on record', async () => {
+    const offer = makeOffer({
+      id: 'offerwallgg:1',
+      title: 'Blast it!',
+      clickUrl: launchAnswers.clickUrl,
+    });
+    for (const { way, body } of launchAnswers.answers) {
+      const ask = (started: number) =>
+        listedFetch([offer], async (url) =>
+          url.startsWith(OFFERWALL_LAUNCH_PATH)
+            ? new Response(JSON.stringify(body))
+            : new Response(JSON.stringify({ ok: started === 200 }), { status: started })
+        );
+      const opens = ask(200);
+      const outcome = await launchPartnerMicroTask(offer, { fetchImpl: opens });
+      expect(outcome.mode, JSON.stringify(body)).toBe(way);
+      if (outcome.mode === 'store') expect(outcome.storeUrl).toBe(body.storeUrl);
+      if (outcome.mode === 'tab') expect(outcome.tabUrl).toBe(launchAnswers.clickUrl);
+      expect(String(opens.mock.calls.at(-1)![0])).toBe(OFFERWALL_ACTIVITY_PATH);
+      expect(await launchPartnerMicroTask(offer, { fetchImpl: ask(500) })).toMatchObject({
+        mode: 'refused',
+        retry: true,
+      });
+    }
+    expect([...new Set(launchAnswers.answers.map((row) => row.way))].sort()).toEqual([
+      'frame',
+      'store',
+      'tab',
+    ]);
+    // An answer in the store's own scheme is the same listing.
+    const market = listedFetch([offer], async (url) =>
+      url.startsWith(OFFERWALL_LAUNCH_PATH)
+        ? new Response(
+            JSON.stringify({
+              mode: 'store',
+              storeUrl: 'market://details?id=com.blast.it&referrer=a%3D1',
+            })
+          )
+        : new Response('{"ok":true}')
+    );
+    expect(await launchPartnerMicroTask(offer, { fetchImpl: market })).toEqual({
+      mode: 'store',
+      storeName: 'Google Play',
+      storeUrl: 'https://play.google.com/store/apps/details?id=com.blast.it&referrer=a%3D1',
+    });
   });
 
   it('refuses a blocked iframe and never starts from a cached rejected offer', async () => {
