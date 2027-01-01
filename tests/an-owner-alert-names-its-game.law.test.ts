@@ -95,12 +95,13 @@ describe('an owner alert says which table or tournament it is about', () => {
       /last_firing_at = CASE WHEN v_same_subject THEN last_firing_at ELSE v_now END/
     );
     // Any one game he has not been told about is enough, whatever the kind's
-    // own count says.
+    // own count says. One he was told about as the same freeze seen another way
+    // is not news (20270101193211).
     expect(f).toMatch(
       /IF v_kind IN \('dealing', 'stage_held'\) THEN v_subject_key := .*? v_page := v_may_page; v_same_subject := v_told_before;/
     );
     expect(flat(newest('smarter_private.ca_owner_games_may_page').body)).toMatch(
-      /SELECT bool_or\(g\.last_paged_at IS NULL OR/
+      /SELECT bool_or\(a\.game IS NULL AND \(g\.last_paged_at IS NULL OR/
     );
     expect(f).toMatch(/last_subject_key = COALESCE\(v_subject_key, v_state\.last_subject_key\)/);
   });

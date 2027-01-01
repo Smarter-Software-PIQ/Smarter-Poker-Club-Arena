@@ -12,7 +12,7 @@
  * the production read are stood in for.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -157,6 +157,22 @@ const LATE_ENGINE: Array<[string, string, string]> = [['20261228060000', 'engine
 describe('the mid-soak check names the build it judges', () => {
   it('register-only files installed after the copy keep the soak', () => {
     expect(ask(LATE_REGISTER)).toBe('current');
+  });
+
+  // The files of 2027-01-01, byte for byte: the selector, the cutover and this check give one answer about each.
+  const real = (version: string): [string, string, string] => {
+    const folder = resolve(ROOT, 'supabase/migrations');
+    const file = readdirSync(folder).find((f) => f.startsWith(`${version}_`))!;
+    return [version, file.slice(15, -4), readFileSync(join(folder, file), 'utf8')];
+  };
+  it('ordinary files that touch nothing of the engine keep the soak too; one that may still stops it', () => {
+    const inert = ['20270101081506', '20270101085800', '20270101113055', '20270101153800'].map(
+      real
+    );
+    for (const one of inert) expect(ask([one]), one[0]).toBe('current');
+    expect(ask(inert)).toBe('current');
+    expect(ask([real('20270101090559')])).toBe('stale');
+    expect(ask([...inert, real('20270101090559')])).toBe('stale');
   });
 
   it('an engine migration installed after the copy still stops it, alone or beside register-only files', () => {
