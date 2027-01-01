@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FINE_CPU_CLOCK_MS,
+  bothTailCosts,
   clockStepMs,
   measureOnce,
   readingOf,
@@ -261,5 +262,29 @@ describe('the per-node fastest reading of measureTailCost', () => {
     );
     expect(m.on[5]!.ms).toBeGreaterThan(30);
     expect(m.on[5]!.ms).toBeGreaterThan(3 * m.off[5]!.ms + 5);
+  });
+});
+
+describe('a figure over its bar is measured again before it is believed (2027-01-01)', () => {
+  const bars = { tail: 2, max: 3, alloc: 1.5, allocTail: 2 };
+  const arm = (ms: number[]): TailSample[] => ms.map((m) => ({ ms: m, bytes: 1000 }));
+  /** Five rounds of twenty nodes at 3 ms off and `on` ms on; `late` adds to the three nodes the machine held up. */
+  const five = (on: number, late = 0): TailCost => {
+    const off = arm(Array(20).fill(3));
+    const slowed = arm(Array.from({ length: 20 }, (_, i) => on + (i < 3 ? late : 0)));
+    return { off, on: slowed, rounds: Array.from({ length: 5 }, () => ({ off, on: slowed })) };
+  };
+
+  it('a disturbed first measurement comes down to the code`s own cost', () => {
+    const first = five(5.2, 1.1);
+    expect(tailCostGaps(first, bars).gaps).toHaveLength(1);
+    const both = bothTailCosts(first, five(5.2));
+    expect(both.rounds).toHaveLength(10);
+    expect(tailCostGaps(both, bars).gaps).toEqual([]);
+  });
+
+  it('a path that is really slow is still over the bar', () => {
+    expect(tailCostGaps(bothTailCosts(five(6.3), five(6.3)), bars).gaps).toHaveLength(1);
+    expect(tailCostGaps(bothTailCosts(five(5, 2), five(5, 2)), bars).gaps).toHaveLength(1);
   });
 });

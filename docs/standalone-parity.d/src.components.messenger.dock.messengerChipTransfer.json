@@ -1,8 +1,8 @@
 {
   "path": "src/components/messenger/dock/messengerChipTransfer.mjs",
-  "why": "KNOWN GAP: the money half of the same chat buttons sends to Kings Club alone.",
-  "standaloneGets": "The same send and claim from its own Club Cashier and player pages, not from the chat.",
+  "why": "Only the note on a transfer. The server ties a retry to its note, and KINGS CLUB transfers saved on a device, or by World Hub's Messenger, carry the older one. Remove it once World Hub sends the same note.",
+  "standaloneGets": "The same buttons, wallets, checks and money doors, with the note Club Messenger.",
   "asks": {
-    "uses: KINGS_CLUB_UUID": 1
+    "clubId === KINGS_CLUB_UUID": 1
   }
 }

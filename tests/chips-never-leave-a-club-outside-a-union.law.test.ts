@@ -165,7 +165,7 @@ describe('a club that holds chips cannot join a union', () => {
   it('insurance in an old club wallet is called insurance', () => {
     const old = given(`insert into club_wallets(club_id, insurance_balance) values (${OWN}, 10);`);
     expect(ask(s, old, `select fn_club_union_join_blockers(${OWN})->'steps'->>0`)).toBe(
-      "10.00 Chips Are The Club's Own: Bank 0.00, Promo 0.00, Jackpot 0.00, Insurance 10.00. The Club Cannot Join While It Holds Them."
+      "10.00 Chips Are The Club's Own: Bank 0.00, Promo 0.00, Jackpot 0.00, Insurance 10.00. Last, Empty The Club Bank In Club Settings."
     );
   });
 
@@ -210,7 +210,7 @@ describe('a club that holds chips cannot join a union', () => {
     ).toEqual([
       '12.50 Chips Are In Player Wallets, Yours Included. Claim Them Back To The Club Bank.',
       '198.80 Chips Are In The Spins Wallet. Turn Spins Off When No Spin Is Running.',
-      "99,800.00 Chips Are The Club's Own: Bank 99,700.00, Promo 0.00, Jackpot 100.00, Insurance 0.00. The Club Cannot Join While It Holds Them.",
+      "99,800.00 Chips Are The Club's Own: Bank 99,700.00, Promo 0.00, Jackpot 100.00, Insurance 0.00. Last, Empty The Club Bank In Club Settings.",
     ]);
   });
 });

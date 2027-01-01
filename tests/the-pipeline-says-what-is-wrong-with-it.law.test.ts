@@ -419,6 +419,28 @@ describe('4. tests that fail by chance: one row per test', () => {
   });
 });
 
+describe('4b. a restarted run is read whole, in pages GitHub answers', () => {
+  // 2027-01-01: a hundred jobs of 4 of 14 restarted runs answered 502 every time; thirty never did.
+  it('asks for thirty at a time until a page is short, and keeps every job', async () => {
+    const asked: string[] = [];
+    const json = async (path: string) => {
+      asked.push(path);
+      const size = Number(/per_page=(\d+)/.exec(path)![1]);
+      const page = Number(/[?&]page=(\d+)/.exec(path)![1]);
+      if (size > 30) throw new Error('gh: Server Error (HTTP 502)');
+      const first = (page - 1) * size;
+      return { jobs: Array.from({ length: 64 }, (_, id) => ({ id })).slice(first, first + size) };
+    };
+    const jobs = await watching.attemptJobs({ json }, 7, 2);
+    expect(jobs.map((job: { id: number }) => job.id)).toEqual(
+      Array.from({ length: 64 }, (_, i) => i)
+    );
+    expect(asked).toHaveLength(3);
+    for (const script of ['scripts/ci/pipeline-watch.mjs', 'scripts/ops/random-test-failures.mjs'])
+      expect(read(script)).not.toMatch(/attempts\/[^`]*per_page=100/);
+  });
+});
+
 describe('5. pull requests left red', () => {
   const NOW = Date.parse('2026-12-30T22:30:00Z');
   const pr = (more = {}) => ({

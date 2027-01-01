@@ -8,6 +8,7 @@ and every answer, balance, journal row and register row is the same as before.
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,9 @@ MIGRATION = next(MIGRATIONS.glob('20261231120927_*.sql')).read_text()
 PREDECESSOR = (FIXTURES / 'predecessor.sql').read_text()
 CAPTURE = next(MIGRATIONS.glob('20261213125848_*.sql')).read_text()
 SIGNATURE = 'public.fn_ca_burn(text,text,uuid,numeric,text,text,text)'
+# A burn now tells the packs a player bought (20270101073551). The real function, as the newest migration leaves it.
+CLIP = [found for text in (f.read_text() for f in sorted(MIGRATIONS.glob('2027*.sql')))
+        for found in re.findall(r'CREATE (?:OR REPLACE )?FUNCTION public\.fn_ca_clip_purchase_lots\(.*?\$function\$;', text, re.S)][-1]
 MOVEMENTS = 20000
 
 cluster = Path(tempfile.mkdtemp(prefix='bs-'))
@@ -87,6 +91,7 @@ try:
          f"-k {socket} -c listen_addresses='' -c fsync=off", '-l', cluster / 'log', 'start'])
     started = True
     psql((FIXTURES / 'schema.sql').read_text())
+    psql(CLIP)
     psql(CAPTURE)
     # Movements made before and after the opening row, as production has.
     psql(f"""INSERT INTO ca_mint_ledger(op_id,action,asset,amount)
