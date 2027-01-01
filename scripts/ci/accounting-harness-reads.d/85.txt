@@ -1,3 +1,4 @@
+scripts/ci/fixtures/messenger-notification/deposit.sql
 scripts/ci/fixtures/tournament-recovery20/nov3-human-preservation.json
 scripts/ci/prepare-tournament-original-recovery.py
 scripts/dev/fixtures/lightning-readiness-rebuy-preimage.sql
@@ -7,4 +8,5 @@ supabase/migrations/20260908181724_both_solver_hosts_and_the_compactor_leave_rec
 supabase/migrations/20260928001934_a_hand_the_table_has_already_dealt_past_is_disposed.sql
 supabase/migrations/20261012135622_the_inventory_seal_assembles_bucket_by_bucket.sql
 supabase/migrations/20261110023916_release_plinko_drops_and_their_prizes_one_request_at_a_time.sql
+supabase/migrations/20261228015217_preserve_hand_settlement_keys_before_compaction.sql
 tests/sql/diamond-wallet-wide-cutover.sql

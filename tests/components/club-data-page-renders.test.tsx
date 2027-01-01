@@ -391,9 +391,18 @@ describe('ClubDataPage', () => {
       if (fn === 'ca_club_data_snapshot_v2') return Promise.resolve({ data: report, error: null });
       if (fn === 'ca_club_union_invoices')
         return Promise.resolve({
+          // Both past due in the database's words; only the first owes anything.
           data: [
-            latestInvoice,
-            { ...latestInvoice, invoice_id: 'prior', issued_at: '2026-08-20T00:00:00Z' },
+            { ...latestInvoice, overdue: true },
+            {
+              ...latestInvoice,
+              invoice_id: 'prior',
+              issued_at: '2026-08-20T00:00:00Z',
+              overdue: true,
+              direction: 'square',
+              amount: 0,
+              outstanding: 0,
+            },
           ],
           error: null,
         });
@@ -418,7 +427,9 @@ describe('ClubDataPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View Issued Invoices' }));
     await waitFor(() => expect(document.getElementById('club-data-statement')).toHaveFocus());
     expect(document.getElementById('club-data-invoice-history')).toBeVisible();
+    expect(document.getElementById('club-data-invoice-history')).not.toHaveTextContent('Overdue');
     expect(document.getElementById('club-data-invoice-detail')).toBeVisible();
+    expect(document.getElementById('club-data-statement')).toHaveTextContent('Overdue');
     fireEvent.click(screen.getByRole('button', { name: 'Hide Earlier Statements' }));
     expect(document.getElementById('club-data-invoice-history')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hide Statement' }));

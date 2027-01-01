@@ -670,6 +670,22 @@ describe('PlayerStatsPage mounts', () => {
     expect(await screen.findByRole('tab', { name: 'Overview' })).toBeVisible();
   });
 
+  it('shows unique artwork for each section while preserving the tab names and disclosure', async () => {
+    render(<PlayerStatsPage />);
+    const overview = await screen.findByRole('tab', { name: 'Overview' });
+    expect(overview.closest('.vip-rewards')).toBeTruthy();
+    expect(overview).toHaveClass('vip-tile');
+    const disclosure = document.querySelector<HTMLButtonElement>('.stats-show-more')!;
+    if (disclosure.getAttribute('aria-expanded') === 'false') fireEvent.click(disclosure);
+    const tiles = Array.from(
+      document.querySelectorAll<HTMLImageElement>('#stats-sections [role=tab] img')
+    );
+    expect(tiles.length).toBeGreaterThan(3);
+    expect(new Set(tiles.map((img) => img.src)).size).toBe(tiles.length);
+    expect(tiles.every((img) => img.alt === '')).toBe(true);
+    expect(document.querySelector('.vip-hero strong')).toHaveTextContent('Cash Games');
+  });
+
   it('renders for an account WITH hands', async () => {
     rpcPayload = {
       ...rpcPayload,

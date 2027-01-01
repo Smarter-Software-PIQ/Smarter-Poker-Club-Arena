@@ -110,7 +110,10 @@ describe('engine MTT structure policy', () => {
         new Date()
       );
       expect(claim).not.toHaveBeenCalled();
-      expect(from).not.toHaveBeenCalled();
+      // Only the managers' notice (scheduleRefusals.ts) is asked for; no event or claim is.
+      expect([...new Set(from.mock.calls.map(([table]) => table))]).toEqual([
+        'tournament_schedule_refusals',
+      ]);
       expect(error).toHaveBeenCalledWith(
         '[ScheduledTournaments.unknown_game_variant]',
         expect.any(Error)
@@ -119,7 +122,7 @@ describe('engine MTT structure policy', () => {
   );
 
   it.each([10, 12.5, '12.5', 15, 20, '15', null, '', false, 'bad', '1.5e1', 25])(
-    'the scheduled MTT normalizes every saved paid depth to fifteen (%j)',
+    'the scheduled MTT normalizes every saved paid depth to ten (%j)',
     async (payoutPercent) => {
       const service = new ScheduledTournamentService();
       const cfg = {
@@ -136,20 +139,20 @@ describe('engine MTT structure policy', () => {
         cfg,
         new Date()
       );
-      const expected = 15;
+      const expected = 10;
       expect(row.payout_percent).toBe(expected);
       expect(mttPayoutPercent(payoutPercent)).toBe(expected);
-      const depth = 15;
+      const depth = 10;
       expect(row.payout_depth_percent).toBe(depth);
       expect(mttPayoutDepthPercent(payoutPercent)).toBe(depth);
     }
   );
 
-  it('forces every new MTT to paying the top 15 percent', () => {
-    expect(mttPayoutDepthPercent(undefined)).toBe(15);
-    expect(mttPayoutDepthPercent(0)).toBe(15);
-    expect(mttPayoutDepthPercent(101)).toBe(15);
-    expect(mttPayoutPercent(12.5)).toBe(15);
+  it('forces every new MTT to paying the top 10 percent', () => {
+    expect(mttPayoutDepthPercent(undefined)).toBe(10);
+    expect(mttPayoutDepthPercent(0)).toBe(10);
+    expect(mttPayoutDepthPercent(101)).toBe(10);
+    expect(mttPayoutPercent(12.5)).toBe(10);
   });
 
   it.each([10, 15, 20])('preserves scheduled SNG paid terms %s', async (payoutPercent) => {
@@ -327,8 +330,8 @@ describe('engine MTT structure policy', () => {
         blind_speed: 'turbo',
         is_turbo: true,
         starting_chips: 10000,
-        payout_percent: 15,
-        payout_depth_percent: 15,
+        payout_percent: 10,
+        payout_depth_percent: 10,
       });
     }
   );

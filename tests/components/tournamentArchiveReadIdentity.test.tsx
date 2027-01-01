@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  archive: vi.fn(),
   userId: 'hero',
   leaderboard: vi.fn(),
   awards: vi.fn(),
@@ -39,7 +40,13 @@ function chain(table: string) {
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: chain,
-    rpc: vi.fn(async () => ({ data: {}, error: null })),
+    rpc: (name: string, params: unknown) => {
+      if (name === 'fn_ca_tournament_archive_page') {
+        mocks.archive(params);
+        return chain('tournaments');
+      }
+      return Promise.resolve({ data: {}, error: null });
+    },
   },
 }));
 vi.mock('../../src/core/MasterBus', () => ({
@@ -126,12 +133,56 @@ beforeEach(() => {
   mocks.leaderboard.mockReset().mockResolvedValue([]);
   mocks.awards.mockReset().mockResolvedValue({ rows: [] });
   mocks.report.mockClear();
+  mocks.archive.mockClear();
   mocks.userId = 'hero';
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('scope-limited archive', () => {
+  it('asks for visible events and renders a genuine empty result', async () => {
+    mocks.query.mockImplementation(() => success([]));
+    mount();
+    await screen.findByText('No Completed Tournaments Found');
+    expect(mocks.archive).toHaveBeenCalledWith({ p_type: 'all' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('filters before limiting and distinguishes a timeout from an empty archive', async () => {
+    mocks.query.mockReturnValueOnce({ data: null, error: { code: '57014' } });
+    mount('/tournament-results?type=xmtt');
+    await screen.findByText('Could Not Load Tournament Results. Please Retry.');
+    expect(screen.queryByText('No Completed Tournaments Found')).toBeNull();
+    fireEvent.click(screen.getByText('Retry Results'));
+    await screen.findByText('Event A');
+    expect(mocks.archive).toHaveBeenCalledWith({ p_type: 'xmtt' });
+  });
+
+  it.each(['freezeout', 'xmtt', 'all'])(
+    'joins from the signed-in player before limiting %s results',
+    async (type) => {
+      mocks.query.mockImplementation((table) =>
+        success(table === 'tournament_players' ? [{ tournament: tournament('A') }] : [])
+      );
+      mount('/tournament-results?filter=mine&type=' + type);
+      await screen.findByText('Event A');
+      expect(mocks.archive).not.toHaveBeenCalled();
+      const args = mocks.query.mock.calls.find(([table]) => table === 'tournament_players')?.[1];
+      expect(args).toMatchObject({
+        select: expect.stringContaining(
+          'tournament:tournaments!tournament_players_tournament_id_fkey!inner('
+        ),
+        user_id: 'hero',
+        'tournament.status': 'COMPLETED',
+        limit: 100,
+      });
+      expect(args['tournament.variant']).toBe(type === 'freezeout' ? type : undefined);
+      expect(args['tournament.is_xmtt']).toBe(type === 'xmtt' ? true : undefined);
+    }
+  );
 });
 
 describe('recorded satellite qualifier archive', () => {
@@ -490,8 +541,8 @@ describe('satellite archive award denominations', () => {
     answer(receipts);
     mount();
     await select('A');
-    await waitFor(() => expect(screen.getAllByText('Registered Seat (35)')).toHaveLength(2));
-    expect(screen.getAllByText('Left Over 3')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('Registered Seat (35.00)')).toHaveLength(2));
+    expect(screen.getAllByText('Left Over 3.00')).toHaveLength(2);
   });
   it('shows both receipts in Award and counts their combined value once in Total', async () => {
     const players = Array.from({ length: 33 }, (_, i) => ({
@@ -528,17 +579,17 @@ describe('satellite archive award denominations', () => {
     );
     mount();
     await select('A');
-    const componentLabel = await screen.findByText('Registered Seat (10) + Left Over 407');
+    const componentLabel = await screen.findByText('Registered Seat (10.00) + Left Over 407.00');
     const row = componentLabel.closest('.tr-standing-row')!;
-    expect(row.querySelector('.tr-standing__total--paid')?.textContent).toBe('417');
-    expect(screen.queryByText('Value 417')).toBeNull();
+    expect(row.querySelector('.tr-standing__total--paid')?.textContent).toBe('417.00');
+    expect(screen.queryByText('Value 417.00')).toBeNull();
   });
   it('does not guess a ticket from standings when receipt access returns no rows', async () => {
     answer([]);
     mount();
     await select('A');
-    await waitFor(() => expect(screen.getAllByText('Value 35')).toHaveLength(2));
-    expect(screen.queryByText('1 Ticket (35)')).toBeNull();
+    await waitFor(() => expect(screen.getAllByText('Value 35.00')).toHaveLength(2));
+    expect(screen.queryByText('1 Ticket (35.00)')).toBeNull();
     expect(await screen.findByText(/Details Are Unavailable/)).toBeTruthy();
   });
 });

@@ -1,0 +1,3 @@
+# server/src/engine/aPriceFacingAWagerNamesItsTournamentRead.law.test.ts
+
+In every function of HorseLogic.ts that prices or answers a wager, each leg that says "not a tournament" is declared in docs/horse-facing-price-cash-only-legs.json: what it reads (the bettor, people, the field, nobody) and what a tournament reads instead (an option by name, which must have a leg asking for a tournament in the same price; `blind` with the reason; or `not_a_read`). A stale line fails too. Root cause: docs/horse-root-causes.d/omaha-tournament-facing-bet-price-read-nothing-about-the-bettor.md (every read of the bettor was cash-only and no list said so).

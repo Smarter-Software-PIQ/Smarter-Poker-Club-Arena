@@ -302,6 +302,32 @@ describe('the real commands on a real repository', () => {
     if (directory) rmSync(directory, { recursive: true, force: true });
   });
 
+  it('finishes an interrupted checkout before a consumer can read a missing or stale file', () => {
+    const cwd = folder('interrupted');
+    checkout(cwd, target);
+    const step = named('client-tests', 'Verify the complete tree after a checkout retry');
+    expect(step.if).toBe("steps.source.outcome != 'success'");
+    expect(step['continue-on-error']).toBeUndefined();
+    for (const file of ['ci', 'publish-club-arena', 'publish-club-arena-client']) {
+      const workflow = parse(readFileSync(join(root, '.github/workflows', file + '.yml'), 'utf8'));
+      for (const job of Object.values<any>(workflow.jobs)) {
+        const steps = job.steps ?? [];
+        if (!steps.some((s: any) => s.name === START)) continue;
+        const again = steps.findIndex(
+          (s: any) => s.name === 'Check out once more when the first try did not finish'
+        );
+        if (again >= 0) expect(steps[again + 1]).toEqual(step);
+      }
+    }
+    rmSync(join(cwd, 'src/b.txt'));
+    writeFileSync(join(cwd, 'src/a.txt'), 'old bytes');
+    git(cwd, 'add', '--', 'src/a.txt');
+    execFileSync('bash', ['-c', step.run], { cwd, env });
+    expect(git(cwd, 'status', '--porcelain')).toBe('');
+    expect(git(cwd, 'rev-parse', 'HEAD')).toBe(target);
+    expect(readFileSync(join(cwd, 'src/b.txt'), 'utf8')).toBe('b\n');
+  });
+
   it('gives the same complete checkout, for a fraction of the objects', () => {
     const cold = folder('cold');
     const fromNothing = checkout(cold, target);

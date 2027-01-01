@@ -118,6 +118,26 @@ if [ -n "${TABLE_STATS:-}" ] && [ -s "$TABLE_STATS" ]; then
   fi
 fi
 
+# The copy holds production's functions and triggers, not its migration history:
+# the dump leaves supabase_migrations out. A changed ordinary file installs under
+# the applier's own claim (ordinaryRehearsalSQL), whose triggers read and need
+# that table, so without it every such file was refused for the copy's sake
+# (PR #14739, 2026-12-27). Its rows stay out: they are evidence, not schema.
+if ! "${ADMIN_PSQL[@]}" -X -q -v ON_ERROR_STOP=1 > "$EVIDENCE/history-table.log" 2>&1 <<'SQL'
+CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+  version text PRIMARY KEY, statements text[], name text, created_by text, idempotency_key text, rollback text[]
+);
+-- Everything, on a copy nobody else reaches: the later steps are the plain role, and
+-- plpgsql-check-changed.sh asks for this same table with CREATE TABLE IF NOT EXISTS.
+GRANT ALL ON SCHEMA supabase_migrations TO PUBLIC;
+GRANT ALL ON supabase_migrations.schema_migrations TO PUBLIC;
+SQL
+then
+  FAIL=1
+  say "- **REFUSED** the copy's migration history table could not be made ($(grep -m1 -E 'ERROR' "$EVIDENCE/history-table.log" | cut -c1-200))"
+fi
+
 for f in "${ORDINARY[@]}"; do
   if is_changed "$f"; then
     check_file_plans "$f"

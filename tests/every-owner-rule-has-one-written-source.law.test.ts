@@ -17,7 +17,7 @@
  *     a line that names Dan or the owner and marks the quote that follows as
  *     word for word) but no registry entry names it;
  *   - two entries share an id or the same words, or the paid-depth entry
- *     stops saying 15% (MTT_DEFAULT_PAYOUT_DEPTH).
+ *     stops saying 10% (MTT_DEFAULT_PAYOUT_DEPTH).
  *
  * To add a rule: `node scripts/owner-rules.mjs draft <law path>`, check the
  * draft against the owner's message, save it as docs/owner-rules.d/<id>.json.
@@ -85,14 +85,15 @@ describe('every owner rule has one written source', () => {
     ).toEqual([]);
   });
 
-  it('the MTT paid depth is the owner order of 2026-10-29: 15%, superseding 12.5%', () => {
-    const depth = rules.find((r) => r.id === 'mtt-paid-depth-is-fifteen-percent');
+  it('the MTT paid depth is the owner order of 2026-12-27: 10%, superseding 15% and 12.5%', () => {
+    const depth = rules.find((r) => r.id === 'mtt-paid-depth-is-ten-percent');
     expect(depth).toBeDefined();
-    expect(depth!.date).toBe('2026-10-29');
-    expect(depth!.value).toEqual({ paidDepthPercent: 15 });
+    expect(depth!.date).toBe('2026-12-27');
+    expect(depth!.value).toEqual({ paidDepthPercent: 10 });
     expect(depth!.value.paidDepthPercent).toBe(MTT_DEFAULT_PAYOUT_DEPTH);
-    expect(depth!.words).toContain('15%');
+    expect(depth!.words).toContain('10%');
     expect(depth!.supersedes).toEqual([
+      expect.objectContaining({ value: { paidDepthPercent: 15 }, date: '2026-10-29' }),
       expect.objectContaining({ value: { paidDepthPercent: 12.5 }, date: '2026-10-21' }),
     ]);
     expect(depth!.relatedLaws).toContain(

@@ -8,6 +8,7 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
+import { cutFixed } from '../../utils/format';
 import './StatsReadouts.css';
 import { Suspense, type ReactNode } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
@@ -131,7 +132,7 @@ export default function OverviewTab({
         <div className="stats-rate-grid stats-overview-grid">
           <StatRow
             label="BB/100 Hands"
-            value={ratioOrUnmeasured(overall.bb_per_100, overall.cash_hands, (v) => v.toFixed(1))}
+            value={ratioOrUnmeasured(overall.bb_per_100, overall.cash_hands, (v) => cutFixed(v, 1))}
             color="#c0e7ff"
             highlight
           />
@@ -140,7 +141,7 @@ export default function OverviewTab({
             value={ratioOrUnmeasured(
               overall.vpip,
               overall.total_hands,
-              (v) => `${(v * 100).toFixed(1)}%`
+              (v) => `${cutFixed(v * 100, 1)}%`
             )}
             color="#c0e7ff"
           />
@@ -149,7 +150,7 @@ export default function OverviewTab({
             value={ratioOrUnmeasured(
               overall.pfr,
               overall.total_hands,
-              (v) => `${(v * 100).toFixed(1)}%`
+              (v) => `${cutFixed(v * 100, 1)}%`
             )}
             color="#c0e7ff"
           />
@@ -165,7 +166,7 @@ export default function OverviewTab({
               clubId && !metricAvailability.aggression_factor
                 ? NOT_YET_MEASURED
                 : ratioOrUnmeasured(overall.aggression_factor, overall.total_hands, (v) =>
-                    v.toFixed(1)
+                    cutFixed(v, 1)
                   )
             }
             color="#c0e7ff"
@@ -175,7 +176,7 @@ export default function OverviewTab({
             value={
               metricAvailability?.hours_played === false
                 ? NOT_YET_MEASURED
-                : `${overall.hours_played.toFixed(1)}h`
+                : `${cutFixed(overall.hours_played, 1)}h`
             }
             color="#c0e7ff"
           />

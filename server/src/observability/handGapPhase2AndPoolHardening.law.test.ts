@@ -418,6 +418,62 @@ describe('Items 3, 4, 7, & 9: Coalesced pre-deal rake warm-up, parallel cash-bus
     ]);
   });
 
+  it('Item 4b: standUpBustedCashPlayers releases multiple due busted seats concurrently instead of serially', async () => {
+    const e = makeTestEngine({ tournament: false, cluster: false });
+    e.bustRebuyWindowApplies = () => true;
+    e.seatedPlayers = [
+      {
+        user_id: 'user-busted-a',
+        username: 'PlayerA',
+        seat_number: 1,
+        occupancy_id: 'occ-a',
+        stack: 0,
+        is_horse: false,
+      },
+      {
+        user_id: 'user-busted-b',
+        username: 'PlayerB',
+        seat_number: 2,
+        occupancy_id: 'occ-b',
+        stack: 0,
+        is_horse: false,
+      },
+      {
+        user_id: 'user-alive-c',
+        username: 'PlayerC',
+        seat_number: 3,
+        occupancy_id: 'occ-c',
+        stack: 1200,
+        is_horse: false,
+      },
+    ];
+    e.witnessedCashBusts.add('user-busted-a');
+    e.witnessedCashBusts.add('user-busted-b');
+    e.bustRebuyVerdicts.set('user-busted-a', 'cannot_rebuy');
+    e.bustRebuyVerdicts.set('user-busted-b', 'cannot_rebuy');
+    e.usersWithPendingLedgerChips = vi.fn(async () => new Set<string>());
+
+    const inFlight: string[] = [];
+    const resolvers = new Map<string, (v: boolean) => void>();
+    e.releaseFixedWindowSeat = vi.fn((player: { user_id: string }) => {
+      inFlight.push(player.user_id);
+      return new Promise<boolean>((resolve) => {
+        resolvers.set(player.user_id, resolve);
+      });
+    });
+
+    const standUpPromise = e.standUpBustedCashPlayers();
+    await Promise.resolve();
+    await Promise.resolve();
+    // Both busted seats must be releasing concurrently before either cashout settles.
+    expect(inFlight).toEqual(['user-busted-a', 'user-busted-b']);
+
+    resolvers.get('user-busted-a')!(true);
+    resolvers.get('user-busted-b')!(true);
+    await standUpPromise;
+    expect(e.seatedPlayers.map((p: { user_id: string }) => p.user_id)).toEqual(['user-alive-c']);
+  });
+
   it('Items 7 & 9: prepareNextHand starts high-priority allocation before deferred bank-the-win exits and awaitNextHandRest stamps top_phase onto cadence', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-21T12:15:00Z'));

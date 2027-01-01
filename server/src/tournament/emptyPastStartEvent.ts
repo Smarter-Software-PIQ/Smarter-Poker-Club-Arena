@@ -166,3 +166,62 @@ export function emptyEventAwaitsOnlyItsTopUp(event: EmptyPastStartEvent): boolea
     shouldCancelEmptyPastStartEvent({ ...event, hostPoolHasHorse: false })
   );
 }
+
+/**
+ * A SHORT EVENT NO HORSE CAN FILL IS REFUNDED, NOT HELD FOR EVER (owner, 2026-12-30).
+ *
+ * "TOURNAMENTS RUN. THEY DO NOT CANCEL" (2026-08-19) works because a horse takes
+ * the empty seat. A standalone club with no horse in it has nobody to send:
+ * QUICKSHOP POKER 2027 (165a5cd9, POW poker: two members, both entered, three
+ * needed) had no rule that could ever end it, and its buy-ins were held with it.
+ * The owner approved the one exception: thirty minutes past its start, still
+ * short, and a COMPLETE read finds no horse in the host pool, it is cancelled
+ * through atomic_cancel_tournament, which refunds every entry in full, fee
+ * included. A club with a horse, an unread pool or an unread roster keeps the
+ * August rule exactly as it was.
+ */
+export interface UnfillableShortEvent {
+  seatFirst: boolean;
+  poolFinalized: boolean;
+  /** Registered or playing entrants from a COMPLETE roster read; undefined if unread. */
+  rosterCount: number | undefined;
+  minPlayers: number;
+  startTimeMs: number;
+  nowMs: number;
+  /** false only when a complete read found no horse; null/undefined means unknown. */
+  hostPoolHasHorse?: boolean | null;
+}
+
+export function shouldRefundUnfillableShortEvent(event: UnfillableShortEvent): boolean {
+  if (event.seatFirst || event.poolFinalized) return false;
+  if (event.rosterCount === undefined || event.rosterCount < 1) return false;
+  if (!(event.rosterCount < event.minPlayers)) return false;
+  if (!Number.isFinite(event.startTimeMs) || !Number.isFinite(event.nowMs)) return false;
+  if (event.nowMs - event.startTimeMs < EMPTY_PAST_START_CANCEL_AFTER_MS) return false;
+  return event.hostPoolHasHorse === false;
+}
+
+/** Due on every count but the pool, so the one pool read is worth making. */
+export function shortEventAwaitsOnlyItsPoolRead(event: UnfillableShortEvent): boolean {
+  return (
+    event.hostPoolHasHorse === undefined &&
+    shouldRefundUnfillableShortEvent({ ...event, hostPoolHasHorse: false })
+  );
+}
+
+/**
+ * The roster read again at the moment of the cancel. The pass's count can be
+ * seconds old and a player may have entered since: only a complete read that is
+ * still short, with nobody already seated by a launch, may be refunded.
+ */
+export function rosterIsStillShort(
+  rows: ReadonlyArray<{ status?: unknown }> | null | undefined,
+  minPlayers: number
+): boolean {
+  return (
+    Array.isArray(rows) &&
+    rows.length > 0 &&
+    rows.length < minPlayers &&
+    rows.every((row) => row.status === 'registered')
+  );
+}

@@ -6,7 +6,7 @@
  * Size says little: they finished between 5.0 and 8.7 minutes. Vitest prints
  * the time of every file, so this reads the last green runs and writes the
  * median, and which files refused a pull request in the last 200 that failed. Two readers: the deal across machines (ui-test-selection.mjs) and the
- * time limit of the pre-push selection (first-try-checks.mjs). Neither uses it
+ * time limit of the folder rules (first-try-checks.mjs). Neither uses it
  * to decide what is required: a stale number costs time and nothing else.
  *
  *   node scripts/ci/client-test-seconds.mjs     about 300 GitHub requests; refresh it about once a month
@@ -15,6 +15,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ghApiText } from './lib/gh-text.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILE = join(HERE, 'client-test-seconds.json');
@@ -54,19 +56,20 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const repo = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
   const gh = (path) =>
     execFileSync('gh', ['api', `${repo}/${path}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const json = (path) => JSON.parse(gh(path));
   const times = {};
   let used = 0;
   const runs = JSON.parse(
     gh('actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=40')
   ).workflow_runs;
   for (const run of runs) {
-    const shards = JSON.parse(gh(`actions/runs/${run.id}/jobs?per_page=100`)).jobs.filter(
+    const shards = (await runJobs(json, run.id)).filter(
       (job) => /^Client Unit Tests shard \d+$/.test(job.name) && job.conclusion === 'success'
     );
     if (shards.length < 8) continue;
     const seen = Object.assign(
       {},
-      ...shards.map((j) => parseVitestLog(gh(`actions/jobs/${j.id}/logs`)))
+      ...shards.map((j) => parseVitestLog(ghApiText(`${repo}/actions/jobs/${j.id}/logs`)))
     );
     if (Object.keys(seen).length < 4000) continue;
     for (const [path, ms] of Object.entries(seen)) (times[path] ??= []).push(ms);
@@ -87,9 +90,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   );
   for (const run of failed) {
     const refused = new Set();
-    for (const job of JSON.parse(gh(`actions/runs/${run.id}/jobs?per_page=100`)).jobs)
+    for (const job of await runJobs(json, run.id))
       if (/^Client Unit Tests shard/.test(job.name) && job.conclusion === 'failure')
-        for (const path of parseRefusals(gh(`actions/jobs/${job.id}/logs`))) refused.add(path);
+        for (const path of parseRefusals(ghApiText(`${repo}/actions/jobs/${job.id}/logs`)))
+          refused.add(path);
     for (const path of refused) refusals[path] = (refusals[path] ?? 0) + 1;
   }
   const files = {};

@@ -18,9 +18,7 @@
 .tournament-cobalt__chrome--dashboard {
   border: 2px solid #a3b2be;
   border-radius: 9px;
-  background:
-    linear-gradient(180deg, rgb(9 39 76 / 58%), rgb(3 19 41 / 84%)),
-    url('../lobby/console-art/vegas-fountains.webp') center / cover #031329;
+  background: #06192f;
   box-shadow:
     inset 0 2px 5px rgb(116 223 255 / 34%),
     inset 0 -4px 8px #050607,

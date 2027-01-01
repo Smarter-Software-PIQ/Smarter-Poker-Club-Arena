@@ -1,0 +1,43 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "plo6OpponentRecordStartsFromHisSharedRecord",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-29 six-card Omaha shared memory Hand-1 consumer (STAGE2-PLO6.md, PLO6-LAW-AMENDMENT.COUNTERSIGN.txt). Default off (read === true). Added to OPPONENT_RECORD_SIX_CARD_CONSUMERS (not OPPONENT_RECORD_CONSUMERS) so the engine attaches {opponentRecord} to PLO6 cash and tournament decisions from Hand #1 when active while keeping the HUD packet and read instants closed for PLO6 and keeping PLO6 rows out of PLO4/PLO5/NLH packets. Replaces the Omaha presumption disproof's 15-hand floor in PLO6 with the three-level shared-record posterior (HorseOpponentSharedRead: fitted PLO6 population rate -> his shared platform record via decisionRecordOf / decisionRecordPfOf, drift-capped at SHARED_RECORD_DRIFT = 32 -> this session's counters) tested at the same line and 0.90 credibility. On Hand #1 with no short-memory hands, a known tight PLO6 regular disproves the presumption immediately; a known aggressive PLO6 player keeps it. No card of another player, no identity, no random draw. Not graded.",
+    "since": "PLO6 lane",
+    "receipts": [
+      {
+        "key": "plo6_opponent_record_shared_record_seen",
+        "consumer": "HorseMind.opponentRead (plo6OpponentRecordStartsFromHisSharedRecord)",
+        "note": "default-off: the option acted on a PLO6 read: the three-level shared-record posterior disproved the PLO6 Omaha presumption where the 15-hand floor-gated baseline withheld it; counts reads; named *_seen",
+        "since": "PLO6 lane"
+      }
+    ]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "other_game",
+    "why": "PLO6 only (never runs in PLO4 or PLO5 cash): supplies the three-level shared-record opponent prior for PLO6 Omaha presumption disproof from Hand #1 using fitted people-only PLO6 population rates; decides no action directly"
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "PLO6 (six-card Omaha shared-record Hand-1 opponent read; default OFF)"
+  },
+  "costLaw": "engine/plo6OpponentRecordStartsFromHisSharedRecordIsFast.law.test.ts",
+  "league": [
+    {
+      "name": "plo6_opponent_record_starts_from_his_shared_record",
+      "variant": "plo6",
+      "seats": 6,
+      "pairs": 3000,
+      "productionStyles": true,
+      "a": {
+        "plo6OpponentRecordStartsFromHisSharedRecord": true
+      },
+      "b": {}
+    }
+  ],
+  "handReceipts": {
+    "ruleReceipts": ["plo6_opponent_record_shared_record_decided"]
+  }
+}

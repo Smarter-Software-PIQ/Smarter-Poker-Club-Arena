@@ -47,6 +47,8 @@ import type { TournamentResult } from '../src/services/pendingSessionSummary';
 import { signInUrl } from '../src/lib/signIn';
 import {
   easyTaskNow,
+  launchPartnerMicroTask,
+  recordMicroTaskStart,
   keepPlaces,
   microTaskPath,
   readEarnFeedBundle,
@@ -442,7 +444,9 @@ const launchWith = async (answered: object, status = 200, start = 200) => {
   const dialog = within(await screen.findByRole('dialog', { name: 'Weather Now' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Launch Task' }));
   await waitFor(() =>
-    expect(dialog.queryAllByText(/Cannot Open Inside|Try Again/).length).toBeGreaterThan(0)
+    expect(dialog.queryAllByText(/Cannot Open Inside|Try Again|Open Task/).length).toBeGreaterThan(
+      0
+    )
   );
   return { dialog, out };
 };
@@ -454,11 +458,18 @@ const tab = {
   tabUrl: 'https://x.example/weather',
 };
 
-it('rejects a tab-only destination before recording a start', async () => {
+// From 2026-12-26 to 12-31 the tab answer was refused, and 13 launches by four players opened nothing.
+it('offers a link to a task that opens in its own tab, once its start is on record', async () => {
   const opened = vi.spyOn(window, 'open').mockReturnValue(null);
   const { dialog, out } = await launchWith(tab);
-  expect(dialog.queryByRole('link')).toBeNull();
-  expect(posts).toEqual([]);
+  const link = dialog.getByRole('link', { name: 'Open Task' });
+  expect(link.getAttribute('href')).toBe('https://x.example/weather');
+  expect([link.getAttribute('target'), link.getAttribute('rel')]).toEqual([
+    '_blank',
+    'noopener noreferrer',
+  ]);
+  expect(dialog.queryByRole('alert')).toBeNull();
+  expect(posts.map((post) => post.body.event)).toEqual(['start']);
   // A phone blocks a tab opened after a wait, and nothing leaves by itself.
   expect(opened).not.toHaveBeenCalled();
   expect(out).not.toHaveBeenCalled();
@@ -469,11 +480,14 @@ it('gives no link without a recorded start or a safe address, and leaves older a
     [tab, 500],
     [{ ...tab, tabUrl: 'http://x.example/weather' }, 200],
     [{ ...tab, tabUrl: 'javascript:alert(1)' }, 200],
+    [{ ...tab, tabUrl: 'https://elsewhere.example/' }, 200],
     [{ ...tab, tabUrl: undefined }, 200],
   ] as const) {
     const { dialog } = await launchWith(body, 200, start);
     expect(dialog.queryByRole('link')).toBeNull();
-    expect(dialog.getByRole('alert').textContent).toContain('Cannot Open Inside');
+    expect(dialog.getByRole('alert').textContent).toContain(
+      start === 500 ? 'So Nothing Was Started' : 'Cannot Open Inside'
+    );
     expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
     cleanup();
   }
@@ -736,4 +750,41 @@ it('keeps a legit historical claim after removal and ignores a duplicate adverti
   expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:quiz']);
   expect(bundle.completedOffers).toHaveLength(1);
   expect(bundle.inProgressOffers).toEqual([]);
+});
+
+it('shows desktop phone previews immediately but never starts one or puts it in the native app', async () => {
+  const payload = { offers: [], phonePreviews: [phone] };
+  expect(readEarnFeedBundle(payload, { storeSafe: true }).offers).toEqual([]);
+  const desktop = state(payload);
+  expect(desktop.offers).toHaveLength(1);
+  expect(desktop.offers[0].clickUrl).toBe('');
+  expect(desktop.offers[0].startUrl).toBe('');
+  const request = vi.fn();
+  expect(await launchPartnerMicroTask(desktop.offers[0], { fetchImpl: request })).toMatchObject({
+    mode: 'refused',
+  });
+  expect(await recordMicroTaskStart(desktop.offers[0], 'fixture', request)).toMatchObject({
+    ok: false,
+  });
+  expect(request).not.toHaveBeenCalled();
+  menu(desktop);
+  const row = cardOf('Desert Rally');
+  expect(row.textContent).toContain('Runs On An Android Phone');
+  fireEvent.click(row);
+  const dialog = within(await screen.findByRole('dialog', { name: 'Desert Rally' }));
+  expect(dialog.queryByRole('button', { name: 'Launch Task' })).toBeNull();
+  expect(posts).toEqual([]);
+});
+
+it('stops an old open card if the server now returns it only as a phone preview', async () => {
+  feed = () => new Response(JSON.stringify({ offers: [], phonePreviews: [phone] }));
+  const stale = state({ offers: [{ ...phone, deviceMatch: true, devices: [] }] }).offers[0];
+  expect(await launchPartnerMicroTask(stale)).toMatchObject({
+    mode: 'refused',
+    error: 'Runs On An Android Phone',
+  });
+  expect(posts).toEqual([]);
+  expect(
+    vi.mocked(fetch).mock.calls.some(([path]) => String(path).startsWith('/api/offerwall/launch'))
+  ).toBe(false);
 });

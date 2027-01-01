@@ -109,12 +109,20 @@ export default function MicroTasksSection({
             </span>
           )}
         </h2>
-        <button type="button" aria-expanded={howOpen} onClick={() => setHowOpen(!howOpen)}>
-          How It Works
+        <button
+          type="button"
+          style={{ minWidth: 44 }}
+          aria-label="How It Works And Survey Settings"
+          aria-expanded={howOpen}
+          onClick={() => setHowOpen(!howOpen)}
+        >
+          ?
         </button>
       </div>
       {howOpen && <HowItWorks />}
-      {feed.status !== 'signed_out' && feed.status !== 'loading' && <MicroTasksConsent />}
+      {howOpen && feed.status !== 'signed_out' && feed.status !== 'loading' && (
+        <MicroTasksConsent />
+      )}
       {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
       {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
       {unread && (

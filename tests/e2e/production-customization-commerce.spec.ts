@@ -7,7 +7,10 @@ import {
   type Page,
 } from '@playwright/test';
 
-import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import {
+  enrollCustomizationBrowser,
+  prepareCustomizationPairing,
+} from './support/customizationBrowserEnrollment';
 import {
   assertStillSignedIn,
   seedCustomizationAccountSession,
@@ -221,6 +224,7 @@ async function signInTemporaryAccount(
   // on World Hub's external `/auth/login` form while still running real device
   // enrollment and pairing on Club Arena.
   await seedCustomizationAccountSession(page, account);
+  await prepareCustomizationPairing(page, account, approvingPage);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
   assertStillSignedIn(page, account.id);
@@ -240,6 +244,7 @@ async function signInTemporaryAccount(
   );
   expect(await signedInUser.jsonValue()).toBe(account.id);
   await signedInUser.dispose();
+  if (approvingPage) await enrollCustomizationBrowser(page, account, approvingPage);
   studioOwners.set(page, account.id);
 
   await page.evaluate(() => localStorage.setItem('club_arena_welcome_accepted', 'true'));

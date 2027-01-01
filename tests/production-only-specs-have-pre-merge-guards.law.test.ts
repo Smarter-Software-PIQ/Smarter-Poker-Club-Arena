@@ -43,7 +43,10 @@ describe('LAW: production-only specs have pre-merge guards', () => {
   it('every production-only spec is mapped or listed as not yet mapped, and nothing else is', () => {
     const mapped = Object.keys(manifest.specs);
     for (const spec of productionOnly) {
-      expect(mapped.includes(spec) || manifest.unmapped.includes(spec), `${spec} is new and unmapped`).toBe(true);
+      expect(
+        mapped.includes(spec) || manifest.unmapped.includes(spec),
+        `${spec} is new and unmapped`
+      ).toBe(true);
     }
     for (const spec of [...mapped, ...manifest.unmapped]) {
       expect(productionOnly, `${spec} is no longer production-only`).toContain(spec);
@@ -60,11 +63,15 @@ describe('LAW: production-only specs have pre-merge guards', () => {
       expect(entry.contracts.length, spec).toBeGreaterThan(0);
       for (const contract of entry.contracts) {
         expect(contract.asserts.length).toBeGreaterThan(10);
-        for (const source of contract.sources) expect(existsSync(join(ROOT, source)), source).toBe(true);
+        for (const source of contract.sources)
+          expect(existsSync(join(ROOT, source)), source).toBe(true);
         expect(contract.guards.length, contract.asserts).toBeGreaterThan(0);
         for (const guard of contract.guards) {
           expect(existsSync(join(ROOT, guard)), guard).toBe(true);
-          expect(preMergeRunner(guard, ROOT), `${guard} runs in no pull-request job`).not.toBeNull();
+          expect(
+            preMergeRunner(guard, ROOT),
+            `${guard} runs in no pull-request job`
+          ).not.toBeNull();
         }
       }
     }
@@ -72,7 +79,9 @@ describe('LAW: production-only specs have pre-merge guards', () => {
 
   it('the two specs that failed on 2026-12-17 carry the contracts that failed', () => {
     const header = manifest.specs['tests/e2e/production-customization-realtime.spec.ts'].contracts;
-    expect(header.some((c: any) => c.sources.includes('src/components/navigation/GlobalHeader.tsx'))).toBe(true);
+    expect(
+      header.some((c: any) => c.sources.includes('src/components/navigation/GlobalHeader.tsx'))
+    ).toBe(true);
     const gameplay = manifest.specs['tests/e2e/gameplay-customization-runtime.spec.ts'].contracts;
     expect(
       gameplay.some(
@@ -81,19 +90,29 @@ describe('LAW: production-only specs have pre-merge guards', () => {
           c.guards.includes('tests/live-turn/lightning-hero-cards.pw.ts')
       )
     ).toBe(true);
-    expect(gameplay.some((c: any) => c.guards.includes('tests/hero-only-showdown-celebration.law.test.ts'))).toBe(true);
+    expect(
+      gameplay.some((c: any) =>
+        c.guards.includes('tests/hero-only-showdown-celebration.law.test.ts')
+      )
+    ).toBe(true);
   });
 
   it('fires on a touched contract source and stays quiet otherwise', () => {
     const fired = touched(['src/components/navigation/GlobalHeader.tsx'], ROOT, manifest);
-    expect(fired.contracts.map((c) => c.spec)).toEqual(['tests/e2e/production-customization-realtime.spec.ts']);
+    expect(fired.contracts.map((c) => c.spec)).toEqual([
+      'tests/e2e/production-customization-realtime.spec.ts',
+    ]);
     expect(fired.contracts[0].guards.map((g) => g.runner)).toEqual(['vitest', 'vitest']);
     expect(problems(fired)).toEqual([]);
 
     const lightning = touched(['src/lightning/lightningTransitionMotion.ts'], ROOT, manifest);
     expect(lightning.contracts[0].guards.find((g) => g.path.endsWith('.pw.ts'))?.runner).toBe('ci');
 
-    const quiet = touched(['src/pages/ClubSettingsPage.tsx', 'docs/changelog/x.md'], ROOT, manifest);
+    const quiet = touched(
+      ['src/pages/ClubSettingsPage.tsx', 'docs/changelog/x.md'],
+      ROOT,
+      manifest
+    );
     expect(quiet.contracts).toEqual([]);
     expect(quiet.support).toEqual([]);
   });
@@ -106,7 +125,11 @@ describe('LAW: production-only specs have pre-merge guards', () => {
         'tests/e2e/production-customization-realtime.spec.ts': {
           contracts: [
             { asserts: 'a contract nobody pins before merge', sources: ['src/x.tsx'], guards: [] },
-            { asserts: 'a guard that is not real', sources: ['src/x.tsx'], guards: ['tests/e2e/nowhere.spec.ts'] },
+            {
+              asserts: 'a guard that is not real',
+              sources: ['src/x.tsx'],
+              guards: ['tests/e2e/nowhere.spec.ts'],
+            },
           ],
         },
       },
@@ -121,11 +144,8 @@ describe('LAW: production-only specs have pre-merge guards', () => {
     const support = specSupportModules('tests/e2e/production-customization-realtime.spec.ts', ROOT);
     expect(support).toContain('tests/e2e/support/headerPortraitSource.ts');
     const result = touched(['tests/e2e/support/headerPortraitSource.ts'], ROOT, manifest);
-    expect(result.support[0].readers).toContain('tests/unit/theHeaderPortraitSpecExpectsWhatTheHeaderRenders.test.tsx');
-  });
-
-  it('the pre-push hook runs the guards of what a push touches', () => {
-    const hook = readFileSync(join(ROOT, '.husky', 'pre-push'), 'utf8');
-    expect(hook).toMatch(/scripts\/ci\/production-spec-guards\.mjs" --run --files \$FILES/);
+    expect(result.support[0].readers).toContain(
+      'tests/unit/theHeaderPortraitSpecExpectsWhatTheHeaderRenders.test.tsx'
+    );
   });
 });

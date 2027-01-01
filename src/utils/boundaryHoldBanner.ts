@@ -54,6 +54,7 @@ export function selectBoundaryHoldBanner(input: {
   isTournament: boolean;
   isHandInProgress: boolean;
   handForHand?: boolean;
+  isFinalTable?: boolean;
   pauseOwners?: readonly string[];
   /** Suppress boundary pills while an explicit tournament break overlay is active. */
   breakActive?: boolean;
@@ -91,7 +92,9 @@ export function selectBoundaryHoldBanner(input: {
       detail: 'Mystery Bounty Chests Open When Every Table Finishes Its Hand',
     };
   }
-  if (owners.includes('hand_for_hand') || input.handForHand === true) {
+  // pauseAfterHand also parks tables outside the bubble. Neither that pause
+  // nor the tournament flag alone proves this table is waiting for another.
+  if (!input.isFinalTable && input.handForHand === true && owners.includes('hand_for_hand')) {
     return {
       kind: 'hand_for_hand',
       title: 'Hand-For-Hand Play',

@@ -6,10 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  MICRO_TASKS_FEED_CACHE_PREFIX,
-  clearUserCaches,
-} from '../src/utils/clearUserCaches';
+import { MICRO_TASKS_FEED_CACHE_PREFIX, clearUserCaches } from '../src/utils/clearUserCaches';
 import {
   peekScreenedMicroTasksFeed,
   rememberScreenedMicroTasksFeed,

@@ -1,3 +1,6 @@
+import { RewardPortrait, WornBadges } from '../components/member-rewards/WornRewards';
+import { useWornRewards } from '../components/member-rewards/wornRewardState';
+import { PublicTrophies } from '../components/member-rewards/RewardCenter';
 import { readSeparatedProfileStats } from '../services/ProfileStatsRead';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -26,6 +29,7 @@ import UserProfileEdit, { UserProfileData } from '../components/social/UserProfi
 import { AvatarGallery } from '../components/customization/AvatarGallery';
 import { DiamondService } from '../services/DiamondService';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { useVIPStatus } from '../hooks/useVIP';
 import { masterBus } from '../core/MasterBus';
 import { StreakFire } from '../components/gamification/StreakFire';
 import StreakMultiplier from '../components/gamification/StreakMultiplier';
@@ -304,7 +308,11 @@ export default function ProfilePage() {
   const toast = useToast();
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
-  useVisibilityRefresh(async () => {
+  /* What this page sells follows the server's membership answer. The profile row
+     here is a copy, also painted from session storage, so it can be behind. */
+  const membership = useVIPStatus();
+  const sellVip = membership.known && !membership.isMember;
+  const refreshAccount = useCallback(async () => {
     const requestedUserId = activeProfileUserIdRef.current;
     if (!requestedUserId) return;
     const {
@@ -314,7 +322,7 @@ export default function ProfilePage() {
       return;
     }
     const { data: p, error } = await ownProfile(requestedUserId)
-      .select('diamonds, login_streak')
+      .select('diamonds, login_streak, is_vip, vip_tier, vip_expires_at')
       .maybeSingle();
     if (activeProfileUserIdRef.current !== requestedUserId) return;
     if (error) {
@@ -324,9 +332,28 @@ export default function ProfilePage() {
     if (p) {
       setDiamonds(p.diamonds || 0);
       setDailyStreak(p.login_streak || 0);
+      const vipStatus = resolveVipStatus(p);
+      setUser((prev) =>
+        prev?.id === requestedUserId
+          ? {
+              ...prev,
+              vipStatus,
+              vipExpiresAt: vipStatus === 'vip' ? (p.vip_expires_at ?? null) : null,
+            }
+          : prev
+      );
       // stats column doesn't exist in profiles DB table — stats will be loaded separately
     }
-  });
+  }, []);
+  useVisibilityRefresh(refreshAccount);
+  useEffect(
+    () =>
+      masterBus.subscribe('ENTITLEMENTS_CHANGED', ({ payload }) => {
+        if (payload.userId === activeProfileUserIdRef.current && payload.category === 'vip')
+          void refreshAccount();
+      }),
+    [refreshAccount]
+  );
   const [activeTab, setActiveTab] = useState<ProfileTab>(() => {
     const requested = searchParams.get('tab');
     return isProfileTab(requested) ? requested : 'stats';
@@ -374,6 +401,7 @@ export default function ProfilePage() {
 
   // Real data from database
   const [user, setUser] = useState<UserProfile | null>(null);
+  const worn = useWornRewards(user?.id, user?.id);
   const [profileOwnerUserId, setProfileOwnerUserId] = useState<string | undefined>(undefined);
   const [stats, setStats] = useState<PokerStats>(DEFAULT_STATS);
   const [statsAvailable, setStatsAvailable] = useState(false);
@@ -928,7 +956,7 @@ export default function ProfilePage() {
   /* The first-month price for a non-member, from the server. No answer prints
      no price and the membership line keeps its plain wording. */
   const vipIntro = useVipIntroEligibility(
-    !isLoading && profileStateIsOwnedByActiveAccount && !!user && user.vipStatus === 'none'
+    !isLoading && profileStateIsOwnedByActiveAccount && !!user && sellVip
   );
 
   if (isLoading || !profileStateIsOwnedByActiveAccount) {
@@ -987,27 +1015,30 @@ export default function ProfilePage() {
         aria-labelledby="profile-heading"
       >
         <div className={styles.avatarContainer}>
-          <img
-            src={getAvatarWithFallback(
-              user.avatarUrl || user.arenaAvatarUrl,
-              user.id,
-              user.displayName,
-              116
-            )}
-            alt={user.displayName}
-            className={styles.avatar}
-            width={116}
-            height={116}
-            decoding="async"
-            fetchPriority="high"
-            onError={handleAvatarImageError}
-          />
+          <RewardPortrait worn={worn} size={116}>
+            <img
+              src={getAvatarWithFallback(
+                user.avatarUrl || user.arenaAvatarUrl,
+                user.id,
+                user.displayName,
+                116
+              )}
+              alt={user.displayName}
+              className={styles.avatar}
+              width={116}
+              height={116}
+              decoding="async"
+              fetchPriority="high"
+              onError={handleAvatarImageError}
+            />
+          </RewardPortrait>
           <VIPBadge status={user.vipStatus} />
         </div>
 
         <div className={styles.userInfo}>
           <h1 id="profile-heading" className={styles.displayName}>
             {user.displayName}
+            <WornBadges worn={worn} />
             {dailyStreak > 0 && <StreakFire streakCount={dailyStreak} size="sm" showLabel />}
             {dailyStreak > 0 && (
               <StreakMultiplier
@@ -1025,6 +1056,7 @@ export default function ProfilePage() {
               not a cosmetic issue in a card room. Show nothing when there is no
               number rather than something untrue. */}
           {user.playerNumber && <p className={styles.playerNumber}>Player #{user.playerNumber}</p>}
+          <PublicTrophies key={user.id} member={user.id} target={user.id} />
           {user.bio && <p className={styles.bio}>{user.bio}</p>}
           {user.player_tags && user.player_tags.length > 0 && (
             <div className={styles.tagsContainer}>
@@ -1090,7 +1122,13 @@ export default function ProfilePage() {
             <dt>Table Avatar</dt>
             <dd className={styles.telemetryAvatar}>
               {user.arenaAvatarUrl ? (
-                <img src={user.arenaAvatarUrl} alt="" width={28} height={28} loading="lazy" />
+                <img
+                  src={getAvatarWithFallback(user.arenaAvatarUrl, user.id, 'Player', 28)}
+                  alt=""
+                  width={28}
+                  height={28}
+                  loading="lazy"
+                />
               ) : (
                 <span>Not Set</span>
               )}
@@ -1204,12 +1242,9 @@ export default function ProfilePage() {
             <button
               type="button"
               className={`${styles.editButton} ${styles.vipCta}`}
-              onClick={() =>
-                navigate(user.vipStatus === 'none' ? VIP_MEMBERSHIP_PURCHASE_PATH : '/vip')
-              }
+              onClick={() => navigate(sellVip ? VIP_MEMBERSHIP_PURCHASE_PATH : '/vip')}
             >
-              {user.vipStatus === 'none' ? 'Get VIP Membership' : 'Open VIP Ledger'}{' '}
-              <span aria-hidden="true">→</span>
+              {sellVip ? 'Get VIP Membership' : 'Open VIP Ledger'} <span aria-hidden="true">→</span>
             </button>
           </div>
         </div>
@@ -1344,7 +1379,7 @@ export default function ProfilePage() {
                         value={stats.pfr}
                         label="Cash PFR"
                         sublabel="Pre-Flop Raise"
-                        accent="#d6ad52"
+                        accent="#f4f8ff"
                         size={gaugeSize}
                       />
                     </div>
@@ -1723,7 +1758,6 @@ export default function ProfilePage() {
         onClose={() => setShowAvatarGallery(false)}
         userId={user.id}
         currentAvatarUrl={user.arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
-        isVip={user.vipStatus !== 'none'}
         onAvatarChanged={(newUrl) => {
           // The gallery also emits PLAYER_APPEARANCE_CHANGED, which the
           // header store consumes; this keeps the credential in step.

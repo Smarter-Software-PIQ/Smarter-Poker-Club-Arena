@@ -468,6 +468,11 @@ export interface ExitBlockers {
   live_tournament_entries: number;
   unsettled_rake_this_period: number;
   agent_credit_outstanding: number;
+  /** Exact; the amount above is for the screen and stops at 20,000 rows. */
+  rake_recorded_this_week?: boolean;
+  last_week_not_closed?: boolean;
+  /** Only agent credit is open, which the union owner may force past. */
+  can_force?: boolean;
   clear_to_exit: boolean;
 }
 

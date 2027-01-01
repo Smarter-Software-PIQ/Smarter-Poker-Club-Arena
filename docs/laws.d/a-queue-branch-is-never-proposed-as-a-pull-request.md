@@ -1,0 +1,3 @@
+# tests/a-queue-branch-is-never-proposed-as-a-pull-request.law.test.ts
+
+2027-01-01: a merge queue builds each entry on `gh-readonly-queue/<base>/pr-<number>-<sha>` and GitHub raises `push` for it. In a rehearsal three such branches started Agent Branch Proposal (runs 53092418083, 53093618737, 53093621838) and Agent Open PR ran its steps; only a `wip:` subject stopped a pull request into main. Agent Branch Proposal now ignores `gh-readonly-queue/**` and Agent Open PR refuses a head branch that starts with `gh-readonly-queue/`. The law evaluates both filters on the three real branch names and one of main's queue, keeps ordinary branches proposed, and holds that every branch the signal ignores is refused by the opener.

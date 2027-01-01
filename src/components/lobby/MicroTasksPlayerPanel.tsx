@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   claimMicroTasksChipMilestone,
   readMicroTasksChipMilestones,
@@ -50,6 +50,23 @@ export default function MicroTasksPlayerPanel({
   const [comeStatus, setComeStatus] = useState('loading');
   const [comeError, setComeError] = useState('');
   const [comeOptOut, setComeOptOut] = useState(false);
+  // One purchase at a time: every press is a new request, so a second tap would pay twice.
+  const [buying, setBuying] = useState(false);
+  const buyingNow = useRef(false);
+  const buy = (
+    ask: () => Promise<{ ok: boolean; error: string }>,
+    done: (note: string) => void
+  ) => {
+    if (buyingNow.current) return;
+    buyingNow.current = true;
+    setBuying(true);
+    void ask()
+      .then((answer) => done(answer.ok ? '' : answer.error || 'Try Again.'))
+      .finally(() => {
+        buyingNow.current = false;
+        setBuying(false);
+      });
+  };
 
   const loadLeaders = useCallback(async () => {
     setLeaderStatus('loading');
@@ -172,7 +189,7 @@ export default function MicroTasksPlayerPanel({
 
       <section className="micro-spend" aria-label="Spend Diamonds">
         <h3 className="micro-subhead">Spend Diamonds</h3>
-        <p>Chips, Kings Club Perks And Prize Tournament Entries. Prices Come From The Server.</p>
+        <p>Chips, Kings Club Perks And Prize Tournament Entries.</p>
         {spendStatus === 'loading' && <div role="status">Reading Diamond Spending Options</div>}
         {(spendStatus === 'unavailable' || spendStatus === 'error') && (
           <Retry
@@ -194,14 +211,16 @@ export default function MicroTasksPlayerPanel({
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    void spendMicroTasksDiamonds(option.id).then((answer) => {
-                      setSpendNote(
-                        answer.ok ? 'Your Diamonds Were Spent.' : answer.error || 'Try Again.'
-                      );
-                      if (answer.ok) void loadSpend();
-                    });
-                  }}
+                  disabled={buying}
+                  onClick={() =>
+                    buy(
+                      () => spendMicroTasksDiamonds(option.id),
+                      (problem) => {
+                        setSpendNote(problem || 'Your Diamonds Were Spent.');
+                        if (!problem) void loadSpend();
+                      }
+                    )
+                  }
                 >
                   Spend {option.diamonds.toLocaleString('en-US')} Diamonds
                 </button>
@@ -213,7 +232,6 @@ export default function MicroTasksPlayerPanel({
 
       <section className="micro-chip-miles" aria-label="Diamonds To Chips Milestones">
         <h3 className="micro-subhead">Diamonds To Chips Milestones</h3>
-        <p>Levels And Chip Amounts Come From The Server. No Conversion Rate Is Assumed Here.</p>
         {mileStatus === 'loading' && <div role="status">Reading Chip Milestones</div>}
         {(mileStatus === 'unavailable' || mileStatus === 'error') && (
           <Retry
@@ -236,14 +254,16 @@ export default function MicroTasksPlayerPanel({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      void claimMicroTasksChipMilestone(level.id).then((answer) => {
-                        setMileNote(
-                          answer.ok ? 'Your Milestone Was Claimed.' : answer.error || 'Try Again.'
-                        );
-                        if (answer.ok) void loadMiles();
-                      });
-                    }}
+                    disabled={buying}
+                    onClick={() =>
+                      buy(
+                        () => claimMicroTasksChipMilestone(level.id),
+                        (problem) => {
+                          setMileNote(problem || 'Your Milestone Was Claimed.');
+                          if (!problem) void loadMiles();
+                        }
+                      )
+                    }
                   >
                     Claim
                   </button>

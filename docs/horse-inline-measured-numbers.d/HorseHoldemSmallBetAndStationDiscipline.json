@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseHoldemSmallBetAndStationDiscipline.ts",
+  "rules": {
+    "HOLDEM_SMALL_BET_RAISE_PRIOR": "baseline shrinkage anchor (0.12) handed to decisionOpponentKnowledge for holdem.cash.raiseVsSmallBet small-bet trap detection (inactive at tier === 'prior')",
+    "HOLDEM_CHECK_RAISE_FALLBACK_PRIOR": "fallback check-raise shrinkage anchor (0.08) used only when opponentKnowledgePeoplePrior returns null (inactive at tier === 'prior')",
+    "HOLDEM_CHECK_RAISE_MIN_RATE": "minimum posterior checkRaiseRate bound (0.14) required alongside >= 1.50x prior and tier !== 'prior' to trigger OOP check-raise trap protection",
+    "HOLDEM_OPEN_STATION_FOLD_TO_BET_MAX": "maximum verified shared-memory foldToBet ceiling (0.38) marking a sticky NLH cash calling station against postflop pure-air opening bluffs",
+    "HOLDEM_OPEN_STATION_FOLD_TO_BIG_BET_MAX": "maximum verified shared-memory foldToBigBet ceiling (0.36) marking a sticky big-bet caller against >= 65% pot pure-air opening bluffs",
+    "HOLDEM_BLUFF_RAISE_STATION_FOLD_MAX": "maximum verified shared-memory foldToBet ceiling (0.42) marking a sticky bettor against low-equity postflop bluff-raises",
+    "HOLDEM_BLUFF_RAISE_STATION_BIG_FOLD_MAX": "maximum verified shared-memory foldToBigBet ceiling (0.40) marking a sticky bettor against low-equity postflop big bluff-raises",
+    "HOLDEM_CASH_DEFAULT_FOLD_PRIOR": "fallback 2-card NLH cash foldToBet prior bound (0.44) used only if peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_VPIP_PRIOR": "fallback 2-card NLH cash vpip prior bound (0.40) used only if peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_PFR_PRIOR": "fallback 2-card NLH cash preflop-raise prior bound (0.16) used only if peopleAverageOf returns null"
+  }
+}

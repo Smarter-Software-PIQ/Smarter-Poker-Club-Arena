@@ -274,6 +274,11 @@ it('keeps each closed mode limited to its owned browser journeys with cleanup', 
   expect(workflow).toContain("if: github.event.action == 'verify-lobby-ui'");
   expect(workflow).toContain("if: github.event.action == 'verify-spectator-notifications'");
   expect(workflow).toContain('tests/e2e/production-row-channel-owners.spec.ts');
+  // That spec writes to a second player, whom this workflow never made until December 28.
+  expect(workflow.split('ROW_DELIVERY_TARGET_FILE: ').length - 1).toBe(2);
+  expect(workflow).toMatch(
+    /Prepare the isolated row-delivery target[\s\S]*production-e2e-account\.mjs prepare-staff[\s\S]*Retire the isolated row-delivery target\n\s+if: always\(\)[\s\S]*production-e2e-account\.mjs cleanup/
+  );
   expect(workflow).toContain('timeout-minutes: 12');
   expect(COMPONENT_PATHS).toContain('src/hooks/useMasterBusChannel.ts');
   expect(COMPONENT_PATHS).toContain('src/core/MasterBus.ts');

@@ -8,6 +8,7 @@ import {
   PLATFORM_FREEZE_WORST_CASE_MS,
 } from '../../../scripts/ci/platform-freeze-window.mjs';
 import { assertProductionLedgerWriteAllowed } from './productionLedgerWritePolicy.mjs';
+import { createPasswordGrantFetch } from './passwordGrantSession';
 
 const ACCOUNT_PREFIX = 'ca-customization-cert-';
 const SHARED_POST_DEPLOY_PREFIX = 'ca-customization-cert-postdeploy-';
@@ -214,6 +215,25 @@ export async function requireMembershipWindow(
   await awaitMembershipWindow((path: string, signal: AbortSignal) =>
     serviceRequest(environment, path, { signal })
   );
+}
+
+export async function isWeeklyPayoutWindowBusy(
+  environment: CustomizationCertificationEnvironment
+): Promise<boolean> {
+  const path =
+    '/rest/v1/weekly_accounting_payout_pauses?select=phase&instance_id=eq.weekly-payout-rounds' +
+    '&phase=neq.released&expires_at=gt.now&limit=1';
+  const rows = await serviceRequest<Array<{ phase?: string }>>(environment, path, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (
+    !Array.isArray(rows) ||
+    rows.length > 1 ||
+    (rows.length === 1 && !['draining', 'ready', 'paying'].includes(String(rows[0]?.phase || '')))
+  ) {
+    throw new Error('Invalid weekly payout phase');
+  }
+  return rows.length === 1;
 }
 
 export async function readServiceRows<T>(
@@ -504,6 +524,7 @@ export async function createTemporaryCustomizationAccount(
 
     const client = createClient(environment.supabaseUrl, environment.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: createPasswordGrantFetch() },
     });
     const { data: session, error: signInError } = await client.auth.signInWithPassword({
       email,
@@ -528,7 +549,10 @@ export async function createTemporaryCustomizationAccount(
       } catch (cleanupError) {
         throw new AggregateError(
           [error, cleanupError],
-          `Temporary account setup failed and cleanup was incomplete for ${userId}.`
+          withCauses(`Temporary account setup failed and cleanup was incomplete for ${userId}:`, [
+            error,
+            cleanupError,
+          ])
         );
       }
     }

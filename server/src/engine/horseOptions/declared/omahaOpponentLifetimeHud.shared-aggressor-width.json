@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaSharedAggressorWidth.ts": "shared-memory aggressor arriving-width expansion and non-nut full-house/wide-aggressor raise-downgrade call floor through decisionOpponentKnowledge (2026-12-30)"
+  }
+}

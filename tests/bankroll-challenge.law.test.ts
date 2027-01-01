@@ -301,22 +301,25 @@ describe('the 25 to 1K bankroll challenge', () => {
     const page = readFileSync(resolve(ROOT, 'src/pages/BankrollChallengePage.tsx'), 'utf8');
     expect(doc).toContain('## Hard Law: Signup Bonus');
     expect(doc).toContain(
-      'Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish. Verifying the phone earns the chips; the email is not a condition (Dan, 2026-12-08).'
+      '1. **Free 25 Chips, Through January 31, 2027.** Every new player whose account is\n   created from December 23, 2026 through January 31, 2027 (Chicago time) receives'
     );
-    expect(doc).toContain(
-      'Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the $1 first month of VIP, for new players once per account'
-    );
+    expect(doc).toContain('2. **25 More With The \\$1 First Month Of VIP.**');
+    expect(doc).toContain('It has no end date, and every player can take it once');
     expect(doc).toContain('## Hard Law: 25 To 1K Bankroll Challenge');
     expect(rules).toContain(
-      'Eligible New Players Under Any Agent Or Without An Agent Receive 25 Chips Automatically With Their ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete.'
+      'Receives 25 Free Chips Automatically, Under Any Agent Or Without An Agent, Once Their Phone Is Verified And Their Midway Union Club Membership Is Complete.'
     );
     expect(rules).toContain(
-      'Eligible New Players Must Sign Up Under KingFish, Join VIP For ${vipUsd(1)}, And Complete Their Midway Union Club Membership To Receive 25 Chips.'
+      'The ${vipUsd(1)} First Month Of VIP Adds 25 Chips Of Its Own. It Has No End Date, And Every Player Can Take It Once.'
     );
+    // Neither offer asks for KingFish, and no page types the end of the free 25 itself.
+    expect(rules + page).not.toMatch(/Sign Up Under KingFish|January 1, 2027|Jan 1, 2027/);
     expect(rules).toContain('Paid From The Midway Union Promo Wallet');
     expect(rules).toContain(
-      'If Chips Were Added To Your Account Before Your 25 Signup Chips, From Anyone, The Challenge Does Not Apply.'
+      'If You Have Never Entered, Start With Your Current Balance From 0.01 To 24.99 Chips.'
     );
+    expect(rules).toContain('At Zero, Deposit Exactly 25 Chips Once And Activate Before Playing.');
+    expect(rules).toContain('They Go Permanently To The Midway Union Promo Wallet.');
     expect(rules).toContain('Weekly Rakeback Earned From Your Own Play');
     expect(rules).toContain(
       'Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge.'
@@ -327,7 +330,7 @@ describe('the 25 to 1K bankroll challenge', () => {
     );
     expect(rules).toContain('Paid Once Per Person, Phone Number And Device.');
     expect(page).toContain(
-      'Eligible New Players Receive 25 Chips With The ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete.'
+      'New Players Who Sign Up Through ${FREE_SIGNUP_CHIPS_LAST_DAY} Receive 25 Free Chips, And The ${vipUsd(1)} First Month Of VIP Adds 25 More.'
     );
     expect(page + rules).not.toMatch(/Every(?: Player|one) Who Signs Up/i);
     expect(page).toContain('KINGFISH_SIGNUP_BONUS_RULES.map');
@@ -346,5 +349,43 @@ describe('the 25 to 1K bankroll challenge', () => {
     expect(page).toContain("supabase.rpc('fn_bankroll_challenge_board')");
     const nav = readFileSync(resolve(ROOT, 'src/config/clubArenaNavigation.ts'), 'utf8');
     expect(nav).toContain("path: '/bankroll-challenge'");
+  });
+
+  it('hardens manual entry preview, verified-phone backfill, and proven balance', () => {
+    const hardeningSql = readFileSync(
+      resolve(
+        ROOT,
+        'supabase/migrations/20261230022000_bankroll_challenge_activation_hardening.sql'
+      ),
+      'utf8'
+    );
+    const page = readFileSync(resolve(ROOT, 'src/pages/BankrollChallengePage.tsx'), 'utf8');
+    // Pre-Nov-16 verified-phone backfill
+    expect(hardeningSql).toContain('INSERT INTO public.ca_signup_promo_verified_phones');
+    // Preview checks identity and promo holds before returning deposit/surrender/activate
+    const previewPos = hardeningSql.indexOf("IF p_action='preview' THEN");
+    expect(previewPos).toBeGreaterThan(0);
+    expect(hardeningSql.indexOf('ca_signup_promo_identity_claims')).toBeLessThan(previewPos);
+    expect(hardeningSql.indexOf('ca_promo_principal_custody')).toBeLessThan(previewPos);
+    expect(hardeningSql.indexOf('Chips Under A Promo Hold Cannot Be Surrendered.')).toBeLessThan(
+      previewPos
+    );
+    // Non-empty post-surrender deposit_required message
+    expect(hardeningSql).toContain(
+      'Clear Your Wallet To Zero Before Making A Single 25-Chip Deposit'
+    );
+    // Manual reactivation resets target_amount and time_limit_days
+    expect(hardeningSql).toContain('target_amount=1000,time_limit_days=45');
+    // Manual proven balance uses chain_seq lower bound + 45-day upper bound (matching signup_edges)
+    expect(hardeningSql).toContain("AND finish.created_at <= e.started_at + interval '45 days'");
+    // Auth-only RPC permissions
+    expect(hardeningSql).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_bankroll_challenge_entry(text,uuid,numeric,bigint) FROM PUBLIC,anon;'
+    );
+    expect(hardeningSql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.fn_bankroll_challenge_entry(text,uuid,numeric,bigint) TO authenticated;'
+    );
+    // Page records device sighting before entry preview
+    expect(page).toContain('reportDeviceSighting');
   });
 });

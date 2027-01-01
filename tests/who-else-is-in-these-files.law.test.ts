@@ -94,13 +94,65 @@ describe('who else is in these files', () => {
     expect(ask('--hours', '0', 'server/b.ts').said).toContain('nobody else');
   });
 
-  it('says it cannot tell instead of "nobody", and never stops a push', () => {
+  it('stops the second lane to push the same lines, until its commit names the first', () => {
+    const body = (n: number, text: string) =>
+      Array.from({ length: 30 }, (_, i) => (i === n ? text : `line ${i}`)).join('\n');
+    branch('main', { 'server/d.ts': body(-1, '') });
+    branch('agent/first/fix/d', { 'server/d.ts': body(20, 'theirs') });
+    git(mine, 'fetch', '-q', 'origin');
+    const change = (n: number) => {
+      git(mine, 'checkout', '-q', '-B', 'agent/me/fix/d', 'origin/main');
+      writeFileSync(join(mine, 'server/d.ts'), body(n, 'mine'));
+      git(mine, 'commit', '-qam', 'work');
+    };
+    change(2); // the same file, other lines: told, not stopped
+    expect(ask('--first-push').status).toBe(0);
+
+    change(20);
+    expect(ask().status).toBe(0); // a later push of a branch already up is never stopped
+    const stopped = ask('--first-push');
+    expect(stopped.status).toBe(5);
+    expect(stopped.said).toContain('Coordinated-with: agent/first/fix/d');
+
+    git(mine, 'commit', '-q', '--amend', '-m', 'work\n\nCoordinated-with: agent/first/fix/d');
+    expect(ask('--first-push').status).toBe(0);
+
+    // Main moved past the other branch's lines: that is its rebase, not our duplicate.
+    branch('main', { 'server/d.ts': body(20, 'landed') });
+    git(mine, 'fetch', '-q', 'origin');
+    change(20);
+    expect(ask('--first-push').status).toBe(0);
+  }, 30_000);
+
+  it('sees a branch whatever its name begins with, and the same edit made twice (#15357, #15362)', () => {
+    const body = (text: string) =>
+      [...Array(10).fill('const before = 1;'), text, ...Array(10).fill('const after = 2;')].join(
+        '\n'
+      );
+    branch('main', { 'server/e.ts': body('service.onLogin(userId); // at once') });
+    const edit = { 'server/e.ts': body('import(service).then((s) => s.onLogin(userId));') };
+    branch('perf/first-load', edit);
+    branch('backup/first-load', edit);
+    git(mine, 'fetch', '-q', 'origin');
+    git(mine, 'checkout', '-q', '-B', 'claude/first-load-weight', 'origin/main');
+    writeFileSync(join(mine, 'server/e.ts'), edit['server/e.ts']);
+    git(mine, 'commit', '-qam', 'work');
+    const stopped = ask('--first-push');
+    expect(stopped.status).toBe(5);
+    expect(stopped.said).toContain('Coordinated-with: perf/first-load');
+    expect(stopped.said).not.toContain('backup/');
+    // The fetch prunes: it must never take origin/main with it.
+    expect(ask('--first-push').status).toBe(5);
+    expect(git(mine, 'rev-parse', 'origin/main')).toHaveLength(41);
+  }, 30_000);
+
+  it('says it cannot tell instead of "nobody", and only exit 5 stops a push', () => {
     const nowhere = spawnSync(process.execPath, [SCRIPT, 'x'], { cwd: dir, encoding: 'utf8' });
     expect(nowhere.status).toBe(4);
     expect(nowhere.stdout).toContain('could not tell');
     const hook = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
     expect(hook).toMatch(
-      /who-else\.mjs" \\\n\s+--branch "\$\{REMOTE_REF#refs\/heads\/\}" \|\| true/
+      /who-else\.mjs" \\\n\s+--branch "\$\{REMOTE_REF#refs\/heads\/\}" .*--first-push\) \|\| \[ \$\? -ne 5 \] \|\| exit 1/
     );
   });
 });

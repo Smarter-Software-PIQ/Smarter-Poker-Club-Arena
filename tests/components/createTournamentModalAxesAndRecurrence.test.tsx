@@ -44,9 +44,13 @@ vi.mock('../../src/services/TournamentService', async (original) => {
 vi.mock('../../src/components/common/Toast', () => ({
   useToast: () => ({ success: mocks.success, error: mocks.error, warning: mocks.warning }),
 }));
+import { scheduleWriteTimeZone, scheduleZoneLabel } from '../../src/utils/scheduleTimeZone';
 import CreateTournamentModal from '../../src/components/club/CreateTournamentModal';
 import { RESTART_WEEKLY_MINUTES } from '../../src/services/TournamentService';
 import { supabase } from '../../src/lib/supabase';
+
+/** A new schedule is on its owner's own clock, whatever machine runs this. */
+const ZONE = scheduleZoneLabel(scheduleWriteTimeZone());
 
 const CLUB = 'd6000000-0000-4000-8000-000000000001';
 
@@ -119,7 +123,7 @@ describe('entry rules and prize style are independent axes', () => {
   it.each(MATRIX)(
     '$rules x $style, entry rules chosen first',
     async ({ rules, isRebuy, isReentry, style, type, bountyType }) => {
-      const { container } = mount();
+      const { baseElement: container } = mount();
       choose(entryRules(), rules);
       choose(prizeStyle(), style);
       expect(entryRules().value).toBe(rules);
@@ -136,7 +140,7 @@ describe('entry rules and prize style are independent axes', () => {
   it.each(MATRIX)(
     '$rules x $style, prize style chosen first',
     async ({ rules, isRebuy, isReentry, style, type, bountyType }) => {
-      const { container } = mount();
+      const { baseElement: container } = mount();
       choose(prizeStyle(), style);
       choose(entryRules(), rules);
       expect(prizeStyle().value).toBe(style);
@@ -164,7 +168,7 @@ describe('entry rules and prize style are independent axes', () => {
   });
 
   it('returning to Regular restores the format the entry rules own', async () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(entryRules(), 'rebuy');
     choose(prizeStyle(), 'mystery_bounty');
     choose(prizeStyle(), 'regular');
@@ -175,7 +179,7 @@ describe('entry rules and prize style are independent axes', () => {
   });
 
   it('allows the Free Buy zero entry through native browser validation', () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(entryRules(), 'free_buy');
     const input = container.querySelector<HTMLInputElement>('#tournament-buy-in')!;
     expect(input.value).toBe('0');
@@ -186,7 +190,7 @@ describe('entry rules and prize style are independent axes', () => {
   });
 
   it('never leaves a Free Buy sending a freezeout format, and refuses the unfundable bounty pair', async () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(entryRules(), 'free_buy');
     for (const name of ['Knockout Bounty', 'Progressive Knockout (PKO)', 'Mystery Bounty']) {
       expect(screen.getByRole('option', { name })).toBeDisabled();
@@ -307,7 +311,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('still refuses an immediate event before saving its accompanying recurrence at night', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'daily');
     fireEvent.change(screen.getByDisplayValue('Recurring Schedule Only'), {
       target: { value: 'now' },
@@ -325,7 +329,7 @@ describe('one recurrence control at the foot of the form', () => {
   it('keeps a daytime immediate event when saving its accompanying recurrence', async () => {
     vi.setSystemTime(new Date('2026-11-04T18:05:00Z'));
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'daily');
     fireEvent.change(screen.getByDisplayValue('Recurring Schedule Only'), {
       target: { value: 'now' },
@@ -337,7 +341,7 @@ describe('one recurrence control at the foot of the form', () => {
   });
 
   it('offers exactly Does Not Repeat, Daily, Weekly and Monthly, and is the last control', () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     expect(
       within(repeat())
         .getAllByRole('option')
@@ -353,7 +357,7 @@ describe('one recurrence control at the foot of the form', () => {
   });
 
   it('submits only a private code fingerprint after the operator saves their code', async () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.click(screen.getByText('Private Entry · Off'));
     fireEvent.click(screen.getByText('Generate Entry Code'));
     const code = (screen.getByLabelText('Private Entry Code') as HTMLInputElement).value;
@@ -367,7 +371,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('a one-off event saves no schedule', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     await submit(container);
     expect(rpc).not.toHaveBeenCalledWith(
       'fn_create_tournament_schedule_request',
@@ -377,7 +381,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('previews the real three placements and persists artwork to daily recurrence', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'daily');
     fireEvent.click(container.querySelector('.mtt-designer summary')!);
     fireEvent.click(await screen.findByRole('button', { name: 'Royal lion' }));
@@ -390,7 +394,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('Daily saves set times on every day with the daily cadence and no interval', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'daily');
     expect(screen.queryByText('Repeat Every N Minutes')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Monday' })).toBeNull();
@@ -408,7 +412,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('Monthly saves the chosen day of the month and warns about short months', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'monthly');
     const day = screen.getByLabelText('Day Of Month') as HTMLSelectElement;
     expect(day.tagName).toBe('SELECT');
@@ -420,7 +424,9 @@ describe('one recurrence control at the foot of the form', () => {
     choose(day, '12');
     expect(screen.queryByText(/Is Skipped/)).toBeNull();
     choose(day, '31');
-    expect(screen.getByText('Counted In UTC. A Month With No Day 31 Is Skipped.')).toBeVisible();
+    expect(
+      screen.getByText(`Counted In ${ZONE}. A Month With No Day 31 Is Skipped.`)
+    ).toBeVisible();
     expect(screen.queryByText('Repeat Every N Minutes')).toBeNull();
     const schedule = await savedSchedule(rpc, container);
     expect(schedule.daysOfWeek).toEqual(EVERY_DAY);
@@ -434,7 +440,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('Weekly on the event day and time is the old Repeats Weekly payload', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'weekly');
     expect(screen.getByRole('switch', { name: "Use This Event's Day And Time" })).toBeChecked();
     expect(screen.queryByText('Repeat Every N Minutes')).toBeNull();
@@ -454,7 +460,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('Weekly with chosen days keeps the interval mode, and leaving Weekly takes it away', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'weekly');
     fireEvent.click(screen.getByRole('switch', { name: "Use This Event's Day And Time" }));
     // The editor opens prefilled with this event's own day and time.
@@ -476,7 +482,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('Weekly with an interval still saves the interval', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'weekly');
     fireEvent.click(screen.getByRole('switch', { name: "Use This Event's Day And Time" }));
     const friday = screen.getByRole('button', { name: 'Friday' });
@@ -491,7 +497,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('turning recurrence off again returns the start mode to a one-off', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'daily');
     expect(screen.getByRole('option', { name: 'Recurring Schedule Only' })).toBeInTheDocument();
     choose(repeat(), 'none');
@@ -502,7 +508,7 @@ describe('one recurrence control at the foot of the form', () => {
 
   it('drops a chosen recurrence when the category becomes Heads Up', async () => {
     const rpc = spyScheduleRpc();
-    const { container } = mount();
+    const { baseElement: container } = mount();
     choose(repeat(), 'daily');
     const category = () => screen.getByLabelText('Tournament Category') as HTMLSelectElement;
     choose(category(), 'sng');
@@ -514,6 +520,27 @@ describe('one recurrence control at the foot of the form', () => {
     expect(repeat().value).toBe('none');
   });
 
+  it('offers Restart Every only where the engine restarts the game', async () => {
+    const field = () => screen.queryByLabelText('Restart Every (Minutes)');
+    const { baseElement: container } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Tournament Options' }));
+    fireEvent.change(field()!, { target: { value: '5' } });
+    choose(screen.getByLabelText('Tournament Category') as HTMLSelectElement, 'spin');
+    expect(field()).toBeNull();
+    // A value typed before the change to a Spin is not sent.
+    const config = await submit(container);
+    expect(config.type).toBe('spin');
+    expect(config.restartEveryMinutes).toBeUndefined();
+  });
+
+  it('opens Heads Up as two players, winner takes all', async () => {
+    const { baseElement: container } = mount();
+    choose(screen.getByLabelText('Tournament Category') as HTMLSelectElement, 'sng');
+    const config = await submit(container);
+    expect(config.maxPlayers).toBe(2);
+    expect(config.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
+  });
+
   it('is not offered on fixed-seat formats', () => {
     mount('spin');
     expect(screen.queryByLabelText('Repeat')).toBeNull();
@@ -521,13 +548,9 @@ describe('one recurrence control at the foot of the form', () => {
 });
 
 describe('the add-on rule says what the engine does', () => {
-  it('prints one period, 60 or 90 seconds, that opens when the rebuy period closes', () => {
+  it('prints one 60-second period that opens when the rebuy period closes', () => {
     mount('mtt_rebuy');
-    expect(
-      screen.getByText(
-        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
-      )
-    ).toBeVisible();
+    expect(screen.getByText('One 60-Second Period When The Rebuy Period Closes')).toBeVisible();
     expect(screen.getByText(/Play Pauses After The Current Hand/)).toHaveTextContent('No Rake');
     // An add-on due during the :55 break opens inside it and lasts until the
     // break ends (coincidingSynchronizedBreakEndMs), never a second break after.
@@ -540,7 +563,7 @@ describe('the add-on rule says what the engine does', () => {
 
 describe('chat stays off for multi-table tournaments', () => {
   it('sends banChat true and shows the rule locked', async () => {
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.click(screen.getByRole('button', { name: 'Show Tournament Options' }));
     expect(screen.getByText('Chat: Off')).toBeVisible();
     expect(screen.queryByRole('switch', { name: /Chat/ })).toBeNull();
@@ -554,7 +577,7 @@ describe('chat stays off for multi-table tournaments', () => {
   it.each(['sng', 'spin'] as const)(
     'a %s starts with chat on and keeps the host switch',
     async (f) => {
-      const { container } = mount(f);
+      const { baseElement: container } = mount(f);
       fireEvent.click(screen.getByRole('button', { name: 'Show Tournament Options' }));
       expect(screen.queryByText('Chat: Off')).toBeNull();
       const toggle = screen.getByRole('switch', { name: 'Ban Chat' }) as HTMLInputElement;
@@ -569,7 +592,7 @@ describe('chat stays off for multi-table tournaments', () => {
 });
 
 it('submits the main and generated satellites through one retained creation bundle', async () => {
-  const { container } = mount();
+  const { baseElement: container } = mount();
   mocks.bundle
     .mockRejectedValueOnce(new Error('Original request unconfirmed'))
     .mockResolvedValueOnce([]);
@@ -599,7 +622,7 @@ it('does not publish an old club creation after the modal changes club', async (
     })
   );
   const onSuccess = vi.fn();
-  const { container, rerender } = render(
+  const { baseElement: container, rerender } = render(
     <CreateTournamentModal clubId={CLUB} onClose={vi.fn()} onSuccess={onSuccess} />
   );
   fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
@@ -636,7 +659,9 @@ it('keeps the new submission owned across an A to B to A club round trip', async
     );
   const onSuccess = vi.fn();
   const props = { onClose: vi.fn(), onSuccess };
-  const { container, rerender } = render(<CreateTournamentModal clubId={CLUB} {...props} />);
+  const { baseElement: container, rerender } = render(
+    <CreateTournamentModal clubId={CLUB} {...props} />
+  );
   fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
     target: { value: 'Original' },
   });
@@ -659,7 +684,7 @@ it('checks an original pending request before refusing an elapsed draft date', a
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.change(screen.getByDisplayValue('Start In 1 Min'), {
       target: { value: 'scheduled' },
     });
@@ -679,7 +704,7 @@ it('checks an original pending request before refusing an elapsed draft date', a
 describe('single-flight multi-day creation', () => {
   it('submits the day plan atomically, then checks the original receipt before success', async () => {
     mocks.gate.mockReturnValue('available');
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.click(screen.getByRole('switch', { name: 'Multi-Day Tournament' }));
     choose(screen.getByLabelText('Start Time') as HTMLSelectElement, 'scheduled');
     const date = screen.getByLabelText('Tournament Start Date') as HTMLSelectElement;
@@ -715,7 +740,7 @@ describe('single-flight multi-day creation', () => {
       { id: 'original', creationStagePlan: { time_zone: 'UTC', stages: [] } },
     ]);
     mocks.verify.mockResolvedValueOnce(false);
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() => expect(mocks.error).toHaveBeenCalled());
     expect(mocks.resume).toHaveBeenCalledWith(CLUB, true);
@@ -726,7 +751,7 @@ describe('single-flight multi-day creation', () => {
 
   it('never substitutes a one-day event if the capability becomes unknown', async () => {
     mocks.gate.mockReturnValue('available');
-    const { container } = mount();
+    const { baseElement: container } = mount();
     fireEvent.click(screen.getByRole('switch', { name: 'Multi-Day Tournament' }));
     mocks.gate.mockReturnValue('unknown');
     choose(prizeStyle(), 'bounty');
@@ -746,14 +771,14 @@ it('checks an immediate union schedule submission before the preview timer, with
         name: ' SAME  EVENT ',
         days_of_week: EVERY_DAY,
         start_times_utc: ['18:00'],
-        time_zone: null,
+        time_zone: scheduleWriteTimeZone(),
       },
     ],
     count: 1,
   });
   vi.spyOn(supabase, 'from').mockReturnValue(query as never);
   const rpc = spyScheduleRpc();
-  const { container } = render(
+  const { baseElement: container } = render(
     <CreateTournamentModal clubId={CLUB} unionId={CLUB} onClose={vi.fn()} onSuccess={vi.fn()} />
   );
   fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
@@ -775,7 +800,7 @@ it('finishes a pending tournament receipt before any fresh conflict or deadline 
   const read = scheduleRead();
   vi.spyOn(supabase, 'from').mockReturnValue(read as never);
   mocks.resume.mockResolvedValueOnce([{ id: 'event' }]);
-  const { container } = mount();
+  const { baseElement: container } = mount();
   fireEvent.submit(container.querySelector('form')!);
   await waitFor(() =>
     expect(mocks.success).toHaveBeenCalledWith('The Original Tournament Request Is Complete.')

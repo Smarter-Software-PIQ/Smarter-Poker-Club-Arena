@@ -1574,7 +1574,7 @@
   .mm-credential *,
   .mm-ledger-grid * {
     scroll-behavior: auto;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }
 
@@ -1822,4 +1822,16 @@
 }
 .member-mgmt-page[data-lobby-view] .mm-sample .lobby-row:first-child {
   --lobby-icon: url('../components/lobby/console-art/cash-bolt.webp');
+}
+
+.member-mgmt-page[data-lobby-view] .mm-identity__line .player-message {
+  background: linear-gradient(#329aff, #0661dc 25%, #013582 76%, #0958bf);
+  color: white;
+  border: 1px solid #d0f5ff;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 5px #59cfff;
+  min-height: 44px;
+  padding: 0 16px;
+  font: 800 16px/1.1 var(--lobby-font);
+  cursor: pointer;
 }

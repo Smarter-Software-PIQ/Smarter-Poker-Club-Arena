@@ -133,7 +133,18 @@ export function isTransientHandContinuationSqlstate(sqlstate: string): boolean {
 /** Delay before attempts 2, 3 and 4. Each attempt keeps its own 8 s abort. */
 export const HAND_CONTINUATION_RETRY_DELAYS_MS: readonly number[] = Object.freeze([250, 750, 1500]);
 type Sleep = (ms: number) => Promise<void>;
+/**
+ * Asked after each lost answer once the ordinary attempts are spent: may this
+ * same write go on waiting for the database? True repeats the byte-identical
+ * call; false is the refusal the owner is fenced on.
+ */
+export type KeepWaiting = () => boolean;
 const sleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A write that goes on waiting keeps the last delay. */
+const retryDelayMs = (attempt: number): number =>
+  HAND_CONTINUATION_RETRY_DELAYS_MS[
+    Math.min(attempt, HAND_CONTINUATION_RETRY_DELAYS_MS.length) - 1
+  ];
 
 // Only this producer can attach a durable reason. Errors from controllers,
 // private payload encoding or event dispatch may contain arbitrary data.
@@ -156,7 +167,8 @@ export async function retainHandContinuation(
   batch: HandContinuationBatch,
   current: () => boolean,
   transport: Transport = rpc,
-  wait: Sleep = sleep
+  wait: Sleep = sleep,
+  keepWaiting: KeepWaiting = () => false
 ): Promise<void> {
   if (!current()) throw new Error('Hand Continuation Owner Changed');
   const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
@@ -181,7 +193,7 @@ export async function retainHandContinuation(
   const RPC = 'fn_f06_retain_hand_continuation';
   for (let attempt = 0; ; attempt++) {
     if (attempt > 0) {
-      await wait(HAND_CONTINUATION_RETRY_DELAYS_MS[attempt - 1]);
+      await wait(retryDelayMs(attempt));
       if (!current()) throw unproven('owner_changed');
     }
     const result = await transport('fn_f06_retain_hand_continuation', { ...args });
@@ -195,8 +207,10 @@ export async function retainHandContinuation(
         recordDbRpcRetry(RPC, 'retry');
         continue;
       }
-      // Every allowed attempt lost its answer: DatabaseWriteRetriesExhausted.
-      if (transient) recordDbRpcRetry(RPC, 'exhausted');
+      // Every ordinary attempt lost its answer: DatabaseWriteRetriesExhausted, once.
+      if (transient && attempt === HAND_CONTINUATION_RETRY_DELAYS_MS.length)
+        recordDbRpcRetry(RPC, 'exhausted');
+      if (transient && keepWaiting()) continue;
       throw unproven(`transport_error sqlstate=${sqlstate}`);
     }
     const row = result.data as Record<string, unknown> | null;
@@ -228,10 +242,13 @@ export async function retainFusedHandBeginAndSeq0(
   current: () => boolean,
   transport: Transport = rpc,
   wait: Sleep = sleep,
-  seq1Batch?: HandContinuationBatch
+  seq1Batch?: HandContinuationBatch,
+  preEncodedSeq0?: Readonly<{ payload: string; sha256: string }>,
+  keepWaiting: KeepWaiting = () => false
 ): Promise<void> {
   if (!current()) throw new Error('Hand Continuation Owner Changed');
-  const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
+  const encoded =
+    preEncodedSeq0 ?? encodePrivateHandContinuation({ version: 1, original, seats, batch });
   const encodedSeq1 = seq1Batch
     ? encodePrivateHandContinuation({ version: 1, original, seats, batch: seq1Batch })
     : undefined;
@@ -245,7 +262,7 @@ export async function retainFusedHandBeginAndSeq0(
   const RPC = 'fn_f06_retain_hand_continuation';
   for (let attempt = 0; ; attempt++) {
     if (attempt > 0) {
-      await wait(HAND_CONTINUATION_RETRY_DELAYS_MS[attempt - 1]);
+      await wait(retryDelayMs(attempt));
       if (!current()) throw unproven('owner_changed');
     }
     const outcome = await permit.executeFusedBeginAndSeq0(
@@ -268,7 +285,8 @@ export async function retainFusedHandBeginAndSeq0(
         batch,
         current,
         transport,
-        wait
+        wait,
+        keepWaiting
       );
       if (seq1Batch) {
         await retainHandContinuation(
@@ -278,7 +296,8 @@ export async function retainFusedHandBeginAndSeq0(
           seq1Batch,
           current,
           transport,
-          wait
+          wait,
+          keepWaiting
         );
       }
       return;
@@ -299,7 +318,9 @@ export async function retainFusedHandBeginAndSeq0(
       recordDbRpcRetry(RPC, 'retry');
       continue;
     }
-    if (transient) recordDbRpcRetry(RPC, 'exhausted');
+    if (transient && attempt === HAND_CONTINUATION_RETRY_DELAYS_MS.length)
+      recordDbRpcRetry(RPC, 'exhausted');
+    if (transient && keepWaiting()) continue;
     throw unproven(`transport_error sqlstate=${sqlstate}`);
   }
 }

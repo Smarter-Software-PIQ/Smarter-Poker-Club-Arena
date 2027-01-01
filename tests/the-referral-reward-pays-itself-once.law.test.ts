@@ -150,10 +150,13 @@ it('never pays for a friend an agent signed up, even after the agent is a player
   );
 });
 
-it('stops at the switch, the wallet, the weekly budget and the monthly limit', () => {
+it('stops at the switch, the wallet, the weekly budget and the daily hold without a monthly ceiling', () => {
   const closed = latest('smarter_private.midway_referral_closed');
-  for (const stop of ['paused', 'wallet', 'weekly_budget', 'monthly_limit'])
+  for (const stop of ['paused', 'wallet', 'weekly_budget', 'daily_limit'])
     expect(closed).toContain(`'${stop}'`);
+  expect(closed).not.toMatch(/monthly_limit|date_trunc\('month'/);
+  expect(latest('public.fn_ca_promo_referral_owner')).not.toContain('inviter_monthly_limit');
+  expect(latest('public.fn_ca_promo_referral_status')).not.toContain('monthly_limit');
   expect(closed).toContain("c.singleton IS NULL OR NOT c.enabled THEN 'paused'");
   expect(latest('public.fn_ca_promo_referral_owner')).toContain('u.owner_id = v_actor');
 });

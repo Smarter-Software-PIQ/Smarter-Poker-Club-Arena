@@ -1,6 +1,7 @@
-import type { KeyboardEvent } from 'react';
+import { useEffect, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useOwnTurnActive } from '../../hooks/useOwnTurnActive';
 import PlayerNotesPanel from './PlayerNotesPanel';
 import styles from './PlayerNotesPanel.module.css';
 
@@ -24,7 +25,27 @@ export function PlayerNotesDialog({
    */
   aboveDialogs?: boolean;
 }) {
-  const ref = useFocusTrap<HTMLDivElement>(true);
+  /* YOUR TURN COMES FIRST (2026-12-30). A note is written at the table, and
+     this dialog covered the action buttons with a backdrop that also took the
+     tap, so a player typing could be timed out of the hand. While any table
+     waits on the viewer the note steps up out of the way: no backdrop, no
+     focus trap, the buttons underneath are pressable. It never closes and the
+     draft is untouched, the Hero Hub's rule (HeroHubPanel `isHeroTurn`). */
+  const yielding = useOwnTurnActive();
+  const ref = useFocusTrap<HTMLDivElement>(true, undefined, yielding);
+  useEffect(() => {
+    if (!yielding) return;
+    /* A phone's keyboard stands exactly where the buttons are. Put it away
+       once, as the turn arrives; tapping the note brings it back. */
+    const field = document.activeElement;
+    if (
+      field instanceof HTMLElement &&
+      ref.current?.contains(field) &&
+      field.matches('textarea, input') &&
+      window.matchMedia?.('(pointer: coarse)').matches
+    )
+      field.blur();
+  }, [yielding, ref]);
   /* Above another dialog the note owns the keyboard. The hand review and the
      hand history panel keep their own document-level focus traps and Escape
      handlers, which saw focus outside themselves and pulled it back on every
@@ -39,7 +60,7 @@ export function PlayerNotesDialog({
       onClose();
       return;
     }
-    if (event.key !== 'Tab' || !ref.current) return;
+    if (event.key !== 'Tab' || yielding || !ref.current) return;
     const focusable = Array.from(
       ref.current.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -57,14 +78,21 @@ export function PlayerNotesDialog({
   };
   return createPortal(
     <div
-      className={aboveDialogs ? `${styles.overlay} ${styles.overlayAboveDialogs}` : styles.overlay}
+      className={[
+        styles.overlay,
+        aboveDialogs ? styles.overlayAboveDialogs : '',
+        yielding ? styles.overlayYield : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      data-yields-to-turn={yielding || undefined}
       onClick={onClose}
     >
       <div
         ref={ref}
         className={styles.dialog}
         role="dialog"
-        aria-modal="true"
+        aria-modal={!yielding}
         aria-label="Player Notes"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={ownKeyboard}

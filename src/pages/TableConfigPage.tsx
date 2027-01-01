@@ -106,6 +106,7 @@ import {
   type CreatedTournamentStageIntent,
 } from '../utils/createdTournamentStageIntent';
 import CashGameCreateFlow from '../components/cash/CashGameCreateFlow';
+import { freezeRefusalText } from '../hooks/useEntryFreeze';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import '../components/ops/ArenaOps.css';
 import './TableConfigPage.css';
@@ -338,7 +339,7 @@ const GAME_TYPE_LABELS: Record<string, { name: string; color: string }> = {
   plo5: { name: 'PLO5', color: '#7c3aed' },
   plo6: { name: 'PLO6', color: '#7c3aed' },
   plo8: { name: 'PLO8', color: '#7c3aed' },
-  pineapple: { name: 'CRAZY PINEAPPLE', color: '#f59e0b' },
+  pineapple: { name: 'CRAZY PINEAPPLE', color: '#86daff' },
   short_deck: { name: '6+', color: '#0d9488' },
   // Green, matching the limit cards on the create-table screen.
   flh: { name: 'FLH', color: '#059669' },
@@ -1395,6 +1396,12 @@ export default function TableConfigPage({
         createdStageIntent.current?.key === intentKey
           ? createdStageIntent.current.value.tournamentId
           : null;
+      const frozen = retainedId ? null : await freezeRefusalText(error);
+      if (!isCurrent()) return;
+      if (frozen) {
+        toast.warning(frozen);
+        return;
+      }
       toast.error(
         retainedId
           ? `Tournament ${retainedId} Was Created. Its Day Schedule Is Not Verified. ${error instanceof Error ? error.message : 'Check The Existing Tournament'}`
@@ -1601,7 +1608,7 @@ export default function TableConfigPage({
               aria-pressed={config.gameMode === 'mtt'}
               className={`mode-tab ${config.gameMode === 'mtt' ? 'active' : ''}`}
               onClick={() =>
-                // Every new MTT pays the top 15% (owner October 29).
+                // Every MTT pays the top 10% (owner December 27).
                 setConfig((prev) =>
                   prev.gameMode === 'mtt'
                     ? prev

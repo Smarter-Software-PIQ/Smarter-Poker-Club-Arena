@@ -227,6 +227,14 @@ if [ "$WT_TOTAL" -gt 0 ]; then
   scripts/agent-trees-audit.sh."
 fi
 
+# ── Is any protected commit missing from main's history? ────────────────────
+# It ran before every push until 2026-12-27. It speaks here and never sets this
+# script's verdict. It is here and not in agent-workspace.sh because every repo of
+# the estate carries that file byte for byte and only this one has the check.
+if ! LOST=$(node "$(dirname "$0")/ci/check-no-orphaned-work.mjs" 2>&1) || [ "$QUIET" != "1" ]; then
+  printf '%s\n' "$LOST" >&2
+fi
+
 # ── Verdict ─────────────────────────────────────────────────────────────────
 if [ -n "$FINDINGS" ]; then
   cat >&2 <<MSG

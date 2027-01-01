@@ -39,6 +39,13 @@ export function isRetiredClubLogo(url: string | null | undefined): boolean {
 }
 
 /**
+ * The Kings Club logo is saved as its 1254px original, 2.5 MB, and every screen that shows the club
+ * drew it, a lobby card included. This is the same picture at the largest size a screen draws it.
+ */
+const lightCopy = (url: string): string =>
+  url.replace(/\/images\/kings-club-logo\.png$/, '/images/kings-club-logo-800.webp');
+
+/**
  * The club logo to draw: the first candidate that is a non-empty string and
  * not a retired animal crest, or null when there is none. Pass candidates in
  * preference order, e.g. `resolveClubLogoUrl(club.logo_url, club.avatar_url)`.
@@ -46,7 +53,7 @@ export function isRetiredClubLogo(url: string | null | undefined): boolean {
 export function resolveClubLogoUrl(...candidates: Array<string | null | undefined>): string | null {
   for (const candidate of candidates) {
     const url = typeof candidate === 'string' ? candidate.trim() : '';
-    if (url && !isRetiredClubLogo(url)) return url;
+    if (url && !isRetiredClubLogo(url)) return lightCopy(url);
   }
   return null;
 }

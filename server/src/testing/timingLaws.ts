@@ -59,6 +59,8 @@ export const TIGHT_BOUND_MS = 1_000;
 const MEASURING_HELPER = /\bmeasure(?:RelativeCost|TailCost|Once)\s*\(/;
 /** The process or thread CPU clock, read directly. */
 const CPU_CLOCK = /\b(?:cpuUsage|threadCpuUsage)\s*\(/;
+/** The fastest of several readings, kept by hand: `Math.min(best, performance.now() - t)`. */
+const OWN_STOPWATCH = /\bMath\.min\([^()]*,\s*(?:performance|Date)\.now\(\)\s*-/;
 const UPPER_BOUND = /\.toBeLessThan(?:OrEqual)?\(/;
 
 /**
@@ -68,7 +70,8 @@ const UPPER_BOUND = /\.toBeLessThan(?:OrEqual)?\(/;
  *   helper   it calls measureRelativeCost, measureTailCost or measureOnce;
  *   bound    it holds an upper bound on real elapsed time that is relative (the bound is itself measured) or
  *            tighter than TIGHT_BOUND_MS, or whose size the file does not state as a number;
- *   cpu      it reads the CPU clock itself and holds an upper bound on something.
+ *   cpu      it reads the CPU clock itself and holds an upper bound on something;
+ *   own      it keeps the fastest of several readings by hand, whatever it then compares them with.
  *
  * A stated ceiling of a second or more only tells "returned" from "never returned" and is not a measurement.
  */
@@ -79,6 +82,7 @@ export function timingMeasurement(source: string): string | null {
   );
   if (bound) return `bound: line ${bound.line} expect(${bound.key})`;
   if (CPU_CLOCK.test(source) && UPPER_BOUND.test(source)) return 'cpu: reads the CPU clock';
+  if (OWN_STOPWATCH.test(source)) return 'own: keeps the fastest of its own readings';
   return null;
 }
 
@@ -96,7 +100,6 @@ export const NOT_MEASURED_HERE: Readonly<Record<string, string>> = Object.freeze
   'src/testing/theServerSuiteAssertsNoTightWallClockBound.law.test.ts':
     'quotes the measured forms as fixtures for the survey and drives measureRelativeCost from a scripted clock; ' +
     'it reads no real time',
-  'src/engine/HorseHoldemEliteOverhaul.test.ts': `${HANG_CEILING}12 s on a 50,000-hand benchmark`,
   'src/transport/aSilentPeerCannotHoldShutdown.law.test.ts': `${HANG_CEILING}the 3 s close grace plus 2 s`,
   'src/services/supabase/horseDealtHoleCards.test.ts': `${HANG_CEILING}500 microseconds a call over 20,000 calls is 10 s`,
 });

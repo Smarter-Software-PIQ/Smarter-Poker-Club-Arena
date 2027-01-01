@@ -1,0 +1,8 @@
+{
+  "path": "src/components/club/CreateTournamentModal.tsx",
+  "why": "A union event is titled as one, and cannot be private to one club.",
+  "standaloneGets": "The same form, plus private entry codes.",
+  "asks": {
+    "unionId": 7
+  }
+}

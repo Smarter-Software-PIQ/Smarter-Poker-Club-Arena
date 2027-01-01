@@ -1,0 +1,9 @@
+{
+  "id": "tournament-rule-labels-stay-on-one-line",
+  "rule": "tournament rule labels stay on one line",
+  "words": "YES THATS HOW IT SHOULD BE, ONE LINE, NEVER STACKED",
+  "wordsKind": "verbatim",
+  "date": "2026-12-28",
+  "dateSource": "stated in the law",
+  "law": "tests/tournament-rule-labels-stay-on-one-line.law.test.tsx"
+}

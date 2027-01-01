@@ -336,11 +336,11 @@
   font-weight: 900;
   letter-spacing: 3px;
   color: var(--sp-warn);
-  background: linear-gradient(180deg, #fff2b8 0%, #ffb020 52%, #e06500 100%);
+  background: linear-gradient(180deg, #f4fbff 0%, #86daff 52%, #087cfa 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  text-shadow: 0 0 34px rgba(255, 150, 20, 0.6);
+  text-shadow: 0 0 34px rgba(134, 218, 255, 0.6);
   animation: bpoLetterBlast calc(0.5s * var(--bpo-s)) cubic-bezier(0.18, 0.9, 0.32, 1.25) both;
 }
 

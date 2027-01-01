@@ -1,0 +1,5 @@
+{
+  "_owner": "Migrations 20270101163044, 20270101163046 and 20270101163047: an owner whose club is still empty is told once, and the platform owner sees where new clubs stall.",
+  "tables": [],
+  "functions": ["fn_ca_new_club_progress"]
+}

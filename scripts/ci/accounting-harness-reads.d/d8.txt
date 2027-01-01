@@ -4,4 +4,5 @@ scripts/ci/probes/production-alert-core/notification/inputs/owner-notification-c
 scripts/dev/test-roster-join-sort-postgres.sh
 scripts/verification-harness/horse-review-raw-retention.py
 supabase/migrations/20261029153123_superseded_compaction_refuses_impossible_physical_savings_be.sql
+supabase/migrations/20261223210607_owner_push_alert_on_four_verified_referrals.sql
 tests/fixtures/digest-alert-count-preimages.sql

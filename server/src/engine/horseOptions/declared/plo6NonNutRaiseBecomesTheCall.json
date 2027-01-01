@@ -1,0 +1,55 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "plo6NonNutRaiseBecomesTheCall",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-28 PLO lane worker bettor3 for lead-28 (ruling Dec 28: the owner's rule for six cards, cash and tournaments). Default off (read === true). PLO6 high, one board, facing a wager after the flop, any number of opponents: a raise that is not in the nut class on the turn or river (nor the turn combo draw in position the PLO4/PLO5 rule allows), or that is a draw out of position on the flop or turn, becomes the call. Never a fold, a bet or another size. PLO4, PLO5, Hi-Lo, Lightning, bomb pots, All-In-Or-Fold and boards run twice are untouched.",
+    "since": "PLO6 lane",
+    "receipts": [
+      {
+        "key": "plo6_non_nut_raise_called",
+        "consumer": "HorseLogic.plo6NonNutRaiseRule (plo6NonNutRaiseBecomesTheCall)",
+        "note": "per-hand rule receipt: a PLO6 raise the owner's two raise rules refuse became the call; fires exactly on every changed decision",
+        "since": "PLO6 lane"
+      },
+      {
+        "key": "plo6_non_nut_raise_draw_seen",
+        "consumer": "HorseLogic.plo6NonNutRaiseRule (plo6NonNutRaiseBecomesTheCall)",
+        "note": "default-off: among those, the raise was a draw out of position; occurrence counter, named *_seen",
+        "since": "PLO6 lane"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["plo6_non_nut_raise_called"]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "owner_game_rule",
+    "why": "owner rulings 2026-11-15 12:52 / 12:53 (a hand that is not the nuts never raises the turn or river) and 12:30 (a draw does not raise out of position), for six cards: it only withholds a raise and returns the call, never a fold; no chips are added beyond the call"
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "PLO6 (the owner's two raise rules for six cards, cash and tournaments; default OFF)"
+  },
+  "actedReceipts": {
+    "prefixes": ["plo6_non_nut_raise_called"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorsePlo6NonNutRaiseBecomesTheCall.ts": "the default-off six-card form of the owner's two raise rules (PLO lane bettor3, 2026-12-28, plo6NonNutRaiseBecomesTheCall): a refused raise becomes the call; reads the Horse's own hand, the board and the seats"
+  },
+  "costLaw": "engine/aPlo6RaiseThatIsNotTheNutsBecomesTheCall.law.test.ts",
+  "league": [
+    {
+      "name": "plo6_non_nut_raise_becomes_the_call",
+      "variant": "plo6",
+      "seats": 6,
+      "pairs": 3000,
+      "productionStyles": true,
+      "a": {
+        "plo6NonNutRaiseBecomesTheCall": true
+      },
+      "b": {}
+    }
+  ]
+}

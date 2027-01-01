@@ -47,6 +47,18 @@ describe('a live phone table is watched after every publish', () => {
     expect(read('playwright.config.ts')).toMatch(/production-\(\?:[^)]*phone-table-layout/);
   });
 
+  it('proves avatars off signed in, here and not in the suite the next publish replaces', () => {
+    expect(read(SPEC)).toContain('await proveAvatarsOffNotes(page,');
+    expect(read('tests/e2e/gameplay-customization-runtime.spec.ts')).not.toContain(
+      'proveAvatarsOffNotes'
+    );
+    const journey = read('tests/e2e/support/avatarsOffJourney.ts');
+    // The setting is switched and the note written the way a player does it.
+    expect(journey).toContain("getByRole('switch', { name: 'Show Avatars', exact: true })");
+    expect(journey).toContain('name.tap(');
+    expect(journey).toMatch(/save\(NOTE\);\s*await open\(\);[\s\S]*toHaveValue\(NOTE\)/);
+  });
+
   it('watches the bets, says how many looks had one, and never takes part', () => {
     const spec = read(SPEC);
     expect(spec).toContain('await watchWagers(page, { forMs: 20_000 })');

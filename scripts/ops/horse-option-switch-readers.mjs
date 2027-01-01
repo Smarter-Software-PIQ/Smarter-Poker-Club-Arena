@@ -12,10 +12,14 @@
 // rollback) first run every server test that reads the snapshot against the snapshot AS IT WILL BE, and refuse with
 // the failing tests named. The step reads git and runs tests; it needs no database and no network:
 //   1. the tree of origin/main as this checkout knows it (the records PR is built from it) is laid out in a scratch
-//      folder (server/, scripts/ and the docs/ the readers name; never this checkout's working files);
+//      folder (the paths of horse-option-switch-readers-layout.json, and the heavy docs/ the readers name; never this
+//      checkout's working files). The list is one file because the server suite holds every reader to it: a reader
+//      that opens a path outside it fails on its own pull request
+//      (server/src/testing/everySnapshotReaderStaysInsideTheLayout.ts). Until 2026-12-28 nothing did, and a reader of
+//      supabase/migrations (#14035) made this step refuse every switch for four days;
 //   2. the snapshot there is rewritten with <option> = <target>;
 //   3. the readers (scripts/ci/run-docs-readers.mjs readersOf: the same selection the records PR's check uses) run
-//      together under one time budget. A TIMING LAW that fails there is measured again ALONE, one file in one
+//      in two runs at the same time, dealt by recorded time, under one time budget; both must be green. A TIMING LAW that fails there is measured again ALONE, one file in one
 //      worker (SERVER_TIMING_LAWS=alone, server/src/testing/timingLaws.ts: the repository's own rule that a cost
 //      quotient is never read beside other test files), and its second reading is the verdict. The first direct run
 //      of this step, on a machine at load 43, failed two relative-cost laws beside 28 other files and nothing else.
@@ -25,17 +29,18 @@
 // "Could not run" is never "passed" (CLAUDE.md 10.86): a missing ref, missing packages, a timeout, a report that
 // cannot be read, or zero readers found all refuse (SNAPSHOT_READERS_NOT_RUN).
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SERVER_TEST, declaredDocs, docsLiterals, readersOf } from '../ci/run-docs-readers.mjs';
@@ -45,19 +50,93 @@ import {
   formatSwitchStateSnapshot,
 } from './horse-option-switch-lib.mjs';
 
+export { SWITCH_STATE_FILE };
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** The states whose write the readers must pass first. `off` and every rollback are never held by a test. */
 export const READERS_REQUIRED_STATES = Object.freeze(['shadow', 'on_shadow', 'on']);
 
-/** One budget for the whole step. The 30 readers of 2026-12-24 took 34 s on the lane Mac; the layout about 5 s. */
-export const SNAPSHOT_READERS_BUDGET_MS = 240_000;
+/**
+ * One budget for the whole step; a run that does not finish inside it refuses. MEASURED 2026-12-28 on the lane Mac, four
+ * workers, load 22 to 25, 40 readers, nothing switched: 280 s, so the 240 s of 2026-12-24 could not hold them (30 readers
+ * took 34 s then, with every core). Four workers is what one lane may use at a time; unset, Vitest takes every core but
+ * one. The work grew: two readers younger than that budget are 339 of the 1,169 hosted seconds of all 40
+ * (aHoldemTournamentColdCallHasOneOwnerWithTheKnockoutHead 246, aPlo6DecisionReadsNoPlo45Number 93).
+ */
+export const SNAPSHOT_READERS_BUDGET_MS = 600_000;
+
+/**
+ * Hosted test time (server/src/testing/measuredTestDurations.json, plus 1.2 s a file) that ONE run of four workers works
+ * off in one second of the budget: 1,217 hosted seconds in the 280 s above, which was one run. With it the readers' share of the
+ * budget is known on every pull request without running them; past HALF of it tests/unit/horseOptionSwitchSnapshotReaders
+ * is red, long before a switch is refused for time.
+ */
+export const HOSTED_SECONDS_PER_BUDGET_SECOND = 1217 / 280;
+
+/** How long the step takes with four workers (the measurement above): what the switch tool plans a switch with. */
+export const SNAPSHOT_READERS_EXPECTED_MS = 280_000;
+
+const LAYOUT = JSON.parse(
+  readFileSync(resolve(REPO_ROOT, 'scripts/ops/horse-option-switch-readers-layout.json'), 'utf8')
+);
+
+/** What is laid out for the readers. A path of it that the tested commit does not hold refuses: never a smaller layout. */
+export const LAID_OUT = Object.freeze([...LAYOUT.laidOut]);
 
 /** docs/ folders too large to lay out unasked (33,289 and 7,584 files on 2026-12-24); a reader that names one gets it. */
-export const HEAVY_DOCS = Object.freeze(['docs/evidence', 'docs/changelog']);
+export const HEAVY_DOCS = Object.freeze([...LAYOUT.heavyDocs]);
 
 export function readersRequired(targetState, isRollback) {
   return READERS_REQUIRED_STATES.includes(targetState) && !isRollback;
+}
+
+/** What a reader without a recorded hosted time weighs when the readers are dealt: a slow one, so it starts early. */
+const UNTIMED_READER_MS = 60_000;
+/** The runner's own cost of one file, as server/src/testing/measuredShards.ts counts it. */
+const PER_FILE_MS = 1_200;
+
+/**
+ * Pure. The readers dealt over two runs of about equal recorded time (the longest first, each to the lighter run): every
+ * reader is in exactly one. Lead's ruling of 2026-12-28 for a step that passes half of its budget: two runs at the same
+ * time, both of which must be green; never a lighter form of a law, never a reader left out.
+ */
+export function twoRuns(files, hostedMs = {}) {
+  const weight = (f) => (hostedMs[f.slice('server/'.length)] ?? UNTIMED_READER_MS) + PER_FILE_MS;
+  const runs = [
+    { files: [], ms: 0 },
+    { files: [], ms: 0 },
+  ];
+  for (const f of [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1))) {
+    const run = runs[0].ms <= runs[1].ms ? runs[0] : runs[1];
+    run.files.push(f);
+    run.ms += weight(f);
+  }
+  return runs.filter((run) => run.files.length > 0);
+}
+
+/**
+ * Pure. Null when the files that ran are exactly the selected ones, each once; else what is wrong, by name. Names and
+ * not numbers: one reader left out and another run twice is the same number (gate3 on #14870).
+ */
+export function notEachOnce(selected, ran) {
+  const missed = selected.filter((f) => !ran.includes(f));
+  const twice = [...new Set(ran.filter((f, i) => ran.indexOf(f) !== i))];
+  const unasked = ran.filter((f) => !selected.includes(f));
+  if (missed.length + twice.length + unasked.length === 0) return null;
+  const say = (what, list) => (list.length > 0 ? `; ${what}: ${list.join(', ')}` : '');
+  return (
+    `${selected.length - missed.length} of the ${selected.length} selected test files ran` +
+    say('not run', missed) +
+    say('run twice', twice) +
+    say('not selected', unasked)
+  );
+}
+
+/** Workers of each run: the caller's own VITEST_MAX_FORKS, else half of the cores but one, so two runs do not crowd. */
+export function workersPerRun(env = process.env, cores = availableParallelism()) {
+  const asked = Number(env.VITEST_MAX_FORKS);
+  return Number.isInteger(asked) && asked > 0 ? asked : Math.max(1, Math.floor((cores - 1) / 2));
 }
 
 /** The snapshot text with `option` at `targetState`, every other row as committed. Throws on a text it cannot read. */
@@ -94,14 +173,29 @@ export function docsPathsFor(root, readers) {
   return include;
 }
 
-/** The failing tests of a vitest JSON report, by file. Throws when the report is not one. */
+/**
+ * The failing tests of a vitest JSON report, by file, and the tests of its green files that did not run: skipped, todo,
+ * pending, or any word but "passed". A skipped test is not a passed one (gate3 on #14870). In a red file they are left
+ * out, because a failed beforeAll skips the tests behind it and the file is refused as failed anyway. Throws when the
+ * report is not one.
+ */
 export function failuresOfReport(report, stripPrefix = '') {
   if (!report || !Array.isArray(report.testResults) || typeof report.numTotalTests !== 'number') {
     throw new Error('the test report is not a vitest JSON report');
   }
   const failed = [];
+  const skipped = [];
   for (const file of report.testResults) {
-    if (file.status === 'passed') continue;
+    if (file.status === 'passed') {
+      const name = String(file.name ?? '');
+      for (const a of file.assertionResults ?? [])
+        if (a.status !== 'passed')
+          skipped.push(
+            `${stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name}: ` +
+              `${String(a.fullName ?? a.title ?? '').trim()} (${a.status})`
+          );
+      continue;
+    }
     const tests = (file.assertionResults ?? [])
       .filter((a) => a.status === 'failed')
       .map((a) => String(a.fullName ?? a.title ?? '').trim());
@@ -117,11 +211,38 @@ export function failuresOfReport(report, stripPrefix = '') {
     total: report.numTotalTests,
     passed: report.numPassedTests ?? 0,
     failed,
+    skipped,
     ranFiles: report.testResults.length,
+    seconds: Object.fromEntries(
+      report.testResults
+        .map((r) => {
+          const name = String(r.name ?? '');
+          const file =
+            stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name;
+          return [file, Math.round((Number(r.endTime) - Number(r.startTime)) / 100) / 10 || 0];
+        })
+        .sort((a, b) => b[1] - a[1])
+    ),
     files: report.testResults.map((r) => {
       const name = String(r.name ?? '');
       return stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name;
     }),
+  };
+}
+
+/** Pure. The two runs read as one report. */
+export function mergeSummaries(summaries) {
+  const sum = (key) => summaries.reduce((n, s) => n + s[key], 0);
+  return {
+    total: sum('total'),
+    passed: sum('passed'),
+    ranFiles: sum('ranFiles'),
+    failed: summaries.flatMap((s) => s.failed),
+    skipped: summaries.flatMap((s) => s.skipped ?? []),
+    files: summaries.flatMap((s) => s.files),
+    seconds: Object.fromEntries(
+      summaries.flatMap((s) => Object.entries(s.seconds ?? {})).sort((a, b) => b[1] - a[1])
+    ),
   };
 }
 
@@ -163,6 +284,49 @@ export function evaluateSnapshotReaders(outcome, { option, targetState }) {
   };
 }
 
+/** What stops each run that is under way, for a tool that is itself being stopped. */
+const underWay = new Set();
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/** One Node process, stopped with everything it started when its time is up: { status, signal, error, stdout, stderr }. */
+function runToEnd(args, { cwd, env }, timeoutMs) {
+  return new Promise((done) => {
+    const out = { status: null, signal: null, error: undefined, stdout: '', stderr: '' };
+    // its own process group, so that the test workers it starts are stopped with it
+    const child = spawn(process.execPath, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stop = () => {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        /* it has ended */
+      }
+    };
+    const timer = setTimeout(
+      () => {
+        out.error = Object.assign(new Error('out of time'), { code: 'ETIMEDOUT' });
+        stop();
+      },
+      Math.max(1, timeoutMs)
+    );
+    process.once('exit', stop);
+    underWay.add(stop);
+    child.stdout.on('data', (d) => (out.stdout += d));
+    child.stderr.on('data', (d) => (out.stderr += d));
+    child.once('error', (e) => (out.error ??= e));
+    child.once('close', (status, signal) => {
+      clearTimeout(timer);
+      process.removeListener('exit', stop);
+      underWay.delete(stop);
+      done({ ...out, status, signal });
+    });
+  });
+}
+
 function git(cwd, args, opts = {}) {
   return execFileSync('git', args, {
     cwd,
@@ -180,7 +344,7 @@ function git(cwd, args, opts = {}) {
  *   serverModules   a server/node_modules holding vitest (default <repoRoot>/server/node_modules)
  *   scratchParent   where the scratch folder is made (default $CA_PREFLIGHT_ROOT, else the system temp folder)
  */
-export function defaultRunSnapshotReaders({
+export async function defaultRunSnapshotReaders({
   option,
   targetState,
   nowIso = new Date().toISOString(),
@@ -195,6 +359,15 @@ export function defaultRunSnapshotReaders({
   const started = Date.now();
   const left = () => budgetMs - (Date.now() - started);
   let scratch = null;
+  // the runs are process groups of their own, so Ctrl-C or a stop of the tool does not reach them: it stops them itself,
+  // removes the scratch folder, and then ends as the signal asks
+  const onSignal = (signal) => {
+    for (const stop of underWay) stop();
+    if (scratch && !keepScratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
+    process.kill(process.pid, signal);
+  };
+  for (const s of SIGNALS) process.on(s, onSignal);
   try {
     let commit;
     try {
@@ -210,35 +383,47 @@ export function defaultRunSnapshotReaders({
       };
     }
     mkdirSync(scratchParent, { recursive: true });
-    scratch = mkdtempSync(join(scratchParent, 'horse-switch-readers-'));
-    const layOut = (paths, excludes = []) => {
-      const present = paths.filter((p) => {
-        try {
-          git(repoRoot, ['cat-file', '-e', `${commit}:${p}`]);
-          return true;
-        } catch {
-          return false;
-        }
-      });
-      if (present.length === 0) return;
-      const tar = spawnSync(
-        'sh',
-        [
-          '-c',
-          'git archive "$0" -- "$@" | tar -x -C "$SCRATCH"',
-          commit,
-          ...present,
-          ...excludes.map((p) => `:(exclude)${p}`),
-        ],
-        { cwd: repoRoot, env: { ...process.env, SCRATCH: scratch }, timeout: Math.max(1, left()) }
-      );
-      if (tar.status !== 0) {
-        throw new Error(
-          `laying out ${present.slice(0, 3).join(', ')} failed: ${String(tar.stderr ?? tar.error ?? '').slice(0, 200)}`
-        );
+    // the real path: Vitest reports real paths, and the default temp folder of a Mac is a link. Unresolved, no failing
+    // file was recognised as one of the readers, so a timing law was never measured again alone
+    scratch = realpathSync(mkdtempSync(join(scratchParent, 'horse-switch-readers-')));
+    const inCommit = (p) => {
+      try {
+        git(repoRoot, ['cat-file', '-e', `${commit}:${p}`]);
+        return true;
+      } catch {
+        return false;
       }
     };
-    layOut(['server', 'scripts', 'package.json', 'tsconfig.json']);
+    const missing = LAID_OUT.filter((p) => !inCommit(p));
+    if (missing.length > 0) {
+      return {
+        ran: false,
+        commit,
+        reason: `${missing.join(', ')} is not in ${commit.slice(0, 11)}: the readers cannot be laid out as they run on main`,
+      };
+    }
+    const layOut = (paths, excludes = []) => {
+      const present = paths.filter(inCommit);
+      if (present.length === 0) return;
+      // Two processes, one after the other, and no shell: a time limit stops only the process it is set on. Until
+      // 2026-12-30 it stopped the shell of `git archive | tar`, and the two went on writing into the scratch folder
+      // while it was being removed, so the folder stayed.
+      const archive = join(scratch, 'laid-out.tar');
+      const step = (command, args) => {
+        const ended = spawnSync(command, args, { cwd: repoRoot, timeout: Math.max(1, left()) });
+        if (ended.status !== 0) {
+          throw new Error(
+            `laying out ${present.slice(0, 3).join(', ')} failed: ` +
+              String(ended.error?.message || ended.stderr || '').slice(0, 200)
+          );
+        }
+      };
+      const excluded = excludes.map((path) => `:(exclude)${path}`);
+      step('git', ['archive', `--output=${archive}`, commit, '--', ...present, ...excluded]);
+      step('tar', ['-x', '-f', archive, '-C', scratch]);
+      rmSync(archive);
+    };
+    layOut(LAID_OUT, HEAVY_DOCS);
     const listed = git(repoRoot, ['ls-tree', '-r', '--name-only', commit, '--', 'server/src'])
       .split('\n')
       .filter((f) => SERVER_TEST.test(f));
@@ -250,11 +435,10 @@ export function defaultRunSnapshotReaders({
         reason: `no server test reads ${SWITCH_STATE_FILE} at ${commit.slice(0, 11)}: the selection is broken, not empty`,
       };
     }
-    layOut(['docs'], HEAVY_DOCS);
     layOut(docsPathsFor(scratch, files));
-    return runLaidOut();
+    return await runLaidOut();
 
-    function runLaidOut() {
+    async function runLaidOut() {
       const stateFile = resolve(scratch, SWITCH_STATE_FILE);
       if (!existsSync(stateFile)) {
         return {
@@ -279,25 +463,22 @@ export function defaultRunSnapshotReaders({
       git(scratch, ['read-tree', commit]);
       symlinkSync(serverModules, resolve(scratch, 'server', 'node_modules'));
       const vitestBin = resolve(serverModules, 'vitest', 'vitest.mjs');
-      const args = files.map((f) => f.slice('server/'.length));
       // one Vitest process on the named files: its report, or the reason it gave none
-      const runOnce = (label, timingLaws, fileArgs) => {
+      const runOnce = async (label, timingLaws, fileArgs) => {
         const reportFile = resolve(scratch, `snapshot-readers-${label}.json`);
-        const run = spawnSync(
-          process.execPath,
+        const run = await runToEnd(
           [vitestBin, 'run', ...fileArgs, '--reporter=json', `--outputFile=${reportFile}`],
           {
             cwd: resolve(scratch, 'server'),
-            timeout: Math.max(1, left()),
-            killSignal: 'SIGKILL',
-            encoding: 'utf8',
-            maxBuffer: 1 << 28,
             env: {
               ...process.env,
               CI: process.env.CI ?? '1',
+              VITEST_MAX_FORKS: String(workersPerRun()),
+              VITEST_MIN_FORKS: '1',
               ...(timingLaws ? { SERVER_TIMING_LAWS: timingLaws } : {}),
             },
-          }
+          },
+          left()
         );
         if (run.error || run.signal)
           return {
@@ -308,7 +489,9 @@ export function defaultRunSnapshotReaders({
           };
         // a half of the gate that selects no file writes no report and says so: that half is empty, not failed
         if (/No test files found/.test(`${run.stdout}${run.stderr}`))
-          return { summary: { total: 0, passed: 0, failed: [], ranFiles: 0, files: [] } };
+          return {
+            summary: { total: 0, passed: 0, failed: [], skipped: [], ranFiles: 0, files: [] },
+          };
         let summary;
         try {
           summary = failuresOfReport(
@@ -328,24 +511,36 @@ export function defaultRunSnapshotReaders({
           };
         return { summary };
       };
-      const first = runOnce('together', '', args);
-      if (first.notRun)
+      const hostedMs = existsSync(resolve(scratch, 'server/src/testing/measuredTestDurations.json'))
+        ? JSON.parse(
+            readFileSync(resolve(scratch, 'server/src/testing/measuredTestDurations.json'), 'utf8')
+          ).files
+        : {};
+      const runs = await Promise.all(
+        twoRuns(files, hostedMs).map((run, i) =>
+          runOnce(
+            `run-${i + 1}`,
+            '',
+            run.files.map((f) => f.slice('server/'.length))
+          )
+        )
+      );
+      // both runs must have run: one that did not makes the step not run, whatever the other says
+      const notRun = runs.find((run) => run.notRun);
+      if (notRun)
         return {
           ran: false,
           commit,
           files,
           durationMs: Date.now() - started,
-          reason: first.notRun,
+          reason: notRun.notRun,
         };
+      const first = { summary: mergeSummaries(runs.map((run) => run.summary)) };
       // every selected file ran: a run that silently selected fewer is not a pass of the files it left out
-      if (first.summary.ranFiles !== files.length)
-        return {
-          ran: false,
-          commit,
-          files,
-          durationMs: Date.now() - started,
-          reason: `${first.summary.ranFiles} of the ${files.length} selected test files ran`,
-        };
+      const uneven = notEachOnce(files, first.summary.files);
+      if (uneven)
+        return { ran: false, commit, files, durationMs: Date.now() - started, reason: uneven };
+      let skipped = first.summary.skipped;
       let failed = first.summary.failed;
       const remeasuredAlone = [];
       // A timing law that failed beside the others is measured alone; only a tree that carries the rule can do it.
@@ -353,7 +548,7 @@ export function defaultRunSnapshotReaders({
         failed.length > 0 &&
         existsSync(resolve(scratch, 'server', 'src', 'testing', 'timingLaws.ts'))
       ) {
-        const again = runOnce(
+        const again = await runOnce(
           'timing-alone',
           'alone',
           failed.map((f) => f.file.slice('server/'.length))
@@ -369,6 +564,7 @@ export function defaultRunSnapshotReaders({
         // the alone half holds only the timing laws among the failed files; each is judged by this second reading
         const stillFailing = new Map(again.summary.failed.map((f) => [f.file, f]));
         const measured = new Set(again.summary.files);
+        skipped = [...skipped, ...again.summary.skipped];
         failed = failed.flatMap((f) => {
           if (!measured.has(f.file)) return [f];
           if (stillFailing.has(f.file)) return [stillFailing.get(f.file)];
@@ -377,20 +573,32 @@ export function defaultRunSnapshotReaders({
         });
       }
       const durationMs = Date.now() - started;
+      // a failure is named first; with none, a test that did not run makes the step not run
+      if (failed.length === 0 && skipped.length > 0)
+        return {
+          ran: false,
+          commit,
+          files,
+          durationMs,
+          reason: `${skipped.length} test(s) of the readers were skipped, and a skipped test is not a passed one: ${skipped.join('; ')}`,
+        };
       const summary = {
         total: first.summary.total,
         passed: first.summary.total - failed.reduce((n, f) => n + Math.max(1, f.tests.length), 0),
         failed,
         remeasuredAlone,
+        // seconds of test time per file, slowest first: what the step's budget is spent on
+        seconds: first.summary.seconds,
       };
       return { ran: true, commit, files, durationMs, ...summary };
     }
   } catch (e) {
     return { ran: false, reason: String(e?.message ?? e).slice(0, 300) };
   } finally {
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
     if (scratch && !keepScratch) {
       try {
-        rmSync(scratch, { recursive: true, force: true });
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
       } catch {
         /* the scratch folder is under a temp root; a failed removal never changes the verdict */
       }

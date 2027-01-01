@@ -252,27 +252,31 @@ const shape = migrationTransactionShape(file, sql);
 // nothing sent; not installed -> refused for its shape exactly as before
 // (20261115001336, PR #10913, was refused here with nothing sent). Every other
 // file is still refused on the spot.
-let deferredShapeRefusal = null;
-if (!shape.ok) {
+//
+// EVERY TEXT RULE WAITS, NOT ONLY THE SHAPE (2026-12-28). 20261227183614 sets a
+// 30 s statement timeout and had been installed for ten hours when its recording
+// merged; the install budget refused it here and paged that it was not installed.
+let deferredRefusal = null;
+function refuseText(reason) {
   // Judge the bytes this run read (relative to its working directory), against
   // the manifest beside them, as the applier itself does.
-  if (classifyMigration(path, { repo: process.cwd() }).manifestMatched === true)
-    deferredShapeRefusal = shape.reason;
-  else refused(shape.reason);
+  if (classifyMigration(path, { repo: process.cwd() }).manifestMatched !== true) refused(reason);
+  deferredRefusal ??= reason;
 }
+if (!shape.ok) refuseText(shape.reason);
 // A migration that cannot finish inside the install budget is refused before
 // anything is sent (migration-cost-shape.mjs, shared with the merge check
 // tests/unit/aMigrationFitsTheInstallBudget.test.ts).
 if (isCostChecked(file)) {
   const risks = migrationCostRisks(file, sql);
-  if (risks.length) refused(risks.join('\n'));
+  if (risks.length) refuseText(risks.join('\n'));
 }
 // A migration that would force the applier's own deferred claim check is
 // refused before anything is sent (migration-installer-claim-shape.mjs, shared
 // with tests/a-migration-cannot-force-the-installers-claim-check.law.test.ts).
 if (isClaimChecked(file)) {
   const forced = installerClaimRisks(file, sql);
-  if (forced.length) refused(forced.join('\n'));
+  if (forced.length) refuseText(forced.join('\n'));
 }
 const preamble = shape.ok ? shape.indexes : [];
 let serialJournalIndex;
@@ -484,10 +488,10 @@ try {
   unknown(`could not read schema_migrations: ${e.message}`);
 }
 
-// A recording production does not hold is refused for its shape, as any file.
-if (deferredShapeRefusal && already.length === 0) {
+// A recording production does not hold is refused for its text, as any file.
+if (deferredRefusal && already.length === 0) {
   await client.end().catch(() => {});
-  refused(deferredShapeRefusal);
+  refused(deferredRefusal);
 }
 
 if (batches) {

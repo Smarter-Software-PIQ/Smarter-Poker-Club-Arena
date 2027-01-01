@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270101040442: a member's location trail and the club's drop-off report, read-only over ca_presence_location_history.",
+  "tables": [],
+  "functions": ["ca_member_location_trail", "ca_club_dropoff_report"]
+}

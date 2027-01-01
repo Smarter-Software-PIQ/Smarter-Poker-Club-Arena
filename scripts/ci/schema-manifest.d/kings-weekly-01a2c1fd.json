@@ -1,0 +1,17 @@
+{
+  "_owner": "codex/kings-weekly-01a2c1fd, migration 20261229134710",
+  "functions": [
+    "fn_kings_weekly_rakeback",
+    "fn_kings_meeting_to_talk",
+    "smarter_private.kings_verified_milestone",
+    "smarter_private.kings_weekly_rate",
+    "smarter_private.apply_club_role",
+    "smarter_private.apply_club_assignment"
+  ],
+  "tables": [
+    "smarter_private.kings_weekly_program",
+    "smarter_private.kings_weekly_choices",
+    "smarter_private.kings_weekly_referrers",
+    "smarter_private.kings_agent_meetings"
+  ]
+}

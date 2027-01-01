@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clearSpot } from '../src/components/table/dealerButtonClearance';
-import { clearWagerPosition } from '../src/lib/protectedWagerPlacement';
+import { clearWagerPosition, insideWagerRail } from '../src/lib/protectedWagerPlacement';
 
 const read = (file: string) => readFileSync(join(__dirname, '..', file), 'utf8');
 const at = (left: number, top: number, width: number, height: number) => ({
@@ -40,6 +40,21 @@ describe('the dealer button never hides a bet', () => {
   const owner = at(100, 20, 80, 90);
   const rival = at(230, 20, 80, 90);
   const bet = at(120, 116, 70, 20);
+
+  it('keeps the final nine-seat observer bet inside the curved rail at 600 x 1277', () => {
+    const canvas = at(36, 174, 528, 950.421875);
+    const felt = at(106.21875, 258.578125, 386.484375, 763.1875);
+    const old = at(196.89772, 293.56512, 44.671875, 38);
+    const allowed = (box: ReturnType<typeof at>) => insideWagerRail(box, canvas, felt, 8, false);
+    const spot = clearSpot(old, [[]], canvas, 0.5, undefined, [], allowed);
+    const radius = felt.width / 2;
+    // Top-left is the outermost corner of this wager. Check the real
+    // distance from the curved rail independently of the placement guard.
+    const gap = (box: ReturnType<typeof at>) =>
+      radius - Math.hypot(box.left - felt.left - radius, box.top - felt.top - radius);
+    expect(gap(old)).toBeLessThan(7.5);
+    expect(gap(spot)).toBeGreaterThanOrEqual(8);
+  });
 
   it('steps off the figure, staying nearest its own player', () => {
     for (let left = 110; left <= 180; left += 5)

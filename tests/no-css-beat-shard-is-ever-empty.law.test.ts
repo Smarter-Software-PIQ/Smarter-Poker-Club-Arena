@@ -95,6 +95,6 @@ describe('no CSS Beat default-mode group outgrows a shard', () => {
     expect(FLAKY_SUMMARY).toContain(
       "if (tests.length === 0) throw new Error('the report lists no tests')"
     );
-    expect(CI_YML).toContain('--shard=${{ matrix.shard }}/11');
+    expect(CI_YML).toContain('--shard=${{ matrix.shard }}/${{ strategy.job-total }}');
   });
 });

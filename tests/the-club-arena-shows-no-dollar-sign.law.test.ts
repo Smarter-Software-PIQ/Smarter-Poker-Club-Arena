@@ -189,7 +189,7 @@ describe('the Club Arena shows no dollar sign', () => {
     expect(code).toContain("return `${VIP_USD_MARK}$${whole.toLocaleString('en-US')}`;");
   });
 
-  it('rides check-ui-text, so it runs wherever that gate runs: pre-push, CI and all-gates', () => {
+  it('rides check-ui-text, so it runs wherever that gate runs: CI and all-gates', () => {
     /* Behaviour, not text: check-ui-text over the real tree (no em dashes)
        must still fail when the dollar half it starts finds a "$100". */
     const dir = mkdtempSync(join(tmpdir(), 'ui-dollar-via-text-'));
@@ -208,9 +208,6 @@ describe('the Club Arena shows no dollar sign', () => {
     expect(`${r.stdout}${r.stderr}`).toContain('Lobby.tsx:1: $100 Chip Guarantee');
     expect(r.status).toBe(1);
 
-    expect(readFileSync(join(ROOT, '.husky/pre-push'), 'utf8')).toContain(
-      'node scripts/ci/check-ui-text.mjs'
-    );
     expect(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')).toContain(
       'node scripts/ci/check-ui-text.mjs'
     );

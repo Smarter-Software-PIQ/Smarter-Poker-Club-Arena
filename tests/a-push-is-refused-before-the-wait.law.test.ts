@@ -161,53 +161,6 @@ beforeEach(() => {
 afterEach(() => rmSync(fixture, { recursive: true, force: true }));
 
 describe('a symlinked node_modules is refused before the wait', () => {
-  it('refuses a linked server node_modules when the push changes engine code, with the remedy', () => {
-    const head = commit({ 'server/src/engine/Deal.ts': 'export const a = 1;\n' });
-    link('server');
-    const result = push();
-    expect(result.status, result.stderr).toBe(2);
-    expect(result.stderr).toContain(
-      `REFUSED: ${join(git(tree, 'rev-parse', '--show-toplevel'), 'server')}/node_modules is a symlink`
-    );
-    expect(result.stderr).toMatch(
-      /remedy: rm ".*\/server\/node_modules" && \(cd ".*\/server" && npm ci --ignore-scripts --no-audit --no-fund\)/
-    );
-    expect(hookRan()).toBe(false);
-    expect(onRemote()).toBe('');
-    expect(head).toMatch(/^[0-9a-f]{40}$/);
-  });
-
-  it('refuses a linked client node_modules when the push changes client code', () => {
-    commit({ 'src/App.tsx': 'export const a = 1;\n' });
-    link('');
-    const result = push();
-    expect(result.status, result.stderr).toBe(2);
-    expect(result.stderr).toMatch(/REFUSED: \S+\/node_modules is a symlink/);
-    expect(hookRan()).toBe(false);
-    expect(onRemote()).toBe('');
-  });
-
-  it('pushes once the link is replaced by the tree’s own packages', () => {
-    const head = commit({ 'server/src/engine/Deal.ts': 'export const a = 1;\n' });
-    link('server');
-    expect(push().status).toBe(2);
-    rmSync(join(tree, 'server/node_modules'));
-    const result = push();
-    expect(result.status, result.stderr).toBe(0);
-    expect(onRemote()).toBe(head);
-    expect(hookRan()).toBe(true);
-  });
-
-  it('only warns when the push changes nothing the hook compiles with the linked package', () => {
-    const head = commit({ 'docs/note.md': 'a note\n', 'src/App.tsx': 'export const a = 1;\n' });
-    link('server');
-    const result = push();
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stderr).toContain('WARNING');
-    expect(result.stderr).toMatch(/remedy: rm ".*\/server\/node_modules"/);
-    expect(onRemote()).toBe(head);
-  });
-
   it('judges what THIS push adds, as the hook does: engine code already on the remote does not refuse a later docs push', () => {
     commit({ 'server/src/engine/Deal.ts': 'export const a = 1;\n' });
     expect(push().status).toBe(0);
@@ -216,16 +169,6 @@ describe('a symlinked node_modules is refused before the wait', () => {
     const result = push();
     expect(result.status, result.stderr).toBe(0);
     expect(onRemote()).toBe(head);
-  });
-
-  it('holds the hook’s own two expressions, so the two cannot come apart', () => {
-    const hook = readFileSync(resolve('.husky/pre-push'), 'utf8');
-    const source = readFileSync(helper, 'utf8');
-    for (const name of ['CA_CLIENT_COMPILE_PATHS', 'CA_SERVER_COMPILE_PATHS']) {
-      const expression = new RegExp(`^${name}='([^']+)'$`, 'm').exec(source)?.[1];
-      expect(expression, name).toBeTruthy();
-      expect(hook, name).toContain(`if echo "$FILES" | grep -qE '${expression}'; then`);
-    }
   });
 });
 

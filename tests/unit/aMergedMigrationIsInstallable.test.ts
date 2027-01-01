@@ -26,6 +26,7 @@ import { classifyMigration } from '../../scripts/ci/recording-only.mjs';
 import { migrationTransactionShape } from '../../scripts/ci/migration-transaction-shape.mjs';
 import { assertOrdinaryMigrationBudget } from '../../scripts/ci/migration-session-identity.mjs';
 import { ordinaryMigrationBudgetMs } from '../../scripts/ci/migration-install-budget.mjs';
+import { undeclaredNotNullPredicates } from '../helpers/partialIndexPredicates';
 
 const ROOT = resolve(__dirname, '../..');
 const DIR = join(ROOT, 'supabase/migrations');
@@ -234,6 +235,40 @@ describe('the shared shape rule', () => {
     expect(shape.ok).toBe(true);
     if (shape.ok) expect(shape.indexes.length).toBeGreaterThan(0);
   });
+
+  it('accepts operational_source_intake in CREATE INDEX CONCURRENTLY preamble and partial-index nullable predicate guard while rejecting unapproved schemas', () => {
+    const intakeSql = [
+      '-- @nullable: deliveries.inbox_event_id',
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_operational_source_intake_deliveries_inbox_event_id',
+      '  ON operational_source_intake.deliveries (inbox_event_id)',
+      '  WHERE inbox_event_id IS NOT NULL;',
+      'BEGIN;',
+      "SET LOCAL lock_timeout = '3s';",
+      'SELECT 1;',
+      'COMMIT;',
+    ].join('\n');
+    const shape = migrationTransactionShape('intake.sql', intakeSql);
+    expect(shape.ok).toBe(true);
+    if (shape.ok) {
+      expect(shape.indexes).toHaveLength(1);
+      expect(shape.indexes[0]?.schema).toBe('operational_source_intake');
+      expect(shape.indexes[0]?.table).toBe('deliveries');
+    }
+    expect(undeclaredNotNullPredicates(intakeSql)).toEqual([]);
+    expect(
+      undeclaredNotNullPredicates(
+        intakeSql.replace('-- @nullable: deliveries.inbox_event_id\n', '')
+      )
+    ).toEqual([
+      'idx_operational_source_intake_deliveries_inbox_event_id: deliveries.inbox_event_id',
+    ]);
+
+    const unknownSchemaSql = intakeSql.replace(
+      'operational_source_intake.deliveries',
+      'unapproved_schema.deliveries'
+    );
+    expect(migrationTransactionShape('bad.sql', unknownSchemaSql).ok).toBe(false);
+  });
 });
 
 describe('the applier uses that rule and waits out a refusal that releases', () => {
@@ -273,9 +308,9 @@ describe('the applier uses that rule and waits out a refusal that releases', () 
     expect(queue).toBeGreaterThanOrEqual(12 * 60);
     expect(run).toContain(`still active after ${queue}s`);
     expect(job['timeout-minutes']).toBe(
-      "${{ (inputs.migration || github.event.client_payload.migration) == '20261116230906_data_reconciliation_exposes_original_bbj_contributions_and_a.sql' && 75 || 35 }}"
+      "${{ (inputs.migration || github.event.client_payload.migration) == '20261116230906_data_reconciliation_exposes_original_bbj_contributions_and_a.sql' && 75 || 50 }}"
     );
-    expect(35 * 60).toBeGreaterThanOrEqual(queue + 12 * 60 + 5 * 60);
+    expect(50 * 60).toBeGreaterThanOrEqual(queue + 12 * 60 + 5 * 60);
     expect(75 * 60).toBeGreaterThanOrEqual(queue + 12 * 60 + 42 * 60 + 5 * 60);
   });
 });

@@ -42,6 +42,7 @@ import { HudSheetFrame } from './HudSheetFrame';
 import { HudPlatePicker } from './HudPlatePicker';
 import { HudHelpLink, HUD_HELP_PATH } from './HudHelpLink';
 import { useHudKeyArt, type HudKeyArtState } from './useHudKeyArt';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import './PlayerHud.css';
 
@@ -69,6 +70,7 @@ export function HudTableKey() {
   const artState: HudKeyArtState =
     access === 'locked' ? 'vip' : hud?.streamHidden ? 'live' : hud?.switchedOn ? 'on' : 'off';
   const art = useHudKeyArt(artState);
+  const membership = useVIPStatus(access === 'locked');
 
   useEffect(() => {
     if (!platesShowing || !playerHudHintIsDue()) return;
@@ -96,6 +98,9 @@ export function HudTableKey() {
   const openPanel = active ? panel : 'closed';
 
   if (access === 'locked') {
+    // The engine also answers `locked` when it could not find out. Only the
+    // server's own "not VIP" may offer VIP.
+    if (!membership.known || membership.isVIP) return null;
     return (
       <>
         <div className="hud-dock">

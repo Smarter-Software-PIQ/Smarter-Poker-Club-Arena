@@ -73,6 +73,12 @@ export interface OmahaTournamentScope {
    * categorical rules stay cash-only (omahaCategoricalCashOnlyExcludes) even with the extension on.
    */
   readonly excludeCategorical?: boolean;
+  /**
+   * omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine is on for this decision (default OFF; absent is off):
+   * the out-of-position check rules keep holding after the flop at or below the push/fold line, where the stack
+   * behind is deep enough for the check to have a purpose (omahaOutOfPositionCheckCashOnlyExcludes).
+   */
+  readonly oopChecksHoldShort?: boolean;
 }
 
 export const OMAHA_TOURNAMENT_SCOPE_OFF: OmahaTournamentScope = Object.freeze({
@@ -110,8 +116,32 @@ export function omahaIsTournamentMode(gs: HorseGameStateV2): boolean {
   return gs.tournament != null || (gs.bigBlind ?? 0) >= 10;
 }
 
-/** The public scope of the extension, read on public information only. */
-export function omahaTournamentExtensionSpot(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
+/** The hand is on the flop, the turn or the river: the stage says so and the board holds its cards. Public. */
+export function omahaTournamentHandIsAfterTheFlop(gs: HorseGameStateV2): boolean {
+  const stage = String(gs.stage ?? '');
+  const board = Array.isArray(gs.communityCards) ? gs.communityCards.length : 0;
+  return (
+    (stage === 'flop' && board === 3) ||
+    (stage === 'turn' && board === 4) ||
+    (stage === 'river' && board === 5)
+  );
+}
+
+/**
+ * The public scope of the extension, read on public information only.
+ *
+ * `restrains` (2026-12-27, docs/horse-root-causes.d/omaha-tournament-rules-left-the-hand-at-14-big-blinds.md): true
+ * only from a rule that answers a decision FACING a wager and can only restrain or price it, never add a bet or a raise
+ * (omahaRestrainingCashOnlyExcludes). For such a rule the push/fold line is asked before the flop only: it is the
+ * preflop commitment zone's line, and asked after the flop with the stack the Horse had LEFT it switched the nuts-only
+ * raise rule, the bar on draw raises out of position, the facing-bet value rule and the paired-board fold's price
+ * exception off in the middle of a hand. Every other caller reads the line on every street, as before.
+ */
+export function omahaTournamentExtensionSpot(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2,
+  restrains = false
+): boolean {
   try {
     if (!omahaIsTournamentMode(gs)) return false;
     if (!omahaStrategyGameInScope(OMAHA_TOURNAMENT_EXTENSION_VARIANTS, gs)) return false;
@@ -135,6 +165,7 @@ export function omahaTournamentExtensionSpot(hero: SeatPlayer, gs: HorseGameStat
     if (speed === 'lightning') return false;
     const bb = Number(gs.bigBlind);
     if (!(bb > 0)) return false;
+    if (restrains === true && omahaTournamentHandIsAfterTheFlop(gs)) return true;
     const stack = Number.isFinite(hero.stack) ? Math.max(0, hero.stack) : 0;
     const bet = Number.isFinite(hero.bet) ? Math.max(0, hero.bet ?? 0) : 0;
     return (stack + bet) / bb > omahaStrategyConstant('tournamentPushFoldMaxBB', gs);
@@ -164,6 +195,84 @@ export function omahaCategoricalCashOnlyExcludes(hero: SeatPlayer, gs: HorseGame
 }
 
 /**
+ * omahaCashOnlyExcludes for a rule that only RESTRAINS or PRICES a decision (it may turn a raise into a call, a call
+ * into a fold, a fold into a call by its price, a bet into a check; it never adds a bet, a raise or an all-in): the
+ * nuts-only raise rule of the turn and river, the bar on draw raises out of position, the facing-bet value rule, the
+ * paired-board fold's price exception, the river medium-bet priced strong-hand call, and the turn/river pot-share
+ * aggressor tier read. Identical to omahaCashOnlyExcludes before the
+ * flop and above the push/fold line; after the flop it does not ask the stack left.
+ */
+export function omahaRestrainingCashOnlyExcludes(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
+  if (!omahaIsTournamentMode(gs)) return false;
+  return !(current.extension && omahaTournamentExtensionSpot(hero, gs, true));
+}
+
+/**
+ * Postflop facing-bet pricing continuity across the 14 bb preflop push/fold line (2026-12-30, HORSE-FIX-LIST Dec 27
+ * row): identical to `omahaCashOnlyExcludes` before the flop (so the <= 14 bb pot-limit preflop commitment zone is
+ * 100% untouched) and above 14 bb, while keeping postflop facing-bet pricing active mid-hand when previous-street
+ * investment leaves the Horse at <= 14 bb on the flop, turn, or river. Any chip-adding fold->call conversion still
+ * pays `omahaTournamentIcmPremium`.
+ */
+export function omahaPostflopPricingCashOnlyExcludes(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  return omahaRestrainingCashOnlyExcludes(hero, gs);
+}
+
+/** omahaCategoricalCashOnlyExcludes for a restraining rule (omahaRestrainingCashOnlyExcludes). */
+export function omahaRestrainingCategoricalCashOnlyExcludes(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  if (omahaRestrainingCashOnlyExcludes(hero, gs)) return true;
+  return current.excludeCategorical === true && omahaIsTournamentMode(gs);
+}
+
+/**
+ * THE DEPTH AN OUT-OF-POSITION CHECK NEEDS BELOW THE PUSH/FOLD LINE: the stack behind as a share of the pot, which the
+ * stack must EXCEED. Not fitted: it is the price line the engine already uses (the paired-board fold's exception: a
+ * 25% price or better is not folded by a fixed rule). A check out of position exists to keep the pot small for a hand
+ * that may have to fold later. If the opponent moves all in for S into a pot P after the check, the call is priced at
+ * S / (P + 2S); with S at half the pot or less that is 25% or better, so no fold can follow the check and the check
+ * only gives a free card. Above half the pot the price is worse than 25% and the check has its purpose.
+ */
+export const OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT = 0.5;
+
+/**
+ * omahaCategoricalCashOnlyExcludes for the OUT-OF-POSITION CHECK rules first to act (HorseOmahaOopChecks: a bet that
+ * becomes a check; never a wager added). Identical to omahaCategoricalCashOnlyExcludes unless the default-off option
+ * omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine is on. With it on the rules also hold after the flop at or
+ * below the push/fold line (the preflop commitment zone's line, which says nothing about a flop bet: the same
+ * root cause as docs/horse-root-causes.d/omaha-tournament-rules-left-the-hand-at-14-big-blinds.md), but only where
+ * the Horse's stack behind is more than OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT of the pot.
+ */
+export function omahaOutOfPositionCheckCashOnlyExcludes(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  if (!omahaCategoricalCashOnlyExcludes(hero, gs)) return false;
+  if (current.oopChecksHoldShort !== true) return true;
+  if (omahaRestrainingCategoricalCashOnlyExcludes(hero, gs)) return true;
+  if (!omahaTournamentHandIsAfterTheFlop(gs)) return true;
+  const stack = Number.isFinite(hero.stack) ? Math.max(0, hero.stack) : 0;
+  const pot = Number.isFinite(gs.pot) ? Math.max(0, gs.pot) : 0;
+  if (!(pot > 0)) return true;
+  return !(stack > OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT * pot);
+}
+
+/**
+ * True exactly where omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine is what lets an out-of-position check
+ * rule run at this node (without it the rule stands aside): the option's own receipt reads it.
+ */
+export function omahaOutOfPositionCheckHeldShort(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
+  return (
+    omahaCategoricalCashOnlyExcludes(hero, gs) && !omahaOutOfPositionCheckCashOnlyExcludes(hero, gs)
+  );
+}
+
+/**
  * The survival premium, in equity, on `chips` the Horse would add: the
  * engine's icmRisk x sqrt(min(1, chips / stack)). Zero in cash, with the
  * extension off, outside its scope, and in the validator's scope.
@@ -185,7 +294,8 @@ export function omahaTournamentIcmPremium(
  */
 export function omahaTournamentIcmRisk(hero: SeatPlayer, gs: HorseGameStateV2): number {
   if (!current.extension || !(current.icmRisk > 0)) return 0;
-  return omahaTournamentExtensionSpot(hero, gs) ? current.icmRisk : 0;
+  // the restraining scope: a fold a restraining rule turns into a call below the line pays the premium too
+  return omahaTournamentExtensionSpot(hero, gs, true) ? current.icmRisk : 0;
 }
 
 /** risk x sqrt(min(1, chips / stack)): the engine's charge on chips at risk. */

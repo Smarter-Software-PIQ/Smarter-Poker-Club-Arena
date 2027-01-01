@@ -82,9 +82,7 @@ describe('promo notices observe original financial authority', () => {
     );
   });
   it('runs native source/bridge proof and formats original funders in the real daily consumer', () => {
-    expect(read('.github/workflows/promo-play-through.yml')).toContain(
-      'python3 scripts/ci/test-promo-notices.py'
-    );
+    expect(read('.github/workflows/ci.yml')).toContain('python3 scripts/ci/test-promo-notices.py');
     expect(read('.github/scripts/estate-digest.mjs')).toContain(
       "sb('/rest/v1/rpc/fn_ca_promo_daily_digest'"
     );

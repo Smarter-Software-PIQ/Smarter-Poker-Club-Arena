@@ -1,0 +1,33 @@
+# HorseBrainDecisionRefused: SYNTHETIC TIME-SERIES FIXTURES (2026-12-28, huopen3)
+#
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+#
+#   other reasons rise all along: SILENT (HorseDecisionFallbacks owns them).
+#   result_refused 0 for an hour, then ONE refusal: FIRES at once, and stops
+#                  when the refusal is more than an hour old.
+
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'poker_horse_decision_fallbacks_total{reason="expired"}'
+        values: '0+1x180'
+      - series: 'poker_horse_decision_fallbacks_total{reason="result_refused"}'
+        values: '0x60 1x120'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HorseBrainDecisionRefused", alertstate="firing"}) or vector(0)
+        eval_time: 59m
+        exp_samples:
+          - value: 0
+      - expr: count(ALERTS{alertname="HorseBrainDecisionRefused", alertstate="firing"}) or vector(0)
+        eval_time: 63m
+        exp_samples:
+          - value: 1
+      - expr: count(ALERTS{alertname="HorseBrainDecisionRefused", alertstate="firing"}) or vector(0)
+        eval_time: 125m
+        exp_samples:
+          - value: 0

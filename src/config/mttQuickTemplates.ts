@@ -340,7 +340,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 25,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'slow',
       levelCount: 28,
@@ -366,7 +366,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 10,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'turbo',
       levelCount: 24,
@@ -392,7 +392,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 10,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'hyper_turbo',
       levelCount: 21,
@@ -418,7 +418,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 100,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'slow',
       levelCount: 30,
@@ -444,7 +444,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 25,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'standard',
       levelCount: 26,
@@ -470,7 +470,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 50,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'standard',
       levelCount: 26,
@@ -496,7 +496,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: true,
     synchronizedBreaks: true,
     defaultBuyIn: 50,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'slow',
       levelCount: 28,
@@ -522,7 +522,7 @@ export const MTT_QUICK_TEMPLATES: readonly MttQuickTemplate[] = [
     useBba: false,
     synchronizedBreaks: true,
     defaultBuyIn: 25,
-    payoutPercent: 15,
+    payoutPercent: 10,
     levels: buildTemplateLadder({
       ramp: 'slow',
       levelCount: 28,

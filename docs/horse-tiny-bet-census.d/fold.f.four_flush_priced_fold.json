@@ -1,0 +1,7 @@
+{
+  "class": "prices-the-call",
+  "why": "the call worth nothing or more is a call; the loss side carries the tournament multiple",
+  "file": "HorseHoldemTournamentAggressionPriced.ts",
+  "fn": "priceHoldemTournamentOneCardFlushCall",
+  "quote": "action: evCall >= 0 ? 'call' : 'fold',"
+}

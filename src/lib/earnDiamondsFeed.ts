@@ -8,10 +8,11 @@
  * Only the screened feed may list a task. A cached, saved or locally started
  * row is shown or started only after the server still returns it. The last
  * screened feed may paint at once while that live read is on its way; when
- * the live answer arrives, any offer it no longer returns is dropped.
- * Embedded tasks open in the restricted frame; validated App Store and Google
- * Play listing pages are the only external destinations. Refuse exits before
- * recording a start.
+ * the live answer arrives, any offer it no longer returns is dropped. Embedded
+ * tasks open in the restricted frame. A task whose page will not show inside
+ * ours is a link the player taps to the address it was listed with, and an app
+ * is a validated App Store or Google Play listing. Every other exit is refused
+ * before a start is recorded.
  *
  * Native Club Arena sends X-Smarter-Native-App: 1 on every /api/offerwall/*
  * request. Query params never ask for the full feed. Store-safe mode hides
@@ -288,6 +289,7 @@ export type EarnOffer = {
   /** Days a reward this large waits for its check. */
   holdDays?: number;
   deviceMatch?: boolean;
+  phonePreview?: boolean;
   /** Real players have been paid for it. */
   paidBefore?: boolean;
   /** Its place in the server's easy-first order, when the server sent one. */
@@ -409,6 +411,8 @@ export type PartnerLaunchOutcome =
   | { mode: 'store'; storeUrl: string; storeName: 'Apple App Store' | 'Google Play' }
   | { mode: 'internal'; path: string }
   | { mode: 'frame'; frameUrl: string }
+  /** The partner's page will not show inside ours: the player taps a link to it. */
+  | { mode: 'tab'; tabUrl: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
   /** `ended`: ended, or closed in the player's country, so it leaves the list. */
   | { mode: 'refused'; error: string; retry?: boolean; ended?: boolean };
@@ -665,11 +669,24 @@ export function allowedStoreUrl(raw: string): string | null {
   return null;
 }
 
+/** The https page of a market:// or itms-apps:// listing. Partners' Android links answer market://. */
+function storePage(raw: string): string {
+  const safe = allowedStoreUrl(raw);
+  const url = safe ? new URL(safe) : null;
+  if (url?.protocol === 'market:' && url.hostname === 'details') {
+    return `https://play.google.com/store/apps/details${url.search}`;
+  }
+  if (url?.protocol === 'itms-apps:' && url.hostname) {
+    return `https://${url.hostname}${url.pathname}${url.search}`;
+  }
+  return raw;
+}
+
 // A recognized store host alone can also serve search, account and redirect
 // pages. Only the partner launch response may supply an app listing.
 function appListing(raw: unknown): Extract<PartnerLaunchOutcome, { mode: 'store' }> | null {
   if (typeof raw !== 'string' || raw.length > 2048) return null;
-  const safe = httpsUrl(raw);
+  const safe = httpsUrl(storePage(raw));
   if (!safe) return null;
   const url = new URL(safe);
   if (
@@ -1474,7 +1491,7 @@ function normalizeCompletedOffer(input: unknown): EarnCompletedOffer | null {
     title,
     payoutDiamonds: diamonds === null ? 0 : Math.max(0, Math.floor(diamonds)),
     completedAt: text(raw.completedAt || raw.completed_at || raw.createdAt || raw.created_at),
-    status: text(raw.status) || 'credited',
+    status: text(raw.status) || (id === 'smarterpoker:player-survey' ? 'unknown' : 'credited'),
     category,
     categoryLabel: categoryLabel(rawCategory),
     image: text(raw.image || raw.imageUrl || raw.image_url),
@@ -2144,6 +2161,19 @@ const byServer = (a: EarnOffer, b: EarnOffer) =>
 /** The server weighs effort. An older one does not, and then no task is called easy. */
 export const effortIsKnown = (offers: readonly EarnOffer[]) => offers.some((offer) => offer.effort);
 
+/**
+ * Whether Easy holds a task besides our own survey that this player can do here. The
+ * list opens on Easy only then: opened on the survey alone it read as "no tasks" to a
+ * player with seventeen others (live check, 2026-12-27).
+ */
+export const easyHasTasks = (offers: readonly EarnOffer[]) =>
+  offers.some(
+    (offer) =>
+      offer.effort === 'easy' &&
+      !offer.featured &&
+      (offer.phonePreview === true || worksHere(offer))
+  );
+
 const KEY_SHOWS: Record<MicroTaskKey, (offer: EarnOffer, saved: ReadonlySet<string>) => boolean> = {
   easy: (offer) => offer.effort === 'easy' || offer.featured,
   top: () => true,
@@ -2170,7 +2200,9 @@ export function listMicroTasks(
   const wanted = offers.filter((offer) =>
     query ? matchesSearchQuery(offer, query) : KEY_SHOWS[options.key](offer, saved)
   );
-  const tasks = options.allDevices ? wanted : wanted.filter(worksHere);
+  const tasks = options.allDevices
+    ? wanted
+    : wanted.filter((offer) => offer.phonePreview || worksHere(offer));
   return {
     tasks: [...tasks].sort(options.key === 'top' && !query ? byReward : byServer),
     elsewhere: wanted.length - tasks.length,
@@ -2293,6 +2325,15 @@ export function readEarnFeedBundle(
   const closed = completedIds(source, (status) => status !== 'reversed');
   const seen = new Set<string>();
   const rawOffers: EarnOffer[] = [];
+  // These are requirements, never a second set of launchable offers.
+  const previews: EarnOffer[] = [];
+  if (!storeSafe && detectCurrentDevice() === 'web') {
+    for (const raw of asList(source.phonePreviews)) {
+      const offer = normalizeEarnOffer(raw);
+      if (!offer || offer.featured || offer.deviceMatch !== false || !needsPhone(offer)) continue;
+      previews.push({ ...offer, phonePreview: true, clickUrl: '', startUrl: '' });
+    }
+  }
   const featuredRow = source.featured ? normalizeEarnOffer(source.featured) : null;
   const dailySource =
     source.featuredDaily && typeof source.featuredDaily === 'object'
@@ -2303,6 +2344,7 @@ export function readEarnFeedBundle(
     ...(featuredRow ? [featuredRow] : []),
     ...(dailyRow ? [dailyRow] : []),
     ...asList(source.offers).map(normalizeEarnOffer),
+    ...previews,
   ];
   for (const offer of rows) {
     if (!offer || seen.has(offer.id)) continue;
@@ -2368,6 +2410,11 @@ export function readEarnFeedBundle(
     if (!normalized) continue;
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
+    if (
+      offerLookup.get(normalized.id)?.phonePreview ||
+      offerLookup.get(normalized.offerId)?.phonePreview
+    )
+      continue;
     if (inProgressHiddenInStoreSafe(normalized, storeSafe)) continue;
     if (
       !offerLookup.has(normalized.id) &&
@@ -2664,6 +2711,7 @@ export async function recordMicroTaskStart(
   token: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<{ ok: boolean; ended?: string; blocked?: string }> {
+  if (offer.phonePreview) return { ok: false, blocked: phoneLine(offer) };
   try {
     const response = await waitedFetch(fetchImpl, OFFERWALL_ACTIVITY_PATH, {
       method: 'POST',
@@ -2855,6 +2903,7 @@ export async function launchPartnerMicroTask(
     fetchImpl?: typeof fetch;
   } = {}
 ): Promise<PartnerLaunchOutcome> {
+  if (offer.phonePreview) return { mode: 'refused', error: phoneLine(offer) };
   const directPath = microTaskStartPath(offer);
   const {
     data: { session },
@@ -2925,6 +2974,7 @@ export async function launchPartnerMicroTask(
   if (screened.status !== 'ready' && screened.status !== 'empty') return refused('');
   if (!offerListedOnFeed(screened, offer.id)) return ended(TASK_ENDED);
   const current = screened.offers.find((row) => row.id === offer.id);
+  if (current?.phonePreview) return refused(phoneLine(current), false);
   if (
     current?.moneyTask ||
     current?.warnings?.some((w) => OFFER_WARNINGS.has(w) && w !== 'New Users Only')
@@ -2967,6 +3017,14 @@ export async function launchPartnerMicroTask(
       return (await start()) ?? listing;
     }
     if (body.mode !== 'frame') return refused('');
+    // Read before frameBlocked: a page that refuses a frame still opens in a tab. From
+    // 2026-12-26 to 12-31 this was refused, and no Offerwall.GG task opened from here.
+    if (body.openIn === 'tab') {
+      const tabUrl = httpsUrl(body.tabUrl);
+      // Only the address this task was listed with, never one the answer brings.
+      if (!tabUrl || tabUrl !== httpsUrl(targetUrl)) return unavailable();
+      return (await start()) ?? { mode: 'tab', tabUrl };
+    }
     if (body.frameBlocked === true || (body.openIn && body.openIn !== 'frame'))
       return unavailable();
     const frameUrl = httpsUrl(body.frameUrl || targetUrl);

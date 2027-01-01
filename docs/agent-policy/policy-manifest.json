@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "policyVersion": "2.9",
   "files": {
-    "OWNER-POLICY.md": "785331f6f437d66efd8654ba05dcd3ee7356c31dca88133dabd73d4fa3aa953f",
+    "OWNER-POLICY.md": "60e8e355c3fe051ec82f9f3c8c3e411b997f589fa20c5a51c98279ffd5cf84d0",
     "OPERATING-LAW.md": "a8bc3c04dce3354ebdd51a89c0b7d715af3344edcc794d33f6b3ad64506961d5",
     "HARDENING.md": "d5fc451ce5caf6d6b5e64597a13883e1246581678fe53c962339d0a66136993e",
     "REFERENCE-INDEX.md": "c418ca81f8af9ee867605c9ae9966f9a86fcad072e6a4fd79eeba9ee7bc7e4f0",

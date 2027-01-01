@@ -14,7 +14,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TournamentWinnerOverlay from '../../src/components/table/TournamentWinnerOverlay';
-import { formatTableChips } from '../../src/utils/format';
+import { formatPrizeAtUnit } from '../../src/utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../server/src/tournament/tournamentUnit';
 
 let frames: Map<number, FrameRequestCallback>;
@@ -62,21 +62,21 @@ const prizeLine = (container: HTMLElement) =>
   container.querySelector('.winnerPrize')?.textContent ?? null;
 
 describe('the winner overlay prints the prize at the event unit', () => {
-  it('a chip event prints the chip contract on every frame, exactly as before', () => {
+  it('a chip event prints two decimal places on every frame (2026-12-27)', () => {
     const { container } = render(
       <TournamentWinnerOverlay {...base} prize={50} unitCents={CHIP_UNIT_CENTS} />
     );
-    expect(prizeLine(container)).toBe('Prize: 0');
+    expect(prizeLine(container)).toBe('Prize: 0.00');
 
-    // Mid-climb the chip contract keeps its fraction, as it always did.
+    // Mid-climb the chip contract keeps two decimal places.
     tick(200);
     const midway = odometer(50, 200);
     expect(midway % 1).not.toBe(0);
-    expect(prizeLine(container)).toBe(`Prize: ${formatTableChips(midway)}`);
-    expect(prizeLine(container)).toMatch(/^Prize: \d+\.\d+$/);
+    expect(prizeLine(container)).toBe(`Prize: ${formatPrizeAtUnit(midway, CHIP_UNIT_CENTS)}`);
+    expect(prizeLine(container)).toMatch(/^Prize: \d+\.\d{2}$/);
 
     tick(1600);
-    expect(prizeLine(container)).toBe('Prize: 50');
+    expect(prizeLine(container)).toBe('Prize: 50.00');
   });
 
   it('a chip prize that carries cents still lands to the cent', () => {
@@ -141,6 +141,7 @@ describe('The Champion Announcement', () => {
       />
     );
     tick(1600);
+    expect(container.querySelector('.trophy-bounce .winner-trophy')).toBeTruthy();
     expect(container.textContent).toContain('xXVikingXx');
     expect(container.textContent).toContain('1st Place');
     expect(prizeLine(container)).toBe('Prize: 98.72');
@@ -176,6 +177,6 @@ describe('The Champion Announcement', () => {
         unitCents={CHIP_UNIT_CENTS}
       />
     );
-    expect(prizeLine(container)).toBe('Prize: 0');
+    expect(prizeLine(container)).toBe('Prize: 0.00');
   });
 });

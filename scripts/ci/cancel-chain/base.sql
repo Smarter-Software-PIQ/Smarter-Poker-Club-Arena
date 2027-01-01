@@ -32,4 +32,9 @@ INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, j
          'player', 'active', 1000, now() - interval '2 days' FROM generate_series(1, 6) i;
 INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
   VALUES ('a41434bb-8d0c-400a-8f0d-e8b3d65afed4', 'a0000000-0000-0000-0000-0000000000f0', 'owner', 'active', 1000, now() - interval '2 days');
+-- The daily playing hours are read on a clock where it is noon now. On Chicago's own clock every
+-- scenario was refused from 22:30 to 06:00 (tournament_start_outside_daily_hours, 2026-12-31).
+UPDATE smarter_private.daily_window_policy
+   SET time_zone = (SELECT 'Etc/GMT' || CASE WHEN o >= 0 THEN '-' || o ELSE '+' || -o END
+                      FROM (SELECT 12 - extract(hour FROM now() AT TIME ZONE 'UTC')::int AS o) x);
 SET session_replication_role = origin;

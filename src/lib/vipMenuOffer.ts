@@ -31,6 +31,9 @@
 import { vipUsd } from './arenaDisplay/vipUsd';
 import { hubSignInUrl } from './signIn';
 
+/** The World Hub's cross-tab VIP channel (its AvatarContext listens on it too). */
+export const VIP_SYNC_CHANNEL = 'smarter_poker_vip_sync';
+
 export const VIP_MENU_OFFER_STATES = [
   'member',
   'intro',
@@ -159,6 +162,8 @@ export function vipSignupRowVisible({
   if (!offer) return false;
   if (offer.state === 'member') return false;
   if (VIP_SIGNUP_SHOWN_TO_A_MEMBER.includes(offer.state)) return true;
+  // The server could not say, so only a profile read that said "no" may show it.
+  if (offer.state === 'unknown') return localVip === false;
   return localVip !== true;
 }
 
@@ -287,7 +292,7 @@ export function vipSignupRowCopy(
     case 'regular':
       return {
         label,
-        line: '20 Promo Chips And 500 Diamonds Every Month',
+        line: '25 Promo Chips And 500 Diamonds Every Month',
         pill: `${vipUsd(20)}/Month`,
         tone: 'chrome',
       };
@@ -310,9 +315,36 @@ export function vipSignupRowCopy(
 /** Club Arena has one row, in the menu. The lobby's middle strip is retired (owner, 2026-10-22). */
 export type VipSignupEntry = 'ca_menu';
 
+/** Shared sessionStorage key holding the active VIP funnel entry channel across World Hub and Club Arena. */
+export const VIP_ENTRY_STORAGE_KEY = 'sp-vip-entry';
+
+/** Known VIP signup and recovery funnel entry tokens (shared across World Hub and Club Arena). */
+export const VIP_SIGNUP_ENTRIES = Object.freeze([
+  'wh_menu',
+  'ca_menu',
+  'ca_lobby_week',
+  'vip_nudge_message',
+  'vip_nudge_push',
+  'vip_nudge_email',
+  'vip_nudge_48h_message',
+  'vip_nudge_48h_push',
+  'vip_nudge_48h_email',
+  'vip_checkout_recovery',
+  'club_arena_storefront',
+] as const);
+
+export type VipFunnelEntry = (typeof VIP_SIGNUP_ENTRIES)[number];
+
+/** Sanitize a stored or query-string VIP funnel entry token; returns null when missing or malformed. */
+export function readVipSignupEntry(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(trimmed) ? trimmed : null;
+}
+
 /**
  * The page a tap opens. No tap starts a checkout: the membership page shows
- * the renewal terms ($20 a month with 20 promo chips, 500 diamonds and VIP)
+ * the renewal terms ($20 a month with 25 promo chips, 500 diamonds and VIP)
  * before the player pays (Dan, 2026-12-17). `verify` opens the same plan page,
  * which asks for the email; the row never links a phone verification.
  */

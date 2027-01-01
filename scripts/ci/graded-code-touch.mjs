@@ -25,6 +25,7 @@ import {
   UNUSUAL_LINE_END,
   gradedCodeLineCount,
   gradedCodeStatus,
+  gradedItemPath,
   parseGradedCode,
   repoReader,
 } from '../ops/horse-option-graded-code-lib.mjs';
@@ -110,7 +111,7 @@ export function gradedCodeTouchReport({ docs, read, changedPaths, states }) {
     }
     const any = parseGradedCode(text);
     if (!any) continue;
-    for (const file of [...new Set(any.items.map((i) => i.split('#')[0]))]) {
+    for (const file of [...new Set(any.items.map((i) => gradedItemPath(i)))]) {
       if (changed !== null && !changed.has(file)) continue;
       let source;
       try {
@@ -138,7 +139,7 @@ export function gradedCodeTouchReport({ docs, read, changedPaths, states }) {
     const line = parseGradedCode(text);
     if (!line) continue; // no line, a malformed one, or two (named above): the law's own tests speak for those
     checked++;
-    const paths = [...new Set(line.items.map((i) => i.split('#')[0]))];
+    const paths = [...new Set(line.items.map((i) => gradedItemPath(i)))];
     const docPath = `${AUTHORITY_DIR}/${option}.md`;
     const files = changed === null ? paths : paths.filter((p) => changed.has(p));
     const docChanged = changed !== null && changed.has(docPath);

@@ -1,3 +1,4 @@
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { SEND_IS_FREE_CHIPS } from '../wallet/sendKind';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../legal/promoPlayThroughTerms';
 import { formatWalletChips } from '../../utils/format';
@@ -25,6 +26,10 @@ import { reportError } from '../../utils/errorReporter';
 import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { fetchAllRows } from '../../utils/fetchAllRows';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
 
 /** crypto.randomUUID is not in every embedded webview; fall back rather than throw. */
 function newOpId(): string {
@@ -46,7 +51,7 @@ const FB = {
   text: '#E4E6EB',
   dim: '#B0B3B8',
   border: '#3E4042',
-  gold: '#FFD700',
+  gold: '#86daff',
   success: '#31A24C',
   danger: '#FA383E',
   promo: '#9333ea',
@@ -186,7 +191,7 @@ export default function AgentPromoPanel({
       for (let start = 0; start < players.length; start += 100) {
         signal.throwIfAborted();
         const { data: profiles, error } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .in(
             'id',
@@ -197,10 +202,12 @@ export default function AgentPromoPanel({
         for (const profile of profiles || []) playerProfileMap[profile.id] = profile;
       }
       return {
-        players: players.map((player) => ({
-          ...player,
-          profiles: playerProfileMap[player.user_id] || null,
-        })),
+        players: players
+          .filter((player) => playerProfileMap[player.user_id])
+          .map((player) => ({
+            ...player,
+            profiles: playerProfileMap[player.user_id],
+          })),
         events,
       };
     },
@@ -373,6 +380,23 @@ export default function AgentPromoPanel({
 
     if (!current()) return;
     try {
+      const selectedRow = downline.find((p) => p.user_id === selectedPlayer);
+      const selectedName = selectedRow
+        ? playerDisplayName(selectedRow.profiles) || 'This Player'
+        : 'This Player';
+      const allowDuplicate = await confirmDuplicateCashierSend({
+        clubId,
+        senderId: userId,
+        senderRole: role,
+        targets: [
+          {
+            recipientId: selectedPlayer,
+            recipientName: selectedName,
+            amount: amt,
+          },
+        ],
+      });
+      if (!allowDuplicate || !current()) return;
       /**
        * THE POOL THIS PANEL DISPLAYS IS NOW THE POOL IT SPENDS (audit
        * 2026-08-27). The header above shows agents.promo_wallet_balance -
@@ -409,6 +433,13 @@ export default function AgentPromoPanel({
       } | null;
       if (!res?.success) throw new Error(res?.error || 'Distribution failed');
       opIdRef.current = null;
+      recordRecentCashierSend({
+        clubId,
+        senderId: userId,
+        recipientId: selectedPlayer,
+        amount: amt,
+        destination: 'player_wallet',
+      });
 
       showToast(`${amt.toLocaleString()} promo chips sent`);
       masterBus.emit('DATA_MUTATED', { table: 'agents', action: 'promo_distributed' });
@@ -661,6 +692,13 @@ export default function AgentPromoPanel({
                 <div data-testid="send-kind" style={{ fontSize: 12, color: FB.dim, marginTop: 6 }}>
                   {SEND_IS_FREE_CHIPS}
                 </div>
+                {selectedPlayer && (
+                  <PromoGrantImpact
+                    clubId={clubId}
+                    viewerId={userId}
+                    recipients={[{ userId: selectedPlayer, amount: Math.floor(Number(amount)) }]}
+                  />
+                )}
               </div>
               <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
                 {PRESETS.filter((p) => p <= promoBalance).map((p) => (

@@ -196,12 +196,6 @@ describe('the gate is actually wired to something', () => {
     const ci = readFileSync(resolve(__dirname, '..', '.github/workflows/ci.yml'), 'utf8');
     expect(ci).toContain('node scripts/ci/check-unqualified-writes.mjs');
   });
-
-  it('runs on pre-push, where the author still has the context', async () => {
-    const { readFileSync } = await import('fs');
-    const hook = readFileSync(resolve(__dirname, '..', '.husky/pre-push'), 'utf8');
-    expect(hook).toContain('check-unqualified-writes.mjs');
-  });
 });
 
 /**

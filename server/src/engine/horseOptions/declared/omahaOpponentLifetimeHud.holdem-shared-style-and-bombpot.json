@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemSharedAggressorWidth.ts": "Hold'em-calibrated bidirectional shared-memory aggressor width and defender fold multiplier through decisionOpponentKnowledge (2026-12-30)",
+    "src/engine/HorseBombPotDiscipline.ts": "deterministic single- and multi-board Bomb Pot postflop 100%-range split-pot equity and unsupported multiway air-stab discipline (2026-12-30)"
+  }
+}

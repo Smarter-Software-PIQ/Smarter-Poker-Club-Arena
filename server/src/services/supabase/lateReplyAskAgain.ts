@@ -45,6 +45,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { eventLoopStallClock } from './eventLoopStall.js';
 
 const tableLoop = new AsyncLocalStorage<true>();
 
@@ -243,6 +244,88 @@ export const ASK_AGAIN_SAFE_RPCS: ReadonlySet<string> = new Set([
   'fn_next_hand_number',
 ]);
 
+/**
+ * Additional verified read-only or GREATEST-monotonic merge RPCs safe for a
+ * single immediate socket-reset (`ECONNRESET` / `UND_ERR_SOCKET`) retry when a
+ * pooled HTTP/1.1 keep-alive connection was closed by an upstream edge proxy.
+ */
+const SOCKET_RESET_SAFE_RPCS: ReadonlySet<string> = new Set([
+  ...ASK_AGAIN_SAFE_RPCS,
+  'ca_member_record_can_subscribe',
+  'ca_club_roster_can_subscribe',
+  'fn_horse_own_public_history_read_v3',
+  'fn_horse_saved_profile_presence',
+  'fn_time_bank_allowance_v2',
+  'fn_opponent_hud_profiles_read',
+  'fn_opponent_hud_profiles_recent',
+  'fn_opponent_hud_store_families',
+  'fn_opponent_hud_hands_page',
+  'fn_opponent_hud_hands_page_v2',
+  'fn_opponent_hud_hands_page_v3',
+  ...(['format', 'versus', 'extra'] as const).map((kind) => `fn_player_hud_${kind}_profiles_read`),
+  'fn_player_hud_trial_hands_used',
+  'upsert_horse_mind_stats',
+  'upsert_horse_mind_pairs',
+  'upsert_horse_mind_stats_scoped',
+]);
+
+const SOCKET_RESET_CODES: ReadonlySet<string> = new Set([
+  'ECONNRESET',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'ECONNABORTED',
+]);
+
+const SOCKET_RESET_MESSAGE_RE =
+  /\b(?:ECONNRESET|EPIPE|UND_ERR_SOCKET|ECONNABORTED|socket hang up|other side closed|TLS connection was established.*closed)\b/i;
+
+/**
+ * True only when `error` (or its nested `.cause` chain) is an explicit TCP/TLS
+ * socket reset on a pooled connection — never an AbortError, TimeoutError, or
+ * generic un-caused write failure (`new Error('lost acknowledgement')`).
+ */
+export function isRetryableSocketResetError(error: unknown, callerSignal?: AbortSignal): boolean {
+  if (!error || callerSignal?.aborted) return false;
+  let cur: unknown = error;
+  for (let depth = 0; depth < 5 && cur != null && typeof cur === 'object'; depth++) {
+    const e = cur as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+    const name = typeof e.name === 'string' ? e.name : '';
+    if (name === 'AbortError' || name === 'TimeoutError') return false;
+    const msg = typeof e.message === 'string' ? e.message : '';
+    if (/supabase_timeout|aborted|timed?\s*out/i.test(msg)) return false;
+    const code = typeof e.code === 'string' ? e.code : '';
+    if (SOCKET_RESET_CODES.has(code) || SOCKET_RESET_MESSAGE_RE.test(msg)) {
+      return true;
+    }
+    cur = e.cause;
+  }
+  return false;
+}
+
+/**
+ * True only for requests guaranteed idempotent on a stale-socket reset:
+ * `GET` / `HEAD` reads, `HAND_SAVE_DOORS`, receipt-keyed `KEYED_WRITE_DOORS`,
+ * and verified read-only / monotonic `SOCKET_RESET_SAFE_RPCS`.
+ */
+export function isSafeForSocketResetRetry(
+  input: unknown,
+  method: string | undefined,
+  body?: unknown
+): boolean {
+  const path = pathOf(input);
+  if (!path) return false;
+  const rpc = rpcOf(input);
+  if (rpc) {
+    return (
+      SOCKET_RESET_SAFE_RPCS.has(rpc) ||
+      HAND_SAVE_DOORS.has(rpc) ||
+      keyedWrite(input, body) !== undefined
+    );
+  }
+  const verb = (method ?? 'GET').toUpperCase();
+  return verb === 'GET' || verb === 'HEAD';
+}
+
 const RPC_PATH = /^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/;
 
 function pathOf(input: unknown): string | null {
@@ -318,6 +401,8 @@ export interface AnsweredRequest {
   response: Response;
   /** How long the request that answered took, not how long the caller waited. */
   elapsedMs: number;
+  /** How much of `elapsedMs` the engine's own event loop was stalled (eventLoopStall.ts). */
+  loopStalledMs: number;
 }
 
 /**
@@ -332,10 +417,11 @@ export interface AnsweredRequest {
  * copy's outcome is unknown, so is the save's, and the caller sends it again.
  */
 export function askAgainWhenTheReplyIsLate(
-  send: (signal: AbortSignal) => Promise<Response>,
+  send: (signal: AbortSignal, onDispatched: () => void) => Promise<Response>,
   parent: AbortSignal,
   saved?: SavedAnswer,
-  askAgainAt: readonly number[] = LATE_REPLY_ASK_AGAIN_AT_MS
+  askAgainAt: readonly number[] = LATE_REPLY_ASK_AGAIN_AT_MS,
+  shouldSuppressCongestedCopy?: (copyIndex: number) => boolean
 ): Promise<AnsweredRequest> {
   return new Promise<AnsweredRequest>((resolve, reject) => {
     const open = new Map<AbortController, () => void>();
@@ -368,7 +454,15 @@ export function askAgainWhenTheReplyIsLate(
 
     const launch = (isCopy: boolean): void => {
       const controller = new AbortController();
-      const startedAt = performance.now();
+      // The clock is the database's, not the queue's: it restarts when the
+      // request leaves for the gateway. Time parked behind the event's own
+      // calls is never reported as a slow answer (Nightly 35K, 2026-12-30).
+      let startedAt = performance.now();
+      let stallAtStart = eventLoopStallClock.stalledMs();
+      const onDispatched = (): void => {
+        startedAt = performance.now();
+        stallAtStart = eventLoopStallClock.stalledMs();
+      };
       if (isCopy) copiesInFlight++;
       const close = (): void => {
         if (open.delete(controller) && isCopy) copiesInFlight--;
@@ -376,7 +470,7 @@ export function askAgainWhenTheReplyIsLate(
       open.set(controller, close);
       let sent: Promise<Response>;
       try {
-        sent = send(AbortSignal.any([parent, controller.signal]));
+        sent = send(AbortSignal.any([parent, controller.signal]), onDispatched);
       } catch (error) {
         sent = Promise.reject(error);
       }
@@ -384,17 +478,18 @@ export function askAgainWhenTheReplyIsLate(
         async (response) => {
           if (saved !== undefined) {
             const elapsedMs = performance.now() - startedAt;
+            const loopStalledMs = eventLoopStallClock.stalledSince(stallAtStart);
             const isSaved = await saved(response);
             close();
             if (settled) return;
             if (!isSaved) {
-              if (!isCopy) originalRefusal = { response, elapsedMs };
+              if (!isCopy) originalRefusal = { response, elapsedMs, loopStalledMs };
               settleUnsaved();
               return;
             }
             settle(() => {
               if (isCopy) count('copy_won');
-              resolve({ response, elapsedMs });
+              resolve({ response, elapsedMs, loopStalledMs });
             });
             return;
           }
@@ -407,7 +502,11 @@ export function askAgainWhenTheReplyIsLate(
           }
           settle(() => {
             if (isCopy) count('copy_won');
-            resolve({ response, elapsedMs: performance.now() - startedAt });
+            resolve({
+              response,
+              elapsedMs: performance.now() - startedAt,
+              loopStalledMs: eventLoopStallClock.stalledSince(stallAtStart),
+            });
           });
         },
         (error: unknown) => {
@@ -429,11 +528,14 @@ export function askAgainWhenTheReplyIsLate(
     }
     parent.addEventListener('abort', onParentAbort, { once: true });
     launch(false);
-    for (const at of askAgainAt) {
+    askAgainAt.forEach((at, copyIndex) => {
       const timer = setTimeout(() => {
         timers.delete(timer);
         if (settled) return;
-        if (copiesInFlight >= LATE_REPLY_MAX_COPIES_IN_FLIGHT) {
+        if (
+          copiesInFlight >= LATE_REPLY_MAX_COPIES_IN_FLIGHT ||
+          shouldSuppressCongestedCopy?.(copyIndex) === true
+        ) {
           count('capped');
           return;
         }
@@ -441,6 +543,6 @@ export function askAgainWhenTheReplyIsLate(
         launch(true);
       }, at);
       timers.add(timer);
-    }
+    });
   });
 }

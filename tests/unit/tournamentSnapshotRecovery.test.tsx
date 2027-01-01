@@ -211,6 +211,7 @@ const tournament = (id = 'a', extra: Record<string, unknown> = {}) => ({
 const entry = (id = 'entry-a', extra: Record<string, unknown> = {}) => ({
   id,
   user_id: 'viewer',
+  listed: { id: 'viewer' },
   username: 'Player',
   status: 'playing',
   chips: 500,

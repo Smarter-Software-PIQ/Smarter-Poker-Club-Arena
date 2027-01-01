@@ -5,7 +5,7 @@ import {supabaseServerHeaders} from './supabase-auth-headers.mjs';
 import {inflateSync} from 'node:zlib';
 import {verifyRecovery,sha256} from './money-trigger-recovery.mjs';
 import {offenders} from './check-money-trigger-declared.mjs';
-import {fixedBaseMigrationFiles} from './money-trigger-merge-group-files.mjs';
+import {readGroupMigrationFiles,assertTreeBlob} from './money-trigger-merge-group-files.mjs';
 import {stoodDown} from './money-trigger-closed-pr.mjs';
 const repo=process.env.GITHUB_REPOSITORY, number=process.env.PR_NUMBER;
 assertClubArenaRepository(repo,process.env.GITHUB_REPOSITORY_ID);
@@ -21,15 +21,19 @@ if(process.env.GITHUB_EVENT_NAME==='workflow_run'){
  if(process.env.GITHUB_REF!=='refs/heads/main')throw Error('merge-group verification must run approved main');
  headSha=process.env.GROUP_HEAD_SHA;const branch=process.env.GROUP_BRANCH||'';
  if(!/^[a-f0-9]{40}$/.test(headSha||'')||!GROUP_BRANCH.test(branch))throw Error('invalid merge group identity');
- const cmp=await gh(`compare/main...${headSha}`);
+ // per_page bounds the commit list only: status, behind_by and the merge base describe the whole range.
+ const cmp=await gh(`compare/main...${headSha}?per_page=1`);
  if(cmp.status!=='ahead'||cmp.behind_by!==0)throw Error('merge group is not built on current main');
- if(!Array.isArray(cmp.files)||cmp.files.length>=300)throw Error('diff truncated');
- // One classification shared with the finishing reporter; copied/changed
- // migrations are verified too, removals are bound by path, others refused.
- const changed=fixedBaseMigrationFiles(cmp);
- for(const p of changed.content)inputs.push({path:p,sql:await readMigrationContent(gh,p,headSha)});
- group={branch,baseSha:cmp.merge_base_commit?.sha,removed:changed.removed};
- if(!/^[a-f0-9]{40}$/.test(group.baseSha||''))throw Error('invalid merge group base');
+ const baseSha=cmp.merge_base_commit?.sha;
+ if(!/^[a-f0-9]{40}$/.test(baseSha||'')||baseSha===headSha)throw Error('invalid merge group base');
+ // DEEP QUEUES (2026-12-31): the set is read from the two commits' migration
+ // trees, never from the compare's file list, which stops at 300 files and
+ // failed every entry behind that point of a deep queue. One reading shared
+ // with the finishing reporter; a cut or unreadable tree throws, and each
+ // changed file's bytes must be the blob the head's tree names.
+ const changed=await readGroupMigrationFiles(gh,baseSha,headSha);
+ for(const p of changed.content){const sql=await readMigrationContent(gh,p,headSha);assertTreeBlob(changed,p,sql);inputs.push({path:p,sql});}
+ group={branch,baseSha,removed:changed.removed};
 }else if(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'){
  if(process.env.GITHUB_REF!=='refs/heads/main')throw Error('dispatch must run approved main');
  const encoded=process.env.CANDIDATE_BUNDLE||'';if(encoded.length>48000)throw Error('bundle too large');

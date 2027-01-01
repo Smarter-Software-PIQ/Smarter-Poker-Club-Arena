@@ -79,6 +79,7 @@ jobs:
       target_sha: ${{ steps.target.outputs.sha }}
       component: ${{ steps.target.outputs.component }}
       tests_proven: ${{ steps.proven.outputs.tests_proven }}
+      proven_head: ${{ steps.proven.outputs.proven_head }}
       selection_base: ${{ steps.selection-base.outputs.base_sha }}
       publish: ${{ steps.runtime.outputs.publish }}
     steps:
@@ -195,6 +196,15 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Bind UI selection to the complete published backlog
         id: selection-base
         if: steps.target.outputs.component == 'client'
@@ -314,11 +324,19 @@ jobs:
             echo "::warning::check-runs lookup failed: $(tr '\n' ' ' < "$CHECK_RUNS_ERR")"
           fi
           rm -f "$CHECK_RUNS_ERR"
-          if [ "${OK:-0}" -ge 1 ]; then
+          # Green can also mean the tests that change could break (scripts/ci/affected-tests.mjs), or one
+          # machine of them (change-tier.mjs). Only a run of all eight has a plain "shard 8".
+          EVERY=$(
+            timeout 30s gh api \
+              "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20shard%208&status=completed&per_page=100" \
+              | jq -r '[.check_runs[] | select(.name=="Client Unit Tests shard 8" and .conclusion=="success")] | length'
+          ) || EVERY=0
+          if [ "${OK:-0}" -ge 1 ] && [ "${EVERY:-0}" -ge 1 ]; then
             echo "tests_proven=true" >> "$GITHUB_OUTPUT"
+            echo "proven_head=$HEAD" >> "$GITHUB_OUTPUT"
             echo "::notice::tree $TREE already passed Client Unit Tests on PR #$PR head ${HEAD:0:7} - skipping the shards."
           else
-            echo "::notice::no green Client Unit Tests on PR #$PR head - running the shards."
+            echo "::notice::no green run of every client test on PR #$PR head - running the shards."
           fi
 
   client-publication:
@@ -337,6 +355,7 @@ jobs:
       publish: ${{ needs.publish-needed.outputs.publish }}
       tests_proven: ${{ needs.publish-needed.outputs.tests_proven }}
       selection_base: ${{ needs.publish-needed.outputs.selection_base }}
+      proven_head: ${{ needs.publish-needed.outputs.proven_head }}
     secrets: inherit
 
   build-record-gateway:
@@ -403,6 +422,13 @@ jobs:
     concurrency:
       group: publish-club-arena-production
       cancel-in-progress: false
+      # EVERY WRITER KEEPS ITS PLACE (2026-12-30). GitHub keeps one waiting job here
+      # unless told otherwise, and a newer one replaces it. An undo that waited for a
+      # publication to finish would be dropped by the next one, with players locked
+      # out. Both callers carry this line. Pushes have two lanes, so no more than
+      # two of them are ever here. Law:
+      # tests/a-bad-client-is-undone-while-others-publish.law.test.ts
+      queue: max
     permissions:
       contents: read
       actions: read

@@ -150,6 +150,78 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     expect(colors.face, 'the mini card must have a white face').toBe('rgb(248, 249, 251)');
   });
 
+  test('tournament labels and notices never outgrow Lobby or NLH', async ({ page }) => {
+    for (const width of [320, 375, 430, 480, 481, 611, 1280]) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 800 });
+      const results = await page.evaluate(() => {
+        const tabs = document.getElementById('tabs')!;
+        const label = (name: string, event = false) =>
+          `<span class="table-tab-bar__tab-label"><span class="table-tab-bar__tab-name${event ? ' table-tab-bar__tab-name--event' : ''}">${name}</span>${
+            name === 'NLH' ? '<span class="table-tab-bar__tab-sub">1/2</span>' : ''
+          }</span>`;
+        const title = 'Sunday 10K Rebuy + Add-On';
+        const cases = [
+          ['event', label(title, true)],
+          ['event', label('A'.repeat(100), true)],
+          [
+            'decision',
+            '<span class="table-tab-bar__tab-label"><span class="table-tab-bar__tab-name">Discard</span><span class="table-tab-bar__tab-sub">30s Left</span></span>',
+          ],
+          [
+            'event',
+            '<span class="table-tab-bar__tab-label"><span class="table-tab-bar__tab-name">Time Bank</span><span class="table-tab-bar__tab-sub">120s</span></span>',
+          ],
+          [
+            'rebuy',
+            '<span class="table-tab-bar__rebuy-notice"><span>Last Level</span><span> For Rebuy</span></span>',
+          ],
+          [
+            'addon-alert',
+            '<span class="table-tab-bar__addon-notice"><span>Add-On</span><span>Open</span></span>',
+          ],
+          [
+            'break-alert',
+            '<span class="table-tab-bar__break-notice"><span>On</span><span>Break</span></span>',
+          ],
+        ];
+        return cases.map(([kind, content], i) => {
+          const active = 'table-tab-bar__tab--active';
+          tabs.innerHTML = `
+            <button class="table-tab-bar__tab table-tab-bar__tab--event ${kind === 'event' ? '' : 'table-tab-bar__tab--' + kind} ${i === 1 ? active : ''}">${content}</button>
+            <button class="table-tab-bar__tab">${label('Lobby')}</button>
+            <button class="table-tab-bar__tab ${i === 1 ? '' : active}">${label('NLH')}</button>`;
+          const [event, lobby, nlh] = Array.from(tabs.children, (el) => el.getBoundingClientRect());
+          const text =
+            tabs.querySelector('.table-tab-bar__tab-name--event') ??
+            tabs.firstElementChild!.firstElementChild!;
+          const box = text.getBoundingClientRect();
+          return {
+            kind,
+            fits:
+              event.width <= Math.min(lobby.width, nlh.width) &&
+              event.height <= Math.min(lobby.height, nlh.height),
+            contained:
+              box.left >= event.left &&
+              box.right <= event.right &&
+              box.top >= event.top &&
+              box.bottom <= event.bottom,
+            readable:
+              i === 1 ||
+              (text.scrollHeight <= text.clientHeight + 1 &&
+                text.scrollWidth <= text.clientWidth + 1),
+          };
+        });
+      });
+      for (const result of results) {
+        expect(result, `${width}px ${result.kind}`).toMatchObject({
+          fits: true,
+          contained: true,
+          readable: true,
+        });
+      }
+    }
+  });
+
   test('an idle tab reads its GAME CODE, with the stakes underneath', async ({ page }) => {
     // Dan 2026-08-21: "if i don't have a hand it should say the game type."
     // The code is the primary line and must out-weigh the stakes sub-line.
@@ -218,7 +290,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     expect(menu.qmenuIn, 'the quick menu must slide in').toBe(140);
   });
 
-  test('the tile-view action strip: fold reads red, call reads green, clock reads gold', async ({
+  test('the tile-view action strip: fold reads red, call reads green, clock reads ice blue', async ({
     page,
   }) => {
     const styles = await page.evaluate(() => {
@@ -241,7 +313,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     });
     expect(styles.foldImage, 'fold must be the red gradient').toContain('185, 28, 28');
     expect(styles.callImage, 'call must be the green gradient').toContain('22, 163, 74');
-    expect(styles.clockColor, 'the countdown must read gold').toBe('rgb(250, 204, 21)');
+    expect(styles.clockColor, 'the countdown must read ice blue').toBe('rgb(134, 218, 255)');
     /* Variant A (Dan 2026-08-30): the strip moved INTO the reserved in-flow
        band below the felt — an absolute overlay here is the old bug that
        covered the hero's hole cards. The mechanism this pin guards moved, so
@@ -300,7 +372,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     if (read.bandZIndex !== 'auto') {
       expect(read.bandPosition, 'a band with a z-index must be positioned').not.toBe('static');
     }
-    expect(read.amountColor, 'the raise amount must read gold').toBe('rgb(250, 204, 21)');
+    expect(read.amountColor, 'the raise amount must read ice blue').toBe('rgb(134, 218, 255)');
   });
 
   test('no dead pseudo-element smudges the tile action keys', async ({ page }) => {

@@ -33,13 +33,13 @@ describe('An original promo grant keeps one target through its custody', () => {
       expect(consumer).not.toContain('*_promo_play_through_*.sql');
       expect(consumer).toMatch(/for (?:f|file) in base_migrations/);
     }
-    expect(read('.github/workflows/promo-play-through.yml')).toContain(
+    expect(read('.github/workflows/ci.yml')).toContain(
       'python3 -B scripts/ci/test-promo-activation.py --pg-bin /usr/lib/postgresql/17/bin'
     );
   });
 
   it('executes both principal accounting and the actual accepted-hand integration', () => {
-    const workflow = read('.github/workflows/promo-play-through.yml');
+    const workflow = read('.github/workflows/ci.yml');
     for (const script of ['test-promo-custody.py', 'test-promo-custody-accepted-hand.py']) {
       expect(workflow).toContain(`scripts/ci/${script}`);
       expect(workflow).toContain(`python3 -B scripts/ci/${script}`);
@@ -64,7 +64,7 @@ describe('An original promo grant keeps one target through its custody', () => {
     expect(proof).toContain('migration_left_a_stale_pin');
     expect(proof).toContain("inventory['funding_owners']");
     expect(proof).toContain('inventory guard retains its original private owner and ACL');
-    expect(read('.github/workflows/promo-play-through.yml')).toContain(
+    expect(read('.github/workflows/ci.yml')).toContain(
       'tests/fixtures/promo-custody-inventory-pin.json'
     );
   });

@@ -9,7 +9,7 @@ const { syncBuiltinESMExports } = require('node:module');
 const { promisify } = require('node:util');
 
 const CLOCK = Object.fromEntries(
-  ['LD_PRELOAD', 'FAKETIME', 'FAKETIME_DONT_FAKE_MONOTONIC', 'DONT_FAKE_MONOTONIC', 'NO_FAKE_STAT']
+  ['LD_PRELOAD', 'CLOCK_MOVED_SECONDS']
     .filter((name) => process.env[name])
     .map((name) => [name, process.env[name]])
 );

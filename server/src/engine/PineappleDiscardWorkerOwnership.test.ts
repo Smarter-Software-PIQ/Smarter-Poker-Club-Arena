@@ -176,6 +176,7 @@ describe('Pineapple discard worker ownership', () => {
     engine.allInStreetPauseMs = 0;
     engine.allInPreShowdownPauseMs = 0;
     engine.allInStreetRevealMs = 0;
+    engine.allInRiverRevealMs = 0;
     engine.sleep = async () => undefined;
     engine.broadcastCurrentState = vi.fn();
     engine.broadcastAllInEquity = vi.fn(async () => undefined);
@@ -238,6 +239,7 @@ describe('Pineapple discard worker ownership', () => {
     const engine = engineHarness(controller);
     engine.allInStreetPauseMs = 0;
     engine.allInStreetRevealMs = 0;
+    engine.allInRiverRevealMs = 0;
     engine.sleep = async () => undefined;
     engine.broadcastCurrentState = vi.fn();
     engine.broadcastAllInEquity = vi.fn(async () => undefined);

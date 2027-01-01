@@ -82,29 +82,24 @@ describe('new migration pre-push law invariant gate', () => {
   });
 
   it('parses --base, --no-vitest, and --files flags cleanly', () => {
-    expect(parseCliArgs([])).toEqual({ dryRun: false, base: 'origin/main', files: null });
+    expect(parseCliArgs([])).toEqual({
+      dryRun: false,
+      houseRules: false,
+      base: 'origin/main',
+      files: null,
+    });
     expect(parseCliArgs(['--base', 'HEAD~1', '--no-vitest'])).toEqual({
       dryRun: true,
+      houseRules: false,
       base: 'HEAD~1',
       files: null,
     });
     expect(parseCliArgs(['--files', 'a.sql', 'b.sql', '--no-vitest'])).toEqual({
       dryRun: true,
+      houseRules: false,
       base: 'origin/main',
       files: ['a.sql', 'b.sql'],
     });
-  });
-
-  it('is wired into .husky/pre-push before CA_HEAVY_PATHS and ca_heavy_slot()', () => {
-    const hook = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
-    const gatePos = hook.indexOf('scripts/ci/check-new-migration-law-invariants.mjs');
-    const heavyPathsPos = hook.indexOf('\nCA_HEAVY_PATHS=');
-    const slotPos = hook.indexOf('ca_heavy_slot()');
-    expect(gatePos).toBeGreaterThan(-1);
-    expect(heavyPathsPos).toBeGreaterThan(-1);
-    expect(slotPos).toBeGreaterThan(-1);
-    expect(gatePos).toBeLessThan(heavyPathsPos);
-    expect(gatePos).toBeLessThan(slotPos);
   });
 
   // The shape 20261208134440 was first pushed with: a probe that runs a watcher

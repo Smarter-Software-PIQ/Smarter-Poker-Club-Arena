@@ -31,7 +31,10 @@ const COUNSELORS_BIN = path.join(HOME, '.local/bin/counselors');
 const DEFAULT_RUN_TIMEOUT = 540000;
 const DEFAULT_OUTPUT_DIR = path.join(HOME, '.config/counselors/outputs');
 
-const TERMINAL_DEFAULT_CWD = path.join(HOME, 'Documents/club-arena');
+// The default folder is the home folder, NEVER a git checkout (2026-12-30). It was
+// ~/Documents/club-arena, the clone every agent shares, so a command whose `cd`
+// failed went on running there; that day one switched the shared clone's branch.
+const TERMINAL_DEFAULT_CWD = HOME;
 const TERMINAL_DEFAULT_TIMEOUT = 120000;
 const TERMINAL_MAX_TIMEOUT = 300000;
 const TERMINAL_MAX_OUTPUT = 4 * 1024 * 1024;
@@ -276,16 +279,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
     let cwd = typeof args.cwd === 'string' && args.cwd ? args.cwd : TERMINAL_DEFAULT_CWD;
     if (cwd === '~' || cwd.startsWith('~/')) cwd = path.join(HOME, cwd.slice(1));
-    let note = '';
     if (!isDirectory(cwd)) {
-      if (typeof args.cwd === 'string' && args.cwd) {
-        return {
-          content: [{ type: 'text', text: `Error: the working directory does not exist: ${cwd}` }],
-          isError: true,
-        };
-      }
-      note = `[The default working directory ${cwd} does not exist; ran in ${HOME}]\n`;
-      cwd = HOME;
+      return {
+        content: [{ type: 'text', text: `Error: the working directory does not exist: ${cwd}` }],
+        isError: true,
+      };
     }
     const asked = Number(args.timeout);
     const timeoutMs =
@@ -293,7 +291,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         ? Math.min(asked, TERMINAL_MAX_TIMEOUT)
         : TERMINAL_DEFAULT_TIMEOUT;
     const { text, isError } = await runTerminal(args.command, cwd, timeoutMs);
-    return { content: [{ type: 'text', text: note + text }], isError };
+    return { content: [{ type: 'text', text }], isError };
   }
 
   throw new Error('Tool not found');

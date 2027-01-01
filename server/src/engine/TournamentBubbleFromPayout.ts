@@ -10,9 +10,16 @@
  * prize equity is each stack's share of the chips, whatever the field. Two players left split what is still unpaid the
  * same way, whatever the payout. Neither has a bubble.
  *
- * This is the one statement of that fact. It is computed from three fields the context (services/
- * TournamentBrainContext) already carries from the event's real payout rows; the context file is not changed. The
- * decision reads it through the frame below when the option is on.
+ * This is the one statement of that fact. It reads what the context (services/TournamentBrainContext) already carries;
+ * the context file is not changed. The decision reads it through the frame below when the option is on.
+ *
+ * NARROWED 2026-12-28 (found by ops29 before any hand of its test was read). The statement used to ask the paid places
+ * and the players left only, and answered in two events it must not touch:
+ *  - a satellite with ONE ticket and a left-over cash place. The context's paid line counts seats, by design since
+ *    2026-12-08, so it says one paid place although second place is paid;
+ *  - a context that is not complete, whose figures live itself does not trust.
+ * So it now asks for a complete context, and reads the awards from the PRIZE CURVE (`payoutPct`, every award at its
+ * share, tickets and left-over cash alike), never from the paid line. It only ever answers less than before.
  * Pure: no clock, no random draw, no identity.
  */
 export interface BubbleFromPayoutInput {
@@ -22,24 +29,32 @@ export interface BubbleFromPayoutInput {
   readonly spotsPaid?: number | null;
   /** Players still in the event. */
   readonly playersLeft?: number | null;
+  /** `complete` only where the context holds every figure it is read for. */
+  readonly contextStatus?: string | null;
+  /** The prize curve: the share of every award from first place down, tickets and cash alike. */
+  readonly payoutPct?: readonly number[] | null;
 }
 
-/** The fewest paid places and players left at which surviving can be worth more than the chips. */
-export const BUBBLE_MIN_PAID_PLACES = 2;
-export const BUBBLE_MIN_PLAYERS_LEFT = 3;
+/** The prize curve holds one award, for first place, and nothing of any kind below it. */
+export function onlyFirstPlaceIsPaid(curve: readonly number[] | null | undefined): boolean {
+  if (!Array.isArray(curve) || curve.length === 0) return false;
+  if (!curve.every((p) => typeof p === 'number' && Number.isFinite(p) && p >= 0)) return false;
+  return curve[0]! > 0 && curve.slice(1).every((p) => p === 0);
+}
 
 /**
- * True only where the payout has a bubble: the near-bubble line holds, a place below first is paid and more than two
- * players are left. An unknown payout or field (not a finite number) keeps the line as it was told: nothing is
- * invented where the context is incomplete.
+ * The near-bubble flag the payout really has. It is the flag as told, except in one case: a COMPLETE context, one paid
+ * place, two players left, and a prize curve that pays first place alone. There no bubble exists. Everything else,
+ * unknown figures included, keeps the flag: nothing is invented.
  */
 export function tournamentBubbleFromPayout(i: BubbleFromPayoutInput): boolean {
   if (i.nearBubble !== true) return false;
-  const paid = i.spotsPaid;
-  const left = i.playersLeft;
-  if (typeof paid !== 'number' || !Number.isFinite(paid) || paid <= 0) return true;
-  if (typeof left !== 'number' || !Number.isFinite(left) || left <= 0) return true;
-  return paid >= BUBBLE_MIN_PAID_PLACES && left >= BUBBLE_MIN_PLAYERS_LEFT;
+  return !(
+    i.contextStatus === 'complete' &&
+    i.spotsPaid === 1 &&
+    i.playersLeft === 2 &&
+    onlyFirstPlaceIsPaid(i.payoutPct)
+  );
 }
 
 /**

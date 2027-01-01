@@ -1,0 +1,3 @@
+# tests/a-money-index-never-repeats-another.law.test.ts
+
+A migration may not leave a money table (chip_ledger, wallet_transactions, tournaments, tournament_players, table_seats, hand_history and seven more) with an index that only repeats the first columns of a longer index over the same rows, in either order of arrival; it replays recent migrations over production's own index list (scripts/ci/fixtures/money-table-indexes.json, compared by scripts/ci/money-index-twins.mjs), and a wanted exception needs `-- @index-twin-ok: <index> <reason>`. It also pins the five window migrations of 2026-12-31 that dropped seven such indexes: each refuses unless the index it drops is the one measured, enforces nothing, and the index that stays is valid and covers it.

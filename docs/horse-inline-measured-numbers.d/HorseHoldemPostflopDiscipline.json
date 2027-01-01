@@ -1,0 +1,18 @@
+{
+  "source": "src/engine/HorseHoldemPostflopDiscipline.ts",
+  "rules": {
+    "NLH_HYPER_AGGRO_XR_PRIOR_MULT": "prior-ratio multiplier floor (1.8x checkRaiseRate baseline) required before bare 1-pair continues against a large postflop raise-war",
+    "NLH_HIGH_FREQ_CBET_PRIOR_MULT": "prior-ratio multiplier floor (1.25x betWhenCheckedTo baseline) required to allow a narrow heads-up IP Ace-high backdoor-nut-flush gutshot flop float",
+    "NLH_DELAYED_PROBE_RELIEF_MARGIN": "required equity margin (0.015 above potOdds) to rescue a single-bet postflop fold facing a delayed probe after the prior street checked through",
+    "NLH_STICKY_CALLER_MAX_FOLD_TO_BIG_BET": "shared-memory foldToBigBet ceiling (0.38) identifying a sticky caller for upsized 80%-92% pot Two-Pair+ value bets",
+    "NLH_DEFAULT_BET_CHECKED_TO_PRIOR": "fallback 2-card NLH cash betWhenCheckedTo baseline bound (0.30) used only when peopleAverageOf returns null",
+    "NLH_LOW_BIG_BET_SHARE_RATIO": "prior-ratio ceiling (0.72x bigBetShare baseline) identifying a value-heavy small-ball bettor when facing a >=65% pot river wager",
+    "NLH_VERY_LOW_BIG_BET_SHARE_RATIO": "prior-ratio ceiling (0.55x bigBetShare baseline) selecting the deeper -0.14 river range-contraction tier against extreme small-ball bettors",
+    "NLH_TIGHT_XR_MAX_RATE": "shared-memory checkRaiseRate ceiling (0.055) gating -0.12 medium check-raise range contraction on weak/medium 1-pair",
+    "NLH_TIGHT_XR_MAX_PRIOR_RATIO": "prior-ratio ceiling (0.68x checkRaiseRate baseline) paired with NLH_TIGHT_XR_MAX_RATE to confirm a tight flop/turn check-raiser",
+    "NLH_HYPER_BLUFF_XR_MIN_RATE": "shared-memory checkRaiseRate floor (0.18, paired with >=2.0x prior) licensing Top-Pair(T+)/Overpair medium check-raise fold rescue",
+    "NLH_HU_IP_STATION_MAX_FOLD_TO_BET": "shared-memory foldToBet ceiling (0.38, paired with VPIP >= 0.38) identifying a sticky calling station for HU IP river 48%-58% thin-value bets",
+    "NLH_MW_STICKY_MAX_FOLD_TO_BET": "shared-memory foldToBet ceiling (0.40) identifying a sticky multiway defender for 3-way weak-pair opening c-bet pot-control",
+    "NLH_HIGH_EQ_NO_FOLD_MARGIN": "high-equity preservation cushion (+0.30 above potOdds) preventing call-to-fold overrides when range equity strongly clears the price"
+  }
+}

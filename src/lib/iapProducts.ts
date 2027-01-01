@@ -18,7 +18,9 @@
  * not shipped), so migration 20261223045248 removed both rows and the
  * database now accepts a VIP store product only as monthly at $20. The id rule
  * below is kept so a refund or renewal event for such a product can still be
- * recognised; `purchaseNative` refuses to start a VIP purchase.
+ * recognised; `purchaseNative` refuses to start a VIP purchase. Since
+ * 2026-12-31 a paid store month would also earn the website's 500 Diamonds and
+ * 25 promo chips (see docs/APP-STORE-RUNBOOK.md, "VIP Membership").
  *
  * The web is unaffected: Stripe Checkout keeps selling the same packages at
  * the same prices; only the store on the device changes.

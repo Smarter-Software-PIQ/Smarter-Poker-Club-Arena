@@ -266,25 +266,8 @@ test('isLiveNonZombiePid detects live current process and dead PIDs accurately',
   assert.equal(isLiveNonZombiePid(999_999_999), false);
 });
 
-test('pre-push hook and agent-push.sh wire vitest-stall-guard, bounded push timeout, and lock release on abort/timeout/SIGKILL', () => {
-  const prePush = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
+test('agent-push.sh bounds the push and gives back what it holds on every stop', () => {
   const agentPush = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
-
-  assert.match(
-    prePush,
-    /CA_VITEST_GUARD_CMD=\(node "\$CA_TREE_TOP\/scripts\/ops\/vitest-stall-guard\.mjs" --\)/
-  );
-  assert.equal(
-    (prePush.match(/\$\{CA_VITEST_GUARD_CMD\[@\].*?"\$(?:SERVER_)?VITEST"/g) ?? []).length,
-    5,
-    'all 5 client and server Vitest invocations in .husky/pre-push must run under vitest-stall-guard'
-  );
-  assert.match(
-    prePush,
-    /\$\{CA_VITEST_GUARD_CMD\[@\].*?\} node --test --test-concurrency=4 \$NODE_TESTS/,
-    'pre-push node --test invocation must also run under vitest-stall-guard'
-  );
-
   assert.match(
     agentPush,
     /AGENT_PUSH_PUSH_TIMEOUT_SECONDS=\$\{AGENT_PUSH_PUSH_TIMEOUT_SECONDS:-1800\}/

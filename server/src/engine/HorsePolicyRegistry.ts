@@ -104,15 +104,23 @@ export function horsePolicyOwnership(
     throw new Error('Horse policy receipt does not match its registered owner');
   if (receipt.fired && OUTSIDE_DOMAIN.has(receipt.reason))
     throw new Error('Horse policy cannot fire outside its domain');
+  const omahaMultiwayDepthOrAnteRefusal =
+    (registration.owner === 'phase10' || registration.owner === 'phase11') &&
+    receipt.reason === 'depth_or_ante_outside_pack' &&
+    typeof (receipt as { dealtSeats?: unknown }).dealtSeats === 'number' &&
+    (receipt as { dealtSeats: number }).dealtSeats > 2 &&
+    receipt.depthBB !== null;
   return {
     ...base,
     mode: receipt.mode as 'shadow' | 'candidate',
     reason: receipt.reason,
     outcome: receipt.fired
       ? 'computed'
-      : OUTSIDE_DOMAIN.has(receipt.reason)
-        ? 'outside_domain'
-        : 'unavailable',
+      : omahaMultiwayDepthOrAnteRefusal
+        ? 'reference'
+        : OUTSIDE_DOMAIN.has(receipt.reason)
+          ? 'outside_domain'
+          : 'unavailable',
   };
 }
 

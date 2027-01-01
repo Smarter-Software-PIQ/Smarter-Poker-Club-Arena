@@ -13,7 +13,7 @@ type Workflow = {
   concurrency?: { group?: string; 'cancel-in-progress'?: boolean | string } | string;
   jobs?: Record<string, { concurrency?: { 'cancel-in-progress'?: boolean | string } }>;
 };
-const load = (file: string): Workflow => parse(readFileSync(resolve(dir, file), 'utf8'));
+
 const triggers = (wf: Workflow): string[] => {
   const on = (wf.on ?? wf.true) as unknown;
   if (typeof on === 'string') return [on];
@@ -21,6 +21,12 @@ const triggers = (wf: Workflow): string[] => {
   return Object.keys((on as Record<string, unknown>) ?? {});
 };
 const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+
+// The same static workflows feed several assertions. Parse each file only once.
+const workflows = new Map(
+  files.map((file) => [file, parse(readFileSync(resolve(dir, file), 'utf8'))])
+);
+const load = (file: string): Workflow => workflows.get(file);
 
 // Production mutators: publish origin upload, engine staging/deploy/cutover,
 // migration apply/ledger, monitoring deploy, money recovery, post-deploy proof.
@@ -36,6 +42,7 @@ const NEVER_CANCEL = [
   'money-trigger-recovery.yml',
   'post-deploy-e2e.yml',
   'engine-drill.yml',
+  'engine-owner-restart.yml',
   'engine-rollback-drill.yml',
   'main-rewind-guard.yml',
 ];
@@ -56,6 +63,7 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(
       Object.entries(caller.jobs)
@@ -69,7 +77,12 @@ describe('workflow concurrency guards runner capacity without risking production
         'publish-club-arena-client-${{ github.repository_id }}-${{ needs.publish-needed.outputs.target_sha }}',
       'cancel-in-progress': false,
     });
-    expect(Object.values(child.jobs).every((value: any) => !value.concurrency)).toBe(true);
+    expect(Object.keys(child.jobs).filter((key) => child.jobs[key].concurrency)).toEqual([
+      'publish-to-origin',
+    ]);
+    expect(child.jobs['publish-to-origin'].concurrency.group).not.toBe(
+      load('post-deploy-e2e.yml').concurrency.group
+    );
     expect(Object.keys(child.jobs).sort()).toEqual(
       [
         'retain-runtime',
@@ -167,21 +180,102 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(triggers(load('agent-open-pr.yml'))).toContain('workflow_run');
   });
 
-  it('never uses the unsupported concurrency.queue key in any workflow', () => {
-    // GitHub Actions only supports `group` and `cancel-in-progress` under `concurrency:`.
-    // Adding `queue:` causes GitHub to reject the workflow YAML at parse time.
+  it('keeps bulk assets out of both checkout attempts while browser verification is queued', () => {
+    const { jobs } = workflows.get('post-deploy-e2e.yml');
+    for (const name of [
+      'publication-gate',
+      'post-deploy-verdict',
+      'live-entry-verdict',
+      'record-production-check-outcomes',
+    ]) {
+      const checkouts = jobs[name].steps.filter((step: { uses?: string }) =>
+        step.uses?.startsWith('actions/checkout@')
+      );
+      expect(checkouts, name).toHaveLength(2);
+      for (const { with: inputs } of checkouts) {
+        // The sparse checkout law follows imports. npm also needs the local tarball.
+        const paths = inputs['sparse-checkout']?.trim().split('\n');
+        expect(inputs['sparse-checkout-cone-mode'], name).toBe(false);
+        expect(paths, name).toEqual([
+          '/scripts/ci/*.mjs',
+          '/scripts/ci/*.sh',
+          '/scripts/ci/lib/',
+          '/package.json',
+          ...(name === 'publication-gate'
+            ? []
+            : ['/package-lock.json', '/vendor/supabase-auth-js/']),
+        ]);
+        if (name !== 'record-production-check-outcomes') {
+          expect(inputs['fetch-depth'], name).toBe(0);
+          expect(inputs.filter, name).toBe('blob:none');
+        } else {
+          expect(inputs['persist-credentials']).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('separates the browser queue from the non-evicting production writer queue', () => {
+    // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
+    // Each queue keeps its own waiters without displacing active work.
+    const writerLock = {
+      group: 'club-arena-origin-writer',
+      queue: 'max',
+      'cancel-in-progress': false,
+    };
+    expect(load('post-deploy-e2e.yml').concurrency).toEqual({
+      ...writerLock,
+      group:
+        "${{ github.event_name == 'repository_dispatch' && (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') && 'club-arena-scoped-checks' || 'club-arena-browser-checks' }}",
+    });
+    expect(
+      load('publish-club-arena-transaction.yml').jobs?.['publish-to-origin'].concurrency
+    ).toEqual(writerLock);
     const offenders: string[] = [];
+    // A waiting origin writer is never replaced: the publication, and since 2026-12-30 the undo that
+    // waits for the lock both callers hold (a-bad-client-is-undone-while-others-publish.law).
+    const writers = [
+      'publish-club-arena-transaction.yml:publish-to-origin',
+      'publish-club-arena.yml:production',
+      'publish-club-arena-client.yml:production',
+    ];
+    // In a burst a heavy shard waits its turn, and a dropped one would be a test that never ran
+    // (a-burst-leaves-machines-for-publishing.law).
+    const heavyShards = [
+      'unit_shards',
+      'accounting_postgres',
+      'server_shards',
+      'server_repository_readers',
+      'css-beats-e2e',
+      'css-beats-components',
+      'diamond-playfield-e2e',
+    ].map((job) => `ci.yml:${job}`);
     for (const file of files) {
       const wf = load(file);
       if (wf.concurrency && typeof wf.concurrency === 'object' && 'queue' in wf.concurrency) {
-        offenders.push(`${file}:concurrency.queue`);
+        if (file !== 'post-deploy-e2e.yml') offenders.push(`${file}:concurrency.queue`);
       }
       for (const [job, def] of Object.entries(wf.jobs ?? {})) {
         if (def?.concurrency && typeof def.concurrency === 'object' && 'queue' in def.concurrency) {
-          offenders.push(`${file}:jobs.${job}.concurrency.queue`);
+          if (![...writers, ...heavyShards].includes(`${file}:${job}`))
+            offenders.push(`${file}:jobs.${job}.concurrency.queue`);
         }
       }
     }
     expect(offenders).toEqual([]);
   });
+});
+
+it('checks the full main history without materializing the application for rewind detection', () => {
+  const wf = parse(readFileSync(resolve(dir, 'main-rewind-guard.yml'), 'utf8'));
+  const steps = wf.jobs['detect-rewind'].steps;
+  expect(steps[0].with).toMatchObject({
+    'fetch-depth': 0,
+    filter: 'blob:none',
+    'sparse-checkout': '/AGENTS.md',
+    'sparse-checkout-cone-mode': false,
+  });
+  expect(steps.find((step: { id?: string }) => step.id === 'check').run).toContain(
+    'git merge-base --is-ancestor "$BEFORE" "$AFTER"'
+  );
 });

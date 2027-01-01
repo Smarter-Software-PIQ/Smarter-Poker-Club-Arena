@@ -1,0 +1,5 @@
+{
+  "path": "src/components/auth/Union*",
+  "why": "Lets only a union operator open the union screens.",
+  "standaloneGets": "Its owner passes the club guards."
+}

@@ -24,22 +24,22 @@ describe('selectBoundaryHoldBanner', () => {
     ).toBeNull();
   });
 
-  it('shows hand-for-hand banner when parked with hand_for_hand or tableState.handForHand', () => {
+  it('shows a wait only when the tournament is on the bubble and this table is parked', () => {
+    const idle = { isTournament: true, isHandInProgress: false };
+    const parked = { ...idle, pauseOwners: ['hand_for_hand', 'tournament_move'] };
+    expect(selectBoundaryHoldBanner({ ...idle, handForHand: true })).toBeNull();
+    expect(selectBoundaryHoldBanner(parked)).toBeNull();
+    expect(selectBoundaryHoldBanner({ ...parked, handForHand: true })).toMatchObject({
+      kind: 'hand_for_hand',
+      title: 'Hand-For-Hand Play',
+    });
     expect(
-      selectBoundaryHoldBanner({
-        isTournament: true,
-        isHandInProgress: false,
-        handForHand: true,
-        pauseOwners: [],
-      })
-    ).toMatchObject({ kind: 'hand_for_hand', title: 'Hand-For-Hand Play' });
+      selectBoundaryHoldBanner({ ...parked, handForHand: true, isFinalTable: true })
+    ).toBeNull();
+    // A shared pause reason cannot revive a missed bubble-burst broadcast.
     expect(
-      selectBoundaryHoldBanner({
-        isTournament: true,
-        isHandInProgress: false,
-        pauseOwners: ['hand_for_hand', 'tournament_move'],
-      })
-    ).toMatchObject({ kind: 'hand_for_hand' });
+      selectBoundaryHoldBanner({ ...parked, handForHand: resolveHandForHandState(false, true) })
+    ).toBeNull();
   });
 
   it('shows no banner for a tournament_move hold (owner ruling 2026-12-22) and closeout for terminal_closeout', () => {

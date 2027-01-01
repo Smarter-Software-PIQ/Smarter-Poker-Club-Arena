@@ -1,3 +1,8 @@
+import {
+  sortFinishedTournamentsNewestFirst,
+  sortTournamentsByStart,
+} from '../lib/tournamentStartOrder';
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
@@ -31,7 +36,7 @@ import { tournamentService, tournamentUnregisterSuccessText } from '../services/
 import PageSkeleton from '../components/common/PageSkeleton';
 import styles from './UnionGamesPage.module.css';
 import { useIsMounted } from '../hooks/useIsMounted';
-import { fmt, fmtChips } from '../utils/format';
+import { fmt, fmtChips, cutFixed } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { reportError } from '../utils/errorReporter';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
@@ -57,11 +62,11 @@ const formatDate = (ts: string | null) => {
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { bg: string; color: string }> = {
     registering: { bg: '#31A24C22', color: '#31A24C' },
-    running: { bg: '#F5A62322', color: '#F5A623' },
+    running: { bg: '#86daff22', color: '#86daff' },
     completed: { bg: '#3A3B3C', color: '#B0B3B8' },
     cancelled: { bg: '#FA383E22', color: '#FA383E' },
     active: { bg: '#31A24C22', color: '#31A24C' },
-    waiting: { bg: '#F5A62322', color: '#F5A623' },
+    waiting: { bg: '#86daff22', color: '#86daff' },
     closed: { bg: '#3A3B3C', color: '#B0B3B8' },
   };
   const c = map[status?.toLowerCase()] || { bg: '#3A3B3C', color: '#B0B3B8' };
@@ -318,15 +323,21 @@ export default function UnionGamesPage() {
           completed: 3,
           cancelled: 4,
         };
-        const sorted = (tournData || []).sort((a: any, b: any) => {
-          const aOrd = statusOrder[a.status?.toLowerCase()] ?? 5;
-          const bOrd = statusOrder[b.status?.toLowerCase()] ?? 5;
-          if (aOrd !== bOrd) return aOrd - bOrd;
-          return (
-            (aOrd < 3 ? 1 : -1) *
-            (new Date(a.start_time || 0).getTime() - new Date(b.start_time || 0).getTime())
-          );
-        });
+        /* The shared start order (owner 2027-01-01,
+           src/lib/tournamentStartOrder.ts): late registration open on top,
+           then strictly by start time, name, id; closed running events below;
+           finished ones last, newest first. This list used to rank by raw
+           status, which put a RUNNING event with late registration open under
+           every REGISTERING one, and left equal starts in fetch order. */
+        const orderNow = Date.now();
+        const active: any[] = [];
+        const finished: any[] = [];
+        for (const row of tournData || [])
+          ((statusOrder[row.status?.toLowerCase()] ?? 5) < 3 ? active : finished).push(row);
+        const sorted = [
+          ...sortTournamentsByStart(active, orderNow, tournamentStartsWhenFull),
+          ...sortFinishedTournamentsNewestFirst(finished),
+        ];
 
         setTournaments(sorted);
         setTables(tableData || []);
@@ -662,7 +673,7 @@ export default function UnionGamesPage() {
                     {!t.is_rebuy && !t.is_reentry && !t.add_on_available ? (
                       <span>Freezeout</span>
                     ) : null}
-                    {t.prize_pool ? <span> {fmtChips(t.prize_pool)}</span> : null}
+                    {t.prize_pool ? <span> {fmtChips(wholePrizePool(t.prize_pool))}</span> : null}
                   </div>
                   <div className={styles.tournActions}>
                     <Link to={`/tournaments/${t.id}`} className={styles.btnGhost}>
@@ -788,7 +799,7 @@ export default function UnionGamesPage() {
                 </div>
                 <div className={styles.statCard}>
                   <div className={styles.statValue}>
-                    {(bbjPool.contribution_rate * 100).toFixed(1)}%
+                    {cutFixed(bbjPool.contribution_rate * 100, 1)}%
                   </div>
                   <div className={styles.statLabel}>Contribution Rate</div>
                 </div>

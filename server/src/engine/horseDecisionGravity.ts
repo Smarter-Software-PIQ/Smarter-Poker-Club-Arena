@@ -49,9 +49,31 @@ const STREET: Readonly<Record<string, number>> = {
   river: 0.32,
 };
 
+/**
+ * Maximum true pot-odds price (`toCall / (pot + toCall)`) for a call-only action to be treated as an
+ * obvious pot-odds snap spot (better than 9:1 odds) so trivial closing/crumbs calls do not stall.
+ */
+export const OBVIOUS_CALL_MAX_POT_ODDS = 0.1;
+
 function finite(n: unknown): number {
   const v = Number(n);
   return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/**
+ * Subtract elapsed worker/CPU compute latency (`elapsedComputeMs`) from the chosen target visible
+ * dwell time (`targetDelayMs`), clamped below by `minFloorMs`, so tough multiway/river Monte Carlo
+ * decisions never add CPU compute time on top of `targetDelayMs` as an observable timing tell.
+ */
+export function computeRemainingThinkDelayMs(
+  targetDelayMs: number,
+  elapsedComputeMs: number,
+  minFloorMs: number
+): number {
+  const target = Number.isFinite(targetDelayMs) ? Math.max(0, targetDelayMs) : 0;
+  const elapsed = Number.isFinite(elapsedComputeMs) ? Math.max(0, elapsedComputeMs) : 0;
+  const floor = Number.isFinite(minFloorMs) ? Math.max(0, minFloorMs) : 0;
+  return Math.round(Math.max(floor, target - elapsed));
 }
 
 export function decisionGravity(spot: DecisionSpot): DecisionGravity {
@@ -61,12 +83,21 @@ export function decisionGravity(spot: DecisionSpot): DecisionGravity {
   const opp = finite(spot.opponentStack);
   const effective = opp > 0 ? Math.min(hero, opp) : hero;
   const action = String(spot.action);
+  const amount = finite(spot.amount);
+
+  // Obvious pot-odds snap-call parity: calling (or calling off last chips without raising above toCall)
+  // at better than 9:1 pot odds (< 10% true price) is an easy snap decision, never a heavy tank.
+  const isCallOnly =
+    action === 'call' ||
+    (action === 'all_in' && toCall > 0 && (spot.amount === undefined || amount <= toCall + 0.005));
+  const trivialPotOddsCall =
+    isCallOnly && toCall > 0 && pot > 0 && toCall / (pot + toCall) < OBVIOUS_CALL_MAX_POT_ODDS;
 
   // All-in either way: calling off, being put all in, or shoving.
   const allIn =
     action === 'all_in' ||
     (toCall > 0 && hero > 0 && toCall >= hero * 0.999) ||
-    (finite(spot.amount) > 0 && hero > 0 && finite(spot.amount) >= hero * 0.999);
+    (amount > 0 && hero > 0 && amount >= hero * 0.999);
   // Facing a big bet: nothing below a third of the pot counts; a pot-size bet is the full weight.
   const betShare =
     toCall > 0 && pot > 0 ? Math.min(1, Math.max(0, (toCall / pot - 0.33) / 0.67)) : 0;
@@ -80,11 +111,15 @@ export function decisionGravity(spot: DecisionSpot): DecisionGravity {
   const parts = [allIn ? 0.6 : 0, betShare * 0.45, potCommit * 0.4, risk * 0.35, street];
   let keep = 1;
   for (const p of parts) keep *= 1 - Math.min(0.95, p);
-  const gravity = Math.round((1 - keep) * 1000) / 1000;
+  const rawGravity = Math.round((1 - keep) * 1000) / 1000;
+  const gravity = trivialPotOddsCall
+    ? Math.min(0.12, Math.round(rawGravity * 0.15 * 1000) / 1000)
+    : rawGravity;
 
   const easy =
-    !allIn &&
-    ((spot.stage === 'preflop' && action === 'fold') ||
-      (action === 'check' && toCall === 0 && potCommit < 0.2));
+    trivialPotOddsCall ||
+    (!allIn &&
+      ((spot.stage === 'preflop' && action === 'fold') ||
+        (action === 'check' && toCall === 0 && potCommit < 0.2)));
   return { gravity, easy };
 }

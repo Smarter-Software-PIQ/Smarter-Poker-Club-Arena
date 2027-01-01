@@ -10,6 +10,11 @@ name: A red main is paged
 # red while main breaks a law. A run that could not tell is red too, and
 # check-main-is-green (production-integrity-audit.yml) reads that.
 #
+# A passed scheduled run also carries the time of every test file, which is what
+# deals them across machines. `test_times` compares those with the recorded ones
+# and keeps one issue open while a file takes over twice its recorded time. It
+# pages nobody and gates nothing: scripts/ci/test-times-are-current.mjs.
+#
 # `laws` runs repository code, so it holds no secret and no token. `page` holds
 # the database secret and runs only this repository's script.
 on:
@@ -52,15 +57,43 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
         run: node scripts/ci/red-main-is-paged.mjs base
 
-  laws:
-    name: Run the laws this push can have broken
+  plan:
+    name: Count the laws this push can have broken
     needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      list: ${{ steps.plan.outputs.list }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Split them over the machines they need
+        id: plan
+        env:
+          BASE_SHA: ${{ needs.base.outputs.base }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: node scripts/ci/red-main-is-paged.mjs plan
+
+  # ONE MACHINE COULD NOT FINISH (2026-12-31): 487 runs in a row ended at the 40-minute
+  # limit, each with more laws than the last, because only an answer moves the last good
+  # main. As many machines as the laws need; the script's header has the story.
+  laws:
+    name: Run the laws this push can have broken (${{ matrix.shard }})
+    needs: [base, plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.list) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: read
-    outputs:
-      verdict: ${{ steps.laws.outputs.verdict }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -81,11 +114,22 @@ jobs:
         env:
           BASE_SHA: ${{ needs.base.outputs.base }}
           PUSH_BEFORE: ${{ github.event.before }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          VERDICT_FILE: ${{ runner.temp }}/verdict-${{ matrix.shard }}.json
         run: node scripts/ci/red-main-is-paged.mjs laws
+      - name: Hand over this share's answer
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: red-main-verdict-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
 
   page:
     name: Fire or resolve the alert
-    needs: laws
+    needs: [plan, laws]
     if: >-
       always()
       && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
@@ -118,13 +162,51 @@ jobs:
           set -euo pipefail
           PG=$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
           npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pgc" "pg@$PG"
+      - name: Collect every share's answer
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: red-main-verdict-*
+          path: ${{ runner.temp }}/verdicts
+          merge-multiple: true
       - name: Record it
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
           KIND: ${{ github.event_name == 'push' && 'laws' || 'ci' }}
-          VERDICT: ${{ needs.laws.outputs.verdict }}
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          VERDICTS: ${{ github.event_name == 'push' && format('{0}/verdicts', runner.temp) || '' }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: node scripts/ci/red-main-is-paged.mjs record
+
+  test_times:
+    name: Recorded test times match what main measured
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.path == '.github/workflows/ci.yml'
+      && github.event.workflow_run.event == 'schedule'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            scripts/ops
+          sparse-checkout-cone-mode: false
+      - name: Compare, and keep the one issue current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/ci/test-times-are-current.mjs "$RUN_ID" "$RUN_HEAD" --issue

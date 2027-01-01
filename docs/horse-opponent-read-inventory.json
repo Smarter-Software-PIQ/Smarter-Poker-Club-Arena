@@ -1,0 +1,508 @@
+{
+  "note": "Read by tests/a-new-opponent-read-goes-through-the-shared-read.law.test.ts through scripts/ci/opponent-read-inventory.mjs. Counts may only fall; a rise needs the count and a reason here. Refresh after removing reads: node scripts/ci/opponent-read-inventory.mjs --write.",
+  "readMethods": [
+    "bandFor",
+    "bandsForOpponents",
+    "bigBetValueTendency",
+    "breakEvenBluffOf",
+    "currentExploitCounters",
+    "evFoldCalibrationOf",
+    "evFoldMul",
+    "everySeatReferenceOf",
+    "exploit",
+    "fastCalldownRead",
+    "foldTo3BetOf",
+    "foldToBetCountersOf",
+    "foldToCbetCountsOf",
+    "foldToCbetOf",
+    "foldVsAggressionRate",
+    "getExploitCounters",
+    "getFlopStabCounters",
+    "getPair",
+    "getScopedStats",
+    "getStats",
+    "holdemRiverFirstWagerFoldRecordOf",
+    "holdemTurnFirstWagerFoldRecordOf",
+    "huTightFolderReadOf",
+    "isLagBully",
+    "jamRecordOf",
+    "limpReraiseOf",
+    "multiwayRiverPressureRead",
+    "multiwayRiverRead",
+    "omahaCheckedLineRecordOf",
+    "omahaEvFoldMulOf",
+    "omahaFacingBetEvReadOf",
+    "omahaFlopShownOf",
+    "omahaFoldToRaisePriceOf",
+    "omahaPresumptionVerdictOf",
+    "omahaReadConditionalOf",
+    "omahaRecentRiverOpeningRecordsOf",
+    "omahaRecentStabDefenceRecordOf",
+    "omahaReraiseResponseOf",
+    "omahaStabDefenceRecordOf",
+    "omahaStreetReadOf",
+    "omahaStrongHandCheckRecordsOf",
+    "omahaTightReadOf",
+    "openRecordOf",
+    "openerResponseOf",
+    "opponentRead",
+    "opponentReadWithoutHud",
+    "postflopFoldShift",
+    "publicEntryRecordOf",
+    "publicRingVpipOf",
+    "riverBetFoldRecordOf",
+    "riverCallLightTendency",
+    "riverFoldRate",
+    "riverLastToActRead",
+    "riverTripleCheckRaiseRead",
+    "snapBetValueTendency",
+    "streetBullyRead",
+    "styleHorseReferenceOf",
+    "styleRead",
+    "styleReadUncounted",
+    "tableExploit",
+    "tankBetValueTendency",
+    "targetingOf"
+  ],
+  "otherMethods": [
+    "activeWinnerScope",
+    "applyDecisionEffects",
+    "applyFixedLimitBetsAreNeverProbesOption",
+    "applyStyleShiftReleaseIsNoiseAwareOption",
+    "armEveryHandStyleReference",
+    "beginStyleReadMemo",
+    "breakEvenFamily",
+    "captureDecisionEffects",
+    "clearHarnessStyleMemory",
+    "clearPairs",
+    "createSandbox",
+    "createStyleMaps",
+    "currentDecisionReadOptions",
+    "currentHandWagers",
+    "currentScope",
+    "decisionBettingStructure",
+    "dirtyCount",
+    "dirtyPairsCount",
+    "dirtyScopedCount",
+    "dropEveryHandStyleReference",
+    "enableDurableOpponentMemory",
+    "enableHarnessStyleLearning",
+    "entryFloorReadDiffersFor",
+    "everyHandStyleReferenceArmed",
+    "everyHandStyleReferenceDiffered",
+    "everySeatReferenceDiffered",
+    "exportDirty",
+    "exportDirtyPairs",
+    "exportDirtyScoped",
+    "exportFlopStabSnapshot",
+    "fixedLimitBetsAreNeverProbesOn",
+    "fixedLimitRiverBetsAreValueEvidenceOn",
+    "floorPfrReadDiffersFor",
+    "getPlan",
+    "getRaisePlan",
+    "handKeyOf",
+    "hasBlocker",
+    "hasDurableOpponentProfile",
+    "hasHydratedHand",
+    "hudPreflopSixMaxActive",
+    "hudReadActive",
+    "importDurableOpponentProfiles",
+    "importPairs",
+    "importPostReleaseFromHistory",
+    "importPostReleaseObservations",
+    "importScoped",
+    "importSizeBuckets",
+    "importSizeBucketsFromHistory",
+    "importStats",
+    "importStyleAggression",
+    "importStyleHorseReference",
+    "initialPublicMoney",
+    "learnEveryHandStyleReference",
+    "learnEverySeatReference",
+    "markHydratedHand",
+    "mergeSandboxExploit",
+    "noteOutlook",
+    "notePlan",
+    "notePlanFingerprint",
+    "noteRaisePlan",
+    "observe",
+    "observeHandComplete",
+    "omahaLifetimeStreetRecordProviderIsSet",
+    "outlookCards",
+    "outlookOf",
+    "planFingerprintOf",
+    "pooledRowProvenance",
+    "postReleaseRowsFromHistory",
+    "replaceStyleBootHandKeys",
+    "requeueDirty",
+    "requeueDirtyPairs",
+    "requeueDirtyScoped",
+    "reset",
+    "runInSandbox",
+    "sandboxExploitRows",
+    "selfImageOf",
+    "setDecisionBettingStructure",
+    "setDecisionFixedLimitReadIgnoresProbes",
+    "setDecisionReadOptions",
+    "setDecisionScope",
+    "setFixedLimitBetsAreNeverProbes",
+    "setFixedLimitRiverBetsAreValueEvidence",
+    "setLearnsOpenerResponseInSandbox",
+    "setOmahaLifetimeStreetRecordProvider",
+    "setProbeAwareAggression",
+    "setStyleReadMemo",
+    "setStyleShiftReleaseIsNoiseAware",
+    "snapshotDecisionReads",
+    "streetCheckedThrough",
+    "styleBootHandKeyCount",
+    "styleEvidenceKeysOf",
+    "styleMapsInPlace",
+    "styleShiftReleaseIsNoiseAwareOn",
+    "takePlo6SharedRecordActed",
+    "takePreflopSharedReadActed",
+    "takePresumptionWithheld",
+    "takeReadNotWithheld",
+    "takeSharedGateActed",
+    "takeSoftTendencyPriorActed",
+    "takeStyleReadMemoCounts",
+    "texture",
+    "withDecisionEffectsDiscarded",
+    "withoutHud"
+  ],
+  "reads": {
+    "server/src/engine/HorseDataLedger.ts": {
+      "count": 39,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseDecisionRecord.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseFlopTurnBluffRange.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHoldemFlopTurnBluffIsPriced.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHoldemRiverBluffIsPriced.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHoldemRiverBluffMultiwayIsPriced.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHoldemRiverLeadRangeIsPriced.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseLightningParticipation.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseLogic.ts": {
+      "count": 285,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays; one more since 2026-12-28: jamRecordOf, read by the default-OFF option holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate, whose counts are not in the shared record that reaches a decision yet (they move there with the record's preflop entry section); two more since 2026-12-28 (blockraise28), in the default-OFF bluff raise of a small bet: bandFor, the public-action range of the bettor and of the Horse itself that the range measure is defined on (no stored record of anybody), and opponentRead for the maniac stand-aside, the same read every other maniac rule uses"
+    },
+    "server/src/engine/HorseManiacPressure.test-support.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseMultiwayRiverBluff.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaBluffPricedAgainstTheTarget.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaBombPotFacingBetPriced.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaFacingBetEv.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaFacingBetValueShareMeasuredRule.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaFlopCallTree.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaFlopFacingBetEvRule.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaLimpReraise.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaOopChecks.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaPreflopReraiseDefenceRule.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaPricedWiring.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaReadByStreetRule.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaReraisedPotPricedRule.ts": {
+      "count": 5,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOopReraiseRangeHoldsWiring.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOpponentExploitBehavior.test-support.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseRiverBluffRange.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseTournamentUtilityEvidence.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseV31CertifiedPolicy.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/horseDecision/mindMirror.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/horseDecision/opponentRecordSizes.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    }
+  },
+  "floors": {
+    "server/src/engine/BombPotScheduler.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/ChipContinuity.ts": {
+      "count": 6,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseAggressiveHumanPressure.test-support.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseDecisionRecord.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHoldemCashFiveBetJam.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHoldemCashPreflopAllInCall.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseHuTightBigBlindSteal.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseLogic.ts": {
+      "count": 10,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseMind.ts": {
+      "count": 18,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseObserverReadEvidence.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaBombPotFacingBetPriced.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaObservedManiacBet.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaReadConditional.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOmahaTightOpponent.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOpponentExploit.ts": {
+      "count": 5,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOpponentExploitNeutralityHistoricalBand.test-support.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOpponentMemory.ts": {
+      "count": 4,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOpponentStyle.fixtures.test-support.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseOpponentStyle.ts": {
+      "count": 4,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorsePhase6Attribution.ts": {
+      "count": 4,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseRareOpportunityMemory.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseTournamentUtilityEvidence.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseVpipFloorLimpOnly.test-support.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/HorseWinnerRead.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/ServerTableEngineDealing.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/ServerTableEngineSeating.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/horseDecision/mindMirror.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/horseDecision/observerParticipants.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/horseDecision/observerReads.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/horseDecision/savedProfilePresence.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/opponentHud/OpponentHudBackfillPlan.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/opponentHud/OpponentHudExploit.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/engine/opponentKnowledge/thinViewBandRead.ts": {
+      "count": 4,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/lightning/LightningHandHost.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/lightning/LightningIntegrity.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/lightning/LightningMatcherSim.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/lightning/LightningPairedEval.test-support.ts": {
+      "count": 5,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/lightning/LightningPoolVpipJudge.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/lightning/LightningRpc.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/DealRateVerifier.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseAdaptiveJournalRetention.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseDecisionRecords.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseExploitHydrator.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseMadnessSelection.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseOpponentMemory.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorsePloRoster.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseSelfTuner.ts": {
+      "count": 7,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/HorseSessionRotator.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/OpponentHudStore.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/horseAdaptiveJournal/commitmentReceipt.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/horseCorrectiveReview/riverSourcePopulation.ts": {
+      "count": 1,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/playerHud/PlayerHudBuilder.ts": {
+      "count": 3,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    },
+    "server/src/services/playerHud/PlayerHudFormatStore.ts": {
+      "count": 2,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+    }
+  }
+}

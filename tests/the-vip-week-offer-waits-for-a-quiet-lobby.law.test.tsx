@@ -282,7 +282,7 @@ describe('what it says', () => {
     await wait(4_100);
     const text = plain(card()!.textContent)!;
     expect(text).toContain('$1 Today');
-    expect(text).toContain('Then $20 A Month, Cancel Anytime');
+    expect(text).toContain('Then $20 A Month, Cancel Anytime After The First 10 Days Of Activation');
     expect(document.querySelector('[data-vip-week-offer-cta]')!.getAttribute('href')).toMatch(
       /^\/hub\/vip-membership\/monthly/
     );

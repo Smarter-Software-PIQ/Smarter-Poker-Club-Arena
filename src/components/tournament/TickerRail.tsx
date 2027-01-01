@@ -157,7 +157,9 @@ export function TickerRail({
 
   const left = secondsLeft(primary, now);
   const urgent = left !== null && left <= URGENT_SECONDS;
-  const flagInk = readableInk(flagAccent);
+  // Keep the house cyan on the dial and progress line. Custom club fills stay intact.
+  const flagFace = flagAccent === DEFAULT_ACCENT ? '#073775' : flagAccent;
+  const flagInk = readableInk(flagFace);
   const messageInk = consoleText(appearance.textColor, appearance.backgroundColor);
   const copies = Array.from({ length: marquee.copies }, (_, i) => i);
 
@@ -179,7 +181,7 @@ export function TickerRail({
     fontFamily: appearance.fontFamily === 'System' ? 'system-ui' : appearance.fontFamily,
     '--ticker-text': messageInk,
     '--ticker-accent': flagAccent,
-    '--ticker-flag-bg': flagBackground(flagAccent),
+    '--ticker-flag-bg': flagBackground(flagFace),
     '--ticker-flag-ink': flagInk,
     '--ticker-duration': `${marquee.durationSeconds}s`,
     '--ticker-travel': `${marquee.travelPx}px`,

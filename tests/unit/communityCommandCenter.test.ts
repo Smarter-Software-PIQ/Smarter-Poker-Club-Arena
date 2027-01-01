@@ -111,7 +111,8 @@ describe('Community Command Center interaction contracts', () => {
        the page reads public columns and asks the presence door (which applies
        the five-minute heartbeat rule in the database) who is online now. */
     expect(FRIENDS).toContain('isSocialProfileOnline(');
-    expect(FRIENDS).toContain('readPresence(allProfileIds)');
+    expect(FRIENDS).toContain(".from('ca_listed_profiles')");
+    expect(FRIENDS).toContain('readPresence(listedIds)');
     expect(FRIENDS).not.toContain('last_seen');
     expect(FRIENDS).not.toContain('formatSocialLastSeen');
     expect(FRIENDS).toContain('useProfilePresence(');

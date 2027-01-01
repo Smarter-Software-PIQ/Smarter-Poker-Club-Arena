@@ -3216,6 +3216,122 @@
         }
       ],
       "liveVerdict": "Read 2026-12-24 8:26 AM Chicago: public.fn_ca_accept_terms_revision(uuid,text) has definition md5 4344d4b2bbec7c64f419faa8b37afeda, accepts 2026-12-24-8dec828dc0465029 as current and 2026-12-23-18f2aacce0a36ac0 as previous, is owned by postgres, and its ACL is postgres and service_role only. Players have been accepting the December 24 terms since 8:17 AM."
+    },
+    {
+      "version": "20261227174226",
+      "name": "micro_task_owner_ops_rls_probe",
+      "file": "supabase/migrations/20261227174226_micro_task_owner_ops_rls_probe.sql",
+      "md5": "98836dfea73672935cf8b23bb61e5ecb",
+      "appliedToProductionAt": "2026-12-27T17:42:26Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production 2026-12-28 07:00 UTC; md5 98836dfea73672935cf8b23bb61e5ecb compared with the md5 the same query computed",
+      "issue": "Issue 14742. A World Hub trial table, dropped a minute later by 20261227174327, which is recorded here too. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: the table was dropped by 20261227174327 and holds nothing."
+    },
+    {
+      "version": "20261227174251",
+      "name": "micro_task_owner_ops_fn_probe",
+      "file": "supabase/migrations/20261227174251_micro_task_owner_ops_fn_probe.sql",
+      "md5": "665065485ec2477cbc86a04cd6626fc8",
+      "appliedToProductionAt": "2026-12-27T17:42:51Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production; md5 665065485ec2477cbc86a04cd6626fc8 equals public.fn_ca_migration_text('20261227174251').md5 read 2026-12-28 07:06 UTC",
+      "issue": "Issue 14742. A trial by the World Hub Micro Tasks session: one table and one function, both dropped 36 seconds later by 20261227174327. World Hub records the other ten installs of that day and cannot hold this one, because its own check refuses a file whose function is not live. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: neither public.micro_task_owner_ops_fn_probe nor public.fn_micro_task_owner_ops_fn_probe() exists in production."
+    },
+    {
+      "version": "20261227174327",
+      "name": "micro_task_owner_ops_drop_probes",
+      "file": "supabase/migrations/20261227174327_micro_task_owner_ops_drop_probes.sql",
+      "md5": "f1abb69cfd6dc79630252f309328b8b6",
+      "appliedToProductionAt": "2026-12-27T17:43:27Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production 2026-12-28 07:00 UTC; md5 f1abb69cfd6dc79630252f309328b8b6 compared with the md5 the same query computed",
+      "issue": "Issue 14742. Drops the World Hub trial objects of 20261227174226 and 20261227174251. World Hub cannot hold this file, because its check asks a dropped function for a search of its callers in the same file. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: none of the dropped objects exists in production."
+    },
+    {
+      "version": "20261227183614",
+      "name": "growth_referral_attribution_and_city",
+      "file": "supabase/migrations/20261227183614_growth_referral_attribution_and_city.sql",
+      "md5": "e2565430fc7108c216cf035cce571211",
+      "appliedToProductionAt": "2026-12-27T18:36:14Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production; md5 e2565430fc7108c216cf035cce571211 equals public.fn_ca_migration_text('20261227183614').md5 read 2026-12-28 07:06 UTC",
+      "issue": "Issue 14742. World Hub invite links (pull request #4973 there). World Hub cannot hold this file, because its access check wants row security switched on in the file that makes a table and here the next install, 20261227183617, did it three seconds later. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: row security is on for signup_page_attributions, growth_referral_holds and growth_city_welcome, and only postgres and service_role hold any grant. The four functions are executable by postgres and service_role only; md5(pg_get_functiondef) is 07508029c0ff0bcbc4bd40f2f8bc7d96, 552fca52ff82a707042181239e7fc65b, 43ac7ab94be17f5be3ed266e4308ed12 and 1465005955a2a9308665c51e99907bdd for the fraud verdict, attribution, report and home city functions."
+    },
+    {
+      "version": "20261228180517",
+      "nullableColumns": [
+        "commander_chip_runner_tickets.idempotency_key",
+        "commander_front_money_ledger.idempotency_key"
+      ],
+      "name": "commander_phase5_enterprise_and_indexes",
+      "file": "supabase/migrations/20261228180517_commander_phase5_enterprise_and_indexes.sql",
+      "md5": "84bee2f96c61d6dafaeff77c2d42c8f3",
+      "appliedToProductionAt": "2026-12-28T18:05:17Z",
+      "recoveredOn": "2026-12-29",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against public.fn_ca_migration_text on 2026-12-29.",
+      "issue": "Issue 14951. Commander already installed this file. Its original text lacks the timeouts required for new migrations. Never replay it.",
+      "refusedBy": [
+        "Commander check-sql-migration-laws: missing-lock-timeout and missing-statement-timeout"
+      ],
+      "liveVerdict": "Production 2026-12-29 06:42 UTC. Verified both indexed idempotency_key columns nullable at 06:51 UTC via information_schema.columns. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
+    },
+    {
+      "version": "20261229003747",
+      "name": "commander_phase6_toke_seals_and_dead_stacks",
+      "file": "supabase/migrations/20261229003747_commander_phase6_toke_seals_and_dead_stacks.sql",
+      "md5": "9e5755eb9c9b37d0457ae45233ffb931",
+      "appliedToProductionAt": "2026-12-29T00:37:47Z",
+      "recoveredOn": "2026-12-29",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against public.fn_ca_migration_text on 2026-12-29.",
+      "issue": "Issue 14951. Commander already installed this file. Its original text lacks the timeouts required for new migrations. Never replay it.",
+      "refusedBy": [
+        "Commander check-sql-migration-laws: missing-lock-timeout and missing-statement-timeout"
+      ],
+      "liveVerdict": "Production 2026-12-29 06:42 UTC. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
+    },
+    {
+      "version": "20261231234220",
+      "name": "facebook_signups_prove_their_email_before_free_chips",
+      "file": "supabase/migrations/20261231234220_facebook_signups_prove_their_email_before_free_chips.sql",
+      "md5": "ecdcff8548c389cc9ac10767ed884cec",
+      "appliedToProductionAt": "2026-12-31T23:42:20Z",
+      "recoveredOn": "2027-01-01",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against the stored text on 2027-01-01.",
+      "issue": "Pull request #15551. Installed from the pushed file before the merge. Never replay it.",
+      "refusedBy": [
+        "scripts/ci/check-new-migration-law-invariants.mjs: statement_timeout of 15 s is over the 12 s install budget"
+      ],
+      "liveVerdict": "Production 2027-01-01 00:06 UTC. public.fn_ca_signup_bonus(uuid) is baf84bba681c11825fe61ed365f7af87 with its grants unchanged (postgres, service_role). fn_signup_chips_waiting_on_verification(integer) runs for service_role only; facebook_email_unproven(uuid) runs for no browser role. owed_signup_chips was put back by 20270101000526. It installed in under a second."
+    },
+    {
+      "version": "20270101000526",
+      "name": "owed_signup_chips_keeps_its_body_for_the_single_offer_truth",
+      "file": "supabase/migrations/20270101000526_owed_signup_chips_keeps_its_body_for_the_single_offer_truth.sql",
+      "md5": "57d83a6154d8afec5766dc6491295dcb",
+      "appliedToProductionAt": "2027-01-01T00:05:26Z",
+      "recoveredOn": "2027-01-01",
+      "recoveredFrom": "Production array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), verified against the stored text on 2027-01-01.",
+      "issue": "Pull request #15551. Installed from the pushed file before the merge. Never replay it.",
+      "refusedBy": [
+        "Installed from the pushed file before the merge, so its first line names that file and it must not be installed again"
+      ],
+      "liveVerdict": "Production 2027-01-01 00:06 UTC. smarter_private.owed_signup_chips(uuid) is d5b4fe0a0371404903771d1ef5ad15fc, the body 20261231183500 installed, and only postgres may run it."
     }
   ]
 }

@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 /** A controller parked on a preflop all-in: empty board, five cards to come. */
-function harness(startingBoardLength = 0) {
+function harness(startingBoardLength = 0, useProductionTiming = false) {
   const engine = new ServerTableEngine(TABLE) as any;
   expect(engine.claimProcessOwnership()).toBe(true);
   ownedEngineFixtures.push(engine);
@@ -63,14 +63,13 @@ function harness(startingBoardLength = 0) {
     stamp('equity');
   });
 
-  // Keep the test fast without removing the ordering the pacing creates. The
-  // real values are 2000/1000/600 with a 1750ms reveal gate; what is under
-  // test is the SEQUENCE and the fact that time passes between cards at all,
-  // not the specific durations.
-  engine.allInFirstPauseMs = 5;
-  engine.allInStreetPauseMs = 10;
-  engine.allInPreShowdownPauseMs = 5;
-  engine.allInStreetRevealMs = 25;
+  if (!useProductionTiming) {
+    engine.allInFirstPauseMs = 5;
+    engine.allInStreetPauseMs = 10;
+    engine.allInPreShowdownPauseMs = 5;
+    engine.allInStreetRevealMs = 25;
+    engine.allInRiverRevealMs = 25;
+  }
   engine.sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   return { engine, timeline, controller, getBoard: () => board };
@@ -82,6 +81,30 @@ const PLAYERS = [
 ] as never[];
 
 describe('pacedAllInRunout', () => {
+  it.each([
+    { start: 0, bomb: false, expected: [2000, 1750, 1000, 700, 1000, 3400] },
+    { start: 3, bomb: false, expected: [2000, 700, 1000, 3400] },
+    { start: 4, bomb: false, expected: [2000, 3400] },
+    { start: 3, bomb: true, expected: [2000, 1750, 1000, 1750, 600] },
+  ])(
+    'shares a single river wait from $start cards, bomb pot = $bomb',
+    async ({ start, bomb, expected }) => {
+      const { engine, timeline } = harness(start, true);
+      engine.currentHandBombPot = bomb ? { board_count: 1 } : null;
+      const waits: number[] = [];
+      engine.sleepHand = async (ms: number) => {
+        waits.push(ms);
+      };
+      await engine.pacedAllInRunout([...PLAYERS, { cards: [{}, {}], user_id: 'c', seat: 3 }], 1000);
+      expect(waits).toEqual(expected);
+      if (start < 4) {
+        const previous = 2000 + (start === 0 ? 2750 : 0) + 2750 + 1750 + 600;
+        expect(waits.reduce((a, b) => a + b, 0)).toBe(previous);
+      }
+      expect(timeline.at(-1)?.what).toBe('complete');
+    }
+  );
+
   it('deals the streets ONE AT A TIME, not in a single tick', async () => {
     const { engine, timeline } = harness(0);
     await engine.pacedAllInRunout(PLAYERS, 1000);

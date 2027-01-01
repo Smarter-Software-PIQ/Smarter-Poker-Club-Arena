@@ -42,13 +42,19 @@ export function fixtureBrowserDevice(
   return { userId: user.id, origin, browserId };
 }
 
-export function fixtureBrowserStorage(device: FixtureBrowserDevice) {
-  return {
-    cookies: [],
-    origins: [
-      { origin: device.origin, localStorage: [{ name: 'ca_device_id', value: device.browserId }] },
-    ],
-  };
+export function fixtureBrowserStorage(
+  device: FixtureBrowserDevice,
+  session?: { user: { id: string } }
+) {
+  const localStorage = [{ name: 'ca_device_id', value: device.browserId }];
+  if (session) {
+    if (session.user.id !== device.userId) throw new Error('Fixture session identity mismatch.');
+    localStorage.push(
+      { name: 'smarter-poker-auth', value: JSON.stringify(session) },
+      { name: 'club_arena_welcome_accepted', value: 'true' }
+    );
+  }
+  return { cookies: [], origins: [{ origin: device.origin, localStorage }] };
 }
 
 /** Serialized into the fresh browser. The enrollment marker is never seeded:

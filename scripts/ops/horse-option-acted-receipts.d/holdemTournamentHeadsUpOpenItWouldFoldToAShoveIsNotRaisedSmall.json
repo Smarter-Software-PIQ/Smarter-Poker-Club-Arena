@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (do not edit by hand)",
+  "option": "holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_hu_open_not_raised_small_all_in",
+      "holdem_tournament_hu_open_not_raised_small_fold",
+      "holdem_tournament_hu_open_not_raised_small_limp",
+      "holdem_tournament_hu_open_not_raised_small_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

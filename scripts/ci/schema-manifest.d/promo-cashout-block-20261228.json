@@ -1,0 +1,5 @@
+{
+  "_owner": "20261228014147, no cashout before the promo rake (Dan 2026-12-27). In the same pull request.",
+  "functions": ["fn_ca_promo_cashout_block"],
+  "tables": []
+}

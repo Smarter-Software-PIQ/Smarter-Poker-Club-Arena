@@ -132,7 +132,8 @@
      below: an item that still grows would eat the free space this needs. */
   justify-content: center;
   gap: 6px;
-  min-width: 100px;
+  --tab-label-width: 100px;
+  min-width: var(--tab-label-width);
   max-width: 160px;
   height: var(--sp-tabbar-control);
   padding: 0 14px;
@@ -523,11 +524,14 @@
      available strip down to their 44px target floor; card previews keep the
      base non-shrinking rule so every private card remains whole. */
   .table-tab-bar__tab:not(.table-tab-bar__tab--cards) {
+    /* Give each label the same starting width before the strip shrinks it. */
+    --tab-label-width: 55px;
+    width: var(--tab-label-width);
     flex-shrink: 1;
   }
 
-  /* No close-button reserve remains; keep the active label legible. */
-  .table-tab-bar__tab--active:not(.table-tab-bar__tab--cards) {
+  /* No close-button reserve remains; keep the active code legible. */
+  .table-tab-bar__tab--active:not(.table-tab-bar__tab--cards):not(.table-tab-bar__tab--event) {
     min-width: 55px;
   }
 
@@ -932,32 +936,40 @@
   }
 }
 
-/* An MTT pill's top line is its EVENT NAME (Dan 2026-10-21: "FOR MTT'S IT
-   SHOULD SAY THE TOURNAMENT NAME AS WELL AS THE BUY IN INSIDE THE ACTION TAB").
-   A name is longer than a code, so it sets a touch smaller, stays on one line
-   and ellipsises inside the pill's existing max-width; the full name is on the
-   element's title. */
-.table-tab-bar__tab-label .table-tab-bar__tab-name--event {
-  font-size: 0.6875rem;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+/* Keep the event title and tournament notices inside a standard label pill.
+   The full title remains available on the name. Card previews size separately. */
+.table-tab-bar__tab.table-tab-bar__tab--event {
+  width: var(--tab-label-width);
+  padding: 0 2px;
 }
 
-/* An MTT pill carrying its event name may run wider than a code pill on
-   desktop, so "Prime Time Main Event" reads whole instead of ellipsising at
-   the 160px code-pill cap. Phones keep the shared quarter-width rule. */
-@media (min-width: 481px) {
-  .table-tab-bar__tab.table-tab-bar__tab--event {
-    max-width: 210px;
-  }
+.table-tab-bar__tab-label .table-tab-bar__tab-name--event {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 @media (max-width: 480px) {
+  /* Tournament prompts can replace the title without changing its width. */
+  .table-tab-bar__tab--event .table-tab-bar__tab-label .table-tab-bar__tab-name,
+  .table-tab-bar__tab--event .table-tab-bar__tab-sub {
+    font-family: 'Roboto Condensed', Arial, sans-serif;
+    font-size: 0.625rem;
+    letter-spacing: -0.025em;
+    white-space: normal;
+  }
+
   .table-tab-bar__tab-label .table-tab-bar__tab-name--event {
-    font-size: 0.6875rem;
+    -webkit-line-clamp: 4;
+    line-height: 1.05;
   }
 }
 
@@ -968,15 +980,6 @@
    Deliberately louder than the <10s urgent pulse and applied on EVERY tab,
    focused or not - the clock does not care where the player is looking.
    ───────────────────────────────────────────────────────────────────────────── */
-
-/* The final rebuy notice belongs to its action pill. Give both lines their
-   width inside the existing scrollable strip instead of floating over +/Lobby.
-   Keep full legibility even when the hero folded out of the current hand. */
-.table-tab-bar__tab.table-tab-bar__tab--rebuy {
-  min-width: 88px;
-  max-width: 128px;
-  flex-shrink: 0;
-}
 
 .table-tab-bar__tab.table-tab-bar__tab--folded.table-tab-bar__tab--rebuy {
   opacity: 1;
@@ -989,7 +992,7 @@
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  color: #ffe98a;
+  color: #ff8a93;
   font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
   font-size: 0.75rem;
   font-weight: 800;
@@ -1021,12 +1024,6 @@
   }
 }
 
-.table-tab-bar__tab.table-tab-bar__tab--addon-alert,
-.table-tab-bar__tab.table-tab-bar__tab--break-alert {
-  min-width: 78px;
-  flex-shrink: 0;
-}
-
 .table-tab-bar__addon-notice {
   display: flex;
   flex-direction: column;
@@ -1056,6 +1053,17 @@
   line-height: 1.12;
   text-align: center;
   white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .table-tab-bar__rebuy-notice,
+  .table-tab-bar__addon-notice,
+  .table-tab-bar__break-notice {
+    font-size: 0.625rem;
+    font-family: 'Roboto Condensed', Arial, sans-serif;
+    line-height: 1;
+    white-space: normal;
+  }
 }
 
 .table-tab-bar__tab--flash {

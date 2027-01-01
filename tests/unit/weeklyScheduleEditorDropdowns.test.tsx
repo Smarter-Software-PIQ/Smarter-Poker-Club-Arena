@@ -229,7 +229,7 @@ describe('the editor prints on the glass', () => {
   });
 });
 
-describe('MTT paid places: new and unfinalized events pay fifteen percent', () => {
+describe('MTT paid places: new and unfinalized events pay ten percent', () => {
   const labels = (currentChoice: string, savedChoice?: string) => {
     render(
       <select aria-label="Payout" defaultValue={currentChoice}>
@@ -243,14 +243,14 @@ describe('MTT paid places: new and unfinalized events pay fifteen percent', () =
     return out;
   };
 
-  it('offers only fifteen percent as the standard', () => {
-    const all = ['Top 15% Of Field (Standard)'];
+  it('offers only ten percent as the standard', () => {
+    const all = ['Top 10% Of Field (Standard)'];
     expect(labels('payout3')).toEqual(all);
     expect(labels('payout2')).toEqual(all);
   });
 
-  it('normalizes old saved selections to the fifteen-percent choice', () => {
-    expect(labels('payout20')).toEqual(['Top 15% Of Field (Standard)']);
-    expect(labels('payout1', 'payout20')).toEqual(['Top 15% Of Field (Standard)']);
+  it('normalizes old saved selections to the ten-percent choice', () => {
+    expect(labels('payout20')).toEqual(['Top 10% Of Field (Standard)']);
+    expect(labels('payout1', 'payout20')).toEqual(['Top 10% Of Field (Standard)']);
   });
 });

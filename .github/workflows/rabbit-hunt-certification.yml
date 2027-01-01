@@ -38,6 +38,7 @@ jobs:
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
       - name: Install Chromium
+        id: chromium
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
@@ -57,7 +58,7 @@ jobs:
   # passing run that covers it closes it. One failed run stays a red check.
   # Rules: scripts/ci/certification-failure-streak.mjs; route:
   # scripts/ci/record-post-deploy-verdict.mjs; pinned by
-  # tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.test.ts.
+  # tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.law.test.ts.
   certification-verdict:
     needs: [certify]
     if: ${{ always() && needs.certify.result != 'skipped' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}

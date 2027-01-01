@@ -146,6 +146,7 @@ main:has(> .tournament-details.console-lobby) {
   .details-content
   :is(
     .rw-payouts,
+    .rw-bounty,
     .rw-head,
     .un-head__title,
     .un-stats,
@@ -183,6 +184,7 @@ main:has(> .tournament-details.console-lobby) {
 .console-lobby.console-lobby .details-content .un-head__title > .tl-stat__label,
 .console-lobby.console-lobby .details-content .et-panel > .tl-section-head,
 .console-lobby.console-lobby .details-content .mtt-rewards-summary h3,
+.console-lobby.console-lobby .details-content .rw-bounty > .tl-section-head,
 .console-lobby.console-lobby .details-content .rw-payouts > .tl-section-head,
 .console-lobby .console-section-heading {
   display: flex;
@@ -206,6 +208,7 @@ main:has(> .tournament-details.console-lobby) {
   text-transform: uppercase;
 }
 .console-lobby.console-lobby .details-content .et-panel > .tl-section-head > *,
+.console-lobby.console-lobby .details-content .rw-bounty > .tl-section-head > *,
 .console-lobby.console-lobby .details-content .rw-payouts > .tl-section-head > *,
 .console-lobby.console-lobby .details-content .mtt-rewards-summary h3 small {
   opacity: 1;
@@ -626,6 +629,7 @@ main:has(> .tournament-details.console-lobby) {
   :is(
     .et-panel > .tl-section-head h3,
     .mtt-rewards-summary h3,
+    .rw-bounty > .tl-section-head h3,
     .rw-payouts > .tl-section-head h3,
     .un-head__title > .tl-stat__label
   ) {
@@ -639,6 +643,7 @@ main:has(> .tournament-details.console-lobby) {
   :is(
     .et-panel > .tl-section-head h3,
     .mtt-rewards-summary h3,
+    .rw-bounty > .tl-section-head h3,
     .rw-payouts > .tl-section-head h3,
     .un-head__title > .tl-stat__label
   )::before {
@@ -649,7 +654,8 @@ main:has(> .tournament-details.console-lobby) {
   height: 27px;
   background: url('./console-art/glyph-players.webp') center/contain no-repeat;
 }
-.console-lobby.console-lobby .details-content .mtt-rewards-summary h3::before {
+.console-lobby.console-lobby .details-content .mtt-rewards-summary h3::before,
+.console-lobby.console-lobby .details-content .rw-bounty > .tl-section-head h3::before {
   background-image: url('./console-art/glyph-gift.webp');
 }
 .console-lobby .details-content .rw-payouts > .tl-section-head h3::before {
@@ -824,7 +830,8 @@ main:has(> .tournament-details.console-lobby) {
 }
 .console-lobby .console-ledger dd {
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  /* A number is never stacked (Dan, 2026-12-30). */
+  overflow-wrap: normal;
 }
 .console-lobby.console-lobby.console-lobby .details-content .console-prize {
   gap: clamp(12px, 4vw, 28px);

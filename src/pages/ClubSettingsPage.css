@@ -73,7 +73,7 @@
   color: #ff5a6a;
 }
 .club-settings-page .handover-section > .arena-section-title {
-  color: #ffd700;
+  color: #ff8a93;
 }
 
 /* The panels this page hosts print a bare .settings-section with no chrome
@@ -182,7 +182,7 @@
   color: #ff5a6a;
 }
 .club-settings-page .form-hint--warn {
-  color: #ffd700;
+  color: #ff8a93;
 }
 
 /* Club code and logo: a value or a picture beside its own keys. */
@@ -193,7 +193,7 @@
   gap: 10px;
 }
 .club-settings-page .settings-code-value {
-  color: #ffd700;
+  color: #f4f8ff;
   font:
     800 20px 'Arial Narrow',
     Arial,
@@ -371,8 +371,8 @@
 /* A degraded-but-usable page state (the role lookup failed, so staff tools
    may be missing). Dan 2026-08-25. */
 .club-settings-page .settings-notice {
-  border-color: #6b5a00;
-  color: #ffd700;
+  border-color: #2f5878;
+  color: #86daff;
 }
 
 /* Visually hidden but FOCUSABLE. `display: none` on a file input removes it
@@ -444,7 +444,7 @@
   border-color: #ffd700;
 }
 .club-settings-page .handover-modal h3 {
-  color: #ffd700;
+  color: #ff8a93;
 }
 .club-settings-page .modal-content p {
   margin: 0 0 10px;
@@ -472,7 +472,7 @@
 .club-settings-page .delete-impact--blocked {
   list-style: none;
   padding-left: 0;
-  color: #ffd700;
+  color: #ff8a93;
   font-weight: 700;
 }
 
@@ -515,6 +515,12 @@
    row where there is room. It rides ABOVE the bottom nav, not under it (Dan
    2026-08-25): on a home-indicator iPhone the nav is ~108px tall with z-index
    1000, and the whole Save/Discard row used to disappear behind it. */
+.club-settings-page:has(> .unsaved-bar) {
+  --ca-page-end-space: 82px;
+}
+.club-settings-page:has(> .conflict-bar) {
+  --ca-page-end-space: 190px;
+}
 .unsaved-bar {
   position: fixed;
   bottom: calc(var(--bottom-nav-stack-base, 74px) + 8px);
@@ -612,12 +618,12 @@
   width: max-content;
   max-width: calc(100vw - 24px);
   padding: 8px 14px;
-  background: #0d0f08;
-  border: 1px solid #6b5a00;
+  background: #120a0c;
+  border: 1px solid #7a3540;
   border-radius: 0;
 }
 .conflict-bar__title {
-  color: #ffd700;
+  color: #ff8a93;
   font:
     700 12px 'Arial Narrow',
     Arial,

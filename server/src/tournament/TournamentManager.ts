@@ -20,6 +20,7 @@ import {
 
 import { randomUUID } from 'node:crypto';
 import { INSTANCE_ID, INSTANCE_VERSION } from '../services/tableLease.js';
+import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   readF06RecoveryAdmission,
   type DrainedF06Custody,
@@ -87,6 +88,10 @@ import {
   type OrphanSeatRow,
 } from './orphanedSeatRepair.js';
 import {
+  repairSeatlessPlayingEntrants,
+  type ActivePlayingRosterEntrantRow,
+} from './seatlessEntrantRepair.js';
+import {
   claimFinalTableTransition,
   hasReachedFinalTableShape,
   mayBecomeFinalTable,
@@ -97,6 +102,7 @@ import {
   type GapBalanceParkOutcome,
 } from '../observability/gapBalanceMetrics.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import type { TableBreakPolicy } from '../engine/TableBalancer.js';
 import { satelliteTargetIdOf, tableBreakPolicyFor } from './tableBreakPolicy.js';
 import { announceSeatArrival, settleSeatArrival } from '../cluster/seatBoundarySignals.js';
@@ -358,7 +364,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     const owned = this.mixedRecovery;
     const work = this.trackLifecycleJob(
-      (async () => {
+      runWithEventDbPriority('high', async () => {
         assertCurrent();
         const rpc = this.tableBreakRpc();
         // Every possibly sent original park/begin/amend input is replayed exactly.
@@ -430,7 +436,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         );
         owned.completion = completion;
         return completion;
-      })()
+      })
     );
     this.mixedRecoveryOperation = work;
     void work
@@ -746,7 +752,7 @@ export class TournamentManager extends TournamentManagerEliminations {
           try {
             const { data: busts, error: bustReadError } = await supabase
               .from('tournament_players')
-              .select('user_id')
+              .select('user_id, rebuy_prompt_until')
               .eq('tournament_id', this.tournamentId)
               .eq('table_id', tableId)
               .eq('status', 'playing')
@@ -754,6 +760,11 @@ export class TournamentManager extends TournamentManagerEliminations {
               .limit(1);
             if (current() && !bustReadError && Array.isArray(busts) && busts.length > 0) {
               this.bustAwaitsItsStage();
+              this.declareConsolidationOutstanding?.(true);
+              this.noteTableEliminationPendingWindow?.(
+                tableId,
+                busts as Array<{ rebuy_prompt_until?: string | null }>
+              );
               this.requestUrgentEliminationSweepAfter(0);
             }
           } catch (bustReadError) {
@@ -952,9 +963,13 @@ export class TournamentManager extends TournamentManagerEliminations {
     });
   }
 
-  /** The database committed a seat or a stack in this field (a manager wake). */
-  showCommittedSeats(): void {
-    void this.committedSeatShow.request();
+  /**
+   * The database committed a seat or a stack in this field (a manager wake).
+   * `wakeKey` names the wake, so a wake delivered again while it is still
+   * pending is not read again once it has been shown (committedSeatShow.ts).
+   */
+  showCommittedSeats(wakeKey?: string): void {
+    void this.committedSeatShow.request(wakeKey);
   }
 
   /** Direct and reconciled receipts name the same committed arrival. */
@@ -1142,8 +1157,16 @@ export class TournamentManager extends TournamentManagerEliminations {
       // Every destination is told now, not when its own request is sent: the
       // requests go one after another and the last can be a second behind.
       for (const member of waitingToMove)
-        if (member.active_request_id)
+        if (member.active_request_id) {
           announceSeatArrival(member.destination_table_id, member.active_request_id);
+          try {
+            this.tableEngines
+              .get(member.destination_table_id)
+              ?.prewarmTimeBankReadsForArrivals?.([member.user_id]);
+          } catch {
+            /* pre-warm is best-effort and never blocks table-break moves */
+          }
+        }
       const settleUnsent = (): void => {
         for (const member of waitingToMove)
           if (member.active_request_id)
@@ -4002,6 +4025,13 @@ export class TournamentManager extends TournamentManagerEliminations {
     outcomeWasAlreadyUnknown = false
   ): Promise<VerifiedTournamentSeatMoveReceipt> {
     announceSeatArrival(input.destinationTableId, input.requestId);
+    try {
+      this.tableEngines
+        .get(input.destinationTableId)
+        ?.prewarmTimeBankReadsForArrivals?.([input.userId]);
+    } catch {
+      /* pre-warm is best-effort and never blocks seat moves */
+    }
     return this.sendTournamentSeatMoveAtBoundary(input, boundary, outcomeWasAlreadyUnknown).then(
       (receipt) => {
         noteTournamentPlayerMoved(receipt.destinationTableId, input.userId);
@@ -6186,6 +6216,101 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.executePlayerMoves(moves);
   }
 
+  /**
+   * Re-seat active (`status = 'playing'`, `chips > 0`, `eliminated_at IS NULL`,
+   * `rebuy_prompt_until IS NULL`) tournament entrants who hold zero live
+   * `table_seats` rows (`left_at IS NULL`) across open tables, delegating to
+   * `repairSeatlessPlayingEntrants` (`seatlessEntrantRepair.ts`).
+   * Kept separate from `absorbOrphanedSeats()` so closed-table orphan board
+   * contracts and concurrent query assertions remain unchanged.
+   */
+  public async absorbSeatlessPlayers(): Promise<number> {
+    if (isMaintenanceFrozen()) return 0;
+    const lifecycle = this.captureLifecycleToken();
+    const current = () => this.lifecycleIsCurrent(lifecycle) && !isMaintenanceFrozen();
+
+    const [
+      { rows: tableRows, complete: tablesComplete },
+      { rows: seatRows, complete: seatsComplete },
+      { rows: rosterRows, complete: rosterComplete },
+    ] = await Promise.all([
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('tables')
+            .select('id, status, is_deleted, max_players')
+            .eq('tournament_id', this.tournamentId)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.seatless_tables', pageAttempts: 1, shouldContinue: current }
+      ),
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('table_seats')
+            .select(
+              'id, table_id, user_id, seat_number, stack, tables!table_seats_table_id_fkey!inner(tournament_id)'
+            )
+            .eq('tables.tournament_id', this.tournamentId)
+            .is('left_at', null)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.seatless_live_seats', pageAttempts: 1, shouldContinue: current }
+      ),
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('tournament_players')
+            .select(
+              'id, user_id, status, chips, table_id, seat_number, eliminated_at, rebuy_prompt_until'
+            )
+            .eq('tournament_id', this.tournamentId)
+            .eq('status', 'playing')
+            .is('eliminated_at', null)
+            .gt('chips', 0)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.seatless_roster', pageAttempts: 1, shouldContinue: current }
+      ),
+    ]);
+    if (!tablesComplete || !seatsComplete || !rosterComplete || tableRows.length === 0) return 0;
+
+    return repairSeatlessPlayingEntrants({
+      tournamentId: this.tournamentId,
+      tableRows: tableRows as OrphanTableRow[],
+      seatRows: seatRows as OrphanSeatRow[],
+      rosterRows: rosterRows as ActivePlayingRosterEntrantRow[],
+      shouldContinue: current,
+      onReseated: (receipt) => {
+        const moveVariant =
+          this.tableEngines.get(receipt.tableId)?.getTableInfo?.()?.game_variant ?? 'nlh';
+        warmOpponentHudSeats([receipt.userId], moveVariant, true, 'move');
+        this.tableEngines.get(receipt.tableId)?.wakeWaitingForPlayers();
+        this.showCommittedSeats();
+        console.warn(
+          `[Tournament:${this.tournamentId.slice(0, 8)}] Re-seated stranded active player ${receipt.userId.slice(0, 8)} (${receipt.stack} chips) onto table ${receipt.tableId.slice(0, 8)} seat ${receipt.seatNumber}`
+        );
+      },
+      onError: (err, plan) => {
+        reportError(err, 'Tournament.seatless_player_reseat_failed', {
+          tournamentId: this.tournamentId,
+          userId: plan.playerId,
+          toTableId: plan.toTableId,
+          toSeat: plan.toSeat,
+        });
+      },
+    });
+  }
+
   protected executePlayerMoves(
     moves: MoveInstruction[],
     plannedFrom?: PlannedFromBoard
@@ -6349,17 +6474,17 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.canUseBatchTournamentRpcs();
   }
 
+  protected override useOrganicAddOnTailPacing(): boolean {
+    return true;
+  }
+
   private canUseBatchSeatMoveAtBoundary(): boolean {
     if (this.batchSeatMoveRpcUnavailable) return false;
     if (this.forceBatchTournamentRpcsForTest) return true;
     if (!this.canUseBatchTournamentRpcs()) return false;
     if (
-      Object.prototype.hasOwnProperty.call(this, 'requestTournamentSeatMoveAtBoundary') ||
-      Object.prototype.hasOwnProperty.call(this, 'sendTournamentSeatMoveAtBoundary') ||
-      (this.requestTournamentSeatMoveAtBoundary as unknown as { mock?: unknown })?.mock !==
-        undefined ||
-      (this.sendTournamentSeatMoveAtBoundary as unknown as { mock?: unknown })?.mock !==
-        undefined ||
+      hasTestMethodOverride(this, 'requestTournamentSeatMoveAtBoundary') ||
+      hasTestMethodOverride(this, 'sendTournamentSeatMoveAtBoundary') ||
       (moveTournamentPlayerAtomically as unknown as { mock?: unknown })?.mock !== undefined
     ) {
       return false;
@@ -6495,6 +6620,11 @@ export class TournamentManager extends TournamentManagerEliminations {
           receipt: VerifiedTournamentSeatMoveReceipt,
           label: 'Atomic move' | 'Atomic batch move'
         ): void => {
+          const moveVariant =
+            this.tableEngines.get(move.toTableId)?.getTableInfo?.()?.game_variant ??
+            this.tableEngines.get(move.fromTableId)?.getTableInfo?.()?.game_variant ??
+            'nlh';
+          warmOpponentHudSeats([move.playerId], moveVariant, true, 'move');
           this.emitTournamentSeatMovedEvent(
             move.fromTableId,
             move.toTableId,
@@ -6673,6 +6803,13 @@ export class TournamentManager extends TournamentManagerEliminations {
                       sourceMode: activeBoundary.sourceMode,
                     };
                     announceSeatArrival(input.destinationTableId, input.requestId);
+                    try {
+                      this.tableEngines
+                        .get(input.destinationTableId)
+                        ?.prewarmTimeBankReadsForArrivals?.([input.userId]);
+                    } catch {
+                      /* pre-warm is best-effort and never blocks batch seat moves */
+                    }
                     if (activeBoundary.engine) {
                       try {
                         const presence = activeBoundary.engine.presenceForTournamentMove?.(

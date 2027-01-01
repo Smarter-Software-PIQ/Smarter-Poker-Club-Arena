@@ -38,6 +38,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './styles/club-engine.css';
+import { getDefaultPokerAvatarUrl } from './utils/avatarGenerator';
 import './styles/animations.css';
 import './styles/metallic-popups.css';
 // LAST of the global sheets on purpose: the reduced-motion rule is the final
@@ -171,6 +172,28 @@ const bootStatus = initAntiGravity();
 // P0428 (lib/secondFactor/stepUpFetch.ts reads this slot).
 (globalThis as Record<string, unknown>).__caAskSecondFactor = () =>
   import('./lib/secondFactor/stepUpHost').then((m) => m.askForSecondFactor());
+
+// Custom art is uncommon. Only its image load needs the silhouette catalog.
+// The same event covers gallery, seat, replay and roster images. A stale
+// decode never overwrites the next player in a reused seat.
+document.addEventListener(
+  'load',
+  async (event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.src.endsWith('#sp-check-alpha')) return;
+    const source = image.src;
+    const frame = await Promise.all([
+      import('./lib/customPortraits'),
+      import('./styles/customPortraits.css'),
+    ])
+      .then(([art]) => art.displayPortrait(source))
+      .catch(() => null);
+    if (image.src !== source || !image.isConnected) return;
+    image.removeAttribute('srcset');
+    image.src = frame ?? getDefaultPokerAvatarUrl();
+  },
+  true
+);
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 

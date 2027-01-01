@@ -33,6 +33,30 @@ import {
   type Plo4NodeRole,
 } from './Plo4PolicyPack.js';
 
+let plo4W8eActive = false;
+let plo4StationChecker: ((opponentId: string) => boolean) | null = null;
+
+/** Synchronized by `withW4cLifetimeHudActive` so Phase 10/11 closure adds zero non-hashed modules. */
+export function setPlo4W8eHardeningActive(
+  on: boolean,
+  stationChecker: ((opponentId: string) => boolean) | null = null
+): void {
+  plo4W8eActive = on;
+  plo4StationChecker = on ? stationChecker : null;
+}
+
+function isW4cLifetimeHudActive(): boolean {
+  return plo4W8eActive;
+}
+
+/** Minimum `plo4HandShape` quality (`>= 0.12`) required to open the HU button (drops bottom-12% trash / duplicateWaste). */
+export const PLO4_HU_BUTTON_OPEN_MIN_QUALITY = 0.12;
+/** Standard pot-fraction sizing (`0.75`) for HU button opens, eliminating the `fraction: 0` (`2bb` min-open) tell. */
+export const PLO4_HU_BUTTON_OPEN_STANDARD_FRACTION = 0.75;
+/** Medium showdown-value equity band (`[0.28, 0.62]`) that checks behind on HU turn/river rather than blindly potting. */
+export const PLO4_HU_STAB_MEDIUM_SHOWDOWN_LOW = 0.28;
+export const PLO4_HU_STAB_MEDIUM_SHOWDOWN_HIGH = 0.62;
+
 export type Plo4LiveMode = 'off' | 'shadow' | 'candidate';
 
 /**
@@ -227,6 +251,8 @@ export interface Plo4LiveReceipt {
   aggressorPosition: Plo4Position | null;
   role: Plo4NodeRole | null;
   depthBB: number | null;
+  /** Dealt seat count observed by the Omaha pack census; omitted on retained legacy receipts. */
+  dealtSeats?: number | null;
   confidence: 'explicit_heuristic' | 'range_sample' | 'unavailable';
   baselineAction: HorseDecision['action'];
   baselineAmount: number | null;
@@ -507,14 +533,32 @@ export function plo4ReferenceDeviation(
     position: Plo4Position | null;
     baseline: HorseDecision;
     callCost: number;
+    handShape?: { readonly quality: number; readonly duplicateWaste: boolean } | null;
+    equity?: number | null;
+    madeCategory?: number | null;
+    sharedStation?: boolean;
   },
   rules: OmahaReferenceDeviationRules
 ): { reason: string; fraction: number } | null {
   if (node.dealtSeats !== 2 || node.liveOpponents !== 1) return null;
   if (node.baseline.action !== 'fold' && node.baseline.action !== 'check') return null;
+  const w8eActive = isW4cLifetimeHudActive();
   if (node.street === 'preflop') {
-    if (rules.headsUpButtonOpen && node.role === 'rfi' && node.position === 'button')
+    if (rules.headsUpButtonOpen && node.role === 'rfi' && node.position === 'button') {
+      if (w8eActive && node.handShape) {
+        if (
+          node.handShape.duplicateWaste ||
+          node.handShape.quality < PLO4_HU_BUTTON_OPEN_MIN_QUALITY
+        ) {
+          return null;
+        }
+        return {
+          reason: 'heads_up_button_open',
+          fraction: PLO4_HU_BUTTON_OPEN_STANDARD_FRACTION,
+        };
+      }
       return { reason: 'heads_up_button_open', fraction: 0 };
+    }
     return null;
   }
   if (
@@ -522,8 +566,22 @@ export function plo4ReferenceDeviation(
     node.role === 'checked_to' &&
     node.position === 'button' &&
     node.callCost === 0
-  )
+  ) {
+    if (w8eActive) {
+      if (node.sharedStation === true) return null;
+      if (typeof node.equity === 'number' && Number.isFinite(node.equity)) {
+        if (
+          node.equity >= PLO4_HU_STAB_MEDIUM_SHOWDOWN_LOW &&
+          node.equity <= PLO4_HU_STAB_MEDIUM_SHOWDOWN_HIGH
+        ) {
+          return null;
+        }
+      } else if (node.madeCategory === 2 || node.madeCategory === 3) {
+        return null;
+      }
+    }
     return { reason: 'heads_up_position_stab', fraction: 1 };
+  }
   return null;
 }
 
@@ -1180,6 +1238,7 @@ export function evaluatePlo4LivePolicy(
   // A valid census larger than the pack (a nine-handed PLO4 tournament table)
   // is outside the declared domain, not an unavailable canonical state.
   if (seats.length > PLO4_POLICY_PACK.domain.maxSeats) return finish('seat_count_outside_pack');
+  receipt.dealtSeats = seats.length;
   // Positions come from the blinds the engine posted (P10.1 F3/F5). A state
   // without them is refused by name, never labeled from the button alone; blind
   // seats the engine could not have posted with this button are malformed.
@@ -1461,6 +1520,14 @@ export function evaluatePlo4LivePolicy(
         : baseline
     );
   };
+  let postflopMadeCategory: number | null = null;
+  let postflopSampledEquity: number | null = null;
+  const sharedStationOpponent = (() => {
+    if (!isW4cLifetimeHudActive() || active.length !== 1 || !plo4StationChecker) return false;
+    const oppId = active[0]?.user_id;
+    if (typeof oppId !== 'string' || oppId.length === 0) return false;
+    return plo4StationChecker(oppId);
+  })();
   const deviation = () =>
     opponentStation
       ? null
@@ -1473,6 +1540,10 @@ export function evaluatePlo4LivePolicy(
             position: receipt.position,
             baseline,
             callCost,
+            handShape: shape,
+            equity: postflopSampledEquity,
+            madeCategory: postflopMadeCategory,
+            sharedStation: sharedStationOpponent,
           },
           PLO4_POLICY_PACK.deviations
         );
@@ -1482,6 +1553,7 @@ export function evaluatePlo4LivePolicy(
   }
 
   const nuts = omahaNutStatus(hero.cards, s.communityCards);
+  postflopMadeCategory = nuts.category;
   const paired = new Set(s.communityCards.map((c) => c.rank)).size < s.communityCards.length;
   const flushBoard = ['clubs', 'diamonds', 'hearts', 'spades'].some(
     (suit) => s.communityCards.filter((c) => c.suit === suit).length >= 3
@@ -1546,6 +1618,7 @@ export function evaluatePlo4LivePolicy(
         })
       : null;
   receipt.equity = e;
+  postflopSampledEquity = e ? e.equity : null;
   range = Object.freeze({
     status: !evidence
       ? 'unavailable'

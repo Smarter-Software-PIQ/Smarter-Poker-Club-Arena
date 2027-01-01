@@ -1,0 +1,16 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of opponentReadIsNotWithheldOnAHandCount (do not edit by hand)",
+  "option": "opponentReadIsNotWithheldOnAHandCount",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "opponent_read_heads_up_raise_line_seen",
+      "opponent_read_not_withheld_seen",
+      "opponent_read_presumption_disproved_early_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

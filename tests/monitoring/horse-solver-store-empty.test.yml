@@ -1,0 +1,41 @@
+# HorseBrainSolverStoreEmpty: SYNTHETIC TIME-SERIES FIXTURES (2026-12-28, huopen3)
+#
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+#
+#   charts -1 while no worker is ready, 0 for 4 minutes, then 240: SILENT (a retry repaired it).
+#   charts 0 from minute 30 on: FIRES once five minutes have passed, for that store alone.
+#   the store comes back at minute 60: stops.
+
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'poker_horse_solver_store_rows{store="charts"}'
+        values: '-1 -1 -1 -1 -1 0x3 240x20 0x29 240x30'
+      - series: 'poker_horse_solver_store_rows{store="postflop"}'
+        values: '7747x90'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HorseBrainSolverStoreEmpty", alertstate="firing"}) or vector(0)
+        eval_time: 25m
+        exp_samples:
+          - value: 0
+      - expr: count(ALERTS{alertname="HorseBrainSolverStoreEmpty", alertstate="firing"}) or vector(0)
+        eval_time: 33m
+        exp_samples:
+          - value: 0
+      - expr: count(ALERTS{alertname="HorseBrainSolverStoreEmpty", alertstate="firing", store="charts"}) or vector(0)
+        eval_time: 37m
+        exp_samples:
+          - value: 1
+      - expr: count(ALERTS{alertname="HorseBrainSolverStoreEmpty", alertstate="firing", store="postflop"}) or vector(0)
+        eval_time: 50m
+        exp_samples:
+          - value: 0
+      - expr: count(ALERTS{alertname="HorseBrainSolverStoreEmpty", alertstate="firing"}) or vector(0)
+        eval_time: 70m
+        exp_samples:
+          - value: 0

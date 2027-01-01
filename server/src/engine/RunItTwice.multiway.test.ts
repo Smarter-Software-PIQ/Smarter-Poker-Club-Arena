@@ -71,6 +71,7 @@ function mkEngine(players: SeatPlayer[], hc: HandController | null) {
   engine.allInFirstPauseMs = 1;
   engine.allInStreetPauseMs = 1;
   engine.allInStreetRevealMs = 1;
+  engine.allInRiverRevealMs = 1;
   engine.allInPreShowdownPauseMs = 1;
   return engine;
 }

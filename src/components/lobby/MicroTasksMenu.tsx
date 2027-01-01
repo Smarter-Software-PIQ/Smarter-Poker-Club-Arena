@@ -41,8 +41,10 @@ import {
   type MicroTaskStatusTab,
   type MicroTaskThumb,
   type PartnerLaunchOutcome,
+  easyHasTasks,
   effortIsKnown,
   listMicroTasks,
+  pinFeaturedSurvey,
   type MicroTaskKey,
 } from '../../lib/earnDiamondsFeed';
 import MicroTaskCard, {
@@ -149,7 +151,7 @@ export default function MicroTasksMenu({
   const [gone, setGone] = useState(false);
 
   const [statusTab, setStatusTab] = useState<MicroTaskStatusTab>('available');
-  // Until the player presses one, Easy is lit, or Highest Pay where no effort is known.
+  // Until the player presses one, Easy is lit, or Highest Pay where nothing here is easy.
   const [pressed, setPressed] = useState<MicroTaskKey | null>(null);
   const [allDevices, setAllDevices] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(() =>
@@ -320,9 +322,12 @@ export default function MicroTasksMenu({
       (key !== 'easy' || easyKnown) &&
       (key !== 'saved' || feed.offers.some((offer) => savedIdSet.has(offer.id)))
   );
-  const firstKey = keys[0];
+  const browsingPhone = feed.offers.some((offer) => offer.phonePreview);
+  const firstKey = easyHasTasks(feed.offers) ? keys[0] : 'top';
   // Taking the last save away takes its key away too.
   const lit = pressed && keys.includes(pressed) ? pressed : firstKey;
+  // Opened on Highest Pay because nothing here is easy: our survey still leads, as under Easy.
+  const opening = easyKnown && lit === 'top' && lit !== pressed;
   const searching = query.trim().length > 0;
   const {
     tasks: listed,
@@ -342,11 +347,13 @@ export default function MicroTasksMenu({
   const order = orders[lit] ?? 'default';
   const asked = `${turn}|${lit}|${query}|${allDevices}|${order}`;
   const held = useRef<{ asked: string; ids: string[] }>({ asked, ids: [] });
-  // Over the easy tasks only, and never twice on one page.
+  // Over the list the page opened on, and never twice on one page.
   const picks = useMemo(
     () =>
-      lit === 'easy' && !searching && order === 'default' ? becausePicks({ ...feed, because }) : [],
-    [feed, because, lit, searching, order]
+      (lit === 'easy' || opening) && !searching && order === 'default'
+        ? becausePicks({ ...feed, because })
+        : [],
+    [feed, because, lit, opening, searching, order]
   );
   const surveyOffer = feed.offers.find((offer) => offer.featured) ?? null;
   const daily = feed.featuredDaily ?? null;
@@ -359,7 +366,8 @@ export default function MicroTasksMenu({
     return ids;
   }, [searching, surveyOffer, dailyStillListed]);
   const shownOffers = useMemo(() => {
-    const next = listed.filter((offer) => !picks.includes(offer) && !featuredSlotIds.has(offer.id));
+    const rest = listed.filter((offer) => !picks.includes(offer) && !featuredSlotIds.has(offer.id));
+    const next = opening && !searching ? pinFeaturedSurvey(rest) : rest;
     if (order !== 'default')
       return dedupeAdjacentOfferArt(
         next.sort((a, b) => {
@@ -382,7 +390,7 @@ export default function MicroTasksMenu({
     ).length;
     // ref-read-in-memo: what was on screen when this newer list arrived
     return dedupeAdjacentOfferArt(keepPlaces(next, held.current.ids, reached));
-  }, [listed, picks, asked, order, featuredSlotIds]);
+  }, [listed, picks, asked, order, opening, searching, featuredSlotIds]);
   useEffect(() => {
     held.current = { asked, ids: shownOffers.map((offer) => offer.id) };
   }, [asked, shownOffers]);
@@ -789,7 +797,7 @@ export default function MicroTasksMenu({
           <div className="arena-switch" role="tablist" aria-label="Where Are My Diamonds?">
             {(
               [
-                ['available', 'Available', feed.offers.length],
+                ['available', browsingPhone ? 'Browse' : 'Available', feed.offers.length],
                 ['in_progress', 'In Progress', feed.inProgressOffers.length],
                 ['holds', 'Holds', holds.length],
                 ['completed', 'Completed', feed.completedOffers.length],
@@ -835,6 +843,11 @@ export default function MicroTasksMenu({
             ))}
           </div>
 
+          {browsingPhone && (
+            <p className="arena-ops-well">
+              Check The Phone Listed On Each Task. Open Micro Tasks On That Phone To Start.
+            </p>
+          )}
           <label className="micro-order">
             Sort By
             <select
@@ -883,7 +896,9 @@ export default function MicroTasksMenu({
             <section className="micro-because" aria-label={because.title}>
               <h3 className="micro-subhead">{because.title}</h3>
               <div className="micro-tasks-list--cards">{picks.map(card)}</div>
-              {shownOffers.length > 0 && <h3 className="micro-subhead">More Easy Tasks</h3>}
+              {shownOffers.length > 0 && (
+                <h3 className="micro-subhead">{opening ? 'More Tasks' : 'More Easy Tasks'}</h3>
+              )}
             </section>
           )}
 
@@ -1211,6 +1226,23 @@ export default function MicroTasksMenu({
                       rel="noopener noreferrer"
                     >
                       Open {modal.outcome.storeName}
+                    </a>
+                  </div>
+                )}
+                {/* A link the player taps: a phone blocks a tab opened after a wait. */}
+                {modal.outcome?.mode === 'tab' && (
+                  <div className="micro-task-modal__notice">
+                    <p>
+                      This Task Opens In Its Own Tab. Stop If Asked To Pay. Your Diamonds Come Back
+                      Here.
+                    </p>
+                    <a
+                      className="micro-task-modal__cta"
+                      href={modal.outcome.tabUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open Task
                     </a>
                   </div>
                 )}

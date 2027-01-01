@@ -159,7 +159,7 @@ TOTAL="""(SELECT coalesce((SELECT sum(chip_balance) FROM club_members),0)
 
 def payload(rake=0,bbj=0,addons=(),blind=2):
  p=dict(time_banks=[],promo_playthrough=[],insurance=[],
-  rake=(dict(club_id=CLUB,amount=rake,bbj=bbj,pot=40,num_players=2,contributions=None,returned_uncalled={},method='WEIGHTED_CONTRIBUTED') if rake else None),
+  rake=(dict(club_id=CLUB,amount=rake,bbj=bbj,pot=40,num_players=2,contributions={A:20,B:20},returned_uncalled={},method='WEIGHTED_CONTRIBUTED') if rake else None),
   bbj_contribution=(dict(club_id=CLUB,amount=bbj,big_blind=blind) if bbj else None),
   pending_addons=dict(enabled=True,max_buy_in=300,ids=list(addons)))
  return "'"+json.dumps(p)+"'::jsonb"
@@ -215,7 +215,7 @@ def bbj_ddl():
 
 
 def verify_deferred_settlement(run):
- ddl=SCHEMA+latest('fn_ca_settle_hand_stacks_absolute')+pinned('resolve_pending_addon')+latest('fn_ca_process_hand_post_commit_obligations')
+ ddl=SCHEMA+(HERE/'cash-rake-posting-fixture.sql').read_text()+latest('fn_ca_settle_hand_stacks_absolute')+pinned('resolve_pending_addon')+latest('fn_ca_process_hand_post_commit_obligations')
  hand=(HERE/'hand-fixture.sql').read_text().replace('ALTER TABLE tournaments ADD COLUMN starting_chips numeric, ADD COLUMN rebuy_chips numeric, ADD COLUMN addon_chips numeric;','')
  # A role is cluster-wide, so the committed concurrency clones must not create
  # one: later journal probes require the postgres role to be absent. The
@@ -239,6 +239,10 @@ def verify_deferred_settlement(run):
   IF (SELECT sum(main_balance+backup_balance+promo_balance) FROM bbj_pools WHERE club_id='{CLUB}')<>1
    OR (SELECT count(*) FROM bbj_contributions WHERE hand_id='{HAND1}' AND amount=1)<>1
    THEN RAISE EXCEPTION 'BBJ drop not paid into the pool exactly once'; END IF;
+  IF (SELECT count(*) FROM rake_attributions WHERE hand_id='{HAND1}' AND player_id IN ('{A}','{B}')
+        AND eligible_contribution=20 AND rake_amount=1 AND weighted_rake_credit=1 AND bbj_attributed_contribution=.50)<>2
+     OR NOT EXISTS(SELECT 1 FROM club_table_rake_totals WHERE table_id='{T1}' AND hands=1 AND rake_collected=2 AND bbj_contribution=1)
+   THEN RAISE EXCEPTION 'envelope did not post both weighted cash credits and the table total'; END IF;
   IF {TOTAL}<>t0 THEN RAISE EXCEPTION 'envelope moved chips: % -> %',t0,{TOTAL}; END IF;
   -- Horse top-up from the club treasury (the real funding door).
   PERFORM set_config('app.ledger_autoskip_clubs','x',true);

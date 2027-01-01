@@ -19,3 +19,5 @@ The Help Center FAQ copy no longer rides in first paint. `seo.ts` stays on the e
 The player-surface law imports `clearUserCaches` and runs sign-out: every `sp_mt_feed_` key is removed, and the feed-cache module stays a dynamic import so it does not enter first paint. Chip milestone claims stay on POST `/api/offerwall/chip-milestones`.
 
 Weekly top-earner rows render through `playerDisplayName`. World Hub still returns username only; the Club Arena screen shows the arena alias when the row carries one.
+
+January 1, 2027, rebuilt on today's main: a double tap on Spend or Claim sent two purchases, each with its own request id. One purchase runs at a time now (`tests/components/microTasksSpendOnce.test.tsx`).

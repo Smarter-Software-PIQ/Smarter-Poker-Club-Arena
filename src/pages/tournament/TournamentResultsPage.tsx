@@ -49,7 +49,7 @@ import {
 } from '../../services/MysteryBountyService';
 import TournamentPaymentStatus from '../../components/tournament/TournamentPaymentStatus';
 import { isRecordedSatelliteQualifier } from '../../utils/satelliteQualification';
-import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 
 interface CompletedTournament {
   id: string;
@@ -272,28 +272,36 @@ export default function TournamentResultsPage() {
          The inner join pushes both problems into one query: the newest 100
          completed events THE PLAYER WAS IN. */
       const cols = `id, name, variant, tournament_type, game_type, buy_in_amount, buy_in_fee, prize_pool, bounty_pool, current_players, max_players, min_players, table_size, satellite_seats, status, started_at, ended_at, is_xmtt, is_bounty, is_pko, is_mystery_bounty, spin_multiplier, format_contract, satellite_target_id, satellite_target, ${TOURNAMENT_ARENA_EMBED}`;
-      const mine = filter === 'mine' && user?.id;
-      let query = supabase
-        .from('tournaments')
-        .select(mine ? `${cols}, tournament_players!inner(user_id)` : cols)
-        .eq('status', 'COMPLETED')
-        .order('ended_at', { ascending: false })
-        .limit(100);
-      if (mine) query = query.eq('tournament_players.user_id', user.id);
-
-      if (typeFilter !== 'all') {
-        if (typeFilter === 'xmtt') {
-          query = query.eq('is_xmtt', true);
-        } else {
-          query = query.eq('variant', typeFilter);
-        }
+      if (filter === 'mine' && user?.id) {
+        // Start at the indexed player key. Starting at tournaments forced
+        // the database to walk unrelated completions for sparse histories.
+        // The unique (tournament_id, user_id) key gives one row per event.
+        let query = supabase
+          .from('tournament_players')
+          .select(`tournament:tournaments!tournament_players_tournament_id_fkey!inner(${cols})`)
+          .eq('user_id', user.id)
+          .eq('tournament.status', 'COMPLETED');
+        if (typeFilter === 'xmtt') query = query.eq('tournament.is_xmtt', true);
+        else if (typeFilter !== 'all') query = query.eq('tournament.variant', typeFilter);
+        const { data, error } = await query
+          .order('tournament(ended_at)', { ascending: false })
+          .order('tournament(id)', { ascending: false })
+          .limit(100)
+          .abortSignal(signal);
+        if (error) throw error;
+        return ((data ?? []) as unknown as Array<{ tournament: CompletedTournament }>).map(
+          (entry) => entry.tournament
+        );
       }
 
-      const { data, error: listErr } = await query.abortSignal(signal);
+      const { data, error: listErr } = await supabase
+        .rpc('fn_ca_tournament_archive_page', { p_type: typeFilter }, { get: true })
+        .select(cols)
+        .order('ended_at', { ascending: false })
+        .order('id', { ascending: false })
+        .abortSignal(signal);
       if (listErr) throw listErr;
-      return (
-        (data ?? []) as unknown as Array<CompletedTournament & { tournament_players?: unknown }>
-      ).map(({ tournament_players: _tp, ...t }) => t as CompletedTournament);
+      return (data ?? []) as unknown as CompletedTournament[];
     },
     onData: (data) => {
       setTournaments((previous) =>
@@ -343,7 +351,7 @@ export default function TournamentResultsPage() {
         const ids = hits.map((h) => h.id);
         const { data: winners, error: winnersErr } = await supabase
           .from('tournament_players_public')
-          .select('tournament_id, username, prize')
+          .select('tournament_id, username, prize, listed:ca_listed_profiles!user_id!inner()')
           .in('tournament_id', ids)
           .eq('position', 1);
         if (winnersErr) throw winnersErr;
@@ -353,22 +361,24 @@ export default function TournamentResultsPage() {
           (winners || []).map((w) => [String(w.tournament_id), w] as const)
         );
         setBiggestHits(
-          hits.map((h) => {
-            const w = winnerByTid.get(String(h.id));
-            return {
-              tournamentId: String(h.id),
-              multiplier: Number(h.spin_multiplier) || 0,
-              buyIn: Number(h.buy_in_amount) || 0,
-              // A missing award is unknown. Pool arithmetic cannot reconstruct
-              // a winner's payout, and a recorded zero must remain zero.
-              prize:
-                w?.prize !== null && w?.prize !== undefined && Number.isFinite(Number(w.prize))
-                  ? Number(w.prize)
-                  : null,
-              winnerName: String(w?.username ?? 'Player'),
-              endedAt: String(h.ended_at ?? ''),
-            };
-          })
+          hits
+            .filter((h) => winnerByTid.has(String(h.id)))
+            .map((h) => {
+              const w = winnerByTid.get(String(h.id));
+              return {
+                tournamentId: String(h.id),
+                multiplier: Number(h.spin_multiplier) || 0,
+                buyIn: Number(h.buy_in_amount) || 0,
+                // A missing award is unknown. Pool arithmetic cannot reconstruct
+                // a winner's payout, and a recorded zero must remain zero.
+                prize:
+                  w?.prize !== null && w?.prize !== undefined && Number.isFinite(Number(w.prize))
+                    ? Number(w.prize)
+                    : null,
+                winnerName: String(w?.username ?? 'Player'),
+                endedAt: String(h.ended_at ?? ''),
+              };
+            })
         );
       } catch (err) {
         reportError(err, 'TournamentResultsPage.biggest_hits_load_failed');
@@ -494,7 +504,7 @@ export default function TournamentResultsPage() {
       // Read the complete recorded field before ranking any prizes or bounties.
       const { data, error: standingsErr } = await readTournamentStandings(
         tournamentId,
-        'id, user_id, username, position, prize, bounty_winnings, bounties_collected, status, chips',
+        'id, user_id, username, position, prize, bounty_winnings, bounties_collected, status, chips, listed:ca_listed_profiles!user_id!inner()',
         false,
         signal
       );
@@ -705,10 +715,7 @@ export default function TournamentResultsPage() {
     return Number.isNaN(d.getTime()) ? '-' : d.toLocaleTimeString();
   };
 
-  const unitAmount = (n: number) =>
-    normalizeUnitCents(selectedUnitCents) === CHIP_UNIT_CENTS
-      ? formatAmount(n)
-      : formatPrizeAtUnit(n, selectedUnitCents);
+  const unitAmount = (n: number) => formatPrizeAtUnit(n, selectedUnitCents);
 
   const getVariantLabel = (t: CompletedTournament) => {
     if (t.is_xmtt) return 'XMTT';
@@ -1005,7 +1012,10 @@ export default function TournamentResultsPage() {
                       {/* The TOTAL prize pool: places plus bounties. `prize_pool`
                           alone is the places pool net of bounty and rake, so a
                           bounty event used to show only part of what it paid. */}
-                      {formatAmount(displayTotalPool(t.prize_pool, null, t.bounty_pool))} Prize Pool
+                      {formatAmount(
+                        wholePrizePool(displayTotalPool(t.prize_pool, null, t.bounty_pool))
+                      )}{' '}
+                      Prize Pool
                     </div>
                     <div className="tr-event__sub">
                       {t.current_players} Entries · {formatDuration(t.started_at, t.ended_at)}

@@ -23,7 +23,7 @@ const cards = [
   { rank: '4', suit: 'c' },
 ] as any;
 it.each(['duplicate', 'stale', 'instant'] as const)(
-  'releases prior-street equity immediately when the next card is rendered statically (%s)',
+  'never holds turn equity or opens a peel when the river is rendered statically (%s)',
   (status) => {
     vi.useFakeTimers();
     const hold = vi.fn();
@@ -37,7 +37,7 @@ it.each(['duplicate', 'stale', 'instant'] as const)(
     };
     const view = render(<CommunityCards {...props} cards={cards.slice(0, 3)} stage="flop" />);
     view.rerender(<CommunityCards {...props} cards={cards.slice(0, 4)} stage="turn" />);
-    expect(hold).toHaveBeenLastCalledWith(true);
+    expect(hold).not.toHaveBeenCalled();
     const present = vi.spyOn(cardPresentationEngine, 'presentCard');
     const profile = cardPresentationEngine.presentCard(
       {
@@ -62,11 +62,15 @@ it.each(['duplicate', 'stale', 'instant'] as const)(
     expect(
       view.container.querySelector('.community-cards__card--river.card-squeeze-host')
     ).toBeNull();
-    expect(hold).toHaveBeenLastCalledWith(false);
+    expect(present).toHaveReturnedWith(
+      expect.objectContaining({ status, key: 'already-rendered-river' })
+    );
+    expect(document.querySelector('.river-peel')).toBeNull();
+    expect(hold).not.toHaveBeenCalled();
   }
 );
 
-it('cancels the previous interactive card when a newer street is presented instantly', () => {
+it('cancels the ordinary turn animation when a newer street is presented instantly', () => {
   vi.useFakeTimers();
   const input = {
     mode: 'cash',
@@ -88,6 +92,7 @@ it('cancels the previous interactive card when a newer street is presented insta
     input
   );
   expect(turn.status).toBe('started');
+  expect(turn.profile.interactive).toBeFalsy();
   const river = cardPresentationEngine.presentCard(
     {
       tableId: 'equity-static-lane',
@@ -101,4 +106,23 @@ it('cancels the previous interactive card when a newer street is presented insta
   );
   expect(river.status).toBe('instant');
   expect(cardPresentationEngine.isActive(turn.key)).toBe(false);
+});
+
+it('holds equity only during the interactive river and releases it once at the hand boundary', () => {
+  vi.useFakeTimers();
+  const hold = vi.fn();
+  const props = {
+    tableId: 'equity-river-only',
+    handId: 179,
+    slowReveal: true,
+    squeezeEligible: true,
+    playSounds: false,
+    onSqueezeHold: hold,
+  };
+  const view = render(<CommunityCards {...props} cards={cards.slice(0, 4)} stage="turn" />);
+  view.rerender(<CommunityCards {...props} cards={cards} stage="river" />);
+  expect(hold.mock.calls).toEqual([[true]]);
+  view.rerender(<CommunityCards {...props} handId={180} cards={[]} stage="preflop" />);
+  expect(document.querySelector('.river-peel')).toBeNull();
+  expect(hold.mock.calls).toEqual([[true], [false]]);
 });

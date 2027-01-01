@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaSmallBetRaiseCounter.ts": "shared-memory raiseVsSmallBet sizing filter and raise-reply defence counter for PLO4/PLO5 cash through decisionOpponentKnowledge (2026-12-30)"
+  }
+}

@@ -4,7 +4,7 @@
  *
  * - Evaluates registered open tournament rounds (`1..8`, "Trivia Round X Is Open Now - Tap To Play")
  *   with strict `sessionStorage` per-round transition dedupe (`tournamentId:roundNumber`).
- * - Evaluates the 20-minute pre-start window (and first 2 minutes of late/open start
+ * - Shows the next confirmed event, with a 20-minute offline fallback (and first 2 minutes of late/open start
  *   when joinable) before the 1:00 PM CT (Matinee) and 8:00 PM CT (Nightly) Trivia
  *   tournaments across CST (-06:00) and CDT (-05:00) in `America/Chicago`.
  * - Bounded, error-safe HTTP reads against World Hub (`publicOrigin()`), never throwing
@@ -19,9 +19,7 @@ export const TRIVIA_FETCH_TIMEOUT_MS = 5_000;
 export const TRIVIA_IDLE_POLL_MS = 60_000;
 export const TRIVIA_ACTIVE_ROUND_POLL_MS = 20_000;
 
-export const TRIVIA_DISMISS_STORAGE_PREFIX = 'ca.trivia.upcoming-banner:';
 export const TRIVIA_ROUND_ALERTED_PREFIX = 'ca.trivia.round-open-alerted:';
-export const TRIVIA_ROUND_DISMISSED_PREFIX = 'ca.trivia.round-open-dismissed:';
 
 const CHICAGO_TZ = 'America/Chicago';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,6 +70,8 @@ export interface TriviaMyRunSnapshot {
   current?: {
     roundNumber?: number;
     phase?: string;
+    opensAt?: string;
+    matchupId?: string;
     deadlineAt?: string;
     seat?: {
       state?: string;
@@ -104,7 +104,6 @@ export type TriviaBannerViewModel =
       slotClockLabel: string;
       eventLabel: string;
       dateKey: string;
-      dismissKey: string;
       tournamentId: string;
       isLateOpen: boolean;
       secondsRemaining: number;
@@ -183,44 +182,6 @@ export function formatTriviaCountdownMmSs(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function buildTriviaUpcomingDismissKey(
-  dateKey: string,
-  slot: 'matinee' | 'nightly'
-): string {
-  const d = dateKey.trim();
-  return d ? `dismissed:${d}:${slot}` : '';
-}
-
-export function isTriviaUpcomingDismissed(
-  dismissKey: string,
-  storage?: StorageLike | null
-): boolean {
-  if (!dismissKey) return false;
-  const store = storage === undefined ? defaultSessionStorage() : storage;
-  if (!store) return false;
-  try {
-    return (
-      store.getItem(`${TRIVIA_DISMISS_STORAGE_PREFIX}${dismissKey}`) === '1' ||
-      store.getItem(dismissKey) === '1'
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function dismissTriviaUpcoming(dismissKey: string, storage?: StorageLike | null): boolean {
-  if (!dismissKey) return false;
-  const store = storage === undefined ? defaultSessionStorage() : storage;
-  if (!store) return false;
-  try {
-    store.setItem(`${TRIVIA_DISMISS_STORAGE_PREFIX}${dismissKey}`, '1');
-    store.setItem(dismissKey, '1');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function markTriviaRoundAlerted(dedupeKey: string, storage?: StorageLike | null): boolean {
   if (!dedupeKey) return false;
   const store = storage === undefined ? defaultSessionStorage() : storage;
@@ -244,29 +205,6 @@ export function hasTriviaRoundAlerted(dedupeKey: string, storage?: StorageLike |
   }
 }
 
-export function dismissTriviaRoundBanner(dedupeKey: string, storage?: StorageLike | null): boolean {
-  if (!dedupeKey) return false;
-  const store = storage === undefined ? defaultSessionStorage() : storage;
-  if (!store) return false;
-  try {
-    store.setItem(`${TRIVIA_ROUND_DISMISSED_PREFIX}${dedupeKey}`, '1');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function isTriviaRoundDismissed(dedupeKey: string, storage?: StorageLike | null): boolean {
-  if (!dedupeKey) return false;
-  const store = storage === undefined ? defaultSessionStorage() : storage;
-  if (!store) return false;
-  try {
-    return store.getItem(`${TRIVIA_ROUND_DISMISSED_PREFIX}${dedupeKey}`) === '1';
-  } catch {
-    return false;
-  }
-}
-
 export function resolveTriviaValueBadge(
   event: TriviaScheduleEvent | null,
   signedIn: boolean
@@ -275,9 +213,9 @@ export function resolveTriviaValueBadge(
   if (viewer?.seatTicket === true) return 'Free Seat Ticket Ready';
   if (viewer?.firstNightlyFree === true || viewer?.freeEntry === true) return 'First Entry Free';
   if (viewer && (viewer.firstNightlyFree === false || viewer.entered === true)) {
-    return '23,040+ Diamond Prize Pool';
+    return '';
   }
-  if (signedIn && !viewer) return '23,040+ Diamond Prize Pool';
+  if (signedIn && !viewer) return '';
   return 'First Entry Free';
 }
 
@@ -371,8 +309,8 @@ function isJoinableAfterStart(event: TriviaScheduleEvent | null, nowMs: number):
 /**
  * Pure evaluator returning either:
  *   1. Registered active open-round alert ("Trivia Round X Is Open Now - Tap To Play"),
- *   2. 20m pre-start / 2m late-open cross-promo countdown banner, or
- *   3. `null` when nothing applies or the current event was dismissed.
+ *   2. Next scheduled game / 2m late-open cross-promo countdown banner, or
+ *   3. `null` when nothing applies.
  */
 export function evaluateTriviaLiveBanner({
   nowMs,
@@ -418,25 +356,22 @@ export function evaluateTriviaLiveBanner({
       beforeDeadline
     ) {
       const dedupeKey = `${tournamentId}:${roundNumber}`;
-      if (!isTriviaRoundDismissed(dedupeKey, storage)) {
-        const shouldFireTransition = !hasTriviaRoundAlerted(dedupeKey, storage);
-        return {
-          kind: 'round_open',
-          roundNumber,
-          tournamentId,
-          dedupeKey,
-          shouldFireTransition,
-          eyebrow: 'Your Next Trivia Round Is Open',
-          headline: `Trivia Round ${roundNumber} Is Open Now - Tap To Play`,
-          detail: 'Answer Your 10 Questions Before Time Runs Out',
-          ctaLabel: `Play Round ${roundNumber}`,
-          href: buildTriviaTournamentsHref(tournamentId, origin),
-        };
-      }
+      return {
+        kind: 'round_open',
+        roundNumber,
+        tournamentId,
+        dedupeKey,
+        shouldFireTransition: !hasTriviaRoundAlerted(dedupeKey, storage),
+        eyebrow: 'Your Next Trivia Round Is Open',
+        headline: `Trivia Round ${roundNumber} Is Open Now - Tap To Play`,
+        detail: 'Answer Your 10 Questions Before Time Runs Out',
+        ctaLabel: `Play Round ${roundNumber}`,
+        href: buildTriviaTournamentsHref(tournamentId, origin),
+      };
     }
   }
 
-  // Priority 2: 20-minute pre-start (or 2-minute late-open) countdown
+  // Priority 2: Confirmed schedule first. Only inferred slots use the short preview window.
   let resolved: {
     slot: 'matinee' | 'nightly';
     slotClockLabel: string;
@@ -454,7 +389,7 @@ export function evaluateTriviaLiveBanner({
       const startMs = Date.parse(event.startsAt);
       if (Number.isFinite(startMs)) {
         const deltaMs = startMs - nowMs;
-        const inPre = deltaMs > 0 && deltaMs <= TRIVIA_PRE_START_WINDOW_MS;
+        const inPre = deltaMs > 0 && (state === 'scheduled' || state === 'registration');
         const inLate =
           deltaMs <= 0 &&
           Math.abs(deltaMs) <= TRIVIA_LATE_OPEN_WINDOW_MS &&
@@ -494,29 +429,26 @@ export function evaluateTriviaLiveBanner({
 
   if (!resolved) return null;
 
-  const dismissKey = buildTriviaUpcomingDismissKey(resolved.dateKey, resolved.slot);
-  if (isTriviaUpcomingDismissed(dismissKey, storage)) return null;
-
   const secondsRemaining = Math.max(0, Math.ceil((resolved.startMs - nowMs) / 1000));
-  const clockText = formatTriviaCountdownMmSs(secondsRemaining);
+  const hours = Math.floor(secondsRemaining / 3600);
+  const minutesAndSeconds = formatTriviaCountdownMmSs(secondsRemaining % 3600);
+  const clockText = hours ? `${hours}:${minutesAndSeconds}` : minutesAndSeconds;
   const valueBadge = resolveTriviaValueBadge(event, signedIn);
 
+  const title = resolved.isLateOpen ? 'Trivia Live Now' : `Trivia Live In ${clockText}`;
   return {
     kind: 'upcoming',
     slot: resolved.slot,
     slotClockLabel: resolved.slotClockLabel,
     eventLabel: resolved.eventLabel,
     dateKey: resolved.dateKey,
-    dismissKey,
     tournamentId: resolved.tournamentId,
     isLateOpen: resolved.isLateOpen,
     secondsRemaining,
     clockText,
     valueBadge,
-    eyebrow: `${resolved.eventLabel} At ${resolved.slotClockLabel}`,
-    headline: resolved.isLateOpen
-      ? `${resolved.eventLabel} Starting Now - ${valueBadge}`
-      : `Trivia Live In ${clockText} - ${valueBadge}`,
+    eyebrow: `${resolved.eventLabel.replace(/^Trivia /, '')} At ${resolved.slotClockLabel}`,
+    headline: valueBadge ? `${title} - ${valueBadge}` : title,
     ctaLabel: resolved.entered ? 'Open My Run' : 'Play',
     href: buildTriviaTournamentsHref(resolved.tournamentId, origin),
   };
@@ -570,14 +502,22 @@ export async function fetchTriviaLiveBannerSnapshot({
     const serverMs = payload.serverTime ? Date.parse(payload.serverTime) : NaN;
     const serverOffsetMs = Number.isFinite(serverMs) ? serverMs - receivedAtMs : 0;
 
-    const upcomingStates = new Set(['registration', 'scheduled', 'held', 'live']);
+    const nowMs = receivedAtMs + serverOffsetMs;
+    const events = payload.instances.filter((item) => item?.scheduleKind === 'public_nightly');
+    // An entrant may still have rounds long after registration closed. For
+    // everyone else an expired game must not obscure the next scheduled one.
+    const active =
+      signedIn &&
+      events.find((item) => item.viewer?.entered === true && item.state?.toLowerCase() === 'live');
     const nextEvent =
-      payload.instances.find(
-        (item) =>
-          item &&
-          item.scheduleKind === 'public_nightly' &&
-          upcomingStates.has(String(item.state || '').toLowerCase())
-      ) ?? null;
+      active ||
+      events.find((item) => {
+        const delta = Date.parse(item.startsAt ?? '') - nowMs;
+        const state = item.state?.toLowerCase();
+        if (delta > 0) return state === 'scheduled' || state === 'registration';
+        return delta >= -TRIVIA_LATE_OPEN_WINDOW_MS && isJoinableAfterStart(item, nowMs);
+      }) ||
+      null;
 
     let myRun: TriviaMyRunSnapshot | null = null;
     if (

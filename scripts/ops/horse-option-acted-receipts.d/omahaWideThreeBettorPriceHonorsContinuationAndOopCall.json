@@ -1,0 +1,20 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaWideThreeBettorPriceHonorsContinuationAndOopCall (do not edit by hand)",
+  "option": "omahaWideThreeBettorPriceHonorsContinuationAndOopCall",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_wide_three_bettor_oop_call_honored",
+      "omaha_wide_three_bettor_oop_call_honored_seen",
+      "omaha_wide_three_bettor_price_continuation_called",
+      "omaha_wide_three_bettor_price_continuation_seen"
+    ],
+    "prefixes": [
+      "omaha_wide_three_bettor_oop_call_honored",
+      "omaha_wide_three_bettor_price_continuation_"
+    ],
+    "unlessOn": []
+  }
+}

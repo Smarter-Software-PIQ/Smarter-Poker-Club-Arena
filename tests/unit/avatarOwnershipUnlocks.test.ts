@@ -27,6 +27,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const unlockRows = { data: [] as Array<{ avatar_id: string }>, error: null as any };
+const galleryRows = { data: [] as any[], error: null as any };
 const userAvatarRows = { data: [] as any[], error: null as any };
 const savedRows = { data: [] as Array<{ avatar_id: string }>, error: null as any };
 const storageRows = { data: {} as Record<string, Array<{ name: string }>> };
@@ -58,10 +59,31 @@ vi.mock('../../src/lib/supabase', () => ({
       }
       if (table === 'profiles') {
         return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { arena_avatar_url: equipped.url }, error: null }),
+            }),
+          }),
           update: ({ arena_avatar_url }: { arena_avatar_url: string }) => ({
             eq: () => {
               equipped.url = arena_avatar_url;
               return Promise.resolve({ error: null });
+            },
+          }),
+        };
+      }
+      if (table === 'custom_avatar_gallery') {
+        return {
+          select: () => ({
+            eq: (key: string, user: string) => {
+              expect(key).toBe('user_id');
+              return {
+                order: () =>
+                  Promise.resolve({
+                    ...galleryRows,
+                    data: galleryRows.data.filter((r) => r.user_id === user),
+                  }),
+              };
             },
           }),
         };
@@ -89,7 +111,15 @@ import {
   isAvatarUnlocked,
 } from '../../src/services/AvatarService';
 
+const memberArt = {
+  id: 'vip_club25_mantis',
+  name: 'Verdant Foil',
+  tier: 'VIP',
+  vipOnly: true,
+  image: '/avatars/vip/club25_mantis.webp',
+};
 const HUB_AVATARS = [
+  memberArt,
   { id: 'free-animal-004', name: 'Shark', tier: 'FREE', image: '/avatars/free/shark.png' },
   { id: 'vip-fantasy-002', name: 'Wolf', tier: 'VIP', image: '/avatars/vip/wolf.png' },
   { id: 'vip-fantasy-003', name: 'Dragon', tier: 'VIP', image: '/avatars/vip/dragon.png' },
@@ -102,6 +132,8 @@ function bustCache() {
 
 beforeEach(() => {
   bustCache();
+  galleryRows.data = [];
+  galleryRows.error = null;
   unlockRows.data = [];
   unlockRows.error = null;
   userAvatarRows.data = [];
@@ -187,6 +219,24 @@ describe('getUnlockedAvatarIds', () => {
 });
 
 describe('getAvatarLibraryResult ownership', () => {
+  it('never grants membership portraits through purchases, history or stale gallery state', async () => {
+    unlockRows.data = [{ avatar_id: memberArt.id }, { avatar_id: 'club25_mantis' }];
+    userAvatarRows.data = [{ id: 'copy', custom_image_url: memberArt.image }];
+    const { avatars } = await avatarService.getAvatarLibraryResult('u1');
+    expect(avatars.filter((a) => a.imageUrl === memberArt.image)).toMatchObject([
+      { category: 'vip', vipOnly: true, isOwned: false },
+    ]);
+    const gate = vi.spyOn(avatarService, 'hasVipAccess').mockResolvedValue(false);
+    try {
+      expect(await avatarService.setUserAvatar('u1', memberArt.image)).toBe(false);
+      expect(equipped.url).toBe('');
+      gate.mockResolvedValue(true);
+      expect(await avatarService.setUserAvatar('u1', memberArt.image)).toBe(true);
+      expect(equipped.url).toBe('/avatars/table/vip_club25_mantis@2x.webp');
+    } finally {
+      gate.mockRestore();
+    }
+  });
   it('free art is owned by everyone, with or without an unlock row', async () => {
     const { avatars } = await avatarService.getAvatarLibraryResult('u1');
     expect(avatars.find((a) => a.id === 'free-animal-004')!.isOwned).toBe(true);
@@ -314,4 +364,31 @@ describe('owner-uploaded table art', () => {
       expect.objectContaining({ imageUrl: path, isOwned: true })
     );
   });
+});
+
+it('includes saved Hub creations even after equipping a preset and deduplicates active art', async () => {
+  const image_url = storageRoot + 'generated/u1_a.png';
+  galleryRows.data = [
+    { id: 'a', user_id: 'u1', image_url, prompt: 'Red Fox' },
+    { id: 'c', user_id: 'u1', image_url: storageRoot + 'generated/u1_c.png', is_deleted: true },
+    { id: 'b', user_id: 'u2', image_url: storageRoot + 'generated/u2_b.png' },
+  ];
+  const mine = async () =>
+    (await avatarService.getAvatarLibrary('u1')).filter((a) => a.category === 'custom');
+  expect(await mine()).toEqual([expect.objectContaining({ imageUrl: image_url, name: 'Red Fox' })]);
+  userAvatarRows.data = [{ id: 'active', custom_image_url: image_url }];
+  expect(await mine()).toHaveLength(1);
+  equipped.url = image_url;
+  expect((await avatarService.getAvatarLibraryResult('u1', true)).equippedCreation).toBe(image_url);
+  // Deleted on another device while still the last one worn: it stays deleted.
+  userAvatarRows.data = [{ id: 'active', custom_image_url: storageRoot + 'generated/u1_c.png' }];
+  expect((await mine()).map((a) => a.imageUrl)).toEqual([image_url]);
+  equipped.url = 'another';
+  expect((await avatarService.getAvatarLibraryResult('u1', true)).equippedCreation).toBeUndefined();
+});
+it('preserves other sources but flags a failed Hub gallery read', async () => {
+  galleryRows.error = { code: '42501' };
+  const result = await avatarService.getAvatarLibraryResult('u1');
+  expect(result.customFailed).toBe(true);
+  expect(result.avatars.length).toBeGreaterThan(0);
 });

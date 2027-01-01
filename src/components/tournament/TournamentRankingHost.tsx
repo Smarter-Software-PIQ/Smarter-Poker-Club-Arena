@@ -22,23 +22,23 @@
  *
  * The card's Play Again used to navigate to the tournaments list and leave
  * the player to find their own next game. For a seat-first game that is a
- * worse answer than the platform can give: the recycler keeps exactly one
- * open game per spin stake x variant and two per Heads-Up stake x variant
- * (measured in production this round, all 48 combinations covered), so the
- * next same-stake game ALWAYS exists. This host now finds it - same club,
- * same buy-in, same game type, same seat-first class as the game that just
- * ended, the scoping rule PR #1702 established - resolves its live table
- * through the same occupancy election the engine uses, and lands the player
- * on the felt to pick a seat. Nothing is charged by navigation; the seat is
- * only bought at the table's own confirm sheet.
- *
- * Every read is error-bound (the ratchet), and every miss - old payload
- * without the id, unreadable origin row, no sibling, no live table - falls
- * back to the card's own list navigation. A degraded answer, never a dead
- * end.
+ * worse answer than the platform can give, because an open game of the same
+ * kind is replaced the moment it fills. Since 2026-12-30 Spins are offered it
+ * too, and services/playAgain answers it with the same finder an invite link
+ * uses: the same game, then the closest one in the same club at the same
+ * buy-in, then the list of open games. Nothing is charged by navigation; the
+ * seat is only bought at the table's own confirm sheet.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+} from 'react';
 import { useUserStore } from '../../stores/useUserStore';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -59,6 +59,10 @@ import { reportError } from '../../utils/errorReporter';
    320kB gate (321kB measured), so it splits into its own chunk instead; the
    payload that shows it waits the few milliseconds the chunk takes. */
 const TournamentRankingCard = lazy(() => import('./TournamentRankingCard'));
+/** The first screen settles before an unseen finish is asked for. */
+const UNSEEN_FINISH_DELAY_MS = 3_000;
+/** A No is repeated for six seconds, one poll apart, until the server has it. */
+const REMATCH_DECLINE_ATTEMPTS = 4;
 import { arenaAssetUnitCents } from '../../lib/arenaUnitCents';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useSessionHandStats } from '../../hooks/useSessionHandStats';
@@ -69,7 +73,7 @@ import {
   parseRematchAnswer,
   rematchFellThrough,
   rematchIsLive,
-  rematchView,
+  rematchNeedsChips,
   REMATCH_POLL_MS,
   type RematchAnswer,
   type RematchCardStatus,
@@ -102,7 +106,9 @@ export function TournamentRankingHost() {
   useEffect(() => subscribeSessionSummary(setPayload), []);
   // A reload can mount before an expired SSO token finishes refreshing.
   // The existing auth event restores only the newly authenticated owner's cache.
-  useMasterBusSubscription('AUTH_STATE_CHANGED', () => setPayload(peekSessionSummary()));
+  useMasterBusSubscription('AUTH_STATE_CHANGED', () => {
+    setPayload(peekSessionSummary());
+  });
 
   const close = useCallback(() => dismissSessionSummary(), []);
 
@@ -110,6 +116,35 @@ export function TournamentRankingHost() {
   // Keep the report until its own dismissal or Play Again gesture.
 
   const tournamentId = payload?.tournament?.tournamentId;
+
+  /* THE CARD WAITS FOR ITS PLAYER, AND ITS STEPS ARE COUNTED (Dan 2026-12-30).
+     services/resultCardReceipts, loaded on demand like everything else here. */
+  const countsSteps = offersResultReplay(payload?.tournament);
+  const recordStep = useCallback(
+    (step: 'shown' | 'play_again' | 'dismissed') => {
+      if (!tournamentId || !countsSteps) return;
+      void import('../../services/resultCardReceipts').then(
+        (m) => m.recordResultCardStep(tournamentId, step),
+        (err) => reportError(err, 'TournamentRankingHost.receipts_load_failed')
+      );
+    },
+    [tournamentId, countsSteps]
+  );
+  useEffect(() => recordStep('shown'), [recordStep]);
+
+  const [UnseenFinish, setUnseenFinish] = useState<ComponentType<{ cardUp: boolean }>>();
+  useEffect(() => {
+    // After the first screen has settled: this is never part of opening the app.
+    const timer = setTimeout(
+      () =>
+        void import('./UnseenFinish').then(
+          (m) => setUnseenFinish(() => m.default),
+          (err) => reportError(err, 'TournamentRankingHost.unseen_finish_load_failed')
+        ),
+      UNSEEN_FINISH_DELAY_MS
+    );
+    return () => clearTimeout(timer);
+  }, []);
 
   /**
    * ═══════════════════════════════════════════════════════════════════════════
@@ -288,7 +323,10 @@ export function TournamentRankingHost() {
   const [rematchEligible, setRematchEligible] = useState(false);
   const [rematchStatus, setRematchStatus] = useState<RematchCardStatus | null>(null);
   const [rematchSeconds, setRematchSeconds] = useState<number | null>(null);
+  const [rematchReason, setRematchReason] = useState<string | null>(null);
   const [rematchJoining, setRematchJoining] = useState(false);
+  /* The finished game's own club: the cashier and lobby a dead end leads to. */
+  const rematchClubRef = useRef<string | null>(null);
   const rematchStatusRef = useRef<RematchCardStatus | null>(null);
   rematchStatusRef.current = rematchStatus;
   /* One buy-back-in per report, whatever arrives twice (a poll and the tap's
@@ -302,7 +340,9 @@ export function TournamentRankingHost() {
     setRematchEligible(false);
     setRematchStatus(null);
     setRematchSeconds(null);
+    setRematchReason(null);
     setRematchJoining(false);
+    rematchClubRef.current = null;
     rematchJoinStartedRef.current = false;
     rematchRespondBusyRef.current = false;
     rematchRefusalToldRef.current = false;
@@ -350,7 +390,8 @@ export function TournamentRankingHost() {
     (answer: RematchAnswer) => {
       if (rematchRefusalToldRef.current) return;
       rematchRefusalToldRef.current = true;
-      if (!answer.reason) return;
+      // A chip shortfall is the card's own line, beside the way to the cashier.
+      if (!answer.reason || rematchNeedsChips(answer.reason)) return;
       const reason = answer.reason;
       /* The wording lives with the buy-in service, which the first paint must
          not download: it is fetched only when there is a refusal to say. */
@@ -377,6 +418,7 @@ export function TournamentRankingHost() {
       if (!answer) return;
       setRematchStatus(answer.status);
       setRematchSeconds(answer.secondsLeft ?? null);
+      setRematchReason(answer.reason ?? null);
       if (answer.status === 'matched') openRematch(answer);
       if (answer.status === 'buy_in_refused') sayRematchRefusal(answer);
     },
@@ -400,7 +442,7 @@ export function TournamentRankingHost() {
           (signal) =>
             supabase
               .from('tournaments')
-              .select('format_contract, max_players')
+              .select('format_contract, max_players, club_id')
               .eq('id', tournamentId)
               .abortSignal(signal)
               .maybeSingle(),
@@ -409,6 +451,7 @@ export function TournamentRankingHost() {
         if (cancelled) return;
         if (error) throw error;
         if (!origin || !isHeadsUpFormat(origin)) return;
+        rematchClubRef.current = origin.club_id ?? null;
         setRematchEligible(true);
       } catch (err) {
         if (!cancelled) {
@@ -486,18 +529,37 @@ export function TournamentRankingHost() {
     [tournamentId]
   );
 
-  /** Leaving the card is a No (Dan: both must agree). Best effort, never blocks the close. */
+  /**
+   * Leaving the card is a No (Dan: both must agree), and it never holds up the
+   * close. It is asked again until the server has heard it: a Yes this player
+   * already gave would otherwise stand for a minute, and the opponent's answer
+   * would buy them into a game they had walked away from. If the match was
+   * made first, the seat is already bought, so their table is opened.
+   */
   const declineRematchQuietly = useCallback(() => {
     const status = rematchStatusRef.current;
     if (!rematchEligible || rematchJoinStartedRef.current) return;
     if (status !== null && !rematchIsLive(status)) return;
-    void respondToRematch(false);
-  }, [rematchEligible, respondToRematch]);
+    void (async () => {
+      for (let attempt = 0; attempt < REMATCH_DECLINE_ATTEMPTS; attempt++) {
+        const answer = await respondToRematch(false);
+        if (answer) {
+          if (answer.status === 'matched' && answer.tableId) {
+            toast?.info('Your Rematch Has Already Started', { vital: true });
+            navigate(`/table/${answer.tableId}`);
+          }
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, REMATCH_POLL_MS));
+      }
+    })();
+  }, [rematchEligible, respondToRematch, toast, navigate]);
 
   const dismissCard = useCallback(() => {
     declineRematchQuietly();
+    recordStep('dismissed');
     close();
-  }, [declineRematchQuietly, close]);
+  }, [declineRematchQuietly, recordStep, close]);
 
   const playAgain = useCallback(() => {
     const requested = payload?.tournament;
@@ -511,212 +573,170 @@ export function TournamentRankingHost() {
         (!requested.userId || requested.userId === readLocalSession()?.userId)
       );
     };
-    /* The card's own fallback (tournaments list) handles the no-id case. */
-    const fallback = () => {
+    const leaveFor = (path: string) => {
       if (!isCurrentReport()) return;
       close();
-      navigate(payload?.tournament?.isSpin ? '/tournaments?type=spin' : '/tournaments');
+      navigate(path);
     };
     if (!rematchEligible && !offersResultReplay(requested)) {
-      if (!isCurrentReport()) return;
-      close();
       const clubId = useUserStore.getState().currentClubId;
-      navigate(clubId ? `/clubs/${clubId}` : '/');
+      leaveFor(clubId ? `/clubs/${clubId}` : '/');
       return;
     }
-    if (!tournamentId) {
-      fallback();
-      return;
-    }
+    /* Every miss lands on the list of open games. Never a dead end. */
+    const openGames = requested?.isSpin ? '/tournaments?type=spin' : '/tournaments';
     if (playAgainBusyRef.current) return;
     playAgainBusyRef.current = true;
+    recordStep('play_again');
 
     void (async () => {
       try {
-        // This root-mounted host only needs format routing after Play Again.
-        // Keep it inside the action's existing failure/fallback boundary.
-        const { readTournamentFormat, isSeatFirstTournamentFormat, isTournamentEntryUnavailable } =
-          await import('../../utils/tournamentPresentation');
-        const { awaitTournamentResultEnrichment } =
-          await import('../../utils/tournamentResultEnrichment');
-        const { data: origin, error: originErr } = (await awaitTournamentResultEnrichment(
-          supabase
-            .from('tournaments')
-            .select(
-              'format_contract, club_id, buy_in_amount, game_type, variant, tournament_type, satellite_target_id, satellite_target, max_players'
-            )
-            .eq('id', tournamentId)
-            .maybeSingle()
-        )) ?? { data: null, error: new Error('Play Again Origin Read Timed Out') };
-        if (originErr) throw originErr;
-
-        const seatFirst = origin && isSeatFirstTournamentFormat(origin);
-        if (
-          !origin ||
-          readTournamentFormat(origin) !== 'sng-v1' ||
-          origin.satellite_target_id ||
-          origin.satellite_target
-        ) {
-          fallback();
-          return;
-        }
-
-        /* The sibling: same club, same stake, same game, same class - the
-           scoping PR #1702 made law after the unscoped hop nearly seated a
-           player in a stranger's club. Oldest first, matching the engine's
-           own primary-table election bias. */
-        let q = supabase
-          .from('tournaments')
-          .select(
-            'format_contract, id, current_players, max_players, variant, tournament_type, satellite_target_id'
-          )
-          .eq('status', 'REGISTERING')
-          .eq('buy_in_amount', origin.buy_in_amount)
-          .eq('game_type', origin.game_type)
-          .neq('id', tournamentId)
-          .order('created_at', { ascending: true })
-          .limit(6);
-        if (origin.club_id) q = q.eq('club_id', origin.club_id);
-        q = q.eq('format_contract', readTournamentFormat(origin));
-        q = q.eq('max_players', origin.max_players);
-        const { data: siblings, error: siblingErr } = (await awaitTournamentResultEnrichment(
-          q
-        )) ?? { data: null, error: new Error('Play Again Sibling Read Timed Out') };
-        if (siblingErr) throw siblingErr;
-
-        const sibling = siblings?.find(
-          (candidate) =>
-            readTournamentFormat(candidate) === 'sng-v1' &&
-            !candidate.satellite_target_id &&
-            !isTournamentEntryUnavailable(candidate, Number(candidate.current_players ?? 0))
-        );
-        if (!sibling) {
-          fallback();
-          return;
-        }
-
-        if (!seatFirst) {
-          if (!isCurrentReport()) return;
-          close();
-          navigate(`/tournaments/${sibling.id}`);
-          return;
-        }
-
-        // Loaded here: this host is in the first load and nothing else there uses it.
-        const { tableService } = await import('../../services/TableService');
-        const liveTable = await awaitTournamentResultEnrichment(
-          tableService.resolveTournamentLiveTable(String(sibling.id))
-        );
-        if (!liveTable) {
-          fallback();
-          return;
-        }
-
+        if (!tournamentId) return leaveFor(openGames);
+        const { findPlayAgainDestination } = await import('../../services/playAgain');
+        const next = await findPlayAgainDestination(tournamentId);
         if (!isCurrentReport()) return;
-        void import('../../services/tableWarmup')
-          .then(({ warmTable }) => warmTable(liveTable))
-          .catch(() => undefined);
-        close();
-        navigate(`/table/${liveTable}`);
+        const { tableId } = next;
+        if (tableId) {
+          void import('../../services/tableWarmup')
+            .then(({ warmTable }) => warmTable(tableId))
+            .catch(() => undefined);
+        }
+        if (next.note) toast?.info(next.note, { vital: true });
+        leaveFor(next.path);
       } catch (err) {
-        reportError(err, 'TournamentRankingHost.play_again_sibling_lookup_failed', {
-          tournamentId,
-        });
-        fallback();
+        reportError(err, 'TournamentRankingHost.play_again_lookup_failed', { tournamentId });
+        leaveFor(openGames);
       } finally {
         playAgainBusyRef.current = false;
       }
     })();
-  }, [tournamentId, payload?.tournament, rematchEligible, close, navigate]);
+  }, [tournamentId, payload?.tournament, rematchEligible, close, navigate, recordStep, toast]);
 
   /* The rematch's two plates. Play Again is a Yes while the offer is open;
      once it has fallen through it is the ordinary Play Again above. */
-  const rematchPrimary = useCallback(() => {
-    const status = rematchStatusRef.current;
-    if (rematchJoinStartedRef.current || rematchRespondBusyRef.current) return;
-    if (rematchFellThrough(status)) {
-      playAgain();
-      return;
-    }
-    if (status === 'waiting_for_opponent' || status === 'finding_table' || status === 'matched')
-      return;
-    void respondToRematch(true).then((answer) => {
-      if (!isCurrentRematchReport()) return;
-      if (answer?.status === 'not_eligible' || answer === null) {
-        // The door could not take the answer: the ordinary Play Again stands.
-        if (answer?.status === 'not_eligible') setRematchEligible(false);
-        if (answer === null) playAgain();
+  const rematchPrimary = useCallback(
+    (rematchExit?: 'cashier' | 'lobby') => {
+      const status = rematchStatusRef.current;
+      if (rematchJoinStartedRef.current || rematchRespondBusyRef.current) return;
+      if (rematchExit) {
+        const club = rematchClubRef.current;
+        recordStep('dismissed');
+        close();
+        navigate(club ? `/clubs/${club}${rematchExit === 'cashier' ? '/cashier' : ''}` : '/');
         return;
       }
-      applyRematchAnswer(answer);
-    });
-  }, [playAgain, respondToRematch, applyRematchAnswer, isCurrentRematchReport]);
+      if (rematchFellThrough(status)) {
+        playAgain();
+        return;
+      }
+      if (status === 'waiting_for_opponent' || status === 'finding_table' || status === 'matched')
+        return;
+      recordStep('play_again');
+      void respondToRematch(true).then((answer) => {
+        if (!isCurrentRematchReport()) return;
+        if (answer?.status === 'not_eligible' || answer === null) {
+          // The door could not take the answer: the ordinary Play Again stands.
+          if (answer?.status === 'not_eligible') setRematchEligible(false);
+          if (answer === null) playAgain();
+          return;
+        }
+        applyRematchAnswer(answer);
+      });
+    },
+    [
+      playAgain,
+      respondToRematch,
+      applyRematchAnswer,
+      isCurrentRematchReport,
+      recordStep,
+      close,
+      navigate,
+    ]
+  );
 
   const rematchSecondary = useCallback(() => {
-    if (rematchJoinStartedRef.current) return;
+    if (rematchJoinStartedRef.current || rematchRespondBusyRef.current) return;
+    const cancelling = rematchStatusRef.current === 'waiting_for_opponent';
     void respondToRematch(false).then((answer) => {
       if (!isCurrentRematchReport()) return;
-      applyRematchAnswer(answer ?? { status: 'you_declined' });
+      if (answer) {
+        applyRematchAnswer(answer);
+        return;
+      }
+      /* The server never heard it. A No to somebody else's question costs
+         nothing unsaid; taking back our own Yes does, because the opponent's
+         answer would still buy both seats. So the card keeps waiting and says
+         so, and never claims a cancel that did not happen. */
+      if (cancelling) toast?.error('Could Not Cancel, Please Try Again');
+      else applyRematchAnswer({ status: 'you_declined' });
     });
-  }, [respondToRematch, applyRematchAnswer, isCurrentRematchReport]);
+  }, [respondToRematch, applyRematchAnswer, isCurrentRematchReport, toast]);
 
-  if (!payload?.tournament) return null;
+  // One place in the tree with or without a card, so it is never mounted twice.
+  const unseen = UnseenFinish && <UnseenFinish cardUp={!!payload?.tournament} />;
+  if (!payload?.tournament) return <>{unseen}</>;
   if (payload.tournament.userId && payload.tournament.userId !== readLocalSession()?.userId)
-    return null;
+    return <>{unseen}</>;
 
   return (
-    <Suspense fallback={null}>
-      <TournamentRankingCard
-        key={JSON.stringify([reportUserId, tournamentId, finishSequence])}
-        result={payload.tournament}
-        tableName={payload.tableName}
-        /* The payload has always carried these; the card simply never asked for
+    <>
+      {unseen}
+      <Suspense fallback={null}>
+        <TournamentRankingCard
+          key={JSON.stringify([reportUserId, tournamentId, finishSequence])}
+          result={payload.tournament}
+          tableName={payload.tableName}
+          /* The payload has always carried these; the card simply never asked for
          them. See the props on TournamentRankingCard. */
-        durationSeconds={
-          handStatsTarget
-            ? sessionHands
-              ? Math.max(
-                  0,
-                  Math.floor(
-                    ((sessionHands.throughAt
-                      ? Date.parse(sessionHands.throughAt)
-                      : handStatsTarget.asOf) -
-                      Date.parse(sessionHands.startedAt)) /
-                      1000
+          durationSeconds={
+            handStatsTarget
+              ? sessionHands
+                ? Math.max(
+                    0,
+                    Math.floor(
+                      ((sessionHands.throughAt
+                        ? Date.parse(sessionHands.throughAt)
+                        : handStatsTarget.asOf) -
+                        Date.parse(sessionHands.startedAt)) /
+                        1000
+                    )
                   )
-                )
-              : undefined
-            : payload.resultOnly
-              ? undefined
-              : payload.duration
-        }
-        handsPlayed={
-          handStatsTarget
-            ? (sessionHands?.handsPlayed ?? null)
-            : payload.resultOnly
-              ? undefined
-              : payload.handsPlayed
-        }
-        /* THE GRID THIS EVENT PAID ON (2026-09-20). The payload has carried the
+                : undefined
+              : payload.resultOnly
+                ? undefined
+                : payload.duration
+          }
+          handsPlayed={
+            handStatsTarget
+              ? (sessionHands?.handsPlayed ?? null)
+              : payload.resultOnly
+                ? undefined
+                : payload.handsPlayed
+          }
+          /* THE GRID THIS EVENT PAID ON (2026-09-20). The payload has carried the
          table's arena asset since the wallet learned the Diamond Arena, and
          `parseArenaIdentity` only ever writes 'diamonds' for a row that
          satisfies all three of the conditions `fn_ca_tournament_unit_cents`
          tests, so the asset on it IS the unit. */
-        unitCents={arenaAssetUnitCents(payload.arenaAsset)}
-        endedAt={payload.sessionEnd}
-        onDismiss={dismissCard}
-        onPlayAgain={playAgain}
-        rematch={
-          rematchEligible
-            ? {
-                ...rematchView(rematchStatus, rematchSeconds, rematchJoining),
-                onPrimary: rematchPrimary,
-                onSecondary: rematchSecondary,
-              }
-            : undefined
-        }
-      />
-    </Suspense>
+          unitCents={arenaAssetUnitCents(payload.arenaAsset)}
+          endedAt={payload.sessionEnd}
+          onDismiss={dismissCard}
+          onPlayAgain={playAgain}
+          rematch={
+            rematchEligible
+              ? {
+                  status: rematchStatus,
+                  secondsLeft: rematchSeconds,
+                  joining: rematchJoining,
+                  reason: rematchReason,
+                  onPrimary: rematchPrimary,
+                  onSecondary: rematchSecondary,
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    </>
   );
 }
 

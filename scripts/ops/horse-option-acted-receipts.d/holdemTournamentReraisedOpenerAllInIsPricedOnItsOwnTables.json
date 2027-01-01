@@ -1,0 +1,23 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables (do not edit by hand)",
+  "option": "holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_reraised_opener_own_tables_all_in",
+      "holdem_reraised_opener_own_tables_event_unread_aside_seen",
+      "holdem_reraised_opener_own_tables_line_stopped_seen",
+      "holdem_reraised_opener_own_tables_people_refused_seen",
+      "holdem_reraised_opener_own_tables_priced_seen",
+      "holdem_reraised_opener_own_tables_prize_zone_seen",
+      "holdem_reraised_opener_own_tables_satellite_aside_seen",
+      "holdem_reraised_opener_own_tables_stood_seen",
+      "holdem_reraised_opener_own_tables_strong_hand_seen",
+      "holdem_reraised_opener_own_tables_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

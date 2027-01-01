@@ -194,7 +194,7 @@ describe('current PR event retires only its own obsolete CI', () => {
  *
  *   1. FAIL OPEN. Anything other than a proven `false` runs the job, and an
  *      unreadable answer writes `true`.
- *   2. THE FAST GATES ARE NEVER GATED. source_windows, stub_gate and the
+ *   2. THE FAST GATES ARE NEVER GATED. source_windows and the
  *      typecheck jobs run on every push; two of them are ungated precisely
  *      because something once reached main unseen.
  */
@@ -237,10 +237,19 @@ describe('the heavy matrix runs for the head that will be merged', () => {
   });
 
   it('the fast gates are never gated on it', () => {
-    for (const name of ['source_windows', 'stub_gate', 'typecheck', 'typecheck_compile']) {
-      expect(job(name), `${name} is a fast gate and must run on every push`).not.toContain(
-        'head_current'
-      );
+    // The gate script of `typecheck` is told whether a light run may excuse a held-back probe, and that
+    // answer refuses a superseded head. It is an input of the script, not a condition on the job
+    // (tests/a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
+    const conditions = (text: string) =>
+      text
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('LIGHT_DEFERRED: '))
+        .join('\n');
+    for (const name of ['source_windows', 'typecheck', 'typecheck_compile']) {
+      expect(
+        conditions(job(name)),
+        `${name} is a fast gate and must run on every push`
+      ).not.toContain('head_current');
     }
   });
 

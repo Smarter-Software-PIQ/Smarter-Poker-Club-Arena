@@ -49,7 +49,6 @@ import { getClubIntegrityNavigation } from '../../src/config/clubIntegrityNaviga
 const read = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
 const APP = read('src/App.tsx');
 const GATE = read('scripts/ci/check-nav-title-case.mjs');
-const PRE_PUSH = read('.husky/pre-push');
 const CI = read('.github/workflows/ci.yml');
 const ALL_GATES = read('scripts/ci/all-gates.sh');
 
@@ -259,7 +258,6 @@ describe('the source-side gate exists and actually runs', () => {
     // A gate nothing invokes is a file, not a gate. check-title-case ran ONLY
     // in the local hook until 2026-08-22 and main went red three times in one
     // day because API-side pushes never touched it.
-    expect(PRE_PUSH).toContain('node scripts/ci/check-nav-title-case.mjs');
     expect(CI).toContain('node scripts/ci/check-nav-title-case.mjs');
     expect(ALL_GATES).toContain('check-nav-title-case');
   });
