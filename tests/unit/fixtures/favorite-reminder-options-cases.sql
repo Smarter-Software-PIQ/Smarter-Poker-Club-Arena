@@ -131,13 +131,12 @@ SELECT t_tick();
 SELECT t_ok((SELECT count(*) FROM tournament_reminder_receipts WHERE scheduled_start_at < now() - interval '30 days') = 0
   AND (SELECT count(*) FROM tournament_reminder_receipts) > 0, 'and gone on the next, with the recent ones kept');
 
--- The readout and the type map.
--- A day on the readout is the Chicago day the event starts, and these events start
--- up to an hour from now: for an hour before midnight they are two days, so every
--- day is added up. A player can be on both, so he is counted at least once.
-SELECT t_ok((SELECT sum((d ->> 'pushes_queued')::int) = 6 AND sum((d ->> 'pushes_sent')::int) = 3 AND sum((d ->> 'bell_only')::int) = 1
-    AND sum((d ->> 'skipped_by_player')::int) = 1 AND sum((d ->> 'change_notices')::int) = 4
-    AND CASE count(*) WHEN 1 THEN sum((d ->> 'players')::int) = 8 ELSE sum((d ->> 'players')::int) >= 8 END
+-- The readout and the type map. Events here start up to twenty minutes from now, so
+-- the readout is two days near midnight, and somebody told on both counts on each.
+SELECT t_ok((SELECT sum((d ->> 'pushes_queued')::int) = 6 AND sum((d ->> 'pushes_sent')::int) = 3
+    AND sum((d ->> 'bell_only')::int) = 1 AND sum((d ->> 'skipped_by_player')::int) = 1
+    AND sum((d ->> 'change_notices')::int) = 4
+    AND sum((d ->> 'players')::int) - 8 BETWEEN 0 AND count(*) - 1
   FROM jsonb_array_elements(public.fn_tournament_favorite_reminder_report(7) -> 'days') d),
   'the readout counts what happened: ' || (public.fn_tournament_favorite_reminder_report(7) -> 'days')::text);
 SELECT t_ok((public.fn_tournament_favorite_reminder_report(7) ->> 'players_with_stars')::int = 9
