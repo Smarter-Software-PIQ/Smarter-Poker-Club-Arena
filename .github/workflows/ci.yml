@@ -2411,14 +2411,15 @@ jobs:
       # author who had no way to know the rule existed. That is what this step
       # is for.
       # These rules read only the migrations a change adds. They ran before a push until
-      # 2026-12-27; no test runs there now.
+      # 2026-12-27; no test runs there now. --house-rules also runs the migration laws that need no
+      # database, so a draft or a first push hears every reason at once and not from a shard.
       - name: Supabase Invariants - A New Migration Keeps The House Rules
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           base=$(node scripts/ci/tested-base.mjs)
-          node scripts/ci/check-new-migration-law-invariants.mjs --no-vitest --base "${base:-HEAD^1}"
+          node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --base "${base:-HEAD^1}"
 
       - name: Supabase Invariants — Definer Authorization
         run: |
