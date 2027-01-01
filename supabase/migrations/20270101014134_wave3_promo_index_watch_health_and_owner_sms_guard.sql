@@ -219,6 +219,8 @@ BEGIN
 END
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_sms_receipt_suppresses_refused_number() FROM PUBLIC, anon, authenticated;
+
 DELETE FROM smarter_private.sms_suppressed_numbers
  WHERE number_hash = public.fn_sms_number_hash('+17088863172');
 
