@@ -94,7 +94,7 @@ DECLARE
   v_price numeric;
   v_tickets integer;
 BEGIN
-  IF OLD.active IS NOT TRUE OR OLD.union_id IS NULL
+  IF OLD.active IS NOT TRUE
      OR COALESCE(OLD.config->>'buyIn', '') !~ '^[0-9]+(\.[0-9]+)?$' THEN
     RETURN NULL;
   END IF;
