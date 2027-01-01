@@ -25,9 +25,6 @@ import { horseFieldSettingsFrom } from './horseFieldFitsTheGuarantee.js';
 import {
   RETIRED_BOARD_CLOSES_PER_TICK,
   RETIRED_BOARD_CLOSE_BACKOFF_MS,
-  SPIN_BOARD_BUYIN_LADDER,
-  SPIN_BOARD_SPEED_KEYS,
-  SPIN_BOARD_VARIANT_KEYS,
   retiredOpenBoardAction,
   retiredSpinBoardNames,
   retiredSpinBoardSlugs,
@@ -2642,15 +2639,19 @@ async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
  * house edge is engineered into the multiplier distribution (spinSpec.ts) -
  * so `rake` stays 0 here and createSpin writes buy_in_fee: 0.
  */
-/* The games, buy-ins and speeds live in spinBoardRetirement.ts (2026-12-31) so the
-   runtime settings registry can name one retirement key per board without
-   importing this file. The board is still their cross product. */
-const SPIN_BOARD_VARIANTS: { key: string; label: string }[] = SPIN_BOARD_VARIANT_KEYS.map(
-  (key) => ({ key, label: key.toUpperCase() })
-);
+/* The same games, buy-ins and speeds are listed in spinBoardRetirement.ts
+   (2026-12-31) so the runtime settings registry can name one retirement key
+   per board without importing this file. The two lists are held equal by
+   aRetiredSpinBoardIsClosedAndNeverReposted.law.test.ts. */
+const SPIN_BOARD_VARIANTS: { key: string; label: string }[] = [
+  { key: 'nlh', label: 'NLH' },
+  { key: 'plo4', label: 'PLO4' },
+  { key: 'plo5', label: 'PLO5' },
+  { key: 'plo6', label: 'PLO6' },
+];
 
 /** Every price point the spin board is open at. Whole chips, from the ladder. */
-const SPIN_BOARD_BUYINS: readonly number[] = SPIN_BOARD_BUYIN_LADDER;
+const SPIN_BOARD_BUYINS = [1, 2, 3, 5, 10, 20, 50, 100];
 
 /**
  * TWO SPEEDS, ONE LADDER (Dan, 2026-09-01).
@@ -2920,7 +2921,7 @@ function satelliteHeadsUpConfigFor(target: SatelliteTargetRow): SatelliteHeadsUp
   };
 }
 
-const SPIN_BOARD_SPEEDS: SpinSpeed[] = [...SPIN_BOARD_SPEED_KEYS];
+const SPIN_BOARD_SPEEDS: SpinSpeed[] = ['turbo', 'deep'];
 
 export const SPIN_CONFIGS: SpinConfig[] = SPIN_BOARD_SPEEDS.flatMap((speed) =>
   SPIN_BOARD_VARIANTS.flatMap((v) =>
