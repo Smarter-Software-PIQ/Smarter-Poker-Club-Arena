@@ -1,0 +1,10 @@
+{
+  "id": "a-chip-move-is-one-tap",
+  "rule": "A chip move is one tap: no confirmation step or release button in front of a send or a take back",
+  "words": "TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY NEED TO AUTO SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT",
+  "wordsKind": "verbatim",
+  "date": "2026-12-31",
+  "dateSource": "stated in the law",
+  "law": "tests/a-chip-move-is-one-tap.law.test.ts",
+  "alsoCitedBy": ["tests/cashier-club-arena-console.law.test.ts"]
+}
