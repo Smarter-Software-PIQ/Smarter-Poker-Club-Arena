@@ -68,6 +68,7 @@ const TABLES = `
   create table ca_ledger_invariant_findings(txid xid8, account_key text, balance_delta numeric, ledger_net numeric, mode text, actor_service text, db_role text, statement text, found_at timestamptz);
   create table smarter_private.spin_owner_command_receipts(actor_id uuid, request_id uuid, owner_id uuid, request jsonb, response jsonb);
   create table union_wallet_transactions(union_id uuid, wallet text, direction text, amount numeric, balance_after numeric, tx_type text, notes text);
+  create table ca_declared_money_triggers(table_name text, trigger_name text, note text);
   create table ca_money_rpc_registry(proname text primary key, status text, notes text);
   create table ca_mint_ledger(op_id text, action text, asset text, holder_type text, holder_id uuid, holder_label text, amount numeric, balance_before numeric,
     balance_after numeric, supply_after numeric, reason text, performed_by uuid, performed_by_label text, chip_ledger_id uuid);
@@ -204,6 +205,7 @@ const WORLD = `
 const MIGRATIONS = [
   '_a_club_joins_a_union_with_nothing_left.sql',
   '_turning_spins_off_returns_the_whole_pool.sql',
+  '_a_waiting_spin_pool_returns_when_its_last_game_ends.sql',
   '_an_owner_empties_the_club_bank_before_a_union.sql',
 ];
 /** What a later migration could rewrite: it is played last, so dropping the fence fails here. */
