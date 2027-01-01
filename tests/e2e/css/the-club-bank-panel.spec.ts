@@ -63,15 +63,15 @@ for (const [size, width, height] of [
     await expect(bank).toContainText('100,000.00');
     await expect(bank).toContainText('They Are Gone For Good.');
     await expect(bank.locator('dd')).toHaveText(['99,700.00', '200.00', '100.00']);
-    await bank.scrollIntoViewIfNeeded();
+    await bank.evaluate((node) => node.scrollIntoView({ block: 'center' }));
     expect(await wrongInk(page, '.club-bank')).toEqual([]);
     expect(await wrongInk(page, '.sap')).toEqual([]);
     await expect(page.locator('.sap')).toContainText(
       'And Goes To The Club Bank When You Turn Spins Off'
     );
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `${size}-0-on-the-page.png`) });
     await shot('.club-bank', '1-what-it-holds');
     await shot('.sap', '5-spins-on');
-    if (SHOTS) await page.screenshot({ path: join(SHOTS, `${size}-0-on-the-page.png`) });
 
     await bank.getByRole('button', { name: 'Empty The Club Bank' }).click();
     const final = bank.getByRole('button', { name: 'Empty It For Good' });

@@ -78,15 +78,15 @@
   color: #ff7482;
   font-weight: 700;
 }
-.club-settings-page .club-bank__open {
-  width: min(100%, 320px);
+.club-settings-page .club-bank .club-bank__open,
+.club-settings-page .club-bank .club-bank__confirm > .settings-inline-keys {
+  width: 100%;
   margin-top: 16px;
 }
 .club-bank__confirm {
   display: grid;
   gap: 8px;
-  max-width: 480px;
-  margin-top: 16px;
+  margin-top: 18px;
 }
 .club-bank__confirm > label {
   color: #b9cbdb;
@@ -102,4 +102,8 @@
   width: 100%;
   min-height: 46px;
   font-size: 16px;
+}
+/* What has to happen first is the next step, not the danger. */
+.club-bank__refused[role='status'] {
+  color: #86daff;
 }
