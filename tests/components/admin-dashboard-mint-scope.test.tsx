@@ -139,7 +139,7 @@ it('keeps a manager outside the bank, without asking whose it is', async () => {
   m.role = 'manager';
   m.readScope.mockResolvedValue('club');
   render(app);
-  expect(await screen.findByRole('tab', { name: 'Audit' })).toBeVisible();
+  expect(await screen.findByRole('tab', { name: 'Hierarchy' })).toBeVisible();
   // Let every effect of the finished load run before saying what never happened.
   await act(async () => {});
   expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
