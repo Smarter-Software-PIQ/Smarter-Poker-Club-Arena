@@ -26,6 +26,7 @@
 -- @replaces-md5: public.fn_club_name_available(text)=e85253c90787194bfdf960d194c52e34
 -- @live-proof: smarter_private.club_name_is_generated('Poker Club 344050e9') AND NOT smarter_private.club_name_is_generated('Friday Night Poker Club')
 -- @live-proof: NOT public.fn_club_name_available('Poker Club 00000000')
+-- @live-proof: has_function_privilege('anon', 'public.fn_club_name_available(text)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_club_name_available(text)', 'EXECUTE')
 -- @live-proof: position('club_name_is_generated' in pg_get_functiondef('public.fn_create_club_atomic_membership_impl(uuid,text,text,text,boolean,boolean,text)'::regprocedure)) > 0
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_create_club_atomic_membership_impl(uuid,text,text,text,boolean,boolean,text)', 'EXECUTE')
 
@@ -55,6 +56,9 @@ AS $function$
        SELECT 1 FROM public.clubs WHERE lower(name) = lower(btrim(p_name))
      );
 $function$;
+-- The rights production has today, stated: a public name check.
+REVOKE ALL ON FUNCTION public.fn_club_name_available(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_name_available(text) TO anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_create_club_atomic_membership_impl(p_request_id uuid, p_name text, p_description text DEFAULT NULL::text, p_color_theme text DEFAULT 'royal-blue'::text, p_is_public boolean DEFAULT true, p_requires_approval boolean DEFAULT false, p_logo_url text DEFAULT NULL::text)
  RETURNS jsonb
@@ -143,5 +147,8 @@ BEGIN
   RETURN to_jsonb(v_club);
 END;
 $function$;
+-- The rights production has today, stated: no browser role calls it directly.
+REVOKE ALL ON FUNCTION public.fn_create_club_atomic_membership_impl(uuid, text, text, text, boolean, boolean, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_create_club_atomic_membership_impl(uuid, text, text, text, boolean, boolean, text) TO service_role;
 
 COMMIT;

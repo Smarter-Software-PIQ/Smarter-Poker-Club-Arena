@@ -214,13 +214,17 @@ it('refuses a made-up club name, and ticks a first step only for what happened',
       expect(steps(), change).toBeNull();
       sql(`UPDATE public.clubs SET ${undo}`);
     }
-    expect(
+    const may = (fn: string) =>
       one(
-        `SELECT string_agg(r||':'||has_function_privilege(r,f,'EXECUTE'),',' ORDER BY f, r)
-           FROM unnest(ARRAY['anon','authenticated']) r,
-                unnest(ARRAY['public.fn_club_first_steps(uuid)','smarter_private.club_name_is_generated(text)']) f`
-      )
-    ).toBe('anon:false,authenticated:true,anon:false,authenticated:false');
+        `SELECT string_agg(r, ',' ORDER BY r) FROM unnest(ARRAY['anon','authenticated','service_role']) r
+          WHERE has_function_privilege(r, '${fn}', 'EXECUTE')`
+      );
+    expect(may('public.fn_club_first_steps(uuid)')).toBe('authenticated,service_role');
+    expect(may('smarter_private.club_name_is_generated(text)')).toBe('');
+    expect(may('public.fn_club_name_available(text)')).toBe('anon,authenticated,service_role');
+    expect(
+      may('public.fn_create_club_atomic_membership_impl(uuid,text,text,text,boolean,boolean,text)')
+    ).toBe('service_role');
   } finally {
     if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
     rmSync(scratch, { recursive: true, force: true });
