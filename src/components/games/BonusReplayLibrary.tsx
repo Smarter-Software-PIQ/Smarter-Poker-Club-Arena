@@ -110,7 +110,7 @@ export default function BonusReplayLibrary({ clubId }: { clubId: string }) {
     });
   };
   return (
-    <SpadeConsole eyebrow="Your Bonus Games" title="Replay Summary" foot="foot">
+    <SpadeConsole eyebrow="Your Bonus Games" title="Replay Summary" pill="Replays" foot="foot">
       {selected ? (
         <>
           <button

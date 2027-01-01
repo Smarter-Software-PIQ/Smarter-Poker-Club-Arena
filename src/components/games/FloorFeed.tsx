@@ -119,7 +119,7 @@ export default function FloorFeed({
 }) {
   const rows = (game ? wins.filter((w) => w.game === game) : wins).slice(0, limit);
   return (
-    <SpadeConsole eyebrow={eyebrow} title={title} foot="foot">
+    <SpadeConsole eyebrow={eyebrow} title={title} pill="Latest" foot="foot">
       {rows.length === 0 ? (
         <p className="sc-copy sc-copy--center sc-ink--muted">
           {game
@@ -140,7 +140,7 @@ export default function FloorFeed({
  */
 export function BiggestWins({ wins, bigWins }: { wins: FloorWin[]; bigWins?: boolean }) {
   return (
-    <SpadeConsole eyebrow="This Week" title="Biggest Wins" foot="foot">
+    <SpadeConsole eyebrow="This Week" title="Biggest Wins" pill="Top 5" foot="foot">
       {wins.length === 0 ? (
         <p className="sc-copy sc-copy--center sc-ink--muted">
           No Wins This Week Yet. Yours Could Be The First.

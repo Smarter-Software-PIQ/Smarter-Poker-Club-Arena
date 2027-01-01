@@ -2154,6 +2154,18 @@ export default function DiamondWheelPage() {
         <SpadeConsole
           eyebrow="Provably Fair"
           title="Check Any Spin"
+          pill={
+            verdict
+              ? verdict.fair
+                ? 'Verified'
+                : 'Mismatch'
+              : verifying
+                ? 'Checking'
+                : commit?.hash
+                  ? 'Sealed'
+                  : 'Sealing'
+          }
+          pillInk={verdict && !verdict.fair ? 'red' : 'blue'}
           plates={{
             secondary: {
               label: 'New Seed',
@@ -2224,7 +2236,7 @@ export default function DiamondWheelPage() {
                 </div>
                 {verdict ? (
                   <p
-                    className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--green' : 'sc-ink--red'}`}
+                    className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--blue' : 'sc-ink--red'}`}
                   >
                     {verdict.fair
                       ? 'Verified: The Hash, The Roll And The Outcome All Match'
@@ -2251,7 +2263,7 @@ export default function DiamondWheelPage() {
 
         {clubUuid && <BonusReplayLibrary clubId={clubUuid} />}
 
-        <SpadeConsole eyebrow="Your Spins" title="History" foot="foot">
+        <SpadeConsole eyebrow="Your Spins" title="History" pill="Saved" foot="foot">
           {unreadSpins > 0 ? (
             <p className="sc-copy sc-copy--center sc-ink--muted">
               {unreadSpins === 1

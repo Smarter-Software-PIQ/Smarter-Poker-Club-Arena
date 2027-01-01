@@ -1707,7 +1707,7 @@ function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: Sealed
                   </div>
                   {verdict ? (
                     <p
-                      className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--green' : 'sc-ink--red'}`}
+                      className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--blue' : 'sc-ink--red'}`}
                     >
                       {verdict.fair
                         ? 'Verified: The Hash, The Roll And The Payout All Match'
