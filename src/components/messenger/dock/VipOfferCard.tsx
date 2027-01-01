@@ -11,7 +11,7 @@ import { vipUsd } from '../../../lib/arenaDisplay/vipUsd';
 
 const SITE = 'https://smarter.poker';
 const ART = `${SITE}/images/email/`;
-const VIP_OFFER_URL = `${SITE}/hub/vip-membership/monthly?entry=vip_nudge_message`;
+const VIP_OFFER_URL = `${SITE}/hub/vip-membership/monthly?entry=vip_nudge_message&next=%2Fhub%2Fclub-arena`;
 
 const REWARDS = [
   ['vip-reward-chips.jpg', '25', 'Chips'],

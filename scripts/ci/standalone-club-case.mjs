@@ -173,7 +173,7 @@ export function tournamentBooks({
 }
 
 /** Every reserved player answers its own turn, over its own connection, until stopped. */
-function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
+export function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
   const sockets = [];
   const hands = [];
   let stopped = false;
@@ -268,6 +268,7 @@ export async function runStandaloneClubCase({
   clubId,
   clubName,
   players,
+  closer,
   stop,
   svc,
   svcRpc,
@@ -588,6 +589,11 @@ export async function runStandaloneClubCase({
         { answer: answer.body, after }
       );
     });
+
+  if (!unknown) {
+    const { runClosingCase } = await import('./standalone-club-close-case.mjs');
+    await runClosingCase({ closer, players, svc, rpc, engine, part, step, one, until, sleep });
+  }
 
   const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
   await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
