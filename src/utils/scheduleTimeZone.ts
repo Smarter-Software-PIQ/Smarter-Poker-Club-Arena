@@ -8,6 +8,9 @@
  * saving. A row with no zone is UTC, exactly as every row was before.
  */
 
+import { wallClockMs } from '../../server/src/services/scheduleWallClock';
+import type { TournamentScheduleRow } from '../services/TournamentScheduleService';
+
 export const WEEKDAY_NAMES = [
   'Sunday',
   'Monday',
@@ -63,4 +66,52 @@ export function scheduleZoneLabel(timeZone: string | null | undefined): string {
 /** 'HH:MM' (24h) of a Date on the device's own clock. */
 export function localClockTime(at: Date): string {
   return at.toTimeString().slice(0, 5);
+}
+
+const DAY_MINUTES = 24 * 60;
+const isUtc = (zone: string | null) => !zone || /^(Etc\/)?(UTC|GMT)$/.test(zone);
+
+type ScheduleClock = Pick<TournamentScheduleRow, 'days_of_week' | 'start_times_utc' | 'time_zone'>;
+
+/**
+ * A schedule saved in UTC, re-read on the owner's clock (2026-12-31): the same
+ * starts its players see now, in `zone`. Null when there is nothing to move:
+ * it already has a zone, it repeats by the minute, or the device is on UTC.
+ *
+ * Each day and time is converted as a pair, since 01:00 UTC on Saturday is
+ * Friday evening in Chicago. One schedule runs every time on every one of its
+ * days, so when some of its times change day and others do not, no one schedule
+ * says the same thing: that is 'split', and nothing is guessed.
+ */
+export function scheduleOnClock(
+  row: ScheduleClock & Pick<TournamentScheduleRow, 'interval_minutes' | 'config'>,
+  zone: string | null,
+  now: number = Date.now()
+): ScheduleClock | 'split' | null {
+  if (!isUtc(row.time_zone) || isUtc(zone) || row.interval_minutes) return null;
+  if (row.start_times_utc.length === 0) return null;
+  const minute = Math.floor(now / 60_000) * 60_000;
+  const shift = Math.round((wallClockMs(minute, zone!) - minute) / 60_000);
+  let days: string | null = null;
+  const times: string[] = [];
+  for (const time of row.start_times_utc) {
+    const [hour, min] = time.split(':').map(Number);
+    const at = hour * 60 + min + shift;
+    const moved = Math.floor(at / DAY_MINUTES);
+    // A monthly event also keeps a day of the month, which cannot move a day.
+    if (moved !== 0 && String(row.config?.recurrenceCadence).toLowerCase() === 'monthly')
+      return 'split';
+    const onDays = [...new Set(row.days_of_week.map((day) => (day + moved + 7) % 7))].sort();
+    if (days !== null && days !== onDays.join()) return 'split';
+    days = onDays.join();
+    const clock = at - moved * DAY_MINUTES;
+    times.push(
+      `${String(Math.floor(clock / 60)).padStart(2, '0')}:${String(clock % 60).padStart(2, '0')}`
+    );
+  }
+  return {
+    days_of_week: days ? days.split(',').map(Number) : [],
+    start_times_utc: times.sort(),
+    time_zone: zone,
+  };
 }
