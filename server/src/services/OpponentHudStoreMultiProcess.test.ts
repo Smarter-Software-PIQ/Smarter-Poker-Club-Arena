@@ -23,8 +23,10 @@ import {
   HUD_PERSIST_MS,
   HUD_REFRESH_MS,
   HUD_RING_MS,
+  HUD_SEAT_ARRIVAL_REFRESH_MS,
   HUD_SYNC_ROW,
   OpponentHudStore,
+  flushOpponentHudPlayers,
   persistOpponentHudBeforeExit,
   setOpponentHudStoreForTest,
   type HudStoredRow,
@@ -373,22 +375,44 @@ describe('OpponentHudStore with more than one engine process', () => {
     expect(s.profile(U(1), 'plo5')!.hands).toBe(51);
   });
 
-  it('stale-read bound: a clean cached profile is re-read on the first seat event after HUD_REFRESH_MS, and never before', async () => {
+  it('stale-read bound: ongoing hand events re-read after HUD_REFRESH_MS while seat arrivals re-read after HUD_SEAT_ARRIVAL_REFRESH_MS', async () => {
     const db = new FakeDb();
     db.seedLifetime(1, 100);
     const a = await boot(db, [1]);
     const b = await boot(db, [1]);
     b.onAcceptedHand(db.accept(row(1, 1, 2, T0 + 1000)));
     await b.persist();
-    db.now = T0 + HUD_REFRESH_MS - 1000;
+    // Seat arrival within HUD_SEAT_ARRIVAL_REFRESH_MS does not hit storage yet
+    db.now = T0 + HUD_SEAT_ARRIVAL_REFRESH_MS - 1000;
     a.warm([U(1)], 'plo5', 'sit');
     await flush();
     expect(a.profile(U(1), 'plo5')!.hands).toBe(100);
+    // Ongoing hand events keep the 30-minute HUD_REFRESH_MS cadence so every dealt hand does not re-read storage
+    db.now = T0 + HUD_REFRESH_MS - 1000;
+    a.warm([U(1)], 'plo5', 'hand');
+    await flush();
+    expect(a.profile(U(1), 'plo5')!.hands).toBe(100);
     db.now = T0 + HUD_REFRESH_MS + 1000;
-    a.warm([U(1)], 'plo5', 'sit');
+    a.warm([U(1)], 'plo5', 'hand');
     expect(a.ready(U(1), 'plo5')).toBe(true); // the refresh never takes a ready profile away
     await flush();
     expect(a.profile(U(1), 'plo5')!.hands).toBe(101);
+    // A second hand saved by process B (or departure flush) is picked up on seat arrival right after 15 seconds
+    b.onAcceptedHand(db.accept(row(2, 1, 2, db.now + 500)));
+    setOpponentHudStoreForTest(b);
+    try {
+      flushOpponentHudPlayers([U(1)], 'plo5');
+      await flush();
+    } finally {
+      setOpponentHudStoreForTest(null);
+    }
+    expect(db.profile(1).hands).toBe(102);
+    db.now += HUD_SEAT_ARRIVAL_REFRESH_MS + 1;
+    a.warm([U(1)], 'plo5', 'move');
+    expect(a.ready(U(1), 'plo5')).toBe(true);
+    await flush();
+    expect(a.profile(U(1), 'plo5')!.hands).toBe(102);
+    expect(HUD_SEAT_ARRIVAL_REFRESH_MS).toBeLessThan(HUD_REFRESH_MS);
     expect(HUD_REFRESH_MS).toBeLessThanOrEqual(HUD_PERSIST_MS);
   });
 

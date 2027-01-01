@@ -39,9 +39,13 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
                            '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql',
                            '20270101040852_the_bell_knows_the_member_attention_alerts.sql',
+                           '20270101163044_the_bell_knows_the_empty_club_nudge.sql',
                            # Keeps a club's or a game's notice inside its club. A join notice is
                            # its recipient's own, so every notice and push below is unchanged.
-                           '20270101041530_a_club_notification_stays_inside_its_club.sql']
+                           '20270101041530_a_club_notification_stays_inside_its_club.sql',
+                           # Writes the audience list again with one more kind; every join notice stays its
+                           # recipient's own.
+                           '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -751,6 +755,15 @@ try:
             q(guard.replace('\nBEGIN\n', '\nBEGIN\n' + question + '\n') + ';')
             # A join notice reads no game; the later steps bring their own tables.
             q('DROP TABLE public.tournaments, public.tables, public.tournament_players, public.table_seats')
+            continue
+        if successor == '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql':
+            # Of this file a join notice meets only the audience list, run byte for byte. The
+            # rest reads clubs nobody joined: tests/unit/anEmptyClubIsNudgedOnce.pg.test.ts.
+            sql = (MIG / successor).read_text()
+            begin = sql.index('CREATE OR REPLACE FUNCTION smarter_private.notification_audience(')
+            q(sql[begin:sql.index('$function$;', begin) + len('$function$;')])
+            check('a join notice is still its recipient\'s own',
+                  q("SELECT bool_and(smarter_private.notification_audience(k)='person') FROM unnest(ARRAY['member_joined','club_invite_joined','club_join_request']) k") == 't')
             continue
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',

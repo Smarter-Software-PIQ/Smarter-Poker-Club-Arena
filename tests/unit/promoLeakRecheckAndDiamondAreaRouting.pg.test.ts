@@ -198,9 +198,13 @@ describe('promo leak re-check before close and per-area diamond incident routing
   describe('after the migration', () => {
     beforeAll(() => {
       db.play(MIGRATION);
+      const wave3 = readdirSync(DIR).find((f) =>
+        f.endsWith('_promo_recheck_firing_gate_and_summary_line.sql')
+      );
+      if (wave3) db.play(readFileSync(resolve(DIR, wave3), 'utf8'));
       for (const fn of ['fn_ca_promo_run_scheduled_leak_audit', 'fn_ca_diamond_incident_pages']) {
         const now = db.play(`SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname = '${fn}'`);
-        const later = carriedPast(FILE.slice(0, 14), fn, now);
+        const later = carriedPast(wave3 ? wave3.slice(0, 14) : FILE.slice(0, 14), fn, now);
         if (later !== now) db.play(`${later};`);
       }
     });
@@ -277,6 +281,33 @@ describe('promo leak re-check before close and per-area diamond incident routing
       const line = db.play(`SELECT smarter_private.ca_owner_money_incident_line('${INC_ID}');`);
       expect(line).toContain('Diamond accounting watch flagged trial_balance');
       expect(line).toContain('An agent is working on it (PR #15702).');
+
+      // PromoUntrackedLeakDetected also renders human-readable summary instead of raw alertname.
+      db.play(`
+        INSERT INTO smarter_private.reliability_incidents (id, fingerprint, source, title, alertname, status, opened_at, latest_evidence)
+        VALUES ('00000000-0000-4000-8000-000000000078', 'fp-2', 'promo-leak-watch',
+                'PromoUntrackedLeakDetected (money integrity)', 'PromoUntrackedLeakDetected', 'recovered',
+                '2026-12-31 16:35:00+00', '{"labels":{"leak_count":"6","total_leak_amount":"6.51"}}'::jsonb);
+      `);
+      const promoLine = db.play(
+        `SELECT smarter_private.ca_owner_money_incident_line('00000000-0000-4000-8000-000000000078');`
+      );
+      expect(promoLine).toContain(
+        'Promo leak watch flagged 6 untracked promo credit(s) totaling 6.51 chips'
+      );
+    });
+
+    it('skips the 72h re-check scan on clean hours when no promo-leak-watch alert is firing', () => {
+      db.play(`
+        INSERT INTO public.test_active_leaks VALUES ('${LEAK_ID}', clock_timestamp() - interval '3 hours', 5.00);
+        INSERT INTO public.ca_promo_leak_audit_runs (checked_at, window_since, leak_count, total_leak_amount, status, sample)
+        VALUES (clock_timestamp() - interval '2 hours', clock_timestamp() - interval '4 hours', 1, 5.00, 'alert',
+                jsonb_build_array(jsonb_build_object('ledger_id', '${LEAK_ID}', 'amount', 5.00)));
+      `);
+      const res = JSON.parse(
+        db.play(`SELECT public.fn_ca_promo_run_scheduled_leak_audit(2)::text;`)
+      ) as { recheck_still_untracked: number };
+      expect(res.recheck_still_untracked).toBe(0);
     });
   });
 });

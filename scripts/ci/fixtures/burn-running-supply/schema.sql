@@ -13,6 +13,8 @@ CREATE TABLE clubs (id uuid PRIMARY KEY, name text, chip_treasury numeric);
 INSERT INTO clubs VALUES (md5('club')::uuid, 'Club', 900);
 CREATE TABLE unions (id uuid PRIMARY KEY, name text);
 CREATE TABLE union_wallets (union_id uuid, chip_balance numeric, updated_at timestamptz);
+CREATE TABLE diamond_purchase_lots (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, issued bigint, consumed bigint DEFAULT 0,
+  refunded bigint DEFAULT 0, arena_reserved bigint DEFAULT 0, frozen_at timestamptz, created_at timestamptz DEFAULT now());
 CREATE TABLE ca_diamond_house (id int PRIMARY KEY, balance numeric, updated_at timestamptz);
 INSERT INTO ca_diamond_house VALUES (1, 100, now());
 CREATE TABLE ca_op_claims (op_id text, fn_name text, claimed_by uuid, result jsonb, finalized_at timestamptz,
