@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaTournamentPreflopDiscipline.ts": "depth-aware deterministic PLO4/PLO5/PLO6 tournament preflop open sizing (2.0-2.15bb at 10-28bb, 2.2-2.5bb at 28-45bb, 2.5-3.0bb >45bb, <=10bb commit-open vs min-open partition), BB call-cost ploCommitZone fix, 15-25bb open-vs-3-bet Malmuth-Harville card-ID equity floor with SPR < 0.45 OOP 4-bet commitment, and 3-max Spin/2-left HU/HU SNG blind defense (2026-12-31)"
+  }
+}

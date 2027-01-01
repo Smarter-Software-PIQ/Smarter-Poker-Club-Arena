@@ -301,16 +301,12 @@ describe('Club Arena information architecture', () => {
       getClubNavigationCapabilities('member')
     );
 
-    /* PHASE 6 (2026-09-06) added Hand Review at `staff`, which is where the two
-       queues either side of it already sit: an agent who can see a conduct
-       report and a financial dispute can see that a player flagged a hand.
-       The hole cards on that page are a DIFFERENT question and a different
-       set - owner, co_owner and admin only, enforced by
-       `fn_ca_operator_read_hand` rather than by this list. */
+    /* Hand Review is for the owner, co-owner and admin, whom the database has
+       answered since October 20 (fn_ca_is_club_staff). An agent is not offered a
+       page that refuses him. */
     expect(agentItems.map((item) => item.path)).toEqual([
       '/clubs/shark-club/reports',
       '/clubs/shark-club/disputes',
-      '/clubs/shark-club/hand-review',
     ]);
     expect(ownerItems.map((item) => item.path)).toEqual([
       '/clubs/shark-club/reports',

@@ -51,12 +51,15 @@ on:
       - scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py
       - tests/sql/security-decoys-2026-12-11/**
       - tests/sql/provider-account-watch-2026-12-11/**
+      - scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py
+      - server/src/services/supabase/cashHourlyTables.ts
       - scripts/ci/test-hand-number-batch-lock-postgres.py
       - scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py
       - scripts/ci/fixtures/lightning-horse-retention/**
       - scripts/ci/fixtures/whole-hand-attribution-cover/**
       - scripts/ci/test-whole-hand-attribution-cover-postgres.py
       - tests/whole-hand-quality-reads-the-attribution-cover.law.test.ts
+      - scripts/ci/test-an-hourly-close-can-be-withdrawn.py
       - scripts/ci/test-rathole-floor-per-game-postgres.py
       - scripts/ci/test-preflop-board-asks-once-per-player-postgres.py
       - scripts/ci/fixtures/preflop-board-predecessor.sql
@@ -82,6 +85,11 @@ on:
       - scripts/ci/test-a-lightning-host-table-keeps-its-engine.py
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
+      - scripts/ci/test-roster-live-audience-postgres.py
+      - scripts/ci/test-location-trail-audience-postgres.py
+      - scripts/ci/test-a-closed-account-leaves-no-presence-postgres.py
+      - tests/fixtures/a-closed-account-leaves-no-presence/**
+      - scripts/ci/test-club-attention-alerts-postgres.py
       - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
       - scripts/ci/fixtures/trivia-standings-predecessor.sql
       - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
@@ -118,6 +126,14 @@ jobs:
         id: postgres
         uses: ./.github/actions/install-postgres-17
 
+      # An hourly close whose answer was lost can be withdrawn, a paid one never (20261231174101).
+      - name: An hourly close can be withdrawn, a paid one never
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-an-hourly-close-can-be-withdrawn.py
       - name: Home Games respect recurring dates and calendar exceptions
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 3
@@ -166,6 +182,16 @@ jobs:
           path: artifacts/informational-alert-state/RESULTS.json
           retention-days: 7
           if-no-files-found: warn
+
+      # ── an-hourly-close-retry-proves-nothing-early ──
+      # Which refusals of an hourly table close prove the first request did not commit (#15469).
+      - name: An hourly close retry proves nothing early
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py
 
       # ── digest-and-alert-classification-pg17-proofs ──
       # 20261124152017 (digest cash residual, bounded pruners) and 20261125022248 (alert classes).
@@ -385,6 +411,57 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
 
+      # ── roster-live-audience ──
+      # Player Management's one live answer keeps the live seats' audience (owner of record the
+      # whole club, anyone else their own downline, a signed-out caller nothing), never lists a
+      # deleted profile, honours the club's location switch through both doors, and the location
+      # writer writes only its caller's row (20261231232220).
+      - name: The live roster answer keeps its audience
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-roster-live-audience-postgres.py
+
+      # ── location-trail-audience ──
+      # The member location trail and the club drop-off report keep the live roster's audience
+      # (owner of record the whole club, an agent their own downline, a member and a signed-out
+      # caller nothing), honour the club's location switch, never list a closed or unlisted
+      # account, give a horse the trail the roster's own formula implies, and count session ends
+      # exactly on a fixed fixture (20270101040442).
+      - name: The location trail keeps the roster audience
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-location-trail-audience-postgres.py
+
+      # ── a-closed-account-leaves-no-presence ──
+      # Each of the three ways an account is closed (a person closing their own, a retired
+      # certification identity, a removed one) takes its location row and its trail, the
+      # certification path also clears is_online, and the one-time settlement removes only
+      # rows of closed or vanished accounts and refuses above its ceiling (20270101040658).
+      - name: A closed account leaves no presence
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-closed-account-leaves-no-presence-postgres.py
+
+      # ── club-attention-alerts ──
+      # A club owner is alerted about a member only after turning the switch on, once per
+      # episode, through the bell, and never when the type is turned off (20270101040854).
+      - name: A club owner is alerted only when he asked
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-club-attention-alerts-postgres.py
+
       # ── trivia-standings-ask-once-per-player ──
       # The monthly standings answer as the body they replaced and ask who is listed once per
       # player, only until the page is full (20261231071907).
@@ -457,6 +534,15 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
+      # ── a-refused-private-close-is-heard ──
+      # A creator refused when closing a private match raises one agent alert, and it clears (20261231161326).
+      - name: A refused private close is heard
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-refused-private-close-is-heard.py
       - name: An empty Lightning game costs the cash pass nothing
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 10

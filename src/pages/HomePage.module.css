@@ -413,19 +413,19 @@
   letter-spacing: 2.5px;
   text-transform: uppercase;
   pointer-events: none;
-  /* Gold gradient base + shimmer highlight sweep */
-  color: #f0d070; /* fallback for browsers without -webkit-text-fill-color */
+  /* Ice blue gradient base + shimmer highlight sweep */
+  color: #86daff; /* fallback for browsers without -webkit-text-fill-color */
   background: linear-gradient(
     90deg,
-    #c8a84e 0%,
-    #f0d070 20%,
-    #c8a84e 40%,
-    #f0d070 45%,
-    #fffbe6 50%,
-    #f0d070 55%,
-    #c8a84e 60%,
-    #f0d070 80%,
-    #c8a84e 100%
+    #45adff 0%,
+    #86daff 20%,
+    #45adff 40%,
+    #86daff 45%,
+    #f4fbff 50%,
+    #86daff 55%,
+    #45adff 60%,
+    #86daff 80%,
+    #45adff 100%
   );
   background-size: 250% 100%;
   -webkit-background-clip: text;

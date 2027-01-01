@@ -416,11 +416,13 @@ async function applyHandPostCommitObligations(
       : null;
   if (tableId === null || handNumber === null) {
     // An envelope older than 20261118073646 does not name its table.
-    const { data: target, error: targetError } = await supabase
-      .from('hand_atomic_commits')
-      .select('table_id,hand_number')
-      .eq('hand_id', handId)
-      .maybeSingle();
+    const { data: target, error: targetError } = await runWithEventDbPriority('high', () =>
+      supabase
+        .from('hand_atomic_commits')
+        .select('table_id,hand_number')
+        .eq('hand_id', handId)
+        .maybeSingle()
+    );
     if (targetError)
       throw new Error(`post-commit predecessor lookup failed: ${describeError(targetError)}`);
     if (!target) return initial;

@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaTournamentValueAndCaps.ts": "W9D PLO4, PLO5, and PLO6 tournament underboat v15BoatsOn discipline, omahaOwnBetRules check-to-bet and strong-value bet-to-check tournament guards, shallow-SPR V40 cap scaling, low-SPR proactive value commitment, zero-equity river bluff veto, and deterministic card-hashed 80%-95% nut / 50%-68% strong river value restoration (2026-12-31)"
+  }
+}

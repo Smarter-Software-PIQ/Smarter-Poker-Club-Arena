@@ -79,8 +79,8 @@ export const FinancialChart: React.FC<FinancialChartProps> = ({
               <stop offset="95%" stopColor="#45adff" stopOpacity={0} />
             </linearGradient>
             <linearGradient id="colorRakeback" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#ffd700" stopOpacity={0.4} />
-              <stop offset="95%" stopColor="#ffd700" stopOpacity={0} />
+              <stop offset="5%" stopColor="#f4f8ff" stopOpacity={0.4} />
+              <stop offset="95%" stopColor="#f4f8ff" stopOpacity={0} />
             </linearGradient>
             <linearGradient id="colorNet" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#74dfff" stopOpacity={0.4} />
@@ -120,7 +120,7 @@ export const FinancialChart: React.FC<FinancialChartProps> = ({
               type="monotone"
               dataKey="rakeback"
               name="Rakeback"
-              stroke="#ffd700"
+              stroke="#f4f8ff"
               fill="url(#colorRakeback)"
               strokeWidth={2}
             />

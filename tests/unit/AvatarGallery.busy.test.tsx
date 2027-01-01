@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const vip = vi.hoisted(() => ({ isMember: false, isVIP: false, known: true }));
+// Creation is off for players (tests/custom-avatar-creation-is-off.law.test.tsx). The creator
+// stays proven here with its switch on, so turning it back on is not a rebuild.
+vi.mock('../../src/components/customization/customAvatarCreation', () => ({
+  CUSTOM_AVATAR_CREATION_OPEN: true,
+}));
 vi.mock('../../src/hooks/useVIP', () => ({ useVIPStatus: () => vip }));
 vi.mock('../../src/lib/authToken', () => ({ getFreshAccessToken: async () => 'fixture' }));
 vi.mock('../../src/lib/authUtils', async (importOriginal) => ({

@@ -1,0 +1,3 @@
+# tests/a-refused-private-close-is-heard.law.test.ts
+
+A creator who is refused when closing a private Heads-Up or private Spin raises one agent alert, `PrivateMatchCloseRefused`, within five minutes: one refusal by an error, or two answered ones other than `game_already_started`, `not_creator` and `platform_frozen`. The refused call rolls back, so the record is the player's own report in `client_error_events`, which `closePrivateSeatFirstMatch` writes for every Unregister & Close button. It clears when the match closes, refunds, starts or ends. On December 31 2026 one creator was refused 14 times and nothing watched for it. Proof: `scripts/ci/test-a-refused-private-close-is-heard.py`.

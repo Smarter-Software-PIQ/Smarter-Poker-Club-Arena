@@ -42,6 +42,7 @@ async function read<T>(name: string, args: Record<string, unknown>): Promise<T[]
   return data as T[];
 }
 
+/** `unionId` is a union, or a chip club that belongs to none (20261231175136). */
 export const unionBoardsService = {
   points: (unionId: string, period: 'weekly' | 'monthly', offset: 0 | -1) =>
     read<UnionPointsRow>('fn_union_tournament_points', {

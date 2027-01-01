@@ -1,0 +1,8 @@
+{
+  "path": "src/pages/ClubFinancialsPage.tsx",
+  "why": "Shows the union fee and union statements.",
+  "standaloneGets": "The same page, with no union fee to pay.",
+  "asks": {
+    "data?.union_id": 4
+  }
+}

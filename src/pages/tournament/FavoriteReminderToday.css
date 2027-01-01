@@ -1,0 +1,60 @@
+/* "Not Today" on a starred tournament's page. #SmarterDesign: the workspace's
+   chrome ledger row and one chrome-stat key (ArenaWorkspace.css), laid beside
+   the page's other notices. No new frame, gradient or ink. */
+.tournament-details.arena-workspace .tournament-reminder-today.arena-ledger-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px max(6px, calc((100% - 1040px) / 2)) 0;
+  padding: 2px 4px 2px 10px;
+  color: #dce5ef;
+  font:
+    700 14px/1.25 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details.arena-workspace .tournament-reminder-today__bell {
+  flex: none;
+  width: 22px;
+  height: 23px;
+  filter: drop-shadow(0 1px 3px #46adff99);
+}
+.tournament-details.arena-workspace .tournament-reminder-today[data-state='skipped'] {
+  color: #9fbacc;
+}
+.tournament-details.arena-workspace
+  .tournament-reminder-today[data-state='skipped']
+  .tournament-reminder-today__bell {
+  filter: grayscale(1) brightness(0.62);
+}
+.tournament-details.arena-workspace .tournament-reminder-today__line {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.tournament-details.arena-workspace
+  .tournament-reminder-today[data-state='on']
+  .tournament-reminder-today__line {
+  color: #74dfff;
+}
+.tournament-details.arena-workspace .tournament-reminder-today__keys {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.tournament-details.arena-workspace .tournament-reminder-today__keys > button {
+  min-width: 104px;
+  cursor: pointer;
+}
+.tournament-details.arena-workspace .tournament-reminder-today__keys > button:active {
+  filter: brightness(0.86);
+}
+.tournament-details.arena-workspace .tournament-reminder-today__keys > button:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.tournament-details.arena-workspace .tournament-reminder-today__keys > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

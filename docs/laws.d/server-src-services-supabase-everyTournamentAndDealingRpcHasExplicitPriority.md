@@ -1,0 +1,3 @@
+# server/src/services/supabase/everyTournamentAndDealingRpcHasExplicitPriority.law.test.ts
+
+Every literal `.rpc('...')` call in `ServerTableEngineDealing.ts`, `TournamentManager.ts`, and `TournamentManagerBase.ts` must be explicitly classified in `eventDatabaseBulkhead.ts` under `EVENT_DB_HIGH_PRIORITY_RPCS`, `EVENT_DB_HIGH_PRIORITY_RPC_PREFIXES`, `EVENT_DB_MIDHAND_PRIORITY_RPCS`, or `EVENT_DB_KNOWN_NORMAL_RPCS` (and `EVENT_DB_KNOWN_NORMAL_RPCS` must stay disjoint from high/midhand classifications), so no new critical-path tournament or dealing RPC can silently fall through to `normal` priority and park behind background sweeps.

@@ -61,7 +61,7 @@ vi.mock('../../src/hooks/useTournamentScheduleList', () => ({
     schedules: [],
     loading: false,
     error: null,
-    updateActive: () => {},
+    updateRow: () => {},
   }),
 }));
 vi.mock('../../src/components/common/Toast', () => ({

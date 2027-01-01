@@ -108,7 +108,6 @@ export function parseStatement(value: unknown, request: StatementRequest): State
     (v.section === 'audit' && !v.audit) ||
     (v.section === 'withdrawals' && !v.withdrawals) ||
     !Array.isArray(v.rows) ||
-    v.rows.length > 50 ||
     v.rows.some((row) => !validLine(row, request.section))
   )
     throw new Error('Promo Statement Unavailable');

@@ -394,6 +394,7 @@ export function assertWheelAward(receipt: WheelSpinResult): void {
     !gameNames.includes(bonus.game) ||
     !Number.isSafeInteger(bonus.base_diamonds) ||
     bonus.base_diamonds < 1 ||
+    // server-limit-ok: what a Super game is, and the receipt must agree with its own outcome.
     bonus.boost_multiplier !== (outcome.kind === 'upgrade' ? 2 : 1)
   )
     fail();

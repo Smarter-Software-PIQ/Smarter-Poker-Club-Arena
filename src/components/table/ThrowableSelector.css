@@ -813,7 +813,7 @@
    ================================================================================= */
 
 :root {
-  --tsc-reactions: #ffd93d;
+  --tsc-reactions: #86daff;
   --tsc-throws: #ff7043;
   --tsc-sports: #66bb6a;
   --tsc-cheers: #4dd0e1;
@@ -1208,10 +1208,10 @@
   color: #9aa5b3;
 }
 .throwable-selector__note-door--has-note .throwable-selector__note-glyph {
-  color: #d6ad52;
+  color: #86daff;
 }
 .throwable-selector.sc .throwable-selector__note-door--has-note {
-  color: #d6ad52 !important;
+  color: #86daff !important;
 }
 .throwable-selector__note-door-label {
   display: flex;

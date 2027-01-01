@@ -13,8 +13,12 @@
     },
     "alert-route-drill": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_alert_route_drill"],
-      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed"
+      "resolvers": [
+        "fn_ca_alert_route_drill",
+        "ca_owner_alert_trial_watch",
+        "ca_owner_pages_say_waiting"
+      ],
+      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed and OwnerAlertRouteBroken; 20261231203636: the hourly trial watch resolves OwnerAlertOnTrial when the name finishes its trial or is no longer mapped"
     },
     "ca-stall-watch": {
       "kind": "in-function",
@@ -58,6 +62,14 @@
     "club-arena.rabbit-hunt-certification": {
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (rabbit-hunt-certification.yml resolved verdict)"
+    },
+    "club-arena.club-pages-after-publish": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (club-pages-after-publish.yml resolved verdict)"
+    },
+    "club-arena.standalone-club-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (standalone-club-certification.yml resolved verdict)"
     },
     "club-invite-notifications": {
       "kind": "in-function",
@@ -189,7 +201,7 @@
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
-      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files"
+      "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files; its clone is neither shallow nor partial"
     },
     "meta-oauth-canary": {
       "kind": "twin-event",
@@ -260,6 +272,18 @@
       "resolvers": ["fn_ca_player_timeout_signal"],
       "since": "20261206195814 (member_timeout_report)",
       "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
+    },
+    "diamond-running-supply": {
+      "kind": "in-function",
+      "resolvers": ["smarter_private.fn_ca_diamond_running_supply_check"],
+      "since": "20270101081506: the running Diamond supply is compared with the register every hour",
+      "condition": "the running supply and the register agree in one snapshot, with the opening row there"
+    },
+    "private-match-close-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_private_close_refused_watch"],
+      "since": "20261231161326: a creator refused when closing a private match",
+      "condition": "the match is closed, refunded, started or finished, so no waiting entry is left in it"
     },
     "production-integrity-audit": {
       "kind": "twin-event",

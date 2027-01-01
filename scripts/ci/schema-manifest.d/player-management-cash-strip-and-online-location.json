@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20261231191743: Player Management's cash seat figures and where an online member is.",
+  "tables": ["ca_presence_location"],
+  "functions": ["ca_club_live_cash_seats", "fn_report_presence_location", "ca_club_online_locations"]
+}

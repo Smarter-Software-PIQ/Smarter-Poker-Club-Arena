@@ -93,7 +93,8 @@ describe('a tournament row says what makes it worth playing', () => {
   });
 
   it.each([
-    [{}, /^Starts In \d+:\d{2}$/],
+    // The label carries the viewer's local start time (cardStartTime.ts, Option A).
+    [{}, /^Starts (?:[A-Z][a-z]{2} )?\d{1,2}:\d{2} (?:AM|PM) \d+:\d{2}$/],
     [
       { status: 'RUNNING', started_at: new Date().toISOString(), late_reg_mins: 30 },
       /^Late Reg Ends \d+:\d{2}$/,

@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaTournamentWagerFence.ts": "PLO4, PLO5, and PLO6 tournament post-Phase-7 wager_rules blanket-veto fence preserving priced, pot-committed, and Phase-7-selected calls across MTT, SNG, Spin, HU SNG, PKO, Mystery Bounty, and Satellite formats (2026-12-31)"
+  }
+}

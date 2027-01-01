@@ -1,0 +1,5 @@
+{
+  "_owner": "claude/a-game-invite-stays-inside-its-club",
+  "_comment": "Migration 20261231235634: which of the caller's friends may be invited to a club's games.",
+  "functions": ["fn_game_invite_friends"]
+}

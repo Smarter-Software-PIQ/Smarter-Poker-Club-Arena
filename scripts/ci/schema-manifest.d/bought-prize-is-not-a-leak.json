@@ -1,0 +1,4 @@
+{
+  "_owner": "claude/alerts-bought-spin-prize-read-as-a-leak",
+  "functions": ["fn_ca_promo_prize_was_bought"]
+}
