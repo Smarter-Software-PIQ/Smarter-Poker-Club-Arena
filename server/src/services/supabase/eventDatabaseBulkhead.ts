@@ -682,6 +682,14 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_f06_continue_no_start_last_table',
   'fn_f06_withdraw_unplaceable_park',
   'fn_f06_withdraw_unproven_movement_park',
+  // Balancer board read, final-table transition, add-on close, and H4H recording
+  // doors called while tables are parked on a tournament boundary (2027-01-01, Nightly 35K)
+  'fn_ca_read_tournament_balancer_board',
+  'fn_ack_final_table_announcement',
+  'fn_claim_final_table_transition',
+  'fn_read_final_table_transition',
+  'fn_close_tournament_addon_period',
+  'fn_ca_note_hand_for_hand',
 ]);
 
 /**
