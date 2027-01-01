@@ -2554,3 +2554,79 @@ CREATE OR REPLACE FUNCTION public.sync_agent_wallet_columns()
  LANGUAGE plpgsql
  SET search_path TO 'public', 'extensions'
 AS $function$ BEGIN IF NEW.agent_wallet_balance IS DISTINCT FROM OLD.agent_wallet_balance THEN NEW.business_balance := NEW.agent_wallet_balance; ELSIF NEW.business_balance IS DISTINCT FROM OLD.business_balance THEN NEW.agent_wallet_balance := NEW.business_balance; END IF; IF NEW.player_wallet_balance IS DISTINCT FROM OLD.player_wallet_balance THEN NEW.player_balance := NEW.player_wallet_balance; ELSIF NEW.player_balance IS DISTINCT FROM OLD.player_balance THEN NEW.player_wallet_balance := NEW.player_balance; END IF; IF NEW.promo_wallet_balance IS DISTINCT FROM OLD.promo_wallet_balance THEN NEW.promo_balance := NEW.promo_wallet_balance; ELSIF NEW.promo_balance IS DISTINCT FROM OLD.promo_balance THEN NEW.promo_wallet_balance := NEW.promo_balance; END IF; RETURN NEW; END; $function$;
+-- ca_club_roster_access(uuid,uuid) ddf66699cb1acfa08847428f64b51166
+CREATE OR REPLACE FUNCTION public.ca_club_roster_access(p_club_id uuid, p_target_user_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_service boolean := COALESCE(auth.role(), 'service_role') = 'service_role';
+BEGIN
+  IF p_club_id IS NULL OR p_target_user_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.club_members target
+     WHERE target.user_id = p_target_user_id AND target.club_id = p_club_id
+       AND COALESCE(target.status, 'approved') IN ('active', 'approved')
+  ) THEN RETURN 'none'; END IF;
+  IF v_service THEN RETURN 'service'; END IF;
+  IF v_actor IS NULL THEN RETURN 'none'; END IF;
+  IF public.fn_club_cashier_scope(p_club_id) = 'downline'
+     AND NOT public.fn_can_read_club_member_data(p_club_id,p_target_user_id) THEN RETURN 'none'; END IF;
+  IF EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = v_actor AND COALESCE(p.is_admin, false))
+     OR COALESCE(public.fn_is_union_overseer(p_club_id, v_actor), false)
+  THEN RETURN 'staff'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.club_members actor
+     WHERE actor.user_id = v_actor AND actor.club_id = p_club_id
+       AND actor.role IN ('owner','co_owner','admin')
+       AND COALESCE(actor.status, 'approved') IN ('active','approved')
+  ) THEN RETURN 'staff'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.club_members actor
+     WHERE actor.user_id = v_actor AND actor.club_id = p_club_id
+       AND actor.role IN ('super_agent','agent','sub_agent')
+       AND COALESCE(actor.status, 'approved') IN ('active','approved')
+  ) THEN
+    IF p_target_user_id = v_actor THEN RETURN 'downline'; END IF;
+    IF EXISTS (
+      WITH RECURSIVE edges AS (
+        SELECT cm.agent_id parent, cm.user_id child
+          FROM public.club_members cm
+         WHERE cm.club_id = p_club_id AND cm.agent_id IS NOT NULL
+           AND cm.agent_id <> cm.user_id
+           AND COALESCE(cm.status, 'approved') IN ('active','approved')
+      ), tree AS (
+        SELECT e.child, 1 depth FROM edges e WHERE e.parent = v_actor
+        UNION ALL
+        SELECT e.child, t.depth + 1 FROM tree t JOIN edges e ON e.parent = t.child
+         WHERE t.depth < 20
+      ) SELECT 1 FROM tree WHERE child = p_target_user_id
+    ) THEN RETURN 'downline'; END IF;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.club_members actor
+     WHERE actor.user_id = v_actor AND actor.club_id = p_club_id
+       AND COALESCE(actor.status, 'approved') IN ('active','approved')
+  ) THEN RETURN 'identity'; END IF;
+  RETURN 'none';
+END;
+$function$;
+-- fn_can_read_club_member_data(uuid,uuid) 31347790b425fd149700a0fbd96639c5
+CREATE OR REPLACE FUNCTION public.fn_can_read_club_member_data(p_club_id uuid, p_user_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT auth.uid() IS NOT NULL
+     AND (
+       p_user_id = auth.uid()
+       OR CASE public.fn_club_cashier_scope(p_club_id)
+            WHEN 'all' THEN true
+            WHEN 'downline' THEN public.fn_club_is_in_downline(p_club_id, auth.uid(), p_user_id)
+            ELSE false
+          END
+     );
+$function$;
