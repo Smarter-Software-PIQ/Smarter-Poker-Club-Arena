@@ -257,7 +257,7 @@ export default function ClubStatsCards({
       sub: withSpark(
         stats.rakeWeek > 0 ? titleCase(`${formatChips(stats.rakeWeek)} this week`) : undefined,
         stats.dailySeries.map((p) => p.rake),
-        '#ffd700'
+        '#86daff'
       ),
     },
     {

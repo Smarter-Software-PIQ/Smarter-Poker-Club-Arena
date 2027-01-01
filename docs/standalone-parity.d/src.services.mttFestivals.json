@@ -1,0 +1,9 @@
+{
+  "path": "src/services/mttFestivals.ts",
+  "why": "Reads a festival by its union or by its club.",
+  "standaloneGets": "The same screen and the same data, read from its own club instead of a union.",
+  "asks": {
+    "scope.unionId": 1,
+    "t.union_id !== null": 1
+  }
+}

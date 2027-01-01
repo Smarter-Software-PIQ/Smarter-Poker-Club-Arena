@@ -313,8 +313,10 @@ async function applyHandPostCommitObligations(
         ? candidateHint
         : undefined;
     const callPostCommitObligationsOnly = (targetId: string) =>
-      speakPostCommitContract(
-        supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: targetId })
+      runWithEventDbPriority('high', () =>
+        speakPostCommitContract(
+          supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: targetId })
+        )
       );
     // Contract 2 (20261118073646): this engine reads table_busy and
     // obligation_lock_busy, so it asks for them.
@@ -325,13 +327,15 @@ async function applyHandPostCommitObligations(
             leaseGeneration: f06Hint.leaseGeneration,
           },
           () =>
-            speakPostCommitContract(
-              supabase.rpc('fn_ca_hand_post_commit_with_f06_receipt', {
-                p_hand_id: id,
-                p_tournament_id: f06Hint.tournamentId,
-                p_lease_generation: f06Hint.leaseGeneration,
-                p_permit_id: f06Hint.permitId,
-              })
+            runWithEventDbPriority('high', () =>
+              speakPostCommitContract(
+                supabase.rpc('fn_ca_hand_post_commit_with_f06_receipt', {
+                  p_hand_id: id,
+                  p_tournament_id: f06Hint.tournamentId,
+                  p_lease_generation: f06Hint.leaseGeneration,
+                  p_permit_id: f06Hint.permitId,
+                })
+              )
             )
         )
       : await callPostCommitObligationsOnly(id);
@@ -412,11 +416,13 @@ async function applyHandPostCommitObligations(
       : null;
   if (tableId === null || handNumber === null) {
     // An envelope older than 20261118073646 does not name its table.
-    const { data: target, error: targetError } = await supabase
-      .from('hand_atomic_commits')
-      .select('table_id,hand_number')
-      .eq('hand_id', handId)
-      .maybeSingle();
+    const { data: target, error: targetError } = await runWithEventDbPriority('high', () =>
+      supabase
+        .from('hand_atomic_commits')
+        .select('table_id,hand_number')
+        .eq('hand_id', handId)
+        .maybeSingle()
+    );
     if (targetError)
       throw new Error(`post-commit predecessor lookup failed: ${describeError(targetError)}`);
     if (!target) return initial;
@@ -439,15 +445,17 @@ async function applyHandPostCommitObligations(
 
   let walkError: unknown = null;
   const walk: Promise<boolean> = (async () => {
-    const { data: earlier, error: earlierError } = await supabase
-      .from('hand_atomic_commits')
-      .select('hand_id')
-      .eq('table_id', tableId)
-      .lt('hand_number', handNumber)
-      .not('post_commit_payload', 'is', null)
-      .is('post_commit_completed_at', null)
-      .order('hand_number', { ascending: true })
-      .limit(16);
+    const { data: earlier, error: earlierError } = await runWithEventDbPriority('high', () =>
+      supabase
+        .from('hand_atomic_commits')
+        .select('hand_id')
+        .eq('table_id', tableId)
+        .lt('hand_number', handNumber)
+        .not('post_commit_payload', 'is', null)
+        .is('post_commit_completed_at', null)
+        .order('hand_number', { ascending: true })
+        .limit(16)
+    );
     if (earlierError)
       throw new Error(`post-commit predecessor scan failed: ${describeError(earlierError)}`);
     for (const predecessor of earlier ?? []) {

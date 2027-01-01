@@ -176,7 +176,7 @@ describe('the words', () => {
       pill: '$1 First Month',
     });
     expect(web(offer('regular'))).toMatchObject({
-      line: '20 Promo Chips And 500 Diamonds Every Month',
+      line: '25 Promo Chips And 500 Diamonds Every Month',
       pill: '$20/Month',
     });
     expect(web(offer('update_card'))).toEqual({

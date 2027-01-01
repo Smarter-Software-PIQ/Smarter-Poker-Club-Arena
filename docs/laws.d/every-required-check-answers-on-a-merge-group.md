@@ -1,0 +1,3 @@
+# tests/every-required-check-answers-on-a-merge-group.law.test.ts
+
+2026-12-31: the merge queue was prepared on 2026-11-11 and never switched on; four checks became required afterwards with no way to answer on a queued merge-group commit, and nothing noticed. Every check `REQUIRED_CHECKS` of `scripts/ci/apply-main-ruleset.mjs` requires must declare its merge-group route in `scripts/ci/merge-group-required-checks.mjs`, and the route is proven against the workflow files: a `job` route runs on `merge_group`; a `reporter` route starts on `workflow_run` from the secretless request run, never on `merge_group` itself, trusts only GitHub's `workflow_run` fields, checks out the default branch only and writes the required name.

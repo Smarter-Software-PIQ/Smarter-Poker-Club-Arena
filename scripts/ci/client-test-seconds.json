@@ -259,7 +259,7 @@
     "tests/backup-uses-prestaged-image-cow-and-revert-triage.law.test.ts": 1.4,
     "tests/before-delete-club-members-triggers-covered-by-alarm-drill.law.test.ts": 1.4,
     "tests/between-hand-lag-root-causes-stay-closed.law.test.ts": 3.2,
-    "tests/bot-timing-reads-each-hour-once.law.test.ts": 1.8,
+    "tests/bot-timing-reads-each-hand-once.law.test.ts": 38,
     "tests/bot-timing-reads-real-turn-deltas.law.test.ts": 1.9,
     "tests/bought-chips-are-found-by-index.law.test.ts": 2.2,
     "tests/branch-claims.test.ts": 1.0,

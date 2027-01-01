@@ -174,7 +174,7 @@ export function WheelWinReveal({
             <div className={styles.rays} />
             {art ?? <WheelPrizeArt segment={prize} className={styles.art} />}
           </div>
-          <p className="sc-copy sc-copy--center" role="status">
+          <p className={`sc-copy sc-copy--center ${styles.detail}`} role="status">
             {detail}
           </p>
           <button ref={continueButton} className={styles.continue} onClick={finish}>

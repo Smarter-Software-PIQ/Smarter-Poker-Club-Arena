@@ -1,0 +1,10 @@
+{
+  "path": "src/pages/TablePage.tsx",
+  "why": "Union staff may also chat, and the masthead names the club the player came from.",
+  "standaloneGets": "The same table. Its own staff may chat, and its bomb pot design is used.",
+  "asks": {
+    "club?.union_id": 1,
+    "clubData.union_id": 1,
+    "tableUnionScope?.unionId === null": 1
+  }
+}

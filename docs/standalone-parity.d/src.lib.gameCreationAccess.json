@@ -1,0 +1,8 @@
+{
+  "path": "src/lib/gameCreationAccess.ts",
+  "why": "Games of a union club are created on the union screens.",
+  "standaloneGets": "More: its owner creates games on the club itself.",
+  "asks": {
+    "access.unionId === null": 1
+  }
+}

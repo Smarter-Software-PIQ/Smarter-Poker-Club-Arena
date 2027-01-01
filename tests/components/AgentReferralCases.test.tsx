@@ -174,7 +174,10 @@ describe('AgentReferralCases', () => {
     expect(screen.getByRole('link', { name: 'Message late' }).getAttribute('href')).toBe(
       '/hub/messenger?recipientId=late'
     );
-    expect(screen.getAllByRole('region', { name: 'December Signups' })).toHaveLength(1);
+    // The offer was extended twice in a week. The title names its start, never an end.
+    const signups = screen.getAllByRole('region', { name: 'Free 25 Signups' });
+    expect(signups).toHaveLength(1);
+    expect(signups[0].querySelector('h2')?.textContent).toBe('Free 25 SignupsSince Dec 23');
     fireEvent.click(screen.getByRole('button', { name: 'Undo Approval' }));
     expect(undo).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Tap Again To Undo' }));

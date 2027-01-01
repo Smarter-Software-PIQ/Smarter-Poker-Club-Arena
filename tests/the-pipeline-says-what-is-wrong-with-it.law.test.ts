@@ -6,7 +6,7 @@
  * of that afternoon, and of the whole day before, as GitHub recorded them, against
  * scripts/ci/pipeline-watch.mjs, and holds its other three answers to their rules.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
@@ -128,6 +128,12 @@ describe('1. main breaks pull requests', () => {
   it('a test that as many others pass on the same main is not main', () => {
     const passes = (pr: number) => run(pr, { failed: [], ran: [T] });
     expect(breaks([run(1), run(2), passes(3), passes(4)])).toEqual([]);
+  });
+
+  it('a run that could not be read may have passed the test, so it never helps to name main', () => {
+    const two = { runs: [run(1), run(2)], history };
+    expect(whatMainBreaks({ ...two, unread: 1 })).toHaveLength(1);
+    expect(whatMainBreaks({ ...two, unread: 2 })).toEqual([]);
   });
 
   it('names only the merges after the last main that passed it', () => {
@@ -267,6 +273,85 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
     fired.length = 0;
     await ask([ran(1), ran(2, 'in_progress')], [2]);
     expect(fired).toHaveLength(1);
+  });
+
+  it('one log GitHub cannot give hides that run alone, never what main does to the others', async () => {
+    // 2027-01-01, 10:26Z to 10:44Z: `gh: HTTP 404` for one log, and no pull request got an answer.
+    const { ask, rows, comments } = world([1, 2, 3, 4]);
+    const text = async (path: string) => {
+      if (path.includes('/jobs/4/')) throw new Error('gh: HTTP 404');
+      return LOG('tests/e2e/x.spec.ts');
+    };
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await ask({ text }), 'one of four is an answer').toBe(true);
+      const lines = said.mock.calls.map(([line]) => String(line));
+      expect(lines.find((line) => line.startsWith('run 4 was not read'))).toContain(
+        'the log of job 4 (CSS Beat shard 1): gh: HTTP 404'
+      );
+    } finally {
+      said.mockRestore();
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0].payload.pull_requests).toEqual([1, 2, 3]);
+    expect(Object.keys(comments)).toEqual(['1', '2', '3']);
+    // Once the log is there, its pull request is told as well.
+    await ask();
+    expect(rows).toHaveLength(1);
+    expect(comments[4]).toHaveLength(1);
+  });
+
+  it('a pull request left red is announced without its tests when its log is missing', async () => {
+    const fired: any[] = [];
+    const store = {
+      open: async () => [],
+      recent: async () => [],
+      resolve: async () => {},
+      issue: async () => {},
+      fire: async (alert: { name: string }, _key: string, payload: any) =>
+        void (alert.name === 'PullRequestsLeftRed' && fired.push(payload)),
+    };
+    const long = '2026-12-30T15:00:00Z';
+    const pull = (n: number) => ({
+      number: n,
+      title: `Change ${n}`,
+      draft: false,
+      labels: [],
+      created_at: long,
+      updated_at: long,
+      head: { sha: `head${n}`, ref: `agent/${n}` },
+    });
+    const ci = (n: number) => ({
+      id: n,
+      name: 'CI',
+      path: '.github/workflows/ci.yml',
+      event: 'pull_request',
+      status: 'completed',
+      conclusion: 'failure',
+      created_at: long,
+    });
+    const json = async (path: string) => {
+      if (path.startsWith('pulls?')) return [pull(1), pull(2)];
+      if (path.startsWith('rules') || path.startsWith('contents') || path.startsWith('issues'))
+        return [];
+      const n = Number(/\d+/.exec(path)?.[0]);
+      if (path.startsWith('pulls/')) return { ...pull(n), mergeable: true };
+      if (path.startsWith('actions/runs?')) return { workflow_runs: [ci(n)] };
+      if (path.includes('/status')) return { statuses: [] };
+      if (path.startsWith('actions/runs/'))
+        return { jobs: [{ id: n, name: 'shard', conclusion: 'failure', steps: [] }] };
+      throw new Error('another question');
+    };
+    const text = async (path: string) => {
+      if (path.includes('/jobs/2/')) throw new Error('gh: HTTP 404');
+      return LOG('tests/e2e/x.spec.ts');
+    };
+    await watch('hourly', { store, now: NOW, api: { requestsLeft: async () => 5000, json, text } });
+    expect(fired).toHaveLength(1);
+    const [one, two] = fired[0].pull_requests;
+    expect(one.jobs[0].tests).toHaveLength(1);
+    expect(one.jobs[0]).not.toHaveProperty('unread');
+    expect(two.jobs[0]).toMatchObject({ tests: [], unread: expect.stringContaining('HTTP 404') });
   });
 
   it('asks nothing when the requests every workflow shares are running out', async () => {

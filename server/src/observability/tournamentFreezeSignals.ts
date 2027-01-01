@@ -143,8 +143,11 @@ export class TournamentFreezeSignals {
         return;
       }
       if (wait.reporter === manager) {
-        // The same manager's clock moves forward only when it recorded a bust.
-        if (reporterSince > wait.reporterSince + 1_000) wait.since = reporterSince;
+        // The same manager's clock moves forward only when it recorded a bust,
+        // and never rewinds backward over pause shifts accumulated during a break.
+        if (reporterSince > wait.reporterSince + 1_000) {
+          wait.since = Math.max(wait.since, reporterSince);
+        }
       } else {
         // A successor found busts waiting: the wait it inherited goes on.
         wait.reporter = manager;
@@ -194,6 +197,25 @@ export class TournamentFreezeSignals {
   forget(tournamentId: string): void {
     this.handoffs.delete(tournamentId);
     this.bustWaits.delete(tournamentId);
+  }
+
+  /**
+   * Reconcile against a complete fresh read of the RUNNING board: any tracked
+   * tournament that is no longer RUNNING in the database and has no live
+   * manager in memory (e.g. completed, cancelled, or operator-aborted) is
+   * forgotten immediately so neither handoff loops nor bust waits linger.
+   */
+  settleRunningBoard(
+    running: ReadonlyArray<{ id: string | number }>,
+    hasLiveManager: (tournamentId: string) => boolean
+  ): void {
+    const runningIds = new Set(running.map((row) => String(row.id)));
+    for (const id of [...this.handoffs.keys()]) {
+      if (!runningIds.has(id) && !hasLiveManager(id)) this.handoffs.delete(id);
+    }
+    for (const id of [...this.bustWaits.keys()]) {
+      if (!runningIds.has(id) && !hasLiveManager(id)) this.bustWaits.delete(id);
+    }
   }
 
   private prune(now: number): void {

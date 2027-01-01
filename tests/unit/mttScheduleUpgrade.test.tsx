@@ -170,7 +170,7 @@ describe('MTT schedule upgrade', () => {
       tournamentClockLine(event('held', { start_time: new Date(now - 1).toISOString() }), now)?.text
     ).toBe('Start Pending');
   });
-  it('orders late registration, soon, open then running and locks top events above a chosen sort', () => {
+  it('orders late registration, soon, open then running and leaves a featured event in the chosen order', () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
     const started_at = new Date(now - 60000).toISOString();
@@ -181,16 +181,16 @@ describe('MTT schedule upgrade', () => {
       event('late', { status: 'RUNNING', started_at, late_reg_mins: 80 }),
       event('top', { is_pinned: true, buy_in_amount: 1 }),
     ]);
-    expect(ids()).toEqual(['top', 'late', 'soon', 'open', 'running']);
+    expect(ids()).toEqual(['late', 'soon', 'open', 'top', 'running']);
     const compactTop = document.querySelector('.compact-lobby tr[data-id="top"]')!;
     expect(compactTop.classList.contains('is-featured')).toBe(true);
     expect(within(compactTop as HTMLElement).queryByText('Top Event')).toBeNull();
     const heading = document.querySelector('.lobby-table-wrap thead') as HTMLElement;
     fireEvent.click(document.querySelector('.compact-lobby thead th')!);
-    expect(ids()).toEqual(['top', 'late', 'soon', 'open', 'running']);
+    expect(ids()).toEqual(['late', 'soon', 'open', 'top', 'running']);
     const price = within(heading).getByRole('columnheader', { name: /buy-in/i });
     fireEvent.click(within(price).queryByRole('button') ?? price);
-    expect(ids()[0]).toBe('top');
+    expect(ids()[0]).toBe('late');
   });
   it('updates badge and ordering when time crosses the soon boundary without a row write', () => {
     vi.useFakeTimers();

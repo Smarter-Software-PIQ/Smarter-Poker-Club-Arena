@@ -63,7 +63,7 @@ describe('the first-month price line', () => {
     /* The "$" is written by vipUsd, behind an invisible WORD JOINER, the only
        dollar sign the display layer keeps. Displayed, the lines read "$1". */
     expect(VIP_INTRO_PRICE_LINE).toBe(
-      'First Month \u2060$1 With 500 Diamonds And 25 Chips, Then \u2060$20 Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime After The First 10 Days Of Activation.'
+      'First Month \u2060$1 With 500 Diamonds And 25 Chips, Then \u2060$20 Per Month With 25 Promo Chips, 500 Diamonds And VIP. Cancel Anytime After The First 10 Days Of Activation.'
     );
     expect(VIP_REGULAR_PRICE_LINE).toBe(
       '\u2060$20 Per Month. Cancel Anytime After The First 10 Days Of Activation.'

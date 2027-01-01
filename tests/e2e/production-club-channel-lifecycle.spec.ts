@@ -10,6 +10,7 @@ import {
   requireMembershipWindow,
 } from './support/temporaryCustomizationAccount';
 import { CHANNEL_TRANSPORT_PAGE } from './support/engineSocketTransportPage';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 
 // Arguments include ephemeral JWTs. Never retain an automatic trace/video.
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -46,6 +47,7 @@ test('exact serving engine refuses absent and departed financial club channels',
     throw new Error('This verifier refuses an identity outside its owning post-deploy fixture.');
   const staffClient = createClient(environment.supabaseUrl, environment.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createPasswordGrantFetch() },
   });
   const staffLogin = await staffClient.auth.signInWithPassword({
     email: staff.email,

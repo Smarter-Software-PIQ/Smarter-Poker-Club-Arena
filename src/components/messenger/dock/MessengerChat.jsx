@@ -43,6 +43,8 @@ import { UPLOAD_ROUTE, attachmentUploadRequest, readUploadGrant } from './dockPr
 import { useDockAttachment } from './useDockAttachment';
 import DockMediaViewer from './DockMediaViewer';
 import DockInvoiceCard from './DockInvoiceCard';
+import VipOfferCard from './VipOfferCard';
+import { isVipOfferMessage } from './vipOfferMessage';
 import { isPayableInvoiceMessage } from './invoiceDisplay.mjs';
 
 const MESSAGE_ROUTES = {
@@ -573,7 +575,8 @@ async function copyDockText(value) {
   return ok;
 }
 function DockBugScreenshot({ url, owner }) {
-  const isDirectHttps = typeof url === 'string' && /^https:\/\//i.test(url) && !/\/messenger_media\//i.test(url);
+  const isDirectHttps =
+    typeof url === 'string' && /^https:\/\//i.test(url) && !/\/messenger_media\//i.test(url);
   const { ref, src: signedSrc, status } = useDockAttachment(isDirectHttps ? '' : url, owner);
   const [viewing, setViewing] = useState(false);
   const resolvedSrc = isDirectHttps ? url : signedSrc;
@@ -724,7 +727,9 @@ function DockOfficialCard({
             : parts.label}
         </strong>
         <span className="dock-official-pills">
-          {occurrenceCount > 1 && <span className="dock-official-count">{`x${occurrenceCount}`}</span>}
+          {occurrenceCount > 1 && (
+            <span className="dock-official-count">{`x${occurrenceCount}`}</span>
+          )}
           {badge && (
             <span className={`dock-official-pill dock-official-pill-${badge.state}`}>
               {badge.label}
@@ -1130,7 +1135,10 @@ export default function MessengerChat({
           else if (nearBottom.current) {
             const rows = [...scroll.current.querySelectorAll('[data-message-id]')];
             const lastRow = rows.at(-1);
-            if (lastRow && lastRow.getBoundingClientRect().height > scroll.current.clientHeight * 0.75) {
+            if (
+              lastRow &&
+              lastRow.getBoundingClientRect().height > scroll.current.clientHeight * 0.75
+            ) {
               scroll.current.scrollTop +=
                 lastRow.getBoundingClientRect().top -
                 scroll.current.getBoundingClientRect().top -
@@ -1836,11 +1844,13 @@ export default function MessengerChat({
   const isDockMsgResolved = (msg) =>
     Boolean(
       officialStatusById[msg.id] === 'resolved' ||
-        msg.media_metadata?.resolved === true ||
-        msg.media_metadata?.owner_triage_status === 'resolved'
+      msg.media_metadata?.resolved === true ||
+      msg.media_metadata?.owner_triage_status === 'resolved'
     );
   const resolvedDockIds = officialBroadcaster
-    ? messages.filter((m) => !m.is_deleted && isMessageId(m.id) && isDockMsgResolved(m)).map((m) => m.id)
+    ? messages
+        .filter((m) => !m.is_deleted && isMessageId(m.id) && isDockMsgResolved(m))
+        .map((m) => m.id)
     : [];
   const openDockMessages = officialBroadcaster
     ? messages.filter((m) => !m.is_deleted && !isDockMsgResolved(m))
@@ -1991,7 +2001,9 @@ export default function MessengerChat({
       {sendProblem && (
         <div className="dock-chat-error" role="alert">
           {sendProblem}
-          <button type="button" onClick={() => setSendProblem('')}>Dismiss</button>
+          <button type="button" onClick={() => setSendProblem('')}>
+            Dismiss
+          </button>
         </div>
       )}
       {draft.conflict && (
@@ -2043,7 +2055,10 @@ export default function MessengerChat({
               type="button"
               className="dock-official-chip"
               onClick={async () => {
-                const brief = formatBatchOfficialHandoff(openDockMessages, incidentResultsRef.current);
+                const brief = formatBatchOfficialHandoff(
+                  openDockMessages,
+                  incidentResultsRef.current
+                );
                 if (brief && (await copyDockText(brief))) {
                   setBatchCopied(true);
                   clearTimeout(batchCopyTimerRef.current);
@@ -2126,7 +2141,7 @@ export default function MessengerChat({
               className={`dock-message ${own ? 'dock-own' : ''} ${officialBroadcaster || structuredOfficial ? 'dock-official-message' : ''}`}
             >
               <div
-                className={`dock-message-bubble ${visualMedia ? 'dock-media-bubble' : ''} ${payableInvoice ? 'dock-invoice-bubble' : ''} ${structuredOfficial ? 'dock-official-bubble' : ''}`}
+                className={`dock-message-bubble ${visualMedia || isVipOfferMessage(message) ? 'dock-media-bubble' : ''} ${payableInvoice ? 'dock-invoice-bubble' : ''} ${structuredOfficial ? 'dock-official-bubble' : ''}`}
                 data-media-frame={visualMedia ? media.kind : undefined}
                 title={new Date(message.created_at).toLocaleString()}
               >
@@ -2157,6 +2172,8 @@ export default function MessengerChat({
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
                     <DockAudio url={media.url} owner={mediaOwner} />
                   </>
+                ) : isVipOfferMessage(message) ? (
+                  <VipOfferCard message={message} />
                 ) : structuredOfficial ? (
                   <DockOfficialCard
                     message={message}
@@ -2303,7 +2320,9 @@ export default function MessengerChat({
           )}
           {uploading && (
             <div className="dock-upload-progress" role="status">
-              <span>{uploadProgress != null ? `Uploading ${uploadProgress}%` : 'Uploading...'}</span>
+              <span>
+                {uploadProgress != null ? `Uploading ${uploadProgress}%` : 'Uploading...'}
+              </span>
               <div className="dock-upload-bar">
                 <div style={{ width: `${Math.max(5, uploadProgress ?? 15)}%` }} />
               </div>

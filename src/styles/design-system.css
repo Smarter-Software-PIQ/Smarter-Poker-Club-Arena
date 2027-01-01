@@ -251,7 +251,7 @@ body {
 }
 
 .text-gold {
-  color: var(--accent-gold);
+  color: #f4f8ff;
 }
 
 .text-blue {
@@ -595,7 +595,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  color: var(--accent-gold);
+  color: #f4f8ff;
   font-weight: var(--fw-bold);
   font-feature-settings: 'tnum';
 }

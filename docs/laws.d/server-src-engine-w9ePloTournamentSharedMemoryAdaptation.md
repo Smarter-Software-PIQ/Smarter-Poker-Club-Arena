@@ -1,0 +1,3 @@
+# server/src/engine/w9ePloTournamentSharedMemoryAdaptation.law.test.ts
+
+Guards PLO4, PLO5, and PLO6 tournament shared-memory adaptation across MTT, SNG, Spin, and HU SNG formats (regular, PKO, Mystery Bounty, and Satellite): eliminates cross-domain `omaha.cash.*` contamination in tournament route trails (`omaha.tournament.*` used instead), splits six-card `PLO6_SHARED_TOURNAMENT_PRIORS` (`52%` VPIP) from `PLO6_SHARED_PEOPLE_PRIORS` (`85%` cash VPIP) with explicit `mode` wiring, attaches `{ opponentRecord }` from Hand 1 across PLO4/PLO5/PLO6 tournaments across bustouts (`dealtCount` changes) and table moves, and damps tournament polar and small-bet raise call expansion by `1 / Math.max(1, payJumpBf)`.

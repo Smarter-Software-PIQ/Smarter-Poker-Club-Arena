@@ -1,0 +1,8 @@
+{
+  "path": "server/src/services/TournamentBrainContext.ts",
+  "why": "Horses price a Midway Free Buy without a fee.",
+  "standaloneGets": "Nothing changes: horses do not play there.",
+  "asks": {
+    "isMidwayFreeBuyFormat(row)": 1
+  }
+}

@@ -255,7 +255,10 @@ describe('clause 5 — sends and claim backs move the AGENT wallet', () => {
     for (const src of [CLASSIC, TRADE]) {
       expect(src).toContain('canHoldAgentWallet(');
     }
-    expect(CLASSIC).toContain('p_destination: override?.destination ?? distributeDestination');
+    // One tap since 2026-12-31 (CLAUDE.md 10.91): no confirm dialog hands back an
+    // override, so the send carries the sender's choice as read at the tap.
+    expect(CLASSIC).toContain('p_destination: distributeDestination,');
+    expect(CLASSIC).not.toContain('override?.destination');
     expect(TRADE).toContain('transferDestination(target)');
     for (const r of [...STAFF, ...AGENTS]) expect(canHoldAgentWallet(r)).toBe(true);
     expect(canHoldAgentWallet('player')).toBe(false);

@@ -75,6 +75,7 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { resolveClubUUID, isUUID } from '../../utils/clubIdResolver';
 import { isAuthzError } from '../../utils/clubDashboard';
 import { reportError } from '../../utils/errorReporter';
+import ClubDropoffCase from '../../components/club/ClubDropoffCase';
 import styles from './ClubDataSimplePage.module.css';
 import {
   CLUB_DATA_PRESETS,
@@ -689,6 +690,21 @@ export default function ClubDataSimplePage({
     !!userId &&
     (currentScope ?? authorizedScope) === 'club';
   const reportOpen = canOpenReport && searchParams.get('report') === 'open';
+  /* The club whose whole-club figures this viewer was last answered. It is
+     kept while a new window loads, so Where Sessions End is read once and
+     not again on every refresh, and cleared with the club or the account. */
+  const [dropoffClub, setDropoffClub] = useState<string | null>(null);
+  useEffect(() => {
+    setDropoffClub(null);
+  }, [clubUuid, userId]);
+  useEffect(() => {
+    if (!visibleSnapshot) return;
+    setDropoffClub(
+      visibleSnapshot.scope === 'club' && visibleSnapshot.reporting_scope !== 'union'
+        ? clubUuid
+        : null
+    );
+  }, [visibleSnapshot, clubUuid]);
   const reportSection = useRef<HTMLElement>(null);
   const gameReportsHeading = useRef<HTMLHeadingElement>(null);
   const returnToGameReports = useRef(false);
@@ -1029,6 +1045,14 @@ export default function ClubDataSimplePage({
           metric={breakdown}
           onClose={() => setBreakdown(null)}
         />
+      )}
+
+      {/* Where Sessions End: mounted once a whole-club answer has arrived and
+          kept through refreshes; the database answers it to the club's owner
+          alone, and the section prints nothing unless that answer holds
+          sessions or pages. */}
+      {dropoffClub && dropoffClub === clubUuid && userId && (
+        <ClubDropoffCase clubId={dropoffClub} />
       )}
 
       <section className={`arena-case ${styles.reports}`}>

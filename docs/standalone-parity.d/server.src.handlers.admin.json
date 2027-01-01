@@ -1,0 +1,8 @@
+{
+  "path": "server/src/handlers/admin.ts",
+  "why": "A union table hangs off the union, so its member club staff are admitted through the union.",
+  "standaloneGets": "Its staff are admitted directly by their club role, to the same actions.",
+  "asks": {
+    "tableRow.union_id": 1
+  }
+}

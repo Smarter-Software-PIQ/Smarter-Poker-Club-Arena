@@ -46,9 +46,17 @@ export function scratchPostgresSocket(): string {
   return dir;
 }
 
-/** The postmaster options for pg_ctl -o: socket only, no TCP listener. */
+/**
+ * The postmaster options for pg_ctl -o: socket only, no TCP listener, and no
+ * just-in-time compiling (`jit=off`), which is how production runs.
+ *
+ * With compiling on, the first costly-looking statement on a server also loads
+ * the 120 MB LLVM library, inside that statement's own time limit. A scratch
+ * table has no statistics, so ten rows look costly. See
+ * tests/a-scratch-database-never-compiles-a-query.law.test.ts.
+ */
 export function scratchPostgresListenOptions(socket: string): string {
-  return `-p ${SCRATCH_POSTGRES_PORT} -k '${socket}' -c listen_addresses=''`;
+  return `-p ${SCRATCH_POSTGRES_PORT} -k '${socket}' -c listen_addresses='' -c jit=off`;
 }
 
 /**

@@ -5,7 +5,8 @@
  * `trustedTournamentContext(gs)` is undefined for a context that is not complete, and a satellite's context is not
  * complete until its entry closes. So `trustedTournamentContext(gs)?.satellite === true` is false in every satellite
  * hand dealt before that, although gs.tournament.satellite is true: the rule that meant to leave satellites alone
- * priced them. Four sites were written that way; none of the options behind them is on. They are listed here by the
+ * priced them. Five sites were written that way and four remain (#15706 closed one: it stands aside when the context is
+ * undefined); none of the options behind them is on. They are listed here by the
  * function that holds them and the list only shrinks: a new rule asks gs.tournament (or a checked context) whether the
  * event SAYS it is not a satellite.
  */
@@ -15,8 +16,6 @@ import { describe, expect, it } from 'vitest';
 
 /** function -> why it is still here. Only shrinks; each option closes its own before it may act. */
 const KNOWN: Readonly<Record<string, string>> = {
-  holdemThreeBettorAllInFourBetReference:
-    'holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange, off: a satellite before entry closes is priced',
   holdemJammersShownJamsReference:
     'holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, off: a satellite before entry closes is priced',
   holdemOpponentJamRateReference:

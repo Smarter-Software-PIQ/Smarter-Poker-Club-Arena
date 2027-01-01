@@ -416,7 +416,9 @@ describe('Item 7 - amounts default to actual totals, never BB', () => {
   it('the BB sub-label is gated on the user setting', () => {
     const src = code(read(ACTION_TSX));
     expect(src).toMatch(/const asBB = \(n: number\): string \| null =>\s*showStackInBB \?/);
-    expect(src).toMatch(/!amountTyping && asBB\(raiseAmount\)/);
+    expect(src).toMatch(
+      /const sizingBB =\s*showStackInBB &&[\s\S]{0,80}: 0;[\s\S]*!amountTyping && sizingBB > 0 &&/
+    );
   });
 
   it('the slider cap prints chips unless BB is switched on', () => {

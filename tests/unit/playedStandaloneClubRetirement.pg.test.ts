@@ -19,6 +19,14 @@ const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 const DOOR = read(
   'supabase/migrations/20261231041953_a_played_standalone_certification_club_retires.sql'
 );
+// 20261231173108 replaces the door in place: the owner's own empty wallet row,
+// which approving a cash out creates, no longer stops it.
+const PAID_CASH_OUT = read(
+  'supabase/migrations/20261231173108_a_paid_cash_out_no_longer_keeps_a_club_open.sql'
+);
+const CURRENT_DOOR = PAID_CASH_OUT.match(
+  /CREATE OR REPLACE FUNCTION public\.fn_ca_retire_standalone_fixture[\s\S]*?\n\$function\$;/
+)![0];
 const CLUB = '10000000-0000-0000-0000-000000000001';
 
 it('retires only the reserved fixture, and only when every chip is accounted for', () => {
@@ -124,6 +132,23 @@ it('retires only the reserved fixture, and only when every chip is accounted for
         (gen_random_uuid(),'posted','burn','chip_retirement',5);
       INSERT INTO public.clubs(id,name) VALUES('11111111-1111-1111-1111-111111111111','Ordinary club');`);
     sql(DOOR);
+    sql(
+      `ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS agent_wallet_balance numeric DEFAULT 0;
+       ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS promo_wallet_balance numeric DEFAULT 0;`
+    );
+    const wallet = (owner: string, balance: number) =>
+      sql(`DELETE FROM public.agents; INSERT INTO public.agents(id,user_id,club_id,role,status,credit_used,agent_wallet_balance)
+        VALUES(gen_random_uuid(),${owner},'${CLUB}','super_agent','active',0,${balance})`);
+    const ownerId = `(SELECT owner_id FROM public.clubs WHERE id='${CLUB}')`;
+    wallet(ownerId, 0);
+    // The first door refused every wallet row, so an approved cash out stranded the club.
+    expect(() => retire()).toThrow(/membership or balance is unsettled/);
+    sql(CURRENT_DOOR);
+    wallet(ownerId, 0.01);
+    expect(() => retire()).toThrow(/membership or balance is unsettled/);
+    wallet('gen_random_uuid()', 0);
+    expect(() => retire()).toThrow(/membership or balance is unsettled/);
+    wallet(ownerId, 0);
 
     expect(
       one(

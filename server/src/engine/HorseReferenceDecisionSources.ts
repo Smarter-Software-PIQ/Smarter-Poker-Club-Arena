@@ -934,6 +934,8 @@ export const HORSE_REFERENCE_DECISION_EXCLUDED: Readonly<Record<string, string>>
   'src/types.ts':
     'shared TypeScript type and interface declarations; contains zero decision constants or policy logic',
   'src/services/errorReporter.ts': 'reports a thrown decision; the safety net, not a decision',
+  'src/lib/keptImmutable.ts':
+    'remembers the size and canonical text of values it has frozen; the request key text is what the same walk writes without it',
   'src/engine/BrainTelemetry.ts': 'fire counters and latency telemetry; no value a decision reads',
   'src/engine/EngineTelemetry.ts':
     'process-level broadcast, cache and persistence telemetry counters; no value a decision reads',

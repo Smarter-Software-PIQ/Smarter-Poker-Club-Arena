@@ -1,0 +1,38 @@
+-- The ledger's vocabulary: fn_ca_declare_ledger reads these checks by name.
+ALTER TABLE public.chip_ledger
+  ADD CONSTRAINT chip_ledger_category_check CHECK (category = ANY (ARRAY['buyin', 'cashout', 'rake', 'commission', 'transfer', 'player_funding', 'agent_funding', 'mint', 'burn', 'legacy_seed_reconcile', 'rakeback', 'settlement', 'tournament_buyin', 'tournament_prize', 'bounty', 'adjustment', 'refund', 'addon', 'rebuy', 'table_cashout', 'tournament_refund', 'bbj_contribution', 'bbj_payout', 'promo', 'promo_release', 'promo_send', 'credit_draw', 'credit_repayment', 'insurance', 'spin_entry', 'spin_prize', 'overlay', 'correction', 'reversal', 'escrow_hold', 'escrow_release', 'treasury_transfer', 'horse_funding', 'fee', 'eco', 'pnl_settlement', 'union_send', 'cashier_send', 'cashier_claim_back', 'ticket_issue', 'ticket_redeem', 'club_opening_allocation', 'leaderboard_payout', 'club_bank_send', 'club_bank_claim', 'agent_send', 'agent_claim', 'union_settlement', 'wheel_prize', 'plinko_prize', 'crash_prize', 'crossing_prize', 'mines_prize'])),
+  ADD CONSTRAINT chip_ledger_from_type_check CHECK (from_type = ANY (ARRAY['player_wallet', 'club_treasury', 'union_bank', 'agent_wallet', 'system_mint', 'system_burn', 'table_stack', 'promo_wallet', 'club_wallet', 'union_wallet', 'bbj_pool', 'spin_reserve', 'insurance_bank', 'escrow', 'prize_liability', 'bounty_liability', 'rakeback_payable', 'refund_payable', 'settlement_suspense', 'issuance_reserve', 'chip_retirement', 'credit_facility', 'credit_receivable', 'opening_setup', 'leaderboard_round'])),
+  ADD CONSTRAINT chip_ledger_to_type_check CHECK (to_type = ANY (ARRAY['player_wallet', 'club_treasury', 'union_bank', 'agent_wallet', 'system_mint', 'system_burn', 'table_stack', 'promo_wallet', 'club_wallet', 'union_wallet', 'bbj_pool', 'spin_reserve', 'insurance_bank', 'escrow', 'prize_liability', 'bounty_liability', 'rakeback_payable', 'refund_payable', 'settlement_suspense', 'issuance_reserve', 'chip_retirement', 'credit_facility', 'credit_receivable', 'opening_setup', 'leaderboard_round']));
+
+-- A helper that takes a whole row, so it follows the tables.
+CREATE FUNCTION public.fn_ca_ten_level_late_registration(t public.tournaments) RETURNS public.tournaments LANGUAGE sql AS $$ SELECT t $$;
+
+-- The production triggers of a crossing, as pg_get_triggerdef writes them.
+CREATE TRIGGER accounting_agreement_history AFTER INSERT OR DELETE OR UPDATE OF id, club_id, union_id, club_commission_rate, rate_cash, rate_mtt, rate_sng, rate_spin, rate_satellite ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_accounting_agreement_capture();
+CREATE TRIGGER member_club_must_finish_standalone_games AFTER INSERT OR UPDATE OF club_id, union_id ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_member_club_standalone_game();
+CREATE TRIGGER member_club_standalone_game_guard BEFORE INSERT OR UPDATE OF club_id, union_id, joined_at ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_member_club_standalone_game();
+CREATE TRIGGER trg_club_enters_a_union_empty BEFORE INSERT ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_enforce_club_enters_union_empty();
+CREATE TRIGGER trg_recompute_union_level_on_club_change AFTER INSERT OR DELETE OR UPDATE OF union_id, club_id ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_recompute_union_level_on_club_change();
+CREATE TRIGGER trg_union_clubs_sync_mirror AFTER INSERT OR DELETE ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_sync_club_union_mirror();
+CREATE TRIGGER trg_union_clubs_sync_table_counts AFTER INSERT OR DELETE OR UPDATE ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_sync_union_membership_table_counts();
+CREATE TRIGGER trg_union_join_removes_club_games BEFORE INSERT OR UPDATE OF club_id, union_id ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_ca_union_join_removes_club_games();
+CREATE TRIGGER trg_union_owner_joins_every_club AFTER INSERT OR UPDATE OF union_id, club_id ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION fn_union_clubs_owner_joins_the_club();
+CREATE TRIGGER zz_union_owner_leaves_with_the_union AFTER DELETE OR UPDATE OF union_id, club_id ON public.union_clubs FOR EACH ROW EXECUTE FUNCTION smarter_private.union_owner_leaves_with_the_union();
+CREATE TRIGGER trg_spin_pool_follows_union_membership AFTER UPDATE OF union_id ON public.clubs FOR EACH ROW EXECUTE FUNCTION fn_spin_pool_follows_union_membership();
+CREATE TRIGGER trg_ca_autoledger AFTER INSERT OR UPDATE OF chip_treasury, chip_pool, promo_balance, insurance_balance ON public.clubs FOR EACH ROW EXECUTE FUNCTION fn_ca_autoledger('chip_treasury=club_treasury', 'chip_pool=club_treasury', 'promo_balance=promo_wallet', 'insurance_balance=insurance_bank');
+CREATE TRIGGER trg_ca_autoledger AFTER INSERT OR UPDATE OF balance ON public.spin_bonus_pools FOR EACH ROW EXECUTE FUNCTION fn_ca_autoledger('balance=spin_reserve');
+CREATE TRIGGER trg_ca_autoledger AFTER INSERT OR UPDATE OF main_balance, backup_balance, promo_balance ON public.bbj_pools FOR EACH ROW EXECUTE FUNCTION fn_ca_autoledger('main_balance=bbj_pool', 'backup_balance=bbj_pool', 'promo_balance=bbj_pool');
+CREATE TRIGGER trg_union_owner_membership_is_kept BEFORE DELETE OR UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_union_owner_membership_is_kept();
+CREATE TRIGGER accounting_agreement_history AFTER INSERT OR DELETE OR UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION fn_accounting_agreement_capture();
+CREATE TRIGGER member_club_standalone_game_guard AFTER INSERT OR UPDATE OF club_id, union_id, enabled, state ON public.cash_games FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_member_club_standalone_game();
+CREATE TRIGGER member_club_standalone_game_guard AFTER INSERT OR UPDATE OF club_id, active ON public.tournament_schedules FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_member_club_standalone_game();
+CREATE TRIGGER trg_union_member_schedule_stays_off BEFORE INSERT OR UPDATE OF active, club_id ON public.tournament_schedules FOR EACH ROW EXECUTE FUNCTION fn_ca_union_member_schedule_stays_off();
+CREATE TRIGGER member_club_standalone_game_guard AFTER INSERT OR UPDATE OF club_id, union_id, is_private, status ON public.tables FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_member_club_standalone_game();
+CREATE TRIGGER trg_tables_union_ownership BEFORE INSERT ON public.tables FOR EACH ROW EXECUTE FUNCTION fn_stamp_table_union_ownership();
+CREATE TRIGGER trg_tables_union_ownership_upd BEFORE UPDATE ON public.tables FOR EACH ROW EXECUTE FUNCTION fn_enforce_table_union_ownership_update();
+CREATE TRIGGER trg_tables_managed_lifecycle_guard BEFORE UPDATE OF status, is_deleted ON public.tables FOR EACH ROW EXECUTE FUNCTION fn_guard_managed_game_lifecycle();
+CREATE TRIGGER a00_union_member_schedule_cannot_spawn BEFORE INSERT ON public.tournaments FOR EACH ROW EXECUTE FUNCTION fn_ca_union_member_schedule_cannot_spawn();
+CREATE TRIGGER member_club_standalone_game_guard AFTER INSERT OR UPDATE OF club_id, union_id, is_private, status ON public.tournaments FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_member_club_standalone_game();
+CREATE TRIGGER trg_tournaments_union_ownership BEFORE INSERT ON public.tournaments FOR EACH ROW EXECUTE FUNCTION fn_stamp_tournament_union_ownership();
+CREATE TRIGGER trg_tournaments_union_ownership_upd BEFORE UPDATE ON public.tournaments FOR EACH ROW EXECUTE FUNCTION fn_enforce_tournament_union_ownership_update();
+CREATE TRIGGER trg_tournaments_managed_lifecycle_guard BEFORE UPDATE ON public.tournaments FOR EACH ROW EXECUTE FUNCTION fn_guard_managed_game_lifecycle();

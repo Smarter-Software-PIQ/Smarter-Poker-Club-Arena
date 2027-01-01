@@ -34,7 +34,7 @@
   color: #9fbacc;
 }
 .dispute-management-page .dmp__pill[data-open] {
-  color: #ffd700;
+  color: #86daff;
 }
 
 .dispute-management-page .dmp__tabs {
@@ -42,7 +42,7 @@
 }
 .dispute-management-page .dmp__tab-count {
   margin-left: 5px;
-  color: #ffd700;
+  color: #86daff;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -109,7 +109,7 @@
     sans-serif;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #ffd700;
+  color: #f4f8ff;
 }
 .dispute-management-page .dmp__status[data-status='under_review'] {
   color: #74dfff;
@@ -124,7 +124,7 @@
   color: #9fbacc;
 }
 .dispute-management-page .dmp__amount {
-  color: #ffd700;
+  color: #f4f8ff;
   font:
     800 16px/1.1 'Arial Narrow',
     Arial,
@@ -153,7 +153,7 @@
   text-align: right;
 }
 .dispute-management-page .dmp__sla {
-  color: #ffd700;
+  color: #86daff;
   font-weight: 700;
 }
 .dispute-management-page .dmp__sla[data-urgent] {

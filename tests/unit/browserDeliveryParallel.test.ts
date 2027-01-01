@@ -187,14 +187,16 @@ describe('browser qualification parallel delivery', () => {
     expect(dealt.run.trim()).toMatch(
       /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/
     );
-    expect(specs).toHaveLength(37);
-    expect(new Set(specs).size).toBe(37);
+    expect(specs).toHaveLength(39);
+    expect(new Set(specs).size).toBe(39);
     for (const spec of [
       'tests/e2e/table-proportions.spec.ts',
       'tests/e2e/css/club-data-report.spec.ts',
       'tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts',
       'tests/e2e/live-hand-and-high-dpi-hardening.spec.ts',
       'tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts',
+      'tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts',
+      'tests/e2e/css/every-button-of-the-waiting-page-takes-a-tap.spec.ts',
     ])
       expect(specs).toContain(spec);
   });
@@ -279,6 +281,10 @@ describe('browser qualification parallel delivery', () => {
         "${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}",
       PLAYFIELD_DUE:
         "${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}",
+      // True only on a light pull request run (a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
+      // Unset, as below, every result but success is refused as before.
+      LIGHT_DEFERRED:
+        "${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}",
     });
     for (const result of ['success', 'failure', 'cancelled', 'skipped', '', 'unknown']) {
       for (const field of ['BEATS_RESULT', 'COMPONENTS_RESULT', 'PLAYFIELD_RESULT']) {
