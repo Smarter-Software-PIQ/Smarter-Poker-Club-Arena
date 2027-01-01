@@ -1323,3 +1323,43 @@ it('one frozen tournament is one message, whichever alert sees it first', () => 
     )
   ).toBe('f');
 });
+
+it('a hand that cannot be saved names its event and its table, and is the same event for the next alert', () => {
+  // Already carried here from its own file: the bytes that migration proves it leaves.
+  const proof = migration('_a_stuck_hand_names_its_table.sql');
+  for (const name of ['ca_owner_settlement_blocked_subject()', 'ca_owner_stopped_game_keys()'])
+    expect(proof).toContain(
+      `'smarter_private.${name}'::regprocedure)) = '${db.image(`smarter_private.${name}`)}'`
+    );
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED', ended_at = now();`);
+  const [t, other] = [event(71), event(72)];
+  const silent = (n: number, tournament: string, reason: string | null, ms: number) =>
+    db.sql(
+      `INSERT INTO smarter_private.ca_table_stall_watch (table_id, tournament_id, intended_reason, ms_since_progress) VALUES ('${table(n, tournament)}', '${tournament}', ${reason ? `'${reason}'` : 'NULL'}, ${ms});`
+    );
+  fresh();
+  db.sql(`UPDATE public.tables SET name = 'Event 71 - Table 3' WHERE id = '${table(971, t)}';`);
+  silent(971, t, 'waiting_on_other_tables', 95_000);
+  silent(972, other, 'tournament_break', 200_000);
+  const start = sent();
+  blocked();
+  expect(sent()).toBe(start + 1);
+  expect(last()).toContain(
+    'Stopped right now:\nEvent 71 (Midway Union): Table 3 has stopped for 95 seconds.\nOpen: https://smarter.poker/hub/club-arena/tournaments/' +
+      t
+  );
+  expect(last()).not.toContain('Event 72');
+  // What he was told was about this event: the next alert about it waits.
+  stopped(971, t, 0, 3);
+  frozen(t, 'TournamentBustsNotRecorded');
+  expect(sent()).toBe(start + 1);
+  frozen(other, 'TournamentBustsNotRecorded');
+  expect(sent()).toBe(start + 2);
+  // A table that is counted as stopped is named alone, as before.
+  fresh();
+  silent(973, other, null, 300_000);
+  silent(971, t, 'waiting_on_other_tables', 95_000);
+  blocked();
+  expect(last()).toContain('Event 72');
+  expect(last()).not.toContain('Event 71');
+});
